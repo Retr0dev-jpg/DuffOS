@@ -8,8 +8,15 @@ use alloc::vec::Vec;
 
 use zune_core::bytestream::{ZByteIoError, ZByteReaderTrait, ZSeekFrom};
 
-pub struct Chain<'a> {
+use crate::watch::Watch;
+
+/// The most that is handed out in one go. Of a PNG as much as this can become four
+/// megabytes of pixels, and in between the one who waits is asked whether to go on.
+const PIECE: usize = 4096;
+
+pub struct Chain<'a, 'w> {
     parts: &'a [&'a [u8]],
+    watch: &'a Watch<'w>,
     /// How many bytes they have together.
     length: u64,
     place: Place,
@@ -25,9 +32,9 @@ struct Place {
     from: u64,
 }
 
-impl<'a> Chain<'a> {
-    pub fn new(parts: &'a [&'a [u8]]) -> Self {
-        Self { parts, length: parts.iter().map(|part| part.len() as u64).sum(), place: Place::default() }
+impl<'a, 'w> Chain<'a, 'w> {
+    pub fn new(parts: &'a [&'a [u8]], watch: &'a Watch<'w>) -> Self {
+        Self { parts, watch, length: parts.iter().map(|part| part.len() as u64).sum(), place: Place::default() }
     }
 
     /// What comes next without a gap; nothing at the end.
@@ -44,26 +51,9 @@ impl<'a> Chain<'a> {
         }
         &[]
     }
-}
 
-impl ZByteReaderTrait for Chain<'_> {
-    fn read_byte_no_error(&mut self) -> u8 {
-        let byte = self.rest().first().copied().unwrap_or_default();
-        self.place.at = self.place.at.saturating_add(1);
-        byte
-    }
-
-    fn read_exact_bytes(&mut self, buffer: &mut [u8]) -> Result<(), ZByteIoError> {
-        let from = self.place;
-        let count = self.read_bytes(buffer)?;
-        if count < buffer.len() {
-            self.place = from;
-            return Err(ZByteIoError::NotEnoughBytes(count, buffer.len()));
-        }
-        Ok(())
-    }
-
-    fn read_bytes(&mut self, buffer: &mut [u8]) -> Result<usize, ZByteIoError> {
+    /// Fills the buffer, as far as there is something. Returns how much there was.
+    fn fill(&mut self, buffer: &mut [u8]) -> usize {
         let mut done = 0;
         while done < buffer.len() {
             let rest = self.rest();
@@ -75,14 +65,42 @@ impl ZByteReaderTrait for Chain<'_> {
             self.place.at += count as u64;
             done += count;
         }
-        Ok(done)
+        done
+    }
+}
+
+impl ZByteReaderTrait for Chain<'_, '_> {
+    fn read_byte_no_error(&mut self) -> u8 {
+        let byte = self.rest().first().copied().unwrap_or_default();
+        self.place.at = self.place.at.saturating_add(1);
+        byte
+    }
+
+    fn read_exact_bytes(&mut self, buffer: &mut [u8]) -> Result<(), ZByteIoError> {
+        let from = self.place;
+        let count = self.fill(buffer);
+        if count < buffer.len() {
+            self.place = from;
+            return Err(ZByteIoError::NotEnoughBytes(count, buffer.len()));
+        }
+        Ok(())
+    }
+
+    /// Reads a part of what is asked for, as every reader may. The decoder for PNG
+    /// comes here for all that is packed.
+    fn read_bytes(&mut self, buffer: &mut [u8]) -> Result<usize, ZByteIoError> {
+        if !self.watch.goes_on() {
+            return Err(ZByteIoError::Generic("nobody waits for it any more"));
+        }
+        let length = buffer.len().min(PIECE);
+        Ok(self.fill(&mut buffer[..length]))
     }
 
     fn peek_bytes(&mut self, buffer: &mut [u8]) -> Result<usize, ZByteIoError> {
         let from = self.place;
-        let count = self.read_bytes(buffer);
+        let count = self.fill(buffer);
         self.place = from;
-        count
+        Ok(count)
     }
 
     fn peek_exact_bytes(&mut self, buffer: &mut [u8]) -> Result<(), ZByteIoError> {
@@ -132,7 +150,9 @@ mod tests {
 
     #[test]
     fn the_parts_are_read_as_one() {
-        let mut chain = Chain::new(&[b"ab", b"", b"cdef"]);
+        let mut always = || true;
+        let watch = Watch::new(&mut always);
+        let mut chain = Chain::new(&[b"ab", b"", b"cdef"], &watch);
         let mut buffer = [0; 3];
         assert_eq!(chain.peek_bytes(&mut buffer).unwrap(), 3);
         assert_eq!(&buffer, b"abc");
@@ -156,5 +176,26 @@ mod tests {
         assert_eq!(rest, b"bcdef");
         assert_eq!(chain.z_seek(ZSeekFrom::Start(2)).unwrap(), 2);
         assert_eq!(chain.read_byte_no_error(), b'c');
+    }
+
+    #[test]
+    fn the_one_who_waits_is_asked_at_every_piece() {
+        let mut asked = 0;
+        let mut twice = || {
+            asked += 1;
+            asked <= 2
+        };
+        let watch = Watch::new(&mut twice);
+        let bytes = [7; 3 * PIECE];
+        let parts = [&bytes[..PIECE + 1], &bytes[PIECE + 1..]];
+        let mut chain = Chain::new(&parts, &watch);
+        let mut buffer = [0; 3 * PIECE];
+        assert_eq!(chain.read_bytes(&mut buffer).unwrap(), PIECE);
+        assert_eq!(chain.read_bytes(&mut buffer[PIECE..]).unwrap(), PIECE);
+        assert_eq!(buffer[..2 * PIECE], bytes[..2 * PIECE]);
+        assert!(chain.read_bytes(&mut buffer).is_err());
+        // Nobody is asked again who has said no.
+        assert!(chain.read_bytes(&mut buffer).is_err());
+        assert_eq!(asked, 3);
     }
 }

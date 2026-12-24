@@ -6,6 +6,7 @@
 
 use duffos_lang::t;
 
+use crate::watch::Watch;
 use crate::{Picture, PictureError, Size, memory};
 
 pub const SIGNATURE: &[u8] = b"BM";
@@ -142,7 +143,7 @@ impl Head {
         row * self.size.width as usize
     }
 
-    fn read_plain(&self, bytes: &[u8]) -> Result<Picture, PictureError> {
+    fn read_plain(&self, bytes: &[u8], watch: &Watch<'_>) -> Result<Picture, PictureError> {
         let Size { width, height } = self.size;
         let (row_bytes, used) = self.row_bytes();
         // Before any memory is asked for: a file of a hundred bytes can say that it
@@ -156,6 +157,7 @@ impl Head {
         let palette = self.palette(bytes);
         let mut pixels = memory::pixels(self.size)?;
         for (row, stored) in data.chunks(row_bytes as usize).take(height as usize).enumerate() {
+            watch.worked(width as usize)?;
             let pixels = &mut pixels[self.place(row)..][..width as usize];
             match self.bits {
                 1..=8 => {
@@ -206,7 +208,7 @@ impl Head {
         u32::from_be_bytes([cover, part(red), part(green), part(blue)])
     }
 
-    fn read_runs(&self, bytes: &[u8]) -> Result<Picture, PictureError> {
+    fn read_runs(&self, bytes: &[u8], watch: &Watch<'_>) -> Result<Picture, PictureError> {
         let Size { width, height } = self.size;
         let (width, height) = (width as usize, height as usize);
         let palette = self.palette(bytes);
@@ -225,6 +227,7 @@ impl Head {
             data = rest;
             let (stored, repeated, count) = match (count, value) {
                 (0, 0) => {
+                    watch.worked(width)?;
                     (x, row) = (0, row + 1);
                     continue;
                 }
@@ -266,11 +269,11 @@ pub fn size(bytes: &[u8]) -> Result<Size, PictureError> {
     Head::read(bytes).map(|head| head.size)
 }
 
-pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
+pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.size.check_limit(limit)?;
     match head.packing {
-        Packing::None => head.read_plain(bytes),
-        Packing::Runs => head.read_runs(bytes),
+        Packing::None => head.read_plain(bytes, watch),
+        Packing::Runs => head.read_runs(bytes, watch),
     }
 }

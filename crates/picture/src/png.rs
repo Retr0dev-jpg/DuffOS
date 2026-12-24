@@ -21,6 +21,7 @@ use zune_core::options::DecoderOptions;
 use zune_png::PngDecoder;
 
 use crate::chain::Chain;
+use crate::watch::Watch;
 use crate::{Picture, PictureError, Size, memory};
 
 pub const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1A\n";
@@ -210,7 +211,7 @@ fn parts<'a>(bytes: &'a [u8], head: &Head) -> Result<(Vec<u8>, &'a [u8], bool), 
     Ok((shown, &bytes[from..at], chunk_at(bytes, at).is_ok()))
 }
 
-pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
+pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.size.check_limit(limit)?;
     let (shown, data, goes_on) = parts(bytes, &head)?;
@@ -231,9 +232,9 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
             .set_max_height(head.size.height as usize)
             .png_set_add_alpha_channel(true)
             .png_set_strip_to_8bit(head.bits == 16);
-        PngDecoder::new_with_options(Chain::new(&shown), options)
+        PngDecoder::new_with_options(Chain::new(&shown, watch), options)
             .decode_into(out)
-            .map_err(|_| if goes_on { PictureError::CONTRADICTS } else { PictureError::ENDS })?;
+            .map_err(|_| watch.or(if goes_on { PictureError::CONTRADICTS } else { PictureError::ENDS }))?;
         Ok(out[last].iter().any(|&byte| byte != mark))
     };
     // The decoder says nothing when there are fewer rows in the file than there

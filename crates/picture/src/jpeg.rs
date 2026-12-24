@@ -26,6 +26,7 @@ use zune_jpeg::JpegDecoder;
 
 use crate::chain::Chain;
 use crate::turn::Turn;
+use crate::watch::Watch;
 use crate::{Picture, PictureError, Size, memory};
 
 pub const SIGNATURE: &[u8] = &[0xFF, START, 0xFF];
@@ -308,7 +309,7 @@ fn stretches(bytes: &[u8]) -> Result<(Vec<&[u8]>, usize), PictureError> {
     }
 }
 
-pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
+pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, PictureError> {
     let head = Head::read(bytes)?;
     head.turn.size(head.size).check_limit(limit)?;
     let (shown, colors) = stretches(bytes)?;
@@ -319,17 +320,20 @@ pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
         .set_max_width(head.size.width as usize)
         .set_max_height(head.size.height as usize)
         .jpeg_set_out_colorspace(ColorSpace::RGBA);
-    let mut decoder = JpegDecoder::new_with_options(Chain::new(&shown), options);
-    decoder.decode_headers().map_err(|_| head.refusal())?;
+    let mut decoder = JpegDecoder::new_with_options(Chain::new(&shown, watch), options);
+    // SAFETY: the decoder does not leave this function, and starts no thread.
+    decoder.set_cancel(unsafe { watch.lend() });
+    let refused = |_| watch.or(head.refusal());
+    decoder.decode_headers().map_err(refused)?;
     // Of three colours that are red, green and blue already it makes nothing else.
     if decoder.input_colorspace() == Some(ColorSpace::RGB) {
         decoder.set_options(options.jpeg_set_out_colorspace(ColorSpace::RGB));
         let from = pixels.len();
-        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(|_| head.refusal())?;
+        decoder.decode_into(&mut memory::as_bytes(&mut pixels)[from..]).map_err(refused)?;
         drop(decoder);
         memory::settle::<3>(&mut pixels, |[red, green, blue]| memory::opaque(red, green, blue));
     } else {
-        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(|_| head.refusal())?;
+        decoder.decode_into(memory::as_bytes(&mut pixels)).map_err(refused)?;
         drop(decoder);
         memory::settle::<4>(&mut pixels, |[red, green, blue, _]| memory::opaque(red, green, blue));
     }

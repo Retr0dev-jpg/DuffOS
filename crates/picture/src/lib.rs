@@ -28,6 +28,9 @@
 //!   of it, is not looked at. Of what cameras write about a photograph it is only
 //!   how it has to be turned.
 //!
+//! A large photograph takes a while. A program that has a window to look after
+//! reads it with [`decode_while`], which asks again and again whether to go on.
+//!
 //! There is no floating point in it. Colours are taken as they are in the file:
 //! profiles of colours are not followed.
 
@@ -42,6 +45,7 @@ mod jpeg;
 mod memory;
 mod png;
 mod turn;
+mod watch;
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -49,6 +53,7 @@ use core::fmt;
 use duffos_lang::t;
 
 pub use gif::Animation;
+use watch::Watch;
 
 /// A picture, row by row from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -134,11 +139,23 @@ pub fn probe(bytes: &[u8]) -> Option<(Format, Size)> {
 /// colours a third more than that. A photograph that has to be turned to the side
 /// is in memory twice while that is done.
 pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
+    decode_while(bytes, limit, &mut || true)
+}
+
+/// Reads a picture as [`decode`] does, as long as whoever waits for it wants it.
+///
+/// `go_on` is called again and again while the picture is read, so that somebody
+/// with a window can look after it in between. If it says no, that is the end, with
+/// [`PictureError::Stopped`]. It is called after at most 4 KB of a PNG, a thousand
+/// squares of a JPEG and 64 K pixels of the others: at a large photograph some
+/// hundred times.
+pub fn decode_while(bytes: &[u8], limit: Size, go_on: &mut dyn FnMut() -> bool) -> Result<Picture, PictureError> {
+    let watch = &Watch::new(go_on);
     match Format::of(bytes) {
-        Some(Format::Png) => png::decode(bytes, limit),
-        Some(Format::Jpeg) => jpeg::decode(bytes, limit),
-        Some(Format::Gif) => gif::decode(bytes, limit),
-        Some(Format::Bmp) => bmp::decode(bytes, limit),
+        Some(Format::Png) => png::decode(bytes, limit, watch),
+        Some(Format::Jpeg) => jpeg::decode(bytes, limit, watch),
+        Some(Format::Gif) => gif::decode(bytes, limit, watch),
+        Some(Format::Bmp) => bmp::decode(bytes, limit, watch),
         None => Err(other_kind(bytes).map_or(PictureError::Unknown, PictureError::NotSupported)),
     }
 }
@@ -180,6 +197,8 @@ pub enum PictureError {
     NotSupported(&'static str),
     /// There is not enough memory.
     NoMemory,
+    /// Whoever wanted it does not want it any more.
+    Stopped,
 }
 
 impl PictureError {
@@ -198,6 +217,7 @@ impl fmt::Display for PictureError {
             PictureError::Damaged(why) => write!(f, "it is damaged ({why})"),
             PictureError::NotSupported(what) => write!(f, "this kind of file is not read here ({what})"),
             PictureError::NoMemory => f.write_str("there is not enough memory for it"),
+            PictureError::Stopped => f.write_str("nobody waits for it any more"),
         }
     }
 }

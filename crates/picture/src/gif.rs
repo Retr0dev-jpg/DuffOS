@@ -10,6 +10,7 @@ use core::ops::Range;
 use weezl::decode::Decoder;
 use weezl::{BitOrder, LzwStatus};
 
+use crate::watch::Watch;
 use crate::{Picture, PictureError, Size, memory};
 
 /// How far the name of the format goes; the version is behind it.
@@ -208,8 +209,8 @@ pub fn size(bytes: &[u8]) -> Result<Size, PictureError> {
     Head::read(bytes).map(|head| head.size)
 }
 
-pub fn decode(bytes: &[u8], limit: Size) -> Result<Picture, PictureError> {
-    Animation::open(bytes, limit).map(|animation| animation.sheet)
+pub fn decode(bytes: &[u8], limit: Size, watch: &Watch<'_>) -> Result<Picture, PictureError> {
+    Animation::watched(bytes, limit, watch).map(|animation| animation.sheet)
 }
 
 /// The pictures of a GIF, one after the other, as they are to be shown.
@@ -243,6 +244,16 @@ impl<B: AsRef<[u8]>> Animation<B> {
     /// ends the row as if there was nothing behind it, so that what can be
     /// shown is shown.
     pub fn open(bytes: B, limit: Size) -> Result<Self, PictureError> {
+        Self::open_while(bytes, limit, &mut || true)
+    }
+
+    /// The same, as long as whoever waits for it wants it: see
+    /// [`decode_while`](crate::decode_while).
+    pub fn open_while(bytes: B, limit: Size, go_on: &mut dyn FnMut() -> bool) -> Result<Self, PictureError> {
+        Self::watched(bytes, limit, &Watch::new(go_on))
+    }
+
+    fn watched(bytes: B, limit: Size, watch: &Watch<'_>) -> Result<Self, PictureError> {
         if !bytes.as_ref().starts_with(SIGNATURE) {
             return Err(PictureError::Unknown);
         }
@@ -262,7 +273,7 @@ impl<B: AsRef<[u8]>> Animation<B> {
             rounds: 0,
             over: false,
         };
-        animation.waiting = animation.step()?;
+        animation.waiting = animation.step(watch)?;
         if animation.waiting.is_none() { Err(PictureError::ENDS) } else { Ok(animation) }
     }
 
@@ -271,22 +282,36 @@ impl<B: AsRef<[u8]>> Animation<B> {
     /// one stays; a file can also want them without an end. A GIF with a single
     /// picture does not move, whatever it says.
     pub fn next_picture(&mut self) -> Option<(&Picture, u32)> {
+        self.next_picture_while(&mut || true)
+    }
+
+    /// The same, as long as whoever waits for it wants it: see
+    /// [`decode_while`](crate::decode_while). If it was stopped nothing comes any
+    /// more, and what is there is half of two pictures.
+    pub fn next_picture_while(&mut self, go_on: &mut dyn FnMut() -> bool) -> Option<(&Picture, u32)> {
+        let watch = &Watch::new(go_on);
         if self.over {
             return None;
         }
         let ms = match self.waiting.take() {
             Some(ms) => Some(ms),
-            None => match self.step() {
+            None => match self.step(watch) {
                 Ok(Some(ms)) => Some(ms),
-                Ok(None) | Err(_) => self.start_again(),
+                Err(PictureError::Stopped) => None,
+                Ok(None) | Err(_) => self.start_again(watch),
             },
         };
         self.over = ms.is_none();
         Some((&self.sheet, ms?))
     }
 
+    /// The picture that was fetched last, or the first one.
+    pub fn picture(&self) -> &Picture {
+        &self.sheet
+    }
+
     /// Goes back to the first picture, if they are to be shown again.
-    fn start_again(&mut self) -> Option<u32> {
+    fn start_again(&mut self, watch: &Watch<'_>) -> Option<u32> {
         if self.shown < 2 || self.walk.again.is_some_and(|times| self.rounds >= times) {
             return None;
         }
@@ -296,11 +321,11 @@ impl<B: AsRef<[u8]>> Animation<B> {
         self.shown = 0;
         self.last = None;
         self.sheet.pixels.fill(0);
-        self.step().ok().flatten()
+        self.step(watch).ok().flatten()
     }
 
     /// Lays the next picture onto the sheet and says how long it stays.
-    fn step(&mut self) -> Result<Option<u32>, PictureError> {
+    fn step(&mut self, watch: &Watch<'_>) -> Result<Option<u32>, PictureError> {
         let Some(frame) = self.walk.next(self.bytes.as_ref())? else { return Ok(None) };
         // If the file ends in the middle of the pixels, or only the sign is missing
         // that they are over, there is no other picture. For this one it is clear
@@ -320,13 +345,13 @@ impl<B: AsRef<[u8]>> Animation<B> {
             rows(&mut self.sheet, &frame).for_each(|row| self.under.extend_from_slice(row));
         }
         self.last = Some(frame);
-        self.lay(&frame)?;
+        self.lay(&frame, watch)?;
         self.shown += 1;
         Ok(Some(frame.ms))
     }
 
     /// Unpacks the pixels of a picture onto the sheet.
-    fn lay(&mut self, frame: &Frame) -> Result<(), PictureError> {
+    fn lay(&mut self, frame: &Frame, watch: &Watch<'_>) -> Result<(), PictureError> {
         let bytes = self.bytes.as_ref();
         let palette = frame.palette.or(self.palette).ok_or(PictureError::NO_PALETTE)?.read(bytes);
         let &bits = bytes.get(frame.data).ok_or(PictureError::ENDS)?;
@@ -352,6 +377,7 @@ impl<B: AsRef<[u8]>> Animation<B> {
             if filled == row.len() {
                 lay_row(&mut self.sheet, frame, number, &row, &palette);
                 (filled, number) = (0, number + 1);
+                watch.worked(row.len())?;
                 continue;
             }
             match result.status {

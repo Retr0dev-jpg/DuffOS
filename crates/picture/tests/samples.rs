@@ -6,7 +6,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use duffos_fs::crc::Crc32;
-use duffos_picture::{Animation, Format, Picture, PictureError, Size, decode, probe};
+use duffos_picture::{Animation, Format, Picture, PictureError, Size, decode, decode_while, probe};
 
 /// Larger than every sample.
 const LIMIT: Size = Size { width: 1000, height: 1000 };
@@ -668,4 +668,117 @@ fn an_error_has_words() {
     ] {
         assert_eq!(error.to_string(), words);
     }
+}
+
+/// A PNG of three bytes for a pixel that is not packed at all, so that its file is
+/// long: the simplest way there is to write one.
+fn long_png(size: Size, color: impl Fn(u32, u32) -> [u8; 3]) -> Vec<u8> {
+    let mut rows = Vec::new();
+    for y in 0..size.height {
+        rows.push(0);
+        rows.extend((0..size.width).flat_map(|x| color(x, y)));
+    }
+    let mut data = vec![0x78, 0x01];
+    let count = rows.len().div_ceil(0xFFFF);
+    for (index, stored) in rows.chunks(0xFFFF).enumerate() {
+        let length = stored.len() as u16;
+        data.push(u8::from(index + 1 == count));
+        data.extend(length.to_le_bytes());
+        data.extend((!length).to_le_bytes());
+        data.extend(stored);
+    }
+    let (low, high) = rows.iter().fold((1, 0), |(low, high), &byte| ((low + u32::from(byte)) % 65521, (high + low + u32::from(byte)) % 65521));
+    data.extend((high << 16 | low).to_be_bytes());
+
+    let mut head = Vec::new();
+    head.extend(size.width.to_be_bytes());
+    head.extend(size.height.to_be_bytes());
+    head.extend([8, 2, 0, 0, 0]);
+    let mut file = b"\x89PNG\r\n\x1A\n".to_vec();
+    for (name, content) in [(b"IHDR", head), (b"IDAT", data), (b"IEND", Vec::new())] {
+        file.extend((content.len() as u32).to_be_bytes());
+        let mut crc = Crc32::new();
+        crc.add(name);
+        crc.add(&content);
+        file.extend(name);
+        file.extend(content);
+        file.extend(crc.value().to_be_bytes());
+    }
+    file
+}
+
+/// A BMP of three bytes for a pixel, all of them zero.
+fn long_bmp(size: Size) -> Vec<u8> {
+    let row_bytes = (3 * size.width).next_multiple_of(4);
+    let mut file = b"BM\0\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0".to_vec();
+    file.extend(size.width.to_le_bytes());
+    file.extend(size.height.to_le_bytes());
+    file.extend([1, 0, 24, 0]);
+    file.resize(54 + (row_bytes * size.height) as usize, 0);
+    file
+}
+
+/// Reads a file and says how often it was asked whether to go on.
+fn questions(file: &[u8]) -> (Result<Picture, PictureError>, usize) {
+    let mut asked = 0;
+    let result = decode_while(file, LIMIT, &mut || {
+        asked += 1;
+        true
+    });
+    (result, asked)
+}
+
+#[test]
+fn whoever_waits_for_a_picture_is_asked_and_can_say_no() {
+    let size = Size { width: 700, height: 500 };
+    let png = long_png(size, |x, y| [(x * y) as u8, (x + y) as u8, x as u8]);
+    let (picture, asked) = questions(&png);
+    compare("a long PNG", &picture.unwrap(), size, |x, y| [(x * y) as u8, (x + y) as u8, x as u8, 255]);
+    assert!(asked > png.len() / 4096, "{asked}");
+
+    // 800 x 600 pixels: 7,500 squares, or 480,000 pixels.
+    let samples = ["plain.jpg", "plain-steps.jpg", "plain.gif"].map(|name| (name, sample(name)));
+    let made = [("a long PNG", png), ("a long BMP", long_bmp(Size { width: 800, height: 600 }))];
+    for (name, file) in samples.into_iter().chain(made) {
+        let (picture, asked) = questions(&file);
+        assert_eq!(picture, decode(&file, LIMIT), "{name}");
+        assert!(asked >= 5, "{name}: {asked}");
+        for most in (0..asked).step_by(asked.div_ceil(20)) {
+            let mut count = 0;
+            let result = decode_while(&file, LIMIT, &mut || {
+                count += 1;
+                count <= most
+            });
+            assert_eq!(result, Err(PictureError::Stopped), "{name}, after {most}");
+            // Who has said no is not asked again.
+            assert_eq!(count, most + 1, "{name}");
+        }
+    }
+}
+
+#[test]
+fn a_gif_that_moves_can_be_stopped() {
+    let file = sample("plain.gif");
+    assert!(matches!(Animation::open_while(&file[..], LIMIT, &mut || false), Err(PictureError::Stopped)));
+
+    // The same picture twice, one behind the other.
+    let pictures = 13 + 3 * (2 << (file[10] & 7));
+    let end = file.len() - 1;
+    let twice = [&file[..end], &file[pictures..]].concat();
+    let mut animation = Animation::open(&twice[..], LIMIT).unwrap();
+    assert!(animation.next_picture_while(&mut || false).is_some(), "the first one is there already");
+    assert!(animation.next_picture_while(&mut || false).is_none());
+    assert!(animation.next_picture().is_none());
+    let mut animation = Animation::open(&twice[..], LIMIT).unwrap();
+    assert!(animation.next_picture().is_some() && animation.next_picture().is_some());
+}
+
+#[test]
+fn the_picture_of_an_animation_stays_to_be_seen() {
+    let mut animation = Animation::open(sample("moving.gif"), LIMIT).unwrap();
+    let first = animation.picture().clone();
+    assert_eq!(animation.next_picture().map(|(picture, _)| picture.clone()), Some(first.clone()));
+    let second = animation.next_picture().map(|(picture, _)| picture.clone());
+    assert_eq!(Some(animation.picture()), second.as_ref());
+    assert_ne!(*animation.picture(), first);
 }
