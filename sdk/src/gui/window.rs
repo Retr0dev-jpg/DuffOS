@@ -22,8 +22,8 @@
 //! do so, too: the first one that it opens is its main window from then on.
 //!
 //! ```ignore
-//! let main = Window::open()?;
-//! let colours = Window::open_new(&Spec::new(tr("Colours"), (200, 320)).tool())?;
+//! let Some(main) = Window::open() else { return };
+//! let Ok(colours) = Window::open_new(&Spec::new(tr("Colours"), (200, 320)).tool()) else { return };
 //! loop {
 //!     match next_event(&[&main, &colours], None) {
 //!         // The system wants the program to end, whichever window hears of it first.
