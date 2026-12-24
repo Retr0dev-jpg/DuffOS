@@ -6,6 +6,7 @@ use alloc::boxed::Box;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_lang::t;
 use miniz_oxide::deflate::core::{CompressorOxide, TDEFLFlush, TDEFLStatus, compress_to_output, create_comp_flags_from_zip_params};
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
@@ -85,7 +86,7 @@ impl Inflater {
                 Ok(_) | Err(MZError::Buf) if self.from == self.to && self.at < self.end => {}
                 Ok(_) if result.bytes_consumed + result.bytes_written > 0 => {}
                 Ok(_) | Err(MZError::Buf) => return Err(ArchiveError::ENDS),
-                Err(_) => return Err(ArchiveError::Damaged("what is packed in it makes no sense")),
+                Err(_) => return Err(ArchiveError::Damaged(t!("what is packed in it makes no sense"))),
             }
             if result.bytes_written > 0 {
                 return Ok(result.bytes_written);

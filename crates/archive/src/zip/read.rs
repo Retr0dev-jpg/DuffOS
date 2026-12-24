@@ -5,6 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_fs::crc::Crc32;
+use duffos_lang::t;
 
 use super::*;
 use crate::deflate::Inflater;
@@ -14,7 +15,7 @@ use crate::{ArchiveError, Bytes, Entry, Held, MAX_NAME_BYTES, Method, PIECE_BYTE
 /// The longest comment behind an archive.
 const MAX_COMMENT_BYTES: usize = u16::MAX as usize;
 
-const NOT_WHERE_IT_SAYS: ArchiveError = ArchiveError::Damaged("its list of contents is not where it says");
+const NOT_WHERE_IT_SAYS: ArchiveError = ArchiveError::Damaged(t!("its list of contents is not where it says"));
 
 /// What the end of an archive says about it.
 struct Ending {
@@ -57,7 +58,7 @@ fn find_end(bytes: &mut dyn Bytes) -> Result<Ending, ArchiveError> {
     }
     let mut start = [0; 4];
     let begins_like_one = size >= 4 && read_exactly(bytes, 0, &mut start).is_ok() && u32_at(&start, 0) == LOCAL;
-    Err(if begins_like_one { ArchiveError::Damaged("its list of contents is missing") } else { ArchiveError::NotAnArchive })
+    Err(if begins_like_one { ArchiveError::Damaged(t!("its list of contents is missing")) } else { ArchiveError::NotAnArchive })
 }
 
 /// Reads the end of the archive at `place`. `None` if these bytes only look
@@ -231,7 +232,7 @@ pub fn list(bytes: &mut dyn Bytes) -> Result<Vec<Entry>, ArchiveError> {
             CENTRAL => {}
             // A signature under the directory, which nothing writes any more.
             SIGNATURE => break,
-            _ => return Err(ArchiveError::Damaged("its list of contents makes no sense")),
+            _ => return Err(ArchiveError::Damaged(t!("its list of contents makes no sense"))),
         }
         let entry = read_entry(&mut window, &head, &ending)?;
         held.check(&entry.name)?;
@@ -239,7 +240,7 @@ pub fn list(bytes: &mut dyn Bytes) -> Result<Vec<Entry>, ArchiveError> {
         entries.push(entry);
     }
     if held.things as u64 & ending.count_mask != ending.count {
-        return Err(ArchiveError::Damaged("its list of contents is not complete"));
+        return Err(ArchiveError::Damaged(t!("its list of contents is not complete")));
     }
     find_ends(&mut entries, ending.directory)?;
     entries.retain(|entry| !(entry.is_dir && is_the_folder_itself(&entry.name)));
@@ -270,7 +271,7 @@ fn read_entry(window: &mut Window, head: &[u8; CENTRAL_BYTES], ending: &Ending) 
         if short != SEE_64 {
             return Ok(u64::from(short));
         }
-        let (number, rest) = wide.split_first_chunk::<8>().ok_or(ArchiveError::Damaged("a length in it is missing"))?;
+        let (number, rest) = wide.split_first_chunk::<8>().ok_or(ArchiveError::Damaged(t!("a length in it is missing")))?;
         wide = rest;
         Ok(u64::from_le_bytes(*number))
     };
@@ -281,7 +282,7 @@ fn read_entry(window: &mut Window, head: &[u8; CENTRAL_BYTES], ending: &Ending) 
         return Err(ArchiveError::SeveralParts);
     }
     if name.len() > MAX_NAME_BYTES {
-        return Err(ArchiveError::Name { name, why: "it is too long" });
+        return Err(ArchiveError::Name { name, why: t!("it is too long") });
     }
     let slash = name.ends_with('/');
     if slash {
@@ -309,7 +310,7 @@ fn find_ends(entries: &mut [Entry], directory: u64) -> Result<(), ArchiveError> 
         let next = order.get(place + 1).map_or(directory, |&(from, _)| from);
         let entry = &mut entries[order[place].1];
         if entry.to > next {
-            return Err(ArchiveError::Damaged("files in it lie over each other"));
+            return Err(ArchiveError::Damaged(t!("files in it lie over each other")));
         }
         entry.to = next;
     }
@@ -354,13 +355,13 @@ pub fn extract(
         }
         done += count as u64;
         if done > entry.size {
-            return Err(ArchiveError::Damaged("a file in it is longer than it says"));
+            return Err(ArchiveError::Damaged(t!("a file in it is longer than it says")));
         }
         crc.add(&buffer[..count]);
         out(&buffer[..count])?;
     }
     if done < entry.size {
-        return Err(ArchiveError::Damaged("a file in it is shorter than it says"));
+        return Err(ArchiveError::Damaged(t!("a file in it is shorter than it says")));
     }
     if crc.value() != entry.crc { Err(ArchiveError::Checksum) } else { Ok(()) }
 }
@@ -370,12 +371,12 @@ pub(super) fn find_data(bytes: &mut dyn Bytes, entry: &Entry) -> Result<u64, Arc
     let mut head = [0; LOCAL_BYTES];
     read_exactly(bytes, entry.from, &mut head)?;
     if u32_at(&head, 0) != LOCAL {
-        return Err(ArchiveError::Damaged("a file in it is not where the list says"));
+        return Err(ArchiveError::Damaged(t!("a file in it is not where the list says")));
     }
     let behind = LOCAL_BYTES as u64 + u64::from(u16_at(&head, 26)) + u64::from(u16_at(&head, 28));
     let from = entry.from.checked_add(behind).ok_or(ArchiveError::ENDS)?;
     match from.checked_add(entry.packed) {
         Some(end) if end <= entry.to => Ok(from),
-        _ => Err(ArchiveError::Damaged("files in it lie over each other")),
+        _ => Err(ArchiveError::Damaged(t!("files in it lie over each other"))),
     }
 }

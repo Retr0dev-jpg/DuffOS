@@ -48,6 +48,14 @@ pub trait Files {
     fn create_dir(&mut self, path: &str) -> Result<(), FsError>;
     fn remove(&mut self, path: &str) -> Result<(), FsError>;
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+
+    /// As [`Self::rename`], but the file at `from` takes the place of one that
+    /// has the name `to`, and there is no moment without either. For whoever
+    /// writes something anew; the explorer itself never replaces anything.
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        let _ = (from, to);
+        Err(FsError::Unsupported(t!("its file system does not do this")))
+    }
 }
 
 impl<T: FileSystem> Files for T {
@@ -77,6 +85,10 @@ impl<T: FileSystem> Files for T {
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         FileSystem::rename(self, from, to)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        FileSystem::replace(self, from, to)
     }
 }
 

@@ -23,6 +23,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_explorer::names::{check, split};
+use duffos_lang::t;
 
 use crate::{ArchiveError, MAX_ENTRIES, MAX_NAME_BYTES};
 
@@ -75,7 +76,7 @@ fn possible(part: &str) -> Result<String, &'static str> {
         name = name.chars().map(|ch| if ch == '~' { INSTEAD } else { ch }).collect();
     }
     if name.encode_utf16().count() > MAX_PART_UNITS {
-        return Err("it is too long");
+        return Err(t!("it is too long"));
     }
     check(&name)?;
     Ok(name)
@@ -90,28 +91,28 @@ fn possible(part: &str) -> Result<String, &'static str> {
 pub fn safe_name(name: &str) -> Result<String, ArchiveError> {
     let refused = |why| ArchiveError::Name { name: String::from(name), why };
     if name.len() > MAX_NAME_BYTES {
-        return Err(refused("it is too long"));
+        return Err(refused(t!("it is too long")));
     }
     let name_here = with_slashes(name);
     if name_here.starts_with('/') {
-        return Err(refused("it begins at the top of a volume"));
+        return Err(refused(t!("it begins at the top of a volume")));
     }
     if let [letter, b':', ..] = name_here.as_bytes()
         && letter.is_ascii_alphabetic()
     {
-        return Err(refused("it names a drive"));
+        return Err(refused(t!("it names a drive")));
     }
     let mut safe = String::new();
     let mut parts = 0;
     for part in name_here.split('/') {
         match part {
             "" | "." => continue,
-            ".." => return Err(refused("it leads out of the folder")),
+            ".." => return Err(refused(t!("it leads out of the folder"))),
             _ => {}
         }
         parts += 1;
         if parts > MAX_FOLDERS + 1 {
-            return Err(refused("it lies in too many folders"));
+            return Err(refused(t!("it lies in too many folders")));
         }
         if !safe.is_empty() {
             safe.push('/');
@@ -119,14 +120,14 @@ pub fn safe_name(name: &str) -> Result<String, ArchiveError> {
         safe.push_str(&possible(part).map_err(refused)?);
     }
     if safe.is_empty() {
-        return Err(refused("it is empty"));
+        return Err(refused(t!("it is empty")));
     }
     Ok(safe)
 }
 
 /// A name in the form in which the volume compares names: it does not tell
 /// large letters from small ones.
-fn folded(name: &str) -> String {
+pub(crate) fn folded(name: &str) -> String {
     name.chars().flat_map(char::to_lowercase).collect()
 }
 
@@ -159,7 +160,7 @@ impl Folder {
             *number += 1;
             let name = format!("{stem} {number}{ending}");
             if name.encode_utf16().count() > MAX_PART_UNITS {
-                return Err("it is too long");
+                return Err(t!("it is too long"));
             }
             if self.given.insert(folded(&name)) {
                 return Ok(name);

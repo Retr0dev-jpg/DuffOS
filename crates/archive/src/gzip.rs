@@ -15,6 +15,7 @@ use alloc::vec::Vec;
 
 use duffos_fs::Timestamp;
 use duffos_fs::crc::Crc32;
+use duffos_lang::t;
 use duffos_net::time::Zone;
 
 use crate::deflate::{Deflater, Inflater};
@@ -71,7 +72,7 @@ fn read_text(bytes: &mut dyn Bytes, mut at: u64, longest: usize) -> Result<(Vec<
         let end = piece[..count].iter().position(|&byte| byte == 0);
         text.extend_from_slice(&piece[..end.unwrap_or(count)]);
         if text.len() > longest {
-            return Err(ArchiveError::Damaged("the text in front of it has no end"));
+            return Err(ArchiveError::Damaged(t!("the text in front of it has no end")));
         }
         match end {
             Some(end) => return Ok((text, at + end as u64 + 1)),
@@ -85,7 +86,7 @@ fn read_head(bytes: &mut dyn Bytes, from: u64) -> Result<Head, ArchiveError> {
     read_exactly(bytes, from, &mut head)?;
     let flags = head[3];
     if head[2] != DEFLATE || flags & UNKNOWN != 0 {
-        return Err(ArchiveError::NotSupported("a kind of gzip that nobody uses"));
+        return Err(ArchiveError::NotSupported(t!("a kind of gzip that nobody uses")));
     }
     let mut at = from + HEAD_BYTES as u64;
     if flags & EXTRA != 0 {
@@ -201,7 +202,7 @@ impl<'a> Reader<'a> {
             match self.bytes.read_at(at, &mut rest)? {
                 0 => return Ok(()),
                 count if rest[..count].iter().all(|&byte| byte == 0) => at += count as u64,
-                _ => return Err(ArchiveError::Damaged("what stands behind it does not belong there")),
+                _ => return Err(ArchiveError::Damaged(t!("what stands behind it does not belong there"))),
             }
         }
     }

@@ -12,6 +12,8 @@ duffos-fs = { path = "../fs" }
 # What the name of a file may be, as the File Explorer and the other programs
 # have it.
 duffos-explorer = { path = "../explorer" }
+# What it says, in the language in use.
+duffos-lang = { path = "../lang" }
 # Dates as seconds since 1970 and back: tar and gzip write them so.
 duffos-net = { path = "../net" }
 # Packing and unpacking what is called deflate, on which ZIP and gzip rest.

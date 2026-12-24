@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use duffos_fs::Timestamp;
+use duffos_lang::t;
 use duffos_net::time::Zone;
 
 use crate::names::{is_the_folder_itself, safe_name, with_slashes};
@@ -67,6 +68,21 @@ pub trait Source {
 
     /// The tar is at its end: whether what it came from was right.
     fn finish(&mut self) -> Result<(), ArchiveError>;
+}
+
+/// So that whoever has a source can go through it and have it back.
+impl<S: Source + ?Sized> Source for &mut S {
+    fn read(&mut self, buffer: &mut [u8]) -> Result<usize, ArchiveError> {
+        (**self).read(buffer)
+    }
+
+    fn skip(&mut self, count: u64) -> Result<(), ArchiveError> {
+        (**self).skip(count)
+    }
+
+    fn finish(&mut self) -> Result<(), ArchiveError> {
+        (**self).finish()
+    }
 }
 
 /// A tar that is not packed.
@@ -120,34 +136,44 @@ pub struct Reader<S> {
     held: Held,
     left_out: usize,
     finished: bool,
+    /// How many bytes of the tar are behind us once `left` and `zeros` are.
+    place: u64,
 }
 
 impl<S: Source> Reader<S> {
     /// `zone` is that of the clock here: a tar has its times in universal time.
     pub fn new(source: S, zone: Zone) -> Self {
-        Self { source, zone, left: 0, zeros: 0, begun: false, held: Held::default(), left_out: 0, finished: false }
+        Self { source, zone, left: 0, zeros: 0, begun: false, held: Held::default(), left_out: 0, finished: false, place: 0 }
     }
 
     /// The next file or folder, or `None` behind the last one.
     pub fn next_entry(&mut self) -> Result<Option<Entry>, ArchiveError> {
         let mut about = About::default();
+        // Where the first of the heads begins that are about the next thing.
+        let mut from = None;
         while !self.finished {
             self.source.skip(self.left.checked_add(self.zeros).ok_or(ArchiveError::ENDS)?)?;
             (self.left, self.zeros) = (0, 0);
+            let head_from = self.place;
             let Some(head) = self.read_block()? else {
                 self.finished = true;
                 self.source.finish()?;
                 break;
             };
             if !is_head(&head) {
-                return Err(if self.begun { ArchiveError::Damaged("a head in it makes no sense") } else { ArchiveError::NotAnArchive });
+                return Err(if self.begun { ArchiveError::Damaged(t!("a head in it makes no sense")) } else { ArchiveError::NotAnArchive });
             }
             self.begun = true;
+            self.place += BLOCK_BYTES as u64;
             let kind = head[KIND];
             let size = number(&head[SIZE]).and_then(|size| u64::try_from(size).ok());
-            let size = size.ok_or(ArchiveError::Damaged("a length in it makes no sense"))?;
+            let size = size.ok_or(ArchiveError::Damaged(t!("a length in it makes no sense")))?;
             if matches!(kind, ABOUT_THE_NEXT | ABOUT_ALL | LONG_NAME | LONG_LINK) {
                 self.expect(size);
+                // What is about all that follow does not go when the next one goes.
+                if kind != ABOUT_ALL {
+                    from.get_or_insert(head_from);
+                }
                 match kind {
                     ABOUT_THE_NEXT => read_records(&self.read_about(size)?, &mut about)?,
                     LONG_NAME => about.name = Some(unix_text(until_zero(&self.read_about(size)?))),
@@ -158,6 +184,7 @@ impl<S: Source> Reader<S> {
                 continue;
             }
             let about = core::mem::take(&mut about);
+            let from = from.take().unwrap_or(head_from);
             let size = about.size.unwrap_or(size);
             let mut name = with_slashes(&about.name.unwrap_or_else(|| name_in(&head)));
             self.held.check(&name)?;
@@ -166,7 +193,7 @@ impl<S: Source> Reader<S> {
                 // Only the name says it in tars of the first years.
                 FILE | b'\0' | b'7' => name.ends_with('/'),
                 FOLDER => true,
-                SPARSE => return Err(ArchiveError::NotSupported("a file with holes")),
+                SPARSE => return Err(ArchiveError::NotSupported(t!("a file with holes"))),
                 other => {
                     // Links and devices have a length at most for show, but for
                     // links to a file in the same tar.
@@ -183,7 +210,7 @@ impl<S: Source> Reader<S> {
                 name.truncate(name.trim_end_matches('/').len().max(1));
             }
             if name.len() > MAX_NAME_BYTES {
-                return Err(ArchiveError::Name { name, why: "it is too long" });
+                return Err(ArchiveError::Name { name, why: t!("it is too long") });
             }
             let changed = about.changed.or_else(|| number(&head[CHANGED]));
             return Ok(Some(Entry {
@@ -195,8 +222,8 @@ impl<S: Source> Reader<S> {
                 method: Method::Stored,
                 encrypted: false,
                 crc: 0,
-                from: 0,
-                to: 0,
+                from,
+                to: self.place,
                 along: Along::default(),
             }));
         }
@@ -223,6 +250,12 @@ impl<S: Source> Reader<S> {
         Ok(())
     }
 
+    /// How many bytes of the tar the things so far take, and what else stands in
+    /// front of its end: another thing can be put in the place that follows.
+    pub fn place(&self) -> u64 {
+        self.place
+    }
+
     /// How many links, devices and the like were left out so far.
     pub fn left_out(&self) -> usize {
         self.left_out
@@ -232,6 +265,7 @@ impl<S: Source> Reader<S> {
     fn expect(&mut self, size: u64) {
         self.left = size;
         self.zeros = zeros_behind(size);
+        self.place = self.place.saturating_add(size).saturating_add(self.zeros);
     }
 
     /// The next block; `None` at the end of the tar, which is a block of zeros,
@@ -253,7 +287,7 @@ impl<S: Source> Reader<S> {
     /// Reads what stands in front of a file about it.
     fn read_about(&mut self, size: u64) -> Result<Vec<u8>, ArchiveError> {
         if size > MAX_ABOUT_BYTES {
-            return Err(ArchiveError::Damaged("what it says about a file is too long"));
+            return Err(ArchiveError::Damaged(t!("what it says about a file is too long")));
         }
         let mut about = Vec::with_capacity(size as usize);
         self.extract(&mut |piece| {
@@ -314,7 +348,7 @@ fn number(field: &[u8]) -> Option<i64> {
 /// Reads records as the standard has them in front of a file: each is its own
 /// length, a blank, a name, `=`, a value and a line feed.
 fn read_records(mut records: &[u8], about: &mut About) -> Result<(), ArchiveError> {
-    const WRONG: ArchiveError = ArchiveError::Damaged("what it says about a file makes no sense");
+    const WRONG: ArchiveError = ArchiveError::Damaged(t!("what it says about a file makes no sense"));
     let decimal = |text: &[u8]| core::str::from_utf8(text).ok()?.parse::<u64>().ok();
     while !records.is_empty() {
         let blank = records.iter().position(|&byte| byte == b' ').ok_or(WRONG)?;
@@ -333,7 +367,7 @@ fn read_records(mut records: &[u8], about: &mut About) -> Result<(), ArchiveErro
             }
             // What follows is not the file, but the pieces of it that are not
             // zero.
-            key if key.starts_with(b"GNU.sparse.") => return Err(ArchiveError::NotSupported("a file with holes")),
+            key if key.starts_with(b"GNU.sparse.") => return Err(ArchiveError::NotSupported(t!("a file with holes"))),
             _ => {}
         }
     }

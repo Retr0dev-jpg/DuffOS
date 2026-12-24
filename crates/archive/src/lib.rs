@@ -5,6 +5,9 @@
 //! * [`tar`]: tar, which only puts files behind each other.
 //! * [`gzip`]: gzip, which packs one file, most often a tar.
 //! * [`names`]: what the things in an archive may be called on a volume.
+//! * [`volume`]: what a program does with an archive that lies on a volume: say
+//!   what is in it, unpack it into a folder, make one, add to it.
+//! * [`words`]: the words the program Archive is started with.
 //!
 //! An archive comes from anywhere, and what it says about itself may be a
 //! mistake or a trap. So nothing in it is taken for granted:
@@ -33,12 +36,15 @@ pub mod names;
 pub mod tar;
 #[cfg(test)]
 mod testing;
+pub mod volume;
+pub mod words;
 pub mod zip;
 
 use alloc::string::String;
 use core::fmt;
 
 use duffos_fs::Timestamp;
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 use duffos_net::time::{Date, Zone};
 
 pub use names::safe_name;
@@ -189,8 +195,8 @@ pub struct Entry {
     pub encrypted: bool,
     /// The checksum of the bytes, in a ZIP archive.
     crc: u32,
-    /// Where what belongs to the file begins in a ZIP archive, and where the
-    /// next thing does.
+    /// Where what belongs to the file begins in the archive, and where the next
+    /// thing does. In a tar that is packed, they count what comes of it.
     from: u64,
     to: u64,
     along: zip::Along,
@@ -258,13 +264,15 @@ pub enum ArchiveError {
     TooLarge,
     /// A file was shorter than its length said when it was packed.
     Shorter,
-    /// Something in it has a name that is not used.
+    /// Something in it has a name that is not used. The reason is marked for the
+    /// translators where it stands, like those in [`ArchiveError::Damaged`] and
+    /// [`ArchiveError::NotSupported`].
     Name { name: String, why: &'static str },
 }
 
 impl ArchiveError {
     /// What nearly everything comes to that was cut off.
-    const ENDS: Self = ArchiveError::Damaged("it ends too early");
+    const ENDS: Self = ArchiveError::Damaged(t!("it ends too early"));
 }
 
 impl From<Stop> for ArchiveError {
@@ -273,31 +281,41 @@ impl From<Stop> for ArchiveError {
     }
 }
 
+impl Say for ArchiveError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            ArchiveError::Stopped => say!(to, "it was not finished"),
+            ArchiveError::NotAnArchive => say!(to, "it is not an archive"),
+            ArchiveError::Damaged(why) => say!(to, "it is damaged ({why})", why = Word(why)),
+            ArchiveError::Checksum => say!(to, "it is damaged (what was unpacked is not what was packed)"),
+            ArchiveError::Encrypted => say!(to, "it needs a password, which Archive cannot use yet"),
+            ArchiveError::Method(method @ Method::Other(number)) if method.name() == "unknown" => {
+                say!(to, "it is packed in a way that is not known here (number {number})", number = Plain(number))
+            }
+            ArchiveError::Method(method) => {
+                say!(to, "it is packed in a way that is not read here ({method})", method = Plain(method.name()))
+            }
+            ArchiveError::SeveralParts => say!(to, "it is one part of an archive that consists of several files"),
+            ArchiveError::NotSupported(what) => say!(to, "it has something that is not read here ({what})", what = Word(what)),
+            ArchiveError::TooMany => say!(to, "it holds more than {count} files and folders", count = Plain(MAX_ENTRIES)),
+            ArchiveError::TooLarge => say!(to, "it is too large"),
+            ArchiveError::Shorter => say!(to, "a file became shorter while it was read"),
+            ArchiveError::Name { name, why } => {
+                say!(to, "a name in it cannot be used (\"{name}\": {why})", name = Plain(shown(name)), why = Word(why))
+            }
+        }
+    }
+}
+
 impl fmt::Display for ArchiveError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ArchiveError::Stopped => f.write_str("it was not finished"),
-            ArchiveError::NotAnArchive => f.write_str("it is not an archive"),
-            ArchiveError::Damaged(why) => write!(f, "it is damaged ({why})"),
-            ArchiveError::Checksum => f.write_str("it is damaged (what was unpacked is not what was packed)"),
-            ArchiveError::Encrypted => f.write_str("it needs a password, which Archive cannot use yet"),
-            ArchiveError::Method(method @ Method::Other(number)) if method.name() == "unknown" => {
-                write!(f, "it is packed in a way that is not known here (number {number})")
-            }
-            ArchiveError::Method(method) => write!(f, "it is packed in a way that is not read here ({})", method.name()),
-            ArchiveError::SeveralParts => f.write_str("it is one part of an archive that consists of several files"),
-            ArchiveError::NotSupported(what) => write!(f, "it has something that is not read here ({what})"),
-            ArchiveError::TooMany => write!(f, "it holds more than {MAX_ENTRIES} files and folders"),
-            ArchiveError::TooLarge => f.write_str("it is too large"),
-            ArchiveError::Shorter => f.write_str("a file became shorter while it was read"),
-            ArchiveError::Name { name, why } => write!(f, "a name in it cannot be used (\"{}\": {why})", shown(name)),
-        }
+        self.say(&mut Speaker::english(f))
     }
 }
 
 /// A name from an archive as it can be shown: without what is no character to
 /// print, and not longer than a line has room for.
-fn shown(name: &str) -> String {
+pub fn shown(name: &str) -> String {
     const LONGEST: usize = 60;
     let mut shown: String = name.chars().take(LONGEST).map(|ch| if ch.is_control() { '?' } else { ch }).collect();
     if name.chars().nth(LONGEST).is_some() {

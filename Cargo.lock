@@ -386,6 +386,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-explorer",
  "duffos-fs",
+ "duffos-lang",
  "duffos-net",
  "fatfs",
  "miniz_oxide",
