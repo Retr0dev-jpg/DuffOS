@@ -11,13 +11,14 @@
 //! The programs of the system itself ([`SYSTEM`]) are in the list without
 //! a key, in the order of the Menu, and no key puts another file in the
 //! place of one of them: whatever the registry holds, the system can
-//! start its own programs. Three of them are not in the Menu: the
-//! Installer, which is started by opening a package; the Desktop, which
-//! the system starts itself and which draws the icons on the background;
-//! and Message, which other programs start when they have something to
-//! ask. Every key adds a program behind them, and such a program is in the
-//! Menu. What a program is called and which picture stands for it is not
-//! stored here: the file of the program says so itself, in its note.
+//! start its own programs. Some of them are not in the Menu: the
+//! Installer, Archive and Pictures, which are started by opening a file; the
+//! Desktop, which the system starts itself and which draws the icons on the
+//! background; and Message, which other programs start when they have
+//! something to ask. Every key adds a program behind them, and such a
+//! program is in the Menu. What a program is called and which picture stands
+//! for it is not stored here: the file of the program says so itself, in its
+//! note.
 //!
 //! A value that names no program stays in the registry as it is and is
 //! passed over; [`list`] says which values those were.
@@ -45,6 +46,7 @@ pub const INSTALLER: &str = "installer";
 pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
 pub const ARCHIVE: &str = "archive";
+pub const PICTURES: &str = "pictures";
 
 /// A program of the system itself. What its file says about it is repeated
 /// here, for when the file cannot be read; the tool that builds the system
@@ -70,7 +72,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 11] = [
+pub const SYSTEM: [OfTheSystem; 12] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -166,6 +168,15 @@ pub const SYSTEM: [OfTheSystem; 11] = [
         file: "/System/Apps/archive.app",
         name: "Archive",
         icon: "archive",
+        single: false,
+        tool: false,
+        menu: false,
+    },
+    OfTheSystem {
+        id: PICTURES,
+        file: "/System/Apps/pictures.app",
+        name: "Pictures",
+        icon: "#2C7DA0 block 4 8 56 48 7; #F5C552 disc 44 21 6; #FFFFFF line 12 47 26 31 6, line 26 31 36 43 6, line 36 43 42 37 6, line 42 37 52 47 6",
         single: false,
         tool: false,
         menu: false,
@@ -288,7 +299,8 @@ mod tests {
                 "installer",
                 "desktop",
                 "message",
-                "archive"
+                "archive",
+                "pictures"
             ]
         );
         assert!(
@@ -340,12 +352,13 @@ mod tests {
                 "desktop",
                 "message",
                 "archive",
+                "pictures",
                 "clock",
                 "peek"
             ]
         );
-        assert_eq!(known[11].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[12].file, "/samples/peek.app");
+        assert_eq!(known[12].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[13].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -372,7 +385,8 @@ mod tests {
                 "installer",
                 "desktop",
                 "message",
-                "archive"
+                "archive",
+                "pictures"
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -408,10 +422,11 @@ mod tests {
                 "desktop",
                 "message",
                 "archive",
+                "pictures",
                 "fine"
             ]
         );
-        assert_eq!(known[11].file, "/a.app");
+        assert_eq!(known[12].file, "/a.app");
         let told: Vec<String> = unusable
             .iter()
             .map(|unusable| unusable.key.clone())

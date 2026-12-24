@@ -151,7 +151,7 @@ impl Identity {
             file: String::from(own.file),
             title: String::from(own.name),
             name: own.name.to_lowercase(),
-            icon: Icon::from_name(own.icon).unwrap_or(Icon::Program),
+            icon: Icon::from_description(own.icon).unwrap_or(Icon::Program),
             icon_text: String::from(own.icon),
             single: own.single,
             asks_for_window: true,

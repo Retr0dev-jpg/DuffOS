@@ -1,0 +1,47 @@
+Pictures
+========
+
+Pictures shows the files whose names end with
+
+  .jpg, .jpeg    what cameras and telephones make
+  .png           pictures of screens, drawings, and what has holes
+  .gif           small pictures, some of which move
+  .bmp           pictures that are not packed
+
+Open one in the File Explorer, or start Pictures and press "Open...". It
+is shown as large as there is room, and never larger than it is. A
+photograph is turned as the camera was held. The bar below it says what
+the file is called, how large the picture is in pixels, in how many
+percent of that it is shown, and which one of the folder it is.
+
+Keys
+
+  Left, Right         the picture before, the next one of the folder
+  +, -                larger, smaller
+  0                   the actual size: one pixel of the picture is one of
+                      the screen
+  F                   as large as there is room
+  R                   turn it to the right
+  Shift and an arrow  move a picture that is larger than the window
+  Space               stop a picture that moves, or let it go on
+
+  Ctrl+O              open another picture
+  Ctrl+C              copy the file, to be pasted in the File Explorer
+  Delete              put the file into the Recycle Bin and go on with the
+                      next one
+  Alt+Enter           what is known about the file
+  F10                 the menu, as the right mouse button opens it. "Open
+                      with..." opens the picture in another program
+
+The wheel of the mouse makes a picture larger and smaller at the place
+under the pointer, and what is larger than the window is moved with the
+left button held down. A file that is dropped on the window is opened.
+
+Turning changes how a picture is shown, and not its file. Where a picture
+has holes there are squares in two colours.
+
+A picture is unpacked in memory, and takes four bytes for each pixel: a
+photograph with 12 million of them 48 MB, and some kinds of JPEG for a
+moment two or three times as much. If the computer does not have that,
+Pictures says so. Files from telephones that end with .heic, and .webp,
+.tif and .svg, are kinds of pictures it cannot show yet.

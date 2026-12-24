@@ -140,6 +140,8 @@ const ARCHIVES: [(&str, &str); 4] =
 const TEXT_PROGRAM: &str = "notepad";
 /// The program that opens packages if nothing else is set.
 const PACKAGE_PROGRAM: &str = "installer";
+/// The program that opens pictures if nothing else is set.
+const PICTURE_PROGRAM: &str = "pictures";
 /// The program that opens archives if nothing else is set.
 const ARCHIVE_PROGRAM: &str = "archive";
 
@@ -172,7 +174,7 @@ fn known(ending: &str) -> Kind {
     } else if TEXT.contains(&ending) {
         (Name::Known(t!("Text file")), "text-file", Content::Text, Some(TEXT_PROGRAM))
     } else if PICTURES.contains(&ending) {
-        (Name::Known(t!("Picture")), "pictures", Content::Any, None)
+        (Name::Known(t!("Picture")), "pictures", Content::Any, Some(PICTURE_PROGRAM))
     } else if let Some((_, name)) = ARCHIVES.iter().find(|(known, _)| *known == ending) {
         (Name::Known(name), "archive", Content::Any, Some(ARCHIVE_PROGRAM))
     } else if ending.is_empty() {
@@ -313,8 +315,8 @@ mod tests {
         assert_eq!(ending("Command Prompt.LINK"), SHORTCUT);
         let picture = of("png", nothing);
         assert_eq!(
-            (picture.name, picture.icon.as_str(), picture.content, picture.program),
-            (Name::Known("Picture"), "pictures", Content::Any, None)
+            (picture.name, picture.icon.as_str(), picture.content, picture.program.as_deref()),
+            (Name::Known("Picture"), "pictures", Content::Any, Some("pictures"))
         );
 
         let archive = of("tgz", nothing);
