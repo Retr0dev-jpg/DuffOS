@@ -26,6 +26,8 @@ wait-serial "shell? /> " 20
 line "/samples/faults.app edges"
 wait-serial "shell| faults: I waited nearly for ever, and each time only until something came." 60
 wait-serial "shell| faults: {n} calls were answered, to {n} threads, and I am still here." 60
+# The windows of the program go a moment after it, and until then the keys are for them.
+wait-aside "desktop| focus 2 Command Prompt" 20
 wait-serial "shell? /> " 20
 line "crash event"
 wait-serial "shell| Waiting for a key, nearly for ever." 20

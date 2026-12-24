@@ -34,6 +34,8 @@ key ret
 wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
 key ret
+# The window goes a moment after the program, and until then the keys are for it.
+wait-aside "desktop| focus 2 Command Prompt" 10
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-exit 60
