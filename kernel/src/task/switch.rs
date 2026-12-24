@@ -7,7 +7,9 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use super::{SCHEDULER, TASK_SLOTS, UserTask, exit};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::{self, Area, Registers};
+use crate::arch::gate;
 use crate::arch::gdt;
+use crate::arch::interrupts::InterruptFrame;
 use crate::arch::percpu::{self, PerCpu};
 use crate::arch::speculation;
 use crate::mm::tlb::{self, SpaceId};
@@ -17,6 +19,8 @@ use crate::time::Patience;
 /// How long the stack of a task may still be in use after the task was found
 /// ready to run. It takes the processor that leaves it a few instructions.
 const PATIENCE_MS: u64 = 10_000;
+/// The flags with which a program begins: interrupts are on, and one bit is always set.
+const INTERRUPTS_ON: u64 = 0x202;
 /// The register that says where the segment register FS points.
 const MSR_FS_BASE: u32 = 0xC000_0100;
 
@@ -132,7 +136,7 @@ global_asm!(
     duffos_enter_user:
         push {user_data}
         push rsi
-        push 0x202
+        push {flags}
         push {user_code}
         push rdi
         mov rdi, rdx
@@ -152,6 +156,7 @@ global_asm!(
         xor r15d, r15d
         iretq
     "#,
+    flags = const INTERRUPTS_ON,
     user_data = const gdt::USER_DATA_SELECTOR,
     user_code = const gdt::USER_CODE_SELECTOR,
 );
@@ -288,7 +293,33 @@ pub(super) extern "sysv64" fn task_start() -> ! {
         // they are wrong after all, the program faults in ring 3 and is
         // ended like any other that does. Nothing on this stack is needed
         // again: the next entry into the kernel starts at its top.
-        unsafe { duffos_enter_user(user.rip, user.rsp, user.argument, user.second) }
+        unsafe { enter_user(user.rip, user.rsp, user.argument, user.second) }
     }
     exit()
+}
+
+/// Leaves for ring 3, on the way that the kernel takes: the first instruction of the program
+/// is at `rip`, its stack pointer is `rsp`, and the two others are its first two arguments.
+///
+/// # Safety
+///
+/// Interrupts must be masked, the address space of the program must be loaded, both addresses
+/// must lie in its part, and nothing on this stack may be needed again.
+pub unsafe fn enter_user(rip: u64, rsp: u64, argument: u64, second: u64) -> ! {
+    // SAFETY, for both: guaranteed by the caller.
+    if !gate::is_used() {
+        unsafe { duffos_enter_user(rip, rsp, argument, second) }
+    }
+    // As above: with interrupts on, and with nothing of the kernel's in any register.
+    let frame = InterruptFrame {
+        rip,
+        rsp,
+        rdi: argument,
+        rsi: second,
+        rflags: INTERRUPTS_ON,
+        cs: gdt::USER_CODE_SELECTOR as u64,
+        ss: gdt::USER_DATA_SELECTOR as u64,
+        ..InterruptFrame::default()
+    };
+    unsafe { gate::leave(&frame) }
 }

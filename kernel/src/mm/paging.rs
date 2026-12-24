@@ -35,6 +35,11 @@
 //! No kernel mapping carries the user bit on any level, and a mapping of a
 //! program carries it on every level.
 //!
+//! On a processor that lets programs read what their tables forbid, a program runs with
+//! another top-level table, which has nearly nothing of the kernel ([`super::split`]). The
+//! one described here is loaded whenever the kernel runs, there too. The frame of every
+//! top-level table has an even number because of that.
+//!
 //! The firmware has an address space of its own as well, for the moments in which
 //! the kernel asks it for something: [`super::firmware`].
 //!
@@ -68,6 +73,7 @@ use duffos_lang::{Say, Speaker, say};
 use super::image::KernelImage;
 use super::memmap::{PAGE_SIZE, PhysicalMemoryMap, Region, RegionKind};
 use super::phys;
+use super::split;
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::drivers::framebuffer::FramebufferInfo;
@@ -236,6 +242,9 @@ struct PageTables {
     active: bool,
     /// The top-level tables of the programs, which follow the kernel's.
     user_roots: [UserRoot; MAX_USER_SPACES],
+    /// If programs have a second top-level table ([`super::split`]), where the tables of
+    /// what it shows of the kernel begin; zero if they have none.
+    shown: u64,
 }
 
 /// The tables of a program that hold entries of the kernel.
@@ -485,7 +494,7 @@ pub fn build(
     let no_execute = extended >= 0x8000_0001 && cpu::cpuid(0x8000_0001, 0).edx & (1 << 20) != 0;
     let has_pat = cpu::cpuid(1, 0).edx & (1 << 16) != 0;
 
-    let root = phys::alloc_zeroed_frame().ok_or(MapError::OutOfMemory)?;
+    let root = phys::alloc_zeroed_even_beyond(0, false).ok_or(MapError::OutOfMemory)?;
     let mut tables = PageTables {
         root,
         levels,
@@ -494,6 +503,7 @@ pub fn build(
         identity_limit: 0,
         active: false,
         user_roots: [UserRoot::NONE; MAX_USER_SPACES],
+        shown: 0,
     };
 
     // Identity map: all RAM, and at least the low 4 GiB where firmware tables
@@ -636,6 +646,8 @@ pub struct UserLayout {
     pub levels: u8,
     /// Whether the CPU supports the no-execute bit.
     pub no_execute: bool,
+    /// Whether a program has a second top-level table to run with ([`super::split`]).
+    pub split: bool,
 }
 
 /// How the address spaces of programs are laid out on this machine, or why
@@ -657,12 +669,33 @@ pub fn user_layout() -> Result<UserLayout, MapError> {
     Ok(UserLayout {
         levels: tables.levels,
         no_execute: tables.no_execute,
+        split: tables.shown != 0,
     })
+}
+
+/// Programs have two top-level tables from here on, and what the second one shows of the
+/// kernel is in tables that begin with the empty one at `frame`. For [`super::split`] alone.
+pub(super) fn set_shown(frame: u64) -> Result<(), MapError> {
+    let mut guard = TABLES.lock();
+    let tables = active_tables(&mut guard)?;
+    if tables.shown != 0 || tables.user_roots.iter().any(|user| user.root != 0) {
+        return Err(MapError::NotReady);
+    }
+    tables.shown = frame;
+    Ok(())
+}
+
+/// Where those tables begin, and the bits of an entry there with the rights `protection`.
+pub(super) fn shown(protection: Protection) -> Result<(u64, u64), MapError> {
+    let mut guard = TABLES.lock();
+    let tables = active_tables(&mut guard)?;
+    if tables.shown == 0 { Err(MapError::NotReady) } else { Ok((tables.shown, tables.leaf_bits(protection))) }
 }
 
 /// Makes the two fresh, zero-filled frames `root` and `low` the top of a
 /// program's address space: fills them with the entries of the kernel and
-/// keeps them up to date from here on. With four levels `low` is `root`.
+/// keeps them up to date from here on. With four levels `low` is `root`. If programs have a
+/// second top-level table, there is one more such frame behind each of the two.
 ///
 /// Returns the name by which the address space can be loaded. Fails if
 /// [`MAX_USER_SPACES`] spaces exist.
@@ -677,7 +710,8 @@ pub(super) fn adopt_user_root(root: u64, low: u64) -> Result<SpaceId, MapError> 
     let slot = tables.user_roots.iter().position(|user| user.root == 0).ok_or(MapError::OutOfMemory)?;
     // SAFETY: all four are page table frames, identity mapped: two of the
     // kernel's tables, and two that the caller has just allocated and that
-    // nothing else refers to yet. The lock keeps the kernel's from changing.
+    // nothing else refers to yet, like those behind them. The lock keeps the kernel's
+    // from changing.
     unsafe {
         if levels == 5 {
             core::ptr::copy_nonoverlapping(tables.root as *const u64, root as *mut u64, 512);
@@ -690,6 +724,9 @@ pub(super) fn adopt_user_root(root: u64, low: u64) -> Result<SpaceId, MapError> 
         core::ptr::copy_nonoverlapping(kernel_low as *const u64, low as *mut u64, 512);
         for index in USER_ENTRIES {
             (low as *mut u64).add(index).write(0);
+        }
+        if tables.shown != 0 {
+            split::fill(root, low, tables.shown);
         }
     }
     tables.user_roots[slot] = UserRoot { root, low };

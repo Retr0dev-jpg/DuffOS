@@ -6,8 +6,13 @@
 //! itself, when it starts and again if it starts anew, because the registers for
 //! it are its own. (A computer can have two kinds of cores.)
 //!
-//! Three of the guards are not a matter of a register that is set once:
+//! These of the guards are not a matter of a register that is set once:
 //!
+//! * where a program must not have the kernel in its tables, where IBRS has to be set on
+//!   every way in, and where the buffers have to be emptied before a program goes on, the
+//!   kernel takes another way in and out ([`super::gate`]). Whether it does is decided on the
+//!   first processor, before anything runs that could be guarded against ([`join`]); each
+//!   processor says for itself which of the three it is;
 //! * before another program runs, the processor forgets what it has learned from
 //!   the one before ([`switch`], from the task switch);
 //! * the kernel waits after it has checked a number of a program and before it
@@ -22,12 +27,11 @@
 //!   of a text that is written with `{:?}`. Only test builds do that with a text of
 //!   a program.
 //!
-//! What is not done yet: the kernel is in the tables of every program, nothing
-//! empties the buffers on the way to a program, and where IBRS has to be set on
-//! every way in, it is not. All three belong to the way in and out of the kernel.
-//! Nor is anything done about the returns of the kernel where a program can teach
-//! the processor where they lead. The log names what the processor would need of
-//! them.
+//! What is not done: nothing helps against returns of the kernel where a program can teach
+//! the processor where they lead. The log says so where it is open. And a processor that has
+//! nothing to do halts with IBRS on and with its buffers as they are. If its core has another
+//! thread, a program that runs there meanwhile is slowed down by the one, and on some
+//! processors could find in the other what the kernel did last before it halted.
 
 use core::arch::asm;
 use core::sync::atomic::Ordering;
@@ -35,11 +39,17 @@ use core::sync::atomic::Ordering;
 use duffos_kcore::speculation::{self, Branch, Cpu, Lfence, Measures, Remedy};
 
 use super::cpu::{self, IrqGuard};
+use super::gate::{self, GuardedBranches};
 use super::percpu::{self, PerCpu};
 use super::smp;
+use crate::mm::paging::MapError;
 
 /// What a processor does with branches, a bit for each.
-const SPEC_CTRL: u32 = 0x48;
+///
+/// No emulator has this register. Test builds can take another one in its place that every
+/// processor has and that this kernel does not use (`swapgs` would), to see that it holds what
+/// it should at every moment.
+pub(super) const SPEC_CTRL: u32 = if cfg!(feature = "stand-in-guards") { 0xC000_0102 } else { 0x48 };
 /// In the kernel it does not use what it has learned in programs.
 const IBRS: u64 = 1 << 0;
 /// The threads of a core learn apart from each other.
@@ -70,7 +80,30 @@ const FORGET_BRANCHES: u8 = 1 << 0;
 const FORGET_RETURNS: u8 = 1 << 1;
 
 fn detect() -> Cpu {
-    Cpu::of(|leaf, part| cpu::cpuid(leaf, part).into(), || cpu::try_rdmsr(ARCH_CAPABILITIES))
+    let mut cpu = Cpu::of(|leaf, part| cpu::cpuid(leaf, part).into(), || cpu::try_rdmsr(ARCH_CAPABILITIES));
+    if cfg!(feature = "stand-in-guards") {
+        cpu.bits.ibrs = true;
+        cpu.bits.ibpb = true;
+        cpu.bits.stibp = true;
+        cpu.bits.threads = true;
+        cpu.bits.empties_buffers = true;
+    }
+    cpu
+}
+
+/// Decides which way into the kernel all processors take, by what this one needs, which is the
+/// first, and has it take that way. There must be no program yet, and no other processor.
+/// After a failure there must never be one.
+pub fn choose_way() -> Result<(), MapError> {
+    let needs = speculation::measures(&detect());
+    if needs.on_every_way() { gate::init(needs.split_tables) } else { Ok(()) }
+}
+
+/// Tells a processor that has just started what to do, and returns whether it gets what it
+/// needs. One that needs something on every way in that the first one did not need does not.
+pub fn join() -> bool {
+    let needs = apply();
+    (gate::is_used() || !needs.on_every_way()) && (gate::splits_tables() || !needs.split_tables)
 }
 
 /// Sets bits of a register, unless they are set, and returns whether they are.
@@ -105,7 +138,7 @@ pub fn apply() -> Measures {
             now.lfence = Lfence::Uncertain;
         }
         if now.branch == Branch::AutomaticIbrs && !set(EFER, AUTOMATIC_IBRS)
-            || now.branch == Branch::IbrsOnce && !set(SPEC_CTRL, IBRS)
+            || matches!(now.branch, Branch::IbrsOnce | Branch::Ibrs) && !set(SPEC_CTRL, IBRS)
         {
             now.branch = Branch::Missing;
         }
@@ -128,6 +161,15 @@ pub fn apply() -> Measures {
         forget |= FORGET_RETURNS;
     }
     percpu::this().forget.store(forget, Ordering::Relaxed);
+    if gate::is_used() {
+        let mut branches = GuardedBranches::default();
+        if now.branch == Branch::Ibrs {
+            // SAFETY: the register was written a moment ago.
+            branches.in_kernel = unsafe { cpu::rdmsr(SPEC_CTRL) };
+            branches.in_programs = branches.in_kernel & !IBRS;
+        }
+        gate::guard(branches, now.buffers == Remedy::Offered);
+    }
     now
 }
 

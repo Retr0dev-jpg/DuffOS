@@ -307,7 +307,9 @@ pub const NUMBERS: &[Number] = numbers! {
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],
     // Security and users.
-    2 => [test::GUARD_QUESTIONS],
+    2 => [
+        test::GUARD_QUESTIONS, test::GATE, test::GATE_PLACES, test::GATE_FAULT, test::GATE_NMI, test::GATE_REFUSED,
+    ],
     // The network.
     2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
     // Power.

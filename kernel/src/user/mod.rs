@@ -47,6 +47,8 @@ mod access;
 mod stress_test;
 #[cfg(feature = "crash-test")]
 mod crash_test;
+#[cfg(feature = "crash-test")]
+pub mod gate_test;
 mod disks;
 mod ending;
 mod fault;
@@ -131,6 +133,8 @@ pub enum InitError {
     Segments,
     /// The address space has no room for the part of the programs.
     Layout(MapError),
+    /// The processor needs guards on every way in that cannot be set up.
+    Guards(MapError),
 }
 
 impl fmt::Display for InitError {
@@ -139,6 +143,9 @@ impl fmt::Display for InitError {
             InitError::Segments => f.write_str("the CPU does not accept the segments of the programs"),
             InitError::Layout(error) => {
                 write!(f, "the part of the address space that is meant for programs is not free ({error})")
+            }
+            InitError::Guards(error) => {
+                write!(f, "this processor needs guards on every way into the kernel, which cannot be set up ({error})")
             }
         }
     }
@@ -152,6 +159,7 @@ pub fn init() -> Result<UserSpace, InitError> {
     }
     let layout = paging::user_layout().map_err(InitError::Layout)?;
     let protection = cpu::protect_from_programs();
+    speculation::choose_way().map_err(InitError::Guards)?;
     let measures = speculation::apply();
     let registers = fpu::init();
     let reserved = crate::mm::user::init();

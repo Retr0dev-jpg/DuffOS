@@ -19,8 +19,14 @@
 //!
 //! The descriptor table and the TSSs each have pages of their own, with
 //! nothing else in them. The CPU reads both while a program runs, so an
-//! address space that leaves the rest of the kernel out has to map them, and
-//! what lay beside them would be mapped with them.
+//! address space that leaves the rest of the kernel out has to map them
+//! ([`pages`]), and what lay beside them would be mapped with them.
+//!
+//! Where the kernel takes the careful way in ([`super::gate`]), a TSS says other
+//! stacks, small ones that such an address space maps as well, and the scheduler
+//! puts the stack of the task into the page they are in. The tops of the emergency
+//! stacks stay where they are, in the first slots of the table, and those of the small
+//! ones are in slots of their own.
 //!
 //! The order of the segments (kernel code, kernel data, user data, user
 //! code) is the one the `syscall` and `sysret` instructions expect, so that
@@ -29,6 +35,7 @@
 use core::arch::asm;
 use core::mem::size_of;
 
+use super::gate;
 use super::percpu::{self, MAX_CPUS};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::sync::HardwareCell;
@@ -55,6 +62,9 @@ pub const IST_DOUBLE_FAULT: u8 = 1;
 pub const IST_NMI: u8 = 2;
 /// Interrupt Stack Table slot used by the machine check handler.
 pub const IST_MACHINE_CHECK: u8 = 3;
+/// How far behind each of those is the slot with the small stack on which the careful
+/// way in begins.
+pub const IST_OF_THE_GATE: u8 = EMERGENCY_STACK_COUNT as u8;
 
 /// Emergency stacks of a processor, one for each of the slots above.
 pub const EMERGENCY_STACK_COUNT: usize = 3;
@@ -128,14 +138,17 @@ static EMERGENCY_STACKS: [HardwareCell<EmergencyStack>; EMERGENCY_STACK_COUNT] =
     HardwareCell::new(EmergencyStack([0; IST_STACK_SIZE])),
 ];
 
+// All four say that they have been used. The CPU writes that into a descriptor that does
+// not say it yet when it loads the segment, and it may do so while a program runs whose
+// address space maps this table to be read only.
 /// 64-bit ring 0 code segment: present, executable, readable, long mode.
-const KERNEL_CODE_DESCRIPTOR: u64 = 0x00AF_9A00_0000_FFFF;
+const KERNEL_CODE_DESCRIPTOR: u64 = 0x00AF_9B00_0000_FFFF;
 /// Ring 0 data segment: present, writable.
-const KERNEL_DATA_DESCRIPTOR: u64 = 0x00CF_9200_0000_FFFF;
+const KERNEL_DATA_DESCRIPTOR: u64 = 0x00CF_9300_0000_FFFF;
 /// Ring 3 data segment: present, writable.
-const USER_DATA_DESCRIPTOR: u64 = 0x00CF_F200_0000_FFFF;
+const USER_DATA_DESCRIPTOR: u64 = 0x00CF_F300_0000_FFFF;
 /// 64-bit ring 3 code segment: present, executable, readable, long mode.
-const USER_CODE_DESCRIPTOR: u64 = 0x00AF_FA00_0000_FFFF;
+const USER_CODE_DESCRIPTOR: u64 = 0x00AF_FB00_0000_FFFF;
 
 /// The number of the processor whose task register holds `selector`.
 #[inline]
@@ -144,7 +157,7 @@ pub fn cpu_of_task_register(selector: u32) -> usize {
 }
 
 /// The selector of the TSS of a processor.
-const fn tss_selector(cpu: usize) -> usize {
+pub(super) const fn tss_selector(cpu: usize) -> usize {
     FIRST_TSS_SELECTOR + cpu * TSS_DESCRIPTOR_BYTES
 }
 
@@ -273,12 +286,55 @@ pub unsafe fn load(cpu: usize) {
 /// its last byte.
 ///
 /// Called by the scheduler at every task switch, with interrupts masked. This
-/// is the only place that knows where the CPU looks for it.
+/// is the only place that knows where the CPU looks for it, or the careful way in
+/// that the kernel takes instead.
+#[inline]
 pub fn set_kernel_stack(top: u64) {
+    if gate::is_used() {
+        gate::set_kernel_stack(top);
+        return;
+    }
     // SAFETY: a processor only writes to its own TSS, and with interrupts
     // masked it does one thing at a time. The CPU itself only reads the field
     // when an interrupt takes it out of ring 3, which cannot happen here.
     unsafe { (*TSS.get()).0[percpu::index()].0.privilege_stacks[0] = top };
+}
+
+/// Enters the small stacks of the careful way in ([`gate`]) into the TSS of a processor:
+/// `entry` for whatever interrupts a program, for good, and one for each of the emergency
+/// stacks.
+///
+/// # Safety
+///
+/// No program may run on the processor before it uses the table of interrupts that goes with
+/// these stacks, nobody else may work on its TSS at the same time, and the stacks must stay
+/// where they are for good.
+pub unsafe fn set_stacks_of_the_gate(cpu: usize, entry: u64, emergency: [u64; EMERGENCY_STACK_COUNT]) {
+    // SAFETY: the CPU reads none of these fields before a program runs or the other table of
+    // interrupts is in use, and nobody else writes them, as the caller has made sure.
+    unsafe {
+        let tss = &raw mut (*TSS.get()).0[cpu].0;
+        (*tss).privilege_stacks[0] = entry;
+        for (slot, top) in emergency.into_iter().enumerate() {
+            (*tss).interrupt_stacks[IST_OF_THE_GATE as usize + slot] = top;
+        }
+    }
+}
+
+/// The tops of the emergency stacks of a processor, which has been prepared.
+pub fn emergency_stacks(cpu: usize) -> [u64; EMERGENCY_STACK_COUNT] {
+    // SAFETY: these fields are written once, before the processor uses its TSS, and only read
+    // afterwards. Those of a processor that was never prepared are zero.
+    let stacks = unsafe { (*TSS.get()).0[cpu].0.interrupt_stacks };
+    core::array::from_fn(|slot| stacks[slot])
+}
+
+/// The pages of the descriptor table and those of the TSSs, as addresses and numbers of pages.
+pub fn pages() -> [(u64, usize); 2] {
+    [
+        (GDT.get() as u64, size_of::<DescriptorTable>() / PAGE_SIZE as usize),
+        (TSS.get() as u64, size_of::<TaskStates>() / PAGE_SIZE as usize),
+    ]
 }
 
 /// Reads back from the CPU what it makes of the two segments of the
@@ -301,11 +357,11 @@ pub fn user_segments_usable() -> bool {
         }
         (found != 0).then_some(rights)
     };
-    // Bits 8 to 15 are the access byte: present, level 3, code or data.
+    // Bits 8 to 15 are the access byte: present, level 3, code or data, and used.
     // Bit 21 marks 64-bit code.
-    let code = rights(USER_CODE_SELECTOR).is_some_and(|rights| rights >> 8 & 0xFF == 0xFA || rights >> 8 & 0xFF == 0xFB);
+    let code = rights(USER_CODE_SELECTOR).is_some_and(|rights| rights >> 8 & 0xFF == 0xFB);
     let long = rights(USER_CODE_SELECTOR).is_some_and(|rights| rights & 1 << 21 != 0);
-    let data = rights(USER_DATA_SELECTOR).is_some_and(|rights| rights >> 8 & 0xFF == 0xF2 || rights >> 8 & 0xFF == 0xF3);
+    let data = rights(USER_DATA_SELECTOR).is_some_and(|rights| rights >> 8 & 0xFF == 0xF3);
     code && long && data
 }
 
@@ -335,11 +391,7 @@ pub fn is_loaded() -> bool {
 /// processor.
 pub fn is_emergency_stack(address: u64) -> bool {
     (0..MAX_CPUS).any(|cpu| {
-        // SAFETY: the stacks in a TSS are written once, before its processor
-        // uses it, and only read afterwards. Those of a processor that was
-        // never prepared are zero.
-        let stacks = unsafe { (*TSS.get()).0[cpu].0.interrupt_stacks };
-        stacks
+        emergency_stacks(cpu)
             .into_iter()
             .any(|top| top != 0 && (top - IST_STACK_SIZE as u64..=top).contains(&address))
     })

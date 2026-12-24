@@ -5,8 +5,8 @@ option cpu Nehalem
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Identified CPU (GenuineIntel"
-expect-serial "[  OK  ] Guarded against speculation (bounds: lfence; branches: a filled return buffer)"
-expect-serial "[ INFO ] Left open to speculation: Meltdown (the pages of the kernel are in the tables of every program)"
+expect-serial "[  OK  ] Guarded against speculation (Meltdown: separate page tables; bounds: lfence; branches: a filled return buffer)"
+expect-serial "[ INFO ] Programs run without the kernel in their page tables, but for {n} pages that lead into it"
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20

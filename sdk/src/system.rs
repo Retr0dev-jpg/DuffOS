@@ -476,6 +476,29 @@ pub mod test {
         ask(test::ACPI_EVENT, number.into(), times.into()).map(|_| ())
     }
 
+    /// Addresses of parts of the kernel, in the order that [`test::GATE_PLACES`] says.
+    pub fn places() -> Result<[u64; test::GATE_PLACE_COUNT], Error> {
+        let mut places = [0u64; test::GATE_PLACE_COUNT];
+        // The kernel fills in all of it.
+        ask(test::GATE, test::GATE_PLACES, places.as_mut_ptr() as u64).map(|_| places)
+    }
+
+    /// The error code of the page fault that has ended the program with the number `program`.
+    pub fn error_code_of(program: u64) -> Result<u64, Error> {
+        ask(test::GATE, test::GATE_FAULT, program)
+    }
+
+    /// Sends the other processors interrupts that cannot be masked, for so many milliseconds. They
+    /// come back. The log says where they came, and the answer is how many there were.
+    pub fn send_nmis(milliseconds: u16) -> Result<u64, Error> {
+        ask(test::GATE, test::GATE_NMI, milliseconds as u64)
+    }
+
+    /// The kernel has the processor go on where it refuses to. Does not come back where it works.
+    pub fn leave_for_nowhere() -> Result<(), Error> {
+        ask(test::GATE, test::GATE_REFUSED, 0).map(|_| ())
+    }
+
     /// Keeps every processor busy for `seconds` with tasks that start and end,
     /// memory and locks, and halts all but the first one `restarts` times in
     /// between and starts them again. Returns how often it was all done. A

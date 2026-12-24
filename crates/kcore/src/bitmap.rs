@@ -109,6 +109,31 @@ impl<'a> FrameBitmap<'a> {
         None
     }
 
+    /// Allocates a frame with an even number and, if `pair` is set, the one after it
+    /// too. Returns the number of the first.
+    pub fn alloc_even(&mut self, pair: bool) -> Option<usize> {
+        /// The bits of the frames with even numbers.
+        const EVEN: u64 = 0x5555_5555_5555_5555;
+        let word_count = self.words.len();
+        for step in 0..word_count {
+            let index = (self.hint + step) % word_count;
+            let word = self.words[index];
+            // No frame beyond the last one is ever free, so none is found here.
+            let first = if pair { word & word >> 1 & EVEN } else { word & EVEN };
+            if first != 0 {
+                let frame = index * 64 + first.trailing_zeros() as usize;
+                self.set_used(frame);
+                self.free -= 1;
+                if pair {
+                    self.set_used(frame + 1);
+                    self.free -= 1;
+                }
+                return Some(frame);
+            }
+        }
+        None
+    }
+
     /// Allocates `count` contiguous frames whose numbers are all below
     /// `limit`, with the first frame a multiple of `align` (in frames).
     /// The lowest suitable run is chosen.
@@ -177,6 +202,36 @@ mod tests {
         let mut words = [0u64; 2];
         let bitmap = FrameBitmap::new(&mut words, 1000);
         assert_eq!(bitmap.frame_count(), 128);
+    }
+
+    #[test]
+    fn even_frames_come_alone_or_with_their_neighbour() {
+        let mut words = [0u64; 4];
+        let mut bitmap = FrameBitmap::new(&mut words, 201);
+        // 5 to 8, 63 to 65, 127, and the last one there is, whose neighbour is none.
+        bitmap.mark_free(5, 4);
+        bitmap.mark_free(63, 3);
+        bitmap.mark_free(127, 1);
+        bitmap.mark_free(200, 5);
+        assert_eq!(bitmap.free_count(), 9);
+
+        // 5 and 6 are neighbours, and so are 63 and 64, but the first is odd.
+        assert_eq!(bitmap.alloc_even(true), Some(6));
+        assert_eq!(bitmap.alloc_even(true), Some(64));
+        assert_eq!(bitmap.alloc_even(true), None);
+        assert_eq!(bitmap.free_count(), 5);
+        assert_eq!([bitmap.is_free(6), bitmap.is_free(7), bitmap.is_free(64), bitmap.is_free(65)], [false; 4]);
+
+        assert_eq!(bitmap.alloc_even(false), Some(8));
+        assert_eq!(bitmap.alloc_even(false), Some(200));
+        assert_eq!(bitmap.alloc_even(false), None);
+        assert_eq!(bitmap.free_count(), 3);
+
+        // What is left are the odd ones, and a pair that came back is found again.
+        bitmap.free(6, 2).unwrap();
+        assert_eq!(bitmap.alloc_even(true), Some(6));
+        assert_eq!((0..3).map(|_| bitmap.alloc().unwrap() % 2).sum::<usize>(), 3);
+        assert_eq!(bitmap.free_count(), 0);
     }
 
     #[test]

@@ -26,7 +26,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::arch::percpu::{self, PerCpu, State};
-use crate::arch::{apic, cpu, gdt};
+use crate::arch::{apic, cpu, gate, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::serial;
 use crate::gui::canvas::{Canvas, Rect};
@@ -635,6 +635,9 @@ pub fn fatal_exception(frame: &InterruptFrame) -> ! {
     let _ = writeln!(report, "Location: RIP {}", CodeAddress(frame.rip));
     if gdt::is_emergency_stack(frame.rsp) {
         let _ = writeln!(report, "          (the fault happened on an emergency stack)");
+    }
+    if gate::is_on_the_way(frame.rip) {
+        let _ = writeln!(report, "          (this is on the way into the kernel or out of it)");
     }
     print_task(report);
     let _ = writeln!(report);

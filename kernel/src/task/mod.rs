@@ -99,6 +99,8 @@ use crate::util::FixedString;
 pub use duffos_kcore::sched::Level;
 pub use selftest::{self_test, self_test_levels};
 pub use switch::set_base;
+#[cfg(feature = "crash-test")]
+pub use switch::enter_user;
 use switch::{CONTEXTS, Switch, switch_to, task_start};
 
 /// Most tasks that can exist at the same time, without the idle tasks.

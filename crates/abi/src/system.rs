@@ -321,4 +321,27 @@ pub mod test {
     pub const FIRMWARE_WRITTEN_TO: u64 = 2;
     /// For [`FIRMWARE`]: its code runs while the kernel has its own page tables.
     pub const FIRMWARE_OUTSIDE: u64 = 3;
+    /// `(which, ...)`: what there is to see of the way into the kernel and out of it.
+    pub const GATE: u64 = 18;
+    /// For [`GATE`], `(*mut [u64; GATE_PLACE_COUNT])`: the addresses of parts of the kernel,
+    /// zero for one that there is not. First [`GATE_HIDDEN`] of them that a program never needs:
+    /// something in the heap, the stack on which this call runs, code, data, the page tables,
+    /// an emergency stack, and the table of interrupts that the kernel has if programs run with
+    /// its page tables. Then those on the way in, which the processor has to find: the
+    /// code there, the table of interrupts that goes with it, the table of the segments, the task
+    /// state segments, and the entry page of the processor.
+    pub const GATE_PLACES: u64 = 0;
+    /// How many those are.
+    pub const GATE_PLACE_COUNT: usize = 12;
+    /// How many of them, from the first on, are not on the way in.
+    pub const GATE_HIDDEN: usize = 7;
+    /// For [`GATE`], `(program)`: the error code of the page fault that has ended the program with
+    /// this number. Answers [`crate::Error::NotFound`] if none has, or if another program was
+    /// ended by one since. Bit 0 says that the page was there.
+    pub const GATE_FAULT: u64 = 1;
+    /// For [`GATE`], `(milliseconds)`: sends the other processors NMIs that come back, for so
+    /// long, and says in the log where they came. Answers how many there were.
+    pub const GATE_NMI: u64 = 2;
+    /// For [`GATE`]: the way out leads where the processor refuses to go.
+    pub const GATE_REFUSED: u64 = 3;
 }

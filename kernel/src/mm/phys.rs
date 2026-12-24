@@ -132,6 +132,25 @@ pub fn alloc_zeroed_frame_beyond(kept: usize) -> Option<u64> {
     Some(address)
 }
 
+/// Allocates a frame filled with zeros whose number is even, if more than `kept` are
+/// free, or with `pair` two of them, the second right after the first. For the tables
+/// that CR3 leads to: see [`super::split`].
+pub fn alloc_zeroed_even_beyond(kept: usize, pair: bool) -> Option<u64> {
+    let frames = if pair { 2 } else { 1 };
+    let frame = {
+        let mut allocator = ALLOCATOR.lock();
+        let bitmap = allocator.as_mut()?;
+        if bitmap.free_count() < kept.saturating_add(frames) {
+            return None;
+        }
+        bitmap.alloc_even(pair)?
+    };
+    let address = frame as u64 * PAGE_SIZE;
+    // SAFETY: as above.
+    unsafe { core::ptr::write_bytes(address as *mut u8, 0, frames * PAGE_SIZE as usize) };
+    Some(address)
+}
+
 /// Allocates `count` physically contiguous frames that lie entirely below
 /// `below`, aligned to `align_frames` frames. Used for DMA buffers.
 pub fn alloc_contiguous(count: usize, align_frames: usize, below: u64) -> Option<u64> {

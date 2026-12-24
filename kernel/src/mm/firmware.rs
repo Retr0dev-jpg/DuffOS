@@ -64,7 +64,10 @@ pub fn build(layout: &Layout) -> Result<(u64, usize), MapError> {
         no_execute: kernel.no_execute,
         own: Vec::new(),
     };
-    tables.root = tables.new_table()?;
+    // Its frame has an even number, as that of every top-level table ([`super::split`]).
+    tables.own.try_reserve(1).map_err(|_| MapError::OutOfMemory)?;
+    tables.root = phys::alloc_zeroed_even_beyond(0, false).ok_or(MapError::OutOfMemory)?;
+    tables.own.push(tables.root);
     paging::copy_kernel_root(tables.root);
     let mapped = if [HEAP_BASE, STACKS_BASE].into_iter().all(|address| tables.leads_on(address)) {
         layout.pieces.iter().try_for_each(|piece| tables.map(piece))

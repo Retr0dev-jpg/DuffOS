@@ -28,7 +28,7 @@
 //! needs, from what its maker has published. The one that the kernel runs on
 //! need not give everything: an old one learns the registers for it from new
 //! microcode, and may not have got it. What is left open then is for the log
-//! ([`Measures::open`]), as is what the kernel does not do yet.
+//! ([`Measures::open`]).
 //!
 //! Not looked at: reads that overtake a write to the same place ("variant 4"),
 //! because they show a program only what is its own; what the memory of devices
@@ -224,7 +224,8 @@ pub enum Branch {
     NotNeeded,
     /// The processor would need something and has nothing to offer.
     Missing,
-    /// IBRS, which has to be set again on every way into the kernel.
+    /// IBRS, which has to be set again on every way into the kernel, and is taken back
+    /// on every way out: it would slow programs down.
     Ibrs,
     /// IBRS, set once.
     IbrsOnce,
@@ -335,6 +336,15 @@ pub fn measures(cpu: &Cpu) -> Measures {
     }
 }
 
+impl Measures {
+    /// Whether some of it has to be done on every way into the kernel and on every way
+    /// out: then the kernel takes its careful one. The others keep the short one, which
+    /// costs nothing.
+    pub fn on_every_way(&self) -> bool {
+        self.split_tables || self.branch == Branch::Ibrs || self.buffers == Remedy::Offered
+    }
+}
+
 /// What there is against each of the holes, for the log. Those that are left open
 /// are not named here: see [`Measures::open`].
 impl fmt::Display for Measures {
@@ -342,14 +352,13 @@ impl fmt::Display for Measures {
         if self.branch == Branch::NotNeeded {
             return f.write_str("this processor needs nothing");
         }
-        if !self.split_tables {
-            f.write_str("Meltdown: not affected; ")?;
-        }
+        f.write_str(if self.split_tables { "Meltdown: separate page tables; " } else { "Meltdown: not affected; " })?;
         if self.lfence != Lfence::Uncertain {
             f.write_str("bounds: lfence; ")?;
         }
         f.write_str("branches: ")?;
         for (holds, name) in [
+            (self.branch == Branch::Ibrs, "IBRS on every way in, "),
             (self.branch == Branch::IbrsOnce, "IBRS, "),
             (self.branch == Branch::AutomaticIbrs, "automatic IBRS, "),
             (self.history == Remedy::Offered, "BHI_DIS_S, "),
@@ -358,7 +367,11 @@ impl fmt::Display for Measures {
             f.write_str(if holds { name } else { "" })?;
         }
         f.write_str("a filled return buffer")?;
-        f.write_str(if self.buffers == Remedy::NotNeeded { "; buffers: not affected" } else { "" })
+        f.write_str(match self.buffers {
+            Remedy::NotNeeded => "; buffers: not affected",
+            Remedy::Offered => "; buffers: emptied on every way out",
+            Remedy::Missing => "",
+        })
     }
 }
 
@@ -372,9 +385,7 @@ impl Measures {
     pub fn open(&self) -> impl Iterator<Item = &'static str> {
         let guesses = self.branch != Branch::NotNeeded;
         [
-            (self.split_tables, "Meltdown (the pages of the kernel are in the tables of every program)"),
             (self.lfence == Lfence::Uncertain, "bounds (the processor needs to be told that `lfence` waits, and does not take it)"),
-            (self.branch == Branch::Ibrs, "branches in the kernel (IBRS is not set on every way in)"),
             (
                 self.branch == Branch::Missing,
                 "branches in the kernel (the processor offers no IBRS; newer firmware may bring it)",
@@ -385,7 +396,6 @@ impl Measures {
             ),
             (self.returns, "returns in the kernel (a program can teach this processor where they lead)"),
             (guesses && !self.ibpb, "branches of another program (the processor offers no IBPB; newer firmware may bring it)"),
-            (self.buffers == Remedy::Offered, "buffers (they are not emptied on the way to a program)"),
             (
                 self.buffers == Remedy::Missing,
                 "buffers (the processor offers nothing to empty them; newer firmware may bring it)",
@@ -632,6 +642,22 @@ mod tests {
     }
 
     #[test]
+    fn the_careful_way_is_for_those_that_need_something_on_it() {
+        assert!(measures(&intel(0x3C, 0, NOTHING)).on_every_way());
+        assert!(OPEN_INTEL.on_every_way());
+        let nothing = Measures { split_tables: false, branch: Branch::IbrsOnce, buffers: Remedy::NotNeeded, ..OPEN_INTEL };
+        assert!(!nothing.on_every_way());
+        // Each of the three is reason enough.
+        assert!(Measures { split_tables: true, ..nothing }.on_every_way());
+        assert!(Measures { branch: Branch::Ibrs, ..nothing }.on_every_way());
+        assert!(Measures { buffers: Remedy::Offered, ..nothing }.on_every_way());
+        // What the processor does not offer cannot be done on any way.
+        assert!(!Measures { branch: Branch::Missing, buffers: Remedy::Missing, ..nothing }.on_every_way());
+        assert!(!measures(&intel(0x1C, 0, NOTHING)).on_every_way());
+        assert!(!measures(&amd(0x17, 0x31, NOTHING)).on_every_way());
+    }
+
+    #[test]
     fn a_processor_nobody_has_said_anything_about_is_taken_for_open() {
         let unknown = Cpu { vendor: Vendor::Other, ..intel(0x3C, 0, NOTHING) };
         assert_eq!(measures(&unknown), OPEN_INTEL_OLD_MICROCODE);
@@ -794,13 +820,17 @@ mod tests {
         assert_eq!(
             says(OPEN_INTEL_OLD_MICROCODE),
             expect(
-                "bounds: lfence; branches: a filled return buffer",
-                "Meltdown; branches in the kernel; branches of another program; buffers"
+                "Meltdown: separate page tables; bounds: lfence; branches: a filled return buffer",
+                "branches in the kernel; branches of another program; buffers"
             )
         );
         assert_eq!(
             says(OPEN_INTEL),
-            expect("bounds: lfence; branches: IBPB, a filled return buffer", "Meltdown; branches in the kernel; buffers")
+            expect(
+                "Meltdown: separate page tables; bounds: lfence; branches: IBRS on every way in, IBPB, a filled return \
+                 buffer; buffers: emptied on every way out",
+                ""
+            )
         );
         let new = Measures {
             split_tables: false,

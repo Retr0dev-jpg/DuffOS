@@ -4,7 +4,7 @@
 option features test-mirror,start-windows
 option cpu Haswell
 option qemu -smp 4,sockets=1,cores=2,threads=2
-wait-serial "[  OK  ] Guarded against speculation (bounds: lfence; branches: a filled return buffer)" 120
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: separate page tables; bounds: lfence; branches: a filled return buffer)" 120
 wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 60
 wait-serial "[ INFO ] Left open to speculation: branches of the other thread of a core (the processor offers no STIBP; newer firmware may bring it)" 20
 wait-serial "[  OK  ] Verified the processors (" 60

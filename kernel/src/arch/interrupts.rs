@@ -12,12 +12,18 @@
 //! The CPU changes to the kernel stack of the running task before it pushes
 //! anything, so the stub finds itself on a sound stack whatever the program
 //! did to its own.
+//!
+//! That is the short way. Where a processor needs more than that whenever a program
+//! runs or stops running, the kernel takes the careful one ([`super::gate`]) instead.
+//! It has stubs and a table of interrupts of its own, and which table a processor has
+//! loaded decides which way it takes. From [`interrupt_dispatch`] on they are the same.
 
 use core::arch::{asm, global_asm};
 use core::mem::size_of;
 use core::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use super::cpu;
+use super::gate;
 use super::gdt::{self, DescriptorTablePointer, KERNEL_CODE_SELECTOR};
 use crate::irq;
 use crate::sync::HardwareCell;
@@ -85,29 +91,37 @@ pub struct InterruptFrame {
     pub ss: u64,
 }
 
-// Entry stubs. Each stub is padded to 16 bytes, so the stub for vector N is
-// at `duffos_isr_stubs + 16 * N`. Vectors 8, 10-14, 17, 21, 29 and 30 are the
-// exceptions for which the CPU pushes an error code itself.
-global_asm!(
-    r#"
+/// The stub of a vector, as a macro for the assembler, which goes on at `way`. Each stub is
+/// padded to 16 bytes, so the one for vector N is 16 * N bytes behind the first. Vectors 8,
+/// 10-14, 17, 21, 29 and 30 are the exceptions for which the CPU pushes an error code itself.
+macro_rules! duffos_isr_stub {
+    () => {
+        r#"
     .altmacro
-    .macro duffos_isr_stub vector
+    .macro duffos_isr_stub vector, way
         .p2align 4
         .if (\vector == 8) || ((\vector >= 10) && (\vector <= 14)) || (\vector == 17) || (\vector == 21) || (\vector == 29) || (\vector == 30)
         .else
         push 0
         .endif
         push \vector
-        jmp duffos_isr_common
+        jmp \way
     .endm
+"#
+    };
+}
+pub(super) use duffos_isr_stub;
 
+global_asm!(
+    duffos_isr_stub!(),
+    r#"
     .text
     .p2align 4
     .global duffos_isr_stubs
     duffos_isr_stubs:
     .set duffos_isr_vector, 0
     .rept 256
-        duffos_isr_stub %duffos_isr_vector
+        duffos_isr_stub %duffos_isr_vector, duffos_isr_common
         .set duffos_isr_vector, duffos_isr_vector + 1
     .endr
 
@@ -153,6 +167,7 @@ global_asm!(
         pop rax
         add rsp, 16
         iretq
+    .purgem duffos_isr_stub
     .noaltmacro
     "#,
     dispatch = sym interrupt_dispatch,
@@ -205,7 +220,15 @@ impl GateDescriptor {
     }
 }
 
-static IDT: HardwareCell<[GateDescriptor; 256]> = HardwareCell::new([GateDescriptor::MISSING; 256]);
+/// A table of interrupts, alone in its page.
+#[repr(C, align(4096))]
+struct Table([GateDescriptor; 256]);
+
+const NO_TABLE: Table = Table([GateDescriptor::MISSING; 256]);
+/// The table for the short way.
+static IDT: HardwareCell<Table> = HardwareCell::new(NO_TABLE);
+/// That for the careful one ([`gate`]).
+static IDT_OF_THE_GATE: HardwareCell<Table> = HardwareCell::new(NO_TABLE);
 
 /// Signature of a handler of the processor's own interrupts: the timer, errors
 /// of its APIC, and what processors tell each other. Those of devices are in
@@ -220,39 +243,57 @@ static BREAKPOINTS: AtomicU64 = AtomicU64::new(0);
 static SPURIOUS: AtomicU64 = AtomicU64::new(0);
 static UNHANDLED: AtomicU64 = AtomicU64::new(0);
 
-/// Builds and loads the IDT. Every vector gets a gate, so no interrupt can
-/// ever hit a missing descriptor.
+/// Builds both tables and loads the one for the short way. Every vector gets a gate in each,
+/// so no interrupt can ever hit a missing descriptor.
 ///
 /// Must be called once during single-threaded boot, after [`gdt::init`].
 pub fn init() {
     // The symbol is defined by the assembly above; only its address is used.
     let stubs = &raw const duffos_isr_stubs as u64;
-    let idt = IDT.get();
-    for vector in 0..256u64 {
-        let ist = match vector {
-            vector::DOUBLE_FAULT => gdt::IST_DOUBLE_FAULT,
-            vector::NMI => gdt::IST_NMI,
-            vector::MACHINE_CHECK => gdt::IST_MACHINE_CHECK,
-            _ => 0,
-        };
-        // A program that raises any other vector itself gets a general
-        // protection fault, which ends it.
-        let from_programs = vector == SYSCALL_VECTOR as u64;
-        let gate = GateDescriptor::interrupt_gate(stubs + vector * STUB_SIZE, ist, from_programs);
-        // SAFETY: single-threaded boot with interrupts masked; the IDT is not
-        // loaded yet, so nothing reads it concurrently.
-        unsafe { (*idt)[vector as usize] = gate };
+    for (table, stubs, stacks) in [(&IDT, stubs, 0), (&IDT_OF_THE_GATE, gate::code(), gdt::IST_OF_THE_GATE)] {
+        for vector in 0..256u64 {
+            let ist = match vector {
+                vector::DOUBLE_FAULT => gdt::IST_DOUBLE_FAULT + stacks,
+                vector::NMI => gdt::IST_NMI + stacks,
+                vector::MACHINE_CHECK => gdt::IST_MACHINE_CHECK + stacks,
+                _ => 0,
+            };
+            // A program that raises any other vector itself gets a general
+            // protection fault, which ends it.
+            let from_programs = vector == SYSCALL_VECTOR as u64;
+            let gate = GateDescriptor::interrupt_gate(stubs + vector * STUB_SIZE, ist, from_programs);
+            // SAFETY: single-threaded boot with interrupts masked; neither table is
+            // loaded yet, so nothing reads it concurrently.
+            unsafe { (*table.get()).0[vector as usize] = gate };
+        }
     }
     load();
 }
 
-/// Makes this processor use the table. All of them share one.
+/// The table that belongs to the way the kernel takes.
+fn table() -> u64 {
+    if gate::is_used() { table_of_the_gate() } else { IDT.get() as u64 }
+}
+
+/// Address of the table for the short way, for tests.
+#[cfg(feature = "crash-test")]
+pub fn table_of_the_short_way() -> u64 {
+    IDT.get() as u64
+}
+
+/// Address of the table for the careful way.
+pub fn table_of_the_gate() -> u64 {
+    IDT_OF_THE_GATE.get() as u64
+}
+
+/// Makes this processor use the table that belongs to the way the kernel takes. All of them
+/// share it.
 pub fn load() {
     let pointer = DescriptorTablePointer {
-        limit: (size_of::<[GateDescriptor; 256]>() - 1) as u16,
-        base: IDT.get() as u64,
+        limit: (size_of::<Table>() - 1) as u16,
+        base: table(),
     };
-    // SAFETY: the IDT is `static`, and was filled in by `init` before any other
+    // SAFETY: both tables are `static`, and were filled in by `init` before any other
     // processor was started.
     unsafe { asm!("lidt [{}]", in(reg) &pointer, options(readonly, nostack, preserves_flags)) };
 }
@@ -264,7 +305,7 @@ pub fn is_loaded() -> bool {
     // SAFETY: `sidt` stores ten bytes into `pointer`.
     unsafe { asm!("sidt [{}]", in(reg) &mut pointer, options(nostack, preserves_flags)) };
     let base = pointer.base;
-    base == IDT.get() as u64
+    base == table()
 }
 
 /// Installs the handler for an interrupt vector (32..=254).
@@ -308,8 +349,9 @@ pub fn spurious_count() -> u64 {
     SPURIOUS.load(Ordering::Relaxed)
 }
 
-/// Common Rust entry point for every interrupt and exception.
-extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
+/// Common Rust entry point for every interrupt and exception, whichever way the kernel
+/// takes.
+pub(super) extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     let vector = frame.vector;
     // The two low bits of the code segment are the ring the CPU was in.
     let from_program = frame.cs & 3 == 3;
@@ -322,6 +364,10 @@ extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
             // Another processor may be showing the panic screen, and this is how
             // it stops the others.
             crate::panic::stop_for_another();
+            #[cfg(feature = "crash-test")]
+            if crate::user::gate_test::is_expected(frame) {
+                return;
+            }
         }
         if from_program && !machine {
             crate::user::fault(frame);

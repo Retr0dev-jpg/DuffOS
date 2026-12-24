@@ -1,6 +1,6 @@
 //! The start of user space, where the programs run.
 
-use crate::arch::interrupts;
+use crate::arch::{gate, interrupts};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::task;
@@ -33,6 +33,12 @@ pub fn start_user_space() {
         support(space.protection.umip)
     );
     log_ok!("Guarded against speculation ({})", space.measures);
+    if gate::splits_tables() {
+        log_info!(
+            "Programs run without the kernel in their page tables, but for {} pages that lead into it",
+            gate::parts().map(|(_, pages, _)| pages).sum::<usize>()
+        );
+    }
     for hole in space.measures.open() {
         log_info!("Left open to speculation: {hole}");
     }

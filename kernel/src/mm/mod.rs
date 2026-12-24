@@ -5,6 +5,8 @@
 //! * [`paging`]: the kernel page tables,
 //! * [`tlb`]: making the processors forget pages that were taken away,
 //! * [`user`]: the address space of a program,
+//! * [`split`]: the table that a program runs with where it must not have the kernel's
+//!   pages in it,
 //! * [`firmware`]: the address space of the firmware,
 //! * [`heap`]: the kernel heap behind `alloc`,
 //! * [`stacks`]: guarded kernel stacks for tasks,
@@ -20,6 +22,7 @@ pub mod memmap;
 pub mod mmio;
 pub mod paging;
 pub mod phys;
+pub mod split;
 pub mod stacks;
 pub mod tlb;
 pub mod user;

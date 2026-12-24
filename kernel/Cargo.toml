@@ -79,6 +79,11 @@ force-i210 = []
 # Test builds only: sends every network adapter that a driver knows to sleep
 # before the driver gets it, the way some firmware hands it over.
 sleeping-adapter = []
+# Test builds only: takes the processor for one that offers IBRS, IBPB, STIBP and
+# `verw`, which no processor of QEMU does without KVM, and another register for the
+# one that IBRS and STIBP are in, to see that it is right on every way into the
+# kernel and out of it.
+stand-in-guards = []
 # Test builds only: plays to a USB loudspeaker and asks a USB network adapter for
 # frames, to run the streams of the USB driver before there is a driver for either.
 stream-test = []

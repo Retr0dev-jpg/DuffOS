@@ -46,7 +46,7 @@ use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::interrupts::{self, CALL_VECTOR, InterruptFrame, PARK_VECTOR, RESCHEDULE_VECTOR};
 use crate::arch::percpu::{self, MAX_CPUS, State};
 use crate::arch::trampoline::{Trampoline, TrampolineError};
-use crate::arch::{apic, fpu, gdt, speculation};
+use crate::arch::{apic, fpu, gate, gdt, speculation};
 use crate::mm::paging::{self, MapError};
 use crate::mm::stacks::{self, KernelStack};
 use crate::mm::tlb;
@@ -115,6 +115,8 @@ pub enum Trouble {
     NoAnswer,
     /// It cannot do something that the first one can.
     Unlike,
+    /// It needs something on every way into the kernel that the first one does not.
+    Unguarded,
 }
 
 impl fmt::Display for Trouble {
@@ -123,6 +125,7 @@ impl fmt::Display for Trouble {
             Trouble::NoMemory(error) => write!(f, "there is no memory for its stacks ({error})"),
             Trouble::NoAnswer => write!(f, "it did not answer within {} seconds", START_TIMEOUT_MS / 1000),
             Trouble::Unlike => f.write_str("its vector registers are not those of the first one"),
+            Trouble::Unguarded => f.write_str("it needs guards against speculation that the first one does not"),
         }
     }
 }
@@ -193,7 +196,11 @@ fn start(number: usize, trampoline: &Trampoline) -> Result<i64, Trouble> {
             return Ok(ahead);
         }
     }
-    let trouble = if cpu.state() == State::Unlike { Trouble::Unlike } else { Trouble::NoAnswer };
+    let trouble = match cpu.state() {
+        State::Unlike => Trouble::Unlike,
+        State::Unguarded => Trouble::Unguarded,
+        _ => Trouble::NoAnswer,
+    };
     // Back to where it waits to be started, for good: wherever it is, it must not
     // go on there when something else is in that place.
     apic::send_init(apic_id);
@@ -239,6 +246,14 @@ fn equip(number: usize) -> Result<u64, MapError> {
     // SAFETY: the processor has not been started yet, and there is one at a time
     // who starts processors. The stacks are never given back.
     unsafe { gdt::prepare(number, [stacks[1].top, stacks[2].top, stacks[3].top]) };
+    if gate::is_used() {
+        // SAFETY: as above; it loads the table of interrupts that goes with this one before
+        // it runs anything.
+        if let Err(error) = unsafe { gate::prepare(number) } {
+            stacks.into_iter().for_each(KernelStack::free);
+            return Err(error);
+        }
+    }
     task::add_idle_task(number, stack);
     let _ = STACKS[number].set(stack);
     Ok(stack.top)
@@ -260,12 +275,12 @@ extern "sysv64" fn arrive(number: u64) -> ! {
     // mapped by them: they are the ones that it came here with.
     unsafe { paging::activate_on_this_cpu() };
     cpu::protect_from_programs();
-    speculation::apply();
+    let guarded = speculation::join();
     let own = percpu::this();
     let alike = fpu::join_this_cpu();
     apic::init_this_cpu();
-    if !alike {
-        own.set_state(State::Unlike);
+    if !alike || !guarded {
+        own.set_state(if alike { State::Unguarded } else { State::Unlike });
         cpu::halt_forever();
     }
     ROUND.store(0, Ordering::Relaxed);

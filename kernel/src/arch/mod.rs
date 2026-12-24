@@ -8,6 +8,7 @@ pub mod apic;
 pub mod cpu;
 pub mod cpuinfo;
 pub mod fpu;
+pub mod gate;
 pub mod gdt;
 pub mod interrupts;
 pub mod ioapic;

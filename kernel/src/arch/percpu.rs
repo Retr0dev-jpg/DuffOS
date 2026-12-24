@@ -50,6 +50,8 @@ pub enum State {
     Arrived,
     /// It found out that it cannot do what the first one can, and has halted.
     Unlike,
+    /// It found out that it needs guards that the first one does not, and has halted.
+    Unguarded,
     /// It runs tasks, or is about to: nobody gives it up any more.
     Running,
     /// It was told to stop, and will as soon as it is through with its task.
@@ -129,12 +131,13 @@ impl PerCpu {
 
     /// What the processor is doing.
     pub fn state(&self) -> State {
-        const ALL: [State; 7] = [
+        const ALL: [State; 8] = [
             State::Absent,
             State::Parked,
             State::Starting,
             State::Arrived,
             State::Unlike,
+            State::Unguarded,
             State::Running,
             State::Parking,
         ];

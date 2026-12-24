@@ -139,6 +139,8 @@ pub fn fault(frame: &InterruptFrame) -> ! {
         // Ring 3 without a program cannot be: the kernel itself is wrong.
         crate::panic::fatal_exception(frame);
     };
+    #[cfg(feature = "crash-test")]
+    super::gate_test::note_fault(thread.process.id, frame);
     // SAFETY: as in `finish`; the exception came from ring 3, so no lock of
     // the kernel is held.
     unsafe { cpu::enable_interrupts() };

@@ -4,7 +4,8 @@
 //! ([`paging::USER_BASE`] to [`paging::USER_END`]) and every frame mapped
 //! there. Its top-level table also holds the kernel's entries, which
 //! `paging` keeps up to date, so the kernel runs the same in every address
-//! space.
+//! space. Where a program must not run with that one, there is a second one behind it, with
+//! the same entries for the part of the program ([`super::split`]).
 //!
 //! The kernel never reads or writes memory through the addresses of a
 //! program. When a system call passes a pointer, the kernel looks the
@@ -38,6 +39,7 @@ use super::paging::{
     USER_BASE, USER_END, USER_ENTRIES, read_entry, table_index, write_entry,
 };
 use super::phys;
+use super::split;
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu;
 use crate::task;
@@ -70,6 +72,12 @@ pub fn leaves_enough(frames: usize) -> bool {
 /// kept back for the kernel.
 fn alloc_user_frame() -> Option<u64> {
     phys::alloc_zeroed_frame_beyond(RESERVED_FRAMES.load(Ordering::Acquire))
+}
+
+/// The same for a table at the top of an address space, with a second one behind it if `split`
+/// says so.
+fn alloc_top_table(split: bool) -> Option<u64> {
+    phys::alloc_zeroed_even_beyond(RESERVED_FRAMES.load(Ordering::Acquire), split)
 }
 
 /// What a program may do with a page.
@@ -134,6 +142,8 @@ pub struct AddressSpace {
     low: u64,
     /// Whether the CPU supports the no-execute bit.
     no_execute: bool,
+    /// Whether there is a second table behind each of the two, for the program to run with.
+    split: bool,
     /// Frames that hold page tables, the ones above included.
     table_frames: usize,
     /// Pages mapped for the program.
@@ -151,12 +161,14 @@ impl AddressSpace {
     /// hold up to `limit_pages` pages.
     pub fn new(limit_pages: usize) -> Result<Self, UserMapError> {
         let layout = paging::user_layout().map_err(UserMapError::Tables)?;
-        let root = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
+        // The frames of each table at the top: the second one is behind the first.
+        let frames = if layout.split { 2 } else { 1 };
+        let root = alloc_top_table(layout.split).ok_or(UserMapError::OutOfMemory)?;
         let low = if layout.levels == 5 {
-            match alloc_user_frame() {
+            match alloc_top_table(layout.split) {
                 Some(low) => low,
                 None => {
-                    phys::free_frames(root, 1);
+                    phys::free_frames(root, frames);
                     return Err(UserMapError::OutOfMemory);
                 }
             }
@@ -166,9 +178,9 @@ impl AddressSpace {
         let id = match paging::adopt_user_root(root, low) {
             Ok(id) => id,
             Err(error) => {
-                phys::free_frames(root, 1);
+                phys::free_frames(root, frames);
                 if low != root {
-                    phys::free_frames(low, 1);
+                    phys::free_frames(low, frames);
                 }
                 return Err(UserMapError::Tables(error));
             }
@@ -178,7 +190,8 @@ impl AddressSpace {
             root,
             low,
             no_execute: layout.no_execute,
-            table_frames: if low == root { 1 } else { 2 },
+            split: layout.split,
+            table_frames: if low == root { frames } else { 2 * frames },
             pages: 0,
             limit_pages,
         })
@@ -204,9 +217,12 @@ impl AddressSpace {
         self.pages + self.table_frames
     }
 
-    /// Whether `address` is the start of a page in the part of a program.
+    /// Whether `address` is the start of a page in the part of a program. The last page of it
+    /// is none: the address behind it is not one that a processor takes, and a system call from
+    /// the last two bytes would have to return there, which the processor refuses in the
+    /// kernel and not in the program.
     fn is_user_page(address: u64) -> bool {
-        (USER_BASE..USER_END).contains(&address) && address.is_multiple_of(PAGE_SIZE)
+        (USER_BASE..USER_END - PAGE_SIZE).contains(&address) && address.is_multiple_of(PAGE_SIZE)
     }
 
     /// The entry that maps the page at `address`, which must be in the part
@@ -231,8 +247,15 @@ impl AddressSpace {
                 // The leaf decides about writing and running; the levels
                 // above only have to let ring 3 through.
                 value = frame | ENTRY_PRESENT | ENTRY_WRITABLE | ENTRY_USER;
-                // SAFETY: as above; the new table is empty.
-                unsafe { write_entry(entry, value) };
+                // SAFETY: as above; the new table is empty. If there are two tables at the
+                // top, the one with the program's own entries has its second one behind it.
+                unsafe {
+                    if level == 4 && self.split {
+                        split::enter(entry, value, self.no_execute);
+                    } else {
+                        write_entry(entry, value);
+                    }
+                }
             }
             table = value & ENTRY_ADDRESS;
         }
@@ -474,6 +497,10 @@ impl Drop for AddressSpace {
         // From here on nobody loads them. A processor may have them still.
         tlb::leave(self.id);
         paging::release_user_root(self.id);
+        if cfg!(feature = "test-mirror") && self.split {
+            split::check(self.root, self.low, self.pages);
+        }
+        let frames = if self.split { 2 } else { 1 };
         let mut freed = 0;
         for index in USER_ENTRIES {
             // SAFETY: `low` is a page table frame of this address space.
@@ -482,14 +509,14 @@ impl Drop for AddressSpace {
                 freed += Self::free_table(entry & ENTRY_ADDRESS, 3);
             }
         }
-        // The kernel's entries in the two tables at the top lead to tables
+        // The kernel's entries in the tables at the top lead to tables
         // of the kernel, which stay.
         if self.low != self.root {
-            phys::free_frames(self.low, 1);
-            freed += 1;
+            phys::free_frames(self.low, frames);
+            freed += frames;
         }
-        phys::free_frames(self.root, 1);
-        freed += 1;
+        phys::free_frames(self.root, frames);
+        freed += frames;
         debug_assert_eq!(freed, self.frames());
     }
 }
