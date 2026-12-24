@@ -10,6 +10,9 @@ description = "Pages for paper: what a program draws, in the languages printers 
 duffos-gfx = { path = "../gfx" }
 # What people read about a printer, and the marks for the translators.
 duffos-lang = { path = "../lang" }
+# Requests and answers over HTTP, and the way they take.
+duffos-net = { path = "../net" }
+duffos-fetch = { path = "../fetch" }
 # How wide a tab is.
 duffos-text = { path = "../text" }
 

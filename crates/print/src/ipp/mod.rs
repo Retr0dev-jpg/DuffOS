@@ -299,6 +299,15 @@ impl Printer {
         })
     }
 
+    /// The way for a document that is a PDF already, and is not to become a picture. `None` if
+    /// the printer does not read PDF.
+    pub fn way_as_pdf(&self, colours: Colours) -> Option<Way> {
+        let language = Language::Pdf;
+        let format = self.formats.iter().find(|format| format.eq_ignore_ascii_case(language.mime()))?.clone();
+        let colours = if self.colour { colours } else { Colours::Grey };
+        Some(Way { language, format, dpi: DPI, colours, back: Back::Same })
+    }
+
     fn way_by_urf(&self, colours: Colours) -> Option<(u32, Colours, Back)> {
         let has = |name: &str| self.urf.iter().any(|part| part == name);
         // Several resolutions stand in one part, as `RS300-600`.

@@ -31,6 +31,7 @@ extern crate alloc;
 pub mod key;
 pub mod network;
 pub mod old_settings;
+pub mod printers;
 pub mod programs;
 mod search;
 pub mod system;
