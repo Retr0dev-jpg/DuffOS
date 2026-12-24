@@ -49,14 +49,14 @@ pub struct Session {
     events: Vec<Event>,
     pub steps: Vec<Step>,
     /// What the volume held before the first step, and after each of them.
-    trees: Vec<Tree>,
+    pub trees: Vec<Tree>,
     /// How many events there had been before the first step, and after each.
     ends: Vec<usize>,
 }
 
 /// A moment at which the power went.
 pub struct Moment<'a> {
-    session: &'a Session,
+    pub session: &'a Session,
     pub cut: Cut,
     /// How many steps were over.
     pub done: usize,
@@ -175,13 +175,6 @@ impl<'a> Moment<'a> {
     /// What it was to hold after it.
     pub fn after(&self) -> Option<&'a Tree> {
         self.session.trees.get(self.done + 1)
-    }
-
-    /// The step that was just over when the power went, with nothing told to the disk
-    /// since, and what the volume held before it.
-    pub fn just_done(&self) -> Option<(&'a Step, &'a Tree)> {
-        let step = self.done.checked_sub(1).filter(|_| self.is_between())?;
-        Some((&self.session.steps[step], &self.session.trees[step]))
     }
 
     /// What it held after the last step that was one of these, or at the

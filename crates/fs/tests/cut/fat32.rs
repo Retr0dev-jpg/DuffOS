@@ -335,7 +335,9 @@ fn whole_without_a_check(moment: &Moment<'_>, left: &Contents) -> Result<(), Str
 /// of such a step it is not over: what the disk has made of it is seen after that.
 fn moved_and_not_lost(moment: &Moment<'_>, left: &Contents) -> Result<(), String> {
     let going_on = moment.step().map(|step| (step, moment.before()));
-    for (step, before) in going_on.into_iter().chain(moment.just_done()) {
+    let session = moment.session;
+    let just_over = moment.done.checked_sub(1).filter(|_| moment.is_between());
+    for (step, before) in going_on.into_iter().chain(just_over.map(|step| (&session.steps[step], &session.trees[step]))) {
         let (Step::Rename(from, to) | Step::Replace(from, to)) = step else {
             continue;
         };
