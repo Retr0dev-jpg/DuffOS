@@ -69,8 +69,8 @@ openssl pkey -in secure-boot.key | cargo xtask iso --sign-key - --sign-cert secu
 
 This works with `build`, `image`, `iso`, `run`, `vmware` and `dist`. A key without a
 passphrase can be named directly (`--sign-key secure-boot.key`), and the environment
-variables `DUFFOS_SIGN_KEY` and `DUFFOS_SIGN_CERT` take the place of the two options. The
-build says whose key it has used and the SHA-256 of the certificate:
+variables `DUFFOS_SECURE_BOOT_KEY` and `DUFFOS_SECURE_BOOT_CERT` take the place of the two
+options. The build says whose key it has used and the SHA-256 of the certificate:
 
 ```
 Signed the kernel and the boot manager with the key of "Anna's key for Secure Boot"
