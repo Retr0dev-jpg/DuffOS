@@ -484,7 +484,8 @@ pub fn parse_string(bytes: &[u8]) -> Option<UsbString> {
     if bytes.len() < 2 || bytes[1] != descriptor::STRING {
         return None;
     }
-    let length = (bytes[0] as usize).min(bytes.len());
+    // A device may say that its descriptor is shorter than the front of one.
+    let length = (bytes[0] as usize).clamp(2, bytes.len());
     let mut text = UsbString {
         bytes: [0; MAX_STRING],
         len: 0,
@@ -651,6 +652,7 @@ mod tests {
         bytes[0] = 2 + 2 * 6;
         assert_eq!(parse_string(&bytes).unwrap().as_str(), "QEMU");
         assert_eq!(parse_string(&[2, descriptor::STRING]), None);
+        assert_eq!(parse_string(&[0, descriptor::STRING, b'a', 0]), None);
         assert_eq!(parse_string(&[4, descriptor::DEVICE, b'a', 0]), None);
         assert_eq!(parse_string(&[4, descriptor::STRING, b' ', 0]), None);
         // An odd byte at the end and an overlong text are cut off.

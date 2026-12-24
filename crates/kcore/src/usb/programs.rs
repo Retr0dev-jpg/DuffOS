@@ -18,6 +18,9 @@ const RECIPIENT_MASK: u8 = 0x1F;
 const REQUEST_SET_FEATURE: u8 = 3;
 /// Printers: asks what the printer is called and which languages it knows.
 const PRINTER_GET_DEVICE_ID: (u8, u8) = (0xA1, 0);
+/// Printers: forget what you have got. This is how those of the time of USB 1.0 want it
+/// asked: of "something else" than an interface, with its number nevertheless.
+const PRINTER_OLD_SOFT_RESET: (u8, u8) = (0x23, 2);
 
 /// Among [`class::MISCELLANEOUS`]: network adapters that speak RNDIS, as telephones do.
 const RNDIS: u8 = 4;
@@ -48,11 +51,12 @@ pub fn is_for_programs(code: &ClassCode) -> bool {
 /// as well: for that there are calls of their own.
 pub fn may_send(setup: &Setup, code: &ClassCode, number: u8, endpoints: impl IntoIterator<Item = u8>) -> bool {
     let [low, high] = setup.index.to_le_bytes();
+    let of_printers = |known| code.class == class::PRINTER && (setup.request_type, setup.request) == known;
     let is_standard = setup.request_type & TYPE_MASK == 0;
     match setup.request_type & RECIPIENT_MASK {
         0 => is_standard && setup.is_in() && setup.request == REQUEST_GET_DESCRIPTOR,
         RECIPIENT_INTERFACE => {
-            let is_its_own = if code.class == class::PRINTER && (setup.request_type, setup.request) == PRINTER_GET_DEVICE_ID {
+            let is_its_own = if of_printers(PRINTER_GET_DEVICE_ID) {
                 // This one request has the interface in the other half.
                 high == number
             } else {
@@ -64,7 +68,7 @@ pub fn may_send(setup: &Setup, code: &ClassCode, number: u8, endpoints: impl Int
             let changes = is_standard && matches!(setup.request, REQUEST_CLEAR_FEATURE | REQUEST_SET_FEATURE);
             !changes && high == 0 && endpoints.into_iter().any(|address| address == low)
         }
-        _ => false,
+        _ => of_printers(PRINTER_OLD_SOFT_RESET) && setup.index == number.into(),
     }
 }
 
@@ -135,5 +139,16 @@ mod tests {
         // How it is is asked as usual.
         let status = Setup { request_type: 0xA1, request: 1, value: 0, index: 2, length: 1 };
         assert!(may_send(&status, &code(0x07), 2, []));
+    }
+
+    #[test]
+    fn a_printer_can_be_told_to_forget_in_the_old_way() {
+        let forget = |class, request, index| {
+            let setup = Setup { request_type: 0x23, request, value: 0, index, length: 0 };
+            may_send(&setup, &code(class), 2, [])
+        };
+        assert!(forget(0x07, 2, 2));
+        // The same is a request about a port for a hub, and nothing else is let through.
+        assert!(!forget(0xFF, 2, 2) && !forget(0x07, 3, 2) && !forget(0x07, 2, 1) && !forget(0x07, 2, 0x0102));
     }
 }
