@@ -1,0 +1,43 @@
+# Phase 7, step 4.12: a program asks for windows that there cannot be, and for windows that are
+# not its own. Whatever it says, it is refused, and the picture of nobody else has suffered. Then
+# its threads open, use and close windows at the same time, and four programs open as many as
+# they get: 8 for each, and 24 besides the main windows for all of them.
+option qemu -smp 4
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; {n} ms)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "/samples/faults.app windows"
+# Without a window every one of these calls says so.
+wait-serial "shell| faults: asking about a window, and I have none: refused (the program has no window)" 30
+wait-serial "shell| faults: closing a window, and I have none: refused (the program has no window)" 20
+wait-serial "shell| faults: waiting for an event of any window: refused (the program has no window)" 20
+wait-serial "shell| faults: a window of no size: refused (" 20
+wait-serial "shell| faults: a tool of a window that is not there: refused (" 20
+wait-serial "shell| faults: a window as the kernel says: refused (the memory named is not the program's to use)" 20
+wait-serial "[ INFO ] Faults (program {n}) opened its window (window {n})" 20
+wait-serial "shell| faults: drawing into the window of somebody else: refused (the program has no window)" 20
+wait-serial "shell| faults: posting to the window of somebody else: refused (the program has no window)" 20
+wait-serial "shell| faults: closing my main window: refused (" 20
+wait-serial "shell| faults: a window for a call that is about none: refused (the system has no such call)" 20
+wait-serial "[ INFO ] Faults (program {n}) opened another window (window {n})" 20
+wait-serial "shell| faults: 7 more windows, then: refused (" 20
+wait-serial "shell| faults: closing a window that I have closed: refused (the program has no window)" 20
+wait-serial "shell| faults: 32 values posted, then: refused (" 20
+wait-serial "shell| faults: 32 values posted, then: refused (" 20
+wait-serial "shell| faults: 6 threads opened and closed {n} windows and took {n} events; 0 calls had another answer." 60
+wait-serial "shell| faults: four programs opened as many as they got: 8 windows, then: " 60
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "[  OK  ] Stopped faults (window {n})" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot windows-faults
+
+# The end with windows open, while threads wait for what happens to them and draw into them.
+line "crash programs 50 /samples/faults.app windows-leave"
+wait-serial "/samples/faults.app was started 50 times: 50 ended with code 0, 0 in another way, 0 did not start." 300
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped scheduler" 60
