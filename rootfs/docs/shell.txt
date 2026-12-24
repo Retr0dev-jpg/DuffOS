@@ -29,6 +29,9 @@ Commands:
   netstat              list the sockets of the programs
   curl [-I] [-C] [-o <file>] <address>
                        fetch what a web address names (-o: into a file)
+  power [/brightness <0 to 100>]
+                       show the battery, the brightness and the
+                       temperature; set the brightness of the screen
   reboot               restart the computer
   shutdown             turn the computer off
 

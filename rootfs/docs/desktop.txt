@@ -44,6 +44,11 @@ The taskbar
                           than one. Click them for the next one
   the clock               date and time; click it for the list of the
                           notifications
+  the battery             on a computer that has one: how full it is,
+                          and a bolt while the computer is plugged in;
+                          rest the pointer on it to see how long it
+                          lasts, click it for the page "Power" of
+                          Settings
   the bell                there only while there are notifications that
                           left the screen and that you have not seen in
                           the list
@@ -304,6 +309,12 @@ Settings
                           clock
   Date and time           the time from the network, or a date and a
                           time you set; the time zone
+  Power                   the battery and how much it still holds; the
+                          brightness of the screen; what the power
+                          button does, and closing the lid; the per
+                          cent beside the sign of the battery; the
+                          temperature. Each only where the computer has
+                          it
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
@@ -391,11 +402,17 @@ Shutting down
   "reboot" in the Command Prompt. The system closes every program, asks
   about work that is not saved, and writes down every step it takes.
 
-  The power button of the computer does the same as "Shut down". With
-  "reg set 'system/power/power button' = nothing" it does nothing, and
-  with "reg set system/power/lid = shut down" closing the lid of a laptop
-  shuts the computer down, too. Whoever holds the power button for some
-  seconds switches the computer off without the system: nothing is saved.
+  The power button of the computer does the same as "Shut down". The page
+  "Power" of Settings can have it do nothing, and can have the lid of a
+  laptop shut the computer down when it is closed. Whoever holds the power
+  button for some seconds switches the computer off without the system:
+  nothing is saved.
+
+  A battery that comes to its end says so at 10 and at 5 per cent. At 3
+  per cent the computer is shut down as if you had chosen it, with the
+  question about work that is not saved; at 1 per cent it does not wait
+  for the answer any more. A computer that is too hot is shut down in the
+  same way.
 
 When the system stops with an error
 

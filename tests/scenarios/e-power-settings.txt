@@ -1,0 +1,87 @@
+# Phase 7, step 6.11: the page "Power" of Settings on a laptop. A click on the sign of the
+# battery opens it. The brightness goes by the levels of the screen, with the keyboard and
+# with the mouse; what the button and the lid do is chosen from a row of words; the switch
+# puts the per cent beside the sign. What the battery does shows by itself. The page keeps
+# all of this in the registry, but for the brightness, which the system keeps.
+option features test-mirror,start-windows,crash-test
+option acpi-table laptop
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+monitor "o /b 0xe1 87"
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "desktop| battery sign: Battery: 87 %" 20
+wait-serial "shell? /> " 20
+mouse-to 1067 779
+mouse-click
+wait-serial "desktop| battery sign: opens Settings on its page Power" 10
+wait-serial "Started settings (window 3, opening power)" 20
+wait-serial "settings| Power: battery 87 %, brightness 80 %, button shut down, lid nothing, per cent beside the sign no, 40 degrees, keyboard on Pages" 20
+mouse-to 1000 200
+wait-idle
+shot e-power-settings-1
+
+key tab
+wait-serial "40 degrees, keyboard on Brightness" 10
+key right
+wait-serial "settings| Power: battery 87 %, brightness 100 %, " 10
+expect-monitor "i /b 0xe3" "= 0x64"
+key left
+wait-serial "settings| Power: battery 87 %, brightness 80 %, " 10
+key left
+wait-serial "settings| Power: battery 87 %, brightness 60 %, " 10
+expect-monitor "i /b 0xe3" "= 0x3c"
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 60; saved to" 10
+wait-idle
+shot e-power-settings-2-brightness
+key tab
+wait-serial "40 degrees, keyboard on Button" 10
+key right
+wait-serial "button nothing, lid nothing, " 10
+wait-log "[  OK  ] Changed registry (system/power/power button = nothing; saved to" 10
+key tab
+wait-serial "40 degrees, keyboard on Lid" 10
+wait-idle
+shot e-power-settings-3-lid
+key tab
+wait-serial "40 degrees, keyboard on BatteryPercentage" 10
+key spc
+wait-serial "per cent beside the sign yes, " 10
+wait-log "[  OK  ] Changed registry (system/power/battery percentage = yes; saved to" 10
+wait-idle
+shot e-power-settings-4-switch
+
+# The mouse: the track, along it to its left end, and the words.
+mouse-to 540 261
+mouse-click
+wait-serial "settings| Power: battery 87 %, brightness 80 %, " 10
+mouse-drag-to 300 261
+wait-serial "settings| Power: battery 87 %, brightness 10 %, " 10
+expect-monitor "i /b 0xe3" "= 0x0a"
+mouse-to 320 389
+mouse-click
+wait-serial "button nothing, lid shut down, per cent beside the sign yes, 40 degrees, keyboard on Lid" 10
+mouse-to 320 325
+mouse-click
+wait-serial "button shut down, lid shut down, per cent beside the sign yes, 40 degrees, keyboard on Button" 10
+
+# Another accent and the dark. The battery is nearly empty, and it is warm.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+monitor "o /b 0xe1 8"
+monitor "o /b 0xe2 73"
+line "crash event 12"
+wait-aside "settings| Power: battery 8 %, brightness 10 %, button shut down, lid shut down, per cent beside the sign yes, 73 degrees" 30
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+mouse-to 420 389
+wait-idle
+shot e-power-settings-5-dark
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
