@@ -69,6 +69,7 @@
 
 #![no_std]
 
+mod audio;
 pub mod call;
 pub mod contract;
 mod desktop;
@@ -82,6 +83,7 @@ mod system;
 mod threads;
 mod time;
 
+pub use audio::*;
 pub use desktop::*;
 pub use disks::*;
 pub use error::*;
@@ -148,6 +150,8 @@ mod tests {
         assert_eq!(size_of::<NeighbourRecord>(), 4 + 6 + 2 + 4);
         assert_eq!(size_of::<SocketRecord>(), 4 + 2 * 2 + 2 * 4 + 4 + SocketRecord::NAME_BYTES);
         assert_eq!(size_of::<DiskRecord>(), 8 + 6 * 4 + 64 + 32);
+        assert_eq!(size_of::<StreamState>(), 2 * 8 + 4 * 4);
+        assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 24);
     }
 

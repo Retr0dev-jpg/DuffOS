@@ -1,0 +1,211 @@
+//! How far a device is that plays a buffer around and around.
+//!
+//! All it says is a place in the buffer. How many frames it has played in all has
+//! to be made out of that: each look counts how far the place went on, and the
+//! clock says whether it went around more than once since. What a broken device
+//! says must not be believed: a place outside of the buffer, one that does not
+//! move, one that moves faster than time does.
+
+use core::fmt;
+
+use crate::RATE;
+
+/// How many frames are played in a time, given in `ticks` of a clock with `hz` of
+/// them in a second.
+pub fn frames_in(ticks: u64, hz: u64) -> u64 {
+    (u128::from(ticks) * u128::from(RATE) / u128::from(hz.max(1))) as u64
+}
+
+/// After so many frames without any movement a device counts as standing still: a
+/// second. A real one moves every few microseconds. One that a program pretends to
+/// be waits as long as that program does.
+const STANDSTILL: u64 = RATE as u64;
+
+/// Why a device cannot be believed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// It says that it is at this place, behind the end of the buffer.
+    Outside(u32),
+    StandsStill,
+    /// It played so many frames more than time has passed for.
+    TooFast(u64),
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Outside(place) => write!(f, "it says that it is at frame {place}, outside of its buffer"),
+            Self::StandsStill => write!(f, "it does not play on"),
+            Self::TooFast(frames) => write!(f, "it says that it is {frames} frames further than it can be"),
+        }
+    }
+}
+
+/// After so many frames, ten seconds, it is counted anew whether the device is too
+/// fast: its clock and that of the computer never agree entirely.
+const COMPARED_FOR: u64 = 10 * RATE as u64;
+
+/// The way of a device around its buffer.
+#[derive(Debug, Clone)]
+pub struct Laps {
+    /// How many frames the buffer has.
+    len: u64,
+    place: u64,
+    played: u64,
+    /// The time of the last look, and of the last one that saw it move, in frames since
+    /// the device began.
+    looked: u64,
+    moved: u64,
+    /// What it had played at which time, to see from there whether it is too fast.
+    since: (u64, u64),
+}
+
+impl Laps {
+    /// For a device that begins now, at the beginning of a buffer of `len` frames.
+    pub const fn new(len: u32) -> Self {
+        assert!(len > 0);
+        Self { len: len as u64, place: 0, played: 0, looked: 0, moved: 0, since: (0, 0) }
+    }
+
+    /// How many frames were played up to the last look.
+    pub const fn played(&self) -> u64 {
+        self.played
+    }
+
+    /// The device says that it is at `place`, `time` after it began, counted in frames.
+    /// Returns how many it has played.
+    pub fn look(&mut self, place: u32, time: u64) -> Result<u64, Fault> {
+        if u64::from(place) >= self.len {
+            return Err(Fault::Outside(place));
+        }
+        let place = u64::from(place);
+        let passed = time.saturating_sub(self.looked);
+        self.looked = time;
+        let further = (place + self.len - self.place) % self.len;
+        // As many whole laps more as bring it nearest to what the clock says.
+        let laps = (passed.saturating_sub(further) + self.len / 2) / self.len;
+        let gone = further + laps * self.len;
+        let (since, had_played) = self.since;
+        let ahead = (self.played + gone - had_played).saturating_sub(time.saturating_sub(since));
+        // Nearly a whole lap in no time is a small step back: a device may say where it is
+        // a little early and correct itself.
+        let is_a_step_back = further > passed + self.len / 2 && ahead > self.len / 2;
+        if gone == 0 || is_a_step_back {
+            return match time.saturating_sub(self.moved) > STANDSTILL {
+                true => Err(Fault::StandsStill),
+                false => Ok(self.played),
+            };
+        }
+        if ahead > self.len {
+            return Err(Fault::TooFast(ahead));
+        }
+        self.place = place;
+        self.played += gone;
+        self.moved = time;
+        if time.saturating_sub(since) > COMPARED_FOR {
+            self.since = (time, self.played);
+        }
+        Ok(self.played)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 80 ms, and a look every 10.
+    const LEN: u32 = 3840;
+    const STEP: u64 = 480;
+
+    #[test]
+    fn frames_by_the_clock() {
+        assert_eq!(frames_in(2_000_000_000, 2_000_000_000), 48_000);
+        assert_eq!(frames_in(1, 2_000_000_000), 0);
+        assert_eq!(frames_in(62_500, 3_000_000_000), 1);
+        // A year at 5 GHz, and a clock nobody has measured.
+        assert_eq!(frames_in(5_000_000_000 * 31_536_000, 5_000_000_000), 48_000 * 31_536_000);
+        assert_eq!(frames_in(7, 0), 336_000);
+    }
+
+    /// A device whose clock is a little faster than that of the computer, or a little
+    /// slower, over an hour.
+    #[test]
+    fn around_and_around() {
+        for parts in [999_000_u64, 1_000_000, 1_001_000] {
+            let mut laps = Laps::new(LEN);
+            for look in 1..=360_000 {
+                let time = look * STEP;
+                let played = time * parts / 1_000_000;
+                assert_eq!(laps.look((played % u64::from(LEN)) as u32, time), Ok(played), "{parts}");
+            }
+            assert_eq!(laps.played(), 360_000 * STEP * parts / 1_000_000);
+        }
+    }
+
+    /// Nobody looked for a while: the clock says how many laps that were.
+    #[test]
+    fn looks_that_come_late() {
+        let mut laps = Laps::new(LEN);
+        let mut time = 0;
+        for pause in [480, 5_000, 3_840, 100_000, 1, 7_679, 48_000, 480] {
+            time += pause;
+            assert_eq!(laps.look((time % u64::from(LEN)) as u32, time), Ok(time));
+        }
+    }
+
+    /// A machine that is simulated stands still with everything that is outside of it,
+    /// and catches up.
+    #[test]
+    fn a_device_that_stops_for_a_moment() {
+        let mut laps = Laps::new(LEN);
+        assert_eq!(laps.look(480, 480), Ok(480));
+        for look in 2..=7 {
+            assert_eq!(laps.look(480, look * STEP), Ok(480));
+        }
+        assert_eq!(laps.look(3_840 - 10, 3_840), Ok(3_830));
+    }
+
+    #[test]
+    fn a_small_step_back() {
+        let mut laps = Laps::new(LEN);
+        assert_eq!(laps.look(500, 480), Ok(500));
+        assert_eq!(laps.look(490, 485), Ok(500));
+        assert_eq!(laps.look(980, 960), Ok(980));
+    }
+
+    #[test]
+    fn a_device_that_cannot_be_believed() {
+        let mut laps = Laps::new(LEN);
+        assert_eq!(laps.look(LEN, 480), Err(Fault::Outside(LEN)));
+        assert_eq!(laps.look(u32::MAX, 480), Err(Fault::Outside(u32::MAX)));
+        // It stands still: at the beginning, and later.
+        for begun in [0, 480] {
+            let mut laps = Laps::new(LEN);
+            assert_eq!(laps.look(begun as u32, begun), Ok(begun));
+            let fault = (1..).find_map(|look| laps.look(begun as u32, begun + look * STEP).err().map(|fault| (look, fault)));
+            assert_eq!(fault, Some((101, Fault::StandsStill)));
+        }
+        // It runs twice as fast as it should.
+        let mut laps = Laps::new(LEN);
+        let fault = (1..).find_map(|look| laps.look((2 * look * STEP % u64::from(LEN)) as u32, look * STEP).err().map(|fault| (look, fault)));
+        assert_eq!(fault, Some((9, Fault::TooFast(9 * STEP))));
+        // It says anything that comes to its mind: it is never believed for long, and
+        // never counted much further than time went.
+        let mut laps = Laps::new(LEN);
+        let mut place = 1_u32;
+        let fault = (1..1000).find_map(|look| {
+            place = place.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            let fault = laps.look((place >> 8) % LEN, look * STEP).err();
+            assert!(laps.played() <= look * STEP + u64::from(LEN));
+            fault
+        });
+        assert!(matches!(fault, Some(Fault::TooFast(_))), "{fault:?}");
+    }
+
+    #[test]
+    fn faults_in_words() {
+        assert_eq!(Fault::Outside(9999).to_string(), "it says that it is at frame 9999, outside of its buffer");
+        assert_eq!(Fault::StandsStill.to_string(), "it does not play on");
+        assert_eq!(Fault::TooFast(4320).to_string(), "it says that it is 4320 frames further than it can be");
+    }
+}

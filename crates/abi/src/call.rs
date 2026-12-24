@@ -711,22 +711,25 @@ pub const SOCKET_RECEIVE_FROM: u64 = 267;
 /// `(kind, 0)`: opens a stream: 1 to play, 2 to record. Answers its number.
 /// Whatever is open is closed when the program ends.
 pub const SOUND_OPEN: u64 = 272;
-/// `(stream, bytes data, milliseconds)`: plays. Waits until there is room for
-/// some of it and answers how many bytes were taken.
+/// `(stream, bytes data, milliseconds)`: plays frames ([`crate::sound`]). Waits
+/// until there is room for some of them and answers how many bytes were taken.
 pub const SOUND_WRITE: u64 = 273;
 /// `(stream, bytes buffer, milliseconds)`: reads what was recorded. Waits
 /// until there is something and answers how many bytes it was.
 pub const SOUND_READ: u64 = 274;
 /// `(stream, what, value)`: 1 stops for a while, 2 goes on, 3 throws away what
 /// waits to be played, 4 says how loud it is (0 to 100), 5 waits until all of
-/// it was played, for so many milliseconds at most.
+/// it was heard, for so many milliseconds at most. What is one of
+/// [`crate::sound::PAUSE`] and its neighbours.
 pub const SOUND_CONTROL: u64 = 275;
-/// `(stream, bytes buffer)`: how much waits, was played and was missed.
+/// `(stream, bytes buffer)`: how much waits, was played and was missed, a
+/// [`crate::StreamState`].
 /// Writes as much of the record as the buffer holds and answers how long the
 /// whole is.
 pub const SOUND_STATE: u64 = 276;
 /// `(bytes buffer)`: the devices that play and record, and which programs use
-/// them. Answers how many bytes the records take.
+/// them, a [`crate::SoundRecord`] for each. Writes as many as the buffer holds
+/// and answers how many bytes all of them take.
 pub const SOUND_LIST: u64 = 277;
 /// `(which)`: plays a sound of the system: 1 for something worth knowing, 2 a
 /// warning, 3 something went wrong, 4 something is done, 5 an alarm. It is

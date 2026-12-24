@@ -36,9 +36,9 @@ use core::mem::{offset_of, size_of};
 
 use crate::{
     Appearance, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord,
-    NetInfo, PingReply, SocketRecord, StartInfo, SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, VolumeInfo,
-    WindowInfo, WindowSpec, boot, call, clipboard, disk, drag, ended, event, layout, level, log, net, note, notify,
-    power, random, task, test, thread, window,
+    NetInfo, PingReply, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
+    ThreadSpec, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard, disk, drag, ended, event, layout, level, log,
+    net, note, notify, power, random, sound, task, test, thread, window,
 };
 
 /// A system call.
@@ -318,6 +318,11 @@ pub const NUMBERS: &[Number] = numbers! {
     2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
     2 => [event::MEDIA],
+    2 => [
+        sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
+        sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::OUTPUT, sound::INPUT,
+        sound::STREAM,
+    ],
 };
 
 /// Every limit: how much of something a program can count on. One may be
@@ -342,6 +347,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [random::MAX_BYTES],
     // The desktop.
     2 => [notify::MAX_BYTES],
+    // Sound.
+    2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
 };
 
 /// Every structure that crosses the border ([`crate::Plain`]).
@@ -398,4 +405,9 @@ pub const RECORDS: &[Record] = records! {
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
+    // Sound.
+    2 => StreamState { played: u64, missed: u64, queued: u32, ahead: u32, level: u32, flags: u32 },
+    2 => SoundRecord {
+        kind: u32, flags: u32, program: u32, level: u32, name_len: u32, reserved: u32, name: [u8; 104],
+    },
 };

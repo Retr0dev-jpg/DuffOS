@@ -10,6 +10,9 @@
 //! * [`resample`] makes 48,000 frames a second out of 44,100, and the like.
 //! * [`convert`] reads and writes other kinds of numbers and of channels.
 //! * [`tone`] makes the sounds of the system out of notes.
+//! * [`stream`] is what lies between a program that plays and the mixer, and
+//!   decides what is heard when the program is late.
+//! * [`mixer`] takes 10 ms of every stream and makes 10 ms for the device.
 //!
 //! And there is what a driver for Intel HD Audio has to know, which is what
 //! makes the sound in most computers:
@@ -18,6 +21,8 @@
 //!   codecs behind it are spoken to with.
 //! * [`codec`] finds the way of a sound through a codec, to the loudspeaker or
 //!   from the microphone.
+//! * [`lap`] counts how much of its buffer a device has played, and sees when what
+//!   it says cannot be true.
 //!
 //! The mixer runs in the kernel, which does not touch the registers for
 //! floating point. So all of this is made with integers, for the programs as
@@ -33,9 +38,12 @@ extern crate alloc;
 pub mod codec;
 pub mod convert;
 pub mod hda;
+pub mod lap;
 pub mod level;
 pub mod mix;
+pub mod mixer;
 pub mod resample;
+pub mod stream;
 pub mod tone;
 
 /// What is heard at one moment: left and right.
