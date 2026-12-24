@@ -1,7 +1,7 @@
 # Sound that is heard: a controller for Intel HD Audio with one codec. What the machine
 # played is in a file, and the runner looks there for the tones. One program at a time,
-# two at once, one that is ended in the middle, other rates, the volume of everything, and
-# a shutdown while something plays.
+# two at once, one that ends before its sound does, one that is ended in the middle, other
+# rates, the volume of everything, and a shutdown while something plays.
 option sound hda
 option features test-mirror,crash-test,start-windows
 wait-serial "[  OK  ] Detected sound controller at " 120
@@ -31,6 +31,10 @@ wait-serial "shell? /> " 20
 line "/samples/beep.app 1000 1000"
 wait-serial "shell| Played 1000 ms." 20
 wait-serial "shell? /> " 20
+line "/samples/beep.app leave 1600"
+wait-serial "shell| Leaving with 300 ms of 1600 Hz on the way." 20
+wait-serial "shell? /> " 20
+sleep 1000
 line "/samples/beep.app hang 1300"
 wait-serial "shell| Playing 1300 Hz for 300 ms, and then nothing, for ever." 20
 sleep 500
@@ -65,8 +69,11 @@ host-sound 550 1800 alone
 host-sound 700 300 alone
 host-sound 700+1000 900 alone
 host-sound 700 200 alone
+host-sound 700+1600 200 alone
+host-sound 700 200 alone
 host-sound 700+1300 200 alone
 host-sound 700 200 alone
+host-silence 500
 host-sound 700+2000 400 alone
 reject-serial "[ WARN ] Sound — "
 reject-serial "kernel panic"

@@ -1,0 +1,22 @@
+# A controller for sound that has nothing but a line to interrupt with, in a start that
+# does not ask the firmware where that ends. The codec is asked again and again for its
+# answers, and the sound is the same.
+option sound hda-line
+option boot-options acpi=off
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Detected sound controller at " 120
+wait-serial "[ INFO ] The sound controller at " 20
+wait-serial " has no interrupt the system can route; whoever waits for it asks it again and again" 5
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 10
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/samples/beep.app 440 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped sound (" 30
+wait-exit 60
+host-sound 440 900 alone
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

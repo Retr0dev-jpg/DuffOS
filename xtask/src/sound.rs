@@ -161,7 +161,12 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// Reads the file. If there is none, nothing was played: QEMU makes it for the first
+    /// device that is ready to play.
     pub fn read(file: &Path) -> Result<Self> {
+        if !file.try_exists()? {
+            return Ok(Self { frames: Vec::new() });
+        }
         let bytes = fs::read(file).map_err(|e| format!("cannot read what was played, {}: {e}", file.display()))?;
         Self::from_bytes(&bytes).map_err(|e| format!("{}: {e}", file.display()).into())
     }
@@ -205,6 +210,20 @@ impl Recording {
             None => Ok(()),
             Some(frame) => Err(format!("something is heard from {} on: {}", moment(frame / PIECE), self.outline()).into()),
         }
+    }
+
+    /// Looks from the piece `from` on for a time in which nothing at all is heard.
+    pub fn find_silence(&self, ms: u32, from: usize) -> Result<Range<usize>> {
+        let is_silent = |piece: usize| self.frames[piece * PIECE..][..PIECE].iter().all(|frame| *frame == [0, 0]);
+        let long = ms.div_ceil(PIECE_MS).max(1) as usize;
+        let mut silent = 0;
+        for piece in from..self.pieces() {
+            silent = if is_silent(piece) { silent + 1 } else { 0 };
+            if silent == long {
+                return Ok(piece + 1 - long..piece + 1);
+            }
+        }
+        Err(format!("there are no {ms} ms of silence behind {}. This was played: {}", moment(from), self.outline()).into())
     }
 
     /// Looks for the tones from the piece `from` on: the first place where they are
@@ -410,6 +429,24 @@ mod tests {
         let error = recording(&frames).is_silent().unwrap_err().to_string();
         assert_eq!(error, "something is heard from 0.70 s on: nothing from 0.00 s on, the end at 0.70 s");
         assert_eq!(found(&recording(&[]), "440", 50, false), None);
+        let nothing = Recording::read(Path::new("no such file")).unwrap();
+        assert!(nothing.is_silent().is_ok() && nothing.find_silence(50, 0).is_err());
+    }
+
+    #[test]
+    fn silence_in_the_middle() {
+        let tone = |ms| played(&[(440.0, 8000.0)], ms);
+        let mut frames = [tone(1000), played(&[], 520), tone(1000), played(&[], 700)].concat();
+        let sound = recording(&frames);
+        assert_eq!(sound.find_silence(500, 0).unwrap(), 20..30);
+        assert_eq!(sound.find_silence(500, 10).unwrap(), 20..30);
+        assert_eq!(sound.find_silence(500, 25).unwrap(), 51..61);
+        assert!(sound.find_silence(500, 60).is_err());
+        // One click is enough here, too.
+        frames[25 * PIECE] = [1, 0];
+        assert_eq!(recording(&frames).find_silence(300, 0).unwrap(), 51..57);
+        let error = recording(&frames).find_silence(1000, 5).unwrap_err().to_string();
+        assert!(error.starts_with("there are no 1000 ms of silence behind 0.25 s. This was played: about 440 Hz"), "{error}");
     }
 
     #[test]

@@ -22,7 +22,10 @@
 //!                               it has found, so several of them say in which order
 //!                               something was heard. It says where the tone was, and
 //!                               what was played instead if it was not
-//! host-silence                  fail if the machine has played anything but silence
+//! host-silence [<ms>]           fail if the machine has played anything but silence;
+//!                               or, with a time, unless there was silence for so long
+//!                               behind the place that the step before has found, while
+//!                               a device was playing: QEMU writes nothing otherwise
 //! ```
 
 use std::fs;
@@ -98,7 +101,18 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if !options.config.sound.recorded {
         return Err(format!("{} needs a machine whose sound is written down (option sound)", words.name).into());
     }
-    if words.name == "host-sound" { wanted(words).map(drop) } else { Ok(()) }
+    if words.name == "host-sound" { wanted(words).map(drop) } else { silent_for(words).map(drop) }
+}
+
+/// How long there has to be silence, if not all the time.
+fn silent_for(words: &Words) -> Result<Option<u32>> {
+    if words.words.is_empty() {
+        return Ok(None);
+    }
+    match words.number(0)? {
+        0 => Err("silence lasts longer than nothing".into()),
+        ms => Ok(Some(ms)),
+    }
 }
 
 /// What the machine has played. It must have ended: QEMU keeps the last moments for
@@ -118,8 +132,15 @@ fn host_sound(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
-fn host_silence(runner: &mut Runner, _: &Words) -> Result<()> {
-    recording(runner)?.is_silent()
+fn host_silence(runner: &mut Runner, words: &Words) -> Result<()> {
+    let recording = recording(runner)?;
+    match silent_for(words)? {
+        None => recording.is_silent(),
+        Some(ms) => {
+            runner.heard.from = recording.find_silence(ms, runner.heard.from)?.end;
+            Ok(())
+        }
+    }
 }
 
 #[cfg(test)]
@@ -130,7 +151,7 @@ mod tests {
     fn a_machine_has_the_sound_devices_its_script_names() {
         let machine = |script: &str| parse(script).unwrap().0.config;
         assert!(!machine("sleep 5\n").sound.recorded);
-        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence\n");
+        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence 50\nhost-silence\n");
         assert!(two.sound.recorded);
         assert_eq!(two.sound.controllers, ["hda-empty", "hda"]);
         assert_eq!(two.usb.devices, None);
@@ -152,6 +173,8 @@ mod tests {
             "option sound hda\nhost-sound A 2000\n",
             "option sound hda\nhost-sound 440 2000 loudly\n",
             "option sound hda\nhost-sound 440 0\n",
+            "option sound hda\nhost-silence 0\n",
+            "option sound hda\nhost-silence long\n",
             // Three devices are what the controller takes.
             "option sound usb\noption usb mouse keyboard tablet\n",
             "option usb loudspeaker@1\n",
