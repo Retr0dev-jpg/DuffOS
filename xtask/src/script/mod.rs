@@ -9,7 +9,8 @@
 //!
 //! What the system says about its volume depends on the file system, which the
 //! command line can choose for all scenarios. A step behind the word `on-fat32` or
-//! `on-duff` is only done if the volume of the system is that one:
+//! `on-duff` is only done if the volume of the system is that one, which on a live
+//! medium is always FAT32:
 //!
 //! ```text
 //! on-fat32 expect-serial "Mounted FAT32 volume"
@@ -377,7 +378,7 @@ pub fn run_in(
     };
 
     for Command { line_number, only_on, step, words } in &commands {
-        if only_on.is_some_and(|kind| kind != options.disk.system_is_on()) {
+        if only_on.is_some_and(|kind| kind != options.root_is_on()) {
             continue;
         }
         runner.say(&format!("{} {}", words.name, words.words.join(" ")));

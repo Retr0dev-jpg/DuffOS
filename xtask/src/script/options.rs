@@ -92,6 +92,12 @@ impl Default for ScriptOptions {
 }
 
 impl ScriptOptions {
+    /// The file system of the volume that the machine has as `/`: a live medium brings
+    /// its own along, which is always FAT32.
+    pub fn root_is_on(&self) -> VolumeKind {
+        if self.config.disks.media.has_iso() { VolumeKind::Fat32 } else { self.disk.system_is_on() }
+    }
+
     /// What [`qemu::obstacle`] has to be asked before the scenario can run:
     /// the accelerator alone, and with each thing the scenario needs.
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
@@ -268,6 +274,21 @@ mod tests {
         };
         assert_eq!(kind("sleep 5\n"), Some(VolumeKind::Duff));
         assert_eq!(kind("option file-system fat32\n"), Some(VolumeKind::Fat32));
+    }
+
+    #[test]
+    fn a_live_medium_has_its_own_file_system() {
+        let root = |script: &str| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { file_system: Some(VolumeKind::Duff), ..ForAll::default() }.apply_to(&mut options);
+            options.root_is_on()
+        };
+        assert_eq!(root("sleep 5\n"), VolumeKind::Duff);
+        assert_eq!(root("option file-system fat32\n"), VolumeKind::Fat32);
+        assert_eq!(root("option media target\noption target-disk 160 installed\n"), VolumeKind::Duff);
+        for media in ["iso", "iso+disk", "iso-as-disk"] {
+            assert_eq!(root(&format!("option media {media}\n")), VolumeKind::Fat32, "{media}");
+        }
     }
 
     #[test]
