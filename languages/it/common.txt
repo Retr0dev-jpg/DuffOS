@@ -282,7 +282,6 @@
 "this part of the disk is not for files" = "questa parte del disco non è per i file"
 "DuffOS cannot read its format" = "DuffOS non sa leggere il suo formato"
 "the system runs from it" = "il sistema è avviato da lì"
-"only programs of the system may do this" = "possono farlo solo i programmi del sistema"
 "its disk does not do this" = "il suo disco non lo permette"
 "its file system does not do this" = "il suo file system non lo permette"
 "no boot sector signature" = "nel settore di avvio manca la firma"

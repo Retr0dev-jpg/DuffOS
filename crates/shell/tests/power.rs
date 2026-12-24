@@ -87,7 +87,7 @@ impl Env for Lab {
         Err(FsError::NotFound)
     }
 
-    fn sync(&mut self) -> Result<(), FsError> {
+    fn sync(&mut self, _: &str) -> Result<(), FsError> {
         Ok(())
     }
 
