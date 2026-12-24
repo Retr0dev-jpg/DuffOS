@@ -4,9 +4,15 @@
 //!
 //! This is for the tests of the driver, to notice what does not show in the
 //! files: a block that is lost, one that is used twice, a wrong count.
+//!
+//! It is by the author of the driver, who may have misunderstood the document
+//! twice in the same way. So the second reader (`tests/duff_reader`), which was
+//! made by somebody else, looks at every volume as well, and has to find the
+//! same.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use duffos_duff_reader as second;
 use duffos_fs::crc::Crc32;
 use duffos_fs::name::{names_equal, validate};
 
@@ -106,8 +112,17 @@ macro_rules! demand {
     };
 }
 
-/// Looks at a volume, whose blocks `read` returns.
+/// Looks at a volume, whose blocks `read` returns, and lets the second reader
+/// look at it.
 pub fn check(read: &dyn Fn(u32) -> Block) -> Result<Checked, String> {
+    let checked = check_alone(read)?;
+    second_opinion(read, &checked)?;
+    Ok(checked)
+}
+
+/// The same without the second reader, who reads every node there is: for
+/// where there are very many volumes to look at.
+pub fn check_alone(read: &dyn Fn(u32) -> Block) -> Result<Checked, String> {
     let superblock = read(0);
     let id = &superblock[64..80].to_vec();
     let is_whole = |number: u32, bytes: &[u8]| u32_at(bytes, 0) == sum(id, number, bytes);
@@ -273,6 +288,49 @@ pub fn check(read: &dyn Fn(u32) -> Block) -> Result<Checked, String> {
     // Not the attic, and not the root.
     checked.folders -= 2;
     Ok(checked)
+}
+
+/// A volume for the second reader.
+struct Blocks<'a> {
+    read: &'a dyn Fn(u32) -> Block,
+    blocks: u32,
+}
+
+impl second::Source for Blocks<'_> {
+    fn bytes(&self) -> u64 {
+        self.blocks as u64 * 4096
+    }
+
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> Result<(), String> {
+        let mut done = 0;
+        while done < into.len() {
+            let place = at as usize + done;
+            let block = (self.read)((place / 4096) as u32);
+            let part = &block[place % 4096..];
+            let length = part.len().min(into.len() - done);
+            into[done..done + length].copy_from_slice(&part[..length]);
+            done += length;
+        }
+        Ok(())
+    }
+}
+
+/// Lets the second reader look at a volume in which nothing wrong was found.
+fn second_opinion(read: &dyn Fn(u32) -> Block, checked: &Checked) -> Result<(), String> {
+    let blocks = u32_at(&read(0), 24);
+    let volume = second::read(&mut Blocks { read, blocks }).map_err(|error| format!("second reader: {error}"))?;
+    // What a free node says of itself need not be found.
+    let is_wrong = |fault: &&second::Finding| fault.section != "8, 9";
+    if let Some(fault) = volume.faults.list.iter().find(is_wrong) {
+        return Err(format!("second reader: {fault}"));
+    }
+    demand!(volume.journal.records.is_empty(), "second reader: the log is not empty");
+    demand!(volume.nodes.keys().eq(checked.nodes.keys()), "second reader: other nodes are in use");
+    let folders = volume.nodes.values().filter(|node| node.kind == second::Kind::Folder).count() - 2;
+    let found = (folders, volume.free_blocks, volume.journal.epoch);
+    let expected = (checked.folders, checked.free_blocks, checked.epoch);
+    demand!(found == expected, "second reader: {found:?} folders, free blocks and epoch, not {expected:?}");
+    Ok(())
 }
 
 /// The same for a volume that is in memory as a whole.

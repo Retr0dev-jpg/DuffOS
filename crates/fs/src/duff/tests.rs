@@ -18,6 +18,7 @@ mod lost;
 #[path = "../../tests/common/raw.rs"]
 mod raw;
 pub mod repair;
+mod second;
 #[path = "../../tests/common/sparse.rs"]
 mod sparse;
 
@@ -30,7 +31,7 @@ use cut::model::{Node, Tree, difference, driver_tree, read_all, try_driver_tree}
 use cut::story::{Step, random_story};
 pub use cut::Rng;
 use cut::{Moment, Session, restart};
-use duff_check::check;
+use duff_check::{check, check_alone};
 use sparse::SparseDisk;
 
 use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, MAP_BITS, Superblock, empty_block};
@@ -222,7 +223,8 @@ fn is_safe(step: &Step) -> bool {
     matches!(step, Step::Sync | Step::Settle)
 }
 
-/// Looks whether everything on a medium is in order, and the log empty.
+/// Looks whether everything on a medium is in order, and the log empty. What a
+/// second reader says of all this is in [`second`].
 fn in_order(medium: &Contents) -> Result<(), String> {
     let read = |number: u32| {
         let mut block = empty_block();
@@ -231,7 +233,7 @@ fn in_order(medium: &Contents) -> Result<(), String> {
         }
         *block
     };
-    check(&read).map(drop)
+    check_alone(&read).map(drop)
 }
 
 /// The promise.
