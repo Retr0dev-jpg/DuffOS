@@ -131,7 +131,7 @@ wait-serial "notepad| title: Senza titolo - Blocco note" 20
 wait-log "desktop| focus 5" 10
 type "Uno."
 key alt-f
-wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Chiudi" 10
+wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Stampa... | Chiudi" 10
 wait-idle
 shot d8-ed-small-it-14-dark-menu
 key esc

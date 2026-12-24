@@ -11,6 +11,7 @@ File
   Open...        Ctrl+O         choose a file
   Save           Ctrl+S         save; a new text asks for a name first
   Save as...     Ctrl+Shift+S   save under another name
+  Print...       Ctrl+P         on which paper, and which pages
   Close          Alt+F4
 
 Edit
@@ -48,6 +49,12 @@ text file opens it here. So does a file that is dragged out of the
 File Explorer, or off the desktop, and let go on the window: Notepad
 asks about changes that are not saved first. It takes one file at a
 time, and no folder.
+
+Printing writes a PDF file, which other computers can print; "Save as PDF"
+is the only printer there is for now. What is printed is the text as it is
+in the window, saved or not. A page of A4 has room for 63 lines of 83
+characters, and a longer line goes on below. The name of the file and the
+number of the page are at the top.
 
 Notepad opens plain text files of up to 1 MB. For anything else it says
 why it cannot show the file, and leaves the file alone.

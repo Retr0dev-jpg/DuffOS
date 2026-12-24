@@ -42,7 +42,7 @@ line "notepad"
 wait-serial "notepad| title: Senza titolo - Blocco note" 20
 wait-log "desktop| focus 3" 10
 key alt-f
-wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Chiudi" 10
+wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Stampa... | Chiudi" 10
 wait-idle
 shot d8-np-it-01-file-menu
 key esc

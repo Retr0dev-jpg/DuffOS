@@ -1,0 +1,120 @@
+# Notepad prints: the item in its menu, the panel that asks for the paper and
+# the pages, a range of pages that does not exist, the menu with the kinds of
+# paper, and the file that is written in the place of a printer. A file that is
+# there is only replaced after a question, and whoever says no there is back
+# where the printing was asked for. At the end the files are read on this
+# computer: so many pages, on that paper, with something on each.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+# Out of the way of the menus, where it would choose something.
+mouse-to 1200 500
+line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus 3" 10
+key alt-f
+wait-serial ": New | Open... | Save | Save as... | Print... | Close" 10
+wait-idle
+shot i3-print-01-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF]" 10
+wait-serial "print| pages 1 to 3 on A4" 10
+wait-idle
+shot i3-print-02-panel
+
+# From the button to the ring for all pages and on to the one for some: the
+# arrow keys choose, Tab goes on to the fields.
+key tab
+key tab
+key tab
+key down
+wait-serial "print| pages 1 to 3 on A4" 10
+key tab
+type "2"
+wait-serial "print| pages 2 to 3 on A4" 10
+key tab
+type "7"
+wait-serial "print| no such pages" 10
+wait-idle
+shot i3-print-03-no-such-pages
+# Nothing is printed like that, and a letter is no number.
+key ret
+type "x"
+key backspace
+wait-serial "print| no such pages" 10
+type "2"
+wait-serial "print| pages 2 to 2 on A4" 10
+key tab
+key ret
+wait-serial ": A4 | A5 | Letter | Legal" 10
+wait-idle
+shot i3-print-04-paper
+key down
+key down
+key down
+key ret
+wait-serial "print| pages 2 to 2 on Letter" 10
+wait-idle
+shot i3-print-05-one-page
+key tab
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+wait-idle
+shot i3-print-06-file
+key ret
+wait-serial "print| \"Guide.txt\", 1 pages on Letter: /Home/Documents/Guide.pdf" 60
+wait-serial "status \"Saved as Guide.pdf.\"" 10
+wait-idle
+shot i3-print-07-done
+
+# All of it, with the changes that nobody has saved; the same name.
+key ctrl-home
+type "Not saved, and printed."
+key ret
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+key ret
+wait-serial "dialog| Replace the file?: There is already a file called Guide.pdf here. Do you want to replace it? [Replace | Cancel]" 10
+key esc
+wait-serial "dialog| answer: Cancel" 10
+wait-serial "picker| Save as in /Home/Documents" 10
+key esc
+wait-serial "picker| chose nothing" 10
+wait-serial "print| asked for \"Guide.txt\"" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Guide on A4"
+key ret
+wait-serial "print| \"Guide.txt\", 3 pages on A4: /Home/Documents/Guide on A4.pdf" 60
+wait-serial "status \"Saved as Guide on A4.pdf.\"" 10
+
+# With the mouse, and thought better of.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key esc
+wait-serial "print| not wanted" 10
+wait-idle
+shot i3-print-08-as-before
+key alt-f4
+wait-serial "dialog| Unsaved changes" 10
+key right
+key ret
+wait-serial "Stopped notepad (window 3)" 10
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-ls "/Home/Documents"
+host-pages "/Home/Documents/Guide.pdf" "1 page\n" "page 1: Letter, grey, 2550 x 3300 dots"
+host-pages "/Home/Documents/Guide on A4.pdf" "3 pages\n" "page 1: A4, grey, 2480 x 3508 dots" "page 3: A4, grey, 2480 x 3508 dots"
+host-missing "/Home/Documents/Guide.pdf.part"
+host-missing "/Home/Documents/Guide on A4.pdf.part"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

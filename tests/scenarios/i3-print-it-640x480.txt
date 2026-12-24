@@ -1,0 +1,88 @@
+# Printing from Notepad in Italian on the smallest screen, in the dark: the item in the
+# menu, the panel, pages that do not exist, how far it is, the question about a file
+# that is there, and the panel once more in the smallest window that Notepad has. The
+# pictures are there to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cat /samples/numbers.txt /docs/desktop.txt > /Home/Documents/Appunti.txt"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Appunti.txt"
+wait-serial "notepad| opened /Home/Documents/Appunti.txt" 20
+wait-log "desktop| focus 2" 10
+key alt-f
+wait-serial ": Nuovo | Apri... | Salva | Salva con nome... | Stampa... | Chiudi" 10
+wait-idle
+shot i3-print-it-01-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key ctrl-p
+wait-serial "print| asked for \"Appunti.txt\" [Salva come PDF]" 10
+wait-serial "print| pages 1 to {n:all} on A4" 10
+wait-idle
+shot i3-print-it-02-panel
+key tab
+key tab
+key tab
+key tab
+key tab
+type "0"
+wait-serial "print| no such pages" 10
+wait-idle
+shot i3-print-it-03-no-such-pages
+key esc
+wait-serial "print| not wanted" 10
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+wait-idle
+shot i3-print-it-04-file
+key ret
+wait-serial "print| 1 of {n:all} pages of Appunti.pdf" 60
+shot i3-print-it-05-progress
+wait-serial "print| \"Appunti.txt\", {n:all} pages on A4: /Home/Documents/Appunti.pdf" 200
+wait-serial "status \"Salvato come Appunti.pdf.\"" 10
+wait-idle
+shot i3-print-it-06-done
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+key ret
+wait-serial "dialog| Sostituire il file?: Qui c'è già un file di nome Appunti.pdf. Vuoi sostituirlo? [Sostituisci | Annulla]" 10
+wait-idle
+shot i3-print-it-07-replace
+key esc
+wait-serial "picker| Save as in /Home/Documents" 10
+key esc
+wait-serial "print| asked for \"Appunti.txt\"" 10
+key esc
+wait-serial "print| not wanted" 10
+
+# The smallest window: its corner is dragged further than it goes.
+mouse-to 630 426
+mouse-drag-to 200 150
+wait-serial "desktop| window 2 frame" 10
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 10
+wait-idle
+shot i3-print-it-08-smallest-window
+key esc
+wait-serial "print| not wanted" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

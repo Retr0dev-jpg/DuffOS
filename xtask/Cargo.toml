@@ -24,6 +24,8 @@ duffos-boot = { path = "../crates/boot" }
 # their files say; and the pictures, to read the one a program asks for.
 duffos-registry = { path = "../crates/registry" }
 duffos-gfx = { path = "../crates/gfx" }
+# Reads what a scenario has printed into a file.
+duffos-print = { path = "../crates/print" }
 # The font at every height and with every character it has, for the font
 # files of the volume. The same version the kernel is built with.
 noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = [

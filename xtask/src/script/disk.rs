@@ -123,6 +123,10 @@
 //! host-ls "<dir>"               list a folder of the partition (after exit)
 //! host-file "<path>" "<text>"   fail unless the guest file contains <text>
 //! host-missing "<path>"         fail if the guest path exists
+//! host-pages "<path>" ["<text>" ...]  read a PDF that DuffOS has printed, and fail unless
+//!                               each <text> is in what is said about it, as "3 pages".
+//!                               All of it is printed: a line for each page with its
+//!                               paper, its colours and how much of it is not white
 //! host-same ["<partition>"]     fail unless the disk that is looked at, or that
 //!                               partition of it, is byte for byte what it was when it
 //!                               was made. Of several scenarios that go on with one
@@ -154,6 +158,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use duffos_fs::VolumeKind;
+use duffos_print::page::{Colours, Paper};
 
 use crate::disks::recording::{self, Recording};
 use crate::disks::{self, BootChange, Contents, Newer, Original, Sources, cuts, files};
@@ -189,6 +194,7 @@ pub(super) const AREA: Area = Area {
         ("host-ls", host_ls),
         ("host-file", host_file),
         ("host-missing", host_missing),
+        ("host-pages", host_pages),
         ("host-same", host_same),
         ("host-synced", host_synced),
         ("host-cuts", host_cuts),
@@ -667,6 +673,45 @@ fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn host_pages(runner: &mut Runner, words: &Words) -> Result<()> {
+    let path = words.text(0)?;
+    let (disk, partition) = looked_at(runner)?;
+    let said = pages_of(&disks::read_guest_file(disk, partition, path)?).map_err(|error| format!("guest file {path}: {error}"))?;
+    says_all(runner, "the printed file", &said, &words.words[1..])
+}
+
+/// What there is to say about a document that was printed into a file.
+fn pages_of(file: &[u8]) -> Result<String> {
+    let pages = duffos_print::pdf::pages(file).map_err(|error| error.to_string())?;
+    let mut said = format!("{} {}\n", pages.len(), if pages.len() == 1 { "page" } else { "pages" });
+    for (number, page) in (1..).zip(&pages) {
+        // The size is in hundredths of a point, of which an inch has 72.
+        let is_that = |&(width, height): &(u32, u32)| page.page == (width.into(), height.into());
+        let paper = Paper::ALL.into_iter().find(|paper| is_that(&paper.size_in(7200)));
+        let paper = paper.map_or_else(|| format!("{:?}", page.page), |paper| paper.name().to_string());
+        let colours = match page.colours {
+            Colours::Grey => "grey",
+            Colours::Rgb => "colour",
+        };
+        let dots = page.dots.chunks_exact(page.colours.bytes());
+        let (all, drawn) = (dots.len().max(1), dots.filter(|dot| dot.iter().any(|&byte| byte != 0xFF)).count());
+        said += &format!("page {number}: {paper}, {colours}, {} x {} dots, {} of 1000 drawn\n", page.width, page.height, drawn * 1000 / all);
+    }
+    Ok(said)
+}
+
+/// Prints what was found out, and fails unless each of the texts is in it.
+fn says_all(runner: &mut Runner, what: &str, said: &str, texts: &[String]) -> Result<()> {
+    for line in said.lines() {
+        runner.say(&format!("  {line}"));
+    }
+    for text in texts {
+        let found = Expected::new(text).find(said, &runner.numbers);
+        runner.numbers.extend(found.ok_or_else(|| format!("{what} does not say {text:?}"))?.numbers);
+    }
+    Ok(())
+}
+
 fn host_same(runner: &mut Runner, words: &Words) -> Result<()> {
     let (disk, _) = looked_at(runner)?;
     Original::of(disk).compare(disk, words.words.first().map(String::as_str))
@@ -723,14 +768,7 @@ fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
     let disk = runner.disks.disks.iter().find(|(disk, _)| disk == name);
     let (_, file) = disk.ok_or_else(|| format!("the machine has no disk {name:?}"))?;
     let table = disks::describe(file)?;
-    for line in table.lines() {
-        runner.say(&format!("  {line}"));
-    }
-    for text in &words.words[1..] {
-        let found = Expected::new(text).find(&table, &runner.numbers);
-        runner.numbers.extend(found.ok_or_else(|| format!("the partition table does not say {text:?}"))?.numbers);
-    }
-    Ok(())
+    says_all(runner, "the partition table", &table, &words.words[1..])
 }
 
 #[cfg(test)]
@@ -806,6 +844,28 @@ mod tests {
         }
         // A disk that the scenario before left need not be the image.
         assert!(options("option media target\noption target-disk 64\noption keep-image\n").disk.keep_image);
+    }
+
+    #[test]
+    fn a_printed_file_says_what_is_on_its_pages() {
+        use duffos_print::Language;
+        use duffos_print::page::{Document, Shape};
+
+        let mut file = Vec::new();
+        let document = Document { title: "two pages", pages: 2, both_sides: None };
+        let mut writer = Language::Pdf.writer(&document, &mut file);
+        for (paper, colours, ink) in [(Paper::A4, Colours::Grey, 0x80), (Paper::Legal, Colours::Rgb, 0xFF)] {
+            let shape = Shape { width: 10, height: 10, dpi: 300, colours, paper };
+            writer.begin_page(&shape, &mut file);
+            let mut dots = vec![0xFF; 10 * shape.line_bytes()];
+            dots[..shape.colours.bytes()].fill(ink);
+            writer.lines(&dots, &mut file);
+            writer.end_page(&mut file);
+        }
+        writer.finish(&mut file);
+        let said = "2 pages\npage 1: A4, grey, 10 x 10 dots, 10 of 1000 drawn\npage 2: Legal, colour, 10 x 10 dots, 0 of 1000 drawn\n";
+        assert_eq!(pages_of(&file).unwrap(), said);
+        assert!(pages_of(b"%PDF-1.4\n").is_err());
     }
 
     #[test]

@@ -1,0 +1,75 @@
+# Notepad prints a text of nearly 1 MB, which has hundreds of pages: the panel says
+# how far it is, and the window goes on. Escape gives it up, and so does closing
+# the window; both at once, however much there is to come. Then it is let go on until
+# the disk is full, which is said in words. Nothing is left of any of the three
+# files, under no name, and the volume has the room again.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "cat /samples/numbers.txt /samples/numbers.txt /samples/numbers.txt > /Home/three.txt"
+wait-serial "shell? /> " 20
+line "cat /Home/three.txt /Home/three.txt /Home/three.txt > /Home/nine.txt"
+wait-serial "shell? /> " 20
+line "cat /Home/nine.txt /Home/nine.txt > /Home/Documents/Long.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Long.txt"
+wait-serial "notepad| opened /Home/Documents/Long.txt" 60
+wait-log "desktop| focus 3" 10
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 30
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+key ret
+wait-serial "print| 2 of {n:all} pages of Long.pdf" 60
+shot i3-print-long-01-progress
+key esc
+wait-serial "print| \"Long.txt\" was cancelled" 30
+wait-idle
+shot i3-print-long-02-cancelled
+
+# The window is closed while it prints.
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 30
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Closed"
+key ret
+wait-serial "print| 2 of {n:all} pages of Closed.pdf" 60
+key alt-f4
+wait-serial "Stopped notepad (window 3)" 10
+
+# To the end of the disk.
+line "notepad /Home/Documents/Long.txt"
+wait-serial "notepad| opened /Home/Documents/Long.txt" 60
+wait-log "desktop| focus 4" 10
+key ctrl-p
+wait-serial "print| pages 1 to {n:all} on A4" 30
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Full"
+key ret
+wait-serial "print| \"Long.txt\" was given up: " 300
+wait-serial "dialog| The document was not printed: Full.pdf could not be written. There is no room left on the disk. [OK]" 10
+wait-idle
+shot i3-print-long-03-full
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "Stopped notepad (window 4)" 10
+# There is room again.
+line "cat /Home/nine.txt /Home/nine.txt > /Home/room.txt"
+wait-serial "shell? /> " 60
+line "ls /Home/Documents"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-ls "/Home/Documents"
+host-missing "/Home/Documents/Long.pdf"
+host-missing "/Home/Documents/Long.pdf.part"
+host-missing "/Home/Documents/Closed.pdf"
+host-missing "/Home/Documents/Closed.pdf.part"
+host-missing "/Home/Documents/Full.pdf"
+host-missing "/Home/Documents/Full.pdf.part"
+host-file "/Home/room.txt" "1"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
