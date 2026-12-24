@@ -16,11 +16,6 @@ Commands:
                        not come to the Recycle Bin
   sync [path]          wait until all changes are safe on the disk; with a
                        path, on the disk that this one lies on
-  disks [-a] [-o <name>]
-                       list the volumes, or open one (see below)
-  eject <name>...      close a volume, so that its disk can be taken out
-  check [--repair] <name>
-                       look for damage on a volume
   echo [text]          print text
   notepad [file]       open Notepad, with the file if one is named
   clear                clear the window
@@ -80,6 +75,11 @@ For files and text:
   unzip [-l] <archive> [-d <folder>]
                        put things into a ZIP archive, take them out; the
                        program Archive does that
+  disks [-a] [-o <name>]
+                       list the volumes, or open one (see below)
+  eject <name>...      close a volume, so that its disk can be taken out
+  check [--repair] <name>
+                       look for damage on a volume
 
   "help sort", or "sort --help", says what each of them can do. They have
   the names and the letters that they have on other systems, such as Linux.

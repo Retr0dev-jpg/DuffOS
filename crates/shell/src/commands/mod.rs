@@ -116,9 +116,6 @@ COMMANDS {
     mkdir: MKDIR;
     rm: RM;
     sync: SYNC;
-    disks: DISKS;
-    eject: EJECT;
-    check: CHECK;
     echo: ECHO;
     notepad: NOTEPAD;
     clear: CLEAR;
@@ -133,8 +130,9 @@ COMMANDS {
     power: POWER;
     shutdown: REBOOT, SHUTDOWN;
 }
-/// The commands for files, and for the text that is in them or comes out of
-/// other commands. Most people come to know them on other systems.
+/// The commands for files, for the text that is in them or comes out of other
+/// commands, and for the volumes that files can be on. Most people come to know
+/// them on other systems.
 TOOLS {
     cp: CP;
     mv: MV;
@@ -155,6 +153,9 @@ TOOLS {
     sleep: SLEEP;
     which: WHICH, TYPE;
     zip: ZIP, UNZIP;
+    disks: DISKS;
+    eject: EJECT;
+    check: CHECK;
 }
 /// The commands that belong to the language: they are for scripts, and for
 /// lines with more than one command.
