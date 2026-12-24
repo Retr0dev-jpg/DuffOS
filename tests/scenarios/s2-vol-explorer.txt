@@ -19,7 +19,7 @@ wait-serial "shell? /> " 20
 line "/System/Apps/explorer.app /Volumes/STICK"
 wait-serial "explorer| /Volumes/STICK: 2 items" 20
 key ctrl-v
-wait-serial "explorer| /Volumes/STICK: 11 items" 60
+wait-serial "explorer| /Volumes/STICK: 13 items" 60
 wait-idle
 shot s2-vol-explorer-1
 key ctrl-a
