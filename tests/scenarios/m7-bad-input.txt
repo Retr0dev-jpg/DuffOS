@@ -31,7 +31,10 @@ wait-serial "shell? /> " 20
 # Commands called the wrong way. "shutdown now" and "reboot now" must not
 # shut anything down.
 line "HELP extra"
-wait-serial "shell| help: unexpected argument \"extra\" (usage: help)" 20
+wait-serial "shell| help: extra: there is no such command" 20
+wait-serial "shell? /> " 20
+line "help ls extra"
+wait-serial "shell| help: unexpected argument \"extra\" (usage: help [command])" 20
 wait-serial "shell? /> " 20
 line "pwd extra"
 wait-serial "shell| pwd: unexpected argument \"extra\" (usage: pwd)" 20

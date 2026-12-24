@@ -1,7 +1,7 @@
 # Area 9, the shell: the commands for files and text. A script uses every one
 # of them on the system itself; at the prompt are those that ask, that wait,
 # and those of the program that is still to come.
-option features test-mirror
+option features test-mirror,start-windows
 option add-file tests/scripts/commands.sh /samples/commands.sh
 wait-serial "shell? /> " 120
 line "samples/commands.sh; echo code $?; ls /tmp"
@@ -80,8 +80,9 @@ wait-serial "shell? /> " 20
 line "cp /docs/shell.txt kept.txt; mv kept.txt samples; rm log.txt; reboot"
 wait-serial "is starting" 90
 wait-serial "shell? /> " 120
-line "find . -name kept.txt; find . -name log.txt; sort docs/shell.txt samples/kept.txt | uniq -u | wc -l"
+line "find . -name kept.txt; ls log.txt; sort docs/shell.txt samples/kept.txt | uniq -u | wc -l"
 wait-serial "shell| ./samples/kept.txt" 20
+wait-serial "shell| ls: log.txt: no such file or folder" 20
 wait-serial "shell| 0" 20
 wait-serial "shell? /> " 20
 reject-serial "kernel panic"
