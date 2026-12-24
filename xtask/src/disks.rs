@@ -473,9 +473,10 @@ pub(crate) mod tests {
     impl Sources for Small {
         fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
             let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-            // A program for the firmware begins with these two letters.
+            // A program for the firmware begins with these two letters, and a boot manager
+            // says of which version it is.
             let program = file.with_extension("program");
-            fs::write(&program, "MZ plays the kernel and the boot manager of DuffOS")?;
+            fs::write(&program, "MZ plays the kernel and the\nDuffOS boot manager 0.0.1\n")?;
             let boot_files = image::BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone() };
             // An installation says in the folder of the programs which version they are of.
             let added = [image::AddedFile {
