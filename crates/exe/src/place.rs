@@ -5,9 +5,12 @@
 //! other places at each start: one for its image, one for the memory it asks for
 //! while it runs, and one for its stack, each chosen apart from the others.
 //!
-//! The places are chosen so that the page tables a program needs are as many as
-//! ever: a page table reaches 2 MiB, and what fits into one is not laid across the
-//! border of two. How much memory a program takes does not depend on luck.
+//! A page table reaches 2 MiB, and what fits into one is not laid across the border
+//! of two, so that a program does not need another one only because of its place. That
+//! holds for its image, for the first MiB of the memory it asks for, and for its
+//! stack. With more than that a page table more or less is a matter of luck, and so are
+//! 4 KiB in what the Task Manager says of a program: to have the memory begin where a
+//! table does would cost eight of the twenty-seven bits nobody can guess.
 
 use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, STACK_BYTES, STACK_TOP};
 use duffos_abi::thread::USUAL_STACK_BYTES;
@@ -28,7 +31,9 @@ const TABLE_BYTES: u64 = PAGE_SIZE * 512;
 /// threads hang below it at distances of whole tables, so what is good for this one is
 /// good for them.
 const STACK_ROOM: u64 = STACK_BYTES + USUAL_STACK_BYTES;
-/// So much of the memory that a program asks for is in the reach of one table.
+/// So much of the memory that a program asks for is in the reach of one table, wherever it
+/// begins. What a program has of it beyond that may need one table more than it would have
+/// needed from [`HEAP_BASE`] on.
 const HEAP_ROOM: u64 = 1 << 20;
 
 /// The places of one run of a program.
@@ -102,6 +107,11 @@ mod tests {
         assert_eq!(tables(places.image, image_bytes), tables(IMAGE_BASE, image_bytes), "{places:x?}");
         for bytes in [PAGE_SIZE, 256 * 1024, HEAP_ROOM] {
             assert_eq!(tables(places.heap, bytes), 1, "{places:x?}");
+        }
+        // More memory takes one table more at the most.
+        for bytes in [HEAP_ROOM + PAGE_SIZE, 2 * MIB, 3 * MIB, 16 * MIB] {
+            let more = tables(places.heap, bytes) - tables(HEAP_BASE, bytes);
+            assert!(more <= 1, "{more} for {bytes} bytes: {places:x?}");
         }
         let stack = places.stack_top - STACK_BYTES;
         assert_eq!(tables(stack, STACK_BYTES), 1, "{places:x?}");

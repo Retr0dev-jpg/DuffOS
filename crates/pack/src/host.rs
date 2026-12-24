@@ -257,6 +257,51 @@ mod tests {
         assert!(error.contains("names no id"), "{error}");
     }
 
+    /// The same program as one that can run at any address and wants one address put right, at
+    /// `place`. Its code begins at 0x1000, and its data at 0x2000.
+    fn movable(place: u64) -> Vec<u8> {
+        const HEADERS: usize = 0x1100;
+        const TABLE: usize = 0x1200;
+        const LIST: usize = 0x1300;
+        const DATA: usize = 0x1400;
+        let mut file = program(NOTE);
+        let note = file[120..176].to_vec();
+        file.resize(DATA + 8, 0);
+        let mut put = |at: usize, numbers: &[u64]| {
+            for (index, number) in numbers.iter().enumerate() {
+                file[at + index * 8..][..8].copy_from_slice(&number.to_le_bytes());
+            }
+        };
+        // One header: what it is for with its rights above that, where it is in the file, its
+        // address twice, how much there is of it in the file and in memory, and the border.
+        let header = |kind: u64, rights: u64, at: usize, address: u64, bytes: u64| {
+            [kind | rights << 32, at as u64, address, address, bytes, bytes, 0x1000]
+        };
+        put(24, &[0x1000, HEADERS as u64]);
+        put(HEADERS, &header(1, 5, 0x1000, 0x1000, 0x400));
+        put(HEADERS + 56, &header(1, 6, DATA, 0x2000, 8));
+        put(HEADERS + 112, &header(2, 6, TABLE, 0, 0x100));
+        // Where the list is, of 24 bytes in entries of 24: at `place`, add the address, to 0x1000.
+        put(TABLE, &[7, 0x1300, 8, 24, 9, 24, 0, 0]);
+        put(LIST, &[place, 8, 0x1000]);
+        file[HEADERS + 168..][..56].copy_from_slice(&note);
+        file[16] = 3;
+        file[56] = 4;
+        file
+    }
+
+    #[test]
+    fn a_program_with_an_address_where_it_has_no_data_is_not_packed() {
+        assert_eq!(describe(&movable(0x2000)).unwrap().id, "clock");
+        // In its code, and behind its data: the system would refuse to start it.
+        for place in [0x1000, 0x2008] {
+            assert_eq!(
+                describe(&movable(place)).unwrap_err(),
+                format!("it is not a program DuffOS would start: it wants an address written at {place:#x}, where it has no data")
+            );
+        }
+    }
+
     #[test]
     fn a_program_is_packed_with_the_files_beside_it() {
         let folder = scratch("packed");

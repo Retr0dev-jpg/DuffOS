@@ -79,7 +79,7 @@
 # At most 160 letters together: a program that waits for another is told no more.
 
 "it tried to {act} {address}, {place} (page fault at instruction {at})" = "ha cercato di {act} {address}, {place} (page fault all'istruzione {at})"
-"it tried to {act} {address}, which lies below the stack of its thread {thread}: the stack is full (page fault at instruction {at})" = "ha cercato di {act} {address}, sotto lo stack del suo thread {thread}, che è pieno (page fault all'istruzione {at})"
+"it tried to {act} {address}, which lies below the stack of its thread {thread}: the stack is full (page fault at instruction {at})" = "ha cercato di {act} {address}, sotto lo stack pieno del suo thread {thread} (page fault all'istruzione {at})"
 "run code at" = "eseguire codice all'indirizzo"
 "write to" = "scrivere all'indirizzo"
 "read from" = "leggere all'indirizzo"
