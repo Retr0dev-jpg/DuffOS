@@ -53,6 +53,8 @@ wait-serial "regedit| system/processors: 1 value; chosen system/processors/use =
 key down
 wait-serial "regedit| system/sound: 4 values; chosen system/sound/muted = no (Yes or no, default); keyboard on Folders" 10
 key down
+wait-serial "regedit| system/storage: 1 value; chosen system/storage/open removable disks = yes (Yes or no, default); keyboard on Folders" 10
+key down
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
 key right
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Values" 10

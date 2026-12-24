@@ -95,8 +95,12 @@ mouse-click
 wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
 wait-idle
 shot d8-settings-12-date-time
-# Below it are Power and Sound, which have scenarios of their own, and the last one.
+# Below it are Power and Sound, which have scenarios of their own, and the last ones.
 key end
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+wait-idle
+shot d8-settings-28-system
+key up
 wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 10
 wait-idle
 shot d8-settings-12-printers
@@ -242,6 +246,10 @@ wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 
 wait-idle
 shot d8-settings-26-dark-date-time
 key end
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+wait-idle
+shot d8-settings-29-dark-system
+key up
 wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 10
 wait-idle
 shot d8-settings-26-dark-printers
