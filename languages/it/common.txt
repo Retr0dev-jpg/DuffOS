@@ -806,6 +806,15 @@
 "Page {page} of {pages}" = "Pagina {page} di {pages}"
 "The document was not printed" = "Il documento non è stato stampato"
 "{name} could not be written. {why}" = "Non è stato possibile scrivere {name}. {why}"
+# Three in one line, below the list of the printers: 48 characters together.
+"Copies" = "Copie"
+"Both sides" = "Fronte e retro"
+"In colour" = "A colori"
+"{pages}, {copies} copies" = "{pages}, {copies} copie"
+"There can be 1 to {most} copies." = "Le copie possono essere da 1 a {most}."
+"Saved as {name}." = "Salvato come {name}."
+"Sent to {printer}." = "Inviato a {printer}."
+"The program that speaks to the printers could not be started: {why}." = "Non è stato possibile avviare il programma che parla con le stampanti: {why}."
 
 # The sentences about a printer stand alone. Those that begin with a small letter go
 # on after "The document cannot be printed: " (il documento) or after "The printer
@@ -850,3 +859,30 @@
 "the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
 "{path} is damaged" = "{path} è danneggiato"
+
+"it has no pages" = "non ha pagine"
+# How a printer is connected, beside its name.
+"{host}, over IPP" = "{host}, con IPP"
+"{host}, encrypted" = "{host}, cifrata"
+"{host}, port {port}" = "{host}, porta {port}"
+# These go on after "The printer cannot be found: ".
+"the address of a printer begins with ipp://, ipps:// or socket://, or with nothing of the kind" = "l'indirizzo di una stampante inizia con ipp://, ipps:// o socket://, oppure con niente del genere"
+"the address names no printer" = "l'indirizzo non indica nessuna stampante"
+"the address is too long" = "l'indirizzo è troppo lungo"
+# And these after "The connection to the printer broke: ".
+"it hung up without an answer" = "ha chiuso senza rispondere"
+"the answer is too long" = "la risposta è troppo lunga"
+"Printing was cancelled." = "La stampa è stata annullata."
+"The printer cannot be reached: {why}." = "La stampante non è raggiungibile: {why}."
+"The printer cannot be spoken to in secret: {why}. Without encryption its address begins with ipp://, and others on the network can read what is printed." = "Con la stampante non è possibile una connessione cifrata: {why}. Senza cifratura il suo indirizzo inizia con ipp://, e altri sulla rete possono leggere ciò che si stampa."
+"The printer does not answer. Is it switched on, and is this its address?" = "La stampante non risponde. È accesa? L'indirizzo è giusto?"
+"The connection to the printer broke: {why}." = "La connessione con la stampante si è interrotta: {why}."
+"What answers at this address is no printer that DuffOS can speak to." = "A questo indirizzo non risponde una stampante con cui DuffOS sa parlare."
+"There is no printer at this address: the answer is {status}." = "A questo indirizzo non c'è una stampante: la risposta è {status}."
+"The printer refuses: {why}." = "La stampante rifiuta: {why}."
+"The printer speaks a language of its own that DuffOS does not know." = "La stampante parla un linguaggio tutto suo, che DuffOS non conosce."
+"The printer does not read PDF documents." = "La stampante non legge i documenti PDF."
+"The document was cancelled at the printer." = "Il documento è stato annullato alla stampante."
+"The printer could not print the document, and has given it up." = "La stampante non è riuscita a stampare il documento e ha rinunciato."
+"The printer does not answer any more. It had the whole document, and may still print it." = "La stampante non risponde più. Aveva tutto il documento, e potrebbe ancora stamparlo."
+"The document cannot be printed: {why}." = "Il documento non si può stampare: {why}."

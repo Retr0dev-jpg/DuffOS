@@ -4,13 +4,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_gfx::controls::button_rects;
-use duffos_lang::{tf, tr};
+use duffos_lang::{shown, tf, tr};
 
 use super::chooser::CHOICE_ROW;
 use super::dialog::DIALOG_LINE;
 use super::{
-    CELL, Dialog, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, TICK_BOX, TICK_LINE, TextField, Touch,
-    button, explain, option_ring, pick_file, run_panel,
+    CELL, Dialog, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, Scrollbar, TICK_BOX, TICK_LINE, TextField,
+    Touch, button, explain, option_ring, pick_file, run_panel, tick_box,
 };
 use crate::files::{self as fs, path};
 use crate::gui::canvas::{Canvas, Rect};
@@ -21,7 +21,7 @@ use crate::gui::menu::MenuItem;
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
-use crate::print::{AS_PDF, Order, PROGRESS, Paper, Printer, Progress, Unfinished, printers};
+use crate::print::{AS_PDF, Order, PROGRESS, Paper, Printer, Printers, Progress, Unfinished, printers};
 use crate::test_line;
 
 /// Width of the panel that asks, where the window is wide enough for it.
@@ -31,6 +31,12 @@ const PRINT_WIDTH: i32 = 460;
 const PRINT_MARGIN: i32 = 4;
 /// Height of what is asked, between the title and the line that says what comes of it.
 const PRINT_BODY: i32 = 114;
+/// The printers that the list has room for.
+const PRINTERS_IN_VIEW: usize = ((PRINT_BODY - 2) / CHOICE_ROW) as usize;
+/// Height of the line about copies, sides and colours, with the blank space above it.
+const WISHES: i32 = 10 + theme::CONTROL_HEIGHT;
+/// The most copies there are to choose.
+const MOST_COPIES: u8 = 99;
 /// Width of the fields for the numbers of pages: four digits and the caret.
 const NUMBER_WIDTH: i32 = 5 * CELL + 8;
 /// Blank space between two things on a line.
@@ -47,17 +53,31 @@ enum Part {
     From,
     To,
     Paper,
+    Copies,
+    BothSides,
+    Colour,
     Print,
     Cancel,
 }
 
 impl Part {
-    const ALL: [Part; 8] =
-        [Part::Printers, Part::All, Part::Some, Part::From, Part::To, Part::Paper, Part::Print, Part::Cancel];
+    const ALL: [Part; 11] = [
+        Part::Printers,
+        Part::All,
+        Part::Some,
+        Part::From,
+        Part::To,
+        Part::Paper,
+        Part::Copies,
+        Part::BothSides,
+        Part::Colour,
+        Part::Print,
+        Part::Cancel,
+    ];
 }
 
 /// The panel that asks where a document is to be printed, on which paper, and which of
-/// its pages.
+/// its pages; and what is to be asked of a printer, as far as it can do it.
 pub struct PrintPanel<'a> {
     name: String,
     /// How many pages the document has on a kind of paper.
@@ -66,6 +86,9 @@ pub struct PrintPanel<'a> {
     folder: String,
     printers: Vec<Printer>,
     selected: usize,
+    /// The first printer that is in view.
+    top: usize,
+    scrollbar: Scrollbar,
     paper: Paper,
     /// How many pages there are on it.
     pages: u32,
@@ -74,9 +97,14 @@ pub struct PrintPanel<'a> {
     some: bool,
     from: TextField,
     to: TextField,
+    copies: TextField,
+    both_sides: bool,
+    colour: bool,
     focus: Part,
     hovered: Option<Part>,
     hovered_row: Option<usize>,
+    /// The pointer is over the scroll bar.
+    over_bar: bool,
     pressed: Option<Part>,
     rect: Rect,
     accepted: bool,
@@ -86,7 +114,7 @@ impl<'a> PrintPanel<'a> {
     /// For a document that is called `name`. `pages_on` says how many pages it has on a
     /// kind of paper, and `folder` is where the panel for a file begins.
     pub fn new(name: &str, pages_on: &'a dyn Fn(Paper) -> u32, folder: &str) -> Self {
-        let paper = Paper::default();
+        let Printers { printers, default, paper } = printers();
         let pages = pages_on(paper);
         let field = |page: u32| {
             let mut field = TextField::new("");
@@ -97,16 +125,22 @@ impl<'a> PrintPanel<'a> {
             name: String::from(name),
             pages_on,
             folder: String::from(folder),
-            printers: printers(),
-            selected: 0,
+            selected: printers.iter().position(|printer| printer.number == default).unwrap_or(0),
+            top: 0,
+            scrollbar: Scrollbar::new(true),
+            printers,
             paper,
             pages,
             some: false,
             from: field(1),
             to: field(pages),
+            copies: field(1),
+            both_sides: false,
+            colour: true,
             focus: Part::Print,
             hovered: None,
             hovered_row: None,
+            over_bar: false,
             pressed: None,
             rect: Rect::new(0, 0, 0, 0),
             accepted: false,
@@ -135,14 +169,25 @@ impl<'a> PrintPanel<'a> {
                 test_line!("print", "not wanted");
                 return None;
             };
-            let printer = self.printers[self.selected].number;
+            let printer = self.printer().clone();
+            let mut order = Order {
+                document: self.name.clone(),
+                file: String::new(),
+                paper: self.paper,
+                pages,
+                copies: self.copies().filter(|_| self.is_there(Part::Copies)).unwrap_or(1),
+                both_sides: self.both_sides && self.is_there(Part::BothSides),
+                colour: self.colour || !self.is_there(Part::Colour),
+                printer,
+            };
             // Whoever does not choose a file is back here, where everything is as it was
             // left.
-            if printer != AS_PDF {
-                return Some(Order { printer, file: String::new(), paper: self.paper, pages });
+            if !order.is_file() {
+                return Some(order);
             }
             if let Some(file) = self.ask_for_file(window, behind) {
-                return Some(Order { printer, file, paper: self.paper, pages });
+                order.file = file;
+                return Some(order);
             }
         }
     }
@@ -183,23 +228,77 @@ impl<'a> PrintPanel<'a> {
         (1 <= from && from <= to && to <= self.pages).then_some(from..=to)
     }
 
+    fn printer(&self) -> &Printer {
+        &self.printers[self.selected]
+    }
+
+    /// Whether a part has a meaning for the printer that is chosen.
+    fn is_there(&self, part: Part) -> bool {
+        match part {
+            Part::Copies => self.printer().number != AS_PDF,
+            Part::BothSides => self.printer().both_sides,
+            Part::Colour => self.printer().number != AS_PDF && self.printer().colour,
+            _ => true,
+        }
+    }
+
+    fn parts(&self) -> impl Iterator<Item = Part> {
+        Part::ALL.into_iter().filter(|&part| self.is_there(part))
+    }
+
+    /// How many copies are wanted, if that is a number of copies.
+    fn copies(&self) -> Option<u8> {
+        self.copies.text().trim().parse().ok().filter(|copies| (1..=MOST_COPIES).contains(copies))
+    }
+
+    /// Whether it can be printed as it is wanted.
+    fn is_possible(&self) -> bool {
+        self.wanted().is_some() && (self.copies().is_some() || !self.is_there(Part::Copies))
+    }
+
     /// Says what would be printed now.
     fn tell(&self) {
-        match self.wanted() {
-            Some(pages) => test_line!("print", "pages {} to {} on {}", pages.start(), pages.end(), self.paper.name()),
-            None => test_line!("print", "no such pages"),
+        let Some(pages) = self.wanted() else {
+            test_line!("print", "no such pages");
+            return;
+        };
+        let mut how = String::new();
+        if self.is_there(Part::Copies) {
+            how = match self.copies() {
+                Some(copies) => alloc::format!(", {copies} copies"),
+                None => String::from(", no such copies"),
+            };
+            how.push_str(if self.both_sides && self.is_there(Part::BothSides) { ", both sides" } else { "" });
+            how.push_str(if self.colour && self.is_there(Part::Colour) { ", in colour" } else { "" });
+            how.push_str(&alloc::format!(", with {}", self.printer().name));
         }
+        test_line!("print", "pages {} to {} on {}{how}", pages.start(), pages.end(), self.paper.name());
     }
 
     /// The line that says it to the user.
     fn summary(&self) -> String {
-        match self.wanted() {
+        let pages = match self.wanted() {
             Some(pages) if pages.start() == pages.end() => tf!("1 page on {paper}", paper = self.paper.name()),
             Some(pages) => {
                 tf!("{count} pages on {paper}", count = pages.end() + 1 - pages.start(), paper = self.paper.name())
             }
-            None => tf!("The document has pages 1 to {count}.", count = self.pages),
+            None => return tf!("The document has pages 1 to {count}.", count = self.pages),
+        };
+        match self.copies() {
+            _ if !self.is_there(Part::Copies) => pages,
+            Some(1) => pages,
+            Some(copies) => tf!("{pages}, {copies} copies", pages = pages, copies = copies),
+            None => tf!("There can be 1 to {most} copies.", most = MOST_COPIES),
         }
+    }
+
+    /// Chooses another printer, and brings it into view.
+    fn select(&mut self, row: usize) {
+        if row != self.selected {
+            self.selected = row;
+            self.tell();
+        }
+        self.top = self.top.clamp((row + 1).saturating_sub(PRINTERS_IN_VIEW), row);
     }
 
     fn choose_paper(&mut self, paper: Paper) {
@@ -239,13 +338,47 @@ impl<'a> PrintPanel<'a> {
         Rect::new(left, self.body_top(), self.right_half() - 16 - left, PRINT_BODY)
     }
 
+    /// The printers that are in view.
+    fn rows(&self) -> core::ops::Range<usize> {
+        self.top..(self.top + PRINTERS_IN_VIEW).min(self.printers.len())
+    }
+
+    /// Where a printer is that is in view.
     fn row_rect(&self, row: usize) -> Rect {
         let list = self.list();
-        Rect::new(list.x + 1, list.y + 1 + row as i32 * CHOICE_ROW, list.w - 2, CHOICE_ROW)
+        let bar = if self.scrollbar.needed() { theme::SCROLLBAR } else { 0 };
+        Rect::new(list.x + 1, list.y + 1 + (row - self.top) as i32 * CHOICE_ROW, list.w - 2 - bar, CHOICE_ROW)
     }
 
     fn row_at(&self, x: i32, y: i32) -> Option<usize> {
-        (0..self.printers.len()).find(|&row| self.row_rect(row).contains(x, y))
+        self.rows().find(|&row| self.row_rect(row).contains(x, y))
+    }
+
+    /// Whether there is a line about what only a printer can do: as soon as there is a printer, so
+    /// that nothing moves when another one is chosen.
+    fn has_wishes(&self) -> bool {
+        self.printers.len() > 1
+    }
+
+    /// Copies, sides and colours, one beside the other.
+    fn wish_rect(&self, part: Part) -> Rect {
+        let y = self.body_top() + PRINT_BODY + WISHES - theme::CONTROL_HEIGHT;
+        let field = Rect::new(
+            self.rect.x + PANEL_INSET + font::text_width(tr("Copies")) + 2 * GAP,
+            y,
+            NUMBER_WIDTH,
+            theme::CONTROL_HEIGHT,
+        );
+        let tick = |x: i32, words: &str| {
+            Rect::new(x, y + (theme::CONTROL_HEIGHT - TICK_LINE) / 2, TICK_BOX + 8 + font::text_width(words), TICK_LINE)
+        };
+        let both_sides = tick(field.right() + 3 * GAP, tr("Both sides"));
+        match part {
+            Part::BothSides => both_sides,
+            Part::Colour if self.is_there(Part::BothSides) => tick(both_sides.right() + 3 * GAP, tr("In colour")),
+            Part::Colour => tick(both_sides.x, tr("In colour")),
+            _ => field,
+        }
     }
 
     /// The line with the choice of all pages, and the one with the choice of some.
@@ -280,6 +413,7 @@ impl<'a> PrintPanel<'a> {
             Part::From => self.field_rects().0,
             Part::To => self.field_rects().1,
             Part::Paper => self.paper_rect(),
+            Part::Copies | Part::BothSides | Part::Colour => self.wish_rect(part),
             Part::Print | Part::Cancel => {
                 let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
                 let rects = button_rects(&[tr("Print"), tr("Cancel")], self.rect.right() - PANEL_INSET, y);
@@ -289,7 +423,7 @@ impl<'a> PrintPanel<'a> {
     }
 
     fn part_at(&self, x: i32, y: i32) -> Option<Part> {
-        Part::ALL.into_iter().find(|&part| self.part_rect(part).contains(x, y))
+        self.parts().find(|&part| self.part_rect(part).contains(x, y))
     }
 
     // --- What the user does ------------------------------------------------
@@ -298,6 +432,7 @@ impl<'a> PrintPanel<'a> {
         match part {
             Part::From => Some(&mut self.from),
             Part::To => Some(&mut self.to),
+            Part::Copies => Some(&mut self.copies),
             _ => None,
         }
     }
@@ -306,10 +441,11 @@ impl<'a> PrintPanel<'a> {
         self.focus = focus;
         self.from.set_focused(focus == Part::From);
         self.to.set_focused(focus == Part::To);
+        self.copies.set_focused(focus == Part::Copies);
     }
 
     fn step_focus(&mut self, forward: bool) {
-        let parts = Part::ALL;
+        let parts: Vec<Part> = self.parts().collect();
         let at = parts.iter().position(|&part| part == self.focus).unwrap_or(0);
         let next = if forward { at + 1 } else { at + parts.len() - 1 } % parts.len();
         self.set_focus(parts[next]);
@@ -351,7 +487,15 @@ impl<'a> PrintPanel<'a> {
                 self.from.select_all();
             }
             Part::Paper => self.open_papers(window),
-            Part::Print if self.wanted().is_none() => return Handled::Ignored,
+            Part::BothSides => {
+                self.both_sides = !self.both_sides;
+                self.tell();
+            }
+            Part::Colour => {
+                self.colour = !self.colour;
+                self.tell();
+            }
+            Part::Print if !self.is_possible() => return Handled::Ignored,
             Part::Print => {
                 self.accepted = true;
                 return Handled::Done;
@@ -360,7 +504,7 @@ impl<'a> PrintPanel<'a> {
                 self.cancel();
                 return Handled::Done;
             }
-            Part::Printers | Part::From | Part::To => return Handled::Ignored,
+            Part::Printers | Part::From | Part::To | Part::Copies => return Handled::Ignored,
         }
         Handled::Changed
     }
@@ -371,7 +515,7 @@ impl<'a> PrintPanel<'a> {
             Edited::No => return Handled::Ignored,
             Edited::Text => {
                 // Whoever names pages wants those.
-                self.some = true;
+                self.some |= matches!(self.focus, Part::From | Part::To);
                 self.tell();
             }
             _ => {}
@@ -386,7 +530,7 @@ impl<'a> PrintPanel<'a> {
             Key::Enter if matches!(focus, Part::Cancel | Part::Paper) => return self.act(focus, window),
             Key::Enter => return self.act(Part::Print, window),
             Key::Tab => self.step_focus(!key.modifiers.shift),
-            _ if matches!(focus, Part::From | Part::To) => {
+            _ if matches!(focus, Part::From | Part::To | Part::Copies) => {
                 // Only digits make a number.
                 if matches!(key.key, Key::Character(ch) if !ch.is_ascii_digit() && !key.modifiers.ctrl) {
                     return Handled::Ignored;
@@ -403,10 +547,16 @@ impl<'a> PrintPanel<'a> {
                         self.set_focus(if down { Part::Some } else { Part::All });
                     }
                     Part::Paper => self.step_paper(down),
-                    Part::Printers if down => self.selected = (self.selected + 1).min(self.printers.len() - 1),
-                    Part::Printers => self.selected = self.selected.saturating_sub(1),
+                    Part::Printers if down => self.select((self.selected + 1).min(self.printers.len() - 1)),
+                    Part::Printers => self.select(self.selected.saturating_sub(1)),
                     _ => return Handled::Ignored,
                 }
+            }
+            Key::Home if focus == Part::Printers => self.select(0),
+            Key::End if focus == Part::Printers => self.select(self.printers.len() - 1),
+            Key::PageUp if focus == Part::Printers => self.select(self.selected.saturating_sub(PRINTERS_IN_VIEW)),
+            Key::PageDown if focus == Part::Printers => {
+                self.select((self.selected + PRINTERS_IN_VIEW).min(self.printers.len() - 1));
             }
             _ => return Handled::Ignored,
         }
@@ -414,8 +564,14 @@ impl<'a> PrintPanel<'a> {
     }
 
     fn mouse_down(&mut self, window: &Window, (x, y): (i32, i32), clicks: u8, extend: bool) -> Handled {
+        if self.scrollbar.needed() && self.scrollbar.contains(x, y) {
+            if let Some(top) = self.scrollbar.press(x, y) {
+                self.top = top;
+            }
+            return Handled::Changed;
+        }
         if let Some(row) = self.row_at(x, y) {
-            self.selected = row;
+            self.select(row);
             self.set_focus(Part::Printers);
             return if clicks == 2 { self.act(Part::Print, window) } else { Handled::Changed };
         }
@@ -438,7 +594,7 @@ impl Panel for PrintPanel<'_> {
         let width = (client.w - 2 * PRINT_MARGIN).min(PRINT_WIDTH);
         let above = PANEL_INSET + CELL_H as i32 + 12;
         let below = 12 + CELL_H as i32 + 16 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
-        let height = above + PRINT_BODY + below;
+        let height = above + PRINT_BODY + if self.has_wishes() { WISHES } else { 0 } + below;
         self.rect = Rect::new(
             client.x + (client.w - width) / 2,
             (client.y + (client.h - height) / 2).max(client.y + PRINT_MARGIN),
@@ -448,6 +604,11 @@ impl Panel for PrintPanel<'_> {
         let (from, to) = self.field_rects();
         self.from.place(from);
         self.to.place(to);
+        self.copies.place(self.wish_rect(Part::Copies));
+        let list = self.list();
+        self.top = self.top.min(self.printers.len().saturating_sub(PRINTERS_IN_VIEW));
+        let track = Rect::new(list.right() - 1 - theme::SCROLLBAR, list.y + 1, theme::SCROLLBAR, list.h - 2);
+        self.scrollbar.set(track, self.printers.len(), PRINTERS_IN_VIEW, self.top);
     }
 
     fn rect(&self) -> Rect {
@@ -462,8 +623,8 @@ impl Panel for PrintPanel<'_> {
         // The printers.
         let line = if self.focus == Part::Printers { theme::ACCENT_MARK } else { theme::BORDER };
         painter.panel(self.list(), theme::RADIUS_CONTROL, theme::SURFACE, line);
-        for (row, printer) in self.printers.iter().enumerate() {
-            let area = self.row_rect(row);
+        for row in self.rows() {
+            let (printer, area) = (&self.printers[row], self.row_rect(row));
             if self.selected == row {
                 painter.round(area.inset(1), 4, theme::SELECTION);
             } else if self.hovered_row == Some(row) {
@@ -473,6 +634,10 @@ impl Panel for PrintPanel<'_> {
             painter.icon(icon, icons::LARGE, area.x + 6, area.y + (area.h - icons::LARGE as i32) / 2, theme::TEXT);
             let x = area.x + 6 + icons::LARGE as i32 + 7;
             painter.text_fitted(x, text_y(area), &printer.name, area.right() - 6 - x, theme::TEXT, Weight::Regular);
+        }
+
+        if self.scrollbar.needed() {
+            self.scrollbar.paint(painter, self.over_bar);
         }
 
         // The pages.
@@ -496,15 +661,26 @@ impl Panel for PrintPanel<'_> {
         let side = icons::SMALL as i32;
         painter.icon(Icon::ChevronDown, icons::SMALL, area.right() - side - 6, area.y + (area.h - side) / 2, theme::TEXT);
 
+        // What a printer can do.
+        if self.is_there(Part::Copies) {
+            painter.text(left, text_y(self.wish_rect(Part::Copies)), tr("Copies"), theme::TEXT_MUTED);
+            self.copies.paint(painter);
+        }
+        for (part, words, ticked) in [(Part::BothSides, tr("Both sides"), self.both_sides), (Part::Colour, tr("In colour"), self.colour)] {
+            if self.is_there(part) {
+                tick_box(painter, self.wish_rect(part), right, words, ticked, self.hovered == Some(part), self.focus == part);
+            }
+        }
+
         // What comes of it, and the buttons.
-        let y = self.body_top() + PRINT_BODY + 12;
-        let color = if self.wanted().is_some() { theme::TEXT } else { theme::DANGER };
+        let y = self.body_top() + PRINT_BODY + if self.has_wishes() { WISHES } else { 0 } + 12;
+        let color = if self.is_possible() { theme::TEXT } else { theme::DANGER };
         painter.text_fitted(left, y, &self.summary(), right - left, color, Weight::Regular);
         for (part, label, look) in
             [(Part::Print, tr("Print"), Look::Primary), (Part::Cancel, tr("Cancel"), Look::Plain)]
         {
             let touch = Touch::new(self.hovered == Some(part), self.pressed == Some(part))
-                .disabled(part == Part::Print && self.wanted().is_none())
+                .disabled(part == Part::Print && !self.is_possible())
                 .focused(self.focus == part);
             button(painter, self.part_rect(part), label, look, touch);
         }
@@ -514,8 +690,12 @@ impl Panel for PrintPanel<'_> {
         match event {
             WindowEvent::Key(key) if key.pressed => return self.key(key, window),
             WindowEvent::MouseMove { x, y } => {
+                if self.scrollbar.dragging() {
+                    self.top = self.scrollbar.drag(x, y).unwrap_or(self.top);
+                    return Handled::Changed;
+                }
                 let part = self.part_at(x, y);
-                let in_field = matches!(part, Some(Part::From | Part::To));
+                let in_field = matches!(part, Some(Part::From | Part::To | Part::Copies));
                 window.set_cursor(if in_field { Cursor::Text } else { Cursor::Arrow });
                 let focus = self.focus;
                 if let Some(field) = self.field(focus).filter(|field| field.is_selecting()) {
@@ -523,15 +703,22 @@ impl Panel for PrintPanel<'_> {
                     return Handled::Changed;
                 }
                 let row = self.row_at(x, y);
-                if (part, row) == (self.hovered, self.hovered_row) {
+                let over_bar = self.scrollbar.needed() && self.scrollbar.contains(x, y);
+                if (part, row, over_bar) == (self.hovered, self.hovered_row, self.over_bar) {
                     return Handled::Ignored;
                 }
                 self.hovered = part;
                 self.hovered_row = row;
+                self.over_bar = over_bar;
             }
             WindowEvent::MouseLeave => {
                 self.hovered = None;
                 self.hovered_row = None;
+                self.over_bar = false;
+            }
+            WindowEvent::Wheel { x, y, delta } if self.list().contains(x, y) => {
+                let last = self.printers.len().saturating_sub(PRINTERS_IN_VIEW);
+                self.top = self.top.saturating_add_signed(delta as isize).min(last);
             }
             WindowEvent::MouseDown { x, y, button: MouseButton::Left, clicks, modifiers } => {
                 return self.mouse_down(window, (x, y), clicks, modifiers.shift);
@@ -547,7 +734,7 @@ impl Panel for PrintPanel<'_> {
                     return Handled::Changed;
                 }
                 let items = alloc::vec![
-                    MenuItem::new(MENU_ANSWER, tr("Print")).enabled(self.wanted().is_some()),
+                    MenuItem::new(MENU_ANSWER, tr("Print")).enabled(self.is_possible()),
                     MenuItem::separator(),
                     MenuItem::new(MENU_ANSWER + 1, tr("Cancel")),
                 ];
@@ -557,6 +744,8 @@ impl Panel for PrintPanel<'_> {
             WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
                 self.from.release();
                 self.to.release();
+                self.copies.release();
+                self.scrollbar.release();
                 match self.pressed.take() {
                     Some(part) if self.part_at(x, y) == Some(part) => return self.act(part, window),
                     Some(_) => {}
@@ -615,6 +804,11 @@ pub fn show_progress(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), p
         Some(Ok(())) => true,
         Some(Err(Unfinished::Failed(error))) => {
             let text = tf!("{name} could not be written. {why}", name = progress.name(), why = explain(error));
+            Dialog::message(tr("The document was not printed"), &text).warning().run(window, behind);
+            false
+        }
+        Some(Err(Unfinished::NotSent(error))) => {
+            let text = tf!("The program that speaks to the printers could not be started: {why}.", why = shown(&error));
             Dialog::message(tr("The document was not printed"), &text).warning().run(window, behind);
             false
         }

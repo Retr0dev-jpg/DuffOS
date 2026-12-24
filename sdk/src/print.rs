@@ -14,6 +14,10 @@
 //! let printed = show_progress(&window, &mut behind, &progress);
 //! ```
 //!
+//! For a printer the pages go into a file for a while, from which the program `print.app` sends
+//! them. That one has a window of its own, in which it shows how far the printer is and what is
+//! wrong with it, and goes on when the program that has printed has long ended.
+//!
 //! The panels are `gui::widgets::PrintPanel`, which asks what is to be printed, and
 //! `gui::widgets::show_progress`. Pages are drawn by another thread than the one that has
 //! the window, so that the window goes on meanwhile and Cancel is heard.
@@ -26,23 +30,31 @@ use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_gfx::canvas::Canvas;
-use duffos_lang::tr;
+use duffos_lang::{tf, tr};
 use duffos_print::page::{Document, Shape};
 use duffos_print::raster::Band;
-use duffos_print::{Language, Writer};
+use duffos_print::Writer;
+use duffos_registry::printers;
 
+pub use duffos_print::address::Address;
 pub use duffos_print::page::{Colours, DPI, Page, Paper};
 pub use duffos_print::plain::Plain;
-pub use duffos_print::text::Text;
+pub use duffos_print::Language;
+pub use duffos_print::text::{CELL_H, CELL_W, Text};
 
 use crate::Error;
 use crate::files::{self as fs, FsError, WriteMode, path};
 use crate::gui::window::{Poster, Window};
 use crate::sync::Mutex;
-use crate::{test_line, time};
+use crate::{process, registry, test_line, time};
 
 /// What is written is handed to the disk in pieces of about this size.
 const PIECE_BYTES: usize = 256 * 1024;
+
+/// The program that speaks to the printers.
+pub const SENDER: &str = "/System/Apps/print.app";
+/// Where the pages for a printer are until that program has sent them.
+pub const JOBS: &str = "/tmp/print";
 
 /// Somewhere pages can go.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -51,32 +63,71 @@ pub struct Printer {
     pub number: u32,
     /// What the user reads.
     pub name: String,
+    /// It prints in colour.
+    pub colour: bool,
+    /// It prints on both sides of a sheet.
+    pub both_sides: bool,
+    /// It prints a PDF document as it is.
+    pub pdf: bool,
 }
 
 /// The number of the printer that is always there and is none: it writes a file.
 pub const AS_PDF: u32 = 0;
 
-/// The printers there are, the one that writes a file first.
-pub fn printers() -> Vec<Printer> {
-    alloc::vec![Printer { number: AS_PDF, name: String::from(tr("Save as PDF")) }]
+/// The printers there are, and what the user has chosen for all of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Printers {
+    /// The one that writes a file first.
+    pub printers: Vec<Printer>,
+    /// The number of the one that is meant unless the user says another.
+    pub default: u32,
+    pub paper: Paper,
+}
+
+/// The printers there are now, as they stand in the registry.
+pub fn printers() -> Printers {
+    let stored = printers::read(&registry::list(printers::FOLDER).unwrap_or_default());
+    let as_pdf = Printer { number: AS_PDF, name: String::from(tr("Save as PDF")), colour: true, both_sides: false, pdf: false };
+    let of_the_registry = stored.printers.into_iter().map(|printer| Printer {
+        number: printer.number,
+        name: printer.name,
+        colour: printer.colour,
+        both_sides: printer.both_sides,
+        pdf: printer.pdf,
+    });
+    Printers {
+        printers: core::iter::once(as_pdf).chain(of_the_registry).collect(),
+        default: stored.default.unwrap_or(AS_PDF),
+        paper: stored.paper.and_then(|name| Paper::from_name(&name)).unwrap_or_default(),
+    }
 }
 
 /// What the user wants to have printed, and how.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Order {
-    /// The number of the printer.
-    pub printer: u32,
+    pub printer: Printer,
+    /// What the user calls the document: the name of its file.
+    pub document: String,
     /// The file that is written, for [`AS_PDF`].
     pub file: String,
     pub paper: Paper,
     /// The pages of the document that are wanted, counted from 1.
     pub pages: RangeInclusive<u32>,
+    pub copies: u8,
+    pub both_sides: bool,
+    /// Whether what has a colour is printed in colour.
+    pub colour: bool,
 }
 
 impl Order {
     /// How many pages that are.
     pub fn count(&self) -> u32 {
         (self.pages.end() + 1).saturating_sub(*self.pages.start())
+    }
+
+    /// Whether a file is written, and no printer is there.
+    pub fn is_file(&self) -> bool {
+        self.printer.number == AS_PDF
     }
 }
 
@@ -85,8 +136,11 @@ impl Order {
 pub enum Unfinished {
     /// The user thought better of it.
     Cancelled,
-    /// The file could not be written.
+    /// The file could not be written, or the one with the pages for a printer.
     Failed(FsError),
+    /// The program that speaks to the printers could not be started. What is wrong with a printer
+    /// itself that program says, in its own window.
+    NotSent(Error),
 }
 
 impl From<FsError> for Unfinished {
@@ -109,8 +163,10 @@ enum Stage {
 pub struct Progress(Arc<Shared>);
 
 struct Shared {
-    /// The name of what is written, for the user.
+    /// The name of what is written, for the user: that of the file, or that of the document.
     name: String,
+    /// The name of the printer it is for, if it is for one.
+    printer: Option<String>,
     pages: u32,
     finished: AtomicU32,
     /// Whoever writes to the disk holds this meanwhile. So nothing is written any more
@@ -124,8 +180,14 @@ struct Shared {
 impl Progress {
     /// For an order of the user of this window.
     pub fn new(window: &Window, order: &Order) -> Self {
+        let (name, printer) = if order.is_file() {
+            (String::from(path::file_name(&order.file).unwrap_or_default()), None)
+        } else {
+            (order.document.clone(), Some(order.printer.name.clone()))
+        };
         Self(Arc::new(Shared {
-            name: String::from(path::file_name(&order.file).unwrap_or_default()),
+            name,
+            printer,
             pages: order.count(),
             finished: AtomicU32::new(0),
             stage: Mutex::new(Stage::Waiting),
@@ -134,9 +196,17 @@ impl Progress {
         }))
     }
 
-    /// The name of the file that is written.
+    /// The name of the file that is written, or of the document that is printed.
     pub fn name(&self) -> &str {
         &self.0.name
+    }
+
+    /// What the user is told when it went well.
+    pub fn done(&self) -> String {
+        match &self.0.printer {
+            None => tf!("Saved as {name}.", name = self.0.name),
+            Some(printer) => tf!("Sent to {printer}.", printer = printer),
+        }
     }
 
     /// How many pages are finished, and how many are wanted.
@@ -217,6 +287,21 @@ impl Progress {
         Ok(())
     }
 
+    /// Has the program that speaks to the printers send what was written, and then remove it.
+    fn hand_on(&self, title: &str, order: &Order) -> Result<(), Unfinished> {
+        let mut stage = self.0.stage.lock();
+        let Stage::Writing(part) = &*stage else {
+            return Err(Unfinished::Cancelled);
+        };
+        let (number, copies) = (alloc::format!("{}", order.printer.number), alloc::format!("{}", order.copies));
+        let mut arguments = alloc::vec![part.as_str(), &number, "--title", title, "--copies", &copies, "--paper", order.paper.name()];
+        arguments.extend(order.both_sides.then_some("--both-sides"));
+        arguments.extend((!order.colour).then_some("--grey"));
+        process::spawn_detached(SENDER, &arguments).map_err(Unfinished::NotSent)?;
+        *stage = Stage::Over(Ok(()));
+        Ok(())
+    }
+
     /// Says what has become of it, if nobody has yet.
     fn end(&self, result: Result<(), Unfinished>) {
         let mut stage = self.0.stage.lock();
@@ -241,6 +326,8 @@ pub struct Job<'a> {
     progress: &'a Progress,
     writer: Box<dyn Writer>,
     page: Page,
+    /// No page is in colour, whatever is on it.
+    is_grey: bool,
     band: Band,
     /// What was drawn last, as dots, and what was not handed to the disk yet.
     dots: Vec<u8>,
@@ -261,6 +348,7 @@ impl Job<'_> {
     /// The colours of the look do not belong on paper: with dark windows they are light.
     pub fn page(&mut self, colours: Colours, draw: &mut dyn FnMut(&mut Canvas<'_>, i32)) -> Result<(), Unfinished> {
         let page = self.page;
+        let colours = if self.is_grey { Colours::Grey } else { colours };
         let shape = Shape::new(page.paper, DPI, colours);
         self.writer.begin_page(&shape, &mut self.written);
         for (top, lines) in page.bands() {
@@ -305,33 +393,67 @@ fn beside(target: &str) -> Result<String, Unfinished> {
     Err(FsError::AlreadyExists.into())
 }
 
+/// Where the pages for a printer go for a while: a path where nothing is.
+fn place_for_a_job(order: &Order) -> Result<String, Unfinished> {
+    for folder in [path::parent(JOBS), JOBS] {
+        // Somebody else may have been quicker.
+        match fs::create_dir(folder) {
+            Ok(()) | Err(FsError::AlreadyExists) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    beside(&path::join(JOBS, path::file_name(&order.document).unwrap_or("print")))
+}
+
 /// Prints what was ordered, in this thread. `each` is called for every page that is
 /// wanted, with its number, and prints it with [`Job::page`]. `title` is what the document
 /// is called.
 ///
 /// The file is only there when all of it is: until then it has another name, and what
-/// was there before stays.
+/// was there before stays. For a printer it is over when the pages are on their way to it.
 pub fn run(title: &str, order: &Order, progress: &Progress, each: &mut dyn FnMut(&mut Job<'_>, u32) -> Result<(), Unfinished>) {
+    // PWG raster is what most printers read, and `print.app` reads it for the others.
+    let language = if order.is_file() { Language::Pdf } else { Language::Pwg };
     let mut printing = || {
-        progress.begin(beside(&order.file)?)?;
+        progress.begin(if order.is_file() { beside(&order.file)? } else { place_for_a_job(order)? })?;
         let page = Page::new(order.paper);
         let mut written = Vec::new();
         let document = Document { title, pages: order.count(), both_sides: None };
-        let writer = Language::Pdf.writer(&document, &mut written);
-        let mut job = Job { progress, writer, page, band: Band::new(&page), dots: Vec::new(), written };
+        let writer = language.writer(&document, &mut written);
+        let mut job = Job { progress, writer, page, is_grey: !order.colour, band: Band::new(&page), dots: Vec::new(), written };
         for number in order.pages.clone() {
             each(&mut job, number)?;
         }
         job.writer.finish(&mut job.written);
         job.hand_over()?;
-        progress.finish(&order.file)
+        if order.is_file() { progress.finish(&order.file) } else { progress.hand_on(title, order) }
     };
-    let result = printing();
+    end(title, order, progress, printing());
+}
+
+/// Prints a whole document that is a PDF already, in this thread: for a printer that reads such
+/// ([`Printer::pdf`]), and all of its pages. What the printer makes of it is sharper than any
+/// picture of a page, and is there sooner.
+pub fn run_pdf(title: &str, order: &Order, progress: &Progress, document: &[u8]) {
+    let printing = || {
+        progress.begin(place_for_a_job(order)?)?;
+        for piece in document.chunks(PIECE_BYTES) {
+            progress.write(piece)?;
+        }
+        progress.hand_on(title, order)
+    };
+    end(title, order, progress, printing());
+}
+
+/// Says what has become of it, to the window and to the tests.
+fn end(title: &str, order: &Order, progress: &Progress, result: Result<(), Unfinished>) {
     progress.end(result);
     match result {
-        Ok(()) => test_line!("print", "\"{title}\", {} pages on {}: {}", order.count(), order.paper.name(), order.file),
+        Ok(()) if order.is_file() => test_line!("print", "\"{title}\", {} pages on {}: {}", order.count(), order.paper.name(), order.file),
+        Ok(()) => test_line!("print", "\"{title}\", {} pages on {}: on their way to {}", order.count(), order.paper.name(), order.printer.name),
         Err(Unfinished::Cancelled) => test_line!("print", "\"{title}\" was cancelled"),
         Err(Unfinished::Failed(error)) => test_line!("print", "\"{title}\" was given up: {error}"),
+        Err(Unfinished::NotSent(error)) => test_line!("print", "\"{title}\" was not sent: {error}"),
     }
     if result == Err(Unfinished::Cancelled) {
         // Nobody waits for that.
