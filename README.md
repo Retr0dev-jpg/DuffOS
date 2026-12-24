@@ -1878,6 +1878,7 @@ the Registry Editor only:
 |-----|---------------|---------------------|
 | `system/mouse/speed` | how far the pointer goes when the mouse is moved: `1`, slow, to `9`, fast | `5`: as far as the mouse says |
 | `system/mouse/left-handed` | whether the mouse lies in the left hand, and its two buttons change places: `yes` or `no`. It holds for mice, not for tablets and touch screens | `no` |
+
 What Settings shows can be set there as well. The keys that its two pages for
 the power and the sound have are these:
 
