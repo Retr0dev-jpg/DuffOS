@@ -356,7 +356,7 @@ fn any_text_has_a_result_or_an_error() {
     for _ in 0..200_000 {
         let text: String = (0..1 + next(12)).map(|_| PIECES[next(PIECES.len())]).collect();
         let angle = if next(2) == 0 { Angle::Radians } else { Angle::Degrees };
-        match eval(&text, &State { ans: Decimal::from(-3), angle }) {
+        match eval(&text, &State { ans: Decimal::from(-3), angle, ..State::default() }) {
             Ok(value) => {
                 results += 1;
                 // What is shown can be typed again, and is shown the same.

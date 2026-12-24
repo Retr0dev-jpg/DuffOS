@@ -6,7 +6,8 @@
 //! 7 % 4     7 mod 4              what a division leaves, if a number follows
 //! 200 + 10%                      a part of a hundred: 220
 //! 1.5e-7    2e3                  powers of ten
-//! pi  e  ans                     numbers with a name; ans is the last result
+//! pi  e  ans  mem                numbers with a name: ans is the last result, and
+//!                                mem what the memory of the calculator holds
 //! sqrt(2)   root(27; 3)          functions; ; stands between two numbers
 //! ```
 //!
@@ -247,7 +248,7 @@ impl<'a> Parser<'a> {
         if let Some(number) = named(word, self.state) {
             return Ok(number);
         }
-        let Some((_, function)) = FUNCTIONS.iter().find(|(name, _)| word.eq_ignore_ascii_case(name)) else {
+        let Some(function) = function(word) else {
             return Err(CalcError { at: from, what: Problem::UnknownName });
         };
         if self.token != Token::Sign('(') {
@@ -261,7 +262,7 @@ impl<'a> Parser<'a> {
 /// The numbers that have a name.
 #[inline(never)]
 fn named(word: &str, state: &State) -> Option<Decimal> {
-    let numbers = [("pi", PI), ("e", E), ("ans", state.ans)];
+    let numbers = [("pi", PI), ("e", E), ("ans", state.ans), ("mem", state.mem)];
     let (_, number) = numbers.into_iter().find(|(name, _)| word.eq_ignore_ascii_case(name))?;
     // Those without an end have more digits here than others.
     Some(number.rounded(KEPT))
@@ -287,7 +288,7 @@ impl Function {
     }
 }
 
-const FUNCTIONS: [(&str, Function); 12] = [
+static FUNCTIONS: [(&str, Function); 12] = [
     ("sqrt", Function::Of(functions::sqrt)),
     ("cbrt", Function::Of(|value| functions::root(value, Decimal::small(3)))),
     ("root", Function::OfTwo(functions::root)),
@@ -301,6 +302,16 @@ const FUNCTIONS: [(&str, Function); 12] = [
     ("acos", Function::Angle(functions::acos)),
     ("atan", Function::Angle(functions::atan)),
 ];
+
+/// The function with this name.
+fn function(word: &str) -> Option<&'static Function> {
+    FUNCTIONS.iter().find(|(name, _)| word.eq_ignore_ascii_case(name)).map(|(_, function)| function)
+}
+
+/// Whether a word is the name of a function.
+pub(crate) fn is_function(word: &str) -> bool {
+    function(word).is_some()
+}
 
 /// Joins two numbers.
 #[inline(never)]

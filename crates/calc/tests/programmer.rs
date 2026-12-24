@@ -146,3 +146,21 @@ fn any_text_has_a_result_or_an_error() {
     }
     assert!(results > 1000, "only {results} terms had a result");
 }
+
+#[test]
+fn digits_stand_in_groups_for_reading() {
+    for (base, value, expected) in [
+        (Base::Hexadecimal, 0, "0"),
+        (Base::Hexadecimal, 0x1_F00D, "1 F00D"),
+        (Base::Hexadecimal, -1, "FFFF FFFF FFFF FFFF"),
+        (Base::Decimal, 999, "999"),
+        (Base::Decimal, -123, "-123"),
+        (Base::Decimal, -1_234_567, "-1 234 567"),
+        (Base::Octal, 0o1234, "1 234"),
+        (Base::Binary, 0, "0000"),
+        (Base::Binary, 0b1_0110, "0001 0110"),
+    ] {
+        assert_eq!(base.grouped(value), expected);
+    }
+    assert_eq!(Base::Binary.grouped(i64::MIN).len(), 64 + 15);
+}

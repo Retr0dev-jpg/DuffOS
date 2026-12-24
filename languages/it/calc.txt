@@ -1,0 +1,18 @@
+# Italian: what is wrong with a term, in the place of its result.
+
+"Nothing to calculate" = "Niente da calcolare"
+"Unknown sign" = "Segno sconosciuto"
+"Unknown word" = "Parola sconosciuta"
+"This is not a number" = "Questo non è un numero"
+"A number is missing" = "Manca un numero"
+"An operator is missing" = "Manca un operatore"
+"A bracket is missing" = "Manca una parentesi"
+"One bracket too many" = "Una parentesi di troppo"
+"Wrong number of values" = "Numero di valori errato"
+"Too many brackets" = "Troppe parentesi"
+"Too long" = "Troppo lungo"
+"Division by zero" = "Divisione per zero"
+"No result" = "Nessun risultato"
+"The result is too large" = "Il risultato è troppo grande"
+"The result is too small" = "Il risultato è troppo piccolo"
+"The angle is too large" = "L'angolo è troppo grande"

@@ -21,6 +21,7 @@
 use alloc::format;
 use alloc::string::String;
 
+use crate::line::{self, Kind};
 use crate::{CalcError, MAX_DEPTH, MAX_TEXT_BYTES, Problem};
 
 /// What the digits of a number count.
@@ -45,6 +46,11 @@ impl Base {
         }
     }
 
+    /// Whether a number in this base can have this digit.
+    pub fn has_digit(self, digit: char) -> bool {
+        digit.is_digit(self.radix())
+    }
+
     /// The number as it is written in this base. Only a decimal one has a sign;
     /// the others show the bits.
     pub fn written(self, value: i64) -> String {
@@ -54,6 +60,25 @@ impl Base {
             Base::Octal => format!("{value:o}"),
             Base::Binary => format!("{value:b}"),
         }
+    }
+
+    /// The number as [`Self::written`], for reading only: with a blank between
+    /// groups of digits. Binary groups are whole, because their digits are
+    /// counted.
+    pub fn grouped(self, value: i64) -> String {
+        let written = self.written(value);
+        let (sign, digits) = written.split_at(written.len() - written.trim_start_matches('-').len());
+        let size = if matches!(self, Base::Hexadecimal | Base::Binary) { 4 } else { 3 };
+        let missing = if self == Base::Binary { digits.len().next_multiple_of(size) - digits.len() } else { 0 };
+        let mut grouped = String::from(sign);
+        let count = missing + digits.len();
+        for (index, digit) in core::iter::repeat_n('0', missing).chain(digits.chars()).enumerate() {
+            if index > 0 && (count - index).is_multiple_of(size) {
+                grouped.push(' ');
+            }
+            grouped.push(digit);
+        }
+        grouped
     }
 }
 
@@ -159,7 +184,7 @@ fn number(word: &str, base: Base) -> Result<Token, Problem> {
         _ => None,
     });
     let (digits, base) = named.map_or((word, base), |named| (&word[2..], named));
-    if digits.is_empty() || !digits.chars().all(|ch| ch.is_digit(base.radix())) {
+    if digits.is_empty() || !digits.chars().all(|ch| base.has_digit(ch)) {
         // A name that nobody knows, or a digit too large.
         let is_word = word.starts_with(|ch: char| !ch.is_ascii_digit()) && base != Base::Hexadecimal;
         return Err(if is_word { Problem::UnknownName } else { Problem::BadNumber });
@@ -172,6 +197,26 @@ fn number(word: &str, base: Base) -> Result<Token, Problem> {
         // All bits can be written, and the highest is the sign.
         _ => Ok(Token::Number(value.cast_signed())),
     }
+}
+
+/// The same term with its numbers in another base. What names its base itself
+/// stays, and so does what is no number.
+pub(crate) fn rewritten(term: &str, from: Base, to: Base) -> String {
+    let mut written = String::with_capacity(term.len());
+    let mut done = 0;
+    for piece in line::pieces(term, true).iter().filter(|piece| piece.kind == Kind::Number) {
+        let word = &term[piece.from..piece.to];
+        let value = match number(word, from) {
+            Ok(Token::Number(value)) if number(word, to) != Ok(Token::Number(value)) => value,
+            Ok(Token::Lowest) => i64::MIN,
+            _ => continue,
+        };
+        written.push_str(&term[done..piece.from]);
+        written.push_str(&to.written(value));
+        done = piece.to;
+    }
+    written.push_str(&term[done..]);
+    written
 }
 
 impl Parser<'_> {

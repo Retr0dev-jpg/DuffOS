@@ -6,6 +6,8 @@
 //! * [`eval`]: works out a term as people type it: `(1 + 2) * sqrt(9)`.
 //! * [`programmer`]: the same for whole numbers of 64 bits, in the four bases
 //!   and with the operators programmers want.
+//! * [`pad`]: what the keys of a calculator do to the term that is being typed,
+//!   its memory, and the terms that were worked out before.
 //!
 //! ```
 //! use duffos_calc::{State, eval};
@@ -30,6 +32,8 @@ extern crate alloc;
 mod decimal;
 mod eval;
 mod functions;
+mod line;
+pub mod pad;
 pub mod programmer;
 #[cfg(all(test, target_os = "linux"))]
 mod second_source;
@@ -59,6 +63,8 @@ pub enum Angle {
 pub struct State {
     /// The last result, which is called `ans`.
     pub ans: Decimal,
+    /// What the memory of the calculator holds, which is called `mem`.
+    pub mem: Decimal,
     pub angle: Angle,
 }
 

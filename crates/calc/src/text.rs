@@ -76,6 +76,12 @@ fn read_power(bytes: &[u8]) -> Option<(i32, usize)> {
     Some((if negative { -power } else { power }, bytes.len() - digits.len() + count))
 }
 
+/// The decimal sign of a language.
+pub(crate) fn sign_of(locale: &Locale) -> String {
+    // A locale has it only in how it writes a number.
+    String::from(locale.decimal(0).trim_matches('0'))
+}
+
 impl Decimal {
     /// The number as the language writes it, with its decimal sign, and with 34
     /// digits at the most. A very large or small one has a power of ten:
@@ -85,8 +91,7 @@ impl Decimal {
     /// that is the decimal sign of another, and `1,234` typed again would be
     /// little more than one.
     pub fn shown(self, locale: &Locale) -> String {
-        // A locale has its decimal sign only in how it writes a number.
-        self.written(locale.decimal(0).trim_matches('0'))
+        self.written(&sign_of(locale))
     }
 
     fn written(self, sign: &str) -> String {
