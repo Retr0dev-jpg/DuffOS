@@ -3,7 +3,7 @@
 //! A computer has one while the firmware runs it: the screen and the keyboard, and on
 //! some a serial port as well, which then shows the same.
 
-use core::fmt::Write;
+use core::fmt::{self, Write};
 use core::time::Duration;
 
 use uefi::proto::console::text::{self, Color, ScanCode};
@@ -18,15 +18,74 @@ const POLLS_A_SECOND: u32 = 50;
 /// What the Enter key sends.
 const ENTER: Char16 = uefi::char16!('\r');
 
-/// Whether the firmware has a console that shows something and has keys. Its functions
-/// must not be used otherwise.
-fn is_there() -> bool {
-    table::system_table_raw().is_some_and(|table| {
+/// Whether the firmware has a keyboard, and a screen. The functions of what it has not
+/// must not be used.
+fn devices() -> (bool, bool) {
+    table::system_table_raw().map_or((false, false), |table| {
         // SAFETY: the firmware keeps its table where it says, and the services for
         // starting run: who calls this has not left them.
         let table = unsafe { table.as_ref() };
-        !table.boot_services.is_null() && !table.stdin.is_null() && !table.stdout.is_null()
+        let runs = !table.boot_services.is_null();
+        (runs && !table.stdin.is_null(), runs && !table.stdout.is_null())
     })
+}
+
+/// Whether the firmware has a console that shows something and has keys. Its functions
+/// must not be used otherwise.
+fn is_there() -> bool {
+    devices() == (true, true)
+}
+
+/// Hands a text to the console in pieces that it takes at once. It has no letters above
+/// 65535, and what is no letter at all, in the name of another system for one, would
+/// move what is on the screen.
+fn in_pieces(text: &str, mut write: impl FnMut(&str)) {
+    /// The library sends more letters than 128 one after the other, and does not go on
+    /// if the console has said something about the first ones.
+    const PIECE_BYTES: usize = 96;
+    let mut piece = [0; PIECE_BYTES];
+    let mut used = 0;
+    // Whole letters are all that was put there.
+    let mut send = |piece: &[u8]| write(str::from_utf8(piece).unwrap_or_default());
+    for ch in text.chars() {
+        let ch = match ch {
+            '\u{10000}'.. => '?',
+            ch if ch.is_control() => ' ',
+            ch => ch,
+        };
+        if used + ch.len_utf8() > PIECE_BYTES {
+            send(&piece[..used]);
+            used = 0;
+        }
+        used += ch.encode_utf8(&mut piece[used..]).len();
+    }
+    send(&piece[..used]);
+}
+
+/// Writes a line of a log below what is there already.
+///
+/// What the console cannot show is left out, and all of it if there is none: unlike
+/// `println!` of the library this never fails. A computer has to start without a screen
+/// as well, and with one that does not know a letter.
+pub fn say(line: fmt::Arguments<'_>) {
+    struct Screen<'a>(&'a mut text::Output);
+
+    impl Write for Screen<'_> {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            in_pieces(text, |piece| {
+                let _ = self.0.write_str(piece);
+            });
+            Ok(())
+        }
+    }
+
+    let (_, has_screen) = devices();
+    if has_screen {
+        system::with_stdout(|screen| {
+            let _ = Screen(screen).write_fmt(line);
+            let _ = screen.write_str("\n");
+        });
+    }
 }
 
 /// The next key that was pressed and that nobody has asked for yet.
@@ -140,7 +199,9 @@ impl Console for FirmwareConsole {
         system::with_stdout(|screen| {
             let _ = screen.set_color(letters, ground);
             if screen.set_cursor_position(0, row).is_ok() {
-                let _ = screen.write_str(text);
+                in_pieces(text, |piece| {
+                    let _ = screen.write_str(piece);
+                });
             }
         });
     }
@@ -195,6 +256,22 @@ mod tests {
         assert_eq!(looked(&[]), (false, LOOKS, 0));
         // Somebody who holds the key down on a slow keyboard: once in 92 ms.
         assert!(POLL * LOOKS > Duration::from_millis(92 + 20));
+    }
+
+    #[test]
+    fn a_text_is_written_in_pieces_with_the_letters_the_console_has() {
+        let pieces = |text: &str| {
+            let mut pieces = Vec::new();
+            in_pieces(text, |piece| pieces.push(String::from(piece)));
+            pieces
+        };
+        assert_eq!(pieces("Modalit\u{e0} provvisoria"), ["Modalit\u{e0} provvisoria"]);
+        // The name of another system can be anything.
+        assert_eq!(pieces("a\r\n\u{1b}[2J \u{1F427} \u{4e2d}"), ["a   [2J ? \u{4e2d}"]);
+        let long = "\u{20ac}x".repeat(100);
+        assert_eq!(pieces(&long).concat(), long);
+        assert!(pieces(&long).iter().all(|piece| piece.chars().count() < 100));
+        assert_eq!(pieces(""), [""]);
     }
 
     #[test]

@@ -33,18 +33,18 @@ mod on_the_firmware {
     use duffos_boot::manager::{End, Manager};
     use duffos_bootui::console;
     use uefi::runtime::{self, ResetType};
-    use uefi::{Status, boot, println};
+    use uefi::{Status, boot};
 
     use crate::computer::Firmware;
 
     #[uefi::entry]
     fn start() -> Status {
-        println!("DuffOS boot manager {}", env!("CARGO_PKG_VERSION"));
+        console::say(format_args!("DuffOS boot manager {}", env!("CARGO_PKG_VERSION")));
         // The firmware starts the computer again if nothing has started within five
         // minutes. Somebody may stand in front of the list for longer than that.
         let _ = boot::set_watchdog_timer(0, 0, None);
         let Some(mut computer) = Firmware::new() else {
-            println!("The firmware does not say what the boot manager was started from");
+            console::say(format_args!("The firmware does not say what the boot manager was started from"));
             return Status::NOT_FOUND;
         };
         let mut manager = Manager::new(&mut computer);
@@ -57,7 +57,7 @@ mod on_the_firmware {
                 End::Restart => runtime::reset(ResetType::COLD, Status::SUCCESS, None),
                 End::TurnOff => runtime::reset(ResetType::SHUTDOWN, Status::SUCCESS, None),
                 End::Nothing => {
-                    println!("There is no DuffOS here that can be started");
+                    console::say(format_args!("There is no DuffOS here that can be started"));
                     return Status::NOT_FOUND;
                 }
             }
@@ -68,8 +68,8 @@ mod on_the_firmware {
     /// has read it.
     #[panic_handler]
     fn panic(info: &PanicInfo) -> ! {
-        println!("The boot manager of DuffOS has failed: {info}");
-        println!("Press a key to start the computer again.");
+        console::say(format_args!("The boot manager of DuffOS has failed: {info}"));
+        console::say(format_args!("Press a key to start the computer again."));
         console::wait_for_key();
         runtime::reset(ResetType::COLD, Status::ABORTED, None)
     }

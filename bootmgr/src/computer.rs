@@ -24,7 +24,7 @@ use uefi::proto::loaded_image::LoadedImage;
 use uefi::proto::media::file::{Directory, File, FileAttribute, FileHandle, FileMode, RegularFile};
 use uefi::proto::media::fs::SimpleFileSystem;
 use uefi::runtime::{self, VariableAttributes, VariableVendor};
-use uefi::{CString16, Handle, Status, println};
+use uefi::{CString16, Handle, Status};
 
 use crate::list::List;
 
@@ -227,7 +227,7 @@ impl Computer for Firmware {
     }
 
     fn say(&mut self, line: fmt::Arguments<'_>) {
-        println!("{line}");
+        console::say(line);
     }
 }
 
