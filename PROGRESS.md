@@ -7477,6 +7477,9 @@ Faults that were there before:
   mends the second, but the firmware checks nothing, and the boot manager is
   replaced in this way. Between the new name and the end of the old one the disk
   is told to empty its cache now.
+* **A device on the USB whose name says that it has no length stopped the
+  whole computer** when it was plugged in: the kernel read from behind the
+  beginning to before it. Such a device has no name now, and that is all.
 * **Making a piece of memory smaller could end the system for want of memory**:
   it took a new piece and copied. It never asks for any now.
 * **A program that opened and closed connections without an end could have had
