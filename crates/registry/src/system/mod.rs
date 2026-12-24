@@ -3,8 +3,8 @@
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
 //! the menus and the keyboard, the mouse, the windows, the notices, what things
-//! look like, the language, the processors, the power, and the sound. This module is where they are named,
-//! read into the one structure the kernel works with ([`Settings`]), and turned
+//! look like, the language, the processors, the power, the sound, and the disks. This module
+//! is where they are named, read into the one structure the kernel works with ([`Settings`]), and turned
 //! back into values when a setting changes. The kernel uses it to build its view
 //! of the branch, and the Settings program to show that view and to change it:
 //! both read the same values in the same way.
@@ -39,6 +39,7 @@ mod notifications;
 mod power;
 mod processors;
 mod sound;
+mod storage;
 mod taskbar;
 mod windows;
 
@@ -65,6 +66,7 @@ pub use power::*;
 pub use processors::*;
 pub use security::*;
 pub use sound::*;
+pub use storage::*;
 pub use taskbar::*;
 pub use windows::*;
 
@@ -84,7 +86,7 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 12] = [
+const GROUPS: [&[Setting]; 13] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
@@ -97,6 +99,7 @@ const GROUPS: [&[Setting]; 12] = [
     processors::SETTINGS,
     power::SETTINGS,
     sound::SETTINGS,
+    storage::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -429,6 +432,7 @@ mod tests {
                 muted: true,
                 output: DeviceName::new("Headphones of Intel HD Audio (2)"),
             },
+            open_removable_disks: false,
             ..before
         };
         let mut values = BTreeMap::new();

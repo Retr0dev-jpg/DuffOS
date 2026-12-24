@@ -405,6 +405,8 @@ pub struct Settings {
     pub brightness: Option<u8>,
     /// How loud it is, and what it comes out of.
     pub sound: Sound,
+    /// The volumes on a disk that is plugged in are opened at once.
+    pub open_removable_disks: bool,
 }
 
 impl Settings {
@@ -431,6 +433,7 @@ impl Settings {
         battery_percentage: false,
         brightness: None,
         sound: Sound { volume: 60, headphones: 60, muted: false, output: None },
+        open_removable_disks: true,
     };
 }
 
@@ -560,6 +563,7 @@ mod tests {
         assert_eq!((defaults.battery_percentage, defaults.brightness), (false, None));
         let Sound { volume, headphones, muted, output } = defaults.sound;
         assert_eq!((volume, headphones, muted, output), (60, 60, false, None));
+        assert!(defaults.open_removable_disks);
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }
