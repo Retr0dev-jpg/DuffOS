@@ -1,0 +1,10 @@
+[package]
+name = "duffos-duff-reader"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "A second reader and checker of DuffFS volumes, made from docs/DUFFFS.md alone. For the computer the system is built on."
+
+# Nothing: neither the driver nor anything the driver is made with. What the two
+# have in common would hide the faults that the two of them are to find.
+[dependencies]
