@@ -85,7 +85,7 @@ use super::{Area, Runner, ScriptOptions, Words, pause};
 pub(super) const AREA: Area = Area {
     options: &[("usb", usb_devices), ("usb-interrupts", usb_interrupts)],
     steps: &[
-        ("key", |runner, words| send_key(runner, words.text(0)?)),
+        ("key", key),
         ("key-down", |runner, words| hold_key(runner, words, true)),
         ("key-up", |runner, words| hold_key(runner, words, false)),
         ("keyboard", keyboard),
@@ -279,6 +279,14 @@ fn layout_named(words: &Words) -> Result<&'static Layout> {
 fn keyboard(runner: &mut Runner, words: &Words) -> Result<()> {
     runner.keyboard = layout_named(words)?;
     Ok(())
+}
+
+fn key(runner: &mut Runner, words: &Words) -> Result<()> {
+    let key = words.text(0)?;
+    if key == "alt-tab" {
+        runner.log.switches_windows();
+    }
+    send_key(runner, key)
 }
 
 fn type_words(runner: &mut Runner, words: &Words) -> Result<()> {

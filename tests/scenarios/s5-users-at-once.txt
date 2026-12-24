@@ -42,6 +42,8 @@ wait-serial "guard| new password: Bruno, field empty, field empty" 20
 sleep 1500
 key ret
 key ret
+wait-aside "guard| closed" 30
+wait-aside "desktop| focus 1 Command Prompt" 30
 wait-serial "only an administrator may do this" 30
 reject-serial "Created the user Bruno"
 

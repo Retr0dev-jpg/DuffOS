@@ -330,6 +330,9 @@ pub(super) struct SerialLog {
     before_action: usize,
     /// Whether the script has waited for something since then.
     waited: bool,
+    /// Where the log ended when the script last changed to another window by the keyboard, if
+    /// it has typed no line since.
+    switched_at: Option<usize>,
 }
 
 impl SerialLog {
@@ -338,7 +341,7 @@ impl SerialLog {
     pub(super) fn new(folder: &Path) -> Self {
         let file = folder.join("serial.log");
         let _ = fs::remove_file(&file);
-        Self { file, cursor: 0, before_action: 0, waited: true }
+        Self { file, cursor: 0, before_action: 0, waited: true, switched_at: None }
     }
 
     /// A file with this name in the folder of the machine, beside the log.
@@ -367,13 +370,23 @@ impl SerialLog {
         String::from_utf8_lossy(&fs::read(&self.file).unwrap_or_default()).replace("\r\n", "\n")
     }
 
+    /// The script is about to press the keys that give the keyboard to the window before.
+    pub(super) fn switches_windows(&mut self) {
+        self.switched_at = Some(self.text().len());
+    }
+
     /// Waits until the Command Prompt that was opened last has the keyboard. It asks for its
     /// first line before its window is there, and what is typed in between goes to whoever
-    /// had the keyboard before. One that is opened where it does not get it is not waited for
-    /// long.
-    pub(super) fn wait_for_the_prompt(&self) {
+    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab.
+    /// One that is opened where it does not get the keyboard is not waited for long.
+    pub(super) fn wait_for_the_prompt(&mut self) {
         let end = Instant::now() + Duration::from_millis(PROMPT_OPENS_MS);
-        while is_a_prompt_opening(&self.text()) && Instant::now() < end {
+        let switched_at = self.switched_at.take();
+        while Instant::now() < end {
+            let log = self.text();
+            if !is_a_prompt_opening(&log) && !switched_at.is_some_and(|from| is_switching(&log, from)) {
+                break;
+            }
             pause(BETWEEN_LOOKS_MS);
         }
     }
@@ -392,6 +405,12 @@ fn is_a_prompt_opening(log: &str) -> bool {
     };
     let number: String = rest.chars().take_while(char::is_ascii_digit).collect();
     log.contains("desktop| focus ") && !rest.contains(&format!("desktop| focus {number} "))
+}
+
+/// Whether no window has got the keyboard since the log was `from` bytes long.
+fn is_switching(log: &str, from: usize) -> bool {
+    const GETS_IT: &str = "desktop| focus ";
+    log.contains(GETS_IT) && !log.get(from..).unwrap_or_default().contains(GETS_IT)
 }
 
 /// Waits for a text on the serial port, where `look` says.
@@ -602,6 +621,14 @@ mod tests {
         assert!(is_a_prompt_opening(&format!("{opened}[  OK  ] Started command prompt (window 2, opening -c)\n")));
         assert!(!is_a_prompt_opening("[  OK  ] Started command prompt (window 1)\nshell? /> "), "no tests, no focus");
         assert!(!is_a_prompt_opening(""));
+    }
+
+    #[test]
+    fn a_window_has_followed_the_keys_when_it_says_so() {
+        let before = "desktop| focus 2 Command Prompt\ndesktop| focus 1 Notepad\n";
+        assert!(is_switching(before, before.len()));
+        assert!(!is_switching(&format!("{before}desktop| focus 2 Command Prompt\n"), before.len()));
+        assert!(!is_switching("shell? /> ", 0), "no tests, no focus");
     }
 
     #[test]
