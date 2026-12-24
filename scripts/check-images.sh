@@ -11,8 +11,10 @@
 # each at the place the list of the programs names and byte for byte as it
 # was built, and what the build tool adds: for a new desktop the folder
 # /Home/Desktop with its seven shortcuts and the empty folder of the
-# Recycle Bin, and the four files of the font. Nothing else. The programs
-# are looked for in "../DuffOS Apps", or in the folder the variable
+# Recycle Bin, the four files of the font, the texts of the languages of both
+# folders, and what a computer starts with that DuffOS is installed on: the
+# kernel, the boot manager and the list of their sums. Nothing else. The
+# programs are looked for in "../DuffOS Apps", or in the folder the variable
 # DUFFOS_APPS names (sudo does not pass it on by itself).
 #
 # With "written", the root file system of the disk image after DuffOS has
@@ -34,6 +36,9 @@ case "${1:-}" in
 esac
 
 kernel=target/x86_64-unknown-uefi/release/duffos-kernel.efi
+manager=target/x86_64-unknown-uefi/release/duffos-bootmgr.efi
+# The version of the workspace is that of the system.
+version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 image=build/duffos.img
 iso=build/duffos.iso
 # The folder of the programs, and where Cargo leaves what it builds there.
@@ -147,9 +152,42 @@ expected_fonts() {
     done
 }
 
+# Puts the texts of the languages other than English into the folder
+# "$expected". A folder in languages/, here and in the folder of the programs,
+# is a language. A file that both have is one file on the volume, with an empty
+# line between the two parts if the first ends with its line. A program that is
+# on the volume as a package has its texts in the package, and "$1" names those.
+expected_languages() {
+    for from in languages "$apps/languages"; do
+        for file in "$from"/*/*.txt; do
+            [ -f "$file" ] || continue
+            tag=$(basename "$(dirname "$file")")
+            name=$(basename "$file" .txt)
+            case " $1 " in *" $name "*) continue ;; esac
+            to="$expected/System/Languages/$tag/$name.txt"
+            mkdir -p "$(dirname "$to")"
+            [ ! -s "$to" ] || echo >> "$to"
+            cat "$file" >> "$to"
+        done
+    done
+}
+
+# Puts into the folder "$expected" what a computer starts with that DuffOS is
+# installed on: the installation takes it from the volume. The list has the form
+# of "sha256sum", which writes it here.
+expected_boot_files() {
+    [ -n "$version" ] || fail "Cargo.toml does not say the version of the system"
+    [ -f "$manager" ] || fail "$manager is missing: \"cargo xtask image\" builds it"
+    versions=$expected/System/Versions/$version
+    mkdir -p "$versions"
+    cp "$kernel" "$versions/kernel.efi"
+    cp "$manager" "$versions/bootmgr.efi"
+    (cd "$versions" && sha256sum kernel.efi bootmgr.efi > contents.txt)
+}
+
 # Puts into the folder "$expected" what the root file system of an image
-# has to hold but for the font: what is in rootfs/, the programs, and the
-# new desktop. The list of the programs (programs.txt in their folder)
+# has to hold but for the font: what is in rootfs/, the programs, the texts of
+# the languages, the boot files, and the new desktop. The list of the programs (programs.txt in their folder)
 # names, for each package that is part of the image, the path of its file on
 # the volume; a path that ends with ".duff" stands for the package the build
 # tool made of the program. The files are the ones Cargo and the build tool
@@ -158,6 +196,7 @@ expected_fonts() {
 expected_volume() {
     [ -f "$apps/programs.txt" ] || fail "the list of the programs, $apps/programs.txt, is missing"
     cp -R rootfs/. "$expected"
+    packed=""
     while read -r package place rest; do
         case "$package" in ""|"#"*) continue ;; esac
         from=$built
@@ -169,13 +208,18 @@ expected_volume() {
         fi
         [ -n "$place" ] || continue
         case "$place" in
-            *.duff) file="$from/$package.duff" ;;
+            *.duff)
+                file="$from/$package.duff"
+                packed="$packed $package"
+                ;;
             *) file="$from/$package" ;;
         esac
         [ -f "$file" ] || fail "$file is missing: $apps/programs.txt puts it on the volume as $place"
         mkdir -p "$expected$(dirname "$place")"
         cp "$file" "$expected$place"
     done < "$apps/programs.txt"
+    expected_languages "$packed"
+    expected_boot_files
     expected_desktop
 }
 
@@ -238,7 +282,7 @@ echo "== $image: root file system"
 mount_as "$data" vfat image-root
 expected_volume
 expected_fonts "$work/image-root"
-same_files "$expected" "$work/image-root" "rootfs/ with the programs, the font and the new desktop"
+same_files "$expected" "$work/image-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -274,6 +318,6 @@ set -- $(partition "$live" 1)
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
-same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font and the new desktop"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
 
 echo "check-images: all checks passed"

@@ -738,7 +738,10 @@ first and, on the second, exactly the files of `rootfs/`, the programs, and
 what the build tool adds: for a new desktop the folder `/Home/Desktop` with
 its seven shortcuts, which the script writes out for itself, and the empty
 folder `/System/Recycle`; and the four font files in `/System/Fonts`, of
-which it knows how each begins and how long it is. Linux also has to find
+which it knows how each begins and how long it is; the texts of the languages
+in `/System/Languages`, put together from both folders; and
+`/System/Versions/<version>` with the kernel, the boot manager and the list of
+their sums, which `sha256sum` writes once more. Linux also has to find
 the partition table of the ISO image; mount it as ISO 9660 and see its three
 files; find the boot volume at the place the partition table names and
 identical to the file `EFIBOOT.IMG`; mount the boot volume and find the
@@ -749,12 +752,6 @@ first, and anything it would repair counts as a failure. It has one remark
 on these volumes, which is not a fault: the count of free clusters is not
 filled in. The field is optional and `fatfs` leaves it open; DuffOS fills it
 in when it unmounts a volume.
-
-**The script lags behind the images.** It does not know `/System/Languages`,
-nor `/System/Versions` with the kernel and the boot manager for an installer to
-come, so it finds folders that it does not expect and refuses every image of
-today. What it says before that, about the partition tables and with
-`fsck.vfat`, and all that it does with `written`, holds.
 
 The same script looks at what DuffOS writes:
 

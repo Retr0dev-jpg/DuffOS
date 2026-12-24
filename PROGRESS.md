@@ -6519,6 +6519,9 @@ Found when the lines were put together:
   That is in TESTING.md now.
 * The sentences about a wrong term and about a damaged volume had been
   translated twice, on two branches each.
+* `scripts/check-images.sh` would have refused every image since wave 2: it did
+  not know `/System/Languages`, and `/System/Versions` is new. It knows both
+  now, and works out for itself what has to be in them.
 
 ## Final checks (phase 7, wave 4, first part)
 
@@ -6623,10 +6626,6 @@ user's own computer.
 * **The events of the firmware are not there**: the power button, the lid and
   the battery (6.7 to 6.10). What a driver could ask the tables about a
   touchpad is written and in test builds only.
-* **`scripts/check-images.sh` refuses the images of today**, and with it the
-  Linux job of the CI will: it does not know `/System/Languages`, which is
-  there since wave 2, nor `/System/Versions`. That goes unnoticed as long as
-  the CI does not run.
 * **On a disk that is gone the search for a free name still never ends in three
   older places**: a copy beside its original, *New folder* and *New text file*,
   in the File Explorer and on the desktop.
