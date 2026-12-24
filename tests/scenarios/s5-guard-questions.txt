@@ -173,7 +173,7 @@ wait-serial "guard| closed" 20
 wait-idle
 # Nothing is left of the lock: the task that waited for the password has gone.
 key ctrl-shift-esc
-wait-serial "; system: kernel, idle, desktop; on " 20
+wait-serial "; system: kernel, idle, desktop{more}; on " 20
 key alt-f4
 wait-serial "desktop| window 3 closed" 20
 wait-serial "desktop| focus 2" 10

@@ -19,7 +19,7 @@ wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for 
 wait-serial "shell? /> " 20
 key ctrl-shift-esc
 wait-serial "Started task manager (window 2)" 20
-wait-serial "taskmgr| programs: Prompt dei comandi (window 1), Gestione attività (window 2), Desktop (no window); system: kernel, idle, desktop; on Prompt dei comandi (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Prompt dei comandi (window 1), Gestione attività (window 2), Desktop (no window); system: kernel, idle, desktop{more}; on Prompt dei comandi (window 1); keyboard on List" 20
 wait-log "taskmgr| network: no adapter" 10
 sleep 2500
 shot d8-taskmgr-small-it-01-list
