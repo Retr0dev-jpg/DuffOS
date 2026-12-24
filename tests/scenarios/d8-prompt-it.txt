@@ -65,7 +65,7 @@ line "/samples/faults.app divide"
 wait-serial "shell| /samples/faults.app: il sistema l'ha terminato: " 30
 wait-serial "shell? /work> " 20
 line "zip a.zip a.txt"
-wait-serial "shell| zip: /System/Apps/archive.app: il programma che lo fa non è su questo computer" 20
+wait-serial "shell| 1 file messo in a.zip." 20
 wait-serial "shell? /work> " 20
 
 # A question, and what it takes for an answer.
