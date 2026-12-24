@@ -1,10 +1,13 @@
 //! The executable file of a DuffOS program.
 //!
-//! A program is an ELF file for x86_64: linked statically, to run at a fixed
-//! address inside the part of the address space that belongs to programs
-//! ([`duffos_abi::layout`]). A note inside it says that it is a DuffOS
-//! program: a few lines of text, `key = value`, among them the version of
-//! the contract the program was built against. The versions from
+//! A program is an ELF file for x86_64, linked statically. It can run at any
+//! address, and [`Places::random`] chooses one in the part of the address space
+//! that belongs to programs ([`duffos_abi::layout`]). Those of DuffOS 0.6 and
+//! before are linked to a fixed address, and run there ([`Places::FIXED`]).
+//!
+//! A note inside the file says that it is a DuffOS program: a few lines of text,
+//! `key = value`, among them the version of the contract the program was built
+//! against. The versions from
 //! [`duffos_abi::ABI_OLDEST`] to [`duffos_abi::ABI_VERSION`] are taken: what
 //! an older one says still holds, and a newer one may ask for something that
 //! is not there yet.
@@ -17,10 +20,12 @@
 //! no two share a page, none is writable and executable at once, and
 //! execution starts in one that is executable.
 //!
-//! A linker marks the part of the data that only had to be writable while a
-//! program was relocated: tables of addresses that never change afterwards.
-//! A DuffOS program is linked to its address and never relocated, so such a
-//! part is not writable at all here.
+//! The addresses in the data of a program that can run anywhere have to be put
+//! right once it is known where it goes. [`relocate`] does so in the bytes of
+//! the file, before they are mapped. A linker marks the part of the data that
+//! has to be writable only for that: tables of addresses that never change
+//! afterwards. Since they are right before anything is mapped, such a part is
+//! not writable at all here.
 //!
 //! What a program says about itself can also be read without the rest of
 //! the file ([`read_note`]): the list of programs and the File Explorer
@@ -33,14 +38,19 @@
 
 use core::fmt;
 
-use duffos_abi::layout::{HEAP_BASE, PAGE_SIZE, USER_BASE};
+use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, USER_BASE};
 use duffos_abi::{ABI_OLDEST, ABI_VERSION};
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
 mod elf;
 mod manifest;
+mod place;
+mod relocate;
 
 pub use manifest::Manifest;
+pub use place::Places;
+pub use relocate::relocate;
+use relocate::Relocations;
 
 /// The most parts of an executable that are loaded.
 pub const MAX_SEGMENTS: usize = 8;
@@ -71,9 +81,20 @@ pub struct Segment {
     pub file_size: usize,
     pub writable: bool,
     pub executable: bool,
+    /// Addresses in it can be put right before the program runs: it is writable, or
+    /// its linker wants it to be until then.
+    pub relocated: bool,
 }
 
 impl Segment {
+    /// Where the `bytes` from `address` on are in the file, if the segment has all of them
+    /// from there.
+    fn place_of(&self, address: u64, bytes: u64) -> Option<usize> {
+        let offset = address.checked_sub(self.address)?;
+        let is_inside = offset.checked_add(bytes)? <= self.file_size as u64;
+        is_inside.then(|| self.file_offset + offset as usize)
+    }
+
     /// The first page the segment touches.
     pub fn first_page(&self) -> u64 {
         self.address / PAGE_SIZE * PAGE_SIZE
@@ -90,18 +111,26 @@ impl Segment {
     }
 }
 
-/// What [`parse`] found in an executable.
+/// What of an executable has to be mapped, and where.
 #[derive(Clone, Copy, Debug)]
-pub struct Image<'a> {
+pub struct Program {
     /// Where execution starts.
     pub entry: u64,
     segments: [Segment; MAX_SEGMENTS],
     count: usize,
+    /// The addresses to be put right in a program that can run anywhere and has no place yet.
+    relocations: Option<Relocations>,
+}
+
+/// What [`parse`] found in an executable.
+#[derive(Clone, Copy, Debug)]
+pub struct Image<'a> {
+    pub program: Program,
     /// What the program says about itself.
     pub manifest: Manifest<'a>,
 }
 
-impl Image<'_> {
+impl Program {
     /// The parts to load, in the order of the file.
     pub fn segments(&self) -> &[Segment] {
         &self.segments[..self.count]
@@ -110,6 +139,26 @@ impl Image<'_> {
     /// The number of pages all parts take together.
     pub fn pages(&self) -> u64 {
         self.segments().iter().map(Segment::pages).sum()
+    }
+
+    /// The first address behind all parts.
+    pub fn end(&self) -> u64 {
+        self.segments().iter().map(Segment::end_page).max().unwrap_or(0)
+    }
+
+    /// Whether the program can run at any address and has none yet: all addresses here
+    /// count from its beginning. [`relocate`] gives it one.
+    pub fn is_movable(&self) -> bool {
+        self.relocations.is_some()
+    }
+
+    /// Gives a program that can run anywhere its address.
+    fn move_to(&mut self, base: u64) {
+        self.entry += base;
+        for segment in &mut self.segments[..self.count] {
+            segment.address += base;
+        }
+        self.relocations = None;
     }
 }
 
@@ -142,6 +191,9 @@ pub enum ExeError {
     TooLarge,
     /// Execution would start outside every executable part.
     BadEntry { address: u64 },
+    /// An address is to be put right where the program has no data. Where that is counts from
+    /// the beginning of the program.
+    BadPlace { address: u64 },
     /// It is an ELF file for x86_64, but not a DuffOS program: the note that
     /// says so is missing.
     NoNote,
@@ -181,6 +233,9 @@ impl Say for ExeError {
             ExeError::TooLarge => say!(to, "it takes more than {most} MiB of memory", most = Plain(MAX_IMAGE_BYTES >> 20)),
             ExeError::BadEntry { address } => {
                 say!(to, "it would start at {address}, which is not inside its code", address = Hex(address))
+            }
+            ExeError::BadPlace { address } => {
+                say!(to, "it wants an address written at {address}, where it has no data", address = Hex(address))
             }
             ExeError::NoNote => say!(to, "it is an executable for x86_64, but it carries no DuffOS note"),
             ExeError::BadNote(what) => say!(to, "its DuffOS note is damaged ({what})", what = Word(what)),
@@ -247,6 +302,7 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
     let mut count = 0;
     let mut manifest = None;
     let mut relocated_only = None;
+    let mut table = None;
     for index in 0..header.program_headers {
         let entry = elf::ProgramHeader::read(file, header, index)?;
         match entry.kind {
@@ -261,7 +317,11 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
             elf::PT_NOTE if manifest.is_none() => manifest = entry.find_note(file)?,
             elf::PT_GNU_RELRO if relocated_only.is_none() => relocated_only = entry.range(),
             elf::PT_INTERP => return Err(ExeError::Needs(t!("another program to load it"))),
-            elf::PT_DYNAMIC => return Err(ExeError::Needs(t!("libraries that are linked while it starts"))),
+            elf::PT_DYNAMIC if !header.is_movable => {
+                return Err(ExeError::Needs(t!("libraries that are linked while it starts")));
+            }
+            elf::PT_DYNAMIC if table.is_some() => return Err(relocate::DAMAGED),
+            elf::PT_DYNAMIC => table = Some(entry.table(file)?),
             elf::PT_TLS => return Err(ExeError::Needs(t!("memory of its own for each thread"))),
             // Everything else describes the file and asks for nothing.
             _ => {}
@@ -271,10 +331,17 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
     if segments_found.is_empty() {
         return Err(ExeError::NothingToLoad);
     }
+    // Where the parts may be, and how far the last one may reach: a program that can run
+    // anywhere gets a place for everything from its beginning to its end, holes included.
+    let (room, most) = if header.is_movable {
+        (0..place::IMAGE_END - IMAGE_BASE, MAX_IMAGE_BYTES)
+    } else {
+        (USER_BASE..HEAP_BASE, u64::MAX)
+    };
     let mut total = 0u64;
     for (index, segment) in segments_found.iter().enumerate() {
         let end = segment.address.checked_add(segment.memory_size);
-        let inside = segment.address >= USER_BASE && end.is_some_and(|end| end <= HEAP_BASE);
+        let inside = segment.address >= room.start && end.is_some_and(|end| end <= room.end);
         if !inside {
             return Err(ExeError::OutsideUserSpace { address: segment.address });
         }
@@ -288,7 +355,7 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
             return Err(ExeError::Overlap { address: segment.address });
         }
         total += segment.end_page() - segment.first_page();
-        if total > MAX_IMAGE_BYTES {
+        if total > MAX_IMAGE_BYTES || segment.end_page() > most {
             return Err(ExeError::TooLarge);
         }
     }
@@ -298,6 +365,12 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
     if !starts_in_code {
         return Err(ExeError::BadEntry { address: header.entry });
     }
+    let relocations = match table {
+        _ if !header.is_movable => None,
+        Some(table) => Some(Relocations::read(table, segments_found)?),
+        // Without the table nobody can say whether there are addresses in it.
+        None => return Err(relocate::DAMAGED),
+    };
     if let Some((start, end)) = relocated_only {
         // Only a part that is covered whole: rights go by pages, and a part
         // of which the linker protects the beginning shares its last page
@@ -310,12 +383,13 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
     }
     let manifest = manifest.ok_or(ExeError::NoNote)?;
     check_contract(&manifest)?;
-    Ok(Image {
+    let program = Program {
         entry: header.entry,
         segments,
         count,
-        manifest,
-    })
+        relocations,
+    };
+    Ok(Image { program, manifest })
 }
 
 /// Why [`read_note`] did not get at the note of a file.

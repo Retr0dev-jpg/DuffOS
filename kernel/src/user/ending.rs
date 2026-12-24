@@ -143,8 +143,10 @@ pub fn fault(frame: &InterruptFrame) -> ! {
     // the kernel is held.
     unsafe { cpu::enable_interrupts() };
     let process = &thread.process;
-    let full = process.with_memory(|memory| Ok(memory.whose_stack_is_full(address))).unwrap_or(None);
-    let reason = Fault::new(frame, address, full);
+    let (full, in_the_file) = process
+        .with_memory(|memory| Ok((memory.whose_stack_is_full(address), memory.in_the_file(frame.rip))))
+        .unwrap_or_default();
+    let reason = Fault::new(frame, address, full, in_the_file);
     // Another thread can have ended the program in the meantime. Then that is how it ends.
     if process.end(Ended::Faulted(reason)) && !process.quiet {
         match thread.number {

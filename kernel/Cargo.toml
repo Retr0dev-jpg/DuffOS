@@ -82,6 +82,10 @@ sleeping-adapter = []
 # Test builds only: plays to a USB loudspeaker and asks a USB network adapter for
 # frames, to run the streams of the USB driver before there is a driver for either.
 stream-test = []
+# Test builds only: loads every program at the address that all of them were
+# linked to up to DuffOS 0.6, with its stack and its memory where they were then.
+# For the scenarios that say at which address something is.
+fixed-places = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []

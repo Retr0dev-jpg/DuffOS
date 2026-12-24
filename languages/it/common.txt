@@ -530,13 +530,13 @@
 "its program headers end" = "della fine delle intestazioni di programma"
 "one of the parts to load ends" = "della fine di una delle parti da caricare"
 "its notes end" = "della fine delle sue note"
+"what its linker has left to be done ends" = "della fine di ciò che il linker ha lasciato da fare"
 
 # It is ... In Italian the verb is in what it is.
 "it is {what}" = "{what}"
 "not a 64-bit executable" = "non è un eseguibile a 64 bit"
 "made for a processor that stores numbers the other way round" = "è fatto per un processore che scrive i numeri al contrario"
 "made for another kind of processor" = "è fatto per un altro tipo di processore"
-"made to be loaded at any address, and DuffOS programs are linked to a fixed one" = "è fatto per essere caricato a un indirizzo qualsiasi, e i programmi per DuffOS ne hanno uno fisso"
 "not a program but a part of one" = "non è un programma, ma solo una parte"
 
 "its header is damaged ({what})" = "la sua intestazione è danneggiata ({what})"
@@ -546,11 +546,14 @@
 "too many program headers" = "troppe intestazioni di programma"
 "a part holds more in the file than it takes in memory" = "una parte è più grande nel file che in memoria"
 "a part to load that may not be used at all" = "una parte da caricare che non si può usare in alcun modo"
+"the list of the addresses that depend on where it is loaded" = "l'elenco degli indirizzi che dipendono da dove viene caricato"
 
 "it needs {what}, which DuffOS does not have" = "ha bisogno di {what}, che DuffOS non ha"
 "another program to load it" = "un altro programma che lo carichi"
 "libraries that are linked while it starts" = "librerie collegate all'avvio"
 "memory of its own for each thread" = "memoria propria per ogni thread"
+"code that is changed while it starts" = "codice da modificare all'avvio"
+"something its linker has left to be done while it starts" = "qualcosa che il linker ha lasciato da fare all'avvio"
 
 "a part of it is to be loaded at {address}, outside the memory of a program" = "una sua parte va caricata a {address}, fuori dalla memoria di un programma"
 "two of its parts are to be loaded at {address}" = "due sue parti vanno caricate a {address}"
@@ -559,6 +562,7 @@
 "it has nothing to load" = "non ha nulla da caricare"
 "it takes more than {most} MiB of memory" = "occupa più di {most} MiB di memoria"
 "it would start at {address}, which is not inside its code" = "comincerebbe a {address}, che non è nel suo codice"
+"it wants an address written at {address}, where it has no data" = "vuole un indirizzo scritto a {address}, dove non ha dati"
 "it is an executable for x86_64, but it carries no DuffOS note" = "è un eseguibile per x86_64, ma non ha la nota di DuffOS"
 
 "its DuffOS note is damaged ({what})" = "la sua nota di DuffOS è danneggiata ({what})"

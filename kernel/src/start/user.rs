@@ -55,7 +55,10 @@ pub fn start_user_space() {
         task::MAX_PROGRAM_TASKS,
         task::STACK_PAGES as u64 * PAGE_SIZE / 1024
     );
-    log_ok!("Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)");
+    log_ok!(
+        "Started program loader (ELF64 for x86_64 with a DuffOS note, at a {} address)",
+        if cfg!(feature = "fixed-places") { "fixed" } else { "random" }
+    );
     match user::carried_copy_bytes() {
         0 => log_warn!(
             "This kernel carries no copy of the Command Prompt: if the volume cannot be read, no program can be started"

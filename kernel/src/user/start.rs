@@ -4,6 +4,7 @@
 use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
@@ -186,11 +187,12 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
 /// (it cannot be read, or what is in it is no program) and the kernel
 /// carries a copy of that program, the copy is started in its place.
 fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options) -> Result<Child, StartError> {
-    let from_file = loader::read(path).and_then(|file| start_image(&file, path, arguments, folder, options));
+    let start = |mut file: Vec<u8>| start_image(&mut file, path, arguments, folder, options);
+    let from_file = loader::read(path).and_then(start);
     match (from_file, rescue::copy_of(path)) {
         (Err(error), Some(copy)) if error.is_about_the_file() => {
             log_warn!("Starting {path} — {error}; the copy of it that the kernel carries is started in its place");
-            start_image(copy, path, arguments, folder, options)
+            loader::copy(copy).and_then(start)
         }
         (result, _) => result,
     }
@@ -213,8 +215,15 @@ fn first_argument(arguments: &[u8]) -> Option<&str> {
     core::str::from_utf8(first).ok().filter(|first| !first.is_empty())
 }
 
-/// Starts the program whose executable is in `file`.
-pub(super) fn start_image(file: &[u8], path: &str, arguments: &[u8], folder: &str, options: Options) -> Result<Child, StartError> {
+/// Starts the program whose executable is in `file`, which is of no use for
+/// another start afterwards (see [`loader::load`]).
+pub(super) fn start_image(
+    file: &mut [u8],
+    path: &str,
+    arguments: &[u8],
+    folder: &str,
+    options: Options,
+) -> Result<Child, StartError> {
     if STOPPING.load(Ordering::Acquire) {
         return Err(StartError::ShuttingDown);
     }
@@ -291,7 +300,7 @@ fn start_loaded(
         waiters: SpinLock::new("program-waiters", Waiters::new()),
         spent: Arc::new(AtomicU64::new(0)),
         level: AtomicU8::new(level::for_child_of(current_thread().as_deref()) as u8),
-        memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.stack_top))),
+        memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         kill: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),
         reaped: AtomicBool::new(false),

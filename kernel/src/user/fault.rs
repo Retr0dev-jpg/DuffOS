@@ -21,18 +21,39 @@ pub struct Fault {
     address: u64,
     /// The thread whose stack is full, if that is what the address says.
     full: Option<u32>,
+    /// Which address the instruction has in the file of the program, if it is another one there.
+    in_the_file: Option<u64>,
+}
+
+/// Where the instruction is, for whoever looks for it: in memory, and behind that in the file. The
+/// first is another one each time the program is started.
+struct At {
+    instruction: u64,
+    in_the_file: Option<u64>,
+}
+
+impl fmt::Display for At {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:#x}", self.instruction)?;
+        match self.in_the_file {
+            Some(address) => write!(f, " (+{address:#x})"),
+            None => Ok(()),
+        }
+    }
 }
 
 impl Fault {
     /// What a frame says that came from a program. `address` is what the
     /// processor names for a page fault, and `full` the thread below whose stack it lies.
-    pub fn new(frame: &InterruptFrame, address: u64, full: Option<u32>) -> Self {
+    /// `in_the_file` is the address of the instruction in the file, if that is another one.
+    pub fn new(frame: &InterruptFrame, address: u64, full: Option<u32>, in_the_file: Option<u64>) -> Self {
         Self {
             vector: frame.vector,
             error_code: frame.error_code,
             instruction: frame.rip,
             address,
             full,
+            in_the_file,
         }
     }
 
@@ -68,8 +89,11 @@ impl Fault {
 
 impl Say for Fault {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
-        let at = format_args!("{:#x}", self.instruction);
-        let at = Plain(at);
+        let at = At {
+            instruction: self.instruction,
+            in_the_file: self.in_the_file,
+        };
+        let at = Plain(&at);
         match self.vector {
             vector::PAGE_FAULT => {
                 let (tried, place) = self.page_fault();

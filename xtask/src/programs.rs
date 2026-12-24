@@ -282,7 +282,7 @@ fn without_names(file: &[u8]) -> Result<Vec<u8>> {
         loaded[place].fill(0);
     }
     let after = duffos_exe::parse(&loaded).map_err(|error| format!("without the names it is no program: {error}"))?;
-    if after.entry != before.entry || after.segments() != before.segments() {
+    if after.program.entry != before.program.entry || after.program.segments() != before.program.segments() {
         return Err("without the names it is another program".into());
     }
     Ok(loaded)
@@ -395,7 +395,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         println!(
             "Program: /{} ({name}, {size} KiB in {} parts, built from {package})",
             volume_path.join("/"),
-            image.segments().len()
+            image.program.segments().len()
         );
         programs.push(Program {
             package,
@@ -596,8 +596,8 @@ mod tests {
         let short = without_names(&file).unwrap();
         assert!(short.len() < file.len() * 9 / 10, "{} bytes of {}", short.len(), file.len());
         let (before, after) = (duffos_exe::parse(&file).unwrap(), duffos_exe::parse(&short).unwrap());
-        assert_eq!(after.segments(), before.segments());
-        for part in before.segments() {
+        assert_eq!(after.program.segments(), before.program.segments());
+        for part in before.program.segments() {
             // The first part begins with the header itself, in which the
             // sections were named.
             let from = part.file_offset.max(64);

@@ -32,8 +32,8 @@ pub const PT_DYNAMIC: u32 = 2;
 pub const PT_INTERP: u32 = 3;
 pub const PT_NOTE: u32 = 4;
 pub const PT_TLS: u32 = 7;
-/// What only had to be writable while a program was relocated, which a
-/// DuffOS program never is.
+/// What only has to be writable while the addresses in a program are put right,
+/// which here happens before it is loaded.
 pub const PT_GNU_RELRO: u32 = 0x6474_E552;
 
 const FLAG_EXECUTE: u32 = 1;
@@ -48,13 +48,15 @@ fn u32_at(file: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes([file[offset], file[offset + 1], file[offset + 2], file[offset + 3]])
 }
 
-fn u64_at(file: &[u8], offset: usize) -> u64 {
+pub fn u64_at(file: &[u8], offset: usize) -> u64 {
     u64::from(u32_at(file, offset)) | u64::from(u32_at(file, offset + 4)) << 32
 }
 
 /// What the file header says.
 pub struct Header {
     pub entry: u64,
+    /// It can be loaded at any address: those in the file count from its beginning.
+    pub is_movable: bool,
     /// Where the program headers start in the file.
     program_header_offset: usize,
     pub program_headers: usize,
@@ -83,15 +85,13 @@ impl Header {
         if u16_at(file, 18) != MACHINE_X86_64 {
             return Err(ExeError::WrongKind(t!("made for another kind of processor")));
         }
-        match u16_at(file, 16) {
-            TYPE_EXECUTABLE => {}
-            TYPE_SHARED => {
-                return Err(ExeError::WrongKind(
-                    t!("made to be loaded at any address, and DuffOS programs are linked to a fixed one"),
-                ));
-            }
+        let is_movable = match u16_at(file, 16) {
+            TYPE_EXECUTABLE => false,
+            // Libraries are of this type as well. They have names in them that are to be found,
+            // and are refused for that.
+            TYPE_SHARED => true,
             _ => return Err(ExeError::WrongKind(t!("not a program but a part of one"))),
-        }
+        };
         if file[6] != 1 || u32_at(file, 20) != 1 {
             return Err(ExeError::BadHeader(t!("unknown version of the format")));
         }
@@ -118,6 +118,7 @@ impl Header {
         }
         Ok(Self {
             entry: u64_at(file, 24),
+            is_movable,
             program_header_offset,
             program_headers,
         })
@@ -181,6 +182,11 @@ impl ProgramHeader {
         Ok(bytes)
     }
 
+    /// The table that says what the linker has left to be done when the program starts.
+    pub fn table<'a>(&self, file: &'a [u8]) -> Result<&'a [u8], ExeError> {
+        self.bytes(file, t!("what its linker has left to be done ends"))
+    }
+
     /// The addresses this header names: the first, and the one after the
     /// last. `None` if they do not fit into an address.
     pub fn range(&self) -> Option<(u64, u64)> {
@@ -205,6 +211,7 @@ impl ProgramHeader {
             file_offset: self.offset as usize,
             file_size: bytes.len(),
             writable: self.flags & FLAG_WRITE != 0,
+            relocated: self.flags & FLAG_WRITE != 0,
             executable: self.flags & FLAG_EXECUTE != 0,
         })
     }

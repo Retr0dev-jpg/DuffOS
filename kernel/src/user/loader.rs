@@ -9,26 +9,34 @@
 //!   run and not written, constants neither, data can be written and not
 //!   run. The pages are filled through the kernel's map of physical memory,
 //!   so they never have to be writable for the program first;
-//! * the stack is [`STACK_BYTES`] below [`STACK_TOP`], and the page below
-//!   it stays empty, so that a stack that overflows faults;
+//! * the stack is [`STACK_BYTES`] large, and the page below it stays empty, so
+//!   that a stack that overflows faults;
 //! * at the top of the stack lie the path the program was started from, its
 //!   arguments, and the [`StartInfo`] that points at both. The program
 //!   starts with its first argument register pointing at that structure.
+//!
+//! Where the image, the stack and the memory go that the program asks for later is
+//! another choice at each start ([`Places`]), so that nobody knows beforehand where
+//! something is in it. The addresses that stand in the data of the program are put
+//! right in the file that was read, before anything is mapped. A program that is
+//! linked to its address, as all of them were up to DuffOS 0.6, goes there, and
+//! has its stack and its memory where they were then.
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Range;
 
-use duffos_abi::layout::{STACK_BYTES, STACK_TOP};
+use duffos_abi::layout::STACK_BYTES;
 use duffos_abi::{ABI_VERSION, START_CRASH_TEST, START_SYSTEM, START_TEST, StartInfo};
-use duffos_exe::NoteError;
+use duffos_exe::{NoteError, Places, Program};
 use duffos_fs::FsError;
 use duffos_fs::path;
 
 use super::StartError;
-use crate::fs;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace, UserMapError};
 use crate::task::UserEntry;
+use crate::{fs, random};
 
 /// The largest file that is read as an executable.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -117,14 +125,32 @@ pub struct About {
 pub struct Loaded {
     pub space: AddressSpace,
     pub entry: UserEntry,
-    /// The first address above its stack.
-    pub stack_top: u64,
+    /// Where its parts are.
+    pub places: Places,
+    /// From where to where its image reaches, if it was free to be anywhere. The addresses in
+    /// its file count from the beginning of that.
+    pub moved_to: Option<Range<u64>>,
     /// What the program says about itself.
     pub about: About,
     /// How many parts of the file were loaded.
     pub parts: usize,
     /// The window the program asks for, if it asks for one.
     pub window: Option<WindowSpec>,
+}
+
+/// Memory of the kernel for a file of `bytes`, filled with zeros.
+fn room_for(bytes: usize) -> Result<Vec<u8>, StartError> {
+    let mut room = Vec::new();
+    room.try_reserve_exact(bytes).map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
+    room.resize(bytes, 0);
+    Ok(room)
+}
+
+/// A file that lies in memory where nobody may write, as one that [`load`] can work on.
+pub fn copy(file: &[u8]) -> Result<Vec<u8>, StartError> {
+    let mut copy = room_for(file.len())?;
+    copy.copy_from_slice(file);
+    Ok(copy)
 }
 
 /// Reads the file at `path` whole.
@@ -139,10 +165,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
     if found.size > MAX_FILE_BYTES {
         return Err(StartError::TooLarge);
     }
-    let mut file = Vec::new();
-    file.try_reserve_exact(found.size as usize)
-        .map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
-    file.resize(found.size as usize, 0);
+    let mut file = room_for(found.size as usize)?;
     let mut done = 0;
     while done < file.len() {
         match fs::read_at(path, done as u64, &mut file[done..]).map_err(StartError::File)? {
@@ -186,10 +209,7 @@ pub fn about_file(path: &str) -> Result<About, StartError> {
     if found.is_dir {
         return Err(StartError::Folder);
     }
-    let mut room = Vec::new();
-    room.try_reserve_exact(duffos_exe::MAX_NOTE_BYTES)
-        .map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
-    room.resize(duffos_exe::MAX_NOTE_BYTES, 0);
+    let mut room = room_for(duffos_exe::MAX_NOTE_BYTES)?;
     let mut failed = None;
     let read = |offset: u64, into: &mut [u8]| {
         let mut done = 0;
@@ -213,11 +233,21 @@ pub fn about_file(path: &str) -> Result<About, StartError> {
     }
 }
 
+/// Chooses where the parts of a program go.
+fn places_for(program: &Program) -> Places {
+    if program.is_movable() && !cfg!(feature = "fixed-places") {
+        Places::random(program.end(), random::below)
+    } else {
+        Places::FIXED
+    }
+}
+
 /// Builds the address space of the program whose executable is in `file`.
 /// `program` is the number it will have, `limit_pages` the most pages it
-/// may ever have.
+/// may ever have. What is in `file` afterwards is the program as it lies in
+/// memory, with the addresses of this one run in it: it is not to be used again.
 pub fn load(
-    file: &[u8],
+    file: &mut [u8],
     path: &str,
     arguments: &[u8],
     program: u32,
@@ -229,9 +259,14 @@ pub fn load(
     }
     let image = duffos_exe::parse(file).map_err(StartError::NotAProgram)?;
     let window = window_in(&image.manifest)?;
+    let about = about(&image.manifest, path);
+    let mut parts = image.program;
+    let places = places_for(&parts);
+    let moved_to = parts.is_movable().then(|| places.image..places.image + parts.end());
+    duffos_exe::relocate(file, &mut parts, places.image).map_err(StartError::NotAProgram)?;
     let mut space = AddressSpace::new(limit_pages).map_err(StartError::Memory)?;
 
-    for segment in image.segments() {
+    for segment in parts.segments() {
         let access = match (segment.writable, segment.executable) {
             (true, _) => Access::DATA,
             (false, true) => Access::CODE,
@@ -250,13 +285,13 @@ pub fn load(
 
     let stack_pages = (STACK_BYTES / PAGE_SIZE) as usize;
     space
-        .map_range(STACK_TOP - STACK_BYTES, stack_pages, Access::DATA)
+        .map_range(places.stack_top - STACK_BYTES, stack_pages, Access::DATA)
         .map_err(StartError::Memory)?;
 
     // From the top of the stack down: the path, the arguments, and the
     // structure that points at both, at an address the calling convention
     // can use as a stack pointer.
-    let path_at = STACK_TOP - path.len() as u64;
+    let path_at = places.stack_top - path.len() as u64;
     let arguments_at = path_at - arguments.len() as u64;
     let info_at = (arguments_at - core::mem::size_of::<StartInfo>() as u64) & !15;
     let info = StartInfo {
@@ -279,14 +314,15 @@ pub fn load(
 
     Ok(Loaded {
         entry: UserEntry {
-            rip: image.entry,
+            rip: parts.entry,
             rsp: info_at,
             argument: info_at,
             second: 0,
         },
-        stack_top: STACK_TOP,
-        about: about(&image.manifest, path),
-        parts: image.segments().len(),
+        places,
+        moved_to,
+        about,
+        parts: parts.segments().len(),
         window,
         space,
     })

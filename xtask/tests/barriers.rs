@@ -64,7 +64,7 @@ const READS: [(&str, &str); 12] = [
 /// Where a number that a program has chosen becomes a place in memory, and the
 /// processor has to wait for the check of it. No test that runs can show that it
 /// does: an emulator does not guess.
-const WAITS: [(&str, &str); 15] = [
+const WAITS: [(&str, &str); 16] = [
     ("kernel/src/user/syscall/mod.rs", "dispatch"),
     ("kernel/src/user/syscall/programs.rs", "child_of"),
     ("kernel/src/user/windows.rs", "named"),
@@ -79,6 +79,7 @@ const WAITS: [(&str, &str); 15] = [
     ("crates/exe/src/elf.rs", "read"),
     ("crates/exe/src/elf.rs", "bytes"),
     ("crates/exe/src/elf.rs", "note_in"),
+    ("crates/exe/src/relocate.rs", "place"),
     ("crates/gfx/src/menu.rs", "take"),
 ];
 

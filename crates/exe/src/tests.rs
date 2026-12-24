@@ -5,6 +5,8 @@ use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, STACK_TOP, USER_BASE,
 
 use super::*;
 
+mod movable;
+
 const R: u32 = 4;
 const W: u32 = 2;
 const X: u32 = 1;
@@ -121,8 +123,8 @@ fn error_of(file: &[u8]) -> ExeError {
 fn a_sound_program_is_read() {
     let file = program();
     let image = parse(&file).unwrap();
-    assert_eq!(image.entry, IMAGE_BASE + 0x410);
-    let segments = image.segments();
+    assert_eq!(image.program.entry, IMAGE_BASE + 0x410);
+    let segments = image.program.segments();
     assert_eq!(segments.len(), 3);
     assert_eq!(
         segments[0],
@@ -133,6 +135,7 @@ fn a_sound_program_is_read() {
             file_size: 0x100,
             writable: false,
             executable: true,
+            relocated: false,
         }
     );
     assert!(!segments[1].writable && !segments[1].executable);
@@ -142,7 +145,7 @@ fn a_sound_program_is_read() {
     // The data starts in the middle of a page and ends in the middle of one.
     assert_eq!(segments[2].first_page(), IMAGE_BASE + 0x2000);
     assert_eq!(segments[2].pages(), 6);
-    assert_eq!(image.pages(), 1 + 1 + 6);
+    assert_eq!(image.program.pages(), 1 + 1 + 6);
     assert_eq!(image.manifest.get("id"), Some("test"));
     assert_eq!(image.manifest.name(), Some("Test Program"));
     assert_eq!(image.manifest.number("abi"), Some(1));
@@ -173,7 +176,7 @@ fn what_was_writable_only_to_be_relocated_is_not_writable() {
     let image_of = |covered| {
         let file = program_with_relocated_data(covered);
         let image = parse(&file).unwrap();
-        (image.segments()[2].writable, image.segments()[3].writable)
+        (image.program.segments()[2].writable, image.program.segments()[3].writable)
     };
     // The linker's own layout: the mark covers the part exactly.
     assert_eq!(image_of((start, 0xA00)), (true, false));
@@ -189,8 +192,8 @@ fn what_was_writable_only_to_be_relocated_is_not_writable() {
     // code stays what it was.
     let file = program_with_relocated_data((IMAGE_BASE, 0x10_0000));
     let image = parse(&file).unwrap();
-    assert!(image.segments().iter().all(|segment| !segment.writable));
-    assert!(image.segments()[0].executable);
+    assert!(image.program.segments().iter().all(|segment| !segment.writable));
+    assert!(image.program.segments()[0].executable);
 }
 
 #[test]
@@ -200,9 +203,9 @@ fn what_build_writes_is_read_back() {
     let length = build(&code, "abi = 1\nname = self-test\n", &mut file).unwrap();
     assert_eq!(length, BUILT_HEADER_BYTES + code.len());
     let image = parse(&file[..length]).unwrap();
-    assert_eq!(image.entry, IMAGE_BASE);
-    assert_eq!(image.segments().len(), 1);
-    let segment = image.segments()[0];
+    assert_eq!(image.program.entry, IMAGE_BASE);
+    assert_eq!(image.program.segments().len(), 1);
+    let segment = image.program.segments()[0];
     assert!(segment.executable && !segment.writable);
     assert_eq!(&file[segment.file_offset..segment.file_offset + segment.file_size], &code);
     assert_eq!(image.manifest.name(), Some("self-test"));
@@ -254,8 +257,9 @@ fn other_kinds_of_elf_files_are_refused() {
     assert!(matches!(error_of(&with(5, &[2])), ExeError::WrongKind(_)));
     // ARM64 instead of x86_64.
     assert_eq!(error_of(&with(18, &183u16.to_le_bytes())), ExeError::WrongKind("made for another kind of processor"));
-    // A shared object, which is also what a position-independent program is.
-    assert!(matches!(error_of(&with(16, &3u16.to_le_bytes())), ExeError::WrongKind(_)));
+    // A shared object, which is also what a program is that can run anywhere. This one says so
+    // and has its parts where they can only be if it is linked to its address.
+    assert!(matches!(error_of(&with(16, &3u16.to_le_bytes())), ExeError::OutsideUserSpace { .. }));
     // An object file.
     assert_eq!(error_of(&with(16, &1u16.to_le_bytes())), ExeError::WrongKind("not a program but a part of one"));
     assert!(matches!(error_of(&with(6, &[9])), ExeError::BadHeader(_)));
@@ -591,24 +595,25 @@ impl Numbers {
 
 /// What must hold for everything [`parse`] lets through.
 fn check_image(file: &[u8], image: &Image<'_>) {
-    assert!(!image.segments().is_empty());
+    assert!(!image.program.segments().is_empty());
+    let (start, end) = if image.program.is_movable() { (0, MAX_IMAGE_BYTES) } else { (USER_BASE, HEAP_BASE) };
     let mut starts_in_code = false;
-    for (index, segment) in image.segments().iter().enumerate() {
-        assert!(segment.address >= USER_BASE);
-        assert!(segment.address + segment.memory_size <= HEAP_BASE);
+    for (index, segment) in image.program.segments().iter().enumerate() {
+        assert!(segment.address >= start);
+        assert!(segment.address + segment.memory_size <= end);
         assert!(segment.memory_size > 0);
         assert!(segment.file_size as u64 <= segment.memory_size);
         assert!(segment.file_offset + segment.file_size <= file.len());
         assert!(!(segment.writable && segment.executable));
-        for other in &image.segments()[..index] {
+        for other in &image.program.segments()[..index] {
             assert!(segment.first_page() >= other.end_page() || other.first_page() >= segment.end_page());
         }
         starts_in_code |= segment.executable
-            && image.entry >= segment.address
-            && image.entry < segment.address + segment.memory_size;
+            && image.program.entry >= segment.address
+            && image.program.entry < segment.address + segment.memory_size;
     }
     assert!(starts_in_code);
-    assert!(image.pages() * PAGE_SIZE <= MAX_IMAGE_BYTES);
+    assert!(image.program.pages() * PAGE_SIZE <= MAX_IMAGE_BYTES);
     assert!(image.manifest.number("abi").is_some_and(|version| (ABI_OLDEST..=ABI_VERSION).contains(&version)));
 }
 

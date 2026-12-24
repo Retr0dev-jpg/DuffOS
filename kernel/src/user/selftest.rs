@@ -400,14 +400,15 @@ pub fn test_program() -> Option<Vec<u8>> {
 /// on it.
 pub fn self_test() -> Result<SelfTest, SelfTestError> {
     let started = time::ticks();
-    let file = executable()?;
-    let run = |mode: &[u8], capture: bool| -> Result<Child, SelfTestError> {
+    // It is linked to its address, so nothing in the file changes and one is good for all starts.
+    let mut file = executable()?;
+    let mut run = |mode: &[u8], capture: bool| -> Result<Child, SelfTestError> {
         let options = Options {
             capture,
             quiet: true,
             place: crate::apps::Place::default(),
         };
-        start_image(&file, PATH, mode, duffos_fs::path::ROOT, options).map_err(SelfTestError::Start)
+        start_image(&mut file, PATH, mode, duffos_fs::path::ROOT, options).map_err(SelfTestError::Start)
     };
     let never = || false;
     let wait = |child: &Child| child.wait_freed(TIMEOUT_MS, &never);

@@ -18,6 +18,8 @@ fn the_programs_of_earlier_releases_are_still_taken() {
             let image = duffos_exe::parse(&bytes).unwrap_or_else(|error| panic!("{}: {error}", file.display()));
             let abi = image.manifest.number("abi").unwrap();
             assert!((ABI_OLDEST..=ABI_VERSION).contains(&abi), "{}", file.display());
+            // Those of 0.6.0 are linked to their address, and run where it is.
+            assert_eq!(image.program.is_movable(), version != "0.6.0", "{}", file.display());
             // It says itself that it is of that release. That it is the very
             // file that was released is for the sums beside it to say, which
             // a test of xtask looks at.

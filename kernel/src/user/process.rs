@@ -6,10 +6,12 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use duffos_abi::Error;
-use duffos_abi::layout::{HEAP_BASE, STACK_BYTES};
+use duffos_abi::layout::STACK_BYTES;
+use duffos_exe::Places;
 use duffos_kcore::futex::Waiters;
 use duffos_kcore::stackplaces::StackPlaces;
 use duffos_kcore::tasks::TaskSet;
@@ -71,6 +73,8 @@ pub(super) struct Pipe {
 /// asked for while it ran, and the stacks of its threads.
 pub(super) struct Memory {
     pub space: AddressSpace,
+    /// Where its image is, if that is another place at each start.
+    moved_to: Option<Range<u64>>,
     /// The lowest address of the stack of the first thread. The stacks of the others are
     /// below it, and below those ends the region for memory on request.
     first_stack: u64,
@@ -86,15 +90,16 @@ pub(super) struct Memory {
 }
 
 impl Memory {
-    /// The memory of a program that was just loaded, with a stack for its first thread that
-    /// ends at `stack_top`.
-    pub(super) fn new(space: AddressSpace, stack_top: u64) -> Self {
-        let first_stack = stack_top - STACK_BYTES;
+    /// The memory of a program that was just loaded, with its parts at `places`, and its image
+    /// at `moved_to` if it was free to be anywhere.
+    pub(super) fn new(space: AddressSpace, places: Places, moved_to: Option<Range<u64>>) -> Self {
+        let first_stack = places.stack_top - STACK_BYTES;
         Self {
             space,
+            moved_to,
             first_stack,
             stacks: StackPlaces::new(first_stack),
-            next: HEAP_BASE,
+            next: places.heap,
             blocks: Vec::new(),
             free: Vec::new(),
         }
@@ -132,6 +137,13 @@ impl Memory {
             return Some(FIRST);
         }
         self.stacks.who_is_full(address)
+    }
+
+    /// Which address `address` is in the file of the program, if it is in its image and that is
+    /// at another place at each start.
+    pub(super) fn in_the_file(&self, address: u64) -> Option<u64> {
+        let image = self.moved_to.as_ref().filter(|image| image.contains(&address))?;
+        Some(address - image.start)
     }
 
     /// Hands out `bytes` of new memory, filled with zeros.

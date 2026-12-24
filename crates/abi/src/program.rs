@@ -11,12 +11,15 @@ pub mod layout {
     pub const USER_BASE: u64 = 0x0000_4000_0000_0000;
     /// First address above the part of a program.
     pub const USER_END: u64 = 0x0000_8000_0000_0000;
-    /// Where the first segment of an executable is linked to.
+    /// Where a program begins that is linked to a fixed address, as all of them were up to DuffOS
+    /// 0.6. One that can run anywhere is loaded at another address each time.
     pub const IMAGE_BASE: u64 = USER_BASE + 0x40_0000;
     /// Where the memory starts that a program asks for while it runs
-    /// ([`crate::call::MEMORY_MAP`]). The kernel chooses the addresses.
+    /// ([`crate::call::MEMORY_MAP`]), if it is linked to a fixed address. For others the kernel
+    /// chooses a place above this at each start, as it chooses the addresses from there on.
     pub const HEAP_BASE: u64 = 0x0000_5000_0000_0000;
-    /// First address above the stack. The stack grows down from here; below
+    /// First address above the stack of a program that is linked to a fixed address; for others the
+    /// kernel chooses a place below this at each start. The stack grows down from there; below
     /// its last page lies a page that is never mapped.
     pub const STACK_TOP: u64 = 0x0000_7000_0000_0000;
     /// Size of the stack of a program.

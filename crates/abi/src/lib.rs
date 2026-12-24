@@ -21,8 +21,9 @@
 //!
 //! Every program has an address space of its own. Its part of it is
 //! [`layout::USER_BASE`] to [`layout::USER_END`]; everything else belongs to
-//! the kernel and cannot be reached from a program. An executable is linked
-//! to run at [`layout::IMAGE_BASE`].
+//! the kernel and cannot be reached from a program. Where in there it runs, and
+//! where its stack and its memory are, the kernel chooses anew at each start; only an
+//! executable that is linked to [`layout::IMAGE_BASE`] is always there.
 //!
 //! # The promise
 //!

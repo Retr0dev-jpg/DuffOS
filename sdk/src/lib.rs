@@ -28,9 +28,9 @@
 //! here can be used by all of them, but for windows, which belong to the thread
 //! that has opened them. It is built without floating-point and vector
 //! instructions, unless it asks for them (the feature `float`, see the module
-//! of that name), and it is linked to the address every program runs at; the
-//! file `.cargo/config.toml` of `DuffOS Apps` holds the options that make
-//! the compiler and the linker do so.
+//! of that name), and so that it can run at any address: the system chooses
+//! another one at each start. The file `.cargo/config.toml` of `DuffOS Apps`
+//! holds the options that make the compiler and the linker do so.
 //!
 //! The parts that only make sense inside DuffOS (the entry point, the
 //! allocator, what a panic does) are left out when the crate is built for
