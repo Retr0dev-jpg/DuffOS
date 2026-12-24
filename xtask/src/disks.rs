@@ -20,6 +20,7 @@ use crate::Result;
 
 mod boot;
 pub mod cuts;
+mod damage;
 pub mod files;
 mod newer;
 mod linux;
@@ -32,6 +33,7 @@ mod table;
 mod windows;
 
 pub use boot::{BootChange, Update, sector_of};
+pub use damage::{Damage, cut_repair_off as cut_fat32_repair_off};
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
@@ -800,14 +802,14 @@ pub(crate) mod tests {
         let disk = Temporary::new("in-order");
         let image = &disk.0;
         make(image, 0, 160, &Contents::Installed, MadeFor { file_system: VolumeKind::Duff, ..USUAL }, &Small).unwrap();
-        cuts::is_in_order(image, SYSTEM_PARTITION).unwrap();
-        assert!(cuts::is_in_order(image, "Data").is_err());
+        cuts::is_in_order(image, SYSTEM_PARTITION, VolumeKind::Duff).unwrap();
+        assert!(cuts::is_in_order(image, "Data", VolumeKind::Duff).is_err());
         // The map of the blocks: it has a sum, and nothing needs it to read a file.
         let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
         let block_map = u64::from(u32::from_le_bytes(volume[36..40].try_into().unwrap()));
         let first = partition_named(image, SYSTEM_PARTITION).unwrap().first_lba;
         zero_sector(image, first + block_map * 8).unwrap();
-        assert!(cuts::is_in_order(image, SYSTEM_PARTITION).is_err());
+        assert!(cuts::is_in_order(image, SYSTEM_PARTITION, VolumeKind::Duff).is_err());
     }
 
     #[test]

@@ -10,10 +10,11 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::vec;
 
-use duffos_fs::FsError;
+use duffos_fs::{FileSystem, FsError};
 use duffos_kcore::settings::Language;
-use duffos_lang::{ENGLISH, Loaded, files};
+use duffos_lang::{ENGLISH, Loaded, Moment, files};
 
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
@@ -22,6 +23,35 @@ use crate::{fs, settings};
 
 /// A file longer than this is none with texts, and is not read.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
+
+/// What the clock shows, for a [`Locale`](duffos_lang::Locale) to write it.
+pub fn moment() -> Moment {
+    let clock = fs::clock();
+    Moment {
+        year: clock.year,
+        month: clock.month,
+        day: clock.day,
+        hour: clock.hour,
+        minute: clock.minute,
+    }
+}
+
+/// Reads a language from the volume of the system before that is mounted, for the few
+/// things that are said then ([`Loaded::tr`]). `None` for English, and for a volume that is
+/// too damaged for it.
+pub fn read_from(volume: &mut dyn FileSystem, language: Language) -> Option<Loaded> {
+    if language == Language::ENGLISH {
+        return None;
+    }
+    let read = |path: &str| {
+        let size = volume.metadata(path).ok().map(|found| found.size).filter(|size| *size <= MAX_FILE_BYTES)?;
+        let mut text = vec![0; size as usize];
+        let length = volume.read_at(path, 0, &mut text).ok()?;
+        text.truncate(length);
+        String::from_utf8(text).ok()
+    };
+    Loaded::read(language.tag(), &[files::path(language.tag(), files::COMMON)], read)
+}
 
 /// The language that was chosen when the files were read last, whether they
 /// were there or not. English is in use until then.

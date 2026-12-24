@@ -42,10 +42,11 @@ use crate::gui::icons::{self, Icon};
 use crate::gui::painter::Painter;
 use crate::gui::theme;
 use crate::klog::{log_info, log_ok, log_warn};
+use crate::lang::moment;
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::user::Process;
-use crate::{fs, registry, settings, time};
+use crate::{registry, settings, time};
 
 /// Characters in a line of a notice on the screen.
 const COLUMNS: usize = 44;
@@ -171,18 +172,6 @@ fn add(kind: Kind, words: Words, sender: Option<Sender>, folder: Option<String>)
     let number = TOLD.lock().notices.add(kind, words, source);
     post(Command::Notices);
     number
-}
-
-/// What the clock shows.
-pub(super) fn moment() -> Moment {
-    let clock = fs::clock();
-    Moment {
-        year: clock.year,
-        month: clock.month,
-        day: clock.day,
-        hour: clock.hour,
-        minute: clock.minute,
-    }
 }
 
 /// A program tells the user something, and wants to be told `argument` when the

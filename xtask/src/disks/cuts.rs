@@ -24,6 +24,7 @@ use std::path::Path;
 use duffos_duff_reader::{self as reader, Kind};
 use duffos_fs::block::{BlockDevice, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::duff::Duff;
+use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind};
 
 use super::files;
@@ -310,14 +311,29 @@ pub fn look(before: &Path, partition: &str, recording: &Recording, sector_bytes:
     look_at(volume, place.first_lba, recording, sector_bytes, cuts)
 }
 
-/// Has everybody read the DuffFS volume in the partition `partition` of a disk whose
-/// machine has ended, however it did: nothing may be wrong with it. What the journal
-/// still has is completed in memory.
-pub fn is_in_order(disk: &Path, partition: &str) -> Result<()> {
+/// Has everybody read the volume in the partition `partition` of a disk whose machine
+/// has ended, however it did: nothing may be wrong with it. What the journal of a DuffFS
+/// volume still has is completed in memory, and what a power cut leaves on a FAT32 volume
+/// is no damage.
+pub fn is_in_order(disk: &Path, partition: &str, kind: VolumeKind) -> Result<()> {
     let place = partition_named(disk, partition)?;
     let mut volume = ImageFile::open(disk)?.contents(&place)?;
     volume.truncate(place.sectors() as usize * SECTOR_SIZE);
-    read_by_everybody(&mut MemoryDisk::from_vec(volume)).map(drop)
+    let mut volume = MemoryDisk::from_vec(volume);
+    match kind {
+        VolumeKind::Duff => read_by_everybody(&mut volume).map(drop),
+        VolumeKind::Fat32 => {
+            let (mut volume, rescue) = Fat32::open(volume, || Timestamp::EPOCH).map_err(|e| e.to_string())?;
+            if rescue.is_some() {
+                return Err("there is only a copy left of a part of it".into());
+            }
+            let report = volume.check().map_err(|e| format!("the check: {e}"))?;
+            match report.damage.or(report.rescue.map(|_| "there is only a copy left of a part of it")) {
+                Some(damage) => Err(format!("the check: {damage}").into()),
+                None => Ok(()),
+            }
+        }
+    }
 }
 
 /// Whether the file `path` has `text` in it on a disk whose power goes now, and of what

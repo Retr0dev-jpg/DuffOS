@@ -16,7 +16,7 @@ use duffos_lang::{locale, tr};
 
 use super::geometry::Hit;
 use super::mouse::Drag;
-use super::notices::{Body, CROSS, SYSTEM, Source, moment, paint_cross};
+use super::notices::{Body, CROSS, SYSTEM, Source, paint_cross};
 use super::Desktop;
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{self, Weight};
@@ -24,6 +24,7 @@ use crate::gui::icons::{self, Icon};
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::MouseButton;
+use crate::lang::moment;
 
 const WIDTH: i32 = 340;
 /// Distance from the edge of the screen and from the taskbar.

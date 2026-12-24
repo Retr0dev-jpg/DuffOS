@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use duffos_fs::block::{BlockDevice, Partition};
 use duffos_fs::duff::{self, Duff, Paths};
-use duffos_fs::fat32::{self, Fat32};
+use duffos_fs::fat32::{self, Fat32, Repair};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::gpt::{self, Guid};
 use duffos_fs::{FileSystem, Timestamp, VolumeKind};
@@ -235,8 +235,11 @@ fn look_through(Device { disk, kind }: Device, repair: bool) -> Result<bool> {
             if volume.was_dirty() && rescue.is_none() {
                 println!("It was not unmounted cleanly.");
             }
-            // It repairs what it can, as far as the disk lets it: only in memory if
-            // this is a check.
+            if volume.is_in_repair() {
+                println!("A repair of it was begun and not finished.");
+            }
+            // It cleans up what a power cut leaves, and takes a copy where there is one:
+            // only in memory if this is a check.
             let report = volume.check().map_err(|e| e.to_string())?;
             for rescue in rescue.iter().chain(&report.rescue) {
                 if rescue.boot_sector {
@@ -257,10 +260,25 @@ fn look_through(Device { disk, kind }: Device, repair: bool) -> Result<bool> {
             );
             if let Some(damage) = report.damage {
                 println!("Damaged: {damage}.");
+                let text = |repair: &Repair| fat32::report_text(repair, &now().to_string(), &|text| text);
+                let done = match repair {
+                    true => volume.repair(damage, &text, &mut |_| {}),
+                    false => volume.look(&mut |_| {}),
+                };
+                let done = done.map_err(|e| e.to_string())?;
+                let (would, now) = if repair { ("was", "is") } else { ("would be", "would be") };
+                print_paths(&done.shortened, &format!("{would} shortened"));
+                print_paths(&done.lost, "has lost something that was in it");
+                print_paths(&done.copied, &format!("had a part in common with another file, which {would} copied"));
+                print_paths(&done.recovered, &format!("{now} what has lost its name and its folder"));
+                print_paths(&done.renamed, &format!("{would} renamed"));
+                if let Some(folder) = done.folder {
+                    println!("  {folder} {now} the folder with the report");
+                }
             }
             volume.unmount().map_err(|e| e.to_string())?;
-            let was_damaged = rescue.is_some() || report.rescue.is_some();
-            Ok(report.damage.is_none() && (repair || !was_damaged))
+            let was_damaged = rescue.is_some() || report.rescue.is_some() || report.damage.is_some();
+            Ok(repair || !was_damaged)
         }
         VolumeKind::Duff => {
             let mut volume = Duff::mount(disk, now).map_err(|e| e.to_string())?;
@@ -337,6 +355,32 @@ mod tests {
             volume(&["repair", file]).unwrap();
             volume(&["check", file]).unwrap();
         }
+    }
+
+    #[test]
+    fn what_there_is_no_copy_of_is_repaired_as_well() {
+        let (disk, out) = (Temporary::new("volume-damaged"), Temporary::new("out-damaged"));
+        let (file, out) = (disk.0.to_str().unwrap(), out.0.to_str().unwrap());
+        let hello = concat!(env!("CARGO_MANIFEST_DIR"), "/../rootfs/samples/hello.txt");
+        volume(&["make", file, "--file-system", "fat32", "--size", "48"]).unwrap();
+        volume(&["write", file, "/Home/notes/hello.txt", hello]).unwrap();
+        // The first entry of the root folder, which is that of /Home, leads to nothing.
+        let mut bytes = fs::read(file).unwrap();
+        let number = |at: usize| u16::from_le_bytes([bytes[at], bytes[at + 1]]) as usize;
+        let root = (number(14) + 2 * number(36)) * 512;
+        let home = (root..).step_by(32).find(|at| bytes[*at..].starts_with(b"HOME~1 ")).unwrap();
+        bytes[home + 20..home + 22].fill(0);
+        bytes[home + 26..home + 28].fill(0);
+        fs::write(file, &bytes).unwrap();
+
+        assert!(volume(&["check", file]).unwrap_err().contains("damaged"));
+        assert!(fs::read(file).unwrap() == bytes);
+        volume(&["repair", file]).unwrap();
+        volume(&["check", file]).unwrap();
+        volume(&["read", file, "/Recovered/folder-0001/notes/hello.txt", out]).unwrap();
+        assert_eq!(fs::read(out).unwrap(), fs::read(hello).unwrap());
+        volume(&["read", file, "/Recovered/report.txt", out]).unwrap();
+        assert!(fs::read_to_string(out).unwrap().contains("/Recovered/folder-0001"));
     }
 
     #[test]

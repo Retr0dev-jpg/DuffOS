@@ -3,8 +3,9 @@
 //! stands in the log.
 //!
 //! **FAT32** has a mark that says it is in use. If the power went, the whole volume is
-//! checked. **DuffFS** has a journal: opening it completes what was under way, and that is
-//! all there is to do after a power cut.
+//! checked, and what a power cut leaves is cleaned up. What to do if more than that is wrong
+//! says whoever opens it. **DuffFS** has a journal: opening it completes what was under way,
+//! and that is all there is to do after a power cut.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -12,9 +13,9 @@ use alloc::string::String;
 
 use duffos_fs::block::Partition;
 use duffos_fs::duff::{Duff, Paths};
-use duffos_fs::fat32::{Fat32, Rescue};
+use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
-use duffos_fs::{FsError, fat32};
+use duffos_fs::{FileSystem, FsError};
 use duffos_guard::view::is_of_a_user;
 
 use super::AnyVolume;
@@ -26,6 +27,11 @@ pub type Device = Partition<DiskRef>;
 
 /// So many of the paths that a repair is about are in the log, of each kind.
 const MOST_PATHS: usize = 10;
+/// What the log says of those.
+const SHORTENED: &str = "was damaged and has lost its end";
+const LOST: &str = "has lost something that was in it";
+const RECOVERED: &str = "has lost its folder";
+const RENAMED: &str = "has another name now";
 
 /// What the log calls a volume, at the beginning of a sentence and inside of one.
 #[derive(Clone, Copy)]
@@ -55,16 +61,32 @@ pub struct Opened {
     pub disk_works: bool,
 }
 
-/// Opens a FAT32 volume, and checks it if it was not unmounted.
-pub fn open_fat32(device: Device, called: Called<'_>) -> Result<Opened, FsError> {
+/// Opens a FAT32 volume, and checks it if it was not unmounted, or if there is damage in one
+/// of the `folders`. If the check finds any, `mend` says whether it has put the volume in
+/// order again.
+pub fn open_fat32(
+    device: Device,
+    called: Called<'_>,
+    folders: &[&str],
+    mend: impl FnOnce(&mut Fat32<Device>, &'static str) -> bool,
+) -> Result<Opened, FsError> {
     let (mut volume, rescue) = Fat32::open(device, super::clock)?;
     // Whether the disk has done what it was told, and whether nothing is damaged
     // any more.
     let mut disk_works = rescue.as_ref().is_none_or(|rescue| report_rescue(rescue, called));
     let mut was_damaged = rescue.is_some();
     let mut sound = true;
-    if volume.was_dirty() {
-        if rescue.is_none() {
+    if !volume.was_dirty() {
+        for folder in folders {
+            let _ = volume.list(folder);
+        }
+    }
+    if volume.was_dirty() || volume.has_seen_damage() {
+        if !volume.was_dirty() {
+            log_warn!("{} — something on it is damaged; checking it", called.first);
+        } else if volume.is_in_repair() {
+            log_warn!("{} — a repair of it was begun and not finished; checking it", called.first);
+        } else if rescue.is_none() {
             log_warn!("{} — it was not unmounted cleanly; checking it", called.first);
         }
         match volume.check() {
@@ -73,8 +95,14 @@ pub fn open_fat32(device: Device, called: Called<'_>) -> Result<Opened, FsError>
                     was_damaged = true;
                     disk_works &= report_rescue(rescue, called);
                 }
-                sound = report.damage.is_none();
-                log_fat32_check(&report, called);
+                match report.damage {
+                    None => log_fat32_check(&report, called),
+                    Some(damage) => {
+                        sound = mend(&mut volume, damage);
+                        was_damaged |= sound;
+                        disk_works &= sound;
+                    }
+                }
             }
             Err(error) => {
                 disk_works = false;
@@ -92,24 +120,39 @@ pub fn open_fat32(device: Device, called: Called<'_>) -> Result<Opened, FsError>
     })
 }
 
-/// Says in the log what the check of a FAT32 volume has found.
-fn log_fat32_check(report: &fat32::CheckReport, called: Called<'_>) {
-    match report.damage {
-        None => log_ok!(
-            "Checked {} ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
-            called.inside,
-            report.files,
-            report.folders,
-            report.reclaimed_clusters,
-            report.orphaned_slots,
-            report.second_names,
-            report.mirrored_sectors
-        ),
-        Some(damage) => log_warn!(
-            "{} check — {damage}; nothing was repaired and the volume stays marked for checking",
-            called.first
-        ),
-    }
+/// Says in the log what the check of a FAT32 volume without damage has cleaned up.
+fn log_fat32_check(report: &CheckReport, called: Called<'_>) {
+    log_ok!(
+        "Checked {} ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
+        called.inside,
+        report.files,
+        report.folders,
+        report.reclaimed_clusters,
+        report.orphaned_slots,
+        report.second_names,
+        report.mirrored_sectors
+    );
+}
+
+/// Says in the log what the repair of a FAT32 volume has done.
+pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
+    log_ok!(
+        "Repaired {} ({} files, {} folders; {} shortened, {} lost, {} copied, {} moved to {}, {} renamed)",
+        called.inside,
+        repair.files,
+        repair.folders,
+        repair.shortened.count,
+        repair.lost.count,
+        repair.copied.count,
+        repair.recovered.count,
+        repair.folder.as_deref().unwrap_or("/Recovered"),
+        repair.renamed.count
+    );
+    log_paths(&repair.shortened, SHORTENED);
+    log_paths(&repair.lost, LOST);
+    log_paths(&repair.copied, "had a part in common with another file; one of the two is damaged");
+    log_paths(&repair.recovered, RECOVERED);
+    log_paths(&repair.renamed, RENAMED);
 }
 
 /// Says in the log what was damaged on a FAT32 volume and taken from its second
@@ -166,7 +209,13 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
             if let Some(rescue) = &report.rescue {
                 report_rescue(rescue, called);
             }
-            return log_fat32_check(report, called);
+            return match report.damage {
+                None => log_fat32_check(report, called),
+                Some(damage) => log_warn!(
+                    "{} check — {damage}; nothing was repaired and the volume stays marked for checking",
+                    called.first
+                ),
+            };
         }
         Findings::Duff { report, .. } => report,
     };
@@ -192,10 +241,10 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
         report.recovered.count,
         report.renamed.count
     );
-    log_paths(&report.shortened, "was damaged and has lost its end");
-    log_paths(&report.lost, "has lost something that was in it");
-    log_paths(&report.recovered, "has lost its folder");
-    log_paths(&report.renamed, "has another name now");
+    log_paths(&report.shortened, SHORTENED);
+    log_paths(&report.lost, LOST);
+    log_paths(&report.recovered, RECOVERED);
+    log_paths(&report.renamed, RENAMED);
 }
 
 /// Names in the log what a repair has done something to.

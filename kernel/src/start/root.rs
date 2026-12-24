@@ -1,8 +1,15 @@
 //! Opening the volume of the system, whichever file system it has, and putting it
 //! in order where it needs that.
 //!
-//! What opening does with each of them says [`crate::fs::open`]. A DuffFS volume is
+//! **FAT32** has a mark that says it is in use. If the power went, the whole volume
+//! is checked, and what a power cut leaves is cleaned up. If more than that is wrong it is
+//! repaired as far as nothing has to be guessed, and a report of that is left in the
+//! folder `/Recovered`, in the language of the user. **DuffFS** has a journal: opening it
+//! completes what was under way, and that is all there is to do after a power cut. It is
 //! only checked, and repaired, if damage was found, now or by an earlier start.
+//!
+//! A volume that cannot be repaired can only be read: what is written to it could take the
+//! place of something that is still to be found.
 //!
 //! What was done stands in the log. The user hears of damage as well, once it is
 //! known in which language ([`tell_the_user`]).
@@ -14,14 +21,18 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_desk::notices::Kind;
 use duffos_fs::duff::Duff;
+use duffos_fs::fat32::{Fat32, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, probe};
-use duffos_lang::tr;
+use duffos_fs::{FileSystem, FsError, VolumeKind, path, probe};
+use duffos_kcore::settings::Language;
+use duffos_lang::{ENGLISH, Loaded, tf, tr};
 
 use crate::fs::open::{self, Device, Opened};
 use crate::gui::desktop::{self, Notification};
-use crate::klog::{log_fail, log_warn};
+use crate::klog::{log_fail, log_ok, log_warn};
+use crate::lang;
+use crate::sync::Mutex;
 
 /// What the user is to hear about the volume of the system: these, added up.
 static NEWS: AtomicU8 = AtomicU8::new(0);
@@ -40,6 +51,16 @@ const NEWER_UNREADABLE: u8 = 32;
 /// An earlier start had begun to repair it and was cut off. What that one has made
 /// shorter or found to be gone nobody can say any more.
 const CUT_OFF: u8 = 64;
+/// Something has another name now.
+const RENAMED: u8 = 128;
+
+/// The folder that a repair has made for what has lost its own, and whether the report is
+/// in it: there may have been no room for that.
+static RECOVERED_IN: Mutex<Option<(String, bool)>> = Mutex::new("report of a repair", None);
+/// The name of the report. It is the same in every language, for the log to name it.
+const REPORT: &str = "report.txt";
+/// Where a repair of DuffFS says what it has done, or one that had no room for a report.
+const LOG: &str = "/System/Logs/log.txt";
 
 /// A block of DuffFS, in sectors.
 const BLOCK_SECTORS: u64 = 8;
@@ -88,16 +109,20 @@ pub fn tell_the_user() {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
         (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
-    } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF) {
+    } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
+        let (folder, has_report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), false));
+        let report = if has_report { path::join(&folder, REPORT) } else { String::from(LOG) };
         let mut text = String::new();
         if has(SOME_LOST) {
-            text += tr("Some files are damaged or gone. The file /System/Logs/log.txt says which.");
+            text += &tf!("Some files are damaged or gone. The file {path} says which.", path = report);
         } else if has(CUT_OFF) {
             text += tr("The repair was interrupted once. Some files may be damaged or gone.");
+        } else if has(RENAMED) {
+            text += &tf!("Some files have a new name. The file {path} says which.", path = report);
         }
         if has(RECOVERED) {
             text += if text.is_empty() { "" } else { " " };
-            text += tr("What has lost its folder is in the folder /Recovered.");
+            text += &tf!("What has lost its folder is in the folder {folder}.", folder = folder);
         }
         if text.is_empty() {
             text += tr("Your files are still there. If this happens again, copy them to another disk.");
@@ -110,11 +135,20 @@ pub fn tell_the_user() {
 }
 
 /// Opens the volume on `device`, which begins at the sector `first` of its disk, in
-/// a partition of the type `declared`.
-pub fn open(mut device: Device, declared: Guid, first: u64) -> Result<Opened, FsError> {
+/// a partition of the type `declared`. What is written for the user is in `language`.
+pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) -> Result<Opened, FsError> {
     let declared = if declared == Guid::DUFFOS_DATA { VolumeKind::Duff } else { VolumeKind::Fat32 };
     match probe::kind_to_open(&mut device, declared) {
-        VolumeKind::Fat32 => open::open_fat32(device, open::ROOT),
+        VolumeKind::Fat32 => {
+            // FAT32 comes across damage where somebody looks, as DuffFS does.
+            let mend = |volume: &mut _, damage| repair_fat32(volume, damage, language);
+            let opened = open::open_fat32(device, open::ROOT, &FOLDERS_OF_THE_START, mend)?;
+            if opened.volume.health().read_only.is_some() {
+                log_warn!("Root file system — nothing can be changed on it; the next start tries again to put it in order");
+                hear(DAMAGED);
+            }
+            Ok(opened)
+        }
         VolumeKind::Duff => {
             if !first.is_multiple_of(BLOCK_SECTORS) {
                 log_warn!(
@@ -124,6 +158,46 @@ pub fn open(mut device: Device, declared: Guid, first: u64) -> Result<Opened, Fs
             open_duff(device)
         }
     }
+}
+
+/// Repairs a volume on which a check has found `damage`, and leaves a report on it. The
+/// result is whether it is in order again; if not, nothing can be changed on it.
+fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Language) -> bool {
+    let was_cut_off = volume.is_in_repair();
+    log_warn!("Root file system check — {damage}; repairing it");
+    let loaded = lang::read_from(volume, language);
+    let locale = loaded.as_ref().map_or(&ENGLISH, Loaded::locale);
+    let now = lang::moment();
+    let when = format!("{}, {}", locale.date_long(&now), locale.time(&now));
+    let tr = |text: &'static str| loaded.as_ref().map_or(text, |loaded| loaded.tr(text));
+    let repair = match volume.repair(damage, &|repair| report_text(repair, &when, &tr), &mut |_| {}) {
+        Ok(repair) => repair,
+        Err(error) => {
+            log_fail!("Root file system check — {error}; it was not repaired");
+            return false;
+        }
+    };
+    if was_cut_off {
+        hear(CUT_OFF);
+    }
+    open::log_fat32_repair(&repair, open::ROOT);
+    if repair.shortened.count + repair.lost.count + repair.copied.count > 0 {
+        hear(SOME_LOST);
+    }
+    if repair.recovered.count > 0 {
+        hear(RECOVERED);
+    }
+    if repair.renamed.count > 0 {
+        hear(RENAMED);
+    }
+    if let Some(folder) = repair.folder {
+        let has_report = volume.metadata(&path::join(&folder, REPORT)).is_ok();
+        if has_report {
+            log_ok!("Wrote a report of the repair ({folder}/{REPORT})");
+        }
+        *RECOVERED_IN.lock() = Some((folder, has_report));
+    }
+    true
 }
 
 fn open_duff(device: Device) -> Result<Opened, FsError> {

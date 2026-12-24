@@ -4,7 +4,7 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::{BadLine, Catalogue, Locale, catalogue, files, set};
+use crate::{BadLine, Catalogue, Locale, catalogue, english, files, set};
 
 /// How many of the lines that say nothing are kept, for the log to name. A
 /// file that is something else altogether has a hundred thousand of them, and
@@ -58,6 +58,17 @@ impl Loaded {
         self.texts.len()
     }
 
+    /// A text in this language, for somebody who says a few things in it and goes on in the
+    /// one in use.
+    pub fn tr<'a>(&'a self, text: &'a str) -> &'a str {
+        self.texts.get(text).unwrap_or_else(|| english(text))
+    }
+
+    /// How it writes dates and numbers.
+    pub fn locale(&self) -> &Locale {
+        &self.locale
+    }
+
     /// From now on, this is the language in use, for good ([`set`]).
     pub fn use_from_now_on(self) {
         set(Some(Box::leak(Box::new(self.texts))), Box::leak(Box::new(self.locale)));
@@ -85,6 +96,8 @@ mod tests {
         let loaded = Loaded::read("it", &files("it"), read).expect("it is there");
         assert_eq!((loaded.name(), loaded.texts()), ("Italiano", 2));
         assert_eq!((loaded.texts.get("Open"), loaded.texts.get("Close")), (Some("Avvia"), Some("Chiudi")));
+        assert_eq!((loaded.tr("Open"), loaded.tr("Print"), loaded.tr("Open|state")), ("Avvia", "Print", "Open"));
+        assert_eq!(loaded.locale().name(), "Italiano");
         let bad: Vec<_> = loaded.bad.iter().map(|(path, line)| format!("{path}, {line}")).collect();
         assert_eq!((bad.len(), loaded.bad_lines), (2, 2), "{bad:?}");
         assert!(bad[0].starts_with("/System/Languages/it/language.txt, line 3: "), "{bad:?}");

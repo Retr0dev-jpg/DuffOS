@@ -1,0 +1,35 @@
+# A repaired FAT32 volume is damaged once more, part 2 of 2, and the computer speaks
+# Italian now: the notice and the report do so as well. The folder of the first repair
+# stays as it is, and the new one gets a number. The start after that finds nothing.
+option file-system fat32
+option keep-image
+option features test-mirror,start-windows
+option damage folder /docs
+wait-serial "[ WARN ] Root file system check — folder has no valid first cluster; repairing it" 120
+wait-serial "1 moved to /Recovered 2, 0 renamed)" 20
+wait-serial "[  OK  ] Wrote a report of the repair (/Recovered 2/report.txt)" 10
+wait-serial "shell? /> " 120
+wait-log "notice: Il disco era danneggiato ed è stato riparato. Alcuni file sono danneggiati o persi. Il file /Recovered 2/report.txt dice quali. Quello che ha perso la sua cartella è nella cartella /Recovered 2." 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+shot s2-fat-repair-2-notice
+line "notepad \"/Recovered 2/report.txt\""
+wait-serial "notepad| opened /Recovered 2/report.txt" 20
+wait-idle
+shot s2-fat-repair-2-report
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "ls \"/Recovered 2/folder-0001\""
+wait-serial "programs.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Recovered 2/report.txt" "Il disco era danneggiato e DuffOS l'ha riparato."
+host-file "/Recovered 2/report.txt" "La prima cosa trovata: il primo cluster della cartella non è valido."
+host-missing "/Recovered 3"

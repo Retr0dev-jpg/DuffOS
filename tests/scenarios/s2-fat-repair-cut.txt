@@ -1,0 +1,35 @@
+# The power went in the middle of the repair of a FAT32 volume, when half of it was
+# written: what had lost its folder was in /Recovered already, and the files were still to
+# be put in order. The next start does it from the beginning and finds the rest, and its
+# report says that the repair was interrupted. The one after that finds nothing.
+option file-system fat32
+option features test-mirror,start-windows
+option damage folder /samples
+option damage crossed /docs/pictures.txt /docs/programs.txt
+option repair-cut-off
+wait-serial "[ WARN ] Root file system — a repair of it was begun and not finished; checking it" 120
+wait-serial "; repairing it" 20
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 1 shortened, 1 lost, 0 copied, 0 moved to /Recovered 2, 0 renamed)" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was damaged and has been repaired. Some files are damaged or gone. The file /Recovered 2/report.txt says which." 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+shot s2-fat-repair-cut
+line "ls /Recovered"
+wait-serial "folder-0001" 20
+wait-serial "shell? /> " 20
+line "cat /Recovered/folder-0001/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "cat \"/Recovered 2/report.txt\""
+wait-serial "shell| An earlier repair was interrupted." 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

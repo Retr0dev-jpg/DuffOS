@@ -6,6 +6,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
+use duffos_boot::settings::StartSettings;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
@@ -389,8 +390,9 @@ fn restore_partition_table(number: usize) -> bool {
 }
 
 /// Mounts the root file system, starts the file system service and with it the
-/// log on the disk, which is the result if it can be kept.
-pub fn mount_root_file_system() -> Option<LogFile> {
+/// log on the disk, which is the result if it can be kept. `settings` are those that were
+/// known before there was a disk: a repair leaves a report in the language of the user.
+pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let Some(RootPartition { disk: number, partition, from_backup }) = find_root_partition() else {
         log_fail!("Root file system — no basic data partition named \"{ROOT_PARTITION_NAME}\" found");
         return None;
@@ -405,7 +407,7 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let opened = match root::open(device, partition.type_guid, first) {
+    let opened = match root::open(device, partition.type_guid, first, settings.language) {
         Ok(opened) => opened,
         Err(error) => {
             log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);

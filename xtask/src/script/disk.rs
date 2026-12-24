@@ -37,7 +37,19 @@
 //!                               file-system duff`
 //! option repair-cut-off         have the volume of the system on the disk image say that
 //!                               a repair of it was begun and not finished. Needs `option
-//!                               file-system duff`
+//!                               file-system duff`, or fat32 and `option damage`: then it
+//!                               is as if the power had gone when half of the repair of
+//!                               that was written
+//! option damage <what> [<paths>]  damage the volume of the system on the disk image
+//!                               where there is no second copy, and have it say that it
+//!                               was in use: circle has the end of a file lead back to
+//!                               its start, size has a file say that it is much larger
+//!                               than it is, folder has the entry of a folder lead to
+//!                               nothing, crossed has the first file go on in the middle
+//!                               of the second one, and mark only says that the volume
+//!                               was in use. The names are the short ones
+//!                               of FAT, of eight letters and three. Needs `option
+//!                               file-system fat32`
 //! option disk-fault <kind> <n> [<disk>]  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -158,9 +170,9 @@
 //!                               ones; `cargo xtask test` runs the two one after the
 //!                               other on one machine
 //!
-//! After every scenario the runner itself looks at a DuffFS volume that the system was
-//! on: it has to be in order, also when the machine did not end by itself. (Not after
-//! `option zero-sector`, `disk-fault` and `newer-volume`.)
+//! After every scenario the runner itself looks at the volume that the system was on, on
+//! the disk image or if it is DuffFS: it has to be in order, also when the machine did not end by itself. (Not
+//! after `option zero-sector`, `disk-fault` and `newer-volume`.)
 //!
 //! host-on <disk> [<partition>]  which disk and which of its partitions the steps below
 //!                               look at from here on: image (the disk image) or the
@@ -220,7 +232,7 @@ use duffos_boot::volume;
 use duffos_fs::VolumeKind;
 
 use crate::disks::recording::{self, Recording};
-use crate::disks::{self, BootChange, Contents, Newer, Original, Sources, cuts, files};
+use crate::disks::{self, BootChange, Contents, Damage, Newer, Original, Sources, cuts, files};
 use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
@@ -239,6 +251,7 @@ pub(super) const AREA: Area = Area {
         ("file-system", file_system),
         ("newer-volume", newer_volume),
         ("repair-cut-off", repair_cut_off),
+        ("damage", damage),
         ("disk-fault", disk_fault),
         ("record-writes", record_writes),
         ("disk-size", disk_size),
@@ -283,6 +296,8 @@ pub struct DiskOptions {
     newer: Option<Newer>,
     /// It says that a repair of it was begun and not finished.
     is_repair_cut_off: bool,
+    /// What is damaged on it where there is no second copy.
+    damages: Vec<Damage>,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
     /// What is put on the volume. The files are said by their paths from the
@@ -378,6 +393,12 @@ fn newer_volume(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn repair_cut_off(options: &mut ScriptOptions, _: &Words) -> Result<()> {
     options.disk.is_repair_cut_off = true;
+    Ok(())
+}
+
+fn damage(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let said: Vec<&str> = words.words.iter().map(String::as_str).collect();
+    options.disk.damages.push(Damage::parse(&said).ok_or_else(|| format!("a damage is not {said:?}"))?);
     Ok(())
 }
 
@@ -533,9 +554,15 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if config.disks.is_recorded && (config.disks.fault.is_some() || !is_a_disk) {
         return Err("record-writes is about a disk with a volume, and one without a disk-fault".into());
     }
-    let is_changed = disk.newer.is_some() || disk.is_repair_cut_off;
-    if is_changed && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
-        return Err("newer-volume and repair-cut-off are about a disk image with option file-system duff".into());
+    let is_on_duff = media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff);
+    if disk.newer.is_some() && !is_on_duff {
+        return Err("newer-volume is about a disk image with option file-system duff".into());
+    }
+    if disk.is_repair_cut_off && !is_on_duff && disk.damages.is_empty() {
+        return Err("repair-cut-off is about a disk image with option file-system duff or option damage".into());
+    }
+    if !disk.damages.is_empty() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Fat32)) {
+        return Err("damage is about a disk image with option file-system fat32".into());
     }
     if disk.file_system.is_some() && !media.has_disk_image() && !disk.has_further_system() {
         return Err("file-system is about the disk image or a further disk that holds the system".into());
@@ -602,7 +629,7 @@ pub(super) fn prepare(
     output: &Output,
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
-    let DiskOptions { added, for_the_kernel, targets, boot_changes, .. } = &options.disk;
+    let DiskOptions { added, damages, for_the_kernel, targets, boot_changes, .. } = &options.disk;
     let wanted = Wanted { features: options.features.as_deref(), signature: options.signature() };
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
@@ -622,8 +649,14 @@ pub(super) fn prepare(
             if let Some(newer) = *newer {
                 changed.extend(disks::make_newer(&image, newer)?);
             }
+            for damage in damages {
+                changed.extend(damage.apply(&image)?);
+            }
             if *is_repair_cut_off {
-                changed.extend(disks::cut_repair_off(&image)?);
+                changed.extend(match file_system {
+                    VolumeKind::Duff => disks::cut_repair_off(&image)?,
+                    VolumeKind::Fat32 => disks::cut_fat32_repair_off(&image)?,
+                });
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&image, sector)?);
@@ -848,32 +881,37 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
-/// Whether what a machine leaves is in order, however it ended: the DuffFS volume of the
-/// system on the disk it has started from, and those on the disks with files. A scenario
-/// that damages a disk, or whose disk does, says itself what is left; so does one with a
+/// Whether what a machine leaves is in order, however it ended: the volume of the system
+/// on the disk it has started from, after a repair as well, and those with DuffFS on the
+/// disks with files. A scenario that damages a disk so that it can start from the second
+/// copy of something, or whose disk does, says itself what is left; so does one with a
 /// volume that this version does not write to.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
     if options.config.disks.fault.is_some() {
         return Ok(());
     }
-    let look = |name: &str, file: &Path, partition: &str| {
-        cuts::is_in_order(file, partition)
+    let look = |name: &str, file: &Path, partition: &str, kind| {
+        cuts::is_in_order(file, partition, kind)
             .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}"))
     };
     let DiskOptions { newer, zero_sectors, .. } = &options.disk;
     let is_damaged = !zero_sectors.is_empty() || newer.is_some();
-    if options.root_is_on() == VolumeKind::Duff
+    let kind = options.root_is_on();
+    // With FAT32 there is a system on other disks that is not the one that has run, or
+    // that is not complete: one on a live medium, one that is just being installed.
+    let is_that_of_the_machine = kind == VolumeKind::Duff || options.config.disks.media == Media::Disk;
+    if is_that_of_the_machine
         && !is_damaged
         && let Some((name, file)) = runner.disks.disks.first()
     {
-        look(name, file, SYSTEM_PARTITION)?;
+        look(name, file, SYSTEM_PARTITION, kind)?;
     }
     for (target, further) in options.config.disks.targets.iter().zip(&options.disk.targets) {
         let file = runner.disks.disks.iter().find(|(name, _)| *name == target.name);
         if let (Some((name, file)), Contents::Volumes(volumes), true) =
             (file, &further.contents, further.zero_sectors.is_empty())
         {
-            volumes.with_duff().try_for_each(|partition| look(name, file, partition))?;
+            volumes.with_duff().try_for_each(|partition| look(name, file, partition, VolumeKind::Duff))?;
         }
     }
     Ok(())
@@ -1118,6 +1156,10 @@ mod tests {
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
             "option repair-cut-off\n",
+            "option damage circle /Home/a.txt\n",
+            "option file-system duff\noption damage circle /Home/a.txt\n",
+            "option file-system fat32\noption damage flood /Home/a.txt\n",
+            "option file-system fat32\noption damage crossed /Home/a.txt\n",
             "option media iso\noption target-disk 64\noption file-system duff\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");

@@ -94,7 +94,7 @@ fn kernel_main() -> ! {
     start::acpi::start_acpi();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);
-    let mut log_file = start::storage::mount_root_file_system();
+    let mut log_file = start::storage::mount_root_file_system(&handoff.stored.settings);
     if handoff.live_image.is_none() {
         // What is written to a live medium is gone at the next start.
         random::load_seed();

@@ -149,7 +149,10 @@ impl Volume {
             let volume: Box<fs::AnyVolume> = Box::new(volume);
             (volume, "DuffFS", "blocks")
         } else {
-            let opened = opening::open_fat32(device, called)?;
+            let opened = opening::open_fat32(device, called, &[], |_, damage| {
+                log_warn!("{path} check — {damage}; nothing was repaired and the volume stays marked for checking");
+                false
+            })?;
             // A check that got no answer any more is no reason not to open a volume, but for
             // this one.
             if self.disk.is_gone() {

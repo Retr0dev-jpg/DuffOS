@@ -1,0 +1,28 @@
+# The power went while the FAT32 volume of the system was in use, and the disk cannot read
+# a sector of its file allocation table (sector 84500 of the disk, far behind what is in
+# use). Nobody can say what is damaged then, so nothing is repaired and nothing written:
+# what can be read is read, and the user is told to copy it.
+option file-system fat32
+option features test-mirror,start-windows
+option damage mark
+option disk-fault read 84500
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[FAILED] Root file system check — disk error (device reported an error)" 20
+wait-serial "[ WARN ] Root file system — nothing can be changed on it; the next start tries again to put it in order" 5
+wait-serial "[ WARN ] Root file system — mounted, but its free space is unknown (" 20
+wait-serial "[ INFO ] The log is not written to a file: nothing can be changed on /" 20
+wait-serial "shell? /> " 120
+wait-log "notice: The disk is damaged. Your files can be read, but nothing can be saved on it. Copy them to another disk." 20
+wait-log "explorer| /Home: 3 items" 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "rm samples/hello.txt"
+wait-serial "shell| rm: samples/hello.txt: " 20
+wait-serial "a part of the volume cannot be read" 5
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/samples/hello.txt" "Hello from DuffOS!"

@@ -1,0 +1,31 @@
+# The FAT32 volume of the system is damaged, and the disk does not write its first sector
+# any more (sector 83968 of the disk: partition 2 starts there), which has to say that a
+# repair is under way. So nothing is repaired: what is on the volume can be read, and
+# nothing can be changed on it. The user is told to copy the files.
+option file-system fat32
+option features test-mirror,start-windows
+option damage folder /samples
+option disk-fault write 83968
+wait-serial "[ WARN ] Root file system check — folder has no valid first cluster; repairing it" 120
+wait-serial "[FAILED] Root file system check — " 20
+wait-serial "; it was not repaired" 5
+wait-serial "[ WARN ] Root file system — nothing can be changed on it; the next start tries again to put it in order" 5
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 20
+wait-serial "[ INFO ] The log is not written to a file: nothing can be changed on /" 20
+wait-serial "shell? /> " 120
+wait-log "notice: The disk is damaged. Your files can be read, but nothing can be saved on it. Copy them to another disk." 20
+wait-log "explorer| /Home: 3 items" 20
+line "cat docs/archive.txt"
+wait-serial "shell? /> " 20
+line "echo new > /tmp/new.txt"
+wait-serial "shell| echo: /tmp/new.txt: " 20
+wait-serial "the volume needs a check" 5
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-fat-read-only
+line "shutdown"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+wait-exit 60
+reject-serial "kernel panic"
+host-missing "/tmp/new.txt"
+host-missing "/Recovered"

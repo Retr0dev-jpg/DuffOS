@@ -1,0 +1,54 @@
+# The FAT32 volume of the system is damaged where there is no second copy of anything,
+# part 1 of 2: a folder leads to nothing, two files run into each other, a file is much
+# larger than it is, and the end of another one leads back to its start. The start
+# repairs all of it: what still belongs together stays together, the contents of the
+# folder are in /Recovered, and a report there says which files are damaged. The user is
+# told where that is.
+option file-system fat32
+option features test-mirror,start-windows
+option damage folder /samples
+option damage crossed /docs/pictures.txt /docs/programs.txt
+option damage size /docs/network.txt
+option damage circle /docs/shell.txt
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+wait-serial "[ WARN ] Root file system check — " 20
+wait-serial "; repairing it" 5
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 2 shortened, 1 lost, 0 copied, 2 moved to /Recovered, 0 renamed)" 20
+wait-serial "[  OK  ] Wrote a report of the repair (/Recovered/report.txt)" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 10
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was damaged and has been repaired. Some files are damaged or gone. The file /Recovered/report.txt says which. What has lost its folder is in the folder /Recovered." 20
+wait-log "explorer| /Home: 3 items" 20
+wait-idle
+shot s2-fat-repair-notice
+line "cat /Recovered/report.txt"
+wait-serial "shell| The disk was damaged, and DuffOS has repaired it." 20
+wait-serial "shell|     /docs/pictures.txt" 10
+wait-serial "shell|     /Recovered/folder-0001" 10
+wait-serial "shell? /> " 20
+# What has lost its folder is whole,
+line "cat /Recovered/folder-0001/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+# and can go back to its place.
+line "cp /Recovered/folder-0001/hello.txt /samples/hello.txt"
+wait-serial "shell? /> " 20
+line "cat /samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "notepad /Recovered/report.txt"
+wait-serial "notepad| opened /Recovered/report.txt" 20
+wait-idle
+shot s2-fat-repair-report
+key alt-tab
+wait-serial "desktop| focus 2" 10
+# The next part is in Italian.
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Recovered/report.txt" "What was found first: "
+host-file "/System/Logs/log.txt" "Repaired root file system"
