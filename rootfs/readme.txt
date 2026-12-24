@@ -28,7 +28,8 @@ right mouse button in the File Explorer, which also makes one of what is
 selected there. A double click shows what is in it.
 
 A double click on a picture (".jpg", ".png", ".gif", ".bmp") shows it, and
-the arrow keys go to the others in its folder.
+the arrow keys go to the others in its folder. One on a PDF document (".pdf")
+opens it in the PDF Viewer.
 
 With a network cable in an adapter that DuffOS knows, the computer
 gets an address by itself. The sign beside the clock says how the
@@ -47,6 +48,7 @@ More to read, in the folder "docs":
   shell.txt      the commands of the Command Prompt
   archive.txt    looking into archives, unpacking and making them
   pictures.txt   looking at pictures
+  pdf.txt        reading PDF documents
   calculator.txt the keys of the Calculator, and what it can work out
   programs.txt   installing a program, and taking it off again
   network.txt    the network: the address, the time, what to try

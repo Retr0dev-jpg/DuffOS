@@ -257,6 +257,7 @@ Dragging
                                see explorer.txt
   Notepad                      the file is opened; see notepad.txt
   Pictures                     the picture is shown; see pictures.txt
+  PDF Viewer                   the document is opened; see pdf.txt
   Archive                      the files are put into the archive; see
                                archive.txt
   Command Prompt               the path is written at the prompt; see
