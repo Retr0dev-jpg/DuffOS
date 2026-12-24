@@ -1,0 +1,26 @@
+# Phase 7, step 6.6: the tables of an ordinary machine. The kernel runs the programs
+# in them at the start, without a word of warning, and asks them at the end how the
+# computer is switched off. Which line of the interrupt controller a card pulls is in
+# them, too; and the I/O APIC is the one that takes it.
+option features test-mirror,start-windows,crash-test
+wait-serial "[  OK  ] Loaded the ACPI namespace (DSDT: {n} objects, {n} devices; {n} KiB, {n} ms)" 120
+wait-serial "[  OK  ] Started the devices of the firmware ({n} _INI method, {n} _REG methods; interrupts go to the I/O APIC; {n} ms)" 20
+wait-serial "shell? /> " 120
+
+line "crash acpi 00:1f.2"
+wait-serial "[ INFO ] PCI device 00:1f.2 is \\_SB.PCI0." 20
+wait-serial "[ INFO ] PCI device 00:1f.2 interrupts by line 16 with INTA# (level, active high)" 20
+wait-serial "shell| 1 device(s) with this name; the log says more." 20
+line "crash acpi PNP0A08"
+wait-serial "[ INFO ] Device \\_SB.PCI0 uses PCI buses 0 to 255" 20
+wait-serial "[ INFO ] Device \\_SB.PCI0 uses ports 0xcf8 to 0xcff" 20
+line "crash acpi PNP0C50"
+wait-serial "shell| 0 device(s) with this name; the log says more." 20
+
+line "shutdown"
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "Prepar"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

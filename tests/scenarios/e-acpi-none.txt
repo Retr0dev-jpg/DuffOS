@@ -1,0 +1,13 @@
+# Phase 7, step 6.6: a machine without the tables that say what is on its board.
+# There is nothing to run, which the log says, and the system starts as far as it did
+# before it could: up to the desktop, without the keyboard of the old PC, whose line
+# goes nowhere here.
+option features test-mirror,start-windows
+option qemu -machine acpi=off
+wait-serial "[ WARN ] ACPI namespace — there is no DSDT; what only the firmware knows about the board stays unknown" 120
+wait-serial "[  OK  ] Mounted FAT32 volume" 60
+wait-log "explorer| /Home: 3 items" 120
+expect-serial "[ WARN ] ACPI FADT — table not found; power-off and reboot will go through UEFI"
+expect-serial "[  OK  ] Started desktop ("
+reject-serial "Started the devices of the firmware"
+reject-serial "kernel panic"

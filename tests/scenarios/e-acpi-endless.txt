@@ -1,0 +1,18 @@
+# Phase 7, step 6.6: methods of the firmware that never end. The one at the start is
+# given up after a while, the devices behind it are got ready all the same, and the
+# start goes on. The one at the end is given up after two seconds, and the computer is
+# switched off.
+option features test-mirror,start-windows
+option acpi-table endless
+wait-serial "[  OK  ] Loaded the ACPI namespace (DSDT and 1 SSDT: " 120
+wait-serial "[ WARN ] Devices of the firmware — it takes too " 60
+wait-serial "[  OK  ] Started the devices of the firmware (" 10
+expect-monitor "i /b 0xe0" "= 0x33"
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-serial "[ WARN ] Preparing the firmware for power-off — it takes too long (\\_PTS, SSDT \"TENDLESS\" at 0x" 60
+wait-serial "[  OK  ] Stopped scheduler (" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

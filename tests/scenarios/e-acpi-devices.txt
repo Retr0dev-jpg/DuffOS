@@ -1,0 +1,45 @@
+# Phase 7, step 6.6: what a driver can ask the tables of the firmware. A touchpad
+# that hangs on an I2C bus says where on it, which pin it interrupts by and where its
+# descriptor is. Two devices with one supply are switched on and off: the supply goes
+# off when nobody needs it any more. The one that is not there stays alone. And the
+# firmware is told when the computer is switched off.
+option features test-mirror,start-windows,crash-test
+option acpi-table i2c
+option acpi-table switch
+wait-serial "[  OK  ] Loaded the ACPI namespace (DSDT and 2 SSDTs: " 120
+wait-serial "shell? /> " 120
+
+line "crash acpi PNP0C50"
+wait-serial "[ INFO ] Device \\_SB.PCI0.I2C1.TPD0 uses address 0x2c on the I2C bus of \\_SB.PCI0.I2C1 (400 kHz)" 20
+wait-serial "[ INFO ] Device \\_SB.PCI0.I2C1.TPD0 uses pin 51 of \\_SB.PCI0.GPI0 as interrupt (level, active low)" 20
+wait-serial "[ INFO ] Device \\_SB.PCI0.I2C1.TPD0 has its HID descriptor at register 0x20" 20
+wait-serial "shell| 1 device(s) with this name; the log says more." 20
+line "crash acpi INT34BB"
+wait-serial "[ INFO ] Device \\_SB.PCI0.GPI0 uses memory 0xfd6a0000 to 0xfd6affff" 20
+
+line "crash acpi on TEST0030"
+wait-serial "[ INFO ] Device \\_SB.SWIA is switched on" 20
+expect-monitor "i /b 0xe0" "= 0x01"
+expect-monitor "i /b 0xe1" "= 0x01"
+line "crash acpi on TEST0031"
+wait-serial "[ INFO ] Device \\_SB.SWIB is switched on" 20
+wait-serial "shell| 1 device(s) with this name; the log says more." 20
+expect-monitor "i /b 0xe2" "= 0x01"
+line "crash acpi off TEST0030"
+wait-serial "[ INFO ] Device \\_SB.SWIA is switched off" 20
+expect-monitor "i /b 0xe1" "= 0x00"
+expect-monitor "i /b 0xe0" "= 0x01"
+line "crash acpi off TEST0031"
+wait-serial "[ INFO ] Device \\_SB.SWIB is switched off" 20
+expect-monitor "i /b 0xe2" "= 0x00"
+expect-monitor "i /b 0xe0" "= 0x00"
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped storage driver" 60
+wait-serial "[  OK  ] Prepared the firmware for power-off (its method _PTS)" 20
+wait-serial "[  OK  ] Stopped scheduler (" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

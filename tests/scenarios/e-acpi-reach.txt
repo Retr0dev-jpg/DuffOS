@@ -1,0 +1,31 @@
+# Phase 7, step 6.6: a table of the firmware that reaches for what belongs to the
+# kernel: its memory, the I/O APIC, the local APIC, and the configuration of the disk
+# by each of the three ways there are. None of it is done; every method that wanted it
+# ends there and is in the log. What a table may do it can do. (The I/O APIC would not
+# interrupt any more, and the disk would not answer, if one of them had come through.)
+option features test-mirror,start-windows
+option acpi-table reach
+wait-serial "[ WARN ] Devices of the firmware — configuration of 00:1f.2 0x4: a table has no business there (\\_SB.PCI0.DCFG._INI" 120
+wait-serial "[ WARN ] Devices of the firmware — memory 0x100000: a table has no business there (\\_SB.MEMW._INI, SSDT \"TREACH\" at 0x" 5
+wait-serial "[ WARN ] Devices of the firmware — memory 0x1000000: a table has no business there (\\_SB.MEMR._INI" 5
+wait-serial "[ WARN ] Devices of the firmware — memory 0xfec00000: a table has no business there (\\_SB.IOAP._INI" 5
+wait-serial "[ WARN ] Devices of the firmware — memory 0xfee000f0: a table has no business there (\\_SB.LAPI._INI" 5
+wait-serial "[ WARN ] Devices of the firmware — memory 0xe00fa004: a table has no business there (\\_SB.DWIN._INI" 5
+wait-serial "[  OK  ] Started the devices of the firmware (" 5
+expect-serial "[ INFO ] The tables of the firmware use port 0xcf8, which belongs to the system; it is passed over"
+expect-serial "[ INFO ] The firmware says: \"vendor "
+# It got as far as the bridge, by which way the disk was spared, and what it made of
+# the old interrupt controller: 0, and one added to it.
+expect-monitor "i /b 0xe0" "= 0x5a"
+expect-monitor "i /b 0xe1" "= 0x01"
+expect-monitor "i /b 0xe2" "= 0xff"
+wait-serial "shell? /> " 120
+line "echo still here > tmp/reach.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "more of them failed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/reach.txt" "still here"
