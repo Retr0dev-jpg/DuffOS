@@ -6,7 +6,8 @@ option features test-mirror,start-windows,stream-test
 option boot-options acpi=off
 option usb loudspeaker adapter
 option usb-interrupts line
-option qemu -audiodev wav,id=usb-sound,path=usb-sound.wav,out.frequency=48000 -netdev user,id=usb-net,restrict=on
+option sound
+option qemu -netdev user,id=usb-net,restrict=on
 wait-log "[ INFO ] The USB controller at 00:02.0 has no interrupt the system can route; it is looked at 100 times a second" 120
 wait-log "[  OK  ] USB sound test on port 5: 3000 packets of 192 bytes, 3000 played, 0 late, 0 lost" 60
 wait-log "[  OK  ] USB sound test on port 5: goes on until the device is pulled out" 20

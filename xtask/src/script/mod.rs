@@ -29,6 +29,7 @@
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
+//! | [`sound`] | what the machine plays its sound on | listening to what it has played |
 //! | [`expect`] | | what the system says and shows, waiting, the end |
 //!
 //! An area adds an option or a step in its file: a function, and a line in
@@ -58,6 +59,7 @@ mod firmware;
 mod input;
 mod network;
 mod options;
+mod sound;
 mod usb_lab;
 
 pub use disk::sector_bytes_of;
@@ -90,6 +92,7 @@ const AREAS: &[&Area] = &[
     &input::AREA,
     &network::AREA,
     &usb_lab::AREA,
+    &sound::AREA,
     &expect::AREA,
 ];
 
@@ -275,6 +278,8 @@ struct Runner {
     lab: Option<Lab>,
     /// The USB device that the runner plays, if the machine has one.
     usb_lab: Option<usblab::Lab>,
+    /// What the machine plays, if it is written down.
+    heard: sound::Heard,
     /// How many times as long as the script says a step waits.
     patience: u32,
 }
@@ -355,6 +360,7 @@ pub fn run_in(
     let shots = paths.build.join("shots");
     fs::create_dir_all(&shots)?;
     let log = expect::SerialLog::new(folder);
+    let heard = sound::Heard::prepare(folder)?;
     // The lab listens before QEMU is there to connect to it.
     let lab = network::prepare(&mut options, output)?;
     let usb_lab = usb_lab::prepare(&mut options, output)?;
@@ -378,6 +384,7 @@ pub fn run_in(
         disks,
         lab,
         usb_lab,
+        heard,
         patience: for_all.patience.unwrap_or(1),
     };
 
@@ -456,7 +463,7 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 8] = [
+    const FILES: [&str; 9] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
@@ -464,6 +471,7 @@ mod tests {
         include_str!("input.rs"),
         include_str!("network.rs"),
         include_str!("usb_lab.rs"),
+        include_str!("sound.rs"),
         include_str!("expect.rs"),
     ];
 

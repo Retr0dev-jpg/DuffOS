@@ -4,10 +4,10 @@
 //! option usb [<device>...]      give the machine a USB controller (xHCI) with these
 //!                               devices: keyboard, mouse (full speed), fast-keyboard,
 //!                               fast-mouse (high speed), tablet, pen-tablet, hub,
-//!                               network; adapter and loudspeaker, a network adapter
-//!                               and a loudspeaker with something at their other ends,
-//!                               which `option qemu` says: `-netdev user,id=usb-net` and
-//!                               `-audiodev wav,id=usb-sound,path=<file>`. A machine with a
+//!                               network; adapter, a network adapter with something at
+//!                               its other end, which `option qemu` says: `-netdev
+//!                               user,id=usb-net`; and loudspeaker, for which there has
+//!                               to be an `option sound`. A machine with a
 //!                               USB disk has the controller anyway. It takes three
 //!                               devices, the disks included.
 //!                               A name can have a port behind it: hub@1 is on the

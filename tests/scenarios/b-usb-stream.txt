@@ -2,13 +2,14 @@
 # every millisecond, and from a network adapter, which sends when it likes. The
 # drivers for both come later; a build for this test has a small one that plays
 # numbered packets and asks QEMU's network for answers. What the loudspeaker hears
-# is in usb-sound.wav, in the folder of the machine.
+# is in sound.wav, in the folder of the machine.
 #
 # Then both are pulled out in the middle of it, come back, and the system is shut
 # down while they are at work.
 option features test-mirror,start-windows,stream-test
 option usb loudspeaker@1 adapter@2
-option qemu -audiodev wav,id=usb-sound,path=usb-sound.wav,out.frequency=48000 -netdev user,id=usb-net,restrict=on
+option sound
+option qemu -netdev user,id=usb-net,restrict=on
 wait-log "[  OK  ] Detected USB device on port 5: QEMU USB Audio [46f4:0002], full-speed, sound test (and 1 interface without a driver)" 120
 wait-log "[  OK  ] Detected USB device on port 6: RNDIS/QEMU USB Network Device [0525:a4a2], full-speed, network test (and 1 interface without a driver)" 20
 wait-log "[  OK  ] USB sound test on port 5: refuses setting 255, as it should" 60

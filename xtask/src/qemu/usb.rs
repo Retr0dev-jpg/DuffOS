@@ -51,6 +51,8 @@ pub(super) const CONTROLLER: &str = "xhci";
 pub const DISK: &str = "disk";
 /// What a script calls a hub.
 const HUB: &str = "hub";
+/// What a script calls a loudspeaker.
+pub const LOUDSPEAKER: &str = "loudspeaker";
 /// The controller has four sockets. When the last one is about to be
 /// taken, QEMU plugs a hub into it by itself and puts the device behind
 /// that, which is not what a script that lists devices asks for.
@@ -83,10 +85,11 @@ pub const DEVICES: &[(&str, &str)] = &[
     (HUB, "usb-hub"),
     // A device of a kind DuffOS has no driver for.
     ("network", "usb-net"),
-    // The same with something at the other end, and a loudspeaker. Both work at
-    // full speed. Their other ends are named by the script, with `option qemu`.
+    // The same with something at the other end, which the script names with `option
+    // qemu`, and a loudspeaker, for a machine whose sound is written down (`option
+    // sound`). Both work at full speed.
     ("adapter", "usb-net,netdev=usb-net"),
-    ("loudspeaker", "usb-audio,audiodev=usb-sound"),
+    (LOUDSPEAKER, "usb-audio,audiodev=sound"),
 ];
 
 /// Most ports on the way to a device: one of the controller and one of each

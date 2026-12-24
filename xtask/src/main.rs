@@ -32,6 +32,7 @@ mod programs;
 mod qemu;
 mod scenarios;
 mod script;
+mod sound;
 mod usblab;
 mod vmware;
 mod volume;

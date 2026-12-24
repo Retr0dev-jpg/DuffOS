@@ -2,8 +2,8 @@
 //!
 //! [`QemuConfig`] says what the machine is like. It has a part for each
 //! area: the machine itself and its console are in this file, the firmware,
-//! the disks, the USB ports and the network in one of their own below `qemu/`. Each
-//! part knows QEMU's options for what is in it, and
+//! the disks, the USB ports, the network and the sound in one of their own below
+//! `qemu/`. Each part knows QEMU's options for what is in it, and
 //! [`QemuConfig::arguments`] puts them together. So something new goes into
 //! the file of its area; a new area is a file, a field of [`QemuConfig`] and
 //! a line in `arguments`.
@@ -22,6 +22,7 @@ pub mod disk;
 pub mod firmware;
 pub mod network;
 mod qmp;
+pub mod sound;
 pub mod usb;
 
 pub use qmp::{Processor, Qmp, Screen};
@@ -34,6 +35,7 @@ pub struct QemuConfig {
     pub disks: disk::Disks,
     pub usb: usb::Usb,
     pub network: network::Networking,
+    pub sound: sound::Sound,
     pub console: Console,
     /// Further arguments, passed to QEMU as they are.
     pub extra_args: Vec<String>,
@@ -177,6 +179,7 @@ impl QemuConfig {
         arguments.extend(self.usb.arguments()?);
         arguments.extend(self.extra_args.iter().cloned());
         arguments.extend(self.network.arguments()?);
+        arguments.extend(self.sound.arguments()?);
         arguments.extend(self.console.arguments());
         Ok(arguments)
     }
