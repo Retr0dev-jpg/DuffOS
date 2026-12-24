@@ -4437,8 +4437,9 @@ tagged.
 | 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
 | 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
 | 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; printing into a PDF file and the PDF Viewer; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
-| 4, the rest | in work, with the first steps of 5; nothing of it is in this tree yet |
-| 5 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 5, the first part, with what was left of 4 but for the installer. The battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
+| 5, the rest | in work: the installer, users, several volumes; and with them the first steps of 6, for printers and signed packages. Nothing of it is in this tree yet |
+| 6 to 9 | not begun otherwise, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4512,6 +4513,19 @@ there is somebody to ask: users are the next thing that is built on it.
 **Nobody has heard it on a real computer**, and nothing else of it has run on
 one.
 
+Of wave 5 the first part is for laptops, for ears and for the bad days. There
+is a sign of the battery beside the clock; at its end it shuts the computer down
+in time, and so does too much heat. The keys for the brightness and for the
+volume do something now, the loudspeaker has its sign beside the clock as well,
+and Player plays music. A new version of the system brings its own programs, and
+if it does not get to the desktop, the computer goes back to the one before,
+with the programs of that one, and says so. **Nobody can install or fetch one
+yet**: so far the scenarios put it on the disk. And when the memory of the kernel
+runs out, one program is ended and named, where the whole system stopped before.
+All of it speaks Italian. **Not one laptop has run it**: every battery, every fan
+and every screen that was dimmed so far is a table that was written for the
+tests.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4538,8 +4552,8 @@ steps and their numbers are the same. The last wave, which that table calls
 | 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
 | 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; the rest of 3.15, 9.31; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; printing into a PDF file; the PDF Viewer; programs that are heard; the panel in which the system asks |
-| 4, the rest | 4.14, 4.15; 1.12, 1.13, 1.21; 6.9 to 6.11 | the installer, also beside another system; Secure Boot; the battery |
-| 5 | 5.6 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23; 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; the volume beside the clock and a player |
+| 5, the first part (done on 24 December 2026) | from wave 4: 4.14, 4.15; 1.13; 6.9 to 6.11; and 9.6, 9.15 | the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
+| 5, the rest | from wave 4: 1.12, 1.21; and 5.6 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23 | the installer, also beside another system; Secure Boot; users and a lock; recovery; volumes that are repaired |
 | 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printers; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
@@ -7097,3 +7111,356 @@ at the end of the phase, the latter on the user's own computer.
   and the PDF Viewer in the call for programs with floating point. Wished is a
   run of some whole sessions with `--cpu Haswell`. The user decides about those
   files.
+
+## What was built (phase 7, wave 5, first part)
+
+Eight steps, five of them left over from wave 4: 66 commits in `DuffOS` and 18
+in `DuffOS Apps`, without those of the documents. They were made on four
+branches, each step was reviewed, and what the reviews found is below.
+
+**The battery, the heat and the screen** (6.9 to 6.11)
+
+* **The kernel looks after what the tables of the firmware know of a laptop**:
+  batteries, however many there are, the plug, the zones that have a
+  temperature, the fans and the brightness of the screen. The task `power`, which
+  was there for the button, reads them every 30 seconds, at once when the
+  firmware says that something has changed, and every second at the very end.
+  Everybody else gets a copy and never waits for the firmware.
+* **A battery at its end shuts the computer down before the power goes.** At
+  10 and at 5 % there is a notice. At 3 % the computer is shut down as from the
+  Menu, with the question about unsaved work; at 1 % nobody is asked any more,
+  a question that is open is ended, and a restart that was waiting becomes a
+  shutdown. The volume is in order in either case. Each of these steps wants
+  two readings that agree.
+* **So does a computer that is too hot**: a notice and a shutdown, and one that
+  waits for nobody if it is still too hot a minute later. Fans that the system
+  is to switch are switched.
+* **A battery that says nothing, or what cannot be, has no values** after three
+  such answers, and holds a warning about the others up for a minute at most.
+* **The sign of the battery** stands beside the clock while there is a battery
+  in the computer, with a bolt while it is plugged in and an exclamation mark
+  when it is nearly empty; the pointer over it says how long it lasts, and with
+  a switch in Settings the per cent stand beside it.
+* **The brightness** can be changed with the keys for it, on a keyboard and
+  those the firmware answers for, in Settings and with `power /brightness`, and
+  is there again after the next start. It is offered only where a computer has
+  a place for a battery or a lid, and not any more after the screen has not done
+  twice what it was told.
+* **Settings has a page Power** that shows what the computer has: the battery
+  and what it still holds, the brightness, what the button and the lid do, the
+  temperature. The command `power` says the same at the prompt.
+
+**Several versions on one disk** (1.13)
+
+* **A version of the system is a kernel, a boot manager, its programs, its texts
+  and its fonts**, and they change places together. What does not run lies in
+  `/System/Versions/<version>`; each of the three folders says in a file
+  `version.txt` whose it is. The kernel puts its own ones in place before it
+  reads anything from them. A power cut in the middle is mended by the next
+  start, whichever version that is.
+* **A new version is tried once.** If its programs are not there, it does not
+  begin. If it does not get to the desktop, the computer goes back by itself, to
+  the programs of the version before as well, and a notice says so. If it does,
+  another one says that it is used from now on, and that F8 leads back.
+* **Ten seconds of desktop count as proof.** Then the kernels that nobody needs
+  are removed, the boot manager of the new version takes the place of the old
+  one, and the copy with which a disk starts anywhere follows only when the new
+  one has shown that it can start a system.
+* **The page "About" of Settings** says which version was there before and which
+  one did not work. The boot record remembers that one, and the oldest version
+  that can read the volume, so that none is offered that could not.
+* **What an update needs is there for the steps that will fetch one** (1.17,
+  1.18): `crates/boot/src/update.rs` says beforehand whether there is room and
+  what has to go, enters a version for the next start, and a program of the
+  system reaches both through the SDK. **Nothing of the system calls it yet.**
+
+**The volume, and music** (9.6, 9.15)
+
+* **A loudspeaker in the taskbar**, with a panel: how loud, silent or not, and
+  what the sound comes out of if there is a choice; the wheel over it is enough
+  for the first. The keys for louder, softer and silent work on every keyboard
+  that has them, with a short tick, and show for two seconds what they did.
+  Headphones have a volume of their own. All of it is in the registry half a
+  second later and there again after the next start.
+* **Settings has a page Sound** with the same, and a test: a tone at the left,
+  then one at the right.
+* **Player plays WAV, FLAC, MP3 and Ogg Vorbis**: the files of a folder one after
+  the other and without a gap, with title, artist, album and cover, a knob for
+  the place in the song, a volume of its own, and the whole list or one song
+  again. A double click on such a file opens it. A file that is damaged is
+  played as far as it goes, and one that cannot be played has a sentence that
+  says why.
+* **The keys for music** go to the program that has played something last,
+  whichever window is in front.
+* What a player does behind its window is a crate, `crates/player`, and what it
+  reads the files with is `crates/media`, which had waited for a user since the
+  first part of wave 3.
+
+**When memory runs out** (4.14, 4.15)
+
+* **Large pieces of the kernel's memory come back.** From 64 KiB on, a piece has
+  pages of its own, with an empty one behind it, and gives them back in the
+  moment nobody uses it any more. Before, the heap kept what it had grown by:
+  the memory that a large file or a dozen windows had needed once was gone until
+  the next start.
+* **Where somebody else says how much it is to be, the kernel can be refused
+  it**: a program that asks for too much at once gets an error, and so does a
+  volume that is made to want too much.
+* **When the kernel itself has nothing left, a program is ended, and not the
+  system.** Small requests are met from a cushion of one megabyte that nobody
+  else gets. The memory keeper, a new task of the kernel called `memory`, fills
+  it again, and when the kernel has eaten half of what is kept back for it, it
+  ends one program after the other until there is room: first those that are not
+  of the system, those without unsaved work, those behind and the large ones.
+  The user is told which one it was.
+* **A program can ask how the memory of the computer stands**
+  (`duffos_sdk::system::memory`).
+
+**The runner** puts a whole version on a disk as an update does (`option
+boot-files update`, `version`, `update-without-programs`), types numbers it has
+seen before (`{n:<name>}`), hears on which side a tone was (`host-sound ... left`),
+and presses the keys for the brightness on a keyboard of the USB lab. **Test
+builds** have the commands `crash memory back`, `end`, `refuse` and `trial`,
+`crash update <version>`, and `crash event ... in <seconds>`; `faults.app` has a
+mode more, `hold`, and so 43.
+
+**The contract**: 112 calls are answered, three more than before, for the
+battery and the brightness; two records are new, `PowerInfo` and `BatteryInfo`,
+and two have grown at their ends, `BootInfo` and `SystemState`. The event for
+the keys of music, whose number was reserved, is there. `ABI_VERSION` is still
+1. **New keys of the registry**: `system/power/brightness` and `battery
+percentage`, `system/sound/volume headphones` and `output`, `apps/player/volume`
+and `repeat`. **New crates**: `crates/power` and `crates/player`, which make 35;
+none from outside. Six are left of those written ahead for which there is no
+use yet. **New on the volume**: `/System/Apps/player.app`, `/docs/player.txt`,
+and the three `version.txt` on a system that was installed.
+
+**Scenarios**: 477, of which 25 are new. 42 older ones were changed: most of
+them because Player is one line more in the Menu and one file more in
+`/System/Apps`; three because Settings has two pages more; four because an update
+brings its programs now; two because the system may have tasks of its own; two
+because the registry and the list of the commands are longer; and four that had
+waited for the wrong thing or measured too closely.
+
+## Decisions that depart from the plan (phase 7, wave 5, first part)
+
+* **Wave 5 began before wave 4 was whole.** The installer needs more time than
+  the rest, and what hangs on nothing else came first.
+* **What the battery, the plug and the heat mean is a crate**, `crates/power`,
+  and not a part of the kernel: the sign, the page, the prompt and the kernel say
+  the same words about the same numbers. How long the battery lasts is not said
+  in the first minute after the plug was moved, because the computers say
+  anything until then.
+* **A key for the brightness is one level, and the firmware is not told to leave
+  the keys alone** (`_DOS`): the plan does not name it. If a real laptop goes two
+  levels at one press, that is the first thing to look at.
+* **There is no word "Sleep" anywhere yet**, neither in the Menu nor on the page
+  Power nor for the lid: it comes with 6.14. The page has no block for the speed
+  of the processor either (6.12).
+* **The texts and the fonts go with their version, not only the programs.** The
+  first version that can be updated has to be able to take them back, so that
+  could not be added later. Certificates, the registry and what users have
+  installed go with none.
+* **A version that is whole but was not entered yet stays** on the disk: a power
+  cut, or a user who wants to decide tomorrow, would cost it otherwise. One that
+  has failed is removed.
+* **The boot manager is replaced in one step**, without a moment in which there
+  is none and without a copy of the old one, and `BOOTX64.EFI` waits for proof
+  and not only for the next start.
+* **The panel of the volume has no level for each program**, which the plan
+  leaves open: Player has one of its own. The volume is written down after half
+  a second of rest and not at each step: a slider that is dragged was 60 writes
+  to the disk.
+* **In Player the arrows up and down go through the list**, as in every other
+  list of the system, and not through the volume, which has `+`, `-` and the
+  wheel. The computer is not kept awake while music plays, because there is
+  nothing yet that would send it to sleep.
+* **Only what can be read is registered as music**: `.m4a`, `.aac`, `.wma` and
+  `.opus` are not.
+* **A request of the kernel is small up to 8 KiB**, and not up to 4: the record
+  of a program is larger than that, and nobody could be told that there is no
+  room for it. The compiler refuses to build a kernel in which it has grown
+  beyond 8.
+* **The memory keeper acts when half of what is kept back is gone**, and not
+  before: until there is swap (4.16) it could do nothing earlier than end a
+  program. **The cushion is a list of its own**, not a part of the heap with a
+  limit, which would have been used up by whatever came first.
+* **A program that has to go loses its memory before it is over.** The plan
+  waits until none of its threads runs; that is not needed, because the first
+  thing it does without its memory ends it.
+* **That requests find no memory is a command of a test build** and not a build
+  of its own: it can be turned on after the start and off before the end, and
+  the same machine shows that nothing is missing afterwards.
+
+## Found on the way (phase 7, wave 5, first part)
+
+Faults that were there before:
+
+* **On FAT32 a power cut could lose a folder that was being moved**, or leave
+  the name of a file that was being replaced with nothing behind it, on a disk
+  that writes in another order than it was told. The check at the next mount
+  mends the second, but the firmware checks nothing, and the boot manager is
+  replaced in this way. Between the new name and the end of the old one the disk
+  is told to empty its cache now.
+* **Making a piece of memory smaller could end the system for want of memory**:
+  it took a new piece and copied. It never asks for any now.
+* **A program that opened and closed connections without an end could have had
+  all of the kernel's memory**: 64 at a time are the most now, those included
+  that still have something to say.
+* **`m7-disk-full` left 3 MB to spare**, and a system that is 3 MB larger would
+  have failed at another place than the one it is about; **`e-events-shutdown`
+  held only as long as a shutdown was quicker than ten seconds**;
+  **`p3-task-manager` typed before the window had the keyboard**. They were
+  corrected.
+
+Of the new code, found by its review or by the runs:
+
+* **A battery that never answered kept the computer from being shut down**, and
+  with a second one beside it that one went to nothing without a word. At 1 % a
+  restart that waited for an answer was carried out as a restart. Without the
+  plug a battery that says "neither" was shown as plugged in, and nobody was
+  warned.
+* **A lid that was moved while the system started was not noticed** until it
+  moved again. The first correction asked it at a moment in which one of the
+  test tables answers every question with an event, and held all others up; the
+  second one asks before anybody listens.
+* **The programs of an update could be lost for good** by a power cut while they
+  changed places, by the fault of FAT32 above. The test that cuts the power had
+  left out exactly those orders of writing for FAT32, and the cuts by hand could
+  not show it.
+* **After an update that was made while the version in use could not be started,
+  the wrong one was kept**: the broken one, and what had worked was removed. A
+  repair took the version that ran last for the one that is installed. A trial
+  whose programs did not say whose they are counted as a good one.
+* **A song was never played**, if an order that came to nothing had called off its
+  opening; the same file twice in the list went round for ever; and an Ogg that
+  lies about its length ended the program when the knob was moved. A sound with
+  a rate that nobody can play was played at another one.
+* **A volume that was changed in the taskbar was lost** if Settings changed
+  something else of the sound in the same half second. And the key for silence
+  worked once only on a laptop that never says that it was let go, as some do.
+* **A large piece of memory that was made smaller counted as two that came
+  back**, which would have ended the system with a panic; a list of some 1,400
+  texts in a language would have been enough. The cushion counted as full with
+  half a megabyte in pieces none of which was large enough.
+
+Found when the lines were put together:
+
+* **Lists that name everything were too short on every branch**: the pages of
+  Settings (two came, on two branches), the pictures (91 now), the tasks of the
+  system (`power` and `memory`), the programs of the Menu in the scenarios of
+  the others. `{more}`, made for that on one of the branches, was used by
+  another one before they met.
+* **Some texts stood in two files of the Italian list**, because programs of two
+  branches say the same; `cargo xtask words` found them.
+* **What the notes of the memory keeper say about unsaved work is not quite what
+  it does.** A program with unsaved work goes only when there is none without,
+  they say; but a program that is not of the system goes before one that is,
+  whatever it holds. So a text in a program somebody has installed can go before
+  the Calculator. Whether that is right is for the user to say.
+
+## Final checks (phase 7, wave 5, first part)
+
+All on 24 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
+that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST5@ |
+| `cargo xtask words` | @WORDS5@ |
+
+The whole suite of 477 scenarios:
+
+| Processors in each machine | How it went |
+|---|---|
+| one | @SUITE15@ |
+| four | @SUITE45@ |
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **The battery, the heat and the brightness**: 118 of 121 scenarios with four
+  processors, among them those of Settings, the network and the shutdown, and 48
+  of 48 with one. Of the three, two met a longer list and were changed, and one
+  was out of date on that branch. After the review 28 with four, 13 with one and
+  3 with QEMU 10.1.0: all passed. By a kernel that was changed for it: the task
+  on a computer that has a battery and no event at all.
+* **Several versions**: 149 of 150 scenarios with one processor; 83 of 88 with
+  four beside the 29 of 30 that are about starting. What failed was known from
+  before, or a self-test of the timer at a load of 17, and passed at one of 5.
+  After the review 58 with one and 38 with four: all passed.
+* **The power, cut at every write of the first start of an update**: 114 starts
+  from as many disks, all of them good ones, 76 with the version before and 38
+  with the new one; and 38 more for the boot manager. That was before the review,
+  and shows only what a disk does that keeps to the order. The orders it need
+  not keep to are in the tests of the build machine, for FAT32 and DuffFS.
+* **Sound and Player**: 52 scenarios with one processor and 79 with four. Two
+  failed once each with four, because a song was not heard for as long as they
+  want it on a busy computer; it plays longer in them now. After the review the
+  ones about sound and Player again, with one and with four: all passed.
+* **The memory**: 58 of 60 scenarios with one processor and 30 of 31 with four;
+  two failed as before, and one counted too early what comes back. After the
+  review 14 with each: all passed.
+* **A kernel that refuses memory from the end of the start on**, changed for the
+  moment. Every small request, in 26 sessions: 24 did not notice, with up to
+  1.8 million of them met from the cushion, and two waited for a task that
+  started elsewhere then. Two of a hundred small and three of a hundred larger
+  ones, in 34 sessions: 21 passed, 12 stopped at something that was refused and
+  said so, and one was a panic, in a test that takes memory without asking.
+  Three in ten, for ten minutes, with every program opened: no panic.
+* **Every picture of the new scenarios was looked at**, in both languages, both
+  themes, at 1280x800 and at 640x480.
+
+**The size of the kernel and the performance were not measured**, and will be
+at the end of the phase, the latter on the user's own computer.
+
+## Missing / open (phase 7, wave 5, first part)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. What only a real one can say, beside what was
+  open before: whether a battery, a fan and a sensor say what the specification
+  has them say; whether the screen gets darker, and by one level at a press;
+  whether the keys for the volume of a laptop come through its keyboard at all;
+  whether a plug that is pulled moves the music; in which order a disk writes
+  when its power goes in the middle of an update.
+* **The brightness goes only the one way that the tables describe** (`_BCM`).
+  Laptops with none, or whose firmware only pretends, have no brightness here.
+  The darkest level can be black, and it is there again after the next start.
+* **A sensor that always says that it is too hot switches the computer off at
+  every start.** `acpi=off` at the start leaves it all out.
+* **While a program of the firmware hangs, nobody looks at the battery**, for
+  ten seconds at most. Whoever calls the shutdown off at 3 % is not asked again
+  before 1 %.
+* **Nothing installs, fetches or offers a new version**: the installer is 1.12,
+  the updates are 1.17 and 1.18. A full EFI partition was tried on the build
+  machine only. A firmware that always starts `BOOTX64.EFI` keeps the old boot
+  manager there. When the disk refuses the note about a good start, the next
+  start says that the version did not get to the desktop, although it did.
+* **One cannot go back** to a version from before 0.7.0 on a DuffFS volume, nor
+  to more than one version, nor undo what a newer one has written into the
+  registry.
+* **Player has never been heard**, and MP3 and Ogg were read in time with one
+  emulated processor that another program was using as well, and nowhere else.
+  If repeating is switched off in the last second or so of a song, the one that
+  has been read ahead is still played. An Ogg that lies about its end goes on in
+  silence. The keys for music do nothing while a panel of Player asks which file
+  to open.
+* **The sign of the volume cannot be reached with the keyboard**, like the other
+  signs, and the panel has no level for each program. A codec that has no volume
+  of its own was tried on the build machine only.
+* **A burst of more than a megabyte of small requests, in places of the kernel
+  that cannot wait, with no memory left, is still a panic.** The user is not
+  asked before a program with unsaved work is ended, and it cannot save: it is
+  the last thing before the system would stop. DuffFS takes memory without
+  asking, and so do the lists the Menu makes of more than some 170 installed
+  programs. There is no swap (4.16).
+* **The scenarios `m7-memory-51m` to `-73m`** say how much memory programs can
+  have on small computers. They do not fit the kernel of today nor the firmware
+  of this QEMU, so nobody has seen that the megabyte of the cushion costs
+  programs nothing; it is taken out of what was kept back before.
+* **No picture in `docs/` shows any of it**: not Player, not the two signs, not
+  the new pages of Settings.
+* **What the workflows in `.github` need** is still not in them (see the parts
+  before); new are the boot manager with `next-version` in the calls of Clippy,
+  and Player in the one for programs with floating point. The user decides about
+  those files.
