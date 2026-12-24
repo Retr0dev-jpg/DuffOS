@@ -63,12 +63,23 @@ fn is_large(layout: Layout) -> bool {
     layout.size() >= LARGE_BYTES && layout.align() <= mem::PAGE_BYTES
 }
 
+/// Whether this thread may take so many bytes from the system: one that ends alone has to
+/// leave something to the others.
+fn may_have(bytes: usize) -> bool {
+    let Some(leaves) = thread::leaves() else { return true };
+    let info = mem::info();
+    info.used.saturating_add(bytes as u64).saturating_add(leaves) <= info.limit
+}
+
 // SAFETY: memory comes from the system or from the list, which hands out
 // every piece once; `dealloc` gives it back to where it came from, which
 // the size of the request decides in both directions.
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if is_large(layout) {
+            if !may_have(layout.size()) {
+                return core::ptr::null_mut();
+            }
             return mem::map(layout.size()).map_or(core::ptr::null_mut(), NonNull::as_ptr);
         }
         let mut list = self.0.lock();
@@ -80,6 +91,9 @@ unsafe impl GlobalAlloc for Heap {
         let Some(bytes) = mem::whole_pages(wanted) else {
             return core::ptr::null_mut();
         };
+        if !may_have(bytes) {
+            return core::ptr::null_mut();
+        }
         let Ok(region) = mem::map(bytes) else {
             return core::ptr::null_mut();
         };
@@ -109,15 +123,28 @@ unsafe impl GlobalAlloc for Heap {
 static HEAP: Heap = Heap(Mutex::new(FreeList::new()));
 
 /// A program that panics says where and why, and ends with the code
-/// [`EXIT_PANIC`]. Nothing here asks for memory: the panic may be about
-/// memory.
+/// [`EXIT_PANIC`]. A thread that ends alone says the same, and the program goes on. Nothing
+/// here asks for memory: the panic may be about memory.
 #[panic_handler]
 fn panic(info: &PanicInfo<'_>) -> ! {
     /// The number of the thread that has panicked. There is no thread 0.
     static PANICKED: AtomicU32 = AtomicU32::new(0);
     let number = thread::number();
+    if thread::leaves().is_some() {
+        let mut output = io::Output::new();
+        let _ = write!(output, "Thread {number} of the program panicked");
+        tell(output, info);
+        thread::end_alone();
+    }
     match PANICKED.compare_exchange(0, number, Ordering::AcqRel, Ordering::Acquire) {
-        Ok(_) => tell(number, info),
+        Ok(_) => {
+            let mut output = io::Output::new();
+            let _ = output.write_str("The program panicked");
+            if number != thread::FIRST {
+                let _ = write!(output, " in its thread {number}");
+            }
+            tell(output, info);
+        }
         // A panic while the first one is being told ends the program at once.
         Err(first) if first == number => {}
         // Another thread was quicker. It ends the program when it has said why.
@@ -128,12 +155,8 @@ fn panic(info: &PanicInfo<'_>) -> ! {
     process::exit(EXIT_PANIC)
 }
 
-fn tell(number: u32, info: &PanicInfo<'_>) {
-    let mut output = io::Output::new();
-    let _ = output.write_str("The program panicked");
-    if number != thread::FIRST {
-        let _ = write!(output, " in its thread {number}");
-    }
+/// Says where and why it panicked, behind who did.
+fn tell(mut output: io::Output, info: &PanicInfo<'_>) {
     let _ = match info.location() {
         Some(place) => writeln!(output, " at {}:{}: {}", place.file(), place.line(), info.message()),
         None => writeln!(output, ": {}", info.message()),

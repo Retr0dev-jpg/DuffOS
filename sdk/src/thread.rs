@@ -16,6 +16,9 @@
 //! doing; and when any of them panics or does what it may not do. None can be ended from
 //! outside: one that is to stop has to look whether it is.
 //!
+//! For work on something that comes from outside, and may be made to do harm, there is
+//! [`Builder::spawn_alone`]: a thread whose panic is its own end and not that of the program.
+//!
 //! A window belongs to the thread that has opened it; the compiler sees to it. The others tell
 //! that one what there is to show: through a [`channel`](crate::sync::channel) for instance, and
 //! that something is there with `Window::poster`, because a thread that waits for what happens to
@@ -81,21 +84,33 @@ struct Block {
     own: AtomicPtr<Block>,
     number: AtomicU32,
     name: Option<Arc<str>>,
+    /// For a thread that ends alone.
+    alone: Option<Alone>,
+}
+
+/// What a thread has that ends without the program when it panics.
+struct Alone {
+    /// So many bytes of the memory that the program may use are not for this thread.
+    leaves: u64,
+    /// It has panicked already.
+    is_ending: AtomicBool,
+    last_words: Box<dyn Fn() + Send + Sync>,
 }
 
 impl Block {
-    const fn new(name: Option<Arc<str>>) -> Self {
+    const fn new(name: Option<Arc<str>>, alone: Option<Alone>) -> Self {
         Self {
             own: AtomicPtr::new(ptr::null_mut()),
             number: AtomicU32::new(FIRST),
             name,
+            alone,
         }
     }
 }
 
 /// That of the thread the program begins with. It is put to use with the first [`spawn`]: until
 /// then there is nobody else, and a program without threads does nothing for them.
-static FIRST_BLOCK: Block = Block::new(None);
+static FIRST_BLOCK: Block = Block::new(None, None);
 /// Whether FS points at a block, for every thread.
 static HAS_BLOCKS: AtomicBool = AtomicBool::new(false);
 
@@ -124,6 +139,37 @@ pub fn current() -> Thread {
 #[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub(crate) fn number() -> u32 {
     with_block(|block| block.number.load(Ordering::Relaxed)).unwrap_or(FIRST)
+}
+
+/// How many bytes of the memory that the program may use this thread leaves to the others;
+/// nothing if it is not one that ends alone ([`Builder::spawn_alone`]). Whoever hands out
+/// memory asks this, so nothing here asks for any.
+pub fn leaves() -> Option<u64> {
+    with_block(|block| block.alone.as_ref().map(|alone| alone.leaves)).flatten()
+}
+
+/// Ends this thread where it is, with its last words, if it is one that ends alone: what a
+/// panic comes to. What the thread had stays where it is, and is lost. It comes back in every
+/// other thread, and if this one is ending already: then its last words have gone wrong.
+pub fn end_alone() {
+    let ends = with_block(|block| match &block.alone {
+        Some(alone) if !alone.is_ending.swap(true, Ordering::Relaxed) => {
+            (alone.last_words)();
+            true
+        }
+        _ => false,
+    });
+    if ends == Some(true) {
+        exit()
+    }
+}
+
+/// Leaves the thread for good.
+fn exit() -> ! {
+    loop {
+        // The system takes the stack away, once nobody is on it any more.
+        let _ = sys::ask_plain(call::THREAD_EXIT, [0; 6]);
+    }
 }
 
 /// How many threads can run at the same time: the processors that the system uses. For
@@ -184,17 +230,52 @@ impl<'a> Builder<'a> {
 
     /// Starts it.
     pub fn spawn<T: Send + 'static>(self, work: impl FnOnce() -> T + Send + 'static) -> Result<JoinHandle<T>, Error> {
-        give_the_first_one_a_block()?;
         let place = Place::default();
         let its_place = place.clone();
         let work = move || {
             let result = work();
             *its_place.lock() = Some(result);
         };
+        let thread = self.start(Box::new(work), None)?;
+        Ok(JoinHandle { thread, place, is_waited_for: false })
+    }
+
+    /// Starts a thread that ends without the program if it panics: for work on a file that
+    /// is damaged, or made to do harm, with code that was written by others. A few bytes in it
+    /// can ask for more memory than any computer has, and that is a panic.
+    ///
+    /// * Nobody waits for the thread. If it panics it calls `last_words`, which are to tell
+    ///   the others: they may not ask for memory, wait for a lock or panic.
+    /// * It gets no memory as soon as less than `leaves` bytes are left of what the program may
+    ///   have. So there is something for the others at any moment.
+    /// * What it had when it panicked is never given back. Whoever starts another thread
+    ///   after that looks at [`crate::mem::info`] first.
+    /// * It has to see to it that it holds no lock of [`crate::sync`] while it does what
+    ///   can panic, asking for memory among it: a lock would stay taken for ever.
+    ///
+    /// Doing what a program may not do, or using up the stack, still ends the program.
+    pub fn spawn_alone(
+        self,
+        leaves: usize,
+        work: impl FnOnce() + Send + 'static,
+        last_words: impl Fn() + Send + Sync + 'static,
+    ) -> Result<(), Error> {
+        let alone = Alone {
+            leaves: leaves as u64,
+            is_ending: AtomicBool::new(false),
+            last_words: Box::new(last_words),
+        };
+        let thread = self.start(Box::new(work), Some(alone))?;
+        let _ = sys::ask_plain(call::THREAD_DETACH, [thread.number.into(), 0, 0, 0, 0, 0]);
+        Ok(())
+    }
+
+    fn start(self, work: Box<dyn FnOnce() + Send>, alone: Option<Alone>) -> Result<Thread, Error> {
+        give_the_first_one_a_block()?;
         let name: Arc<str> = self.name.into();
         let start = Box::into_raw(Box::new(Start {
-            block: Block::new(Some(name.clone())),
-            work: Some(Box::new(work)),
+            block: Block::new(Some(name.clone()), alone),
+            work: Some(work),
         }));
         // SAFETY: the box was just taken apart, and nobody else has the address.
         let block = unsafe { &raw mut (*start).block };
@@ -215,14 +296,7 @@ impl<'a> Builder<'a> {
         // back. The thread begins in `run` with what that one expects, on a stack of its own.
         let number = unsafe { sys::ask(call::THREAD_START, [(&raw const spec) as u64, size_of::<ThreadSpec>() as u64, 0, 0, 0, 0]) };
         match number {
-            Ok(number) => Ok(JoinHandle {
-                thread: Thread {
-                    number: number as u32,
-                    name: Some(name),
-                },
-                place,
-                is_waited_for: false,
-            }),
+            Ok(number) => Ok(Thread { number: number as u32, name: Some(name) }),
             Err(error) => {
                 // SAFETY: there is no thread that it would be for.
                 drop(unsafe { Box::from_raw(start) });
@@ -257,10 +331,7 @@ extern "sysv64" fn run(start: *mut Start, number: u64) -> ! {
     // SAFETY: made by `Box::into_raw`. The block goes with it: nothing of the program runs in
     // this thread from here on that would ask who it is.
     drop(unsafe { Box::from_raw(start) });
-    loop {
-        // The system takes the stack away, once nobody is on it any more.
-        let _ = sys::ask_plain(call::THREAD_EXIT, [0; 6]);
-    }
+    exit()
 }
 
 /// A thread that was started: whoever has this can wait for what it comes to. If it is

@@ -43,6 +43,17 @@ wait-serial ": this one was asked to" 20
 wait-serial "ended with code 101" 20
 wait-serial "shell? /> " 20
 
+# Threads for work on what comes from outside end alone: one takes all the memory it can
+# get, one panics. The program goes on, and has the memory left that it keeps for itself.
+line "/samples/threads.app alone"
+wait-serial "shell| Thread {n} of the program panicked at " 60
+wait-serial "memory allocation of 1048576 bytes failed" 20
+wait-serial "MiB and ended; 8 MiB are left for the others" 20
+wait-serial ": this one ends alone" 20
+wait-serial "shell| threads: 2 have ended with a word, and I am still here" 20
+wait-serial "shell? /> " 20
+wait-log "[  OK  ] Stopped Threads (program {n}, {n} threads; it ended with code 0; " 20
+
 # Eight that never come to an end, two of them without a single call: Ctrl+C ends them ...
 line "/samples/threads.app busy"
 wait-serial "shell| threads: 8 threads are busy from here on, and never come to an end" 30

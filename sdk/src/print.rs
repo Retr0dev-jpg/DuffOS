@@ -23,7 +23,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::RangeInclusive;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_gfx::canvas::Canvas;
 use duffos_lang::tr;
@@ -116,6 +116,8 @@ struct Shared {
     /// Whoever writes to the disk holds this meanwhile. So nothing is written any more
     /// once somebody has cancelled, and what there was of the file is gone for good.
     stage: Mutex<Stage>,
+    /// The thread that prints has ended in the middle of it.
+    is_abandoned: AtomicBool,
     window: Poster,
 }
 
@@ -127,6 +129,7 @@ impl Progress {
             pages: order.count(),
             finished: AtomicU32::new(0),
             stage: Mutex::new(Stage::Waiting),
+            is_abandoned: AtomicBool::new(false),
             window: window.poster(),
         }))
     }
@@ -143,6 +146,9 @@ impl Progress {
 
     /// What has become of it, once it is over.
     pub fn result(&self) -> Option<Result<(), Unfinished>> {
+        if self.0.is_abandoned.load(Ordering::Acquire) {
+            self.end(Err(Unfinished::Failed(FsError::NoMemory)));
+        }
         match &*self.0.stage.lock() {
             Stage::Over(result) => Some(*result),
             _ => None,
@@ -158,6 +164,15 @@ impl Progress {
     /// file.
     pub fn cancel(&self) {
         self.end(Err(Unfinished::Cancelled));
+    }
+
+    /// The last words of a thread that prints and ends alone
+    /// ([`Builder::spawn_alone`](crate::thread::Builder::spawn_alone)): nothing will come any
+    /// more. It is over when somebody asks for the result, as if there had been too little
+    /// memory, and that is what it nearly always is.
+    pub fn abandon(&self) {
+        self.0.is_abandoned.store(true, Ordering::Release);
+        self.tell();
     }
 
     /// Tells the window that something has changed.
