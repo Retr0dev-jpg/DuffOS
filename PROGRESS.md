@@ -4529,10 +4529,10 @@ does too much heat. The keys for the brightness and for the volume do something
 now, the loudspeaker has its sign beside the clock as well, and Player plays
 music. A new version of the system brings its own programs, and if it does not
 get to the desktop, the computer goes back to the one before, with the programs
-of that one, and says so. **Nobody can fetch one yet**: so far it comes with a
-newer medium and a repair from there, or a scenario puts it on the disk. And
-when the memory of the kernel runs out, one program is ended and named, where
-the whole system stopped before. All of it speaks Italian.
+of that one, and says so. **Nobody can fetch one yet**, and a repair from a
+newer medium leaves the version that is there: so far only a scenario puts one
+on the disk. And when the memory of the kernel runs out, one program is ended
+and named, where the whole system stopped before. All of it speaks Italian.
 
 **None of it has run on a real computer.** Every disk it was installed on,
 every Windows and every Linux beside it, every printer, every battery and every
@@ -7696,8 +7696,12 @@ emulated.
 * **While a program of the firmware hangs, nobody looks at the battery**, for
   ten seconds at most. Whoever calls the shutdown off at 3 % is not asked again
   before 1 %.
-* **Nothing fetches or offers a new version**: the updates are 1.17 and 1.18. A
-  full EFI partition was tried on the build machine only. A firmware that
+* **Nothing fetches or offers a new version**: the updates are 1.17 and 1.18.
+  Nor does *Repair* from a newer medium bring one: a DuffOS that still has the
+  files it starts with stays the version it is (`how_to_mend` in
+  `crates/setup/src/plan.rs`), and only one without them gets the newer version.
+  Whether that is wanted until 1.17 is there is to be decided. A full EFI
+  partition was tried on the build machine only. A firmware that
   always starts `BOOTX64.EFI` keeps the old boot manager there. When the disk
   refuses the note about a good start, the next start says that the version did
   not get to the desktop, although it did.
