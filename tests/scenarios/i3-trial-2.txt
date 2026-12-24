@@ -33,7 +33,7 @@ line "reboot"
 wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
 wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
 wait-serial "shell? /> " 120
-wait-serial "[  OK  ] This start counts as good (" 40
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
 wait-serial "[  OK  ] Put the boot manager of version {n:new} at \\EFI\\BOOT\\BOOTX64.EFI as well (disk 0, partition 1)" 20
 line "shutdown"
 wait-exit 60
