@@ -204,9 +204,9 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
     })?;
     match volume.replayed() {
         0 => {}
-        1 => log_info!("Root file system — it was not unmounted; 1 change was completed from its journal"),
+        1 => log_info!("Root file system — it was not unmounted cleanly; 1 change was completed from its journal"),
         changes => {
-            log_info!("Root file system — it was not unmounted; {changes} changes were completed from its journal");
+            log_info!("Root file system — it was not unmounted cleanly; {changes} changes were completed from its journal");
         }
     }
     if volume.is_newer() {
