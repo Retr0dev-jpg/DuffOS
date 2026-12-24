@@ -14,7 +14,8 @@ wait-serial "[  OK  ] Detected USB disk on port 2 as disk 2 (QEMU QEMU HARDDISK,
 wait-serial "[ INFO ] Partition table of disk 1 — it was written for 512-byte sectors; it is read that way" 10
 wait-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)" 10
 wait-serial "[ INFO ] Partition table of disk 2 — it was written for 4096-byte sectors; it is read that way" 10
-wait-serial "[ INFO ] Disk 2 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+on-fat32 wait-serial "[ INFO ] Disk 2 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+on-duff wait-serial "[ INFO ] Disk 2 partition 2: DuffOS data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
 wait-serial "[  OK  ] This start was told to use the volume on disk 1" 10
 on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
 on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 1, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)" 10

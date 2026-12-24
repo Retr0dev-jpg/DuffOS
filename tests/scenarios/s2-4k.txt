@@ -13,7 +13,8 @@ wait-serial "[  OK  ] Detected NVMe disk on controller 00:02.0 as disk 0 (QEMU N
 wait-serial "[  OK  ] Started storage driver (NVMe, 1 disk)" 10
 wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[ INFO ] Disk 0 partition 1: EFI system partition \"EFI System\", 264.0 MiB, first sector 2048" 10
-wait-serial "[ INFO ] Disk 0 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+on-fat32 wait-serial "[ INFO ] Disk 0 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
+on-duff wait-serial "[ INFO ] Disk 0 partition 2: DuffOS data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
 wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
 on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
 on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte blocks)" 10
@@ -65,4 +66,5 @@ sleep 4000
 quit
 reject-serial "[FAILED]"
 host-file "/tmp/note.txt" "and one line more"
-host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 264.0 MiB from sector 542720 on)"
+on-fat32 host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 264.0 MiB from sector 542720 on)"
+on-duff host-table image "2 partitions" "2 \"DuffOS\" (DuffOS data partition, 264.0 MiB from sector 542720 on)"

@@ -92,16 +92,11 @@ impl Layout {
         data_sectors: efi_partition_bytes(4096) / SECTOR,
     };
 
-    /// The one of a disk image that is made for `made_for`.
-    fn of(made_for: MadeFor) -> Result<Self> {
-        let sector_bytes = made_for.sector_bytes;
+    /// The one for sectors of so many bytes. DuffFS would be content with less on a
+    /// disk with large ones, but a scenario is to find the same room on both.
+    fn of(sector_bytes: u32) -> Result<Self> {
         let layout = [Self::USUAL, Self::LARGE_SECTORS].into_iter().find(|layout| layout.sector_bytes == sector_bytes);
-        let layout = layout.ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes"))?;
-        Ok(match made_for.file_system {
-            VolumeKind::Fat32 => layout,
-            // Its blocks are the same everywhere, and there may be few of them.
-            VolumeKind::Duff => Self { data_sectors: Self::USUAL.data_sectors, ..layout },
-        })
+        layout.ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes").into())
     }
 
     /// First sector of the DuffOS data partition.
@@ -453,7 +448,7 @@ fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition
 
 /// Builds the complete disk image.
 pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor, out: &Path) -> Result<()> {
-    let layout = Layout::of(made_for)?;
+    let layout = Layout::of(made_for.sector_bytes)?;
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, layout.esp_sectors, sector_bytes, None)?;
     let data = data_volume(contents, layout.data_sectors, made_for)?;

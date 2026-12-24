@@ -590,11 +590,11 @@ pub(crate) mod tests {
     #[test]
     fn the_system_can_be_on_a_duff_volume() {
         let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
-        for (made_for, mib) in [(duff, 160), (MadeFor { sector_bytes: 4096, ..duff }, 400)] {
+        for (made_for, mib, data) in [(duff, 160, "86.0"), (MadeFor { sector_bytes: 4096, ..duff }, 560, "264.0")] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
             make(image, 0, mib, Contents::Installed, made_for, &Small).unwrap();
-            assert!(describe(image).unwrap().contains("\"DuffOS\" (DuffOS data partition, 86.0 MiB "));
+            assert!(describe(image).unwrap().contains(&format!("\"DuffOS\" (DuffOS data partition, {data} MiB ")));
             let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
             assert!(partition.first_lba.is_multiple_of(8));
             assert!(read_guest_file(image, SYSTEM_PARTITION, "/samples/hello.txt").is_ok());
@@ -617,7 +617,7 @@ pub(crate) mod tests {
     #[test]
     fn the_free_room_of_a_duff_volume_is_empty() {
         let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
-        for (made_for, mib) in [(duff, 161), (MadeFor { sector_bytes: 4096, ..duff }, 401)] {
+        for (made_for, mib) in [(duff, 161), (MadeFor { sector_bytes: 4096, ..duff }, 561)] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
             make(image, 0, mib, Contents::Installed, made_for, &Small).unwrap();

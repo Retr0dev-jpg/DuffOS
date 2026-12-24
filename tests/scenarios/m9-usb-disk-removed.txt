@@ -32,7 +32,11 @@ wait-serial "shell? /> " 20
 # The explorer says why it has nothing to show, as soon as it reads its
 # folder again: after the file that was written before the disk went, or
 # after the attempt to make one now, whichever it notices first.
-wait-log "explorer| /Home: cannot be shown (disk error (device is no longer connected))" 20
+on-fat32 wait-log "explorer| /Home: cannot be shown (disk error (device is no longer connected))" 20
+# DuffFS still knows a folder that was looked at a moment ago, and no other one.
+on-duff line "ls docs"
+on-duff wait-serial "shell| ls: docs: disk error (device is no longer connected)" 20
+on-duff wait-serial "shell? /> " 20
 # What needs no disk goes on working.
 line "echo still here"
 wait-serial "shell! echo still here\nshell| still here\nshell? /> " 20

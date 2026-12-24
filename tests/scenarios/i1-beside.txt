@@ -24,7 +24,8 @@ reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 host-file "/tmp/where.txt" "beside another system"
 
-host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 86.0 MiB from sector 83968 on)"
+on-fat32 host-table image "2 partitions" "2 \"DuffOS\" (basic data partition, 86.0 MiB from sector 83968 on)"
+on-duff host-table image "2 partitions" "2 \"DuffOS\" (DuffOS data partition, 86.0 MiB from sector 83968 on)"
 host-table target "3 partitions" "3 \"Basic data partition\" (basic data partition, 32.0 MiB from sector 239616 on)" "largest free piece: 107.0 MiB"
 host-same "EFI System"
 host-on target
