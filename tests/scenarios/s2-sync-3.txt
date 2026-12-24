@@ -11,7 +11,8 @@ wait-serial "shell| this one is safe" 10
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-exit 60
-reject-serial "not unmounted cleanly"
+on-fat32 reject-serial "not unmounted cleanly"
+on-duff reject-serial "repair"
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
