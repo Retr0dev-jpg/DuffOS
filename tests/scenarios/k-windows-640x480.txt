@@ -2,7 +2,10 @@
 # there is, and in Italian. The pictures of the windows under the button of the taskbar do not fit
 # beside each other there and stand in two rows. In the windows no text may be cut off; the titles
 # above the small pictures are.
-option features test-mirror,start-windows,small-screen
+#
+# And as many windows as all programs together can have, four times the same one: the pictures are
+# lower then, and still all of them on the screen.
+option features test-mirror,crash-test,start-windows,small-screen
 wait-aside "Started desktop (640x480, 2 windows)" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
@@ -36,3 +39,37 @@ mouse-click
 wait-serial "desktop| preview of Hello: Ciao, la finestra principale | " 10
 wait-idle
 shot k-windows-640x480-3-preview
+
+# The first picture is that of the main window, and with that one the program goes.
+key right
+key ret
+wait-serial "desktop| focus 3 Ciao, la finestra principale" 10
+key alt-f4
+wait-aside "[  OK  ] Stopped hello (window 3)" 10
+wait-serial "shell? /> " 10
+line "crash detached /samples/faults.app many-windows"
+wait-serial "desktop| taskbar: File Explorer | Command Prompt | Faults x8\n" 30
+mouse-to 270 459
+mouse-click
+wait-serial "desktop| focus 2 " 10
+line "crash detached /samples/faults.app many-windows"
+wait-serial "desktop| taskbar: File Explorer | Command Prompt | Faults x16\n" 30
+mouse-to 270 459
+mouse-click
+wait-serial "desktop| focus 2 " 10
+line "crash detached /samples/faults.app many-windows"
+wait-serial "desktop| taskbar: File Explorer | Command Prompt | Faults x24\n" 30
+mouse-to 270 459
+mouse-click
+wait-serial "desktop| focus 2 " 10
+line "crash detached /samples/faults.app many-windows"
+wait-serial "desktop| taskbar: File Explorer | Command Prompt | Faults x28\n" 30
+mouse-to 400 459
+mouse-click
+wait-serial "desktop| preview of Faults: Faults | Faults | " 10
+wait-idle
+shot k-windows-640x480-4-all
+mouse-to 60 60
+mouse-click
+wait-serial "desktop| press Left at 60 60: Preview(Some(Card(0)))" 10
+wait-serial "desktop| preview closed" 10

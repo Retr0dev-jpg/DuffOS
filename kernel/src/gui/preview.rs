@@ -10,6 +10,8 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
+use duffos_kcore::cards::Cards;
+
 use super::canvas::Rect;
 use super::font::Weight;
 use super::icons::{self, Icon};
@@ -19,21 +21,11 @@ use super::window::Window;
 use crate::apps::Identity;
 use crate::time;
 
-/// Width of a card when there is room for it.
-const CARD_WIDTH: i32 = 208;
-/// The narrowest a card gets when many windows share the width of the
-/// screen.
-const MIN_CARD_WIDTH: i32 = 88;
 /// Blank space around the cards, and inside a card around its contents.
 const PAD: i32 = 8;
-/// Space between two cards.
-const GAP: i32 = 4;
-/// Height of the line with the title of a window.
+/// Height of the line with the title of a window. The rest of a card is for its
+/// picture.
 const TITLE_ROW: i32 = 30;
-/// Height of the room for the picture of a window.
-const PICTURE_HEIGHT: i32 = 124;
-/// Height of a card.
-const CARD_HEIGHT: i32 = TITLE_ROW + PICTURE_HEIGHT + PAD;
 /// Size of the button that closes a window.
 const CLOSE_SIZE: i32 = 22;
 /// How far above the taskbar the panel ends.
@@ -72,9 +64,8 @@ pub struct Preview {
     pub program: Arc<Identity>,
     pub cards: Vec<Card>,
     pub rect: Rect,
-    card_width: i32,
-    /// How many cards stand beside each other.
-    columns: usize,
+    /// Where the cards stand in it.
+    places: Cards,
     /// What the pointer is over.
     pub hovered: Option<Spot>,
     /// A click brought the panel up: it stays until it is put away, and it
@@ -112,14 +103,10 @@ impl Preview {
         bounds: Rect,
         pinned: bool,
     ) -> Self {
-        let count = windows.len().max(1) as i32;
-        // As many beside each other as the screen has room for; the others below them.
-        let across = bounds.w - 2 * LIFT - 2 * PAD + GAP;
-        let columns = (across / (MIN_CARD_WIDTH + GAP)).clamp(1, count);
-        let rows = (count + columns - 1) / columns;
-        let card_width = (across / columns - GAP).clamp(MIN_CARD_WIDTH, CARD_WIDTH);
-        let width = 2 * PAD + columns * (card_width + GAP) - GAP;
-        let height = 2 * PAD + rows * (CARD_HEIGHT + GAP) - GAP;
+        let room = bounds.inset(LIFT + PAD);
+        let places = Cards::new(windows.len(), (room.w, room.h));
+        let (width, height) = places.size();
+        let (width, height) = (width + 2 * PAD, height + 2 * PAD);
         let x = (anchor.x + anchor.w / 2 - width / 2).min(bounds.right() - LIFT - width).max(bounds.x + LIFT);
         let mut preview = Self {
             program,
@@ -134,8 +121,7 @@ impl Preview {
                 })
                 .collect(),
             rect: Rect::new(x, bounds.bottom() - LIFT - height, width, height),
-            card_width,
-            columns: columns as usize,
+            places,
             hovered: None,
             pinned,
             cursor: None,
@@ -149,7 +135,8 @@ impl Preview {
     /// looks different now.
     pub fn refresh(&mut self) -> bool {
         self.made = time::ticks();
-        let room = ((self.card_width - 2 * PAD).max(1) as usize, PICTURE_HEIGHT as usize);
+        let (width, height) = self.places.card;
+        let room = ((width - 2 * PAD).max(1) as usize, (height - TITLE_ROW - PAD).max(1) as usize);
         let mut changed = false;
         for card in &mut self.cards {
             let (width, height) = fit(card.window.size(), room);
@@ -169,13 +156,7 @@ impl Preview {
     }
 
     fn card_rect(&self, index: usize) -> Rect {
-        let (row, column) = ((index / self.columns) as i32, (index % self.columns) as i32);
-        Rect::new(
-            self.rect.x + PAD + column * (self.card_width + GAP),
-            self.rect.y + PAD + row * (CARD_HEIGHT + GAP),
-            self.card_width,
-            CARD_HEIGHT,
-        )
+        self.places.place(index).translate(self.rect.x + PAD, self.rect.y + PAD)
     }
 
     fn close_rect(&self, index: usize) -> Rect {
@@ -237,7 +218,7 @@ impl Preview {
                 painter.icon_centred(Icon::Close, icons::SMALL, close, theme::TEXT_MUTED);
             }
 
-            let room = Rect::new(area.x + PAD, area.y + TITLE_ROW, area.w - 2 * PAD, PICTURE_HEIGHT);
+            let room = Rect::new(area.x + PAD, area.y + TITLE_ROW, area.w - 2 * PAD, area.h - TITLE_ROW - PAD);
             if card.picture_width == 0 || card.picture.is_empty() {
                 // No memory for a picture, or nothing to make one from.
                 painter.panel(room, 0, theme::CHROME, theme::BORDER);

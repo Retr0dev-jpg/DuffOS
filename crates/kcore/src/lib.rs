@@ -12,6 +12,7 @@ pub mod acpi_events;
 pub mod adapter;
 pub mod ata;
 pub mod bitmap;
+pub mod cards;
 pub mod counters;
 pub mod deadline;
 pub mod display;
