@@ -10,20 +10,26 @@
 //! * [`firmware`]: the address space of the firmware,
 //! * [`heap`]: the kernel heap behind `alloc`,
 //! * [`large`]: large pieces of the kernel's memory, with pages of their own,
+//! * [`cushion`]: a little that is kept for small requests when there is no more,
+//! * [`keeper`]: the task that makes room when memory runs out,
 //! * [`stacks`]: guarded kernel stacks for tasks,
 //! * [`image`]: the layout of the kernel's own executable image,
 //! * [`mmio`]: access to memory-mapped device registers,
 //! * [`dma`]: memory that devices read and write by themselves.
 
+pub mod cushion;
 pub mod dma;
 pub mod firmware;
 pub mod heap;
 pub mod image;
+pub mod keeper;
 pub mod large;
 pub mod memmap;
 pub mod mmio;
 pub mod paging;
 pub mod phys;
+#[cfg(feature = "crash-test")]
+pub mod refusals;
 pub mod split;
 pub mod stacks;
 pub mod tlb;

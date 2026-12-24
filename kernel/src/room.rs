@@ -14,6 +14,9 @@ use core::fmt;
 
 use duffos_fs::FsError;
 
+use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::{keeper, large};
+
 /// There is not enough memory for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NoMemory;
@@ -30,11 +33,20 @@ impl From<NoMemory> for FsError {
     }
 }
 
+/// Whether the kernel can keep so many bytes for somebody. Something large may not eat into what is
+/// kept back for the kernel so far that a program has to go for it: whoever has asked is
+/// better told that there is no memory.
+fn check(bytes: usize) -> Result<(), NoMemory> {
+    let is_too_much = bytes >= large::LEAST_BYTES && keeper::is_short_after(bytes.div_ceil(PAGE_SIZE as usize));
+    if is_too_much { Err(NoMemory) } else { Ok(()) }
+}
+
 /// Memory for `bytes` bytes, filled with zeros.
 pub fn zeros(bytes: usize) -> Result<Vec<u8>, NoMemory> {
     if bytes == 0 {
         return Ok(Vec::new());
     }
+    check(bytes)?;
     let layout = Layout::array::<u8>(bytes).map_err(|_| NoMemory)?;
     // Large pieces are empty when they are new, so this does not clear them again.
     // SAFETY: the layout is not empty.
@@ -49,6 +61,7 @@ pub fn zeros(bytes: usize) -> Result<Vec<u8>, NoMemory> {
 
 /// A copy of these bytes.
 pub fn copy(bytes: &[u8]) -> Result<Vec<u8>, NoMemory> {
+    check(bytes.len())?;
     let mut copy = Vec::new();
     copy.try_reserve_exact(bytes.len())?;
     copy.extend_from_slice(bytes);
@@ -57,6 +70,7 @@ pub fn copy(bytes: &[u8]) -> Result<Vec<u8>, NoMemory> {
 
 /// A list with room for `count` things.
 pub fn list<T>(count: usize) -> Result<Vec<T>, NoMemory> {
+    check(count.saturating_mul(size_of::<T>()))?;
     let mut list = Vec::new();
     list.try_reserve_exact(count)?;
     Ok(list)

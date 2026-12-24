@@ -1,0 +1,97 @@
+//! What becomes of the programs when the kernel itself runs out of memory.
+//!
+//! Programs cannot take the last part of the memory: that is kept back for the kernel,
+//! which needs a little all the time and cannot be refused it. If the kernel has eaten half
+//! of that part all the same, somebody has to go, before it has eaten the other half.
+//! [`choose`] says who.
+
+/// Whether so little is left of what is kept back for the kernel that a program has to
+/// give its memory. Both are counted alike.
+pub fn is_short(free: u64, kept_back: u64) -> bool {
+    free < kept_back / 2
+}
+
+/// A program that has memory.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Candidate {
+    /// The number of the program.
+    pub number: u32,
+    /// How many pages would come back.
+    pub pages: u64,
+    /// It is one of the system.
+    pub system: bool,
+    /// The user works in one of its windows.
+    pub front: bool,
+    /// It holds work that is not saved.
+    pub unsaved: bool,
+    /// It has been told to end.
+    pub ending: bool,
+    /// It draws the background of the screen.
+    pub backdrop: bool,
+}
+
+/// The program to end, or none.
+///
+/// Never the one that draws the background: the system would start it again. One that is
+/// ending already comes before all others, because nobody else has to go then. The rest goes by
+/// what the user loses: a program that does not belong to the system before one that does,
+/// one without unsaved work before one that has some, one that is behind before the one the
+/// user works in, and among those that are alike the one that has the most memory.
+pub fn choose(candidates: &[Candidate]) -> Option<u32> {
+    candidates
+        .iter()
+        .filter(|candidate| !candidate.backdrop && candidate.pages != 0)
+        .min_by_key(|candidate| {
+            (!candidate.ending, candidate.system, candidate.unsaved, candidate.front, core::cmp::Reverse(candidate.pages))
+        })
+        .map(|candidate| candidate.number)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLAIN: Candidate =
+        Candidate { number: 0, pages: 100, system: false, front: false, unsaved: false, ending: false, backdrop: false };
+
+    /// That `first` has to go before `second`, wherever the two stand.
+    fn goes_before(first: Candidate, second: Candidate) {
+        let (first, second) = (Candidate { number: 1, ..first }, Candidate { number: 2, ..second });
+        assert_eq!(choose(&[first, second]), Some(1), "{first:?} and {second:?}");
+        assert_eq!(choose(&[second, first]), Some(1), "{second:?} and {first:?}");
+    }
+
+    #[test]
+    fn half_of_what_is_kept_back_is_the_mark() {
+        assert!(!is_short(512, 1024));
+        assert!(is_short(511, 1024));
+        // Before it is known how much that is, nothing is short.
+        assert!(!is_short(0, 0));
+    }
+
+    #[test]
+    fn each_rule_goes_before_all_that_come_after_it() {
+        // Everything that speaks against a program but for the rule at hand is there each time.
+        let large = Candidate { pages: 9999, ..PLAIN };
+        goes_before(large, PLAIN);
+        goes_before(PLAIN, Candidate { front: true, ..large });
+        goes_before(Candidate { front: true, ..PLAIN }, Candidate { unsaved: true, ..large });
+        goes_before(Candidate { front: true, unsaved: true, ..PLAIN }, Candidate { system: true, ..large });
+        goes_before(Candidate { front: true, unsaved: true, system: true, ending: true, ..PLAIN }, large);
+    }
+
+    #[test]
+    fn the_background_stays() {
+        let backdrop = Candidate { number: 1, backdrop: true, pages: 9999, ..PLAIN };
+        assert_eq!(choose(&[backdrop]), None);
+        assert_eq!(choose(&[Candidate { ending: true, ..backdrop }]), None);
+        assert_eq!(choose(&[backdrop, Candidate { number: 2, front: true, unsaved: true, system: true, ..PLAIN }]), Some(2));
+    }
+
+    #[test]
+    fn a_program_without_memory_does_not_help() {
+        assert_eq!(choose(&[]), None);
+        assert_eq!(choose(&[Candidate { pages: 0, ending: true, ..PLAIN }]), None);
+        assert_eq!(choose(&[Candidate { pages: 0, ending: true, ..PLAIN }, Candidate { number: 7, ..PLAIN }]), Some(7));
+    }
+}

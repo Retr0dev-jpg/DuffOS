@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_abi::Error;
 use duffos_abi::layout::STACK_BYTES;
@@ -87,6 +87,9 @@ pub(super) struct Memory {
     /// Blocks that came back, in the order of their addresses, with
     /// neighbours joined.
     free: Vec<(u64, usize)>,
+    /// How many pages were taken from the program because the memory of the computer ran out. It
+    /// is ending, and gets none any more. `None` as long as that has not happened.
+    pub(super) given_up: Option<usize>,
 }
 
 impl Memory {
@@ -102,12 +105,16 @@ impl Memory {
             next: places.heap,
             blocks: Vec::new(),
             free: Vec::new(),
+            given_up: None,
         }
     }
 
     /// How many pages `bytes` are, if the program may have as many more.
     fn pages_for(&self, bytes: u64) -> Result<usize, Error> {
         let pages = usize::try_from(bytes.div_ceil(PAGE_SIZE)).map_err(|_| Error::NoMemory)?;
+        if self.given_up.is_some() {
+            return Err(Error::NoMemory);
+        }
         if pages <= self.space.limit_pages().saturating_sub(self.space.pages()) { Ok(pages) } else { Err(Error::NoMemory) }
     }
 
@@ -201,6 +208,16 @@ impl Memory {
         }
         Ok(())
     }
+
+    /// The program is ending, and its memory is needed: takes all the blocks away that it has
+    /// asked for. What it was loaded into and its stacks stay until its threads are over.
+    pub(super) fn give_up(&mut self) {
+        let before = self.space.frames();
+        for (address, pages) in core::mem::take(&mut self.blocks) {
+            self.space.unmap_range(address, pages);
+        }
+        *self.given_up.get_or_insert(0) += before - self.space.frames();
+    }
 }
 
 /// The programs that a program has started and not let go of yet.
@@ -227,6 +244,8 @@ pub struct Process {
     pub(super) system: bool,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
+    /// It draws the background of the screen.
+    pub(super) backdrop: bool,
     /// Its threads, and how it ends once one of them has done something that ends it. Taken
     /// before the lock of the scheduler, never the other way round.
     pub(super) threads: SpinLock<Threads<Ended>>,
@@ -236,11 +255,15 @@ pub struct Process {
     pub(super) spent: Arc<AtomicU64>,
     /// `None` once the memory has been freed.
     pub(super) memory: Mutex<Option<Memory>>,
+    /// How many pages that is, for whoever cannot wait for the lock. Written with the lock held.
+    pub(super) pages: AtomicUsize,
     /// How urgent it is, as the user has said, or whoever has started it: a
     /// [`Level`](task::Level). What each thread has said stands with the threads.
     pub(super) level: AtomicU8,
     /// Somebody wants the program ended.
     pub(super) kill: AtomicBool,
+    /// That was the system, because the memory of the computer ran out.
+    pub(super) for_memory: AtomicBool,
     pub(super) ended: SpinLock<Option<Ended>>,
     /// The program is over and everything it had has been freed.
     pub(super) reaped: AtomicBool,
@@ -397,7 +420,11 @@ impl Process {
     /// Runs `f` with the memory of the program.
     pub(super) fn with_memory<R>(&self, f: impl FnOnce(&mut Memory) -> Result<R, Error>) -> Result<R, Error> {
         match self.memory.lock().as_mut() {
-            Some(memory) => f(memory),
+            Some(memory) => {
+                let result = f(memory);
+                self.pages.store(memory.space.frames(), Ordering::Relaxed);
+                result
+            }
             None => Err(Error::BadAddress),
         }
     }

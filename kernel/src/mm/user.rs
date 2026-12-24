@@ -33,6 +33,7 @@ use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use duffos_lang::{Say, Speaker, say};
 
+use super::cushion;
 use super::memmap::PAGE_SIZE;
 use super::paging::{
     self, BATCH, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
@@ -47,18 +48,30 @@ use crate::task;
 /// Frames that programs leave free whatever they ask for, so that the
 /// kernel can still grow its heap and its tables. Set by [`init`].
 static RESERVED_FRAMES: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// The same with the frames that are in the cushion of the kernel by now ([`cushion`]).
+static KEPT_BACK: AtomicUsize = AtomicUsize::new(0);
 
 /// The least that is kept back for the kernel: 4 MiB.
 const MIN_RESERVED_FRAMES: usize = 1024;
 
 /// Decides how much memory stays out of the reach of programs: a sixteenth
-/// of all that is managed, and at least [`MIN_RESERVED_FRAMES`]. Returns
-/// the number of frames.
+/// of all that is managed, and at least [`MIN_RESERVED_FRAMES`]. The cushion for
+/// the small requests of the kernel is filled out of it. Returns the number of frames.
 pub fn init() -> usize {
     let (_, tracked) = phys::frame_counts();
     let reserved = (tracked / 16).max(MIN_RESERVED_FRAMES);
     RESERVED_FRAMES.store(reserved, Ordering::Release);
+    KEPT_BACK.store(reserved, Ordering::Release);
+    // Where there is not even that much, the memory keeper fills it as soon as there is.
+    let cushion = cushion::fill(reserved);
+    RESERVED_FRAMES.store(reserved - cushion, Ordering::Release);
     reserved
+}
+
+/// How many frames are kept back for the kernel, with those that it has set aside for small
+/// requests. Zero before [`init`].
+pub fn kept_back() -> usize {
+    KEPT_BACK.load(Ordering::Acquire)
 }
 
 /// Whether what is kept back for the kernel stays whole if it takes `frames` frames for

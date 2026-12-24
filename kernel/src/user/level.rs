@@ -61,9 +61,12 @@ pub(super) fn for_child_of(parent: Option<&Thread>) -> Level {
 /// The level that the task of a thread is to have that has said `own` of itself, by all that
 /// was said up to now.
 pub(super) fn wanted(process: &Process, own: Level) -> Level {
-    let front = FRONT.load(Ordering::Relaxed);
-    let is_in_front = process.windows.has(front);
-    said(process, own).level(is_in_front, process.is_killed())
+    said(process, own).level(is_in_front(process), process.is_killed())
+}
+
+/// Whether the user works in one of the windows of the program.
+pub(super) fn is_in_front(process: &Process) -> bool {
+    process.windows.has(FRONT.load(Ordering::Relaxed))
 }
 
 /// Gives the tasks of the program the levels that they are to have. Called after each change

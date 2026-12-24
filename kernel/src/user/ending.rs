@@ -5,13 +5,13 @@ use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_kcore::tasks::TaskSet;
 
 use super::fault::Fault;
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net};
+use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -25,6 +25,8 @@ const STOP_TIMEOUT_MS: u64 = 5_000;
 
 /// Some thread of a program that goes on is over, and its task is to be freed.
 static THREADS_OVER: AtomicBool = AtomicBool::new(false);
+/// How many programs have ended and have not given everything back yet.
+static ENDED: AtomicUsize = AtomicUsize::new(0);
 
 /// How a thread leaves its program.
 #[derive(Clone, Copy)]
@@ -123,7 +125,13 @@ fn wind_up(process: &Process, ended: Ended) {
     }
     // The parts of disks it could write to are free for others.
     disks::closed(process);
+    ENDED.fetch_add(1, Ordering::Relaxed);
     *process.ended.lock() = Some(ended);
+}
+
+/// Whether there is a program that has ended and has not given everything back yet.
+pub(super) fn is_any_ended() -> bool {
+    ENDED.load(Ordering::Relaxed) != 0
 }
 
 /// Called on the way back from an interrupt into a program, and before a thread goes there
@@ -155,9 +163,16 @@ pub fn fault(frame: &InterruptFrame) -> ! {
     // the kernel is held.
     unsafe { cpu::enable_interrupts() };
     let process = &thread.process;
-    let (full, in_the_file) = process
-        .with_memory(|memory| Ok((memory.whose_stack_is_full(address), memory.in_the_file(frame.rip))))
+    let (full, in_the_file, given_up) = process
+        .with_memory(|memory| {
+            Ok((memory.whose_stack_is_full(address), memory.in_the_file(frame.rip), memory.given_up.is_some()))
+        })
         .unwrap_or_default();
+    if given_up {
+        // The page was the program's a moment ago. It is ending because others need its memory,
+        // and has not done anything wrong.
+        finish(thread, Leaves::WithAll(Ended::Killed));
+    }
     let reason = Fault::new(frame, address, full, in_the_file);
     // Another thread can have ended the program in the meantime. Then that is how it ends.
     if process.end(Ended::Faulted(reason)) && !process.quiet {
@@ -202,13 +217,15 @@ pub fn reap() {
             );
             // Nothing may free an address space that a task still uses.
             core::mem::forget(process);
+            ENDED.fetch_sub(1, Ordering::Relaxed);
             continue;
         }
         // Its tasks are over, so nothing uses the address space any more: it
         // can go, with everything in it.
         let memory = process.memory.lock().take();
-        let frames = memory.as_ref().map_or(0, |memory| memory.space.frames());
+        let frames = memory.as_ref().map_or(0, |memory| memory.space.frames() + memory.given_up.unwrap_or(0));
         drop(memory);
+        ENDED.fetch_sub(1, Ordering::Relaxed);
         if !process.quiet {
             let given_back = frames as u64 * PAGE_SIZE / 1024;
             let threads = if threads > 1 { format!(", {threads} threads") } else { String::new() };
@@ -228,6 +245,10 @@ pub fn reap() {
                     process.name,
                     process.id
                 ),
+            }
+            // One with a window has a title, which the program manager knows.
+            if process.window_id().is_none() {
+                shortage::tell(&process, &process.name);
             }
         }
         process.reaped.store(true, Ordering::Release);

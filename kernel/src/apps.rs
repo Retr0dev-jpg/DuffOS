@@ -56,7 +56,7 @@ use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::user::loader::{self, About};
-use crate::user::{self, Ended, Process, StartError};
+use crate::user::{self, Ended, Process, StartError, shortage};
 
 /// Windows that can be open at the same time.
 pub const MAX_WINDOWS: usize = 12;
@@ -888,6 +888,7 @@ pub fn reap() {
                     ),
                     text: tr("That happens when memory runs out, or when the program has a mistake."),
                 }),
+                Some(Ended::Killed) => shortage::tell(process, program.identity.shown_title()),
                 _ => {}
             }
         }

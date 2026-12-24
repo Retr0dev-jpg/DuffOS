@@ -31,6 +31,7 @@ pub mod label;
 pub mod lockorder;
 pub mod logfile;
 pub mod logring;
+pub mod memory;
 pub mod mouse;
 pub mod network;
 pub mod nvme;

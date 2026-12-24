@@ -27,7 +27,7 @@ use crate::arch::fpu;
 use crate::gui::desktop::guard::trial;
 #[cfg(feature = "test-mirror")]
 use crate::gui::timing;
-use crate::mm::{heap, large, phys};
+use crate::mm::{heap, large, phys, refusals};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
 use crate::{acpi, crash, firmware, fs, klog, power, task};
@@ -131,6 +131,11 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             if acpi::events::test_hooks::raise(number.into(), b) { Ok(0) } else { Err(Error::NotFound) }
         }
         test::GATE => super::gate_test::call(process, a, b),
+        test::REFUSE_MEMORY => {
+            let per_mille = u32::try_from(a).ok().filter(|&per_mille| per_mille <= 1000).ok_or(Error::BadArgument)?;
+            let [small, larger] = refusals::begin(per_mille, b);
+            Ok(u64::from(larger) << 32 | u64::from(small))
+        }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);
             stress_test::run(small(a)?, small(b)?)

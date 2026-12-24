@@ -448,6 +448,14 @@ pub mod test {
         ask(test::TAKE_MEMORY, megabytes, 0)
     }
 
+    /// From the request for memory after the next `first` on, so many of a thousand that the kernel
+    /// makes find none, although there is some. With zero, all are met again. Returns how many
+    /// that were since the last time: small ones, and larger ones.
+    pub fn refuse_memory(per_mille: u32, first: u64) -> Result<(u32, u32), Error> {
+        let refused = ask(test::REFUSE_MEMORY, u64::from(per_mille), first)?;
+        Ok((refused as u32, (refused >> 32) as u32))
+    }
+
     /// The next shutdown passes over the first `count` ways of turning the
     /// machine off or restarting it.
     pub fn skip_power_methods(count: u8) -> Result<(), Error> {

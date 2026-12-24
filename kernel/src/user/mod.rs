@@ -59,6 +59,7 @@ mod net;
 mod process;
 mod rescue;
 mod selftest;
+pub mod shortage;
 mod sound;
 mod start;
 pub mod syscall;

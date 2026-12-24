@@ -74,6 +74,8 @@
 "{name} was closed by the system, because it did something a program may not do: {reason}." = "{name} è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: {reason}."
 "{name} closed itself, because it could not go on" = "{name} si è chiuso, perché non poteva continuare"
 "That happens when memory runs out, or when the program has a mistake." = "Succede quando la memoria finisce, o quando nel programma c'è un errore."
+"{name} was ended because the memory of the computer ran out" = "{name} è stato chiuso perché la memoria del computer era finita"
+"Close programs you do not need." = "Chiudi i programmi che non ti servono."
 "There is not enough memory to make this window larger." = "Non c'è abbastanza memoria per ingrandire questa finestra."
 
 "The icons of the desktop cannot be shown: {error}." = "Le icone del desktop non si possono mostrare: {error}."

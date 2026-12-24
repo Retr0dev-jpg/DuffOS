@@ -346,4 +346,9 @@ pub mod test {
     /// For [`GATE`]: the careful way out leads where the processor refuses to go. Answers
     /// [`crate::Error::NotOffered`] if the kernel does not take that way.
     pub const GATE_REFUSED: u64 = 3;
+    /// `(per mille, first)`: from the request for memory after the next `first` on, so many of
+    /// a thousand that the kernel makes find none, as if there were none; with 0 all are met again.
+    /// Answers how many that were since the last time: the small ones, and in the upper half those of
+    /// more than 8 KiB.
+    pub const REFUSE_MEMORY: u64 = 19;
 }

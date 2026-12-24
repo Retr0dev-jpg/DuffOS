@@ -11,6 +11,14 @@
 //! addresses aside that nobody else gets, maps memory there, and takes the lock
 //! again to add it. Two tasks may find no room at the same moment, and both
 //! grow the heap. That costs memory, which the next ones use, and nothing else.
+//!
+//! # When there is no memory
+//!
+//! Then a small request is met from what is kept for that ([`super::cushion`]). If that is used
+//! up as well, whoever wants something waits until the memory keeper has made room
+//! ([`super::keeper`]), if waiting is possible where it is. Only if that has not helped either is
+//! the answer that there is no memory. Those who have asked for something large know what to do
+//! then; for the others the system stops, with the words that `alloc` has for it.
 
 use core::alloc::{GlobalAlloc, Layout};
 use core::ptr::NonNull;
@@ -18,9 +26,12 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::heap::FreeList;
 
-use super::large;
+use super::keeper::Request;
 use super::memmap::PAGE_SIZE;
 use super::paging::{self, MapError};
+#[cfg(feature = "crash-test")]
+use super::refusals;
+use super::{cushion, large};
 use crate::sync::SpinLock;
 
 /// Bytes mapped when the heap is created.
@@ -28,7 +39,7 @@ const INITIAL_BYTES: u64 = 1024 * 1024;
 /// Minimum amount the heap grows by when it runs out of space.
 const GROW_BYTES: u64 = 1024 * 1024;
 /// Upper bound of the heap region.
-const MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
+pub(super) const MAX_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 
 static HEAP: SpinLock<FreeList> = SpinLock::new("kernel-heap", FreeList::new());
 
@@ -145,8 +156,34 @@ pub fn self_test() -> Result<usize, &'static str> {
 
 struct KernelAllocator;
 
+/// Whether a test wants to know what happens if there is no memory for this request.
+#[cfg(feature = "crash-test")]
+fn is_refused(layout: Layout) -> bool {
+    refusals::is_refused(layout.size())
+}
+#[cfg(not(feature = "crash-test"))]
+fn is_refused(_: Layout) -> bool {
+    false
+}
+
+/// Meets a request that does not get a large piece.
+fn take(layout: Layout, is_refused: bool) -> Option<NonNull<u8>> {
+    let mut request = None;
+    loop {
+        // To a request that a test refuses the heap looks full, and what is there for that case
+        // has to do.
+        let block = if is_refused { None } else { take_from_heap(layout) };
+        if let Some(block) = block.or_else(|| cushion::take(layout)) {
+            return Some(block);
+        }
+        if !request.get_or_insert_with(|| Request::new(layout.size() <= cushion::MOST_BYTES)).wait_for_room() {
+            return None;
+        }
+    }
+}
+
 /// Takes memory from the heap, which grows if it has to.
-fn take(layout: Layout) -> Option<NonNull<u8>> {
+fn take_from_heap(layout: Layout) -> Option<NonNull<u8>> {
     let take = |heap: &mut FreeList| heap.alloc(layout.size(), layout.align());
     let block = take(&mut HEAP.lock());
     if block.is_some() {
@@ -173,19 +210,23 @@ fn pointer(block: Option<NonNull<u8>>) -> *mut u8 {
 
 // SAFETY: the free list returns non-overlapping blocks of at least the
 // requested size and alignment from memory owned by the heap, and all access
-// is serialized by the heap lock. A large piece has pages and addresses that nobody
+// is serialized by the heap lock. The same goes for the one of the cushion, whose
+// memory is not the heap's. A large piece has pages and addresses that nobody
 // else has.
 unsafe impl GlobalAlloc for KernelAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        pointer(large::allocate(layout).or_else(|| take(layout)))
+        let is_refused = is_refused(layout);
+        let piece = if is_refused { None } else { large::allocate(layout) };
+        pointer(piece.or_else(|| take(layout, is_refused)))
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
         // A large piece holds nothing but zeros when it is new.
-        if let Some(piece) = large::allocate(layout) {
+        let is_refused = is_refused(layout);
+        if !is_refused && let Some(piece) = large::allocate(layout) {
             return piece.as_ptr();
         }
-        let block = take(layout);
+        let block = take(layout, is_refused);
         if let Some(block) = block {
             // SAFETY: the block has just been taken, and has as many bytes.
             unsafe { block.write_bytes(0, layout.size()) };
@@ -201,8 +242,11 @@ unsafe impl GlobalAlloc for KernelAllocator {
             // SAFETY: `ptr` came from `large::allocate` with the same layout, since it is
             // an address there, and is not used any more.
             unsafe { large::free(block, layout.size()) };
+        } else if cushion::is_in(ptr as usize) {
+            // SAFETY: as above, from `cushion::take`.
+            unsafe { cushion::give_back(block, layout) };
         } else {
-            // SAFETY: `ptr` came from `take` with the same layout.
+            // SAFETY: `ptr` came from `take_from_heap` with the same layout.
             unsafe { HEAP.lock().dealloc(block, layout.size(), layout.align()) };
         }
     }
@@ -222,6 +266,8 @@ unsafe impl GlobalAlloc for KernelAllocator {
             unsafe {
                 if is_large {
                     large::shrink(block, layout.size(), new_size);
+                } else if cushion::is_in(ptr as usize) {
+                    cushion::shrink(block, layout, new_size);
                 } else {
                     HEAP.lock().shrink(block, layout.size(), layout.align(), new_size);
                 }

@@ -288,7 +288,7 @@ fn start_loaded(
         None
     };
     let space = loaded.space.id();
-    let (image_pages, parts) = (loaded.space.pages(), loaded.parts);
+    let (image_pages, frames, parts) = (loaded.space.pages(), loaded.space.frames(), loaded.parts);
     let process = Arc::new(Process {
         id,
         file: String::from(path),
@@ -296,12 +296,15 @@ fn start_loaded(
         registry_id: loaded.about.id,
         system,
         quiet: options.quiet,
+        backdrop: loaded.window.is_some_and(|window| window.desktop),
         threads: SpinLock::new("program-threads", Threads::new(Level::Normal)),
         waiters: SpinLock::new("program-waiters", Waiters::new()),
         spent: Arc::new(AtomicU64::new(0)),
         level: AtomicU8::new(level::for_child_of(current_thread().as_deref()) as u8),
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
+        pages: AtomicUsize::new(frames),
         kill: AtomicBool::new(false),
+        for_memory: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),
         reaped: AtomicBool::new(false),
         released: AtomicBool::new(false),

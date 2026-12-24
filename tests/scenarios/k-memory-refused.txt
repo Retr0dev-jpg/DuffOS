@@ -1,0 +1,55 @@
+# The kernel asks for memory and is told that there is none, again and again, while the system is
+# used as always: something large is refused, something small is met from what is kept for
+# that, and when this is used up, whoever wants it waits until the memory keeper has filled
+# it. Whatever happens on the way, nothing ends in a panic.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started memory keeper (" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# Every request from the hundredth on, large or small. No program can be started any more,
+# and nobody but the user is told.
+line "crash memory refuse 1000 100"
+wait-serial "shell| 0 small requests and 0 larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+line "/samples/hello.app"
+wait-serial "shell| /samples/hello.app: " 20
+wait-serial "shell? /> " 20
+line "ls /samples"
+wait-serial "shell? /> " 20
+line "echo a line > /Home/line.txt"
+wait-serial "shell? /> " 20
+line "crash memory trial 5"
+wait-serial "shell| Of 55 things {n} were done, and {n} were refused." 120
+wait-serial "shell? /> " 20
+# The menus, the list of the windows and that of the notices are the desktop's own.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | " 20
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 20
+wait-log "desktop| notice: Notepad cannot be opened: " 20
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+
+# One in twenty, wherever it hits: programs with windows and threads come and go, files are written
+# and read. Some of that works and some does not.
+line "crash memory refuse 50"
+wait-serial "shell? /> " 20
+line "crash memory trial 8"
+wait-serial "shell| Of 88 things {n} were done, and {n} were refused." 300
+wait-serial "shell? /> " 20
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+
+# Now there is memory again, and nothing is missing.
+line "crash memory trial 1"
+wait-serial "shell| Of 11 things 11 were done, and 0 were refused." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "by force"

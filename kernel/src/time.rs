@@ -254,6 +254,7 @@ fn on_tick(_frame: &mut InterruptFrame) {
     // Nor can every network adapter: one byte of memory says whether a frame
     // has come.
     crate::net::on_tick();
+    crate::mm::keeper::on_tick(now);
     crate::task::on_tick(now);
 }
 

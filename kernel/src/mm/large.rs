@@ -191,7 +191,6 @@ pub fn unmap_waiting() -> usize {
 }
 
 /// Returns how many pieces there are, and how many bytes they have together.
-#[cfg(feature = "crash-test")]
 pub fn usage() -> (usize, u64) {
     let pieces = ADDRESSES.lock().out();
     (pieces, PAGES.load(Ordering::Relaxed) as u64 * PAGE_SIZE)

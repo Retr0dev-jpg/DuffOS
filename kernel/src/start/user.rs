@@ -2,6 +2,7 @@
 
 use crate::arch::{gate, interrupts};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::keeper;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::task;
 use crate::user;
@@ -55,6 +56,12 @@ pub fn start_user_space() {
         Mib(space.program_limit),
         Mib(space.reserved)
     );
+    match keeper::start() {
+        Ok(least) => {
+            log_ok!("Started memory keeper (if less than {} are left, it ends a program)", Mib(least));
+        }
+        Err(error) => log_warn!("Memory keeper — {error}; if memory runs out, no program is ended"),
+    }
     log_ok!(
         "Started threads of programs (up to {} in each, {} in all; {} KiB of stack in the kernel for each)",
         duffos_abi::thread::MAX_THREADS,

@@ -25,7 +25,7 @@ use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
-use crate::mm::tlb;
+use crate::mm::{keeper, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::{apps, crash, firmware, fs, input, irq, klog, proof, registry, sync, user};
@@ -238,6 +238,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
         Action::Reboot => None,
     };
     stop_controller();
+    stop_keeper();
     stop_processors();
     stop_interrupts();
     serial::flush();
@@ -472,6 +473,19 @@ fn prepare_firmware() -> Option<SleepType> {
             log_warn!("Sleep type of state S5 — {error}; the one that was found at the start is used");
             None
         }
+    }
+}
+
+/// Stops the memory keeper, which has nobody to look after any more.
+fn stop_keeper() {
+    if !keeper::stop(BUSY_TIMEOUT_MS) {
+        log_fail!("Stopping memory keeper — it is still busy after {} seconds", BUSY_TIMEOUT_MS / 1000);
+        return;
+    }
+    match keeper::programs_ended() {
+        0 => log_ok!("Stopped memory keeper (it had no program to end)"),
+        1 => log_ok!("Stopped memory keeper (it had 1 program to end)"),
+        count => log_ok!("Stopped memory keeper (it had {count} programs to end)"),
     }
 }
 
