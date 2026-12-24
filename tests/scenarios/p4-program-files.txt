@@ -48,6 +48,8 @@ wait-serial "explorer| kind of pdf.app: Program, picture pdf-file" 10
 key down
 wait-serial "explorer| kind of pictures.app: Program, picture a drawing of its own" 10
 key down
+wait-serial "explorer| kind of player.app: Program, picture a drawing of its own" 10
+key down
 wait-serial "explorer| kind of prompt.app: Program, picture terminal" 10
 key down
 wait-serial "explorer| kind of regedit.app: Program, picture registry" 10
