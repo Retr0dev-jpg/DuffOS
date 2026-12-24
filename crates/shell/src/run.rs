@@ -111,8 +111,6 @@ pub(crate) enum Request {
     /// Runs the program at this path, which does the work of the command: the first word
     /// is the name of the command. What went wrong it says itself.
     Program { path: &'static str, words: Vec<String>, _room: Room },
-    /// Runs these commands, whose words are known already.
-    Calls { calls: Vec<Vec<String>>, _room: Room },
 }
 
 /// A function, with the script it stands in.
@@ -761,19 +759,6 @@ impl Run<'_> {
                 if result == Err(Leave::Return) { Ok(()) } else { result }
             }
             Request::Program { path, words, _room } => self.program(path, &words, io, true),
-            Request::Calls { calls, _room } => {
-                let mut status = self.shell.status;
-                for words in calls {
-                    self.look_up()?;
-                    self.deeper(io, |run| run.call(&words, &[], io, tested))?;
-                    // The first one that does not end well is what counts.
-                    if status == 0 {
-                        status = self.shell.status;
-                    }
-                }
-                self.shell.status = status;
-                Ok(())
-            }
         }
     }
 
@@ -846,6 +831,34 @@ impl Run<'_> {
         self.shell.status = watch(&mut output, tested);
         Ok(())
     }
+}
+
+/// Runs a command for another one that is not over yet, such as `find`. Its
+/// words are known already, and what it changes in the shell does not stay.
+/// Answers how it ended; the error is for whatever would still run.
+pub(crate) fn run_inside(
+    shell: &Shell,
+    words: &[String],
+    env: &mut dyn Env,
+    state: &mut State,
+    io: &Io,
+) -> Result<i32, Leave> {
+    let io = &Io { fed: false, ..io.clone() };
+    let mut copy = Box::new(shell.copy());
+    let _room = copy.memory.hold_words(words);
+    let loops = mem::take(&mut state.loops);
+    let line = state.line;
+    let mut run = Run {
+        shell: &mut copy,
+        env: &mut *env,
+        state: &mut *state,
+    };
+    // Whoever has asked for it looks at how it ends.
+    let result = run.deeper(io, |run| run.call(words, &[], io, true));
+    let result = run.end(result, io);
+    state.loops = loops;
+    state.line = line;
+    result.map(|()| copy.status)
 }
 
 /// Whether a loop goes on after a turn that ended like this. What was meant

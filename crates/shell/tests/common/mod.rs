@@ -1,6 +1,7 @@
 //! The system the tests of the shell run on: a FAT32 volume in memory, and
 //! programs that are made up.
 
+use std::cell::Cell;
 use std::io::Cursor;
 use std::sync::OnceLock;
 
@@ -14,15 +15,20 @@ use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
 /// Just large enough to count as FAT32 with 512-byte clusters.
 const VOLUME_SECTORS: usize = 72 * 1024;
 
-fn clock() -> Timestamp {
-    Timestamp {
-        year: 2026,
-        month: 3,
-        day: 14,
-        hour: 15,
-        minute: 9,
-        second: 26,
-    }
+/// What the clock shows when a test begins.
+const START: Timestamp = Timestamp {
+    year: 2026,
+    month: 3,
+    day: 14,
+    hour: 15,
+    minute: 9,
+    second: 26,
+};
+
+thread_local! {
+    /// The time the volume writes down for what is changed on it: that of
+    /// the clock when the last command changed something.
+    static NOW: Cell<Timestamp> = const { Cell::new(START) };
 }
 
 /// An empty FAT32 volume. Formatting is done once and the result copied.
@@ -37,7 +43,8 @@ fn empty_volume() -> Fat32<MemoryDisk> {
         fatfs::format_volume(Cursor::new(&mut image[..]), options).unwrap();
         image
     });
-    Fat32::mount(MemoryDisk::from_vec(image.clone()), clock).unwrap()
+    NOW.set(START);
+    Fat32::mount(MemoryDisk::from_vec(image.clone()), || NOW.get()).unwrap()
 }
 
 /// The system the shell runs on in these tests.
@@ -138,7 +145,7 @@ impl TestEnv {
             syncs: 0,
             typed: Vec::new(),
             memory: usize::MAX,
-            clock: Some(clock()),
+            clock: Some(START),
             waited: 0,
             later: Vec::new(),
         }
@@ -158,7 +165,15 @@ impl TestEnv {
         assert_eq!(self.run(shell, line), "", "output of {line:?}");
     }
 
+    /// Lets the volume know what time it is.
+    fn look_at_the_clock(&mut self) {
+        if let Some(now) = self.clock() {
+            NOW.set(now);
+        }
+    }
+
     pub fn put(&mut self, path: &str, data: &[u8]) {
+        self.look_at_the_clock();
         self.volume.write(path, data, WriteMode::Replace).unwrap();
     }
 
@@ -242,10 +257,12 @@ impl Env for TestEnv {
                 None => {}
             }
         }
+        self.look_at_the_clock();
         self.volume.write(path, data, mode)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.look_at_the_clock();
         self.volume.create_dir(path)
     }
 

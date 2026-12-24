@@ -29,6 +29,12 @@ const MAX_HEIGHT: usize = 4 * MAX_DEPTH;
 /// The most steps of a pattern. `{100}` writes out what is in front of it a
 /// hundred times.
 const MAX_STEPS: usize = 8192;
+/// The most bytes all patterns can have together. More than this is more
+/// steps than that as well, unless it is all in `[ ]`. It is looked at first
+/// because what a pattern is taken apart into is many times as large.
+const MAX_BYTES: usize = 4 * MAX_STEPS;
+/// After so many characters it is asked whether to go on.
+const CHARACTERS_PER_CHECK: usize = 1024;
 
 /// How a pattern is written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,6 +56,10 @@ pub(crate) enum Around {
     /// Nothing: it is the whole line.
     Nothing,
 }
+
+/// Somebody does not want to know any more.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Stopped;
 
 /// What is wrong with a pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -527,10 +537,14 @@ pub(crate) struct Regex {
 }
 
 impl Regex {
-    /// A pattern that fits where one of these does.
+    /// A pattern that fits where one of these does. Each line of one is a
+    /// pattern of its own.
     pub fn new(patterns: &[&str], way: Way, letters: Letters, around: Around) -> Result<Self, PatternError> {
+        if patterns.iter().map(|pattern| pattern.len() + 1).sum::<usize>() > MAX_BYTES {
+            return Err(PatternError::TooLong);
+        }
         let mut nodes = Vec::new();
-        for pattern in patterns {
+        for pattern in patterns.iter().flat_map(|pattern| pattern.split('\n')) {
             if way == Way::Text {
                 nodes.push(Node::Row(pattern.chars().map(|ch| Node::Sign(Sign::One(ch))).collect()));
                 continue;
@@ -591,39 +605,61 @@ impl Regex {
         })
     }
 
-    /// Whether the pattern fits anywhere in the line.
-    pub fn is_in(&mut self, line: &[u8]) -> bool {
+    /// Whether the pattern fits anywhere in the line. A long line can take
+    /// its time, so `stop` is asked now and then whether that is enough.
+    pub fn is_in(&mut self, line: &[u8], stop: &mut dyn FnMut() -> bool) -> Result<bool, Stopped> {
         match &self.text {
-            Some(text) => find_text(line, text).is_some(),
-            None => self.follow(line, 0, false).is_some(),
+            Some(text) => Ok(find_text(line, text).is_some()),
+            None => Ok(self.follow(line, 0, false, stop)?.is_some()),
         }
     }
 
     /// The first place in the line that fits, at `from` or behind it.
-    pub fn find(&mut self, line: &[u8], from: usize) -> Option<Range<usize>> {
+    pub fn find(
+        &mut self,
+        line: &[u8],
+        from: usize,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Range<usize>>, Stopped> {
         match &self.text {
-            Some(text) => find_text(&line[from..], text).map(|at| from + at..from + at + text.len()),
-            None => self.follow(line, from, true),
+            Some(text) => Ok(find_text(&line[from..], text).map(|at| from + at..from + at + text.len())),
+            None => self.follow(line, from, true, stop),
         }
     }
 
     /// Follows the line. Without `whole`, the first place that fits will do,
     /// and nobody asks how long it is.
-    fn follow(&mut self, line: &[u8], from: usize, whole: bool) -> Option<Range<usize>> {
+    fn follow(
+        &mut self,
+        line: &[u8],
+        from: usize,
+        whole: bool,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Option<Range<usize>>, Stopped> {
         self.here.clear();
+        let mut left = CHARACTERS_PER_CHECK;
         let mut found: Option<Range<usize>> = None;
         let mut before = last_character(&line[..from]);
         let mut at = from;
         let mut chars = Chars(&line[from..]);
         loop {
+            left -= 1;
+            if left == 0 {
+                if stop() {
+                    return Err(Stopped);
+                }
+                left = CHARACTERS_PER_CHECK;
+            }
             if self.here.is_empty() {
                 if found.is_some() {
-                    return found;
+                    return Ok(found);
                 }
                 // Nothing is open: what does not begin like the pattern can
                 // be passed over.
                 if let Some(first) = self.first {
-                    let skip = chars.0.iter().position(|&byte| byte == first)?;
+                    let Some(skip) = chars.0.iter().position(|&byte| byte == first) else {
+                        return Ok(None);
+                    };
                     if skip > 0 {
                         at += skip;
                         chars = Chars(&chars.0[skip..]);
@@ -652,12 +688,12 @@ impl Regex {
             }
             if let Some(found) = &found {
                 if !whole {
-                    return Some(found.clone());
+                    return Ok(Some(found.clone()));
                 }
                 self.next.retain(|open| open.start <= found.start);
             }
             let Some((ch, bytes)) = character else {
-                return found;
+                return Ok(found);
             };
             // What waits for a character takes this one.
             self.here.clear();
@@ -751,8 +787,8 @@ mod tests {
 
     fn found<'a>(pattern: &str, line: &'a str) -> Option<&'a str> {
         let mut regex = Regex::new(&[pattern], Way::Extended, Letters::Exact, Around::Anything).unwrap();
-        let range = regex.find(line.as_bytes(), 0);
-        assert_eq!(regex.is_in(line.as_bytes()), range.is_some());
+        let range = regex.find(line.as_bytes(), 0, &mut || false).unwrap();
+        assert_eq!(regex.is_in(line.as_bytes(), &mut || false), Ok(range.is_some()));
         range.map(|range| &line[range])
     }
 
@@ -780,6 +816,21 @@ mod tests {
         assert_eq!(found("(a*)*b", &line), None);
         assert_eq!(found("(a|aa)+$", &line), Some(line.as_str()));
         assert_eq!(found("(a?){100}b", &line), None);
+    }
+
+    #[test]
+    fn a_long_line_can_be_left() {
+        let mut regex = Regex::new(&["(a*)*b"], Way::Extended, Letters::Exact, Around::Anything).unwrap();
+        let line = "a".repeat(20_000);
+        let mut asked = 0;
+        let mut stop = || {
+            asked += 1;
+            asked == 3
+        };
+        assert_eq!(regex.is_in(line.as_bytes(), &mut stop), Err(Stopped));
+        assert_eq!(asked, 3);
+        // What was left has no part in the next line.
+        assert_eq!(regex.find(b"xaab", 0, &mut || true), Ok(Some(1..4)));
     }
 
     #[test]

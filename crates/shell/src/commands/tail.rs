@@ -19,7 +19,7 @@ pub(super) const TAIL: Command = Command {
   -n <count>  so many lines instead of ten; \"-5\" is the same as \"-n 5\"
   -n +<count> everything from this line on
   -c <count>  bytes instead of lines; 4k is 4 KiB, 2M is 2 MiB
-  -f          go on when something is added to the file, until Ctrl+C
+  -f          go on when something is added to the files, until Ctrl+C
   -q, -v      never print the names of the files, or always",
     run: |shell, arguments, output| ended(tail(shell, arguments, output)),
 };
@@ -57,7 +57,7 @@ fn tail(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         }
     }
     let names = input::names(&options.words, output)?;
-    let mut last = None;
+    let mut followed = Vec::new();
     let mut is_first = true;
     for name in &names {
         let Some(mut input) = Input::open_or_tell(shell, name, output) else {
@@ -81,12 +81,10 @@ fn tail(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         if output.stopped() {
             return Ok(());
         }
-        last = input.file;
+        followed.extend(input.file.filter(|_| follow));
     }
-    match last {
-        Some(file) if follow => print_what_comes(shell, file, output),
-        _ => Ok(()),
-    }
+    print_what_comes(shell, followed, titles, names.len(), output);
+    Ok(())
 }
 
 /// Everything from a certain line or byte on.
@@ -141,26 +139,45 @@ fn print_last(shell: &Shell, wanted: &Wanted, input: &mut Input, output: &mut Ou
     Ok(())
 }
 
-/// Prints what is added to a file from now on.
-fn print_what_comes(shell: &Shell, mut file: input::File, output: &mut Output<'_>) -> Result<(), Told> {
-    let mut printed = file.size;
-    loop {
+/// Prints what is added to the files from now on, until none is left. The
+/// name of one stands in front of it where the last text was from another.
+fn print_what_comes(
+    shell: &Shell,
+    mut files: Vec<input::File>,
+    titles: Titles,
+    count: usize,
+    output: &mut Output<'_>,
+) {
+    let mut last = files.last().map(|file| file.path.clone());
+    while !files.is_empty() {
         output.flush();
         if output.stopped() {
-            return Ok(());
+            break;
         }
         output.env().wait_ms(LOOK_MS);
-        file.size = match output.env().metadata(&file.path) {
-            Ok(entry) => entry.size,
-            Err(error) => return Err(failed(output, &file.shown, error)),
-        };
-        if file.size < printed {
-            output.remark(&format!("tail: {}: it was written anew\n", file.shown));
-            printed = 0;
-        }
-        if file.size > printed {
-            input::copy(&mut Input::part(shell, &file, printed..file.size), output);
-            printed = file.size;
-        }
+        // The size is that of the last look, up to where it is printed.
+        files.retain_mut(|file| {
+            let size = match output.env().metadata(&file.path) {
+                Ok(entry) => entry.size,
+                Err(error) => {
+                    output.error(&file.shown, error);
+                    return false;
+                }
+            };
+            if size < file.size {
+                output.remark(&format!("tail: {}: it was written anew\n", file.shown));
+                file.size = 0;
+            }
+            if size > file.size {
+                if last.as_ref() != Some(&file.path) {
+                    output.end_of_bytes();
+                    titles.print(&file.shown, count, &mut false, output);
+                    last = Some(file.path.clone());
+                }
+                input::copy(&mut Input::part(shell, file, file.size..size), output);
+                file.size = size;
+            }
+            true
+        });
     }
 }

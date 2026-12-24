@@ -13,10 +13,10 @@ use core::fmt;
 
 use duffos_fs::FsError;
 
-use crate::Env;
 use crate::commands::Command;
 use crate::io::{Io, Lost, Source, Target};
-use crate::run::State;
+use crate::run::{Leave, State, run_inside};
+use crate::{Env, Shell};
 
 /// How a command ended that did not do all it was asked for, and one that
 /// was called the wrong way. Zero says that all went well.
@@ -210,6 +210,14 @@ impl<'a> Output<'a> {
                 false
             }
         }
+    }
+
+    /// Runs another command while this one waits for it, with the streams of
+    /// this one. What it changes in the shell does not stay. Answers how it
+    /// ended; after an error nothing else is to run, and the shell is to be
+    /// told so ([`crate::run::Request::Leave`]).
+    pub fn run(&mut self, shell: &Shell, words: &[String]) -> Result<i32, Leave> {
+        run_inside(shell, words, self.env, self.state, &self.io)
     }
 
     fn unreadable<T: Default>(&mut self, (shown, error): (String, FsError)) -> T {

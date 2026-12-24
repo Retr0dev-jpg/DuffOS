@@ -72,16 +72,18 @@ pub(crate) struct Walk {
 }
 
 impl Walk {
-    /// Begins with what was typed. Where that is nothing, it is the current
-    /// folder, which nobody wants to see in front of every name.
-    pub fn new(shell: &Shell, shown: &str, folders_last: bool, output: &mut Output<'_>) -> Result<Self, FsError> {
-        let path = shell.resolve(if shown.is_empty() { "." } else { shown })?;
+    /// Begins with what was typed. `None` is the current folder, which
+    /// nobody has named and nobody wants to see in front of every name. An
+    /// empty name is not: `find "$folder" -delete` with a variable that has
+    /// no value must not mean what happens to be here.
+    pub fn new(shell: &Shell, shown: Option<&str>, folders_last: bool, output: &mut Output<'_>) -> Result<Self, FsError> {
+        let path = shell.resolve(shown.unwrap_or("."))?;
         let (path, _) = stored_path(output.env(), &path)?;
         let mut entry = output.env().metadata(&path)?;
         entry.name = path;
         let thing = Thing {
             folder: None,
-            shown: Some(shown.into()),
+            shown: Some(shown.unwrap_or_default().into()),
             entry: Rc::new(entry),
             depth: 0,
         };

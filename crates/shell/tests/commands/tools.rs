@@ -25,16 +25,16 @@ fn files() -> Vec<(&'static str, Vec<u8>)> {
         ("numbers.txt", b"10\n9\n2\n33\n-5\n2.5\n2.25\n0\n007\n10\n1000\n-50\n"),
         (
             "table.txt",
-            b"bob   red 10\nann blue 9\ncid  red 10\ndan green 100\nann red 2\neve blue 33\n",
+            b"bee   red 10\nant blue 9\ncat  red 10\ndog green 100\nant red 2\nfox blue 33\n",
         ),
-        ("colons.txt", b"root:x:0:Root\nbob:x:100:Bob B\nann:X:20:\nzoe:y:3:Zoe\nann:a:100:Ann\n"),
+        ("colons.txt", b"root:x:0:Root\nbee:x:100:Bee B\nant:X:20:\nyak:y:3:Yak\nant:a:100:Ant\n"),
         ("blanks.txt", b"  b\na\n\n\t c\n d\n\nb\n   a\n"),
         ("latin.txt", b"caf\xe9 one\ngr\xfcn two\n\xff\xfe\nplain\n"),
         ("utf8.txt", "gr\u{fc}n\nGR\u{dc}N\ncaf\u{e9}\n\u{65e5}\u{672c}\u{8a9e} text\n".as_bytes()),
         ("win.txt", b"one\r\ntwo\r\n"),
         ("dots.txt", b"a.b\naxb\na..b\nab\n"),
         ("brackets.txt", b"a\n]\n[a]\na{\n*a\n^\na^b\na$b\n\\\na(\na{x}\n*\n"),
-        ("text.txt", b"the cat sat\nconcatenate\ncat\nmy cats  too\ntomcat\nmail bob@example.org now\n"),
+        ("text.txt", b"the cat sat\nconcatenate\ncat\nmy cats  too\ntomcat\nmail eve@example.org now\n"),
         ("dashes.txt", b"-x\nx\n--\n"),
         ("sub/a.txt", b"one\ntwo\n"),
         ("sub/deep/b.txt", b"three\none\n"),
@@ -73,7 +73,7 @@ fn the_commands_do_what_those_of_gnu_do() {
     let mut wrong = 0;
     let mut env = TestEnv::new();
     let cases = cases(CASES);
-    assert!(cases.len() >= 480, "{} cases", cases.len());
+    assert!(cases.len() >= 530, "{} cases", cases.len());
     for case in cases {
         let (output, status, errors) = run(&mut env, &case.script);
         let output = String::from_utf8_lossy(&output);
@@ -439,7 +439,9 @@ impl Chance {
                 format!("'(' -type f -size {}{size} ')'", self.one_of(&["", "+", "-"]))
             }
             5 => "-empty".into(),
-            6 => self.one_of(&["-print", "-prune", "-prune", "-empty"]).into(),
+            6 => self
+                .one_of(&["-print", "-prune", "-prune", "-empty", "-exec grep -q one {} ';'", "-exec echo '<{}>' ';'", "-exec false ';'"])
+                .into(),
             7 => format!("! {}", self.question(depth - 1)),
             8 => format!("'(' {} ')'", self.question(depth - 1)),
             9 => format!("{} -o {}", self.question(depth - 1), self.question(depth - 1)),
@@ -685,6 +687,19 @@ fn what_is_added_to_a_file_is_followed() {
     env.interrupt_after = Some(16);
     assert_eq!(env.run(&mut shell, "tail -f -n 1 log"), "c\nd\ne\nf\ntail: log: it was written anew\ng\n^C\n");
     assert!(env.waited > 0);
+    // Several, with their names where another one has something new.
+    env.put("/log", b"a\n");
+    env.later = [("/other", "z\n"), ("/log", "c\n"), ("/log", "b\n")]
+        .map(|(path, text)| (path.into(), text.into(), WriteMode::Append))
+        .into();
+    env.interrupt_after = Some(24);
+    assert_eq!(
+        env.run(&mut shell, "tail -f log other"),
+        "==> log <==\na\n\n==> other <==\nx\n==> log <==\nb\nc\n\n==> other <==\nz\n^C\n"
+    );
+    // It ends when nothing is left to be followed.
+    env.quiet(&mut shell, "echo a > gone; gone() { rm gone; tail -f gone; }");
+    assert_eq!(env.run(&mut shell, "tail -f none; echo $?"), "tail: none: no such file or folder\n1\n");
     env.check();
 }
 
@@ -748,7 +763,7 @@ fn the_script_of_the_scenario_is_right() {
     env.put("/samples/hello.app", b"\x7fELF");
     env.put("/docs/shell.txt", include_bytes!("../../../../rootfs/docs/shell.txt"));
     let shown = env.run(&mut shell, "/samples/commands.sh");
-    assert_eq!(shown, "23 are right, 0 are wrong\n");
+    assert_eq!(shown, "25 are right, 0 are wrong\n");
     assert!(env.volume.list("/tmp").unwrap().is_empty());
     env.check();
 }
@@ -793,6 +808,11 @@ fn ctrl_c_stops_them_all() {
         "tail -c +5 big.txt",
         "find / /",
         "grep -r nothing / /",
+        // One line of 100,000 letters.
+        "grep -o x long.txt",
+        "grep -oE 'x(.*z)?' long.txt",
+        "grep -vE '(x?){500}z' long.txt",
+        "find / -exec true \\;",
         "seq 1000000",
         "cp big.txt long.txt",
         "yes=1; while true; do :; done",
@@ -822,6 +842,12 @@ fn large_files_do_not_take_all_memory() {
     env.put("/line", &b"0123456789".repeat(600_000));
     let lines: String = (0..500_000u64).map(|number| format!("{:011}\n", number * 7919 % 500_000)).collect();
     env.put("/lines", lines.as_bytes());
+    let long = |shell: &mut Shell, env: &mut TestEnv, name: &str, first: &str| {
+        env.quiet(shell, &format!("{name}='{first}'; while [ ${{#{name}}} -lt 250000 ]; do {name}=${name}${name}; done"));
+    };
+    long(&mut shell, &mut env, "long", "a");
+    long(&mut shell, &mut env, "empty", "\n");
+    long(&mut shell, &mut env, "dates", "%c");
     for (line, answer) in [
         ("head -n 1 line", ENOUGH),
         ("tail -n 1 line", ENOUGH),
@@ -840,6 +866,16 @@ fn large_files_do_not_take_all_memory() {
         ("head -n -400000 < lines", NO_MEMORY),
         ("tail -n 400000 < lines", NO_MEMORY),
         ("grep -B 1000000 nothing lines", NO_MEMORY),
+        // What stands in the words of a command can be a million characters.
+        ("grep -F \"$long\" lines", ": the pattern is too long\n"),
+        ("grep -e a -e \"$empty\" lines", ": the pattern is too long\n"),
+        ("grep -E \"[$long]\" lines", ": the pattern is too long\n"),
+        ("find line -name \"$long\"", ENOUGH),
+        ("find line -name \"$long*\"", ": the pattern is too long (more than 1024 characters)\n"),
+        ("find line -name \"[$long]\"", ": the pattern is too long (more than 1024 characters)\n"),
+        ("date \"+$dates\"", ENOUGH),
+        ("printf \"$dates\"", ENOUGH),
+        ("case x in \"$long\") echo no;; esac", ENOUGH),
     ] {
         let call = format!("{line} > out 2> errors");
         let (_, most) = most_during(|| env.quiet(&mut shell, &call));

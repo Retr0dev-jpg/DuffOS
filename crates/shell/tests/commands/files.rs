@@ -171,6 +171,22 @@ fn the_second_of_two_files_with_one_name_stays_where_it_is() {
     env.check();
 }
 
+/// Two folders with one name become one, in which the last file with a name
+/// counts.
+#[test]
+fn two_folders_become_one() {
+    let (mut env, mut shell) = work();
+    env.quiet(&mut shell, "mkdir one two one/in two/in to; echo 1 > one/in/a; echo 1 > one/b; echo 2 > two/in/A; echo 2 > two/in/c");
+    env.quiet(&mut shell, "echo old > to/b; cp -r one/. two/. to");
+    assert_eq!(env.run(&mut shell, "grep -r . to"), "to/b:1\nto/in/a:2\nto/in/c:2\n");
+    env.quiet(&mut shell, "rm -rf to; mkdir to; cp -r one/in two/in to");
+    assert_eq!(env.run(&mut shell, "grep -r . to"), "to/in/a:2\nto/in/c:2\n");
+    // Moving never does that.
+    assert_eq!(env.run(&mut shell, "mkdir x; mv one/in two/in x"), "mv: two/in: something else has just become x/in\n");
+    assert_eq!(env.run(&mut shell, "find x two"), "x\nx/in\nx/in/a\ntwo\ntwo/in\ntwo/in/A\ntwo/in/c\n");
+    env.check();
+}
+
 #[test]
 fn a_folder_is_added_to_one_that_is_there() {
     let (mut env, mut shell) = work();
@@ -220,15 +236,14 @@ fn things_get_other_names_and_places() {
 #[test]
 fn touch_makes_files_and_gives_them_a_new_time() {
     let (mut env, mut shell) = work();
-    // The clock of these tests stands still, so the time of "a.txt" is made
-    // an old one by hand.
-    let old = env.volume.metadata("/work/a.txt").unwrap().modified;
-    assert!(old.is_some());
+    // Ten minutes later the files are old, but for those that are touched.
+    env.waited = 10 * 60 * 1000;
     env.quiet(&mut shell, "touch new.txt a.txt");
+    assert_eq!(env.run(&mut shell, "find . -type f -mmin -5; date -r a.txt +%T"), "./a.txt\n./new.txt\n15:19:26\n");
+    assert_eq!(env.run(&mut shell, "find . -newer b.txt -type f"), "./a.txt\n./new.txt\n");
     assert_eq!(env.run(&mut shell, "touch sub"), "touch: sub: is a folder\n");
     assert_eq!(env.get("/work/new.txt"), b"");
     assert_eq!(env.get("/work/a.txt"), b"one\n");
-    assert_eq!(env.run(&mut shell, "find new.txt -mmin -1"), "new.txt\n");
     env.quiet(&mut shell, "touch -c none.txt");
     assert!(!env.exists("/work/none.txt"));
     env.check();
@@ -260,6 +275,8 @@ fn a_folder_is_only_removed_after_a_yes() {
     env.put("/work/clean.sh", b"rm -r x\n");
     env.quiet(&mut shell, "./clean.sh");
     env.quiet(&mut shell, "rm -rf y none");
+    env.quiet(&mut shell, "rm -f; rm -rf $none");
+    assert_eq!(env.run(&mut shell, "echo $?"), "0\n");
     env.quiet(&mut shell, "rm -r -f z none");
     assert_eq!(tree(&mut env, &mut shell), "b.txt clean.sh ");
     env.check();
@@ -296,12 +313,70 @@ fn find_asks_what_was_typed() {
     // volume, and what is found comes in the order of the alphabet.
     assert_eq!(env.run(&mut shell, "find . -name 'A*'"), "./a.txt\n./sub/a.txt\n");
     assert_eq!(env.run(&mut shell, "find /WORK -name c.txt"), "/WORK/sub/deep/c.txt\n");
-    // The clock says 15:09:26.
-    env.clock.as_mut().unwrap().day += 2;
-    env.quiet(&mut shell, "touch b.txt");
-    assert_eq!(env.run(&mut shell, "find . -mtime 2 -type f"), "./a.txt\n./b.txt\n./sub/a.txt\n./sub/deep/c.txt\n");
+    // Where nobody knows what time it is, nothing has an age.
     env.clock = None;
-    env.quiet(&mut shell, "find . -mtime 2");
+    env.quiet(&mut shell, "find . -mtime 0");
+    // A variable that has no value is not the folder one happens to be in.
+    let before = tree(&mut env, &mut shell);
+    for line in ["find \"$none\" -delete", "find \"\" sub/none"] {
+        assert!(env.run(&mut shell, line).starts_with("find: \"\": invalid name\n"), "{line}");
+        assert_eq!(env.run(&mut shell, "echo $?"), "1\n");
+    }
+    assert_eq!(env.run(&mut shell, "grep -r one \"\"; grep -c one \"\""), "grep: \"\": invalid name\n".repeat(2));
+    assert_eq!(tree(&mut env, &mut shell), before);
+    env.check();
+}
+
+/// Which files are found is what GNU finds for files of these ages.
+#[test]
+fn find_knows_how_old_things_are() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "mkdir w; cd w");
+    let mut hold = |unit: u64, question: &str, ages: &[u64], cases: &[(&str, &[u64])]| {
+        env.quiet(&mut shell, "rm -f *");
+        let now = 10 * 24 * 60 * 60;
+        for age in ages {
+            env.waited = (now - age) * 1000;
+            env.quiet(&mut shell, &format!("touch {age}"));
+        }
+        env.waited = now * 1000;
+        for (number, found) in cases {
+            let shown = env.run(&mut shell, &format!("find * {question} {number}"));
+            let mut shown: Vec<u64> = shown.lines().map(|line| line.parse().unwrap()).collect();
+            shown.sort_unstable();
+            assert_eq!(shown, *found, "{question} {number}, in units of {unit} seconds");
+        }
+    };
+    hold(
+        60,
+        "-mmin",
+        &[0, 2, 58, 60, 62, 118, 120, 122, 180],
+        &[
+            ("-0", &[]),
+            ("0", &[]),
+            ("+0", &[0, 2, 58, 60, 62, 118, 120, 122, 180]),
+            ("-1", &[0, 2, 58]),
+            ("1", &[0, 2, 58]),
+            ("+1", &[60, 62, 118, 120, 122, 180]),
+            ("-2", &[0, 2, 58, 60, 62, 118]),
+            ("2", &[60, 62, 118]),
+            ("+2", &[120, 122, 180]),
+        ],
+    );
+    hold(
+        24 * 60 * 60,
+        "-mtime",
+        &[100, 86_300, 86_500, 172_700, 172_900, 259_300],
+        &[
+            ("0", &[100, 86_300]),
+            ("+0", &[86_500, 172_700, 172_900, 259_300]),
+            ("-1", &[100, 86_300]),
+            ("1", &[86_500, 172_700]),
+            ("+1", &[172_900, 259_300]),
+            ("-2", &[100, 86_300, 86_500, 172_700]),
+            ("2", &[172_900]),
+        ],
+    );
     env.check();
 }
 
@@ -313,15 +388,17 @@ fn find_runs_commands_for_what_it_found() {
     // Whatever stands in a name stays one word.
     assert_eq!(env.run(&mut shell, "find 'a b' -type f -exec cat {} \\;"), "odd\n");
     assert_eq!(env.run(&mut shell, "find 'a b' -type f -exec echo '<{}>' \\;"), "<a b/$HOME 'x'.txt>\n");
-    // Files that are renamed or made meanwhile change nothing: everything is
-    // found by then.
+    // A folder is read before anything happens to what is in it, so what is
+    // renamed or made there meanwhile is not found again.
     env.quiet(&mut shell, "find . -name '*.txt' -exec mv {} {}.old \\;");
     assert_eq!(env.run(&mut shell, "find . -name '*.old' | wc -l"), "5\n");
-    // How the commands end is how it ends.
-    env.quiet(&mut shell, "find sub -type f -exec grep -q three {} \\;");
-    assert_eq!(env.run(&mut shell, "echo $?"), "1\n");
-    env.quiet(&mut shell, "find sub -name a.txt.old -exec grep -q three {} \\;");
+    // How a command ends is the answer: only what it fits for is printed, or
+    // removed.
+    env.quiet(&mut shell, "find sub -type f -exec grep -q three {} \\; ! -name a.txt.old");
     assert_eq!(env.run(&mut shell, "echo $?"), "0\n");
+    env.quiet(&mut shell, "mkdir trash; echo keep > trash/1; echo old > trash/2; echo keep > trash/3");
+    assert_eq!(env.run(&mut shell, "find trash -type f -exec grep -q old {} \\; -print -delete"), "trash/2\n");
+    assert_eq!(env.run(&mut shell, "find trash -type f; rm -rf trash"), "trash/1\ntrash/3\n");
     // One call for all, and functions and programs work too.
     env.quiet(&mut shell, "count() { echo $#; }");
     assert_eq!(env.run(&mut shell, "find . -type f -exec count {} +"), "5\n");
@@ -330,6 +407,44 @@ fn find_runs_commands_for_what_it_found() {
     assert_eq!(env.run(&mut shell, "find hello.app -exec ./hello.app {} \\;"), "hello\n");
     assert_eq!(env.started[0].1, ["hello.app"]);
     assert_eq!(env.run(&mut shell, "find . -name b.txt.old -exec nothing {} \\;"), "nothing: unknown command (type \"help\" for the list)\n");
+    // What a command changes in the shell stays with it.
+    env.quiet(&mut shell, "find sub -type d -exec cd {} \\; -exec exit 3 \\; -exec export x=1 \\;");
+    assert_eq!(env.run(&mut shell, "pwd; echo $x."), "/work\n.\n");
+    // Somebody is there to be asked, as without find.
+    env.typed = vec!["n".into(), "y".into()];
+    env.quiet(&mut shell, "mkdir x y x/x y/y");
+    assert_eq!(
+        asks(&mut env, &mut shell, "find x y -maxdepth 0 -exec rm -r {} \\;"),
+        "rm: remove \"x\" with everything in it? (y/n) rm: remove \"y\" with everything in it? (y/n) "
+    );
+    assert!(!env.exists("/work/x") && env.exists("/work/y/y"));
+    env.check();
+}
+
+/// A program is not started with more than the system hands over, and what
+/// ends a command ends the search as well.
+#[test]
+fn find_runs_as_many_commands_as_it_takes() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "mkdir w; count() { echo $#; }");
+    env.put("/list.app", b"\x7fELF");
+    let name = "n".repeat(90);
+    env.quiet(&mut shell, &format!("for i in $(seq 200); do echo > w/${{i}}{name}; done"));
+    env.quiet(&mut shell, "find w -type f -exec ./list.app --all {} +");
+    let words: Vec<_> = env.started.iter().map(|(_, words)| words.len() - 1).collect();
+    assert_eq!((words.iter().sum::<usize>(), words.len()), (200, 4), "{words:?}");
+    for (_, words) in &env.started {
+        assert!(words[0] == "--all" && words.iter().map(|word| word.len() + 1).sum::<usize>() < 8 * 1024);
+    }
+    // For the shell itself there is no such limit.
+    assert_eq!(env.run(&mut shell, "find w -type f -exec count {} +"), "200\n");
+    assert_eq!(env.run(&mut shell, "find w -type f -exec false {} +; echo $?"), "1\n");
+    // Ctrl+C, and a function that calls itself.
+    env.interrupt_after = Some(9);
+    assert_eq!(env.run(&mut shell, "find w -exec sleep 1d \\;; echo no"), "^C\n");
+    env.quiet(&mut shell, "again() { find / -exec again \\;; }");
+    let shown = env.run(&mut shell, "again; echo no");
+    assert!(shown.starts_with("too many") && shown.lines().count() == 1, "{shown:.300}");
     env.check();
 }
 

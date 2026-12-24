@@ -240,6 +240,14 @@ impl Source {
         Some(file.size - file.offset + (self.buffer.len() - self.at) as u64)
     }
 
+    /// Goes to the end without reading.
+    pub fn skip(&mut self) {
+        self.at = self.buffer.len();
+        if let Some(file) = &mut self.file {
+            file.offset = file.size;
+        }
+    }
+
     /// Hands out bytes. Zero says that there are no more. The error comes
     /// with the name of the file.
     pub fn read(&mut self, target: &mut [u8], env: &mut dyn Env) -> Result<usize, (String, FsError)> {

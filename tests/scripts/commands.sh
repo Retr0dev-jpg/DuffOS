@@ -52,11 +52,16 @@ is find "$(find . -type f | tail -n 5)" './moved/deep/other.txt
 is size "$(find . -empty) $(find . -size +20c -name 'O*')" './empty.txt ./moved/deep/other.txt'
 is each "$(find moved -type f -exec basename {} .txt \;)" 'other
 open'
+is answer "$(find . -type f -exec grep -q 'no end' {} \; -print)" './moved/open.txt
+./sub/open.txt'
 is recursive "$(grep -rl 'no end' .)" './moved/open.txt
 ./sub/open.txt'
 is copy "$(sort sub/deep/copy.txt fruit.txt | uniq -u)" ''
 find moved -name open.txt -delete
 is delete "$(find moved | wc -l)" 3
+nowhere=
+is nowhere "$(find "$nowhere" -delete 2> /dev/null || echo refused; cat one.txt)" 'refused
+both'
 is path "$(dirname /docs/shell.txt) $(basename /docs/shell.txt .txt)" '/docs shell'
 is docs "$(grep -c '^Command Prompt$' /docs/shell.txt)" 1
 

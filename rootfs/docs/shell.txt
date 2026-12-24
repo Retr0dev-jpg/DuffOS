@@ -77,8 +77,7 @@ For files and text:
   - cp and mv never replace a folder. A file that takes the place of
     another one does so in one step, when it is whole.
   - find compares names without regard to large and small letters, as the
-    disk does, and lists them in the order of the alphabet. What stands
-    behind -exec runs when everything has been found.
+    disk does, and lists them in the order of the alphabet.
   - grep takes a file from Windows for what it shows, without the sign
     that such a file has at the end of its lines. It knows no \1.
   - Characters are counted where others count bytes: sort -k 1.3, uniq -w.
@@ -93,6 +92,9 @@ For files and text:
                                remove the large ones
   find . -name '*.txt' -exec cp {} /backup \;
                                copy all of them to one folder
+  find . -type f -exec grep -q draft {} \; -print
+                               print the files with that word in them:
+                               how grep ends is the answer
 
 Output can be written to a file:
 
@@ -139,8 +141,8 @@ Names of many files:
 
 Variables:
 
-  name=Ada                    no blanks around the "="
-  echo "Hello $name"          Hello Ada
+  name=Anna                   no blanks around the "="
+  echo "Hello $name"          Hello Anna
   echo 'Hello $name'          Hello $name
   now=$(cat /tmp/time.txt)    what a command writes, as a value
   echo $((3 * (4 + 5)))       27: whole numbers, with the signs of C
@@ -174,7 +176,7 @@ Decisions and loops:
   esac
 
   greet() { echo "Hello $1"; }
-  greet Ada
+  greet Anna
 
   While something is not finished, the prompt is "> ". Ctrl+C gets out of
   it, and ends a loop that runs.
@@ -209,7 +211,7 @@ Scripts:
   its first line begins with "#!". It is started like a program:
 
   notepad hello.sh             write: echo "Hello $1, one of $#"
-  hello.sh Ada                 Hello Ada, one of 1
+  hello.sh Anna                Hello Anna, one of 1
 
   $1, $2... are the words behind the name, "$@" is all of them, $# how
   many there are, and $0 the name of the script. A "#" at the beginning of
@@ -219,7 +221,7 @@ Scripts:
 
   /Home/.profile runs whenever a prompt begins, if you make one.
 
-  /System/Apps/prompt.app hello.sh Ada    in a window of its own
+  /System/Apps/prompt.app hello.sh Anna   in a window of its own
   /System/Apps/prompt.app -c "ls; pwd"    the same with commands
 
   The language is that of "sh" on other systems. Not there yet: "&" for

@@ -8,6 +8,7 @@ use duffos_net::time::{Date, Zone};
 
 use super::{Command, ended};
 use crate::Shell;
+use crate::input::PIECE_BYTES;
 use crate::options::{Options, Told, failed, wrong};
 use crate::output::Output;
 
@@ -78,7 +79,7 @@ impl Moment {
     fn week(&self) -> (i64, i64) {
         let thursday = self.day_of_year() - (self.day_of_week() + 6) % 7 + 3;
         let year = self.date.year;
-        let length = |year: u16| match (first_day(year), first_day(year + 1)) {
+        let length = |year: u16| match (first_day(year), year.checked_add(1).and_then(first_day)) {
             (Some(start), Some(end)) => (end - start) / DAY_SECONDS,
             _ => 365,
         };
@@ -98,11 +99,24 @@ impl Moment {
         format!("{sign}{:02}{between}{:02}", minutes / 60, minutes % 60)
     }
 
-    /// Adds the text for a form.
-    fn write(&self, form: &str, to: &mut String) {
+    /// Prints the text for a form, which can be many times as long.
+    fn print(&self, form: &str, output: &mut Output<'_>) {
+        let mut text = String::new();
+        self.write(form, &mut text, &mut |text| {
+            if text.len() >= PIECE_BYTES {
+                output.text(&core::mem::take(text));
+            }
+        });
+        text.push('\n');
+        output.text(&text);
+    }
+
+    /// Adds the text for a form. `now_and_then` can take away what is there.
+    fn write(&self, form: &str, to: &mut String, now_and_then: &mut dyn FnMut(&mut String)) {
         let date = &self.date;
         let mut signs = form.chars();
         while let Some(sign) = signs.next() {
+            now_and_then(to);
             if sign != '%' {
                 to.push(sign);
                 continue;
@@ -132,7 +146,7 @@ impl Moment {
             let half = if hour < 12 { "AM" } else { "PM" };
             let whole = |form: &str| {
                 let mut text = String::new();
-                self.write(form, &mut text);
+                self.write(form, &mut text, &mut |_| {});
                 text
             };
             let text = match kind {
@@ -258,9 +272,6 @@ fn date(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         output.failure("the clock of the computer cannot be read");
         return Err(Told);
     };
-    let mut text = String::new();
-    moment.write(form, &mut text);
-    text.push('\n');
-    output.text(&text);
+    moment.print(form, output);
     Ok(())
 }

@@ -292,11 +292,16 @@ fn copy(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output<'_>
     if way.is_the_same {
         return Err(failed(output, shown, "a copy of it cannot have the same name"));
     }
-    wish.refuse_second(&way, shown, output)?;
+    // Two folders with one name become one. What is in the second one takes
+    // the place of what is in the first: whoever writes "cp -r all/. mine/. to"
+    // means just that.
     if way.is_folder && way.there.is_some() {
         add_to_folder(&way, shown, wish, output)?;
-    } else if !copy_one(&way.from, &way.to, &way.to_shown, way.there.as_ref(), wish, output, shown)? {
-        return Ok(());
+    } else {
+        wish.refuse_second(&way, shown, output)?;
+        if !copy_one(&way.from, &way.to, &way.to_shown, way.there.as_ref(), wish, output, shown)? {
+            return Ok(());
+        }
     }
     wish.done(&way);
     Ok(())

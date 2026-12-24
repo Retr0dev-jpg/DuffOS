@@ -104,6 +104,12 @@ impl Input {
         self.source.borrow().left_in_the_file()
     }
 
+    /// Leaves out what is still to come: whoever reads behind this command
+    /// is to find nothing.
+    pub fn skip(&mut self) {
+        self.source.borrow_mut().skip();
+    }
+
     /// Reads the next piece. Zero says that there is no more, that the rest
     /// could not be read, which was told then, or that the command is to stop.
     pub fn read(&mut self, buffer: &mut [u8], output: &mut Output<'_>) -> usize {
@@ -114,7 +120,7 @@ impl Input {
     /// Nothing, for the same reasons.
     pub fn line(&mut self, output: &mut Output<'_>) -> Option<Vec<u8>> {
         // A line can be as long as the file.
-        let most = self.memory.left().min(MAX_KEPT);
+        let most = self.memory.left().clamp(1, MAX_KEPT);
         let line = self.piece_of_a_line(most, output)?;
         if line.len() == most && line.last() != Some(&b'\n') {
             output.failure(NO_MEMORY);
@@ -130,7 +136,7 @@ impl Input {
             return None;
         }
         self.lines += 1;
-        let line = output.read_line_from(&self.source, most.max(1));
+        let line = output.read_line_from(&self.source, most);
         (!line.is_empty()).then_some(line)
     }
 }

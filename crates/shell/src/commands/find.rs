@@ -10,13 +10,13 @@ use duffos_net::time::Date;
 
 use super::rm::{self, RemoveError};
 use super::{Command, ended};
-use crate::Shell;
 use crate::glob::{Letters, Pattern};
 use crate::memory::{NO_MEMORY, Room, size_of_words};
 use crate::options::{Told, count, failed, wrong};
-use crate::output::Output;
-use crate::run::Request;
+use crate::output::{FAILED, Output};
+use crate::run::{Leave, Request};
 use crate::walk::{Thing, Walk};
+use crate::{Shell, names_a_program};
 
 pub(super) const FIND: Command = Command {
     name: "find",
@@ -38,14 +38,18 @@ pub(super) const FIND: Command = Command {
   What is done with what was found, where nothing is printed otherwise:
   -print              print the path
   -delete             delete it for good
-  -exec <command> {} \\;  run a command for each when all are found; {} is
-                      the path, and with + for \\; there is one command for
-                      all of them",
+  -exec <command> {} \\;  run a command for it, {} is the path; that it ends
+                      well is the answer, so -exec grep -q a {} \\; -print
+                      prints the files with an a in them. With + for \\;
+                      there is one command for all, when all are found",
     run: |shell, arguments, output| ended(find(shell, arguments, output)),
 };
 
 /// The most brackets and `!` that can stand inside of each other.
 const MAX_DEPTH: usize = 32;
+/// So many bytes of paths a program gets at once: the system hands over no
+/// more than 8 KiB, and the other words of the command have to fit as well.
+const MAX_PATHS: usize = 6 * 1024;
 
 /// How something is compared with a number.
 #[derive(Clone, Copy)]
@@ -75,7 +79,7 @@ impl Than {
 }
 
 /// A question about something that was found, or something to do with it,
-/// which is a question that is always answered with yes.
+/// which is a question as well: whether it has worked.
 enum Question {
     Name(Pattern),
     Path(Pattern),
@@ -92,7 +96,7 @@ enum Question {
     Prune,
     Print,
     Delete,
-    /// Puts a command together: its number in [`Search::commands`].
+    /// Runs a command: its number in [`Search::commands`].
     Run(usize),
     Not(Box<Question>),
     Both(Vec<Question>),
@@ -104,7 +108,13 @@ struct ForEach {
     words: Vec<String>,
     /// There is only one for all paths, which come at its end.
     once: bool,
+    /// The paths it has not run for yet.
     paths: Vec<String>,
+    room: Room,
+    /// The most bytes of them that are handed over at once, and how many
+    /// there are.
+    most: usize,
+    bytes: usize,
 }
 
 /// Reads the questions.
@@ -115,9 +125,7 @@ struct Reader<'a, 'o> {
     depth: usize,
     /// Something is done with what is found, so it is not printed as well.
     does_something: bool,
-    folders_last: bool,
-    least_depth: usize,
-    most_depth: usize,
+    limits: Limits,
     commands: Vec<ForEach>,
 }
 
@@ -178,7 +186,7 @@ impl Reader<'_, '_> {
             }
             "-delete" => {
                 self.does_something = true;
-                self.folders_last = true;
+                self.limits.folders_last = true;
                 Question::Delete
             }
             "-exec" => {
@@ -186,7 +194,7 @@ impl Reader<'_, '_> {
                 self.command()?
             }
             "-depth" => {
-                self.folders_last = true;
+                self.limits.folders_last = true;
                 Question::Both(Vec::new())
             }
             "-name" | "-iname" | "-path" | "-ipath" | "-type" | "-size" | "-newer" | "-mtime" | "-mmin" | "-maxdepth"
@@ -240,7 +248,7 @@ impl Reader<'_, '_> {
             _ => {
                 let depth = number(value).map(|depth| usize::try_from(depth).unwrap_or(usize::MAX));
                 depth.map(|depth| {
-                    let limit = if word == "-maxdepth" { &mut self.most_depth } else { &mut self.least_depth };
+                    let limit = if word == "-maxdepth" { &mut self.limits.most_depth } else { &mut self.limits.least_depth };
                     *limit = depth;
                     Question::Both(Vec::new())
                 })
@@ -259,10 +267,14 @@ impl Reader<'_, '_> {
         let once = self.words[end] == "+";
         let words = self.words[..if once { end - 1 } else { end }].to_vec();
         self.words = &self.words[end + 1..];
+        let is_program = !self.shell.functions.contains_key(&words[0]) && names_a_program(&words[0]);
         self.commands.push(ForEach {
             words,
             once,
             paths: Vec::new(),
+            room: self.shell.memory.hold(0),
+            most: if is_program { MAX_PATHS } else { usize::MAX },
+            bytes: 0,
         });
         Ok(Question::Run(self.commands.len() - 1))
     }
@@ -286,11 +298,10 @@ struct Search<'a> {
     shell: &'a Shell,
     now: Option<i64>,
     commands: Vec<ForEach>,
-    /// The commands that are to run when everything is found.
-    calls: Vec<Vec<String>>,
-    room: Room,
     /// What is in the folder that is looked at is of no interest.
     prune: bool,
+    /// A command has said that nothing else is to run.
+    leave: Option<Leave>,
 }
 
 impl Search<'_> {
@@ -316,7 +327,7 @@ impl Search<'_> {
             Question::Newer(than) => entry.modified > *than,
             Question::Days(than) => self.age(thing).is_some_and(|age| than.holds(age / (24 * 60 * 60))),
             Question::Minutes(than) => self.age(thing).is_some_and(|age| {
-                than.holds(if matches!(than, Than::Less(_)) { age / 60 } else { age.div_ceil(60) })
+                than.holds(age / 60 + u64::from(!matches!(than, Than::Less(_))))
             }),
             Question::Prune => {
                 self.prune = true;
@@ -337,10 +348,7 @@ impl Search<'_> {
                 }
                 deleted.is_ok()
             }
-            Question::Run(index) => {
-                self.run(*index, thing.shown(), output)?;
-                true
-            }
+            Question::Run(index) => self.run(*index, thing.shown(), output)?,
             Question::Not(question) => !self.answer(question, thing, output)?,
             Question::Both(questions) => {
                 for question in questions {
@@ -366,22 +374,89 @@ impl Search<'_> {
         Some(u64::try_from(self.now? - seconds(thing.entry.modified?)?).unwrap_or(0))
     }
 
-    /// Puts a command together for something that was found.
-    fn run(&mut self, index: usize, shown: String, output: &mut Output<'_>) -> Result<(), Told> {
+    /// Runs a command for something that was found, or keeps the path for
+    /// the one that is there for all. Whether it has ended well, as far as
+    /// that is known.
+    fn run(&mut self, index: usize, shown: String, output: &mut Output<'_>) -> Result<bool, Told> {
         let command = &mut self.commands[index];
-        let words = if command.once {
-            command.paths.push(shown);
-            &command.paths[command.paths.len() - 1..]
-        } else {
-            self.calls.push(command.words.iter().map(|word| word.replace("{}", &shown)).collect());
-            &self.calls[self.calls.len() - 1]
-        };
-        if self.room.take(size_of_words(words)) {
+        if !command.once {
+            let words: Vec<_> = command.words.iter().map(|word| word.replace("{}", &shown)).collect();
+            return Ok(self.start(&words, output)? == 0);
+        }
+        if command.bytes + shown.len() >= command.most {
+            self.run_for_all(index, output)?;
+        }
+        let command = &mut self.commands[index];
+        // One more for the end of the word.
+        command.bytes += shown.len() + 1;
+        if !command.room.take(size_of_words(core::slice::from_ref(&shown))) {
+            output.failure(NO_MEMORY);
+            return Err(Told);
+        }
+        command.paths.push(shown);
+        Ok(true)
+    }
+
+    /// Runs a command for the paths that were kept for it.
+    fn run_for_all(&mut self, index: usize, output: &mut Output<'_>) -> Result<(), Told> {
+        let command = &mut self.commands[index];
+        if command.paths.is_empty() {
             return Ok(());
         }
-        output.failure(NO_MEMORY);
-        Err(Told)
+        let mut words = command.words.clone();
+        words.append(&mut command.paths);
+        command.room = self.shell.memory.hold(0);
+        command.bytes = 0;
+        // Nobody can ask for the answer, so it is how the search ends.
+        if self.start(&words, output)? != 0 {
+            output.set_status(FAILED);
+        }
+        Ok(())
     }
+
+    fn start(&mut self, words: &[String], output: &mut Output<'_>) -> Result<i32, Told> {
+        output.run(self.shell, words).map_err(|leave| {
+            self.leave = Some(leave);
+            Told
+        })
+    }
+
+    /// Goes through everything at these paths, and in them.
+    fn all(&mut self, paths: &[String], question: &Question, limits: &Limits, output: &mut Output<'_>) -> Result<(), Told> {
+        for path in paths {
+            let mut walk = match Walk::new(self.shell, Some(path), limits.folders_last, output) {
+                Ok(walk) => walk,
+                Err(error) => {
+                    output.error(path, error);
+                    continue;
+                }
+            };
+            walk.most_depth = limits.most_depth;
+            while let Some(thing) = walk.next(output) {
+                self.prune = false;
+                if thing.depth >= limits.least_depth {
+                    self.answer(question, &thing, output)?;
+                }
+                if self.prune {
+                    walk.skip();
+                }
+            }
+        }
+        for index in 0..self.commands.len() {
+            if output.stopped() {
+                break;
+            }
+            self.run_for_all(index, output)?;
+        }
+        Ok(())
+    }
+}
+
+/// How the search goes through a folder.
+struct Limits {
+    folders_last: bool,
+    least_depth: usize,
+    most_depth: usize,
 }
 
 fn find(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
@@ -400,9 +475,11 @@ fn find(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         output: &mut *output,
         depth: 0,
         does_something: false,
-        folders_last: false,
-        least_depth: 0,
-        most_depth: usize::MAX,
+        limits: Limits {
+            folders_last: false,
+            least_depth: 0,
+            most_depth: usize::MAX,
+        },
         commands: Vec::new(),
     };
     let mut question = if words.is_empty() { Question::Both(Vec::new()) } else { reader.either()? };
@@ -412,48 +489,18 @@ fn find(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     if !reader.does_something {
         question = Question::Both(alloc::vec![question, Question::Print]);
     }
-    let (least_depth, most_depth, folders_last) = (reader.least_depth, reader.most_depth, reader.folders_last);
+    let limits = reader.limits;
     let mut search = Search {
         shell,
         commands: reader.commands,
         now: output.env().clock().and_then(seconds),
-        calls: Vec::new(),
-        room: shell.memory.hold(0),
         prune: false,
+        leave: None,
     };
     let here = [String::from(".")];
-    for path in if paths.is_empty() { &here } else { paths } {
-        let mut walk = match Walk::new(shell, path, folders_last, output) {
-            Ok(walk) => walk,
-            Err(error) => {
-                output.error(path, error);
-                continue;
-            }
-        };
-        walk.most_depth = most_depth;
-        while let Some(thing) = walk.next(output) {
-            search.prune = false;
-            if thing.depth >= least_depth {
-                search.answer(&question, &thing, output)?;
-            }
-            if search.prune {
-                walk.skip();
-            }
-        }
+    let result = search.all(if paths.is_empty() { &here } else { paths }, &question, &limits, output);
+    if let Some(leave) = search.leave {
+        shell.request = Some(Request::Leave(leave));
     }
-    let Search {
-        mut calls,
-        commands,
-        room,
-        ..
-    } = search;
-    for command in commands.into_iter().filter(|command| !command.paths.is_empty()) {
-        let mut words = command.words;
-        words.extend(command.paths);
-        calls.push(words);
-    }
-    if !calls.is_empty() {
-        shell.request = Some(Request::Calls { calls, _room: room });
-    }
-    Ok(())
+    result
 }

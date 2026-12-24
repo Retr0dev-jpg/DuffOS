@@ -116,7 +116,10 @@ fn wc(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
         };
         let counts = match input.size() {
             // The volume knows how long a file is.
-            Some(size) if shown == [false, false, false, true] => [0, 0, 0, size],
+            Some(size) if shown == [false, false, false, true] => {
+                input.skip();
+                [0, 0, 0, size]
+            }
             _ => {
                 let mut counter = Counter::default();
                 loop {

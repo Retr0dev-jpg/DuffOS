@@ -5,7 +5,7 @@ option features test-mirror,start-windows
 option add-file tests/scripts/commands.sh /samples/commands.sh
 wait-serial "shell? /> " 120
 line "samples/commands.sh; echo code $?; ls /tmp"
-wait-serial "shell| 23 are right, 0 are wrong" 120
+wait-serial "shell| 25 are right, 0 are wrong" 120
 wait-serial "shell| code 0" 20
 wait-serial "shell? /> " 20
 
@@ -48,8 +48,14 @@ wait-serial "shell? /> " 20
 line "printf 'Your name: '; read name; printf 'Hello %s!\\n' $name"
 wait-serial "shell| Your name: " 20
 wait-serial "shell? " 20
-line "Ada"
-wait-serial "shell| Hello Ada!" 20
+line "Anna"
+wait-serial "shell| Hello Anna!" 20
+wait-serial "shell? /> " 20
+
+# A line that is longer than what the tests are told of one.
+line "seq -s , 2000 | tee long.txt; wc -c < long.txt; rm long.txt"
+wait-serial "shell| 1,2,3,4,5,6,7" 20
+wait-serial "shell| 8893" 20
 wait-serial "shell? /> " 20
 
 # Those that wait are ended by Ctrl+C.

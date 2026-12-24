@@ -442,6 +442,14 @@ cat words.txt | wc -c - noend.txt
      81 -
      24 noend.txt
     105 total
+%%
+{ wc -c; cat; } < sub/a.txt
+%= 0
+8
+%%
+{ wc -l; cat; } < sub/a.txt
+%= 0
+2
 
 # sort
 %%
@@ -686,174 +694,174 @@ b
 %%
 sort -k 2 table.txt
 %= 0
-bob   red 10
-cid  red 10
-eve blue 33
-ann blue 9
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+fox blue 33
+ant blue 9
+dog green 100
+ant red 2
 %%
 sort -k2,2 table.txt
 %= 0
-bob   red 10
-cid  red 10
-ann blue 9
-eve blue 33
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+ant blue 9
+fox blue 33
+dog green 100
+ant red 2
 %%
 sort -k 2,2 -k 1,1 table.txt
 %= 0
-bob   red 10
-cid  red 10
-ann blue 9
-eve blue 33
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+ant blue 9
+fox blue 33
+dog green 100
+ant red 2
 %%
 sort -k3n table.txt
 %= 0
-ann red 2
-ann blue 9
-bob   red 10
-cid  red 10
-eve blue 33
-dan green 100
+ant red 2
+ant blue 9
+bee   red 10
+cat  red 10
+fox blue 33
+dog green 100
 %%
 sort -k3,3nr -k1 table.txt
 %= 0
-dan green 100
-eve blue 33
-bob   red 10
-cid  red 10
-ann blue 9
-ann red 2
+dog green 100
+fox blue 33
+bee   red 10
+cat  red 10
+ant blue 9
+ant red 2
 %%
 sort -k 3,3n -k 2,2r table.txt
 %= 0
-ann red 2
-ann blue 9
-cid  red 10
-bob   red 10
-eve blue 33
-dan green 100
+ant red 2
+ant blue 9
+cat  red 10
+bee   red 10
+fox blue 33
+dog green 100
 %%
 sort -n -k 3 table.txt
 %= 0
-ann red 2
-ann blue 9
-bob   red 10
-cid  red 10
-eve blue 33
-dan green 100
+ant red 2
+ant blue 9
+bee   red 10
+cat  red 10
+fox blue 33
+dog green 100
 %%
 sort -k1.2 table.txt
 %= 0
-dan green 100
-cid  red 10
-ann blue 9
-ann red 2
-bob   red 10
-eve blue 33
+cat  red 10
+bee   red 10
+ant blue 9
+ant red 2
+dog green 100
+fox blue 33
 %%
 sort -k1.2,1.3 table.txt
 %= 0
-dan green 100
-cid  red 10
-ann blue 9
-ann red 2
-bob   red 10
-eve blue 33
+cat  red 10
+bee   red 10
+ant blue 9
+ant red 2
+dog green 100
+fox blue 33
 %%
 sort -k 2.2,2.4 -s table.txt
 %= 0
-bob   red 10
-cid  red 10
-ann blue 9
-eve blue 33
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+ant blue 9
+fox blue 33
+dog green 100
+ant red 2
 %%
 sort -k 2b,2 table.txt
 %= 0
-ann blue 9
-eve blue 33
-dan green 100
-ann red 2
-bob   red 10
-cid  red 10
+ant blue 9
+fox blue 33
+dog green 100
+ant red 2
+bee   red 10
+cat  red 10
 %%
 sort -b -k 2.2,2.3 table.txt
 %= 0
-ann red 2
-bob   red 10
-cid  red 10
-ann blue 9
-eve blue 33
-dan green 100
+ant red 2
+bee   red 10
+cat  red 10
+ant blue 9
+fox blue 33
+dog green 100
 %%
 sort -t: -k2 colons.txt
 %= 0
-ann:X:20:
-ann:a:100:Ann
+ant:X:20:
+ant:a:100:Ant
 root:x:0:Root
-bob:x:100:Bob B
-zoe:y:3:Zoe
+bee:x:100:Bee B
+yak:y:3:Yak
 %%
 sort -t : -k 3n colons.txt
 %= 0
 root:x:0:Root
-zoe:y:3:Zoe
-ann:X:20:
-ann:a:100:Ann
-bob:x:100:Bob B
+yak:y:3:Yak
+ant:X:20:
+ant:a:100:Ant
+bee:x:100:Bee B
 %%
 sort -t : -k 3,3n -k 1,1r colons.txt
 %= 0
 root:x:0:Root
-zoe:y:3:Zoe
-ann:X:20:
-bob:x:100:Bob B
-ann:a:100:Ann
+yak:y:3:Yak
+ant:X:20:
+bee:x:100:Bee B
+ant:a:100:Ant
 %%
 sort -t : -k 2,2 -u colons.txt
 %= 0
-ann:X:20:
-ann:a:100:Ann
+ant:X:20:
+ant:a:100:Ant
 root:x:0:Root
-zoe:y:3:Zoe
+yak:y:3:Yak
 %%
 sort -t : -k 4 colons.txt
 %= 0
-ann:X:20:
-ann:a:100:Ann
-bob:x:100:Bob B
+ant:X:20:
+ant:a:100:Ant
+bee:x:100:Bee B
 root:x:0:Root
-zoe:y:3:Zoe
+yak:y:3:Yak
 %%
 sort -t: -k1,1 -s colons.txt
 %= 0
-ann:X:20:
-ann:a:100:Ann
-bob:x:100:Bob B
+ant:X:20:
+ant:a:100:Ant
+bee:x:100:Bee B
 root:x:0:Root
-zoe:y:3:Zoe
+yak:y:3:Yak
 %%
 sort -t: -k2,2f -k3nr colons.txt
 %= 0
-ann:a:100:Ann
-bob:x:100:Bob B
-ann:X:20:
+ant:a:100:Ant
+bee:x:100:Bee B
+ant:X:20:
 root:x:0:Root
-zoe:y:3:Zoe
+yak:y:3:Yak
 %%
 sort -u -k 2,2 table.txt
 %= 0
-bob   red 10
-cid  red 10
-ann blue 9
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+ant blue 9
+dog green 100
+ant red 2
 %%
 sort -u -n numbers.txt
 %= 0
@@ -1095,29 +1103,29 @@ Pear
 %%
 sort -k2 table.txt | uniq -f 1
 %= 0
-bob   red 10
-cid  red 10
-eve blue 33
-ann blue 9
-dan green 100
-ann red 2
+bee   red 10
+cat  red 10
+fox blue 33
+ant blue 9
+dog green 100
+ant red 2
 %%
 sort -k2 table.txt | uniq -c -f 1 -w 3
 %= 0
-      1 bob   red 10
-      1 cid  red 10
-      2 eve blue 33
-      1 dan green 100
-      1 ann red 2
+      1 bee   red 10
+      1 cat  red 10
+      2 fox blue 33
+      1 dog green 100
+      1 ant red 2
 %%
 uniq -s 1 table.txt
 %= 0
-bob   red 10
-ann blue 9
-cid  red 10
-dan green 100
-ann red 2
-eve blue 33
+bee   red 10
+ant blue 9
+cat  red 10
+dog green 100
+ant red 2
+fox blue 33
 %%
 uniq -w 1 words.txt
 %= 0
@@ -1788,7 +1796,7 @@ my cats  too
 %%
 grep -E '\S+@\S+' text.txt
 %= 0
-mail bob@example.org now
+mail eve@example.org now
 %%
 grep -A 1 cherry words.txt
 %= 0
@@ -1965,6 +1973,20 @@ echo 'a.b.c' | grep -o '[^.]*'
 a
 b
 c
+%%
+grep -q -l apple words.txt; echo $?; grep -l -q apple words.txt; echo $?
+%= 0
+0
+0
+%%
+grep -qc none words.txt; echo $?; grep -Lq apple words.txt; echo $?
+%= 0
+1
+0
+%%
+grep -r one "" 2> /dev/null; echo $?
+%= 0
+2
 
 # find
 %%
@@ -2208,6 +2230,53 @@ find sub -depth | wc -l
 %%
 touch x; find x -mmin -5; find x -mtime 0; find x -mtime +1; find x -mmin +5
 %= 0
+x
+x
+%%
+find sub -type f -exec grep -q other {} ';' -print
+%= 0
+sub/deep/a.txt
+%%
+find sub -type f ! -exec grep -q one {} ';' -print | sort
+%= 0
+sub/deep/a.txt
+sub/nothing
+%%
+cp -r sub x; find x -type f -exec grep -q one {} ';' -delete; find x -type f | sort
+%= 0
+x/deep/a.txt
+x/nothing
+%%
+find sub -name b.txt -exec echo first {} ';' -exec echo second ';' -print
+%= 0
+first sub/deep/b.txt
+second
+sub/deep/b.txt
+%%
+find sub -name b.txt -exec false {} ';' -exec echo no ';'; echo $?
+%= 0
+0
+%%
+find sub -name b.txt '(' -exec false ';' -o -exec echo yes ';' ')'
+%= 0
+yes
+%%
+find sub -name b.txt -exec false {} +; echo $?
+%= 0
+1
+%%
+find sub -name b.txt -exec echo {} + -print | sort
+%= 0
+sub/deep/b.txt
+sub/deep/b.txt
+%%
+mkdir x; cd x; touch a b; none=; find "$none" -name a -delete 2> /dev/null; echo $? *
+%= 0
+1 a b
+%%
+touch x; find x -mmin 1; find x -mmin 0; find x -mmin -1; find x -mmin +0
+%= 0
+x
 x
 x
 
@@ -2553,6 +2622,34 @@ rm -rf sub none; echo $?; [ -e sub ]; echo $?
 rm -fr sub words.txt; [ -e words.txt ]; echo $?
 %= 0
 1
+%%
+mkdir x y z; echo 1 > x/a; echo 2 > y/a; echo 2 > y/b; cp -r x/. y/. z 2> /dev/null; echo $?; grep . z/a z/b
+%= 0
+0
+z/a:2
+z/b:2
+%%
+mkdir x x/s y y/s z; echo 1 > x/s/a; echo 2 > y/s/b; cp -r x/s y/s z; echo $?; grep . z/s/a z/s/b
+%= 0
+0
+z/s/a:1
+z/s/b:2
+%%
+mkdir x z; echo 1 > x/a; echo 2 > a; cp -r x/. a z 2> /dev/null; echo $?; cat z/a
+%= 0
+0
+2
+%%
+mkdir x z; echo 1 > x/a; echo 2 > a; cp -r a x/. z 2> /dev/null; echo $?; cat z/a
+%= 0
+0
+1
+%%
+rm -f; echo $?; rm -rf $none; echo $?; rm 2> /dev/null || echo wrong
+%= 0
+0
+0
+wrong
 
 # tee
 %%
@@ -3168,7 +3265,7 @@ total=0; for n in $(seq 1 100); do total=$((total + n)); done; echo $total
 %%
 head -n 1 table.txt | { read a b c; echo "$c $b $a"; }
 %= 0
-10 red bob
+10 red bee
 %%
 grep -q apple words.txt && echo there || echo not
 %= 0

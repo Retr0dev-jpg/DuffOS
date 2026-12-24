@@ -7,14 +7,14 @@ use alloc::vec::Vec;
 
 use duffos_fs::FsError;
 
-use super::{Command, ended};
+use super::{Command, LINES_PER_CHECK, ended};
 use crate::Shell;
 use crate::glob::Letters;
 use crate::input::{self, GIVEN, Input, write_line};
 use crate::memory::{NO_MEMORY, Room};
 use crate::options::{COUNT, Numbers, Options, Told, count_of, failed, wrong};
 use crate::output::{FAILED, Output, WRONG_CALL};
-use crate::regex::{Around, Regex, Way};
+use crate::regex::{Around, Regex, Stopped, Way};
 use crate::walk::Walk;
 
 pub(super) const GREP: Command = Command {
@@ -107,8 +107,9 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
             'v' => others = true,
             'n' => numbers = true,
             'r' | 'R' => recursive = true,
-            'l' => shown = Shown::Names { with: true },
-            'L' => shown = Shown::Names { with: false },
+            // Of these, -q goes before all others.
+            'l' if shown != Shown::Nothing => shown = Shown::Names { with: true },
+            'L' if shown != Shown::Nothing => shown = Shown::Names { with: false },
             'c' if shown == Shown::Lines || shown == Shown::Matches => shown = Shown::Count,
             'o' if shown == Shown::Lines => shown = Shown::Matches,
             'q' => shown = Shown::Nothing,
@@ -136,18 +137,17 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         }
         patterns.push(files.remove(0));
     }
-    // Each line of a pattern is one of its own.
-    let patterns: Vec<&str> = patterns.iter().flat_map(|pattern| pattern.split('\n')).collect();
     let regex = Regex::new(&patterns, way, letters, around).map_err(|error| {
         output.failure(error);
         output.set_status(WRONG_CALL);
         Told
     })?;
-    if recursive && files.is_empty() {
-        files.push("");
+    let files: Vec<Option<&str>> = if recursive && files.is_empty() {
+        // The current folder, without a name.
+        alloc::vec![None]
     } else {
-        files = input::names(&files, output)?;
-    }
+        input::names(&files, output)?.into_iter().map(Some).collect()
+    };
     let size = |lines: Option<u64>| usize::try_from(lines.unwrap_or(0)).unwrap_or(usize::MAX);
     let mut search = Search {
         regex,
@@ -168,7 +168,8 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         if output.stopped() || found && shown == Shown::Nothing {
             break;
         }
-        if recursive && file != GIVEN {
+        let name = file.unwrap_or(".");
+        if recursive && name != GIVEN {
             let mut walk = match Walk::new(shell, file, false, output) {
                 Ok(walk) => walk,
                 Err(_) if silent => {
@@ -176,7 +177,7 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
                     continue;
                 }
                 Err(error) => {
-                    output.error(file, error);
+                    output.error(name, error);
                     continue;
                 }
             };
@@ -195,14 +196,14 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
             }
             continue;
         }
-        match Input::open(shell, file, output) {
+        match Input::open(shell, name, output) {
             Ok(input) => {
-                let name = if file == GIVEN { "(standard input)" } else { file };
-                found |= search.file(shell, input, name, output)?;
+                let shown = if name == GIVEN { "(standard input)" } else { name };
+                found |= search.file(shell, input, shown, output)?;
             }
             Err(_) if silent => trouble = true,
-            Err(FsError::IsAFolder) => output.error(file, "is a folder (-r looks through all files in it)"),
-            Err(error) => output.error(file, error),
+            Err(FsError::IsAFolder) => output.error(name, "is a folder (-r looks through all files in it)"),
+            Err(error) => output.error(name, error),
         }
     }
     trouble |= output.status() != 0;
@@ -249,7 +250,11 @@ impl Search {
         while (count < self.most || after > 0) && let Some(line) = input.line(output) {
             number += 1;
             let text = text_of(&line);
-            let fits = count < self.most && self.regex.is_in(text) != self.others;
+            let fits = count < self.most
+                && match self.regex.is_in(text, &mut || output.stopped()) {
+                    Ok(is_in) => is_in != self.others,
+                    Err(Stopped) => break,
+                };
             if !fits {
                 if after > 0 {
                     after -= 1;
@@ -332,7 +337,13 @@ impl Search {
         }
         let text = text_of(line);
         let mut from = 0;
-        while from <= text.len() && let Some(found) = self.regex.find(text, from) {
+        let mut places = 0;
+        while from <= text.len() && let Ok(Some(found)) = self.regex.find(text, from, &mut || output.stopped()) {
+            // There can be as many as the line has characters.
+            places += 1;
+            if places % LINES_PER_CHECK == 0 && output.stopped() {
+                return;
+            }
             if found.is_empty() {
                 // Nothing at all fits at this place: go on behind the next
                 // character.

@@ -19,7 +19,8 @@ pub(super) const RM: Command = Command {
     summary: "remove files and empty folders (-r: also non-empty ones)
   -r  remove folders with everything in them; at the prompt you are asked
       whether you mean it
-  -f  do not ask, and say nothing about what is not there
+  -f  do not ask, and say nothing about what is not there, or if there is
+      nothing to remove
   What is removed is gone: it does not come to the Recycle Bin.",
     run: |shell, arguments, output| ended(rm(shell, arguments, output)),
 };
@@ -165,7 +166,9 @@ fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
             _ => way.recursive = true,
         }
     }
-    if options.words.is_empty() {
+    // A script can have a list of files that is empty: with -f that is not
+    // worth a word either.
+    if options.words.is_empty() && !way.force {
         return Err(wrong(output, "missing path"));
     }
     for target in options.words {
