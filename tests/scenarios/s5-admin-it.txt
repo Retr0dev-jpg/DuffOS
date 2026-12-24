@@ -1,0 +1,126 @@
+# Phase 7, step 5.8: the questions for an administrator in Italian and dark, on the smallest
+# screen there is. Anna is the administrator herself, and is asked all the same, once in each
+# program. The pictures are there to be looked at: no text may be cut off but names that are too
+# long, and what is left with Escape says so where the program says such things.
+option features test-mirror,crash-test,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (640x480, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+mouse-to 620 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg set user/appearance/theme = dark"
+wait-serial "shell? /> " 20
+
+line "admin"
+wait-serial "guard| administrator: Prompt dei comandi (I comandi scritti in questa finestra), Anna, field empty" 20
+wait-idle
+shot s5-admin-it-01-prompt
+sleep 1500
+key esc
+wait-serial "shell| admin: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-admin-it-02-prompt-left
+
+line "/System/Apps/settings.app 'date and time'"
+wait-serial "settings| Date and time: " 20
+wait-idle
+key tab
+key spc
+wait-serial "guard| administrator: Impostazioni (Cambiare da dove viene l'ora), Anna, field empty" 20
+wait-idle
+shot s5-admin-it-03-settings
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Change where the time comes from)" 30
+wait-idle
+shot s5-admin-it-04-settings-changed
+key alt-f4
+wait-serial "shell? /> " 20
+wait-idle
+
+line "crash detached /System/Apps/explorer.app /samples"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /samples: " 20
+type "clock-2"
+wait-serial "search \"clock-2\"" 10
+key down
+wait-serial "selected clock-2.0.0.duff" 10
+key f2
+wait-idle
+type "a name that is far too long for the panel of the system to have room for it.duff"
+key ret
+wait-serial "guard| administrator: Esplora file (Rinominare clock-2.0.0.duff), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "explorer| no administrator has allowed it" 20
+wait-idle
+shot s5-admin-it-05-explorer-left
+key delete
+wait-serial "guard| administrator: Esplora file (Eliminare clock-2.0.0.duff), Anna, field empty" 20
+wait-idle
+shot s5-admin-it-06-explorer
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Delete clock-2.0.0.duff)" 30
+wait-serial "explorer| binned /samples/clock-2.0.0.duff" 20
+wait-idle
+shot s5-admin-it-07-explorer-done
+key alt-f4
+wait-idle
+
+line "crash detached /System/Apps/regedit.app"
+wait-aside "shell? /> " 20
+wait-serial "regedit| system: " 20
+key ctrl-f
+type "taskbar/date"
+key ret
+wait-serial "chosen system/taskbar/date = " 20
+key ret
+key spc
+wait-serial "keyboard on Value switched to no" 10
+key ret
+wait-serial "guard| administrator: Editor del Registro (Modificare system/taskbar/date), Anna, field empty" 20
+wait-idle
+shot s5-admin-it-08-registry
+sleep 1500
+key esc
+wait-serial "wrong: Nessun amministratore lo ha consentito." 20
+wait-idle
+shot s5-admin-it-09-registry-left
+key alt-f4
+wait-idle
+
+line "crash detached /System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-aside "shell? /> " 20
+wait-serial "installer| asks: " 30
+wait-idle
+key ret
+wait-serial "guard| administrator: " 20
+wait-idle
+shot s5-admin-it-10-installer
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
+wait-serial "installer| says: " 20
+wait-idle
+key ret
+wait-idle
+
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -130,6 +130,10 @@ wait-serial "shell| crash users: " 20
 wait-serial "shell? /> " 20
 line "crash detached /System/Apps/explorer.app /Users/anna"
 wait-serial "Started file explorer (window " 20
+wait-serial "guard| administrator: File Explorer (Open /Users/anna), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
 wait-idle
 shot s5-two-homes-4-explorer
 key alt-f4

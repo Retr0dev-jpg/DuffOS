@@ -122,7 +122,7 @@ key ret
 wait-serial "settings| uninstalled clock 2.1.0" 20
 wait-serial "settings| took off the desktop: Clock.link" 10
 wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 10
-wait-log "[  OK  ] Took Clock off the desktop (Clock.link)" 10
+wait-log "[  OK  ] Took Clock off the desktop (1 shortcut)" 10
 wait-aside "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 10
 wait-serial "settings| Apps: nothing is installed, keyboard on " 10
 # Its icon is gone.

@@ -1,0 +1,209 @@
+# Phase 7, step 5.8: what is everybody's needs an administrator, and Bruno is none. Settings, the
+# Registry Editor, the File Explorer, the Installer and the prompt ask for one where he was only
+# refused before, in the panel of the system, and say what it is for. Left with Escape, the
+# question changes nothing, and nobody is told off for it. Anna's password allows it, for this one
+# program and until it ends: it does not ask again, and one that it starts asks for itself.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# The size of the screen is the computer's.
+line "crash detached /System/Apps/settings.app display"
+wait-aside "shell? /> " 20
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key down
+key down
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-admin-01-screen-size
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+shot s5-admin-02-left-as-it-was
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+wait-idle
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Change the size of the screen)" 30
+wait-log "[  OK  ] Changed registry (system/display/screen size = " 20
+wait-serial "settings| Display: screen size " 20
+wait-idle
+shot s5-admin-03-changed
+# Not again, as long as the window is open: the time that comes from the network is the computer's too.
+key home
+key ret
+wait-serial "settings| Display: screen size automatic" 20
+key alt-f4
+wait-idle
+
+# The Registry Editor says what came of it, because it says that of every change.
+line "crash detached /System/Apps/regedit.app"
+wait-aside "shell? /> " 20
+wait-serial "regedit| system: " 20
+key ctrl-f
+type "taskbar/date"
+key ret
+wait-serial "chosen system/taskbar/date = yes (Yes or no, default); keyboard on Values" 20
+key ret
+key spc
+wait-serial "keyboard on Value switched to no" 10
+key ret
+wait-serial "guard| administrator: Registry Editor (Change system/taskbar/date), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "wrong: No administrator has allowed it.; keyboard on Value switched to no" 20
+wait-idle
+shot s5-admin-04-registry
+key ret
+wait-serial "guard| administrator: Registry Editor (Change system/taskbar/date), Anna, field empty" 20
+wait-idle
+shot s5-admin-05-registry-asks
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Registry Editor has administrator rights (allowed by Anna: Change system/taskbar/date)" 30
+wait-serial "said: Saved to /System/Registry/system.txt." 20
+key alt-f4
+wait-idle
+
+# The File Explorer: one question for everything that is copied or deleted together, and before
+# the first of it. Where the samples are is the computer's.
+line "crash detached /System/Apps/explorer.app /samples"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /samples: " 20
+type "clock-2"
+wait-serial "search \"clock-2\"" 10
+key down
+wait-serial "selected clock-2.0.0.duff" 10
+key shift-down
+wait-serial "selected 2 things (clock-2.0.0.duff, clock-2.1.0.duff)" 10
+key ctrl-c
+key delete
+wait-serial "guard| administrator: File Explorer (Delete 2 things), Anna, field empty" 20
+wait-idle
+shot s5-admin-06-explorer-asks
+sleep 1500
+key esc
+wait-serial "explorer| no administrator has allowed it" 20
+wait-idle
+shot s5-admin-07-explorer-left
+# Into a folder of the computer.
+key backspace
+wait-serial "explorer| /: " 10
+type "docs"
+key ret
+key ret
+wait-serial "explorer| /docs: " 10
+key ctrl-v
+wait-serial "guard| administrator: File Explorer (Copy 2 things to /docs), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Copy 2 things to /docs)" 30
+wait-serial "explorer| pasted clock-2.0.0.duff, clock-2.1.0.duff into /docs" 60
+wait-idle
+key delete
+wait-serial "explorer| binned /docs/clock-2.0.0.duff" 20
+wait-serial "explorer| binned /docs/clock-2.1.0.duff" 20
+key alt-f4
+wait-idle
+
+# The prompt: what is refused there can be had with "admin".
+line "echo mine > /docs/mine.txt"
+wait-serial "not allowed (only an administrator may do this)" 20
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+wait-idle
+shot s5-admin-08-prompt
+sleep 1500
+key esc
+wait-serial "shell| admin: no administrator has allowed it" 20
+wait-serial "shell? /> " 20
+line "admin && echo mine > /docs/mine.txt && echo done"
+wait-serial "guard| administrator: Command Prompt (" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: The commands that are typed into this window)" 30
+wait-serial "shell| done" 20
+wait-serial "shell? /> " 20
+line "admin"
+wait-serial "shell? /> " 20
+# What it starts asks for itself, and what it is allowed is not Bruno's from then on.
+line "crash detached /System/Apps/explorer.app /Users/anna"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: File Explorer (Open /Users/anna), Anna, field empty" 30
+wait-idle
+shot s5-admin-09-home-of-anna
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+shot s5-admin-10-not-shown
+key alt-f4
+wait-idle
+
+# A program for everybody. The question of the Installer stands there again if nobody allows it.
+line "crash detached /System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-aside "shell? /> " 20
+wait-serial "installer| asks: Install Clock 2.1.0?" 30
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
+wait-idle
+shot s5-admin-11-installer
+sleep 1500
+key esc
+wait-serial "installer| no administrator has allowed it" 20
+wait-serial "installer| asks: Install Clock 2.1.0?" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
+wait-log "[  OK  ] Installed Clock 2.1.0 in /Apps/Clock (by Bruno)" 20
+wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 20
+key ret
+wait-idle
+line "crash detached /System/Apps/settings.app apps"
+wait-aside "shell? /> " 20
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock" 20
+key tab
+key delete
+wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system?" 20
+key ret
+wait-serial "guard| administrator: Settings (Uninstall Clock 2.1.0), Anna, field empty" 20
+wait-idle
+shot s5-admin-12-uninstall
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "settings| uninstalled clock 2.1.0" 60
+wait-idle
+key alt-f4
+wait-idle
+
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/docs/mine.txt" "mine"
