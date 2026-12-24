@@ -8,7 +8,8 @@
 //! * every part to load gets its pages, with its own rights: code can be
 //!   run and not written, constants neither, data can be written and not
 //!   run. The pages are filled through the kernel's map of physical memory,
-//!   so they never have to be writable for the program first;
+//!   so they never have to be writable for the program first. Code and constants
+//!   are not loaded once more if the program runs already ([`super::shared`]);
 //! * the stack is [`STACK_BYTES`] large, and the page below it stays empty, so
 //!   that a stack that overflows faults;
 //! * at the top of the stack lie the path the program was started from, its
@@ -32,7 +33,7 @@ use duffos_exe::{NoteError, Places, Program};
 use duffos_fs::FsError;
 use duffos_fs::path;
 
-use super::StartError;
+use super::{StartError, shared};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace, UserMapError};
 use crate::room::{self, NoMemory};
@@ -135,6 +136,8 @@ pub struct Loaded {
     pub about: About,
     /// How many parts of the file were loaded.
     pub parts: usize,
+    /// How many pages of them were there already, because the program runs.
+    pub known_pages: usize,
     /// The window the program asks for, if it asks for one.
     pub window: Option<WindowSpec>,
 }
@@ -257,19 +260,35 @@ pub fn load(
     let window = window_in(&image.manifest)?;
     let about = about(&image.manifest, path);
     let mut parts = image.program;
+    let common = shared::of(file, &parts, &image.manifest).map_err(StartError::Memory)?;
     let places = places_for(&parts);
     let moved_to = parts.is_movable().then(|| places.image..places.image + parts.end());
     duffos_exe::relocate(file, &mut parts, places.image).map_err(StartError::NotAProgram)?;
     let mut space = AddressSpace::new(limit_pages).map_err(StartError::Memory)?;
+    let known_pages = common.as_ref().filter(|common| common.are_known).map_or(0, |common| common.pages.pages());
+    let is_shared = common.is_some();
+    if let Some(common) = common {
+        space.share(common.pages);
+    }
 
+    // How many of the shared pages have their places.
+    let mut shared_pages = 0;
     for segment in parts.segments() {
+        let pages = segment.pages() as usize;
+        if is_shared && segment.is_constant() {
+            space
+                .map_shared(segment.first_page(), shared_pages, pages, segment.executable)
+                .map_err(StartError::Memory)?;
+            shared_pages += pages;
+            continue;
+        }
         let access = match (segment.writable, segment.executable) {
             (true, _) => Access::DATA,
             (false, true) => Access::CODE,
             (false, false) => Access::READ_ONLY,
         };
         space
-            .map_range(segment.first_page(), segment.pages() as usize, access)
+            .map_range(segment.first_page(), pages, access)
             .map_err(StartError::Memory)?;
         // `parse` has made sure that these bytes are inside the file. What
         // the file does not fill stays zero, as the pages came.
@@ -319,6 +338,7 @@ pub fn load(
         moved_to,
         about,
         parts: parts.segments().len(),
+        known_pages,
         window,
         space,
     })

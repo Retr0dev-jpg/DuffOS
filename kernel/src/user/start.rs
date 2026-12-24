@@ -2,6 +2,7 @@
 //! to the moment its own code runs.
 
 use alloc::collections::VecDeque;
+use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -19,7 +20,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::thread::{self, FIRST};
 use super::windows::Windows;
-use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, syscall};
+use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, shared, syscall};
 use crate::apps::{self, Place, WindowError};
 use crate::drivers::disk;
 use crate::gui::window::Window;
@@ -311,6 +312,7 @@ fn start_loaded(
     };
     let space = loaded.space.id();
     let (image_pages, frames, parts) = (loaded.space.pages(), loaded.space.frames(), loaded.parts);
+    let known_pages = loaded.known_pages;
     let process = Arc::new(Process {
         id,
         file: String::from(path),
@@ -358,8 +360,15 @@ fn start_loaded(
     }
     if !options.quiet {
         STARTED.fetch_add(1, Ordering::Relaxed);
+        let known = match known_pages {
+            0 => String::new(),
+            pages => {
+                shared::count(pages);
+                format!("; {} KiB of it were there already", pages as u64 * PAGE_SIZE / 1024)
+            }
+        };
         log_ok!(
-            "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB)",
+            "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
             process.name,
             users::in_log(path),
             if system { ", a program of the system" } else { "" },

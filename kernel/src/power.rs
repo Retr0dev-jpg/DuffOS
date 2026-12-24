@@ -274,15 +274,22 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         let (ended, left) = user::stop_all();
         let started = user::started();
         let spaces = user::address_spaces();
+        let shared = user::shared::left();
         if left == 0 && spaces > 0 {
             log_fail!(
                 "Stopping user space — every program has ended, but {spaces} of their address spaces are still there"
             );
+        } else if left == 0 && shared > 0 {
+            log_fail!("Stopping user space — every program has ended, but the code of {shared} of them is still there");
         } else if left == 0 {
             log_ok!(
                 "Stopped user space ({started} {} started since boot, {ended} still ran and {})",
                 if started == 1 { "program was" } else { "programs were" },
                 if ended == 1 { "was ended" } else { "were ended" }
+            );
+            let (starts, kilobytes) = user::shared::saved();
+            log_ok!(
+                "Stopped sharing the code of programs ({starts} of them found {kilobytes} KiB of theirs in memory)"
             );
         } else {
             log_fail!("Stopping user space — {left} of {ended} programs did not end; their memory stays as it is");

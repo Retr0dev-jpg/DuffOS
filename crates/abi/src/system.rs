@@ -127,7 +127,8 @@ pub struct TaskRecord {
     /// that keeps one of four busy has it for a quarter of the time.
     pub cpu_time: u64,
     /// The memory of a program, in bytes: what it was loaded into and what
-    /// it has asked for since. Zero for a task of the kernel.
+    /// it has asked for since. Several runs of one program have its code together,
+    /// which is counted for one of them only. Zero for a task of the kernel.
     pub memory_bytes: u64,
     /// Its place in the scheduler's list. Another task can have the place
     /// once this one is over.

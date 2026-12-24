@@ -6,6 +6,7 @@ use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, STACK_TOP, USER_BASE,
 use super::*;
 
 mod movable;
+mod shared;
 
 const R: u32 = 4;
 const W: u32 = 2;

@@ -27,6 +27,9 @@
 //! afterwards. Since they are right before anything is mapped, such a part is
 //! not writable at all here.
 //!
+//! The other parts that are only read are the same wherever the program is, so all its runs
+//! can have one copy of them in memory ([`Program::constants`]).
+//!
 //! What a program says about itself can also be read without the rest of
 //! the file ([`read_note`]): the list of programs and the File Explorer
 //! show a program's name and its picture, and do not load it for that.
@@ -46,6 +49,7 @@ mod elf;
 mod manifest;
 mod place;
 mod relocate;
+mod shared;
 
 pub use manifest::Manifest;
 pub use place::Places;

@@ -128,6 +128,11 @@ impl Termination for i32 {
 /// More lines of `key: "value"` may follow; they go into the note of the
 /// executable as they are.
 ///
+/// A program that runs more than once has its code and its constants in memory once.
+/// One that is told secrets, such as a password, says `share: "no"`: then no
+/// copy of it can find out, by measuring how fast its own code is there, which part of it
+/// another one has just used.
+///
 /// The function takes nothing and returns nothing or an `i32`, the code
 /// the program ends with.
 #[macro_export]

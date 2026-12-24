@@ -213,11 +213,11 @@ impl Memory {
     /// The program is ending, and its memory is needed: takes all the blocks away that it has
     /// asked for. What it was loaded into and its stacks stay until its threads are over.
     pub(super) fn give_up(&mut self) {
-        let before = self.space.frames();
+        let before = self.space.own_frames();
         for (address, pages) in core::mem::take(&mut self.blocks) {
             self.space.unmap_range(address, pages);
         }
-        *self.given_up.get_or_insert(0) += before - self.space.frames();
+        *self.given_up.get_or_insert(0) += before - self.space.own_frames();
     }
 }
 
@@ -305,7 +305,8 @@ impl Process {
     }
 
     /// The memory the program has, in bytes: what it was loaded into and
-    /// what it has asked for since. Zero once it has been given back.
+    /// what it has asked for since. What it has together with others is counted for one
+    /// of them only. Zero once it has been given back.
     pub fn memory_bytes(&self) -> u64 {
         self.memory.lock().as_ref().map_or(0, |memory| memory.space.frames() as u64 * PAGE_SIZE)
     }

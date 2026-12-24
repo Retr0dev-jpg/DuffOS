@@ -100,6 +100,9 @@ pub(super) const ENTRY_USER: u64 = 1 << 2;
 pub(super) const ENTRY_WRITE_THROUGH: u64 = 1 << 3;
 pub(super) const ENTRY_CACHE_DISABLE: u64 = 1 << 4;
 pub(super) const ENTRY_LARGE: u64 = 1 << 7;
+/// The processor takes no notice of this one. It says that the frame does not belong to the
+/// address space whose page it is ([`super::shared`]).
+pub(super) const ENTRY_SHARED: u64 = 1 << 10;
 pub(super) const ENTRY_NO_EXECUTE: u64 = 1 << 63;
 /// Bits 12..51: the physical address stored in an entry.
 pub(super) const ENTRY_ADDRESS: u64 = 0x000F_FFFF_FFFF_F000;

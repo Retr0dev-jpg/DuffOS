@@ -5,6 +5,7 @@
 //! * [`paging`]: the kernel page tables,
 //! * [`tlb`]: making the processors forget pages that were taken away,
 //! * [`user`]: the address space of a program,
+//! * [`shared`]: pages that several programs have and none can change,
 //! * [`split`]: the table that a program runs with where it must not have the kernel's
 //!   pages in it,
 //! * [`firmware`]: the address space of the firmware,
@@ -31,6 +32,7 @@ pub mod paging;
 pub mod phys;
 #[cfg(feature = "crash-test")]
 pub mod refusals;
+pub mod shared;
 pub mod split;
 pub mod stacks;
 pub mod tlb;

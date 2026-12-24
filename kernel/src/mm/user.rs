@@ -9,7 +9,7 @@
 //!
 //! The kernel never reads or writes memory through the addresses of a
 //! program. When a system call passes a pointer, the kernel looks the
-//! address up in the program's tables ([`AddressSpace::frame`]), which says
+//! address up in the program's tables ([`AddressSpace::is_accessible`]), which says
 //! whether the program itself may read or write there, and then reaches the
 //! frame through its own map of physical memory ([`AddressSpace::read`],
 //! [`AddressSpace::write`]). A pointer that is wrong is an error for the
@@ -22,12 +22,17 @@
 //! all the same, so whoever wants to rely on what was in the memory looks at the
 //! copy.
 //!
+//! The code and the constants of a program that runs already are not put into memory once more:
+//! the address space maps the same frames ([`super::shared`]). Their entries are marked,
+//! nobody can write there, and whoever takes pages away leaves the frames of these alone.
+//!
 //! Used is not the same as loaded. A processor goes on with the address space
 //! of a program while tasks of the kernel run, which need none of their own,
 //! so it may still have the one of a program that has ended. Which processors
 //! have it is kept for each ([`tlb`]). They are asked whenever pages are taken
 //! away, and dropping an [`AddressSpace`] begins with having them leave it.
 
+use alloc::sync::Arc;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -36,10 +41,11 @@ use duffos_lang::{Say, Speaker, say};
 use super::cushion;
 use super::memmap::PAGE_SIZE;
 use super::paging::{
-    self, BATCH, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_USER, ENTRY_WRITABLE, MapError,
-    USER_BASE, USER_END, USER_ENTRIES, read_entry, table_index, write_entry,
+    self, BATCH, ENTRY_ADDRESS, ENTRY_LARGE, ENTRY_NO_EXECUTE, ENTRY_PRESENT, ENTRY_SHARED, ENTRY_USER,
+    ENTRY_WRITABLE, MapError, USER_BASE, USER_END, USER_ENTRIES, read_entry, table_index, write_entry,
 };
 use super::phys;
+use super::shared::Shared;
 use super::split;
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu;
@@ -98,7 +104,7 @@ pub fn leaves_enough(frames: usize) -> bool {
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
 /// kept back for the kernel.
-fn alloc_user_frame() -> Option<u64> {
+pub(super) fn alloc_user_frame() -> Option<u64> {
     phys::alloc_zeroed_frame_beyond(reserved_frames())
 }
 
@@ -122,6 +128,17 @@ impl Access {
     pub const READ_ONLY: Self = Self { writable: false, executable: false };
     /// Data: read and write.
     pub const DATA: Self = Self { writable: true, executable: false };
+}
+
+/// What the kernel wants with memory of a program.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// To read it, which the program may do as well wherever it has a page.
+    Read,
+    /// To write what the program could have written itself.
+    Write,
+    /// To put something there before the program runs, whether that may write there or not.
+    Fill,
 }
 
 /// Why a page could not be mapped for a program.
@@ -176,6 +193,10 @@ pub struct AddressSpace {
     table_frames: usize,
     /// Pages mapped for the program.
     pages: usize,
+    /// Those among them whose frames are not its own.
+    shared_pages: usize,
+    /// What these belong to.
+    shared: Option<Arc<Shared>>,
     /// The most pages the program may have.
     limit_pages: usize,
 }
@@ -221,6 +242,8 @@ impl AddressSpace {
             split: layout.split,
             table_frames: if low == root { frames } else { 2 * frames },
             pages: 0,
+            shared_pages: 0,
+            shared: None,
             limit_pages,
         })
     }
@@ -240,9 +263,23 @@ impl AddressSpace {
         self.limit_pages
     }
 
-    /// All frames the address space holds: the pages and the tables.
+    /// The frames that are its own: the pages that it shares with nobody, and the tables.
+    pub fn own_frames(&self) -> usize {
+        self.pages - self.shared_pages + self.table_frames
+    }
+
+    /// The frames that are counted for this one: its own, and what it shares with others if
+    /// that is not counted for one of them.
     pub fn frames(&self) -> usize {
-        self.pages + self.table_frames
+        let shared = self.shared.as_ref().filter(|shared| shared.counts_for(self.id.serial()));
+        self.own_frames() + shared.map_or(0, |shared| shared.pages())
+    }
+
+    /// Frees everything. Returns how many frames came back: those that others still use have not.
+    pub fn free(self) -> usize {
+        let (own, shared) = (self.own_frames(), self.shared.clone());
+        drop(self);
+        own + shared.and_then(Arc::into_inner).map_or(0, |shared| shared.pages())
     }
 
     /// Whether `address` is the start of a page in the part of a program. The last page of it
@@ -291,9 +328,20 @@ impl AddressSpace {
         Ok(Some(unsafe { (table as *mut u64).add(table_index(address, 1)) }))
     }
 
-    /// Maps a new page, filled with zeros, at `address`. Returns the
-    /// physical address of its frame, through which the kernel can fill it.
-    pub fn map(&mut self, address: u64, access: Access) -> Result<u64, UserMapError> {
+    /// Maps a new page, filled with zeros, at `address`.
+    fn map(&mut self, address: u64, access: Access) -> Result<(), UserMapError> {
+        self.enter(address, access, || alloc_user_frame().ok_or(UserMapError::OutOfMemory))
+    }
+
+    /// Maps the frame that `frame` gives at `address`, where no page may be yet. One that is not
+    /// the address space's own comes with [`ENTRY_SHARED`]. It is asked for last, when nothing
+    /// else can go wrong any more.
+    fn enter(
+        &mut self,
+        address: u64,
+        access: Access,
+        frame: impl FnOnce() -> Result<u64, UserMapError>,
+    ) -> Result<(), UserMapError> {
         if !Self::is_user_page(address) {
             return Err(UserMapError::BadAddress);
         }
@@ -307,7 +355,7 @@ impl AddressSpace {
         if unsafe { read_entry(entry) } & ENTRY_PRESENT != 0 {
             return Err(UserMapError::AlreadyMapped);
         }
-        let frame = alloc_user_frame().ok_or(UserMapError::OutOfMemory)?;
+        let frame = frame()?;
         let mut bits = ENTRY_PRESENT | ENTRY_USER;
         if access.writable {
             bits |= ENTRY_WRITABLE;
@@ -319,17 +367,14 @@ impl AddressSpace {
         // remembers anything about it that would have to be forgotten.
         unsafe { write_entry(entry, frame | bits) };
         self.pages += 1;
-        Ok(frame)
+        Ok(())
     }
 
     /// Maps `count` new pages from `address` on. On failure nothing stays
     /// mapped.
     pub fn map_range(&mut self, address: u64, count: usize, access: Access) -> Result<(), UserMapError> {
         for index in 0..count {
-            let page = (index as u64)
-                .checked_mul(PAGE_SIZE)
-                .and_then(|offset| address.checked_add(offset))
-                .ok_or(UserMapError::BadAddress);
+            let page = Self::page(address, index);
             if let Err(error) = page.and_then(|page| self.map(page, access)) {
                 self.unmap_range(address, index);
                 return Err(error);
@@ -338,9 +383,35 @@ impl AddressSpace {
         Ok(())
     }
 
+    /// The address of the page `index` pages behind the one at `address`.
+    fn page(address: u64, index: usize) -> Result<u64, UserMapError> {
+        let offset = (index as u64).checked_mul(PAGE_SIZE);
+        offset.and_then(|offset| address.checked_add(offset)).ok_or(UserMapError::BadAddress)
+    }
+
+    /// Says what [`Self::map_shared`] takes its pages from. An address space has one of these at most, and
+    /// it keeps its hold on it as long as it is there.
+    pub fn share(&mut self, shared: Arc<Shared>) {
+        assert!(self.shared.is_none(), "an address space shares two things");
+        self.shared = Some(shared);
+    }
+
+    /// Maps `count` pages of what the address space shares with others from `address` on, beginning
+    /// with number `first` of them. Nobody can write there. On failure the address space is
+    /// good for nothing but to go.
+    pub fn map_shared(&mut self, address: u64, first: usize, count: usize, executable: bool) -> Result<(), UserMapError> {
+        let shared = self.shared.clone().ok_or(UserMapError::BadAddress)?;
+        for index in 0..count {
+            let frame = || shared.frame(first + index).map(|frame| frame | ENTRY_SHARED).ok_or(UserMapError::BadAddress);
+            self.enter(Self::page(address, index)?, Access { writable: false, executable }, frame)?;
+            self.shared_pages += 1;
+        }
+        Ok(())
+    }
+
     /// Clears the entry of the page at `address`. Returns the frame that was
     /// there, which must not be freed before the processors have forgotten the
-    /// page.
+    /// page. A page that is shared stays: what a program gives back is what it has asked for.
     fn clear(&mut self, address: u64) -> Option<u64> {
         if !Self::is_user_page(address) {
             return None;
@@ -348,7 +419,7 @@ impl AddressSpace {
         let entry = self.leaf(address, false).ok()??;
         // SAFETY: `entry` points into a page table of this address space.
         let value = unsafe { read_entry(entry) };
-        if value & ENTRY_PRESENT == 0 {
+        if value & ENTRY_PRESENT == 0 || value & ENTRY_SHARED != 0 {
             return None;
         }
         // SAFETY: as above.
@@ -386,10 +457,9 @@ impl AddressSpace {
         taken
     }
 
-    /// Looks `address` up the way the CPU would for code in ring 3: returns
-    /// the physical address behind it if the program may read there, and, if
-    /// `write` is set, write there as well.
-    pub fn frame(&self, address: u64, write: bool) -> Option<u64> {
+    /// Looks `address` up the way the CPU would for code in ring 3: returns the entry of its
+    /// page if the program has one there.
+    fn entry(&self, address: u64) -> Option<u64> {
         if !(USER_BASE..USER_END).contains(&address) {
             return None;
         }
@@ -404,27 +474,36 @@ impl AddressSpace {
                 return None;
             }
             if level == 1 {
-                if write && entry & ENTRY_WRITABLE == 0 {
-                    return None;
-                }
-                return Some((entry & ENTRY_ADDRESS) | (address & (PAGE_SIZE - 1)));
+                return Some(entry);
             }
             table = entry & ENTRY_ADDRESS;
         }
         None
     }
 
+    /// The physical address behind `address`, if the kernel may do that with it. What others
+    /// have as well is not written to by anybody.
+    fn physical(&self, address: u64, purpose: Use) -> Option<u64> {
+        let entry = self.entry(address)?;
+        let is_allowed = match purpose {
+            Use::Read => true,
+            Use::Write => entry & ENTRY_WRITABLE != 0,
+            Use::Fill => entry & ENTRY_SHARED == 0,
+        };
+        is_allowed.then_some((entry & ENTRY_ADDRESS) | (address & (PAGE_SIZE - 1)))
+    }
+
     /// Goes through `[address, address + length)` page by page and hands
     /// `visit` the physical address and the length of each piece. Returns
-    /// `false`, having visited what came before, at the first byte the
-    /// program may not use that way.
-    fn pieces(&self, address: u64, length: usize, write: bool, mut visit: impl FnMut(u64, usize)) -> bool {
+    /// `false`, having visited what came before, at the first byte that is
+    /// not to be used that way.
+    fn pieces(&self, address: u64, length: usize, purpose: Use, mut visit: impl FnMut(u64, usize)) -> bool {
         let Some(end) = address.checked_add(length as u64) else {
             return false;
         };
         let mut at = address;
         while at < end {
-            let Some(physical) = self.frame(at, write) else {
+            let Some(physical) = self.physical(at, purpose) else {
                 return false;
             };
             let in_page = (PAGE_SIZE - (at & (PAGE_SIZE - 1))).min(end - at);
@@ -437,7 +516,7 @@ impl AddressSpace {
     /// Whether the program may read (or, with `write`, read and write) all
     /// of `[address, address + length)`.
     pub fn is_accessible(&self, address: u64, length: usize, write: bool) -> bool {
-        self.pieces(address, length, write, |_, _| {})
+        self.pieces(address, length, if write { Use::Write } else { Use::Read }, |_, _| {})
     }
 
     /// Copies memory of the program into `buffer`. Returns `false`, with the
@@ -445,7 +524,7 @@ impl AddressSpace {
     pub fn read(&self, address: u64, buffer: &mut [u8]) -> bool {
         let mut done = 0;
         let length = buffer.len();
-        self.pieces(address, length, false, |physical, piece| {
+        self.pieces(address, length, Use::Read, |physical, piece| {
             // The address is the program's, and may have been found wrong.
             cpu::speculation_barrier();
             // SAFETY: `physical` is inside a frame that is mapped for the
@@ -460,7 +539,7 @@ impl AddressSpace {
     /// The number of 32 bits at `address`, a multiple of four, read in one piece and not before
     /// anything that the caller did earlier. `None` if the program may not read it.
     pub fn read_number(&self, address: u64) -> Option<u32> {
-        let physical = self.frame(address, false).filter(|_| address.is_multiple_of(4))?;
+        let physical = self.physical(address, Use::Read).filter(|_| address.is_multiple_of(4))?;
         cpu::speculation_barrier();
         // SAFETY: as in `read`; four bytes from a multiple of four lie in one frame. Threads of
         // the program may write there meanwhile, which is why it is an atomic number here.
@@ -471,19 +550,20 @@ impl AddressSpace {
     /// of it written, if the program may not write to all of it.
     pub fn write(&self, address: u64, data: &[u8]) -> bool {
         // What the program may write, the kernel writes for it.
-        self.store(address, data, true)
+        self.store(address, data, Use::Write)
     }
 
     /// Copies `data` into memory of the program, whether the program itself
     /// may write there or not. For the loader, which fills pages that are
-    /// read-only for the program.
+    /// read-only for the program. Those that others have as well are full already, and are
+    /// refused.
     pub fn fill(&self, address: u64, data: &[u8]) -> bool {
-        self.store(address, data, false)
+        self.store(address, data, Use::Fill)
     }
 
-    fn store(&self, address: u64, data: &[u8], as_program: bool) -> bool {
+    fn store(&self, address: u64, data: &[u8], purpose: Use) -> bool {
         let mut done = 0;
-        self.pieces(address, data.len(), as_program, |physical, piece| {
+        self.pieces(address, data.len(), purpose, |physical, piece| {
             cpu::speculation_barrier();
             // SAFETY: as in `read`, in the other direction. The frame is one of the
             // program's own, whose threads may use it meanwhile; the kernel keeps nothing
@@ -493,8 +573,8 @@ impl AddressSpace {
         })
     }
 
-    /// Frees the table at `table` on `level` and everything below it.
-    /// Returns the number of frames freed.
+    /// Frees the table at `table` on `level` and everything below it that belongs to this
+    /// address space. Returns the number of frames freed.
     fn free_table(table: u64, level: u8) -> usize {
         let mut freed = 0;
         for index in 0..512 {
@@ -505,8 +585,10 @@ impl AddressSpace {
                 continue;
             }
             if level == 1 {
-                phys::free_frames(entry & ENTRY_ADDRESS, 1);
-                freed += 1;
+                if entry & ENTRY_SHARED == 0 {
+                    phys::free_frames(entry & ENTRY_ADDRESS, 1);
+                    freed += 1;
+                }
             } else {
                 freed += Self::free_table(entry & ENTRY_ADDRESS, level - 1);
             }
@@ -522,6 +604,7 @@ impl Drop for AddressSpace {
         // own, and it has waited for those to be over. A task that still
         // ran with these tables would load them again after they are gone.
         assert!(!task::any_runs_with(self.id), "an address space was dropped while it was in use");
+        let serial = self.id.serial();
         // From here on nobody loads them. A processor may have them still.
         tlb::leave(self.id);
         paging::release_user_root(self.id);
@@ -545,6 +628,10 @@ impl Drop for AddressSpace {
         }
         phys::free_frames(self.root, frames);
         freed += frames;
-        debug_assert_eq!(freed, self.frames());
+        debug_assert_eq!(freed, self.own_frames());
+        // Nothing leads to what it had together with others any more, so the hold on that goes.
+        if let Some(shared) = self.shared.take() {
+            shared.leave(serial);
+        }
     }
 }

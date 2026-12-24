@@ -65,6 +65,7 @@ pub fn start_user_space() {
         "Started program loader (ELF64 for x86_64 with a DuffOS note, at a {} address)",
         if cfg!(feature = "fixed-places") { "fixed" } else { "random" }
     );
+    log_ok!("Started sharing the code of programs (what never changes in one that runs twice is in memory once)");
     match user::carried_copy_bytes() {
         0 => log_warn!(
             "This kernel carries no copy of the Command Prompt: if the volume cannot be read, no program can be started"

@@ -224,8 +224,7 @@ pub fn reap() {
         // Its tasks are over, so nothing uses the address space any more: it
         // can go, with everything in it.
         let memory = process.memory.lock().take();
-        let frames = memory.as_ref().map_or(0, |memory| memory.space.frames() + memory.given_up.unwrap_or(0));
-        drop(memory);
+        let frames = memory.map_or(0, |memory| memory.given_up.unwrap_or(0) + memory.space.free());
         ENDED.fetch_sub(1, Ordering::Relaxed);
         if !process.quiet {
             let given_back = frames as u64 * PAGE_SIZE / 1024;

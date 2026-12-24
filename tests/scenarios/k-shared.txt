@@ -1,0 +1,63 @@
+# Phase 7, step 4.18: the code and the constants of a program are in memory once, however often it
+# runs. Copies of it come and go in every way, its file becomes another one while it
+# runs, and each of them still has what is its own; one that asks for that shares nothing.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sharing the code of programs (what never changes in one that runs twice is in memory once)" 120
+wait-serial "[  OK  ] Verified user space (" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "/samples/faults.app shared"
+wait-serial "a file read over the code that my copies have as well: refused (" 30
+wait-serial "a file read over the constants that my copies have as well: refused (" 10
+wait-serial "shell| faults: four copies of me came to their ends, each in another way, and my code is what it was." 60
+wait-serial "shell| faults: 6 times two copies of me were started at the same moment, and had my code." 60
+wait-serial "shell| faults: three programs, one after the other in the same file, each had its own code." 60
+wait-serial "shell| faults: a copy of me takes {n} KiB, and one that shares nothing {n} KiB." 60
+wait-serial "shell| faults: it starts in {n} us ({n} at best), and the other one in {n} us ({n} at best)." 240
+wait-serial "shell| faults: my code is what it was, and I am still here." 20
+wait-serial "shell? /> " 20
+expect-serial " KiB of it were there already)"
+
+# The first one ends while the second one is still there, and that has what it needs.
+line "/samples/faults.app shared leave"
+wait-aside "faults| the copy that has started me is gone, and my code is still there." 30
+wait-serial "shell? /> " 20
+
+# Nothing is left of all that.
+line "crash programs 5 /samples/faults.app shared"
+wait-serial "shell| /samples/faults.app was started 5 times: 5 ended with code 0, 0 in another way, 0 did not start." 300
+wait-serial "(0 lost). The kernel's heap grew by {n} KiB." 20
+wait-serial "shell? /> " 20
+
+# Two Notepads. What they have together is counted for one of them in the Task Manager.
+line "crash detached /System/Apps/notepad.app"
+wait-serial "Started notepad (window 3)" 20
+wait-serial "desktop| focus 3 " 10
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 " 10
+line "crash detached /System/Apps/notepad.app"
+wait-aside "[  OK  ] Started Notepad (program {n}, /System/Apps/notepad.app, a program of the system; {n} KiB in 4 parts and a stack of 256 KiB; {n} KiB of it were there already)" 20
+wait-serial "Started notepad (window 4)" 20
+key ctrl-shift-esc
+wait-serial "Started task manager (window 5)" 20
+sleep 1500
+wait-idle
+shot k-shared-two
+key alt-f4
+wait-serial "[  OK  ] Stopped task manager (window 5)" 20
+wait-idle
+key alt-f4
+wait-serial "[  OK  ] Stopped Notepad (program {n}; it ended with code 0; {n} KiB given back)" 20
+wait-serial "desktop| focus 2 " 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 60
+wait-serial "[  OK  ] Stopped sharing the code of programs ({n} of them found {n} KiB of theirs in memory)" 10
+wait-exit 60
+reject-serial "THE SYSTEM DID IT"
+reject-serial "I WROTE"
+reject-serial "IS ANOTHER ONE"
+reject-serial "IT SAYS"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

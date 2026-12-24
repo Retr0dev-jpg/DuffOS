@@ -34,7 +34,8 @@
 //!   its window (`window-surface`). Before all of these comes the turn of a thread at
 //!   having something long kept for its program (`program-long-data`): it is taken
 //!   first of all in a call, and the file system is asked and programs are started
-//!   in it.
+//!   in it. That goes for the list of what programs share (`shared-parts`) as well, with which only
+//!   memory is taken.
 //! * The processors as a whole (`processors`): who starts or halts them, or has
 //!   each of them do something, holds nothing else, since others may want it
 //!   before they come to that.
@@ -146,8 +147,9 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 25] = [
+const RULES: [&[&str]; 26] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
+    &["program-long-data", "shared-parts"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
