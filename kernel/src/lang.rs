@@ -14,7 +14,7 @@ use alloc::vec;
 
 use duffos_fs::{FileSystem, FsError};
 use duffos_kcore::settings::Language;
-use duffos_lang::{ENGLISH, Loaded, Moment, files};
+use duffos_lang::{ENGLISH, Loaded, Locale, Moment, files};
 
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
@@ -34,6 +34,12 @@ pub fn moment() -> Moment {
         hour: clock.hour,
         minute: clock.minute,
     }
+}
+
+/// What the clock shows, as a text.
+pub fn date_and_time(locale: &Locale) -> String {
+    let now = moment();
+    format!("{}, {}", locale.date_long(&now), locale.time(&now))
 }
 
 /// Reads a language from the volume of the system before that is mounted, for the few

@@ -29,11 +29,11 @@ wait-serial "shell| Data è aperto: /Volumes/Data" 20
 wait-serial "shell| Nome                Formato    Dimensione Liberi     Cartella" 20
 wait-serial "shell| Disk 1 partition 2  FAT32      1,0 MB     -          (chiuso)" 20
 wait-serial "shell? /> " 20
-line "check Data; check TRAP; check --repair TRAP"
+line "check Data; check TRAP"
 wait-serial "shell| Nessun errore trovato (file: 2, cartelle: 1)." 60
 wait-serial "shell| Il volume è danneggiato (due catene hanno un cluster in comune)." 20
-wait-serial "shell| Non è stato modificato niente. Copia su un altro disco i file che si possono ancora leggere." 20
-wait-serial "shell| DuffOS non può riparare un volume di questo formato. Copia su un altro disco i file che si possono ancora leggere." 60
+wait-serial "shell| Finché non viene riparato non ci si può salvare niente. Ecco che cosa farebbe la riparazione:" 20
+wait-serial "shell| /endless.bin: la fine è persa." 20
 wait-serial "shell? /> " 20
 line "eject Data; eject Data; eject"
 wait-serial "shell| Ora si può togliere Data." 20
@@ -48,8 +48,15 @@ wait-serial "shell| disks: Disk 1 partition 2: il file system è danneggiato (il
 wait-serial "shell? /> " 20
 wait-idle
 shot s2-vol-it-3
+line "clear; check --repair TRAP; cat /Volumes/TRAP/Recovered/report.txt"
+wait-serial "shell| Il volume era danneggiato ed è stato riparato." 60
+wait-serial "shell| Il resoconto della riparazione è nel file /Volumes/TRAP/Recovered/report.txt." 20
+wait-serial "shell| Il disco era danneggiato e DuffOS l'ha riparato." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-it-4
 line "shutdown"
-wait-serial "[ WARN ] Closed /Volumes/TRAP — the volume stays marked for checking" 60
+wait-serial "[  OK  ] Closed /Volumes/TRAP (volume marked clean)" 60
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
 wait-exit 60
 reject-serial "[FAILED]"

@@ -24,7 +24,7 @@ use duffos_fs::duff::Duff;
 use duffos_fs::fat32::{Fat32, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, path, probe};
+use duffos_fs::{FileSystem, FsError, VolumeKind, probe};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, tf, tr};
 
@@ -54,11 +54,9 @@ const CUT_OFF: u8 = 64;
 /// Something has another name now.
 const RENAMED: u8 = 128;
 
-/// The folder that a repair has made for what has lost its own, and whether the report is
-/// in it: there may have been no room for that.
-static RECOVERED_IN: Mutex<Option<(String, bool)>> = Mutex::new("report of a repair", None);
-/// The name of the report. It is the same in every language, for the log to name it.
-const REPORT: &str = "report.txt";
+/// The folder that a repair has made for what has lost its own, and the report in it: there
+/// may have been no room for that.
+static RECOVERED_IN: Mutex<Option<(String, Option<String>)>> = Mutex::new("report of a repair", None);
 /// Where a repair of DuffFS says what it has done, or one that had no room for a report.
 const LOG: &str = "/System/Logs/log.txt";
 
@@ -110,8 +108,8 @@ pub fn tell_the_user() {
     } else if has(DAMAGED) {
         (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
     } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
-        let (folder, has_report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), false));
-        let report = if has_report { path::join(&folder, REPORT) } else { String::from(LOG) };
+        let (folder, report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), None));
+        let report = report.unwrap_or_else(|| String::from(LOG));
         let mut text = String::new();
         if has(SOME_LOST) {
             text += &tf!("Some files are damaged or gone. The file {path} says which.", path = report);
@@ -167,8 +165,7 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     log_warn!("Root file system check — {damage}; repairing it");
     let loaded = lang::read_from(volume, language);
     let locale = loaded.as_ref().map_or(&ENGLISH, Loaded::locale);
-    let now = lang::moment();
-    let when = format!("{}, {}", locale.date_long(&now), locale.time(&now));
+    let when = lang::date_and_time(locale);
     let tr = |text: &'static str| loaded.as_ref().map_or(text, |loaded| loaded.tr(text));
     let repair = match volume.repair(damage, &|repair| report_text(repair, &when, &tr), &mut |_| {}) {
         Ok(repair) => repair,
@@ -190,13 +187,11 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     if repair.renamed.count > 0 {
         hear(RENAMED);
     }
-    if let Some(folder) = repair.folder {
-        let has_report = volume.metadata(&path::join(&folder, REPORT)).is_ok();
-        if has_report {
-            log_ok!("Wrote a report of the repair ({folder}/{REPORT})");
-        }
-        *RECOVERED_IN.lock() = Some((folder, has_report));
+    let report = open::report_of_repair(volume, &repair);
+    if let Some(report) = &report {
+        log_ok!("Wrote a report of the repair ({report})");
     }
+    *RECOVERED_IN.lock() = repair.folder.map(|folder| (folder, report));
     true
 }
 

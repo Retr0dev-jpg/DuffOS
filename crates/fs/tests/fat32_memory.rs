@@ -8,6 +8,8 @@ mod counting;
 #[path = "common/sparse.rs"]
 mod sparse;
 
+use std::collections::BTreeMap;
+
 use duffos_fs::fat32::{Fat32, Format, Repair, format};
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
 
@@ -312,4 +314,117 @@ fn a_folder_for_which_there_is_no_memory_is_an_error() {
     });
     assert!(enough > 20, "{enough} MiB are enough");
     println!("a repair of a full folder: {enough} MiB");
+}
+
+/// A volume with damage of many kinds: folders that no entry leads to, chains that lead
+/// into others or into nothing, and names that are there twice.
+fn volume_with_all_kinds_of_damage() -> Aside {
+    const CLUSTER: u64 = 1024;
+    let mut disk = new_volume(GIB, CLUSTER as u32, 60, 60);
+    let (fats, data, _) = places(&disk);
+    let mut root = [0; CLUSTER as usize];
+    disk.disk.get(data, &mut root);
+    for slot in root.chunks_mut(32).skip(4).step_by(3).filter(|slot| slot[0] != 0) {
+        slot[26..28].fill(0);
+    }
+    disk.disk.put(data, &root);
+    // What was written lies at the beginning, one behind the other.
+    let mut free = 2;
+    while {
+        let mut link = [0; 4];
+        disk.disk.get(fats[0] + free as u64 * 4, &mut link);
+        link != [0; 4]
+    } {
+        free += 1;
+    }
+    let mut number = 1u32;
+    let mut some = |below: u32| {
+        number = number.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        2 + (number >> 8) % (below - 2)
+    };
+    for _ in 0..400 {
+        let (cluster, next) = (some(free), some(free + 100));
+        fats.iter().for_each(|fat| disk.disk.put(fat + cluster as u64 * 4, &next.to_le_bytes()));
+        // Two entries that are one behind the other get one name.
+        let place = data + (some(free) as u64 - 2) * CLUSTER;
+        let mut slots = [0; 128];
+        disk.disk.get(place, &mut slots);
+        if slots[0] == b'.' {
+            continue;
+        }
+        if slots[11] == 0x0F && slots[64 + 11] == 0x0F {
+            disk.disk.put(place + 64, &slots[..64]);
+        }
+    }
+    mark(&mut disk);
+    disk.writes = 0;
+    disk
+}
+
+type Tree = BTreeMap<String, Vec<u8>>;
+
+/// Everything on a volume but the reports.
+fn tree(volume: &mut Fat32<Aside>) -> Tree {
+    let mut tree = BTreeMap::new();
+    let mut folders = vec![String::new()];
+    while let Some(folder) = folders.pop() {
+        for found in volume.list(if folder.is_empty() { "/" } else { &folder }).unwrap() {
+            let path = format!("{folder}/{}", found.name);
+            let mut contents = vec![0; found.size as usize];
+            if found.is_dir {
+                folders.push(path.clone());
+            } else {
+                assert_eq!(volume.read_at(&path, 0, &mut contents), Ok(contents.len()));
+            }
+            if found.name != "report.txt" {
+                tree.insert(path, contents);
+            }
+        }
+    }
+    tree
+}
+
+#[test]
+fn a_repair_that_had_too_little_memory_can_be_taken_up_again() {
+    let damaged = volume_with_all_kinds_of_damage();
+    let repair = |disk: Aside| {
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        let result = volume.check().and_then(|found| match found.damage {
+            Some(damage) => volume.repair(damage, &report_text, &mut |_| {}).map(drop),
+            None => Ok(()),
+        });
+        (result, volume)
+    };
+    let (result, mut volume) = repair(Aside::new(damaged.disk.clone()));
+    assert_eq!(result, Ok(()));
+    let expected = tree(&mut volume);
+
+    // For a finer look: `DUFFOS_STEP=1000`, in bytes.
+    let step = std::env::var("DUFFOS_STEP").ok().and_then(|number| number.parse().ok()).unwrap_or(8 * 1024);
+    let mut disk = Some(damaged);
+    let (mut without, mut in_the_middle) = (0, 0);
+    for room in (MIB / 8..).step_by(step) {
+        let before = disk.take().unwrap();
+        let writes = before.writes;
+        LIMIT.set(in_use() + room as isize);
+        let (result, mut volume) = repair(before);
+        LIMIT.set(isize::MAX);
+        if result.is_ok() {
+            println!("{room} bytes are enough, after {without} times with too little, {in_the_middle} of them in the middle");
+            let found = tree(&mut volume);
+            let only_in = |one: &Tree, other: &Tree| one.keys().filter(|path| !other.contains_key(*path)).cloned().collect::<Vec<_>>();
+            // Each repair that is taken up again has a folder of its own for its report.
+            let mut reports: Vec<String> = (0..in_the_middle).map(|number| format!("/Recovered {}", number + 2)).collect();
+            reports.sort_unstable();
+            assert_eq!((only_in(&found, &expected), only_in(&expected, &found)), (reports, vec![]));
+            assert!(expected.iter().all(|(path, contents)| found[path] == *contents));
+            break;
+        }
+        assert_eq!(result, Err(FsError::NoMemory));
+        let device = volume.into_device();
+        without += 1;
+        in_the_middle += u32::from(device.writes > writes);
+        disk = Some(device);
+    }
+    assert!(without > 0);
 }

@@ -32,6 +32,7 @@ use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::Fat32;
+use duffos_fs::findings::Findings;
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
 use common::{
@@ -1529,19 +1530,38 @@ fn check_frees_lost_clusters_and_refuses_to_touch_damage() {
     assert!(disk.as_slice() == &before[..], "a damaged volume must be left as it is");
 
     // Whoever asks for a check of a volume that was in order as far as anybody knew leaves
-    // the mark there, so that the next one who opens it knows as well.
+    // the mark there, so that the next one who opens it knows as well. Until it is repaired
+    // nothing can be changed on it.
     let mut unknown = before.clone();
     unknown[0x41] &= !1;
     let mut volume = mount(unknown.clone());
     assert!(!volume.was_dirty());
-    assert!(volume.inspect(true, &mut |_| {}).unwrap().is_damaged());
+    let found = volume.inspect(None, &mut |_| {}).unwrap();
+    let Findings::DamagedFat32 { damage, repair: Ok(would_be), is_repaired: false, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert!(found.is_damaged() && *damage == "two chains share a cluster");
+    assert!(volume.health().read_only.is_some() && volume.health().marked);
+    assert!(volume.create_dir("/NEW").is_err());
     volume.unmount().unwrap();
-    assert!(volume.into_device().as_slice() == &before[..], "nothing but the mark");
+    let disk = volume.into_device();
+    assert!(disk.as_slice() == &before[..], "nothing but the mark");
+    // A repair does what was said, and leaves its report.
+    let mut volume = mount(disk.as_slice().to_vec());
+    let found = volume.inspect(Some(&|_| String::from("the report")), &mut |_| {}).unwrap();
+    assert!(!found.is_damaged());
+    let Findings::DamagedFat32 { repair: Ok(done), is_repaired: true, .. } = &found else {
+        panic!("{found:?}");
+    };
+    assert_eq!((&done.lost, &done.shortened, &done.copied), (&would_be.lost, &would_be.shortened, &would_be.copied));
+    assert_eq!(volume.metadata(&format!("{}/report.txt", done.folder.as_ref().unwrap())).unwrap().size, 10);
+    volume.create_dir("/NEW").unwrap();
+    assert!(!mount(unmount(volume)).was_dirty());
     // One that is in order is marked as clean afterwards.
     let mut sound = image.clone();
     sound[0x41] |= 1;
     let mut volume = mount(sound);
-    assert!(!volume.inspect(false, &mut |_| {}).unwrap().is_damaged());
+    assert!(!volume.inspect(None, &mut |_| {}).unwrap().is_damaged());
     assert!(!mount(unmount(volume)).was_dirty());
 }
 

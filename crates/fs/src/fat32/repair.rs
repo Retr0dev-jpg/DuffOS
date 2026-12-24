@@ -59,6 +59,7 @@ use super::table::{ClusterSet, Link};
 use super::{Directory, Fat32, name};
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::duff::Paths;
+use crate::memory::{self, copy, push, zeros};
 use crate::progress::Progress;
 use crate::{FileSystem, FsError, path};
 
@@ -75,12 +76,19 @@ const MOST_PIECES: usize = 9_000;
 const MOST_NUMBERED: usize = 9_999;
 /// Things in one folder. It has room for one more pair of slots.
 const MOST_RECOVERED: usize = dir::MAX_SLOTS / 2 - 2;
+/// What is kept of each of them while the folder is made: its name, its entry in the folder,
+/// and what that is made of.
+const MOST_RECOVERED_BYTES: usize = 256;
+/// The report without the paths in it.
+const MOST_REPORT_BYTES: usize = 8 * 1024;
 /// Slots that the entry for the folder takes in the root folder: two, and as many again
 /// that stay free because both have to be in one sector.
 const SLOTS_IN_ROOT: usize = 4;
 /// What is lost, in chains. A volume with more is not one to repair without asking
 /// somebody.
 const MOST_CHAINS: usize = 262_144;
+/// Why nothing can be changed on a volume with damage that nobody has repaired.
+const NEEDS_A_CHECK: &str = "the volume needs a check";
 /// Beginnings of lost chains that are looked up in the FAT at once.
 const BEGINNINGS_AT_ONCE: usize = 1024;
 
@@ -111,6 +119,9 @@ pub struct Repair {
     /// report, or no room for it.
     pub folder: Option<String>,
 }
+
+/// Makes the text of the report that is left on a volume ([`report_text`](super::report_text)).
+pub type WriteReport<'a> = &'a dyn Fn(&Repair) -> String;
 
 /// What a lost folder is called.
 pub(super) fn stray_name(index: usize) -> String {
@@ -161,6 +172,18 @@ impl<D: BlockDevice> Fat32<D> {
         self.in_repair
     }
 
+    /// For somebody who does not repair the damage that a check has found. Until it is
+    /// repaired nothing can be changed on the volume: every change could make it worse, for
+    /// two files may think that the same place is theirs. With the mark whoever opens it
+    /// next looks as well.
+    pub fn leave_damaged(&mut self) {
+        self.trusted = false;
+        self.read_only = None;
+        // A disk that does not take the mark changes nothing about the news.
+        let _ = self.mark_dirty();
+        self.read_only = Some(NEEDS_A_CHECK);
+    }
+
     /// Looks whether something is wrong with the volume, and what [`Self::repair`] would
     /// do about it. Nothing is written. `say` is told how far it is, in thousandths.
     pub fn look(&mut self, say: &mut dyn FnMut(u32)) -> Result<Repair, FsError> {
@@ -207,14 +230,14 @@ impl<D: BlockDevice> Fat32<D> {
     pub fn repair(
         &mut self,
         damage: &'static str,
-        write_report: &dyn Fn(&Repair) -> String,
+        write_report: WriteReport<'_>,
         say: &mut dyn FnMut(u32),
     ) -> Result<Repair, FsError> {
         self.read_only = None;
         let result = self.put_in_order(damage, write_report, say);
         self.fat.forget_ahead();
         if result.is_err() {
-            self.read_only = Some("the volume needs a check");
+            self.read_only = Some(NEEDS_A_CHECK);
             self.has_seen_damage = true;
         }
         result
@@ -223,7 +246,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn put_in_order(
         &mut self,
         damage: &'static str,
-        write_report: &dyn Fn(&Repair) -> String,
+        write_report: WriteReport<'_>,
         say: &mut dyn FnMut(u32),
     ) -> Result<Repair, FsError> {
         let before = self.geometry.active_fat;
@@ -234,6 +257,10 @@ impl<D: BlockDevice> Fat32<D> {
             return Err(FsError::Corrupt(damage));
         }
         let mut repair = self.describe(&mut plan, damage)?;
+        // What else is needed for the folder with what was lost. Later it would be too late
+        // to leave the volume as it is.
+        let lost = plan.survey.strays.len() + plan.lost.pieces.len();
+        memory::check_room(lost * MOST_RECOVERED_BYTES + 4 * repair.path_bytes() + MOST_REPORT_BYTES)?;
         say(500);
 
         // From here on the volume is written to.
@@ -409,7 +436,7 @@ impl<D: BlockDevice> Fat32<D> {
                     push(&mut lost.joints, (rest.last, piece.first))?;
                     (rest.last, rest.clusters) = (piece.last, rest.clusters + piece.clusters);
                 }
-                _ => lost.pieces.push(piece),
+                _ => push(&mut lost.pieces, piece)?,
             }
             if lost.ends.len() + lost.joints.len() + lost.drafts.len() > MOST_CHAINS {
                 return Err(FsError::Corrupt("too much of it is damaged"));
@@ -475,7 +502,7 @@ impl<D: BlockDevice> Fat32<D> {
         &mut self,
         plan: Plan,
         repair: &mut Repair,
-        write_report: &dyn Fn(&Repair) -> String,
+        write_report: WriteReport<'_>,
     ) -> Result<u32, FsError> {
         let Plan { mut survey, lost, spare, can_report, .. } = plan;
         for first in lost.drafts {
@@ -508,7 +535,7 @@ impl<D: BlockDevice> Fat32<D> {
 
         let now = (self.clock)();
         let first = self.take_free(&mut survey)?;
-        let mut slots = vec![0; folder_bytes(count)];
+        let mut slots = zeros(folder_bytes(count))?;
         dir::set_links(&mut slots, first, 0, now);
         let mut ends = Vec::new();
         let mut entries = Vec::new();
@@ -570,11 +597,11 @@ impl<D: BlockDevice> Fat32<D> {
     /// leads there yet. Returns the last of them.
     fn write_draft(&mut self, survey: &mut Survey, first: u32, contents: &[u8]) -> Result<u32, FsError> {
         let cluster_bytes = self.geometry.cluster_bytes();
+        let mut buffer = zeros(cluster_bytes)?;
         let mut clusters = vec![first];
         while clusters.len() < contents.len().div_ceil(cluster_bytes) {
-            clusters.push(self.take_free(survey)?);
+            push(&mut clusters, self.take_free(survey)?)?;
         }
-        let mut buffer = vec![0; cluster_bytes];
         for (part, &cluster) in contents.chunks(cluster_bytes).zip(&clusters) {
             buffer.fill(0);
             buffer[..part.len()].copy_from_slice(part);
@@ -593,7 +620,7 @@ impl<D: BlockDevice> Fat32<D> {
         let mut root = self.view(survey, self.geometry.root_cluster)?;
         // What is left behind the end of the folder leads to nothing that is lost. It goes
         // first: with the new entry the end moves.
-        let before = root.raw.clone();
+        let before = copy(&root.raw)?;
         root.clear_behind();
         self.store_changes(&root, &before)?;
         self.settle_step()?;
@@ -623,13 +650,6 @@ impl<D: BlockDevice> Fat32<D> {
     }
 }
 
-/// Adds something to a list that can become long.
-fn push<T>(list: &mut Vec<T>, item: T) -> Result<(), FsError> {
-    list.try_reserve(1).map_err(|_| FsError::NoMemory)?;
-    list.push(item);
-    Ok(())
-}
-
 /// How many bytes the folder with so many things in it and a report has.
 fn folder_bytes(count: usize) -> usize {
     (2 + 2 * (count + 1)) * SLOT_SIZE
@@ -654,7 +674,16 @@ impl Repair {
     /// Whether something is not as it was. A folder may only have got back what it says
     /// of itself.
     fn has_changed_something(&self) -> bool {
-        [&self.shortened, &self.lost, &self.copied, &self.recovered, &self.renamed].iter().any(|paths| paths.count > 0)
+        self.all_paths().iter().any(|paths| paths.count > 0)
+    }
+
+    /// How long all paths in the report are together.
+    fn path_bytes(&self) -> usize {
+        self.all_paths().iter().flat_map(|paths| &paths.first).map(String::len).sum()
+    }
+
+    fn all_paths(&self) -> [&Paths; 5] {
+        [&self.shortened, &self.lost, &self.copied, &self.recovered, &self.renamed]
     }
 }
 

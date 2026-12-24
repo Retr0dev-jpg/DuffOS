@@ -48,8 +48,6 @@ pub struct Volume {
     /// Whether it is being checked, and how far that is, in thousandths.
     pub(super) is_busy: AtomicBool,
     pub(super) progress: AtomicU32,
-    /// Whether the check that was made last has found damage that is still there.
-    pub(super) has_damage: AtomicBool,
     facts: SpinLock<Facts>,
     pub(super) report: Mutex<Option<Report>>,
     /// The volume itself, while it is open. The lock is held for as long as somebody uses it.
@@ -87,7 +85,6 @@ impl Volume {
             is_held: AtomicBool::new(false),
             is_busy: AtomicBool::new(false),
             progress: AtomicU32::new(0),
-            has_damage: AtomicBool::new(false),
             facts: SpinLock::new("volume-facts", Facts::default()),
             report: Mutex::new("volume-report", None),
             mounted: Mutex::new("volume", None),
@@ -149,8 +146,9 @@ impl Volume {
             let volume: Box<fs::AnyVolume> = Box::new(volume);
             (volume, "DuffFS", "blocks")
         } else {
-            let opened = opening::open_fat32(device, called, &[], |_, damage| {
-                log_warn!("{path} check — {damage}; nothing was repaired and the volume stays marked for checking");
+            let opened = opening::open_fat32(device, called, &[], |volume, damage| {
+                log_warn!("{path} — it is damaged ({damage}); it can only be read until it was repaired");
+                volume.leave_damaged();
                 false
             })?;
             // A check that got no answer any more is no reason not to open a volume, but for
@@ -158,7 +156,9 @@ impl Volume {
             if self.disk.is_gone() {
                 return Err(PULLED_OUT);
             }
-            self.has_damage.store(!opened.is_sound, Ordering::Relaxed);
+            if let Some(why) = opened.volume.health().read_only.filter(|_| opened.is_sound) {
+                log_warn!("{path} — nothing can be changed on it ({why})");
+            }
             (opened.volume, opened.name, opened.units)
         };
         let info = volume.info()?;
@@ -246,7 +246,7 @@ impl Volume {
         let (name, number) = (&self.name, self.disk.number());
         let health = open.volume.health();
         // One that cannot be changed may have the mark for another reason.
-        let is_marked = health.marked && health.read_only.is_none() && !self.is_past_changing();
+        let is_marked = health.marked && health.read_only.is_none();
         if !health.unsynced && !is_marked {
             log_info!("Volume {name} went with disk {number}; everything on it was written");
             return;
@@ -282,13 +282,6 @@ impl Volume {
         desktop::notice(&tf!("{name} cannot be opened: {error}.", name = self.name, error = shown(error)));
     }
 
-    /// Whether it is a FAT32 volume with damage. Nothing repairs that, and every change could
-    /// make it worse: two files may think that the same place is theirs. (The root would be
-    /// used all the same, for there has to be one.)
-    fn is_past_changing(&self) -> bool {
-        self.part.content == Content::Fat32 && self.has_damage.load(Ordering::Relaxed)
-    }
-
     /// Lets `f` read something on the volume.
     pub fn read<R>(&self, f: impl FnOnce(&mut fs::AnyVolume) -> Result<R, FsError>) -> Result<R, FsError> {
         self.with(|mounted| mounted.read(f))
@@ -296,9 +289,6 @@ impl Volume {
 
     /// Lets `f` change something on the volume.
     pub fn change(&self, f: impl FnOnce(&mut fs::AnyVolume) -> Result<(), FsError>) -> Result<(), FsError> {
-        if self.is_past_changing() {
-            return Err(FsError::Corrupt("the volume needs a check"));
-        }
         self.with(|mounted| mounted.change(f))
     }
 
@@ -345,12 +335,15 @@ impl Volume {
     /// Keeps what can be told about the volume while somebody else uses it.
     pub(super) fn note_facts(&self, mounted: &mut Mounted) {
         let health = mounted.volume.health();
-        // DuffFS says on the disk that it needs a check, and FAT32 does so while it is
-        // changed as well.
-        let needs_repair = mounted.volume.kind() == VolumeKind::Duff && health.marked;
         let mut facts = *self.facts.lock();
-        facts.is_read_only = health.read_only.is_some() || self.is_past_changing();
-        facts.is_damaged = needs_repair || self.has_damage.load(Ordering::Relaxed);
+        facts.is_read_only = health.read_only.is_some();
+        facts.is_damaged = match mounted.volume.kind() {
+            // It says on the disk that it needs a check. If it was made by a newer version it
+            // can only be read as well, and nothing is wrong with it.
+            VolumeKind::Duff => health.marked,
+            // It has its mark while it is changed as well.
+            VolumeKind::Fat32 => health.read_only.is_some(),
+        };
         if let Ok(info) = mounted.volume.info() {
             (facts.total_bytes, facts.free_bytes, facts.cluster_bytes) =
                 (info.total_bytes, info.free_bytes, info.cluster_bytes);

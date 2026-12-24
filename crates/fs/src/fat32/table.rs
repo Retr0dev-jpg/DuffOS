@@ -250,7 +250,9 @@ impl FatTable {
                 Some(place) => self.ahead.remove(place),
                 None => {
                     let mut data = if self.ahead.len() < PIECES_AHEAD { Vec::new() } else { self.ahead.remove(0).1 };
-                    data.resize(SCAN_SECTORS.min(self.sectors - first) as usize * SECTOR_SIZE, 0);
+                    let bytes = SCAN_SECTORS.min(self.sectors - first) as usize * SECTOR_SIZE;
+                    data.try_reserve_exact(bytes.saturating_sub(data.len()))?;
+                    data.resize(bytes, 0);
                     device.read(self.read_base() + first, &mut data)?;
                     (first, data)
                 }

@@ -59,7 +59,7 @@ use store::{Change, Piece, REQUEST_BYTES, Store};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::crc::{Crc32, crc32};
-use crate::fat32::Clock;
+use crate::fat32::{Clock, WriteReport};
 use crate::findings::Findings;
 use crate::memory::{self, zeros};
 use crate::name::validate;
@@ -947,8 +947,13 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
         }
     }
 
-    fn inspect(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
-        self.check(repair, say).map(|report| Findings::Duff { report, is_repaired: repair })
+    fn inspect(
+        &mut self,
+        repair: Option<WriteReport<'_>>,
+        say: &mut dyn FnMut(u32),
+    ) -> Result<Findings, FsError> {
+        let is_repaired = repair.is_some();
+        self.check(is_repaired, say).map(|report| Findings::Duff { report, is_repaired })
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

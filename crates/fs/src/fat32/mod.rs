@@ -66,7 +66,7 @@ mod table;
 
 pub use check::CheckReport;
 pub use format::{Format, FormatError, efi_partition_bytes, format};
-pub use repair::Repair;
+pub use repair::{Repair, WriteReport};
 pub use rescue::Rescue;
 pub use report::report_text;
 
@@ -1436,17 +1436,32 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         }
     }
 
-    /// What it does for a volume that was not unmounted it always does. There is nothing
-    /// that repairs damage.
-    fn inspect(&mut self, _repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
-        let report = self.check_and_say(say)?;
-        if report.damage.is_some() {
-            // It may have been in order as far as anybody knew. With the mark whoever opens it
-            // next looks as well; a disk that does not take it changes nothing about the news.
-            self.trusted = false;
-            let _ = self.mark_dirty();
-        }
-        Ok(Findings::Fat32(report))
+    /// What it does for a volume that was not unmounted it always does. If there is more to
+    /// be done without being asked for, this says at least what that would be.
+    fn inspect(
+        &mut self,
+        repair: Option<WriteReport<'_>>,
+        say: &mut dyn FnMut(u32),
+    ) -> Result<Findings, FsError> {
+        let mut said = 0;
+        let report = self.check_and_say(&mut |now| {
+            said = now;
+            say(now);
+        })?;
+        let Some(damage) = report.damage else {
+            return Ok(Findings::Fat32(report));
+        };
+        // A check ends where it finds damage. What follows goes on from there.
+        let say = &mut |now: u32| say(said + (1000 - said) * now.min(1000) / 1000);
+        let repair = match repair {
+            Some(write_report) => self.repair(damage, write_report, say),
+            None => {
+                let would_be = self.look(say);
+                self.leave_damaged();
+                return Ok(Findings::DamagedFat32 { damage, report, repair: would_be, is_repaired: false });
+            }
+        };
+        Ok(Findings::DamagedFat32 { damage, report, is_repaired: repair.is_ok(), repair })
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

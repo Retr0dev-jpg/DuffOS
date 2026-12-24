@@ -34,12 +34,13 @@ use core::ops::ControlFlow;
 
 use super::dir::{self, SLOT_SIZE};
 use super::rescue::Rescue;
+use super::survey::MOST_NAME_BYTES;
 use super::table::{ClusterSet, Link};
 use super::{Fat32, name};
 use crate::FsError;
 use crate::progress::Progress;
 use crate::block::{BlockDevice, SECTOR_SIZE};
-use crate::memory::{self, push, zeros};
+use crate::memory::{self, copy, list, push, zeros};
 
 /// What [`Fat32::check`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -210,7 +211,8 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Does what [`Self::check`] does, and tells `say` how far it is, in
     /// thousandths. The folders are most of it, or the FAT is: which of them
-    /// nobody knows before it is over.
+    /// nobody knows before it is over. If it finds damage it is not at the end:
+    /// what is done about that is still to come.
     pub(super) fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
         let before = self.read_only.take();
         let result = self.check_after_repair(!self.in_repair, say);
@@ -234,7 +236,9 @@ impl<D: BlockDevice> Fat32<D> {
     ) -> Result<CheckReport, FsError> {
         let mut progress = Progress::new(say);
         let report = self.check_all(is_over, &mut progress)?;
-        progress.end();
+        if report.damage.is_none() {
+            progress.end();
+        }
         Ok(report)
     }
 
@@ -271,7 +275,7 @@ impl<D: BlockDevice> Fat32<D> {
         // Of two names for the same contents, one goes. The contents stay.
         for places in leftovers.second_names.chunk_by(|one, other| one.folder == other.folder) {
             let mut directory = self.load_dir(places[0].folder)?;
-            let before = directory.raw.clone();
+            let before = copy(&directory.raw)?;
             for slot in places.iter().flat_map(|place| place.first_slot..=place.short_slot) {
                 directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
             }
@@ -290,16 +294,16 @@ impl<D: BlockDevice> Fat32<D> {
         // What was written to an empty file never got a size, so nobody can read it.
         for places in leftovers.empty_files.chunk_by(|one, other| one.folder == other.folder) {
             let mut directory = self.load_dir(places[0].folder)?;
-            let before = directory.raw.clone();
-            let entries = places.iter().filter_map(|place| directory.entry_in(place.short_slot));
-            let chains: Vec<u32> = entries.map(|entry| entry.first_cluster).collect();
+            let before = copy(&directory.raw)?;
+            let chains =
+                list(places.iter().map(|place| directory.entry_in(place.short_slot).map_or(0, |entry| entry.first_cluster)))?;
             for place in places {
                 dir::set_contents(directory.slot_mut(place.short_slot), 0, 0);
             }
             self.mark_dirty()?;
             self.store_changes(&directory, &before)?;
             self.device.flush()?;
-            for first in chains {
+            for first in chains.into_iter().filter(|&first| first != 0) {
                 report.reclaimed_clusters += self.free_chain(first)?;
             }
         }
@@ -533,11 +537,11 @@ impl<D: BlockDevice> Fat32<D> {
                 leftovers.open_ends.try_reserve(1)?;
                 leftovers.open_ends.extend(directory.clusters.last());
             } else if dir::is_used_behind(&directory.raw, directory.end_slot) {
-                leftovers.used_behind.push(folder);
+                push(&mut leftovers.used_behind, folder)?;
             }
             if folder != root {
                 match dir::links(&directory.raw) {
-                    (Some(own), Some(parent)) if own == folder => links.push((folder, parent)),
+                    (Some(own), Some(parent)) if own == folder => push(&mut links, (folder, parent))?,
                     _ => return Err(FsError::Corrupt("folder without an entry for its parent")),
                 }
             }
@@ -627,14 +631,15 @@ impl<D: BlockDevice> Fat32<D> {
         for (folder, link) in links {
             let parent = seen.get(&folder).map_or(root, |seen| seen.place.folder);
             if link != parent && link != self.parent_link(parent) {
-                leftovers.wrong_parents.push((folder, parent));
+                push(&mut leftovers.wrong_parents, (folder, parent))?;
             }
         }
         leftovers.second_names.sort_unstable();
         let mut empty = Vec::new();
         for folder in mem::take(&mut leftovers.wrong_names) {
-            empty.extend(self.check_names(folder, &leftovers.second_names)?);
+            self.check_names(folder, &leftovers.second_names, &mut empty)?;
         }
+        leftovers.second_names.try_reserve(empty.len())?;
         leftovers.second_names.append(&mut empty);
         leftovers.second_names.sort_unstable();
         Ok(())
@@ -642,11 +647,12 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Looks whether a folder with names that cannot stay has them because something was
     /// getting the same name in another spelling when the power went. Of a file without
-    /// contents the two cannot be told from two files, but one of these is enough. Returns
-    /// the entries that go for that; `second_names` are those that go anyway, in order.
-    fn check_names(&mut self, folder: u32, second_names: &[Place]) -> Result<Vec<Place>, FsError> {
+    /// contents the two cannot be told from two files, but one of these is enough. The
+    /// entries that go for that are added to `empty`; `second_names` are those that go
+    /// anyway, in order.
+    fn check_names(&mut self, folder: u32, second_names: &[Place], empty: &mut Vec<Place>) -> Result<(), FsError> {
         let directory = self.load_dir(folder)?;
-        let mut empty = Vec::new();
+        memory::check_room(directory.raw.len() * MOST_NAME_BYTES)?;
         let (mut names, mut short_names) = (BTreeSet::new(), BTreeSet::new());
         for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
             let place = Place { folder, first_slot: entry.first_slot, short_slot: entry.short_slot };
@@ -664,9 +670,9 @@ impl<D: BlockDevice> Fat32<D> {
             if is_new || entry.is_dir() || entry.first_cluster != 0 {
                 return Err(FsError::Corrupt("a name that is there twice"));
             }
-            empty.push(place);
+            push(empty, place)?;
         }
-        Ok(empty)
+        Ok(())
     }
 
     /// Whether a folder begins at `cluster` that says it is in the one at `parent`.

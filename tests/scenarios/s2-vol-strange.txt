@@ -2,7 +2,8 @@
 # and a file whose chain comes back to its beginning, and a volume that says of itself
 # that it is larger than any disk. The other one has partitions that lie over each other
 # and behind its end. Nothing of that is believed: every command comes to an end and says
-# what is wrong, and what is in order can be read.
+# what is wrong, and what is in order can be read. A repair, if somebody asks for one, puts
+# the volume in order.
 option features test-mirror,start-windows
 option disk-bus sata
 option target-disk 80 strange
@@ -39,14 +40,14 @@ line "rm -rf /Volumes/TRAP/Round"
 wait-serial "shell| rm: /Volumes/TRAP/Round/Again/Again: file system is damaged (a folder is inside itself)" 30
 wait-serial "shell? /> " 20
 
-# A check says what is wrong. FAT32 cannot be repaired, and from then on nothing is changed
-# on the volume any more: two files may think that one place is theirs.
-line "check TRAP; echo $?; check --repair TRAP"
-wait-serial "[ WARN ] /Volumes/TRAP check — two chains share a cluster; nothing was repaired and the volume stays marked for checking" 60
+# A check says what is wrong and what a repair would do, and changes nothing. From then on
+# nothing is changed on the volume any more: two files may think that one place is theirs.
+line "check TRAP; echo $?"
+wait-serial "[ WARN ] /Volumes/TRAP check — it is damaged (two chains share a cluster); a repair would shorten 1 files, lose something in 0 folders, copy 0, move 0 things to /Recovered and rename 0" 60
 wait-serial "shell| The volume is damaged (two chains share a cluster)." 20
-wait-serial "shell| Nothing was changed on it. Copy the files that can still be read to another disk." 5
+wait-serial "shell| Nothing can be saved on it until it was repaired. A repair would do this:" 5
+wait-serial "shell| /endless.bin: the end is lost." 5
 wait-serial "shell| 1" 5
-wait-serial "shell| DuffOS cannot repair a volume of this format. Copy the files that can still be read to another disk." 60
 wait-serial "shell? /> " 20
 line "disks; echo new > /Volumes/TRAP/new.txt; cat /Volumes/TRAP/hello.txt"
 wait-serial "/Volumes/TRAP (damaged)" 20
@@ -55,7 +56,30 @@ wait-serial "shell| Hello from TRAP." 20
 wait-serial "shell? /> " 20
 line "eject TRAP; disks -o TRAP"
 wait-serial "[ WARN ] Closed /Volumes/TRAP — the volume stays marked for checking" 20
+wait-serial "[ WARN ] /Volumes/TRAP — it is damaged (two chains share a cluster); it can only be read until it was repaired" 60
 wait-serial "shell| TRAP is open: /Volumes/TRAP" 60
+wait-serial "shell? /> " 20
+
+# A repair leads the folder out of itself and ends the file where its chain does. What it
+# has done is in a report on the volume, which takes new files again.
+line "check --repair TRAP; echo $?"
+wait-serial "[ INFO ] Repairing /Volumes/TRAP" 20
+wait-serial "[  OK  ] Repaired /Volumes/TRAP (" 60
+wait-serial "[  OK  ] Wrote a report of the repair (/Volumes/TRAP/Recovered/report.txt)" 5
+wait-serial "shell| The volume was damaged and has been repaired." 20
+wait-serial "shell| /endless.bin: the end is lost." 5
+wait-serial "shell| A report of the repair is in the file /Volumes/TRAP/Recovered/report.txt." 5
+wait-serial "shell| 0" 5
+wait-serial "shell? /> " 20
+line "find /Volumes/TRAP; cat /Volumes/TRAP/endless.bin | wc -c; cat /Volumes/TRAP/Recovered/report.txt"
+wait-serial "shell| /Volumes/TRAP/Round" 20
+wait-serial "shell| 12288" 20
+wait-serial "shell| These files have lost their end, or everything that was in them:" 20
+wait-serial "shell|     /endless.bin" 5
+wait-serial "shell? /> " 20
+line "echo new > /Volumes/TRAP/new.txt; check TRAP; cat /Volumes/TRAP/new.txt"
+wait-serial "shell| No errors were found (files: 5, folders: 3)." 60
+wait-serial "shell| new" 20
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60

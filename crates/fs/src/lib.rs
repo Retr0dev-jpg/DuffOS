@@ -368,10 +368,16 @@ pub trait FileSystem {
     }
 
     /// Looks whether everything on the volume is in order. With `repair` damage is
-    /// repaired as far as the file system knows how. `say` is told how far it is, in
-    /// thousandths, by those that know. It takes as long as it takes to read all
-    /// folders of the volume and what says which of its parts are free.
-    fn inspect(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
+    /// repaired as far as the file system knows how, and without it nothing can be changed
+    /// on a damaged volume from then on. FAT32 leaves a report on the volume that `repair`
+    /// writes; on DuffFS nobody does. `say` is told how far it is, in thousandths, by those
+    /// that know. It takes as long as it takes to read all folders of the volume and what
+    /// says which of its parts are free, and if something is wrong a few times as long.
+    fn inspect(
+        &mut self,
+        repair: Option<fat32::WriteReport<'_>>,
+        say: &mut dyn FnMut(u32),
+    ) -> Result<Findings, FsError> {
         let _ = (repair, say);
         Err(NOT_OFFERED)
     }

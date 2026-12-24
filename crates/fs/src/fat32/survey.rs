@@ -44,7 +44,7 @@ use super::repair::stray_name;
 use super::table::{ClusterSet, Link};
 use super::{Directory, Fat32, name};
 use crate::block::{BlockDevice, SECTOR_SIZE};
-use crate::memory::push;
+use crate::memory::{copy, list, push, zeros};
 use crate::{FsError, memory, path};
 
 /// The folder that is made for what has lost its own is no folder yet while everything is
@@ -71,7 +71,7 @@ const MOST_DAMAGED: usize = 262_144;
 const MOST_COPIED_BYTES: u64 = 64 * 1024 * 1024;
 /// What all names in a folder take for each of its bytes, in sets that tell which are there
 /// twice.
-const MOST_NAME_BYTES: usize = 6;
+pub(super) const MOST_NAME_BYTES: usize = 6;
 /// A cluster is copied in pieces of this size.
 const COPY_BYTES: usize = 64 * 1024;
 /// So much is read of what the chains of folders lead to and what is not theirs. Many can
@@ -396,7 +396,7 @@ impl<D: BlockDevice> Fat32<D> {
                 if survey.owned.contains(cluster) || only_the_highest && is_below {
                     continue;
                 }
-                strays.push(cluster);
+                push(&mut strays, cluster)?;
                 self.visit_waiting(survey, vec![Visit::to_stray(cluster, 0)])?;
             }
         }
@@ -410,7 +410,9 @@ impl<D: BlockDevice> Fat32<D> {
         let from = Spot { folder: root, slot: 0 };
         // The last one is the first to be looked at.
         let strays = strays.iter().enumerate().map(|(index, &cluster)| Visit::to_stray(cluster, index)).rev();
-        self.visit_waiting(survey, strays.chain([Visit { cluster: root, from, is_shared: false, is_sure: true }]).collect())
+        let mut waiting = list(strays)?;
+        push(&mut waiting, Visit { cluster: root, from, is_shared: false, is_sure: true })?;
+        self.visit_waiting(survey, waiting)
     }
 
     fn visit_waiting(&mut self, survey: &mut Survey, mut waiting: Vec<Visit>) -> Result<(), FsError> {
@@ -420,7 +422,7 @@ impl<D: BlockDevice> Fat32<D> {
             // By now every folder that is where it says it is has been found there. What
             // is left is somewhere else.
             for visit in mem::take(&mut survey.doubtful) {
-                waiting.push(Visit { is_sure: true, ..visit });
+                push(&mut waiting, Visit { is_sure: true, ..visit })?;
                 self.visit_all(survey, &mut waiting)?;
             }
             for folder in mem::take(&mut survey.with_holes) {
@@ -430,7 +432,7 @@ impl<D: BlockDevice> Fat32<D> {
                 let mut at = 0;
                 while let Some(folder) = survey.folders.next(at).filter(|_| !survey.left_out) {
                     let directory = self.view(survey, folder)?;
-                    self.list_folders(survey, folder, &directory.entries, true, &mut waiting);
+                    self.list_folders(survey, folder, &directory.entries, true, &mut waiting)?;
                     at = folder + 1;
                 }
             }
@@ -455,7 +457,7 @@ impl<D: BlockDevice> Fat32<D> {
         entries: &[DirEntry],
         again: bool,
         waiting: &mut Vec<Visit>,
-    ) {
+    ) -> Result<(), FsError> {
         for entry in entries.iter().filter(|entry| !entry.is_dot()) {
             let cluster = entry.first_cluster;
             let is_shared = self.is_cluster(cluster) && !survey.led_to.insert(cluster);
@@ -468,13 +470,15 @@ impl<D: BlockDevice> Fat32<D> {
             }
             let is_recovered = |cluster| survey.write && cluster == survey.recovered_at;
             if is_recovered(cluster) {
+                waiting.try_reserve(1)?;
                 waiting.insert(0, Visit { cluster, from, is_shared, is_sure: true });
             } else if waiting.len() < MOST_WAITING {
-                waiting.push(Visit { cluster, from, is_shared, is_sure: is_recovered(folder) });
+                push(waiting, Visit { cluster, from, is_shared, is_sure: is_recovered(folder) })?;
             } else {
                 survey.left_out = true;
             }
         }
+        Ok(())
     }
 
     fn visit(&mut self, survey: &mut Survey, visit: Visit, waiting: &mut Vec<Visit>) -> Result<(), FsError> {
@@ -504,8 +508,7 @@ impl<D: BlockDevice> Fat32<D> {
         }
         let is_there = is_root || parent.is_some_and(|parent| self.is_link_to(parent, from.folder));
         if !is_there && parent.is_some() && !is_sure && survey.doubtful.len() < MOST_DOUBTFUL {
-            survey.doubtful.push(visit);
-            return Ok(());
+            return push(&mut survey.doubtful, visit);
         }
 
         let (mut directory, is_cut) = self.load_folder(survey, beginning)?;
@@ -529,8 +532,7 @@ impl<D: BlockDevice> Fat32<D> {
             return Err(TOO_DAMAGED);
         }
         self.tidy_folder(survey, &mut directory, cluster, from.folder)?;
-        self.list_folders(survey, cluster, &directory.entries, false, waiting);
-        Ok(())
+        self.list_folders(survey, cluster, &directory.entries, false, waiting)
     }
 
     /// Whether a folder that says it is in `link` is in the folder that begins at
@@ -540,18 +542,12 @@ impl<D: BlockDevice> Fat32<D> {
         parent != RECOVERED && (link == parent || link == self.parent_link(parent))
     }
 
-    /// Reads a folder, if there is memory for all that is done with it here.
-    fn read_to_repair(&mut self, clusters: Vec<u32>) -> Result<Directory, FsError> {
-        memory::check_room(clusters.len() * self.geometry.cluster_bytes() * MOST_FOLDER_BYTES)?;
-        self.read_folder(clusters)
-    }
-
     /// Loads the rest of a folder of which the first cluster was read, as far as its chain
     /// is its own. Also returns whether the chain has to be cut off behind that.
     fn load_folder(&mut self, survey: &mut Survey, beginning: Directory) -> Result<(Directory, bool), FsError> {
         let cluster_bytes = self.geometry.cluster_bytes();
         let most = (dir::MAX_SLOTS * SLOT_SIZE / cluster_bytes).max(1);
-        let mut clusters = beginning.clusters.clone();
+        let mut clusters = copy(&beginning.clusters)?;
         let mut link = self.fat.follow(&mut self.device, clusters[0])?;
         while let Link::Next(next) = link {
             let is_taken = survey.owned.contains(next) || survey.folders.contains(next) || clusters.contains(&next);
@@ -562,15 +558,14 @@ impl<D: BlockDevice> Fat32<D> {
             if !behind.is_in_use() {
                 break;
             }
-            clusters.push(next);
+            push(&mut clusters, next)?;
             link = behind;
         }
+        memory::check_room(clusters.len() * cluster_bytes * MOST_FOLDER_BYTES)?;
         if clusters.len() == 1 {
             return Ok((beginning, link != Link::End));
         }
-        let mut raw = beginning.raw;
-        raw.extend_from_slice(&self.read_to_repair(clusters[1..].to_vec())?.raw);
-        let mut directory = Directory::new(clusters, raw)?;
+        let mut directory = self.read_folder(clusters)?;
         // The chain can lead into another folder, or into a file. A part that is
         // damaged itself is still a part of the folder if more of it follows.
         let part = |index: usize| &directory.raw[index * cluster_bytes..][..cluster_bytes];
@@ -598,10 +593,11 @@ impl<D: BlockDevice> Fat32<D> {
         while let Link::Next(next) = link
             && clusters.len() < most.min(dir::MAX_SLOTS)
         {
-            clusters.push(next);
+            push(&mut clusters, next)?;
             link = self.fat.follow(&mut self.device, next)?;
         }
-        let mut directory = self.read_to_repair(clusters)?;
+        memory::check_room(clusters.len() * self.geometry.cluster_bytes() * MOST_FOLDER_BYTES)?;
+        let mut directory = self.read_folder(clusters)?;
         let all = Spot { folder, slot: 0 }..=Spot { folder, slot: usize::MAX };
         for spot in survey.changed_kinds.range(all.clone()) {
             dir::change_kind(directory.slot_mut(spot.slot));
@@ -627,7 +623,7 @@ impl<D: BlockDevice> Fat32<D> {
         folder: u32,
         parent: u32,
     ) -> Result<(), FsError> {
-        let before = directory.raw.clone();
+        let before = copy(&directory.raw)?;
         let is_root = folder == self.geometry.root_cluster;
         for entry in directory.entries.clone() {
             if self.is_other_kind(survey, folder, &entry)? {
@@ -645,7 +641,7 @@ impl<D: BlockDevice> Fat32<D> {
         *directory = Directory::new(mem::take(&mut directory.clusters), mem::take(&mut directory.raw))?;
         // Only used slots are of interest, wherever the end is.
         if dir::is_used_behind(&directory.raw, directory.end_slot) && survey.with_holes.len() < MOST_DOUBTFUL {
-            survey.with_holes.push(folder);
+            push(&mut survey.with_holes, folder)?;
         }
         if survey.write {
             self.store_changes(directory, &before)?;
@@ -674,7 +670,7 @@ impl<D: BlockDevice> Fat32<D> {
             }
         }
         if survey.write {
-            let before = directory.raw.clone();
+            let before = copy(&directory.raw)?;
             for entry in &displaced {
                 for slot in entry.first_slot..=entry.short_slot {
                     directory.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
@@ -737,7 +733,10 @@ impl<D: BlockDevice> Fat32<D> {
         let cluster_bytes = self.geometry.cluster_bytes();
         let last = directory.clusters.last().copied().filter(|_| directory.raw.len() < dir::MAX_SLOTS * SLOT_SIZE);
         let last = last.ok_or(FsError::NoSpace)?;
-        let zeros = vec![0; cluster_bytes];
+        let zeros = zeros(cluster_bytes)?;
+        // Before anything is written: what is on the disk is to be what is known here.
+        directory.clusters.try_reserve(1)?;
+        directory.raw.try_reserve_exact(cluster_bytes)?;
         let new = self.take_free(survey)?;
         self.write_bytes(self.geometry.cluster_offset(new), &zeros)?;
         self.settle_step()?;
@@ -767,10 +766,10 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Takes away the second entries of whatever has two.
     fn erase_gone(&mut self, survey: &mut Survey) -> Result<(), FsError> {
-        let gone: Vec<Spot> = mem::take(&mut survey.gone).into_iter().collect();
+        let gone = list(mem::take(&mut survey.gone).into_iter())?;
         for spots in gone.chunk_by(|one, other| one.folder == other.folder) {
             let mut directory = self.view(survey, spots[0].folder)?;
-            let before = directory.raw.clone();
+            let before = copy(&directory.raw)?;
             directory.clear(|entry| spots.binary_search_by_key(&entry.short_slot, |spot| spot.slot).is_ok());
             self.store_changes(&directory, &before)?;
         }
@@ -779,13 +778,13 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Gives the entries whose folders are gone empty ones.
     fn renew_folders(&mut self, survey: &mut Survey) -> Result<(), FsError> {
-        let renewed: Vec<Spot> = mem::take(&mut survey.renewed).into_iter().collect();
+        let renewed = list(mem::take(&mut survey.renewed).into_iter())?;
         for spots in renewed.chunk_by(|one, other| one.folder == other.folder) {
             let folder = spots[0].folder;
             let mut directory = self.view(survey, folder)?;
             for spot in spots {
+                let mut contents = zeros(self.geometry.cluster_bytes())?;
                 let new = self.take_free(survey)?;
-                let mut contents = vec![0; self.geometry.cluster_bytes()];
                 dir::set_links(&mut contents, new, self.parent_link(folder), (self.clock)());
                 self.write_bytes(self.geometry.cluster_offset(new), &contents)?;
                 self.settle_step()?;
@@ -810,13 +809,13 @@ impl<D: BlockDevice> Fat32<D> {
             let is_known = |cluster| survey.led_to.contains(cluster) || survey.owned.contains(cluster);
             if self.leads_to_something_lost(is_known, &mut survey.steps, folder, &entry)? {
                 is_hole |= is_whole;
-                found.push(entry);
+                push(&mut found, entry)?;
             }
         }
         if !is_hole {
             // Nothing there counts, but not every system stops reading at the end.
             if survey.write {
-                let before = directory.raw.clone();
+                let before = copy(&directory.raw)?;
                 directory.clear_behind();
                 self.store_changes(&directory, &before)?;
             }
@@ -828,7 +827,7 @@ impl<D: BlockDevice> Fat32<D> {
         survey.note("a part of a folder is gone");
         survey.lose_in(folder);
         if survey.write {
-            let before = directory.raw.clone();
+            let before = copy(&directory.raw)?;
             let is_kept = |slot| found.iter().any(|entry| entry.short_slot == slot);
             dir::close_hole(&mut directory.raw, directory.end_slot, is_kept);
             dir::remove_nonsense(&mut directory.raw, folder == self.geometry.root_cluster)?;
@@ -836,8 +835,7 @@ impl<D: BlockDevice> Fat32<D> {
         } else {
             survey.revived.extend(found.iter().map(|entry| Spot { folder, slot: entry.short_slot }));
         }
-        self.list_folders(survey, folder, &found, false, waiting);
-        Ok(())
+        self.list_folders(survey, folder, &found, false, waiting)
     }
 
     /// Whether an entry leads to a folder or to a whole file that is in use and that
@@ -888,10 +886,10 @@ impl<D: BlockDevice> Fat32<D> {
             looked_at += beginnings.len();
             from = end;
         }
-        let mut found = Vec::with_capacity(lost.len());
+        let mut found = Vec::new();
         for (cluster, parent) in lost {
             if !self.is_unfinished(cluster)? {
-                found.push((cluster, parent));
+                push(&mut found, (cluster, parent))?;
             }
         }
         Ok(found)
@@ -926,10 +924,12 @@ impl<D: BlockDevice> Fat32<D> {
                 survey.files += 1;
                 let is_empty = entry.size == 0 && entry.first_cluster == 0;
                 if !is_empty && !self.claim_if_right(survey, entry)? {
-                    damaged.push(directory.name_of(folder, entry));
+                    push(&mut damaged, directory.name_of(folder, entry))?;
                 }
             }
-            clashes.extend(directory.wrong_names()?.into_iter().map(|slot| Spot { folder, slot }));
+            for slot in directory.wrong_names()? {
+                push(&mut clashes, Spot { folder, slot })?;
+            }
             if damaged.len() > MOST_DAMAGED || clashes.len() > MOST_DOUBTFUL {
                 return Err(TOO_DAMAGED);
             }
@@ -955,11 +955,12 @@ impl<D: BlockDevice> Fat32<D> {
         // Each contents by where they begin and how long they are, with the name that is
         // to stay, and whether they have been given to it.
         let mut contents: BTreeMap<(u32, u32), (Name, bool)> = BTreeMap::new();
-        let mut taken: Vec<(u32, u32)> = damaged
-            .iter()
-            .filter(|name| name.size > 0 && self.is_cluster(name.cluster) && survey.owned.contains(name.cluster))
-            .map(|name| (name.cluster, name.size))
-            .collect();
+        let mut taken = Vec::new();
+        for name in damaged {
+            if name.size > 0 && self.is_cluster(name.cluster) && survey.owned.contains(name.cluster) {
+                push(&mut taken, (name.cluster, name.size))?;
+            }
+        }
         taken.sort_unstable();
         let mut at = if taken.is_empty() { None } else { survey.folders.next(0) };
         while let Some(folder) = at {
@@ -1155,8 +1156,8 @@ impl<D: BlockDevice> Fat32<D> {
         let cluster_bytes = self.geometry.cluster_bytes();
         survey.needs += count as u64;
         survey.copied_bytes += count as u64 * cluster_bytes as u64;
-        let mut buffer = vec![0; cluster_bytes.min(COPY_BYTES)];
-        let mut copy = Vec::new();
+        let mut buffer = zeros(cluster_bytes.min(COPY_BYTES))?;
+        let mut copied = Vec::new();
         let mut from = shared;
         for _ in 0..count {
             let to = if survey.write { Some(self.take_free(survey)?) } else { None };
@@ -1166,18 +1167,20 @@ impl<D: BlockDevice> Fat32<D> {
                     self.write_bytes(self.geometry.cluster_offset(to) + offset, &buffer)?;
                 }
             }
-            copy.extend(to);
+            if let Some(to) = to {
+                push(&mut copied, to)?;
+            }
             if let Link::Next(next) = self.fat.follow(&mut self.device, from)? {
                 from = next;
             }
         }
-        let (Some(&first), Some(&end)) = (copy.first(), copy.last()) else {
+        let (Some(&first), Some(&end)) = (copied.first(), copied.last()) else {
             return Ok(());
         };
         // Nothing of this is anything but free clusters that were taken, until the last
         // step makes the file lead to it.
         self.settle_step()?;
-        for pair in copy.windows(2) {
+        for pair in copied.windows(2) {
             self.fat.link(&mut self.device, pair[0], pair[1])?;
         }
         self.settle_step()?;

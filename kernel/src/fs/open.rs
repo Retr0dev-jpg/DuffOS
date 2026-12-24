@@ -15,7 +15,7 @@ use duffos_fs::block::Partition;
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
-use duffos_fs::{FileSystem, FsError};
+use duffos_fs::{FileSystem, FsError, path};
 use duffos_guard::view::is_of_a_user;
 
 use super::AnyVolume;
@@ -155,6 +155,17 @@ pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
     log_paths(&repair.renamed, RENAMED);
 }
 
+/// What the report of a repair is called, in the folder with what was lost. The name is the
+/// same in every language, for the log to name it.
+pub const REPORT: &str = "report.txt";
+
+/// Where the report is that a repair of a FAT32 volume has left. `None` if there was no room
+/// for one.
+pub fn report_of_repair(volume: &mut AnyVolume, repair: &Repair) -> Option<String> {
+    let path = path::join(repair.folder.as_ref()?, REPORT);
+    volume.metadata(&path).is_ok().then_some(path)
+}
+
 /// Says in the log what was damaged on a FAT32 volume and taken from its second
 /// copy. The result is whether everything is in order again.
 fn report_rescue(rescue: &Rescue, called: Called<'_>) -> bool {
@@ -209,12 +220,25 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
             if let Some(rescue) = &report.rescue {
                 report_rescue(rescue, called);
             }
-            return match report.damage {
-                None => log_fat32_check(report, called),
-                Some(damage) => log_warn!(
-                    "{} check — {damage}; nothing was repaired and the volume stays marked for checking",
-                    called.first
+            return log_fat32_check(report, called);
+        }
+        Findings::DamagedFat32 { damage, report, repair, is_repaired } => {
+            if let Some(rescue) = &report.rescue {
+                report_rescue(rescue, called);
+            }
+            return match repair {
+                Ok(repair) if *is_repaired => log_fat32_repair(repair, called),
+                Ok(repair) => log_warn!(
+                    "{} check — it is damaged ({damage}); a repair would shorten {} files, lose something in {} folders, copy {}, move {} things to {} and rename {}",
+                    called.first,
+                    repair.shortened.count,
+                    repair.lost.count,
+                    repair.copied.count,
+                    repair.recovered.count,
+                    repair.folder.as_deref().unwrap_or("/Recovered"),
+                    repair.renamed.count
                 ),
+                Err(error) => log_fail!("{} check — it is damaged ({damage}), and cannot be repaired: {error}", called.first),
             };
         }
         Findings::Duff { report, .. } => report,

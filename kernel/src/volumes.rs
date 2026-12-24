@@ -432,8 +432,7 @@ pub fn disk_went(disk: &DiskRef) {
 /// Opens a volume. It is no error if it is open already.
 ///
 /// If it was not unmounted, it is put in order first, which can take a while. Damage is not
-/// repaired without being asked for: DuffFS can be read then and not changed, and FAT32 has
-/// no repair.
+/// repaired without being asked for ([`check`]): the volume can be read then and not changed.
 pub fn open(id: u32) -> Result<(), FsError> {
     open_volume(&by_id(id)?)
 }

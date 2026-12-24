@@ -18,9 +18,14 @@ thread_local! {
     static NOW: Cell<isize> = const { Cell::new(0) };
     static MOST: Cell<isize> = const { Cell::new(0) };
     static COUNTS: Cell<bool> = const { Cell::new(true) };
-    /// It gets no more than this.
+    /// It gets no more than this, but for [`LITTLE`] things.
     pub static LIMIT: Cell<isize> = const { Cell::new(isize::MAX) };
 }
+
+/// What is smaller than this there is beyond the limit as well, but not [`ENOUGH`] of it:
+/// nobody asks for every little thing whether there is room.
+const LITTLE: isize = 1024;
+const ENOUGH: isize = 32 * 1024;
 
 /// The allocator of the system, with a count.
 struct Counting;
@@ -36,10 +41,12 @@ fn count(bytes: isize) {
 // Counting does not allocate: the cells are constants that need no destructor.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        if COUNTS.get() && NOW.get() + layout.size() as isize > LIMIT.get() {
+        let size = layout.size() as isize;
+        let limit = if size < LITTLE { LIMIT.get().saturating_add(ENOUGH) } else { LIMIT.get() };
+        if COUNTS.get() && NOW.get() + size > limit {
             return ptr::null_mut();
         }
-        count(layout.size() as isize);
+        count(size);
         // SAFETY: The caller keeps the rules of `GlobalAlloc::alloc`.
         unsafe { System.alloc(layout) }
     }

@@ -383,10 +383,10 @@ Disks and volumes:
   reg set system/storage/open removable disks = no
 
   "check STICK" reads the whole volume and says whether something on it
-  is damaged. "check --repair STICK" repairs it, if it is one of DuffOS:
-  that is written out, because what cannot be saved is lost. Where there
-  are users it takes an administrator ("admin"). A volume with FAT32 that
-  is damaged can only be read.
+  is damaged. "check --repair STICK" repairs it: that is written out,
+  because what cannot be saved is lost. Where there are users it takes an
+  administrator ("admin"). What has lost its folder is then in /Recovered
+  on that volume, and until a repair it can only be read.
 
 The next start:
 
