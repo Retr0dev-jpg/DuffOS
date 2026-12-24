@@ -750,14 +750,15 @@ copy of everything on it. In which order it is best tried is in
    sentence for everything that will be done. What is lost comes first, in red.
    Nothing has been written until here, and *Cancel* ends the program.
 5. While it works, a bar shows how far it is, and one can go on in other
-   windows. *Cancel* stops it, after a question.
+   windows. *Cancel* stops it, after a question, until the files that start
+   DuffOS are written; from there on it goes to its end.
 6. *DuffOS is installed*: take the medium out, and *Restart now*.
 
 | Way | What it does |
 |---|---|
 | *Use the whole disk* | Everything on it is erased. DuffOS makes an EFI partition and one for itself, which has the rest of the disk. The disk needs 512 MB at least |
 | *Install beside what is there* | DuffOS goes into a free piece of the disk, and a slider says how much of it is taken; where there are several, *Another place* goes to the next one. Every partition stays as it is. Later the computer starts DuffOS first, and at every start there are five seconds to choose the other system |
-| *Repair the DuffOS that is there* | The files of the system are compared with those of the medium, the ones that differ are replaced, and the files that start it are written again. Files, programs and settings stay. It cannot be stopped |
+| *Repair the DuffOS that is there* | The files that start it are written again. If it is the version of the medium, the files of the system are compared with those there as well, and the ones that differ are replaced. Another version stays what it is, and starts again with the files that are kept on its own volume; only if those are gone it becomes the version of the medium, and never an older one. Files, programs and settings stay. It cannot be stopped |
 
 The box *Take my files and settings along* decides whether the new system gets
 the files in `/Home`, the installed programs and the registry of the one that
@@ -2130,7 +2131,7 @@ The printers, which the page *Printers* writes, are numbered from 1 to 50:
 | `system/printers/default` | the number of the printer that is chosen beforehand; `0`, or nothing, is *Save as PDF* |
 | `system/printers/paper` | the paper all programs begin with: `A4`, `A5`, `Letter` or `Legal` |
 | `system/printers/<number>/name`, `address` | what the printer is called and where it is. Without the two it is none |
-| `system/printers/<number>/language` | what it reads: `pwg`, `urf`, `pcl` or `postscript`. One that can be asked is asked again each time |
+| `system/printers/<number>/language` | what it reads: `pwg`, `urf`, `postscript`, `pcl` or `pdf`. One that can be asked is asked again each time |
 | `system/printers/<number>/colour`, `both sides`, `pdf` | whether it can print in colour and on both sides, and whether it takes a PDF document as it is: `yes` or `no` |
 
 And, for example, how everything looks and which layouts the keyboard has:
@@ -2267,12 +2268,13 @@ The boot manager shows the same one with more in it.
 
 ### Starting an installed system
 
-How DuffOS gets onto a disk is in [Installing DuffOS](#installing-duffos). A
-**new version** gets there only with a newer medium so far: *Repair* replaces
-the version that is there. That it is tried once, and that the computer goes
-back by itself, holds for a version that comes to the running system as an
-update does; no program fetches one yet, so that part has only been seen in the
-scenarios.
+How DuffOS gets onto a disk is in [Installing DuffOS](#installing-duffos).
+**Nothing brings a new version onto a disk that has one yet.** A newer medium
+can install it anew, without the files of the one that is there; *Repair* leaves
+the version that is there, as long as that has the files it starts with. That a
+new version is tried once, and that the computer goes back by itself, holds for
+one that comes to the running system as an update does; no program fetches one
+yet, so that part has only been seen in the scenarios.
 
 On a disk that DuffOS is installed on, the firmware does not start the kernel
 but a small program beside it, the boot manager
@@ -3919,11 +3921,11 @@ test fails, user space stays closed and the log says why.
   ended. The window the things are let go on does the work. Who is told
   what, and when, is code without a screen (`duffos_kcore::drag`), with
   tests on the build machine.
-* **Program manager**: knows the programs there are (the fourteen of the system
-  with a window by a fixed list, every other by a key of the registry, each by
-  what the note of its file says), starts one on request and makes its window,
-  cleans up after it has ended, and ends one the user wants ended (see
-  [Tasks](#tasks)).
+* **Program manager**: knows the programs there are (the fifteen of the system
+  that have windows by a fixed list, what was installed by a key of the
+  registry, each by what the note of its file says), starts one on request and
+  makes its window, cleans up after it has ended, and ends one the user wants
+  ended (see [Tasks](#tasks)).
 * **Composition**: the desktop draws the background, the windows with
   their shadows, the taskbar, the menus and the pointer into a copy of the
   screen in ordinary memory, and copies the rectangles that changed to the
@@ -5803,6 +5805,7 @@ itself when memory runs out. What was decided in it:
   wait would be to stop: whoever could save its work first would need the memory
   that is not there. The Task Manager and the other programs of the system go
   last, for they are what one gets the computer back in order with.
+
 In the same part came the program that installs DuffOS, users, and printers on
 the network. What was decided in it:
 
@@ -5820,8 +5823,9 @@ the network. What was decided in it:
   wrong is somebody's files, and nobody can be asked afterwards.
 * **It moves no partition and makes none smaller.** The other system can do
   that with its own volume, and knows what it is doing.
-* **The other system is there first.** Beside one the files that start DuffOS
-  go in last, so that a power cut on the way leaves a computer that starts as
+* **The other system is there first.** Beside one, what starts DuffOS comes
+  last: the files on the EFI partition, then the partition table, then the entry
+  in the firmware. So a power cut on the way leaves a computer that starts as
   before.
 * **A computer has no users until somebody wants them.** Most computers at home
   have one person at them, who should not be made to think of a name and a

@@ -13,7 +13,8 @@
 # /Home/Desktop with its seven shortcuts and the empty folder of the
 # Recycle Bin, the four files of the font, the texts of the languages of both
 # folders, and what a computer starts with that DuffOS is installed on: the
-# kernel, the boot manager and the list of their sums. Nothing else. The
+# kernel, the boot manager and the list of their sums. The live system of the
+# ISO image has one shortcut more, for "Install DuffOS". Nothing else. The
 # programs are looked for in "../DuffOS Apps", or in the folder the variable
 # DUFFOS_APPS names (sudo does not pass it on by itself).
 #
@@ -318,6 +319,8 @@ set -- $(partition "$live" 1)
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root
-same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
+# Whoever starts from a medium finds the program that installs on the desktop.
+shortcut "Install DuffOS" "program = setup"
+same_files "$expected" "$work/iso-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop of a medium"
 
 echo "check-images: all checks passed"
