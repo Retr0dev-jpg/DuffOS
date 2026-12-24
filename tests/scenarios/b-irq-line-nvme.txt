@@ -1,0 +1,46 @@
+# Phase 7, step 3.5: an NVMe disk and the network adapter 82576 by their lines, as in
+# b-irq-line. An NVMe controller pulls its line until somebody has taken its answer,
+# which is not for the handler to do: it has the controller keep the interrupt back,
+# and whoever waits lets it through again. If that went wrong, the line would be
+# masked with a warning, or the disk would be looked at a hundred times a second,
+# and writing and reading 880 KB would take its time.
+option features test-mirror,start-windows,no-messages
+option disk-bus nvme
+option network lab
+option adapter igb
+wait-log "[  OK  ] Routed the interrupt of the NVMe controller at 00:0{n}.0 (line {n}, vector 0x" 120
+wait-log "[  OK  ] Started storage driver (NVMe, 1 disk)" 10
+wait-log "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by line {n})" 20
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a /tmp/a /tmp/a /tmp/a > /tmp/b"
+wait-serial "shell? /> " 60
+line "ls /tmp"
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+
+line "reboot"
+wait-serial "[  OK  ] Released the interrupts of 2 devices (00:0{n}.0 {n}, 00:0{n}.0 {n})" 60
+wait-serial "[  OK  ] Routed the interrupt of the NVMe controller at 00:0{n}.0 (line {n}, vector 0x" 120
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "MSI"
+reject-serial "is looked at"
+reject-serial "asks it again and again"
+reject-serial "it was reset"
+reject-serial "no device on it says"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/b" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

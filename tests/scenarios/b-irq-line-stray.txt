@@ -1,0 +1,38 @@
+# Phase 7, step 3.5: a line that nobody claims. The network adapter shares its line
+# with a device that no driver knows (QEMU's "edu"), and in the middle of the session
+# that one begins to pull it and never stops: a table of the scenario has it do so when
+# the command says that it is to be switched on. The adapter says each time that it
+# was not the one. After a thousand of them the line is masked, a warning says so, and
+# the adapter is looked at a hundred times a second, so the network goes on; so does
+# everything else.
+option features test-mirror,start-windows,crash-test
+option acpi-table stray
+option network lab
+option qemu -device edu,addr=6
+wait-serial "[  OK  ] Routed the interrupt of the network adapter at 00:02.0 (line 22, vector 0x" 120
+wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by line 22)" 10
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+
+line "crash acpi on 00:06.0"
+wait-serial "[ WARN ] Interrupt line 22 — no device on it says that it interrupted, 1000 times in a row; it is masked, and the devices are looked at instead" 20
+wait-log "[ INFO ] Device \\_SB.PCI0.EDUC is switched on" 20
+line "ping -n 4 10.77.0.1"
+wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+line "cat samples/numbers.txt"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped network adapter at 00:02.0" 60
+wait-serial "[  OK  ] Released the interrupts of 2 devices (00:1f.2 {n}, 00:02.0 {n})" 60
+wait-exit 60
+reject-serial "is looked at"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

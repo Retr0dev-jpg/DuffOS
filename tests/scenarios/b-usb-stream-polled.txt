@@ -1,7 +1,9 @@
-# The streams of b-usb-stream on a USB controller that has no interrupt the system
-# can route. It is looked at a hundred times a second, so that ten packets of the
-# sound have been played each time. None of them may be late.
+# The streams of b-usb-stream on a USB controller that has nothing but a line, in a
+# start that does not ask the firmware where that ends. It is looked at a hundred
+# times a second, so that ten packets of the sound have been played each time. None of
+# them may be late.
 option features test-mirror,start-windows,stream-test
+option boot-options acpi=off
 option usb loudspeaker adapter
 option usb-interrupts line
 option qemu -audiodev wav,id=usb-sound,path=usb-sound.wav,out.frequency=48000 -netdev user,id=usb-net,restrict=on

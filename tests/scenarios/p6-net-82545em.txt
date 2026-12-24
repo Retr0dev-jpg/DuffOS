@@ -6,7 +6,7 @@ option network lab
 option adapter e1000-82545em
 wait-serial "[  OK  ] Found network adapter at 00:02.0 (Intel 82545EM Gigabit Ethernet [8086:100f], MAC 52:54:00:12:34:56)" 120
 wait-serial "[  OK  ] Started network adapter (" 20
-wait-serial "polled 100 times a second; no interrupt line)" 20
+wait-serial "interrupts by line {n})" 20
 wait-serial "[  OK  ] Started network (smoltcp 0.14.0; computer name duffos; address from DHCP)" 20
 wait-serial "[ INFO ] Network link is up (1000 Mb/s, full duplex)" 20
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 20

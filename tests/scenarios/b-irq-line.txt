@@ -1,0 +1,46 @@
+# Phase 7, step 3.5: devices that interrupt by their lines. A build for this test does
+# as if no device had messages, so the controller of the SATA disk, the USB controller
+# and the network adapter 82574L each get the line that the firmware's table _PRT
+# names. All of them are asked for an interrupt at the start, and it arrives. Keys, a
+# port, the disk and the network work by them, and nothing is looked at instead.
+option features test-mirror,start-windows,no-messages
+option usb keyboard mouse
+option qemu -machine i8042=off
+option network lab
+option adapter e1000e
+wait-log "[  OK  ] Routed the interrupt of the AHCI controller at 00:1f.2 (line {n}, vector 0x" 120
+wait-log "[  OK  ] Routed the interrupt of the USB controller at 00:0{n}.0 (line {n}, vector 0x" 20
+wait-log "[  OK  ] Routed the interrupt of the network adapter at 00:0{n}.0 (line {n}, vector 0x" 20
+wait-log "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by line {n})" 20
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "ping -n 2 10.77.0.1"
+wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
+wait-serial "shell? /> " 10
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > /tmp/a"
+wait-serial "shell? /> " 60
+line "cat /tmp/a"
+wait-serial "shell| line 1000: the quick brown fox jumps over the lazy dog" 60
+wait-serial "shell? /> " 60
+usb-unplug mouse
+wait-serial "was removed: QEMU USB Mouse [0627:0001], mouse" 20
+usb-plug mouse
+wait-serial "[  OK  ] Started USB mouse driver for the device on port " 20
+cable out
+wait-serial "[ INFO ] Network cable is out (" 20
+
+line "shutdown"
+wait-serial "[  OK  ] Released the interrupts of 3 devices (00:1f.2 {n}, 00:0{n}.0 {n}, 00:0{n}.0 {n})" 60
+wait-serial "[  OK  ] Masked all interrupt lines (" 60
+wait-exit 60
+reject-serial "MSI"
+reject-serial "is looked at"
+reject-serial "asks it again and again"
+reject-serial "no device on it says"
+reject-serial "that no driver was waiting for"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/tmp/a" "line 0500: the quick brown fox jumps over the lazy dog\nline 0501: the quick brown fox jumps over the lazy dog"

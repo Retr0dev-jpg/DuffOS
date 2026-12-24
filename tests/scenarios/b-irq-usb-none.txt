@@ -1,8 +1,10 @@
 # Phase 7, step 3.2: a USB controller that can interrupt by nothing but the line of
-# the old PCI bus. Where that line ends the system cannot find out yet, so it looks
-# at the controller a hundred times a second, as it did at every one before, and
-# the disk, the keyboard and the mouse on it work all the same.
+# the old PCI bus, in a start that leaves the programs in the tables of the firmware
+# out. Only they say where that line ends, so the system looks at the controller a
+# hundred times a second, and the disk, the keyboard and the mouse on it work all the
+# same.
 option features test-mirror,start-windows
+option boot-options acpi=off
 option disk-bus usb
 option usb keyboard mouse
 option usb-interrupts line

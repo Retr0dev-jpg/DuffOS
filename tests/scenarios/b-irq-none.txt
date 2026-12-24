@@ -1,8 +1,10 @@
 # Phase 7, step 3.1: a device that has nothing but an interrupt line, as the
-# network adapter Intel 82540EM. Where the line ends cannot be told yet, so the
-# system says that it looks at the adapter instead, and the network runs. Only
-# the controller of the disk has an interrupt to give back at the end.
+# network adapter Intel 82540EM, in a start that leaves the programs in the tables of
+# the firmware out. Only they say where the line ends, so the system looks at the
+# adapter instead, and the network runs. Only the controller of the disk has an
+# interrupt to give back at the end.
 option features test-mirror,start-windows
+option boot-options acpi=off
 option network lab
 wait-serial "[ INFO ] The network adapter at 00:02.0 has no interrupt the system can route; it is looked at 100 times a second" 120
 wait-serial "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, polled 100 times a second; no interrupt line)" 10
