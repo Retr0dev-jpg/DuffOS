@@ -33,6 +33,9 @@ pub mod register {
     pub const VERSION: usize = 0x08;
     /// Writing a one keeps the interrupt with that number back.
     pub const INTERRUPT_MASK_SET: usize = 0x0C;
+    /// Takes interrupts out of those that are kept back. Of the first pair of queues
+    /// it is the lowest bit here and above.
+    pub const INTERRUPT_MASK_CLEAR: usize = 0x10;
     /// Switches the controller on and off, see [`super::configuration`].
     pub const CONFIGURATION: usize = 0x14;
     /// How the controller is doing, see [`super::status`].

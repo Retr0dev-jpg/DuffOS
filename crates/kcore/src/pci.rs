@@ -44,6 +44,9 @@ pub const HEADER_BRIDGE: u8 = 0x01;
 /// Status register, as the upper half of the register at [`reg::COMMAND`]:
 /// the device has a list of capabilities.
 const STATUS_CAPABILITIES: u32 = 1 << (16 + 4);
+/// Likewise: the device has something to interrupt for by its line, whether it may
+/// pull it or not. Devices from before PCI 2.3 do not have the bit.
+const STATUS_INTERRUPT: u32 = 1 << (16 + 3);
 
 /// Class code of mass storage controllers.
 pub const CLASS_STORAGE: u8 = 0x01;
@@ -227,6 +230,20 @@ pub fn capabilities(read: impl Fn(u8) -> u32) -> impl Iterator<Item = Capability
 
 fn header_type(read: impl Fn(u8) -> u32) -> u8 {
     (read(reg::CACHE_LINE_SIZE) >> 16) as u8 & !HEADER_MULTIFUNCTION
+}
+
+/// The pin that the device pulls when it interrupts by a line, 1 for `INTA#` to 4.
+/// `None` if it never does.
+pub fn interrupt_pin(read: impl Fn(u8) -> u32) -> Option<u8> {
+    let pin = (read(reg::INTERRUPT_LINE) >> 8) as u8;
+    (1..=4).contains(&pin).then_some(pin)
+}
+
+/// Whether the device pulls that line at this moment, by its own word.
+pub fn pulls_line(read: impl Fn(u8) -> u32) -> bool {
+    let state = read(reg::COMMAND);
+    // One that is gone answers with nothing but ones, the second bit among them.
+    state & STATUS_INTERRUPT != 0 && state & COMMAND_INTERRUPT_DISABLE as u32 == 0
 }
 
 /// What a device writes, and where, when it interrupts by message. To the
@@ -702,6 +719,23 @@ mod tests {
             listed(&recorded::ROOT_PORT),
             [(capability::EXPRESS, 0x54), (capability::MSI_X, 0x48), (0x0D, 0x40)]
         );
+    }
+
+    #[test]
+    fn a_device_says_which_line_it_pulls_and_when() {
+        assert_eq!(interrupt_pin(reader(&recorded::E1000)), Some(1));
+        let mut device = recorded::E1000;
+        for (register, pin) in [(0x040B, Some(4)), (0x050B, None), (0x000B, None), (u32::MAX, None)] {
+            device[0x3C / 4] = register;
+            assert_eq!(interrupt_pin(reader(&device)), pin, "{register:#x}");
+        }
+        // Something has happened, and it may say so or not; and it is gone.
+        for (state, pulls) in
+            [(0x0000_0007, false), (0x0008_0007, true), (0x0008_0407, false), (0x0000_0407, false), (u32::MAX, false)]
+        {
+            device[0x04 / 4] = state;
+            assert_eq!(pulls_line(reader(&device)), pulls, "{state:#x}");
+        }
     }
 
     #[test]

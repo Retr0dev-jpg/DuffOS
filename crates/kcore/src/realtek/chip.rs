@@ -214,14 +214,16 @@ impl<R: Registers> Chip<R> {
     /// For whoever is called when the adapter has interrupted: takes the causes
     /// from it. It does not interrupt again before [`Chip::listen`], so that
     /// frames that come one after the other have the network look at the ring,
-    /// and not the processor at interrupts. `false` if it has not interrupted.
+    /// and not the processor at interrupts. `false` if it has not interrupted: what
+    /// has happened that it keeps to itself may have been there for long, and
+    /// something else on its line was it.
     pub fn take_causes(&self) -> bool {
         const NOBODY_THERE: u16 = u16::MAX;
-        let happened = match self.kind {
-            Some(_) => self.regs.read32(rtl8125::reg::ISR) as u16,
-            None => self.regs.read16(reg::ISR),
+        let (happened, may) = match self.kind {
+            Some(_) => (self.regs.read32(rtl8125::reg::ISR) as u16, self.regs.read32(rtl8125::reg::IMR) as u16),
+            None => (self.regs.read16(reg::ISR), self.regs.read16(reg::IMR)),
         };
-        if happened == NOBODY_THERE || happened & (cause::WANTED | cause::ALARM) == 0 {
+        if happened == NOBODY_THERE || happened & may == 0 {
             return false;
         }
         self.let_through(0);
@@ -1058,6 +1060,9 @@ mod tests {
             // Whatever happens now waits until somebody listens.
             chip.regs.borrow_mut().happens(0x0025);
             assert!(!chip.regs.borrow().interrupts(), "{number:03x}");
+            // If something else on its line interrupts meanwhile, it was not this one.
+            assert!(!chip.take_causes(), "{number:03x}");
+            assert_eq!(chip.regs.borrow().unseen(), 0x0025, "{number:03x}");
             chip.listen();
             assert_eq!(chip.regs.borrow().under_way, 0, "{number:03x}");
             assert!(chip.regs.borrow().interrupts(), "{number:03x}");
