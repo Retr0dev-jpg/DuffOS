@@ -1,5 +1,5 @@
 # The same as k-way-nmis with a single processor, which nobody else can send an NMI: the machine
-# does it. They find a program, mostly.
+# does it. QEMU looks for them behind each write to CR3 above all, so most of them come on the way.
 option cpu Haswell
 option qemu -smp 1
 option features test-mirror,crash-test,start-windows
