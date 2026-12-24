@@ -6059,8 +6059,9 @@ feature of the kernel is new.
   hold the key down.
 * **Recovery is not among the choices yet** (1.15), nor is what only a boot
   manager can offer (1.10): the version before, another system.
-* **A wrong number of a window is no call at all** (`BadCall`), and not a wrong
-  argument, as the promise about old programs has it.
+* **A window named in a call that is about none is no call at all**
+  (`BadCall`), and not a wrong argument, as the promise about old programs has
+  it. A window that the program does not have is `NoWindow`, whosever it is.
 * **What happened first comes first**, over all windows of a program, and not
   one window after the other.
 * **A program that asks for no window in its note can open one all the same.**
@@ -6200,6 +6201,8 @@ the user's own computer. How large the files of the merged system are was not
 measured either. In its own branch the Command Prompt grew from 336,368 bytes
 to 509 KiB with the language and to 697 with the commands, and the copy of it
 in the kernel, which has no names of functions, has 585 KiB where it had 329.
+In the merged system both are larger than that: the web and the languages of
+the first part are in this prompt too, and were not in that branch.
 
 ## Missing / open (phase 7, wave 3, second part)
 

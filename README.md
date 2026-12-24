@@ -1131,7 +1131,7 @@ disk.").
 
 | Command | What it does |
 |---------|--------------|
-| `help [command]` | lists the commands, or says more about one; `<command> --help` says the same |
+| `help [command]` | lists the commands, or says more about one. `rm` and the commands for files and text say the same themselves: `sort --help` |
 | `ls [path]` | lists a folder (folders first, then files with their sizes) |
 | `cd [path]` | changes the current folder; alone it goes to `/` |
 | `pwd` | prints the current folder |
@@ -1390,8 +1390,8 @@ Nothing lies over what there is to decide about.
   reaches it in one step.)
 * When it is done the same window says how it went ("Clock 2.0.0 is
   installed", and below the facts "It is in the Menu and on the desktop
-  now."), with one button, **Close**. In safe mode it says that the Menu does
-  not show the program until the next start.
+  now."), with one button, **Close**. In safe mode it says that safe mode does
+  not show the program in the Menu; the next usual start does.
 * A package that is damaged (a file in it does not have the sum the
   package names), one with a file that would land outside the folder of
   its program, one that needs more room than the volume has left, and one
@@ -1609,7 +1609,7 @@ In safe mode this is different, and everything else is as always:
 | Part | In safe mode |
 |---|---|
 | Screen | the largest size up to 1024x768 |
-| Look | the colours, the theme and the size of the screen of a new system. What is chosen in Settings stays stored and shows at the next start |
+| Look | the colours and the theme of a new system. What is chosen in Settings, the size of the screen too, stays stored and shows at the next start |
 | Processors | one |
 | Network | not started: no adapter is touched. The sign in the taskbar is crossed out, and `ipconfig`, `curl` and the others say *The network is not started in safe mode* |
 | Menu | the programs of the system alone. What was installed can still be started from the File Explorer and at the prompt |
@@ -2178,10 +2178,11 @@ then, by a few bytes in size (8 of 72632 in the one case that was
 tried).
 
 The kernel carries a copy of one program, the Command Prompt, inside its own
-file (about 585 KiB, without the names of its functions). It is started when
-the file on the volume cannot be read, which is the case on a machine without
-a usable disk: there a prompt is all the user has. It is the same program,
-loaded by the same loader into ring 3, and the log says which of the two runs.
+file (more than half a mebibyte, without the names of its functions). It is
+started when the file on the volume cannot be read, which is the case on a
+machine without a usable disk: there a prompt is all the user has. It is the
+same program, loaded by the same loader into ring 3, and the log says which of
+the two runs.
 
 ### Tasks
 
@@ -2362,7 +2363,7 @@ responding.
   |---|---|
   | 1 | random numbers |
   | 1 | universal time |
-  | 3 | waiting until a file or the whole volume is safe on the disk, putting a file in the place of another one in one step |
+  | 2 | waiting until a file or the whole volume is safe on the disk; putting a file in the place of another one in one step |
   | 3 | how things are to look; telling the user something in a notification, and taking it back |
   | 2 | how urgent a program or a thread is |
   | 2 | how many processors there are and are used; the clock set by hand |
@@ -2373,10 +2374,10 @@ responding.
   | 1 | how the system was started |
 
   A call about a window names it in the upper half of `rax`; zero there is the
-  window the program has begun with, which is what every program built before
-  there were several says. A number the kernel does not know is an error code.
-  The numbers come in groups of sixteen, and each group is answered in a file
-  of its own (`kernel/src/user/syscall/`). The numbers of the calls the next
+  main window of the program, which is what every program built before there
+  were several says. A number the kernel does not know is an error code. The
+  numbers come in groups of sixteen, and each group is answered in a file of
+  its own (`kernel/src/user/syscall/`). The numbers of the calls the next
   version will have are given out already (`crates/abi/src/call.rs`); until
   one of them is built it is answered like a number nobody knows.
 * **The promise.** *A program that ran on DuffOS 0.7 runs on every later
@@ -3188,7 +3189,7 @@ changed:
 [  OK  ] Started user space (an address space for each program, 4-level tables; up to 16 programs, 127.5 MiB each at most, 31.8 MiB kept back for the kernel)
 [  OK  ] Started threads of programs (up to 32 in each, 104 in all; 128 KiB of stack in the kernel for each)
 [  OK  ] Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)
-[ INFO ] The kernel carries a copy of the Command Prompt (585 KiB), for when its file on the volume cannot be read
+...
 [  OK  ] Verified user space (6 test programs in 330 ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory and threads of their own, a write to kernel memory contained, an endless loop ended from outside)
 [ INFO ] A system call takes about 1765 ns (4662 clock cycles, the average of 20000 calls)
 ...
@@ -4324,8 +4325,9 @@ and DuffFS, which waits as a library. What was decided in it:
 * **`rm -r` asks**, at the prompt and nowhere else, because what it takes is
   gone: there is no bin behind it. A script is not asked, and `-f` says that
   the user has thought about it.
-* **The kernel still carries the whole prompt**, now 585 KiB of it. A smaller
-  one for emergencies would have been a second shell with ways of its own.
+* **The kernel still carries the whole prompt**, more than half a mebibyte by
+  now. A smaller one for emergencies would have been a second shell with ways
+  of its own.
 * **DuffFS is held against its description.** The format was written down
   first, to the last byte, and the numbers in the text come from another
   program than the driver. A repair believes the nodes, of which each has a
@@ -4392,7 +4394,7 @@ the piece that joins the two; it is in no program. Most of these licences ask
 for their text beside a program that is handed on. **So far only that of the
 font is on the volume**; the others are owed.
 
-The twelve crates that are written ahead (see [Workspace](#workspace)) bring
+The fourteen crates that are written ahead (see [Workspace](#workspace)) bring
 some of their own, none of which is in the kernel or in a program for their
 sake yet. Each is pinned to one version and comes without default features:
 
@@ -4567,9 +4569,11 @@ Then put the stick into a socket of the computer, open the boot menu of the
 firmware (often F12, F11, F8 or Esc right after power-on) and choose the
 stick, in its "UEFI" entry if there are two. If the desktop does not come,
 hold F8 down after that, while the stick is being read, for the [choices of a
-start](#safe-mode); if that shows nothing, the file `\DUFFOS\OPTIONS.TXT` on
-the first partition of the stick, with the word `safe` in it, does the same. A
-short list for the first try, and what to note down if something fails, is in
+start](#safe-mode). If that shows nothing, write the word `safe` into the file
+`\DUFFOS\OPTIONS.TXT` on the first partition of the stick, on another
+computer: DuffOS starts in safe mode then, without a list and without a key,
+until the word is taken out. A short list for the first try, and what to note
+down if something fails, is in
 [TESTING.md](TESTING.md#6-a-first-try-on-a-pc).
 
 If the computer has DuffOS on its disk already, the one that was chosen in
