@@ -42,6 +42,7 @@ key down
 key down
 key down
 key down
+key down
 wait-serial "regedit| system/network: 5 values; chosen system/network/address = automatic (Text, default); keyboard on Folders" 10
 wait-idle
 shot d8-reg-it-02-defaults
@@ -198,6 +199,7 @@ wait-serial "dialog| answer: Annulla" 10
 key left
 key home
 wait-serial "regedit| system: 1 value; chosen system/language = it (Text); keyboard on Folders" 10
+key down
 key down
 key down
 key down

@@ -76,6 +76,7 @@ key down
 key down
 key down
 key down
+key down
 wait-serial "regedit| system/network: 5 values; " 10
 wait-idle
 shot d8-ed-small-it-07-registry
