@@ -4,8 +4,8 @@
 # switch of the list above the clock; the taskbar has one for windows that snap
 # to the edges, and the keyboard its layouts. What is set elsewhere shows here
 # too. The pictures are to be looked at: no text is cut off, and in the dark
-# theme nothing is light. (Language, Date and time and Sound do more
-# in d8-settings-it, d8-settings-clock and a9-sound-settings.)
+# theme nothing is light. (Language, Date and time, Sound and Users do more in
+# d8-settings-it, d8-settings-clock, a9-sound-settings and s5-users-page.)
 option features test-mirror,start-windows
 option network lab
 option lab name pool.ntp.org 10.77.0.1
@@ -97,6 +97,10 @@ wait-idle
 shot d8-settings-12-date-time
 # Below it are Power and Sound, which have scenarios of their own, and the last ones.
 key end
+wait-serial "settings| Users: no accounts, keyboard on Pages" 10
+wait-idle
+shot d8-settings-30-users
+key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle
 shot d8-settings-28-system
@@ -246,6 +250,10 @@ wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 
 wait-idle
 shot d8-settings-26-dark-date-time
 key end
+wait-serial "settings| Users: no accounts, keyboard on Pages" 10
+wait-idle
+shot d8-settings-31-dark-users
+key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle
 shot d8-settings-29-dark-system

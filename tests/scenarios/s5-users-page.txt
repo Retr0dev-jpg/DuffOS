@@ -1,0 +1,300 @@
+# Phase 7, step 5.7: the page "Users" of Settings, from a computer without accounts to one with
+# two users and back. Every password is typed into the panel of the system and never into
+# Settings. The pictures are to be looked at: no text is cut off.
+option features test-mirror,crash-test
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo from before there were users > /Home/Documents/before.txt"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/settings.app users"
+wait-serial "settings| Users: no accounts, keyboard on Pages" 30
+wait-idle
+shot s5-users-page-01-no-accounts
+
+# The first user. A name that cannot be one is said, and what was typed is still there.
+key tab
+wait-serial "settings| Users: no accounts, keyboard on Create" 10
+key ret
+wait-serial "dialog| Create a user: What is the name of the first user? A password is asked for next. [Create | Cancel]" 10
+key ret
+wait-serial "dialog| Create a user: Nothing was changed: a user needs a name. [OK]" 20
+key ret
+wait-serial "dialog| Create a user: What is the name of the first user?" 10
+type "Anna"
+wait-idle
+shot s5-users-page-02-name
+key ret
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-idle
+shot s5-users-page-03-password
+sleep 1500
+# Whoever leaves the panel has made nobody.
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key ret
+wait-serial "dialog| Create a user: What is the name of the first user?" 10
+line "Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in): this computer has accounts from now on" 60
+wait-serial "settings| Users: Anna (administrator, picture 0, password, signed in); marked Anna, locks after 10, keyboard on Users" 20
+wait-idle
+shot s5-users-page-04-anna
+
+# Another one, for whom an administrator is asked. The first letter of the name is a small one,
+# and there is a picture nobody has yet.
+key tab
+key ret
+wait-serial "dialog| Create a user: What is the name of the new user? A password is asked for next. [Create | Cancel] ( ) Administrator, who may change the computer" 10
+type "anna"
+wait-idle
+shot s5-users-page-05-another
+key ret
+wait-serial "dialog| Create a user: Nothing was changed: there is a user with this name already. [OK]" 20
+key ret
+wait-serial "dialog| Create a user: What is the name of the new user?" 10
+line "Bruno"
+wait-serial "guard| administrator: Settings (Create the user Bruno), Anna, field empty" 20
+wait-idle
+shot s5-users-page-06-asks-for-anna
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Create the user Bruno)" 30
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "[  OK  ] Created the user Bruno (standard user)" 30
+wait-serial "Bruno (standard, picture 1); marked Bruno, locks after 10, keyboard on Users" 20
+wait-idle
+shot s5-users-page-07-bruno
+
+# What can be changed about him. Nobody is asked again: the yes holds until Settings ends.
+key tab
+key tab
+wait-serial "keyboard on Administrator" 10
+key spc
+wait-serial "[  OK  ] Changed what Bruno may do (an administrator now)" 20
+wait-serial "Bruno (administrator, picture 1); marked Bruno" 20
+key spc
+wait-serial "[  OK  ] Changed what Bruno may do (a standard user now)" 20
+wait-serial "Bruno (standard, picture 1); marked Bruno" 20
+key tab
+wait-serial "keyboard on Name" 10
+key ret
+wait-serial "dialog| Name of a user: What is Bruno to be called?" 10
+key end
+type " Uno"
+key ret
+wait-serial "[  OK  ] Changed the name of a user (Bruno is called Bruno Uno now)" 20
+wait-serial "Bruno Uno (standard, picture 1); marked Bruno Uno" 20
+key tab
+wait-serial "keyboard on Picture" 10
+key ret
+wait-serial "chooser| Picture of a user: Which picture is to stand for Bruno Uno? [Blue | Teal | Green | Violet | Rose | Amber | Graphite | Red]" 10
+wait-idle
+shot s5-users-page-08-picture
+key end
+key ret
+wait-serial "chooser| chose Red" 10
+wait-serial "[  OK  ] Changed the picture of Bruno Uno" 20
+wait-serial "Bruno Uno (standard, picture 7); marked Bruno Uno" 20
+key tab
+wait-serial "keyboard on Password" 10
+key ret
+wait-serial "guard| new password: Bruno Uno, field empty, field empty" 20
+sleep 1500
+type "Slate-3-Panda"
+key tab
+line "Slate-3-Panda"
+wait-serial "[  OK  ] Changed the password of Bruno Uno" 30
+wait-serial "Bruno Uno (standard, picture 7, password); marked Bruno Uno" 20
+wait-idle
+shot s5-users-page-09-changed
+
+# When the screen locks by itself, and the lock at once.
+key tab
+key tab
+wait-serial "keyboard on LockAfter" 10
+key ret
+wait-serial "chooser| Lock after: After how long without a key or the mouse is the screen to lock? [5 minutes | 10 minutes | 30 minutes | Never]" 10
+wait-idle
+shot s5-users-page-10-lock-after
+key down
+key ret
+wait-serial "chooser| chose 30 minutes" 10
+wait-serial "[  OK  ] Changed registry (user/security/lock after; saved to /System/Users/1/Registry/user.txt)" 20
+wait-serial "locks after 30, keyboard on LockAfter" 20
+key tab
+wait-serial "keyboard on LockNow" 10
+key ret
+wait-aside "guard| locked: Anna, field empty" 20
+wait-serial "[ INFO ] Locked the screen" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-idle
+
+# She cannot be removed as long as there is somebody else. Then signed out, with the mouse.
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Password" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Users" 10
+key home
+wait-serial "marked Anna" 10
+key delete
+wait-serial "dialog| Remove a user: Whoever is signed in can only be removed as the last user. Another administrator can do it. [OK]" 10
+wait-idle
+shot s5-users-page-11-signed-in
+key ret
+wait-idle
+key shift-tab
+wait-serial "keyboard on Pages" 10
+key shift-tab
+wait-serial "keyboard on SignOut" 10
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 20
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno Uno, field empty" 10
+line "Slate-3-Panda"
+wait-serial "[  OK  ] Signed in Bruno Uno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+
+# A standard user changes what is his own. For anything else Anna is asked, and without her
+# nothing happens.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash detached /System/Apps/settings.app users"
+wait-serial "marked Bruno Uno, locks after 10, keyboard on Pages" 30
+key tab
+key tab
+key tab
+wait-serial "keyboard on Administrator" 10
+key ret
+wait-serial "guard| administrator: Settings (Change the user Bruno Uno), Anna, field empty" 20
+wait-idle
+shot s5-users-page-12-bruno-asks
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key tab
+wait-serial "keyboard on Name" 10
+key ret
+wait-serial "dialog| Name of a user: What is Bruno Uno to be called?" 10
+line "Bruno"
+wait-serial "[  OK  ] Changed the name of a user (Bruno Uno is called Bruno now)" 20
+key tab
+key tab
+wait-serial "keyboard on Password" 10
+key ret
+wait-serial "guard| new password: Bruno, field empty, field empty, field empty" 20
+sleep 1500
+type "Slate-3-Panda"
+key tab
+key tab
+key ret
+wait-serial "[  OK  ] Changed the password of Bruno, who has none now" 30
+wait-serial "Bruno (standard, picture 7, signed in); marked Bruno" 20
+wait-idle
+shot s5-users-page-13-no-password
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Users" 10
+key home
+wait-serial "marked Anna" 10
+key delete
+wait-serial "dialog| Remove a user: Anna is the only administrator. Make somebody else one first. [OK]" 10
+wait-idle
+shot s5-users-page-14-the-only-one
+key ret
+wait-idle
+key alt-f4
+wait-idle
+line "crash users sign out"
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+
+# Bruno goes, with his files, and then Anna, who takes nothing with her.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash detached /System/Apps/settings.app users"
+wait-serial "marked Anna, locks after 30, keyboard on Pages" 30
+key tab
+key down
+wait-serial "marked Bruno" 10
+key delete
+wait-serial "dialog| Remove a user: What is to become of the files of Bruno? Files that are kept go to the administrator who allows this, into a folder in Documents. [Keep files | Delete files | Cancel]" 10
+wait-idle
+shot s5-users-page-15-files
+key right
+key ret
+wait-serial "guard| administrator: Settings (Remove the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Deleted the files of Bruno" 30
+wait-serial "[  OK  ] Removed the user Bruno" 20
+wait-serial "settings| Users: Anna (administrator, picture 0, password, signed in); marked Anna" 20
+wait-idle
+shot s5-users-page-16-removed
+key delete
+wait-serial "dialog| Remove a user: Anna is the only user. The computer is used without accounts then: the files stay and are those of everyone who switches it on. [Remove | Cancel]" 10
+wait-idle
+shot s5-users-page-17-the-last
+key ret
+wait-serial "[  OK  ] Removed the user Anna, the last one: this computer has no accounts from now on" 30
+wait-serial "settings| Users: no accounts, keyboard on Create" 20
+wait-idle
+shot s5-users-page-18-without
+key alt-f4
+wait-idle
+line "cat /Home/Documents/before.txt"
+wait-serial "shell| from before there were users\nshell? /> " 20
+line "shutdown"
+wait-exit 120
+reject-serial "Quark"
+reject-serial "Slate-3"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Documents/before.txt" "from before there were users"
+host-missing "/Users"

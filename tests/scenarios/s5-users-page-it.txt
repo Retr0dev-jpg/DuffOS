@@ -1,0 +1,111 @@
+# Phase 7, step 5.7: the page "Users" of Settings in Italian and dark, on the smallest screen
+# there is and in the smallest window it can have. The pictures are there to be looked at:
+# everything has to be in the window, and no text may be cut off but names that are too long.
+option features test-mirror,crash-test,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "icons| /Home/Desktop: 7 icons" 120
+wait-idle
+mouse-to 620 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/settings.app users"
+wait-serial "settings| Users: no accounts, keyboard on Pages" 30
+wait-idle
+shot s5-users-page-it-01-no-accounts
+key tab
+key ret
+wait-serial "dialog| Crea un utente: Come si chiama il primo utente? Subito dopo viene chiesta una password. [Crea | Annulla]" 10
+type "Anna"
+wait-idle
+shot s5-users-page-it-02-name
+key ret
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-idle
+shot s5-users-page-it-03-password
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "keyboard on Users" 20
+wait-idle
+shot s5-users-page-it-04-anna
+key tab
+key ret
+wait-serial "dialog| Crea un utente: Come si chiama il nuovo utente?" 10
+type "Bartolomeo Settembrini"
+key tab
+key spc
+wait-serial "dialog| box (x)" 10
+wait-idle
+shot s5-users-page-it-05-another
+key ret
+wait-serial "guard| administrator: Impostazioni (Creare l'utente Bartolomeo Settembrini), Anna, field empty" 20
+wait-idle
+shot s5-users-page-it-06-asks-for-anna
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| new password: Bartolomeo Settembrini, field empty, field empty" 20
+wait-idle
+shot s5-users-page-it-07-password
+sleep 1500
+key tab
+key ret
+wait-serial "[  OK  ] Created the user Bartolomeo Settembrini (administrator)" 30
+wait-serial "marked Bartolomeo Settembrini, locks after 10, keyboard on Users" 20
+wait-idle
+shot s5-users-page-it-08-both
+key delete
+wait-serial "dialog| Rimuovi un utente: Che cosa fare dei file di Bartolomeo Settembrini?" 10
+wait-idle
+shot s5-users-page-it-09-files
+key esc
+wait-idle
+key up
+wait-serial "marked Anna" 10
+key delete
+wait-serial "dialog| Rimuovi un utente: Chi ha eseguito l'accesso" 10
+wait-idle
+shot s5-users-page-it-10-signed-in
+key esc
+wait-idle
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Picture" 10
+key ret
+wait-serial "chooser| Immagine di un utente: Quale immagine deve rappresentare Anna?" 10
+wait-idle
+shot s5-users-page-it-11-picture
+key esc
+wait-idle
+key tab
+key tab
+key tab
+wait-serial "keyboard on LockAfter" 10
+key ret
+wait-serial "chooser| Blocca dopo: Dopo quanto tempo senza toccare tastiera e mouse deve bloccarsi lo schermo? [5 minuti | 10 minuti | 30 minuti | Mai]" 10
+wait-idle
+shot s5-users-page-it-12-lock-after
+key end
+key ret
+wait-serial "locks after 0, keyboard on LockAfter" 20
+wait-idle
+shot s5-users-page-it-13-never
+
+# The window as small as it gets, dragged by its lower right corner.
+mouse-to 630 426
+mouse-drag-to 520 320
+wait-idle
+shot s5-users-page-it-14-smallest
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
