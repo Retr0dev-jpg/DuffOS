@@ -340,6 +340,11 @@ fn start_loaded(
 
     {
         let mut processes = PROCESSES.lock();
+        // The shutdown says so before it looks into this list. So it either finds the program
+        // here, or there is none: the one who starts it may be a task that nobody ends.
+        if STOPPING.load(Ordering::Acquire) {
+            return Err(StartError::ShuttingDown);
+        }
         if processes.len() >= MAX_PROGRAMS {
             return Err(StartError::TooManyPrograms);
         }

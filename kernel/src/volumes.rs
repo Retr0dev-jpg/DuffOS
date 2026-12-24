@@ -41,9 +41,11 @@
 mod check;
 mod volume;
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::mem;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError};
@@ -89,9 +91,13 @@ static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 static OPEN: AtomicU32 = AtomicU32::new(0);
 /// The task that looks after the volumes. It begins with the first that is opened.
 static TASK: Mutex<Option<TaskId>> = Mutex::new("volume-task", None);
+/// What it does besides, for somebody who must not wait for a disk ([`run_aside`]).
+static ERRANDS: Mutex<Vec<Errand>> = Mutex::new("volume-errands", Vec::new());
 /// How often it has synced one, and marked it as clean as well.
 static SYNCS: AtomicU64 = AtomicU64::new(0);
 static SETTLES: AtomicU64 = AtomicU64::new(0);
+
+type Errand = Box<dyn FnOnce() + Send>;
 
 /// Where a path leads.
 pub enum At {
@@ -346,6 +352,20 @@ fn wake_task() {
     }
 }
 
+/// Has the task `disks` do something that may have to wait for the disk of a volume, for a
+/// task that has more to do than that. If the shutdown comes first, nobody does it.
+pub fn run_aside(work: impl FnOnce() + Send + 'static) {
+    let task = *TASK.lock();
+    match task {
+        Some(task) => {
+            ERRANDS.lock().push(Box::new(work));
+            task::wake_soon(task);
+        }
+        // Without that task no volume is open, unless there was no room for one more task.
+        None => work(),
+    }
+}
+
 /// The task `disks`.
 fn look_after() {
     loop {
@@ -356,6 +376,9 @@ fn look_after() {
             }
             table.volumes.clone()
         };
+        // Nobody else is kept from asking for something meanwhile.
+        let errands = mem::take(&mut *ERRANDS.lock());
+        errands.into_iter().for_each(|work| work());
         match volumes.iter().filter_map(|volume| volume.tick()).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),

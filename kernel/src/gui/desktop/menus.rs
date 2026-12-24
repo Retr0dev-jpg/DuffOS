@@ -286,7 +286,7 @@ impl Desktop {
             // One of the list of programs, as it was when the menu opened.
             program if program >= DO_PROGRAM => {
                 if let Some(program) = self.listed.get(usize::from(program - DO_PROGRAM)) {
-                    Self::start_program(program);
+                    apps::launch_for_desktop(program.clone(), None);
                 }
             }
             _ => {}
@@ -388,21 +388,10 @@ impl Desktop {
         self.open_menu(MenuOwner::Group(program), items, x, self.taskbar().y - 6, true);
     }
 
-    /// Starts a program because the user asked for it on the desktop.
-    fn start_program(program: &Identity) {
-        if let Err(error) = apps::launch(program, None) {
-            notice(&tf!(
-                "{name} cannot be opened: {error}.",
-                name = program.shown_title(),
-                error = shown(&error)
-            ));
-        }
-    }
-
     /// Carries out an item of the menu of a button for several windows.
     fn group_action(&mut self, program: Arc<Identity>, action: u16) {
         match action {
-            DO_NEW_WINDOW => Self::start_program(&program),
+            DO_NEW_WINDOW => apps::launch_for_desktop(program, None),
             DO_CLOSE_ALL => {
                 // In the order in which they were opened. A program that
                 // has something to ask first does so in its window. The main

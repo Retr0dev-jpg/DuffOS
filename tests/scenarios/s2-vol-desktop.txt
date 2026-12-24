@@ -1,0 +1,64 @@
+# A program that is on another volume, and the desktop. "New window" in the taskbar reads
+# its file, and the stick is a slow one: the desktop goes on meanwhile, and the window comes
+# when the stick has answered. If it does not, because it was pulled out, the user is told.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; cp /samples/curves.app /Volumes/STICK; sync /Volumes/STICK"
+wait-serial "shell? /> " 60
+line "/Volumes/STICK/curves.app"
+wait-serial "curves| window 3: calculates with" 60
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| focus 4" 10
+line "/Volumes/STICK/curves.app"
+wait-serial "curves| window 5: calculates with" 60
+
+# 32 KiB in a second.
+monitor "block_set_io_throttle target 32768 0 0 0 0 0"
+mouse-to 560 779
+mouse-right-click
+wait-serial "New window | Close all windows" 10
+key down
+key ret
+wait-serial "desktop| menu chose New window" 10
+# Meanwhile the Menu opens, and a program from the root starts.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 10
+wait-serial "Started notepad (window 6)" 10
+wait-serial "] Started curves (window 7)" 120
+wait-serial "curves| window 7: calculates with" 60
+shot s2-vol-desktop-1
+
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
+mouse-to 560 779
+mouse-right-click
+wait-serial "New window | Close all windows" 10
+key down
+key ret
+wait-serial "desktop| menu chose New window" 10
+wait-serial "[FAILED] Starting curves — disk error (device is no longer connected)" 20
+wait-serial "desktop| notice: Curves cannot be opened: disk error (device is no longer connected)." 20
+sleep 1000
+shot s2-vol-desktop-2
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[ WARN ] Closed /Volumes/STICK, whose disk was removed; what was changed last may not be on it" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "kernel panic"

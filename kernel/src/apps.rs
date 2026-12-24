@@ -430,10 +430,10 @@ pub fn registry_changed() {
     task::wake_soon(TaskId::KERNEL);
 }
 
-/// Whether [`refresh`] may read a file. On another volume than the root it may not: the
-/// disk of that one may take its time for an answer, or not give any, and the kernel's own
-/// task has more to do than to wait for it. Such a program would not stay in the Menu
-/// anyway, for the next start opens no other volume.
+/// Whether the kernel's own task may read a file. On another volume than the root it may
+/// not: the disk of that one may take its time for an answer, or not give any, and that
+/// task has more to do than to wait for it. For [`refresh`] that is the end of it: such a
+/// program would not stay in the Menu anyway, for the next start opens no other volume.
 fn is_at_hand(file: &str) -> Result<(), StartError> {
     if let At::Volume(..) = volumes::find(file) { Err(StartError::File(FsError::OtherVolume)) } else { Ok(()) }
 }
@@ -545,6 +545,24 @@ pub struct Place {
 /// folder for the File Explorer. Returns the number of the window.
 pub fn launch(program: &Identity, argument: Option<String>) -> Result<u32, LaunchError> {
     launch_at(program, argument, Place::default())
+}
+
+/// Starts a program like [`launch`], for the desktop, and tells the user if that fails.
+///
+/// The desktop does not wait for the disk of another volume: a program that is on one is
+/// started by the task that looks after those.
+pub fn launch_for_desktop(program: Arc<Identity>, argument: Option<String>) {
+    let is_at_hand = is_at_hand(&program.file).is_ok();
+    let start = move || {
+        if let Err(error) = launch(&program, argument) {
+            desktop::notice(&tf!(
+                "{name} cannot be opened: {error}.",
+                name = program.shown_title(),
+                error = shown(&error)
+            ));
+        }
+    };
+    if is_at_hand { start() } else { volumes::run_aside(start) }
 }
 
 /// Starts one of the programs of the system, by its id, like [`launch`].

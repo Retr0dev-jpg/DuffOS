@@ -502,13 +502,7 @@ impl Desktop {
             return;
         }
         mirror!("notice {number}: answered; {} is started", sender.program.title());
-        if let Err(error) = apps::launch(&sender.program, sender.argument) {
-            notice(&tf!(
-                "{name} cannot be opened: {error}.",
-                name = sender.program.shown_title(),
-                error = shown(&error)
-            ));
-        }
+        apps::launch_for_desktop(sender.program, sender.argument);
     }
 
     /// The user looks at the list of the notices: they need not be on the
