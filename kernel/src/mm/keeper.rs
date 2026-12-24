@@ -83,16 +83,14 @@ pub fn start() -> Result<u64, TaskError> {
 }
 
 /// Stops the keeper. From now on nobody waits for memory. Returns `false` if it is still busy after
-/// `timeout_ms`.
-pub fn stop(timeout_ms: u64) -> bool {
-    let Some(id) = keeper() else {
-        return true;
-    };
+/// `timeout_ms`, and `None` if there is none.
+pub fn stop(timeout_ms: u64) -> Option<bool> {
+    let id = keeper()?;
     STOP.store(true, Ordering::Release);
     task::wake(id);
     let is_over = task::join(id, timeout_ms);
     KEEPER.store(0, Ordering::Release);
-    is_over
+    Some(is_over)
 }
 
 fn run() {

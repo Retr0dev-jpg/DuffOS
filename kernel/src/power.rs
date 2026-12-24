@@ -478,14 +478,14 @@ fn prepare_firmware() -> Option<SleepType> {
 
 /// Stops the memory keeper, which has nobody to look after any more.
 fn stop_keeper() {
-    if !keeper::stop(BUSY_TIMEOUT_MS) {
-        log_fail!("Stopping memory keeper — it is still busy after {} seconds", BUSY_TIMEOUT_MS / 1000);
-        return;
-    }
-    match keeper::programs_ended() {
-        0 => log_ok!("Stopped memory keeper (it had no program to end)"),
-        1 => log_ok!("Stopped memory keeper (it had 1 program to end)"),
-        count => log_ok!("Stopped memory keeper (it had {count} programs to end)"),
+    match (keeper::stop(BUSY_TIMEOUT_MS), keeper::programs_ended()) {
+        (None, _) => {}
+        (Some(false), _) => {
+            log_fail!("Stopping memory keeper — it is still busy after {} seconds", BUSY_TIMEOUT_MS / 1000);
+        }
+        (Some(true), 0) => log_ok!("Stopped memory keeper (it had no program to end)"),
+        (Some(true), 1) => log_ok!("Stopped memory keeper (it had 1 program to end)"),
+        (Some(true), count) => log_ok!("Stopped memory keeper (it had {count} programs to end)"),
     }
 }
 
