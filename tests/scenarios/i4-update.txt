@@ -45,8 +45,8 @@ line "cat /System/Apps/version.txt"
 wait-serial "shell| {n:new}" 20
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app /Home/next.dsu"
-wait-serial "shell| /Home/next.dsu cannot be taken: it is DuffOS {n:new}, which runs already." 60
-wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it is DuffOS {n:new}, which runs already" 10
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it is DuffOS {n:new}, which runs already" 60
+wait-serial "shell| /Home/next.dsu cannot be taken: it is DuffOS {n:new}, which runs already." 10
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
