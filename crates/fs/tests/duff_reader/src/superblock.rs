@@ -59,8 +59,9 @@ impl Superblock {
                 copy
             }
         };
-        let superblock = Self::parse(&bytes, source.bytes())?;
-        notes.zeros(Place::Block(place), "what is behind the name in the superblock", &bytes[89 + superblock.name.len()..]);
+        let superblock = Self::parse(&bytes, place, source.bytes(), notes)?;
+        let behind_name = 89 + usize::from(bytes[88]).min(64);
+        notes.zeros(Place::Block(place), "what is behind the name in the superblock", &bytes[behind_name..]);
 
         // The copy is held against the first one. If it was used itself, there
         // is nothing to hold it against.
@@ -84,7 +85,7 @@ impl Superblock {
         Ok(superblock)
     }
 
-    fn parse(bytes: &[u8], partition: u64) -> Result<Self, String> {
+    fn parse(bytes: &[u8], place: u32, partition: u64, notes: &mut Notes) -> Result<Self, String> {
         let must_know = u32_at(bytes, 12);
         if must_know != 0 {
             return Err(format!("the volume has features that are not known here ({must_know:#x})"));
@@ -93,11 +94,12 @@ impl Superblock {
         if block_bytes as usize != BLOCK {
             return Err(format!("the superblock speaks of blocks of {block_bytes} bytes"));
         }
-        let name_bytes = usize::from(bytes[88]);
-        if name_bytes > 64 {
-            return Err(format!("the name of the volume has {name_bytes} bytes"));
+        // The name is nothing that a reader needs, and nobody can repair it.
+        let name = &bytes[89..89 + usize::from(bytes[88]).min(64)];
+        let is_name = |name| str::from_utf8(name).is_ok_and(|name| name.is_empty() || crate::name::wrong(name).is_none());
+        if bytes[88] > 64 || !is_name(name) {
+            notes.remark("3.1", Place::Block(place), "has a name for the volume that cannot be one");
         }
-        let name = str::from_utf8(&bytes[89..89 + name_bytes]).map_err(|_| "the name of the volume is not UTF-8")?;
         let superblock = Self {
             blocks: u32_at(bytes, 24),
             log: u32_at(bytes, 28),
@@ -111,7 +113,7 @@ impl Superblock {
             data: u32_at(bytes, 60),
             id: bytes[64..80].try_into().unwrap(),
             made: i64_at(bytes, 80),
-            name: name.into(),
+            name: String::from_utf8_lossy(name).into_owned(),
             writer_features: u32_at(bytes, 16),
         };
         superblock.agrees(partition)?;

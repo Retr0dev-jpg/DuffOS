@@ -87,11 +87,12 @@ pub fn look(id: &Id, number: u32, bytes: &[u8]) -> Found {
     }
 }
 
-/// Says so if a node with a right sum has the number of another one.
-pub fn check_number(notes: &mut Notes, number: u32, bytes: &[u8]) {
+/// Looks at a free node that was in use once. Nobody reads more of it than its
+/// kind and its sum, so this does no harm.
+pub fn check_free(notes: &mut Notes, number: u32, bytes: &[u8]) {
     let own = u32_at(bytes, 4);
     if own != number {
-        notes.fault("8, 2", Place::Node(number), format!("says that it is node {own}"));
+        notes.remark("4", Place::Node(number), format!("is free, and says that it is node {own}"));
     }
 }
 
@@ -105,7 +106,10 @@ pub fn read(
     bytes: &[u8],
 ) -> Node {
     let place = Place::Node(number);
-    check_number(notes, number, bytes);
+    let own = u32_at(bytes, 4);
+    if own != number {
+        notes.fault("8, 2", place, format!("says that it is node {own}"));
+    }
     let mode = u16_at(bytes, 14);
     if mode & !0xF != 0 {
         notes.fault("8, 2", place, format!("has unknown bits in its mode ({mode:#x})"));
@@ -123,7 +127,7 @@ pub fn read(
             notes.fault("8, 2", place, format!("has the name {name:?}, but must have none"));
         }
         if kind != Kind::Folder {
-            notes.fault("4", place, "is a file, but must be a folder");
+            notes.fault("8, 2", place, "is a file, but must be a folder");
         }
     } else if let Some(wrong) = crate::name::wrong(&name) {
         notes.fault("8, 2", place, format!("has a name that {wrong}: {name:?}"));
@@ -146,13 +150,13 @@ pub fn read(
     };
     let all_there = read_extents(volume, blocks, notes, &mut node, bytes);
     if kind == Kind::Folder && !node.size.is_multiple_of(BLOCK as u64) {
-        notes.fault("5", place, format!("is a folder of {} bytes, which are no whole blocks", node.size));
+        notes.fault("8, 3", place, format!("is a folder of {} bytes, which are no whole blocks", node.size));
     }
 
     let mut all_in_data = true;
     for &(first, count) in &node.extents {
         if count == 0 {
-            notes.fault("4.1", place, format!("has an extent without a block, at block {first}"));
+            notes.fault("8, 3", place, format!("has an extent without a block, at block {first}"));
         } else if !volume.is_data(first, count) {
             notes.fault("8, 3", place, format!("has an extent of {count} blocks from block {first} on, which leads out of the data"));
             all_in_data = false;
@@ -175,10 +179,10 @@ fn read_extents(volume: &Superblock, blocks: &mut Blocks, notes: &mut Notes, nod
     let count = u32_at(bytes, 52);
     let in_node = count.min(IN_NODE);
     if u32::from(bytes[56]) != in_node {
-        notes.fault("4", place, format!("has {count} extents, but says that {} of them are in the node", bytes[56]));
+        notes.fault("8, 3", place, format!("has {count} extents, but says that {} of them are in the node", bytes[56]));
     }
     if count <= IN_NODE && first_block != 0 {
-        notes.fault("4", place, format!("has {count} extents, but an extent block, block {first_block}"));
+        notes.fault("8, 3", place, format!("has {count} extents, but an extent block, block {first_block}"));
     }
     node.extents.extend(extents(&bytes[64..], in_node));
     notes.zeros(place, "what is behind its extents", &bytes[64 + 8 * in_node as usize..176]);
@@ -226,7 +230,7 @@ fn read_extents(volume: &Superblock, blocks: &mut Blocks, notes: &mut Notes, nod
         left -= here_must;
         block = u32_at(&bytes, 16);
         if left == 0 && block != 0 {
-            notes.fault("4.1", here, format!("the {what}, is the last, but names block {block} as the next"));
+            notes.fault("8, 3", here, format!("the {what}, is the last, but names block {block} as the next"));
         }
     }
     true
@@ -262,7 +266,7 @@ pub fn read_folder(volume: &Superblock, blocks: &mut Blocks, notes: &mut Notes, 
         }
         let owner = u32_at(&bytes, 8);
         if owner != folder.number {
-            notes.fault("8, 1", here, format!("should be a {what}, but is one of node {owner}"));
+            notes.fault("8, 5", here, format!("should be a {what}, but is one of node {owner}"));
             continue;
         }
         let before = entries.len();

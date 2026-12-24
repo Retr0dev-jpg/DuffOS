@@ -1,6 +1,6 @@
 //! What must be true of a whole volume (section 8 of the document).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::blocks::{Blocks, Images};
 use crate::findings::{Notes, Place};
@@ -24,6 +24,7 @@ pub fn volume(
         blocks: Blocks::new(source, images),
         notes,
         nodes: BTreeMap::new(),
+        not_in_map: BTreeMap::new(),
         entries: BTreeMap::new(),
     };
     check.read_nodes();
@@ -54,6 +55,8 @@ struct Check<'a> {
     blocks: Blocks<'a>,
     notes: Notes,
     nodes: BTreeMap<u32, Node>,
+    /// Nodes that say that they are in use, but the map has them as free.
+    not_in_map: BTreeMap<u32, (Kind, Vec<u8>)>,
     /// What stands in each folder.
     entries: BTreeMap<u32, Vec<Entry>>,
 }
@@ -87,7 +90,7 @@ impl Check<'_> {
         }
         let own = (u32_at(&bytes, 8), u32_at(&bytes, 12));
         if own != (index, kind) {
-            self.notes.fault("3.2", here, format!("should be block {index} of the {what}, but is block {} of map {}", own.0, own.1));
+            self.notes.fault("8, 1", here, format!("should be block {index} of the {what}, but is block {} of map {}", own.0, own.1));
             return None;
         }
         Some(bytes.split_off(16))
@@ -105,6 +108,7 @@ impl Check<'_> {
         for first in table.clone().step_by(AT_ONCE as usize) {
             let mut used = Vec::new();
             let (id, nodes, notes) = (&self.volume.id, self.volume.nodes, &mut self.notes);
+            let not_in_map = &mut self.not_in_map;
             self.blocks.show(first, AT_ONCE.min(table.end - first), |block, bytes| {
                 let bytes = match bytes {
                     Ok(bytes) => bytes,
@@ -124,7 +128,7 @@ impl Check<'_> {
                     let found = nodes::look(id, number, bytes);
                     if number == 0 {
                         if let Found::Used(_) | Found::Unknown(_) = found {
-                            notes.fault("4", place, "is in use, but its number stands for none");
+                            notes.remark("4", place, "is in use, but its number stands for none");
                         }
                         continue;
                     }
@@ -133,8 +137,17 @@ impl Check<'_> {
                         // Never written, or nothing that could be told.
                         (Found::Damaged, _) => {}
                         (Found::Free, Some(true)) => notes.fault("8, 5", place, "is free, but the node map has it in use"),
-                        (Found::Free, _) => nodes::check_number(notes, number, bytes),
-                        (Found::Unknown(kind), _) => notes.fault("8, 2", place, format!("is of the unknown kind {kind}")),
+                        (Found::Free, _) => nodes::check_free(notes, number, bytes),
+                        (Found::Unknown(kind), Some(true)) => {
+                            notes.fault("8, 2", place, format!("is of the unknown kind {kind}"));
+                        }
+                        (Found::Unknown(kind), _) => {
+                            notes.fault("8, 9", place, format!("is free, but whole and of the unknown kind {kind}"));
+                        }
+                        // The two that are always there need no map.
+                        (Found::Used(kind), Some(false)) if number != ROOT && number != ATTIC => {
+                            not_in_map.insert(number, (kind, bytes.to_vec()));
+                        }
                         (Found::Used(kind), in_use) => {
                             if in_use == Some(false) {
                                 notes.fault("8, 5", place, "is in use, but the node map has it as free");
@@ -145,34 +158,51 @@ impl Check<'_> {
                 }
             });
             for (number, kind, bytes) in used {
-                let node = nodes::read(self.volume, &mut self.blocks, &mut self.notes, number, kind, &bytes);
-                self.nodes.insert(number, node);
+                self.read_node(number, kind, &bytes);
             }
         }
 
         if in_use(0) == Some(false) {
-            self.notes.fault("3.2", Place::Node(0), "is free in the node map, where it is always in use");
+            self.notes.fault("8, 5", Place::Node(0), "is free in the node map, where it is always in use");
         }
         for (number, what) in [(ROOT, "root folder"), (ATTIC, "attic")] {
             if !self.nodes.contains_key(&number) {
-                self.notes.fault("4", Place::Node(number), format!("the {what}, is not there"));
+                self.notes.fault("8, 2", Place::Node(number), format!("the {what}, is not there"));
             }
         }
         if let Some(Some(bits)) = map.last() {
             let behind = self.volume.nodes - (self.volume.node_map_blocks - 1) * BITS..BITS;
             if behind.clone().any(|index| !bit(bits, index)) {
                 let last = Place::Block(self.volume.node_map + self.volume.node_map_blocks - 1);
-                self.notes.fault("3.2", last, "the node map, has nodes behind the last one as free");
+                self.notes.fault("8, 5", last, "the node map, has nodes behind the last one as free");
             }
         }
     }
 
+    fn read_node(&mut self, number: u32, kind: Kind, bytes: &[u8]) {
+        let node = nodes::read(self.volume, &mut self.blocks, &mut self.notes, number, kind, bytes);
+        self.nodes.insert(number, node);
+    }
+
+    /// Reads all folders, and the nodes that only a folder knows of.
     fn read_folders(&mut self) {
-        for (number, node) in &self.nodes {
-            if node.kind == Kind::Folder {
-                let entries = nodes::read_folder(self.volume, &mut self.blocks, &mut self.notes, node);
-                self.entries.insert(*number, entries);
+        let folders = self.nodes.values().filter(|node| node.kind == Kind::Folder);
+        let mut ahead: VecDeque<u32> = folders.map(|node| node.number).collect();
+        while let Some(number) = ahead.pop_front() {
+            let folder = &self.nodes[&number];
+            let entries = nodes::read_folder(self.volume, &mut self.blocks, &mut self.notes, folder);
+            for entry in &entries {
+                if let Some((kind, bytes)) = self.not_in_map.remove(&entry.node) {
+                    self.notes.fault("8, 5", Place::Node(entry.node), "is in use, but the node map has it as free");
+                    self.read_node(entry.node, kind, &bytes);
+                    ahead.extend((kind == Kind::Folder).then_some(entry.node));
+                }
             }
+            self.entries.insert(number, entries);
+        }
+        for (number, (kind, _)) in std::mem::take(&mut self.not_in_map) {
+            let what = format!("is free, and no folder leads to it, but it is whole and a {kind:?}").to_lowercase();
+            self.notes.fault("8, 9", Place::Node(number), what);
         }
         if let Some(attic) = self.nodes.get(&ATTIC) {
             if attic.extents.is_empty() {
@@ -230,14 +260,15 @@ impl Check<'_> {
         }
     }
 
-    /// From everything the parents lead to the root folder, or to the attic.
+    /// From everything the parents lead to the root folder, but for what is in
+    /// the attic itself.
     fn check_ways(&mut self) {
         for (number, name) in [(ROOT, "root folder"), (ATTIC, "attic")] {
             if let Some(node) = self.nodes.get(&number)
                 && node.parent != number
             {
                 let what = format!("the {name}, names node {} as its parent, but must name itself", node.parent);
-                self.notes.fault("4", Place::Node(number), what);
+                self.notes.fault("8, 2", Place::Node(number), what);
             }
         }
         // Whatever has been looked at once is not gone through again, so this
@@ -262,14 +293,21 @@ impl Check<'_> {
                         self.notes.fault("8, 7", Place::Node(at), format!("names node {parent} as its folder, which is a file"));
                         break;
                     }
+                    Some(folder) if folder.parent == ATTIC && parent != ATTIC => {
+                        self.notes.fault("8, 7", Place::Node(at), format!("is in node {parent}, which is in the attic"));
+                        break;
+                    }
                     Some(_) => at = parent,
                 }
             }
             if let Some(begin) = way.iter().position(|node| *node == at)
                 && self.nodes[way.last().unwrap()].parent == at
             {
-                let circle = &way[begin..];
-                self.notes.fault("8, 7", Place::Node(at), format!("is in a circle of folders: {circle:?}"));
+                // Said of the lowest number, wherever the way came from.
+                let circle = &mut way[begin..];
+                let lowest = (0..circle.len()).min_by_key(|index| circle[*index]).unwrap();
+                circle.rotate_left(lowest);
+                self.notes.fault("8, 7", Place::Node(circle[0]), format!("is in a circle of folders: {circle:?}"));
             }
         }
     }
@@ -387,7 +425,7 @@ impl Check<'_> {
                 if block >= last {
                     if !is {
                         let map = Place::Block(self.volume.block_map + index);
-                        self.notes.fault("3.2", map, "the block map, has blocks behind the last one as free");
+                        self.notes.fault("8, 4", map, "the block map, has blocks behind the last one as free");
                         break;
                     }
                 } else if is != must {

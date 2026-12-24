@@ -504,6 +504,7 @@ dependencies = [
 name = "duffos-fs"
 version = "0.6.0"
 dependencies = [
+ "duffos-duff-reader",
  "duffos-kcore",
  "duffos-lang",
  "fatfs",

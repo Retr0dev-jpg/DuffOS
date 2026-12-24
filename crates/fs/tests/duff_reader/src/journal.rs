@@ -1,6 +1,5 @@
 //! The journal: what of the log counts (sections 7.1 to 7.3 of the document).
 
-use std::collections::BTreeSet;
 use std::fmt;
 
 use crate::BLOCK;
@@ -40,6 +39,23 @@ pub struct Record {
     pub homes: Vec<u32>,
     /// First byte on the volume and length of each run of contents.
     pub pieces: Vec<(u64, u32)>,
+}
+
+impl Record {
+    /// What a writer must not do, although a reader gets along with it.
+    fn check(&self, notes: &mut Notes) {
+        let here = Place::Block(self.block);
+        let mut homes = self.homes.clone();
+        homes.sort_unstable();
+        if let Some(pair) = homes.windows(2).find(|pair| pair[0] == pair[1]) {
+            notes.fault("7.2", here, format!("has a record with two images of block {}", pair[0]));
+        }
+        let mut pieces = self.pieces.clone();
+        pieces.sort_unstable();
+        if let Some(pair) = pieces.windows(2).find(|pair| pair[0].0 + u64::from(pair[0].1) > pair[1].0) {
+            notes.fault("7.2", here, format!("has a record with two sums of the contents at byte {}", pair[1].0));
+        }
+    }
 }
 
 /// Why the walk through the log went no further.
@@ -87,8 +103,9 @@ pub struct Journal {
     pub marked: bool,
 }
 
-/// The head of a record that fits: its bytes and what is in it.
+/// The whole head of a record: its bytes and what is in it.
 struct Head {
+    epoch: u64,
     bytes: Vec<u8>,
     record: Record,
     images: Vec<(u32, u32)>,
@@ -101,10 +118,14 @@ impl Journal {
         let mut log = Log { source, superblock };
         let headers = [log.header(1, notes), log.header(2, notes)];
         for (block, header) in [1, 2].into_iter().zip(headers) {
-            if let Header::Whole { epoch, .. } = header
-                && 1 + epoch % 2 != u64::from(block)
-            {
-                notes.fault("7.1", Place::Block(block), format!("has the journal header of epoch {epoch}, whose place is the other one"));
+            let here = Place::Block(block);
+            match header {
+                Header::Whole { epoch, .. } if 1 + epoch % 2 != u64::from(block) => {
+                    notes.remark("7.1", here, format!("has the journal header of epoch {epoch}, whose place is the other one"));
+                }
+                Header::Unreadable => notes.fault("7.3", here, "a journal header, cannot be read"),
+                // One that is damaged was being written when the power went.
+                _ => {}
             }
         }
 
@@ -125,15 +146,18 @@ impl Journal {
             epoch = epoch.max(log.highest_epoch());
         }
         if flags & NEEDS_CHECK != 0 && count > 0 {
-            notes.fault("7.1", Place::Journal, "says that the volume needs a check");
+            notes.fault("8, 1", Place::Journal, "says that the volume needs a check");
         }
         if flags & REPAIR_BEGUN != 0 {
-            notes.fault("7.1", Place::Journal, "says that a repair was begun and not finished");
+            notes.fault("8, 1", Place::Journal, "says that a repair was begun and not finished");
         }
 
         let marked = log.read(superblock.log).is_ok_and(|bytes| has_mark(&bytes));
         let mut images = Images::new();
         let (records, end) = log.walk(epoch, &mut images, notes);
+        if let End::Unreadable { block } = end {
+            notes.fault("7.3", Place::Block(block), "cannot be read, and nobody knows whether more of the log counts");
+        }
         (Self { headers, epoch, flags, checked, records, end, marked }, images)
     }
 }
@@ -174,76 +198,70 @@ impl Log<'_> {
         Header::Whole { epoch: u64_at(&bytes, 8), flags, checked: i64_at(&bytes, 24) }
     }
 
-    /// The whole head of a record that begins in `block`, if there is one: the
-    /// mark and the sum are right, and the lengths agree and stay in the log.
-    fn head(&mut self, block: u32) -> Result<Option<Vec<u8>>, u32> {
+    /// The head of a record that begins in `block`, if there is a whole one:
+    /// mark and sum are right, the lengths agree and stay in the log, and what
+    /// it speaks of is where it may be. Only one of a certain epoch and sequence
+    /// may be wanted.
+    fn head(&mut self, block: u32, wanted: Option<(u64, u32)>) -> Result<Option<Head>, u32> {
         let mut bytes = self.read(block).map_err(|_| block)?;
-        if !has_mark(&bytes) {
+        let (epoch, sequence) = (u64_at(&bytes, 8), u32_at(&bytes, 16));
+        if !has_mark(&bytes) || wanted.is_some_and(|wanted| wanted != (epoch, sequence)) {
             return Ok(None);
         }
         let head_bytes = u64::from(u32_at(&bytes, 20));
-        let images = u64::from(u32_at(&bytes, 24));
-        let pieces = u64::from(u32_at(&bytes, 28));
-        if head_bytes != 64 + 8 * images + 16 * pieces {
+        let image_count = u32_at(&bytes, 24);
+        let piece_count = u32_at(&bytes, 28);
+        if head_bytes != 64 + 8 * u64::from(image_count) + 16 * u64::from(piece_count) {
             return Ok(None);
         }
         let head_blocks = head_bytes.div_ceil(BLOCK as u64);
-        if u64::from(block) + head_blocks + images > u64::from(self.end()) {
+        if u64::from(block) + head_blocks + u64::from(image_count) > u64::from(self.end()) {
             return Ok(None);
         }
         for next in block + 1..block + head_blocks as u32 {
             bytes.extend(self.read(next).map_err(|_| next)?);
         }
-        Ok(is_whole(self.id(), block, &bytes).then_some(bytes))
-    }
-
-    /// The highest epoch of all heads with a right sum, wherever in the log
-    /// they are.
-    fn highest_epoch(&mut self) -> u64 {
-        (self.superblock.log..self.end())
-            .filter_map(|block| self.head(block).ok().flatten())
-            .map(|head| u64_at(&head, 8))
-            .max()
-            .unwrap_or(0)
-    }
-
-    /// The head of the record that must follow, if it fits.
-    fn fitting(&mut self, block: u32, epoch: u64, sequence: u32) -> Result<Option<Head>, u32> {
-        let Some(bytes) = self.head(block)? else { return Ok(None) };
-        if u64_at(&bytes, 8) != epoch || u32_at(&bytes, 16) != sequence {
+        if !is_whole(self.id(), block, &bytes) {
             return Ok(None);
         }
-        let behind_images = 64 + 8 * u32_at(&bytes, 24) as usize;
+
+        let behind_images = 64 + 8 * image_count as usize;
         let images: Vec<(u32, u32)> =
             bytes[64..behind_images].as_chunks::<8>().0.iter().map(|image| (u32_at(image, 0), u32_at(image, 4))).collect();
-        let pieces: Vec<(u64, u32, u32)> = bytes[behind_images..u32_at(&bytes, 20) as usize]
+        let pieces: Vec<(u64, u32, u32)> = bytes[behind_images..head_bytes as usize]
             .as_chunks::<16>()
             .0
             .iter()
             .map(|piece| (u64_at(piece, 0), u32_at(piece, 8), u32_at(piece, 12)))
             .collect();
 
-        // Images belong to anything behind the log but the second superblock,
-        // and no two of them to the same block. Contents are in the data part.
+        // Images belong to anything behind the log but the second superblock.
+        // Contents are in the data part, and no byte of it is there twice.
         let volume = self.superblock;
         let homes: Vec<u32> = images.iter().map(|(home, _)| *home).collect();
-        let homes_are_right = homes.iter().all(|home| (volume.block_map..volume.blocks - 1).contains(home))
-            && homes.iter().collect::<BTreeSet<_>>().len() == homes.len();
         let data = u64::from(volume.data) * BLOCK as u64..=u64::from(volume.blocks - 1) * BLOCK as u64;
-        let pieces_are_right = pieces.iter().all(|(byte, length, _)| {
-            data.contains(byte) && byte.checked_add(u64::from(*length)).is_some_and(|end| data.contains(&end))
-        });
-        if !homes_are_right || !pieces_are_right {
+        let is_possible = homes.iter().all(|home| (volume.block_map..volume.blocks - 1).contains(home))
+            && pieces.iter().all(|(byte, length, _)| {
+                data.contains(byte) && byte.checked_add(u64::from(*length)).is_some_and(|end| data.contains(&end))
+            })
+            && pieces.iter().map(|(_, length, _)| u64::from(*length)).sum::<u64>() <= data.end() - data.start();
+        if !is_possible {
             return Ok(None);
         }
         let record = Record {
             block,
-            blocks: bytes.len().div_ceil(BLOCK) as u32 + images.len() as u32,
+            blocks: head_blocks as u32 + image_count,
             sequence,
             homes,
             pieces: pieces.iter().map(|(byte, length, _)| (*byte, *length)).collect(),
         };
-        Ok(Some(Head { bytes, record, images, pieces }))
+        Ok(Some(Head { epoch, bytes, record, images, pieces }))
+    }
+
+    /// The highest epoch of all whole heads, wherever in the log they are.
+    fn highest_epoch(&mut self) -> u64 {
+        let heads = (self.superblock.log..self.end()).filter_map(|block| self.head(block, None).ok().flatten());
+        heads.map(|head| head.epoch).max().unwrap_or(0)
     }
 
     /// Goes from record to record as long as they count, and puts their images
@@ -255,7 +273,7 @@ impl Log<'_> {
             if block == self.end() {
                 return (records, End::Full);
             }
-            let head = match self.fitting(block, epoch, records.len() as u32) {
+            let head = match self.head(block, Some((epoch, records.len() as u32))) {
                 Ok(Some(head)) => head,
                 Ok(None) => return (records, End::NoHead),
                 Err(block) => return (records, End::Unreadable { block }),
@@ -268,6 +286,7 @@ impl Log<'_> {
             notes.zeros(here, "what is unused in the head of the record", &head.bytes[32..64]);
             let used = 64 + 8 * head.images.len() + 16 * head.pieces.len();
             notes.zeros(here, "what is behind the head of the record", &head.bytes[used..]);
+            head.record.check(notes);
             block += head.record.blocks;
             records.push(head.record);
         }

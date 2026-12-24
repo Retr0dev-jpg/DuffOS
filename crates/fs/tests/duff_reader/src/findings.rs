@@ -36,8 +36,8 @@ impl fmt::Display for Place {
 pub struct Finding {
     pub place: Place,
     pub what: String,
-    /// Where the document says how it should be: `8, 4` is the fourth point of
-    /// section 8.
+    /// Where the document says how it should be. `8, 4` is the fourth point of
+    /// section 8, which has everything that a check looks at.
     pub section: &'static str,
 }
 

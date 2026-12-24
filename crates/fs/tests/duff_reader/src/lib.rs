@@ -3,8 +3,8 @@
 //! It was made from `docs/DUFFFS.md` alone, by somebody who had not seen the
 //! driver (`crates/fs/src/duff`). Whoever writes a driver reads what they have
 //! misunderstood back in the same way, and notices nothing; so the two are held
-//! against each other, in `crates/fs/tests/duff_second.rs` and wherever a
-//! volume is made or left behind on the computer the system is built on.
+//! against each other, in `crates/fs/tests/duff_second` and wherever a volume is
+//! made or left behind on the computer the system is built on.
 //! Where they differ, one of them does not do what the document says, or the
 //! document can be understood in two ways. **Nothing from the driver belongs in
 //! here**, not even a table: that is why this is a crate that depends on
@@ -60,8 +60,8 @@ pub struct Volume {
     pub nodes: BTreeMap<u32, Node>,
     /// How many blocks are used by nothing.
     pub free_blocks: u32,
-    /// What is not as the document has it: nothing, after any change and after
-    /// a power cut at any moment.
+    /// What is not as the document has it, or could not be read: nothing, after
+    /// any change and after a power cut at any moment.
     pub faults: Findings,
     /// What does no harm, but is not written as the document asks for: bytes
     /// that should be zero, above all.
