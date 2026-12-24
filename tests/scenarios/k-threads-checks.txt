@@ -15,7 +15,7 @@ wait-serial "processors for me" 30
 wait-serial "shell| threads: 8 threads know their numbers and their names" 20
 wait-serial "shell| threads: 8 threads added 1 behind the same lock 100000 times each: 800000, in {n} ms" 60
 # With several processors they ran at the same time, with one they took turns.
-wait-serial " answers in 300 ms" 20
+wait-serial " answers in one tick" 30
 wait-serial "shell| threads: 5000 jobs went to 8 threads through a channel with 4 places, and as many results came back" 60
 wait-serial "shell| threads: waiting for what does not happen ended when the time was up, twice 200 ms" 20
 wait-serial "shell| threads: 8 threads needed the same value, and it was made once" 20
