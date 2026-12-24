@@ -63,6 +63,9 @@ pub const MAX_WINDOWS: usize = 12;
 const STOP_TIMEOUT_MS: u64 = 10_000;
 /// How long a program may take to react to the request to close its window.
 const ANSWER_TIMEOUT_MS: u64 = 10_000;
+/// A program that has not reacted to it for this long and waits for another of its windows
+/// meanwhile does so because the user has something to answer there.
+const ELSEWHERE_MS: u64 = 1000;
 /// How long a program that the user wants ended has for ending by itself.
 pub const END_TIMEOUT_MS: u64 = 3000;
 /// How often the kernel looks at the programs that are to end.
@@ -1055,7 +1058,10 @@ pub fn close_unsaved() -> bool {
         desktop::post(Command::Raise(id));
         window.close_reset();
         window.request_close();
-        let deadline = Deadline::after_ms(ANSWER_TIMEOUT_MS);
+        let mut deadline = Deadline::after_ms(ANSWER_TIMEOUT_MS);
+        let elsewhere = Deadline::after_ms(ELSEWHERE_MS);
+        // The window that was brought to the front in place of this one.
+        let mut in_front = None;
         loop {
             reap();
             user::reap();
@@ -1069,7 +1075,21 @@ pub fn close_unsaved() -> bool {
                     return false;
                 }
                 // The user is deciding; that takes as long as it takes.
-                CloseAnswer::Prompting => {}
+                CloseAnswer::Prompting => {
+                    if in_front.take().is_some() {
+                        desktop::post(Command::Raise(id));
+                    }
+                }
+                // The same goes for what the program asks in another window. It comes to this one
+                // when it has the answer, and has all its time for it then.
+                CloseAnswer::Pending if elsewhere.expired() && let Some(other) = window.waits_for_another() => {
+                    deadline = Deadline::after_ms(ANSWER_TIMEOUT_MS);
+                    if in_front != Some(other) {
+                        log_info!("{title} (window {id}) — the user has something to answer in window {other} first");
+                        desktop::post(Command::Raise(other));
+                        in_front = Some(other);
+                    }
+                }
                 CloseAnswer::Pending if deadline.expired() => {
                     log_warn!(
                         "{title} (window {id}) — it did not react within {} seconds; its unsaved work is lost",

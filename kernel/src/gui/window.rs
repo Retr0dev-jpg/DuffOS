@@ -146,14 +146,27 @@ struct Common {
     readers: WaitList,
     /// The tick at which the program last looked whether something has.
     came: AtomicU64,
+    /// The number of the window whose events a thread has last waited for, or [`ANY`].
+    waits_for: AtomicU32,
 }
 
+/// What [`Common::waits_for`] says of a thread that waits for the events of all windows.
+const ANY: u32 = u32::MAX;
+
 impl Common {
-    /// Waits until `take` finds something that has happened, `timeout_ms`
-    /// milliseconds at most (without a limit, if that is `None`), and gives up as
-    /// soon as `stop` says so. The calling task is one of those that are woken
-    /// when events arrive; whoever makes `stop` say so wakes it as well.
-    fn wait<T>(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool, take: impl Fn() -> Option<T>) -> Waited<T> {
+    /// Waits until `take` finds something that has happened to the window with the
+    /// number `window`, or to any by [`ANY`], `timeout_ms` milliseconds at most
+    /// (without a limit, if that is `None`), and gives up as soon as `stop` says so.
+    /// The calling task is one of those that are woken when events arrive; whoever
+    /// makes `stop` say so wakes it as well.
+    fn wait<T>(
+        &self,
+        window: u32,
+        timeout_ms: Option<u64>,
+        stop: &dyn Fn() -> bool,
+        take: impl Fn() -> Option<T>,
+    ) -> Waited<T> {
+        self.waits_for.store(window, Ordering::Relaxed);
         let end = timeout_ms.map(|timeout_ms| time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK)));
         let waited = loop {
             self.readers.enter();
@@ -384,7 +397,11 @@ impl Window {
                 },
             ),
             inbox: SpinLock::new("window-inbox", Inbox { queue: Queue::new(), since: 0 }),
-            common: Arc::new(Common { readers: WaitList::new(), came: AtomicU64::new(0) }),
+            common: Arc::new(Common {
+                readers: WaitList::new(),
+                came: AtomicU64::new(0),
+                waits_for: AtomicU32::new(ANY),
+            }),
             tool_of: None,
             closed: AtomicBool::new(false),
             place: None,
@@ -703,7 +720,7 @@ impl Window {
     /// a limit, if that is `None`), and gives up as soon as `stop` says so, or
     /// the window is closed.
     pub fn next_event_unless(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool) -> Waited<WindowEvent> {
-        self.common.wait(timeout_ms, &|| self.is_closed() || stop(), || self.inbox.lock().queue.take())
+        self.common.wait(self.id, timeout_ms, &|| self.is_closed() || stop(), || self.inbox.lock().queue.take())
     }
 
     /// Waits in the same way for the next event of any window of the program, of
@@ -717,7 +734,7 @@ impl Window {
         timeout_ms: Option<u64>,
         stop: &dyn Fn() -> bool,
     ) -> Waited<(u32, WindowEvent)> {
-        self.common.wait(timeout_ms, stop, || {
+        self.common.wait(ANY, timeout_ms, stop, || {
             loop {
                 let waiting = |window: Arc<Self>| window.inbox.lock().queue.oldest().map(|number| (number, window.clone()));
                 let (_, window) = all().filter_map(waiting).min_by_key(|(number, _)| *number)?;
@@ -762,6 +779,14 @@ impl Window {
             return 0;
         }
         time::ticks().saturating_sub(since.max(self.common.came.load(Ordering::Relaxed))) * time::MS_PER_TICK
+    }
+
+    /// The number of the window that the program waits for this moment, if that is another one
+    /// of its own: most likely the user has a question to answer there, and until then
+    /// nothing goes on in this one.
+    pub fn waits_for_another(&self) -> Option<u32> {
+        let window = self.common.waits_for.load(Ordering::Relaxed);
+        (window != ANY && window != self.id && self.common.readers.is_anybody_there()).then_some(window)
     }
 
     /// Looks through the queued events for a request to stop what the

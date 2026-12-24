@@ -1,0 +1,36 @@
+# Phase 7, steps 4.12 and 4.13: a shutdown while a program with several windows waits for the
+# answer to a dialog in one of them, and another one has work that is not saved. The program cannot
+# react there before the user has answered, however long that takes: more than the 10 seconds after
+# which a program counts as one that does not react. The window with the dialog comes to the front,
+# so that the user sees what there is to answer.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "/samples/hello.app --windows"
+wait-serial "shell| Tool 5: a thread has counted to 5." 30
+key alt-tab
+wait-serial "desktop| focus 4 Hello, another window" 10
+key u
+wait-serial "shell| Window 4: u was typed." 10
+key alt-tab
+wait-serial "desktop| focus 3 Hello, the main window" 10
+key d
+wait-serial "dialog| The user has the word: " 10
+key ctrl-esc
+wait-serial "| Restart | Shut down" 10
+key up
+key ret
+wait-serial "Hello (window 4) holds unsaved work; asking the user what to do with it" 10
+wait-serial "Hello (window 4) — the user has something to answer in window 3 first" 10
+wait-serial "desktop| focus 3 Hello, the main window" 10
+sleep 12000
+reject-serial "it did not react within"
+wait-idle
+shot k-windows-shutdown
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-serial "[ INFO ] Hello (program {n}) closed window 4" 10
+wait-serial "[  OK  ] Stopped hello (window 3)" 10
+wait-serial "[  OK  ] Stopped scheduler" 60
