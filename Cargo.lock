@@ -625,6 +625,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-gfx",
  "duffos-lang",
+ "duffos-text",
  "noto-sans-mono-bitmap",
 ]
 
@@ -660,6 +661,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-print",
  "duffos-registry",
  "duffos-text",
  "duffos-tls",
@@ -1832,6 +1834,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-print",
  "duffos-registry",
  "duffos-setup",
  "duffos-tls",
