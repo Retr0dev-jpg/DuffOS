@@ -3,9 +3,13 @@
 # as much memory as before. Then a hundred times more, at another moment each time: while
 # the port is looked at, while the stick is asked what it is, while its table is read, and
 # while its volumes are opened. It is a slow stick for that, with 40 requests in a second.
+#
+# It is disk 1 every time. A program that has seen it under that number does not get another
+# stick in its place: it has to ask first which disks there are.
 option features test-mirror,crash-test,start-windows
 option disk-bus sata
 option target-disk 80 fat32:STICK+duff:Data usb later
+option target-disk 48 fat32:OTHER usb later
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 # What is told is kept as well, fifty of them: here it is not to be on the screen.
@@ -53,6 +57,18 @@ at-most before at-last 1 64
 at-most heap-at-last heap 1 64
 usb-plug target
 wait-serial "as disk 1 (" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 30
+line "crash disks exchanged 1 /Volumes/OTHER"
+wait-serial "shell| Reading until it is gone." 20
+usb-unplug target
+wait-serial "shell| It ended with: device is no longer connected." 20
+usb-plug target2
+wait-serial "as disk 1 (" 20
+wait-serial "shell| Another one has the number 1. Reading: device is no longer connected. Claiming: disk error (device is no longer connected). After looking at the list: it is read." 30
+wait-serial "shell? /> " 20
+usb-unplug target2
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; " 20
+usb-plug target
 wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 30
 line "eject STICK Data; shutdown"
 wait-serial "[  OK  ] Disk 1 can be taken out (" 20
