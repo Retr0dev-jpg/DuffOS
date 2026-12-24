@@ -73,6 +73,8 @@
 "a program is using the partition" = "un programma sta usando la partizione"
 "The next start does not know all settings" = "Il prossimo avvio non conosce tutte le impostazioni"
 "The size of the screen, the language, the keyboard and the number of processors are read from the partition the computer starts from, and it cannot be written: {error}." = "Dimensioni dello schermo, lingua, tastiera e numero di processori si leggono dalla partizione da cui si avvia il computer, e lì non è possibile scrivere: {error}."
+"This start is not the one you asked for" = "Questo avvio non è quello che hai chiesto"
+"The computer could not note that it was for one start only, so every start would have been the same. F8 at the start of the computer shows what there is to choose from." = "Il computer non ha potuto annotare che valeva per un solo avvio, e così ogni avvio sarebbe stato uguale. F8 all'avvio del computer mostra che cosa si può scegliere."
 
 "The battery is at {percent} %" = "Carica della batteria: {percent} %"
 "The battery is almost empty" = "La batteria è quasi scarica"

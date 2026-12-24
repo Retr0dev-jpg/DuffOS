@@ -23,11 +23,13 @@ use duffos_boot::next::{self, NextStart, WhyNot, Ways};
 use duffos_boot::record::Once;
 use duffos_boot::variables::OS_INDICATIONS;
 use duffos_boot::volume;
+use duffos_desk::notices::Kind;
 use duffos_fs::{FileSystem, FsError};
-use duffos_lang::{Say, Speaker, say};
+use duffos_lang::{Say, Speaker, say, tr};
 
-use crate::boot::origin;
+use crate::boot::origin::{self, LeftOver};
 use crate::esp::{self, NoEsp, Place};
+use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::Handoff;
 use crate::sync::{InitCell, Mutex};
@@ -90,7 +92,10 @@ pub fn start(handoff: &Handoff) {
         partition: esp::place().is_some(),
         settings: start.has_settings && firmware::has_variables(),
     };
-    if start.has_leftover {
+    if start.left_over == Some(LeftOver::Wish) {
+        tell_that_it_was_not_done();
+    }
+    if start.left_over.is_some() {
         // The firmware could not write there. If it can the next time, nobody waits for that
         // any more.
         match write_down(ways, None) {
@@ -112,6 +117,17 @@ pub fn start(handoff: &Handoff) {
     let _ = WAYS.set(ways);
 }
 
+/// Tells whoever has asked for something why this start is one like any other: whoever starts
+/// the kernel could not take the wish out, and did not do it for that reason. The list of the
+/// choices needs nothing to be written.
+pub fn tell_that_it_was_not_done() {
+    desktop::notify_as(Kind::Warning, Notification {
+        title: tr("This start is not the one you asked for"),
+        text: tr("The computer could not note that it was for one start only, so every start would have been the same. \
+                  F8 at the start of the computer shows what there is to choose from."),
+    });
+}
+
 /// What can be asked for. The version before is there once the boot record was read, some
 /// ten seconds after the desktop has come.
 pub fn offers() -> impl Iterator<Item = NextStart> {
@@ -122,6 +138,13 @@ pub fn offers() -> impl Iterator<Item = NextStart> {
 /// What was asked for until now.
 pub fn asked() -> Option<NextStart> {
     NextStart::from_number(ASKED.load(Ordering::SeqCst))
+}
+
+/// Whether nobody has asked for anything, nor is just about to. What stands in the boot
+/// record then is from an earlier start. For whoever has claimed the partition.
+pub fn is_unasked() -> bool {
+    let asking = ASKING.try_lock();
+    asking.is_some() && asked().is_none()
 }
 
 fn note(what: Option<NextStart>) {

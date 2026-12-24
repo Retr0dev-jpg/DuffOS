@@ -28,8 +28,9 @@
 use alloc::string::String;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use duffos_boot::next::NextStart;
 use duffos_boot::proof::{Proof, TRIAL_MS, Verdict};
-use duffos_boot::record::Record;
+use duffos_boot::record::{Once, Record};
 use duffos_boot::{options, update, volume};
 use duffos_fs::{FileSystem, FsError};
 
@@ -214,19 +215,28 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
         is_changed |= record.root_needs(oldest);
     }
     // What was asked for this start is still there if the boot manager could not write the
-    // record. It was done all the same, and it was not meant for every start.
-    if record.once().is_some() && next_start::asked().is_none() {
+    // record. Nobody waits for it any more.
+    let left_over = record.once().filter(|_| next_start::is_unasked());
+    if let Some(once) = left_over {
         record.ask_once(None);
-        is_changed = true;
+        // An older boot manager does it all the same.
+        if is_usual && matches!(once, Once::Safe | Once::Recovery | Once::Previous) {
+            next_start::tell_that_it_was_not_done();
+        }
     }
-    if is_changed {
+    if is_changed || left_over.is_some() {
         #[cfg(feature = "fails-at-start")]
         crate::start::failure::answer_to_the_note()?;
         volume::write_record(volume, &record)?;
+    }
+    if let Some(once) = left_over {
+        log_ok!("Took out what this start was asked for: {} (boot record on {place})", NextStart::from_once(once));
+    }
+    if is_changed {
         log_ok!("This start counts as good (boot record on {place})");
     } else if is_usual {
         log_ok!("This start counts as good (nothing to write into the boot record on {place})");
-    } else {
+    } else if left_over.is_none() {
         log_info!("The boot record ({place}) stays as it is: this start says nothing about the usual one");
     }
     // Nothing but what is said about it depends on the folder.

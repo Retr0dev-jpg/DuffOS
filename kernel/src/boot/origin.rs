@@ -80,9 +80,8 @@ pub struct Answers {
     pub secure_boot: SecureBoot,
     /// Whether it shows its settings if a system asks for them.
     pub has_settings: bool,
-    /// Whether there is something in the file for the next start that the firmware could
-    /// not take out.
-    has_leftover: bool,
+    /// What is still in the file for the next start.
+    left_over: Option<LeftOver>,
     /// What is wanted of this start, and who has said so. Both are others once somebody
     /// has chosen something ([`super::choices`]).
     pub wish: Wish,
@@ -131,7 +130,7 @@ pub fn ask() -> (Answers, Option<Status>) {
         file: None,
         secure_boot: secure_boot(),
         has_settings: super::choices::can_open_settings(),
-        has_leftover: false,
+        left_over: None,
         wish: Wish::default(),
         said_by: SaidBy::Nobody,
     };
@@ -161,7 +160,7 @@ pub fn ask() -> (Answers, Option<Status>) {
         match take_next(volume) {
             Next::Nothing => {}
             Next::Asked(wish) => (answers.wish, answers.said_by) = (wish, SaidBy::Before),
-            Next::Stays => answers.has_leftover = true,
+            Next::Stays(what) => answers.left_over = Some(what),
         }
     }
     let mut file = Copied::new();
@@ -184,7 +183,16 @@ enum Next {
     Nothing,
     Asked(Wish),
     /// It is not done, and it is still there.
-    Stays,
+    Stays(LeftOver),
+}
+
+/// What stays in the file for the next start, until the running system takes it out.
+#[derive(Clone, Copy, PartialEq)]
+pub enum LeftOver {
+    /// This start was asked for something, and it was not done.
+    Wish,
+    /// Nobody knows what it says.
+    Unusable,
 }
 
 /// Takes out of the file what this start was asked for.
@@ -196,7 +204,7 @@ fn take_next(volume: Handle) -> Next {
         Ok(Some(Ok(Some(once)))) => once,
         Ok(Some(Err(error))) => {
             log_warn!("What this start was asked for — {NEXT_NAME} is not used: {error}");
-            return Next::Stays;
+            return Next::Stays(LeftOver::Unusable);
         }
         Err(status) => {
             log_warn!("What this start was asked for — the firmware cannot read {NEXT_NAME} ({status:?})");
@@ -210,7 +218,7 @@ fn take_next(volume: Handle) -> Next {
         log_warn!(
             "This start was asked for {asked} — the firmware cannot take that out of {NEXT_NAME} ({status:?}), and every start would do it again; it is not done"
         );
-        return Next::Stays;
+        return Next::Stays(LeftOver::Wish);
     }
     log_ok!("This start was asked for {asked}, and only this one ({NEXT_NAME})");
     Next::Asked(next::wish(once))
@@ -241,8 +249,8 @@ pub struct Start {
     pub secure_boot: SecureBoot,
     /// Whether it shows its settings if a system asks for them.
     pub has_settings: bool,
-    /// What an earlier start was asked for is still in the file, and was not done.
-    pub has_leftover: bool,
+    /// What is still in the file for the next start.
+    pub left_over: Option<LeftOver>,
 }
 
 static START: InitCell<Start> = InitCell::new();
@@ -260,7 +268,7 @@ pub fn understand(answers: &Answers) -> Option<&'static Start> {
         said_by: answers.said_by,
         secure_boot: answers.secure_boot,
         has_settings: answers.has_settings,
-        has_leftover: answers.has_leftover,
+        left_over: answers.left_over,
     };
     START.set(start).ok()?;
     START.get()
