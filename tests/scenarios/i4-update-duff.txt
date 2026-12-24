@@ -1,0 +1,32 @@
+# The same with the system on DuffFS: a new version is taken from a file on the volume, which
+# is named as seen from its folder, starts, is confirmed, and its programs are there.
+option media target
+option target-disk 600 setup
+option file-system duff
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "cd /Home"
+wait-serial "shell? /Home> " 20
+line "/System/Apps/update.app next.dsu"
+wait-serial "shell| DuffOS {n:new} of 20" 60
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "shell| DuffOS {n:new} is ready. It is used from the next start." 20
+wait-serial "shell? /Home> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+line "cat /System/Apps/version.txt"
+wait-serial "shell| {n:new}" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"
+host-file "/System/Versions/{n:old}/Apps/version.txt" "{n:old}"

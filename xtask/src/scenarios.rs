@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, ScriptOptions};
+use crate::script::{ForAll, PackageToMake, ScriptOptions};
 use crate::secure_boot::Signature;
-use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script};
+use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script, update};
 
 /// At most this many machines run at once unless `--jobs` says more.
 const MOST_JOBS: usize = 6;
@@ -92,7 +92,8 @@ impl Built {
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
-            for features in [Some(options.features.as_deref()), options.disk.update().map(Some)].into_iter().flatten() {
+            let updates = options.disk.update().into_iter().chain(options.packages.iter().filter_map(PackageToMake::update));
+            for features in [options.features.as_deref()].into_iter().chain(updates.map(Some)) {
                 let is_next = crate::is_next_version(features);
                 if is_next && next_boot_manager.is_none() {
                     next_boot_manager = Some(build_boot_manager(features, "bootmgr-next-version.efi")?);
@@ -175,6 +176,11 @@ impl Built {
         let kernel = fs::read(&boot_files.kernel)?;
         let files = self.contents(&boot_files, &image::Added::default()).of_the_version()?;
         Ok(disks::Update { version: boot_files.version, kernel, files })
+    }
+
+    /// The file that such an update comes in. Nobody has signed the file yet.
+    pub fn update_file(&self, wanted: Wanted<'_>) -> Result<Vec<u8>> {
+        update::build(&self.contents(&self.boot_files(wanted)?, &image::Added::default()), update::About::default())
     }
 
     /// Writes the disk image of the system with the kernel that is wanted

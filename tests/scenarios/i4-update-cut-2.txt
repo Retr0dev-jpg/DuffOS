@@ -1,0 +1,14 @@
+# The start after the power has gone while an update was written: the same version, with its
+# own programs, and what was left is removed. The update is taken once more, and now the
+# power goes when it was written and is being read again (i4-update-cut-3).
+option keep-image
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ INFO ] Removed what was left in /System/Versions of an update that was cut off (1 folders)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "update| reads Languages/" 240
+quit

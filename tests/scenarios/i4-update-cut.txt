@@ -1,0 +1,12 @@
+# The power goes while an update is written. The version that runs is the one that starts
+# again (i4-update-cut-2).
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "update| writes Apps/notepad.app" 120
+quit

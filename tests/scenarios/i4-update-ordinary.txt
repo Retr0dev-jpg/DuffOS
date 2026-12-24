@@ -1,0 +1,23 @@
+# An ordinary build of the system takes no update, for nobody has made the keys of DuffOS
+# yet: not one that is signed with the key of the tests, which everybody has. It says so as
+# it is. There are no lines for the test runner in such a build, but the log says it too.
+option update-file test-maker /Home/next.dsu
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-idle
+key ctrl-esc
+wait-idle
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 20
+wait-idle
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this DuffOS knows no maker of updates yet" 60
+wait-idle
+shot i4-update-ordinary
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

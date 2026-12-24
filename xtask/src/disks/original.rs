@@ -284,7 +284,7 @@ mod tests {
         windows::make(disk, 0, 700, b"plays another system").unwrap();
         original.take(disk).unwrap();
         // The same disk with DuffOS beside what was there.
-        setup::make(disk, 0, 700, 512, true, &Small).unwrap();
+        setup::make(disk, 0, 700, MadeFor::USUAL, true, &Small).unwrap();
         original.compare_outside(disk, &[efi.clone(), new.clone()]).unwrap();
         assert_eq!(original.compare_files(disk, &efi).unwrap(), 2);
         // The boot files are on the EFI partition, and the volume is new.
@@ -315,7 +315,7 @@ mod tests {
         assert!(error.starts_with("/EFI/BOOT/BOOTX64.EFI on "), "{error}");
 
         // A disk that was divided anew is another one.
-        setup::make(disk, 0, 700, 512, false, &Small).unwrap();
+        setup::make(disk, 0, 700, MadeFor::USUAL, false, &Small).unwrap();
         assert!(original.compare_outside(disk, &both).unwrap_err().to_string().starts_with("the disk was 57494E00-"));
     }
 

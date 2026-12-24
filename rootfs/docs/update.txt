@@ -1,0 +1,43 @@
+A new version of DuffOS
+=======================
+
+A new version of the system comes in one file, DuffOS-0.8.0.dsu for
+instance. It has the whole system in it: the kernel, the boot manager, the
+programs, the languages and the fonts. Your own files, your settings and
+the programs you have installed stay where they are.
+
+It is for a DuffOS that is installed on a disk. One that runs from the
+medium it came on is replaced with the medium.
+
+In the Command Prompt
+
+  /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
+
+  looks at the file first: whether it was made by the makers of DuffOS,
+  whether it is later than what you have, whether there is room for it, and
+  whether every byte of it is right. Then it writes the new version beside
+  the one that runs and reads it once more. You can go on working
+  meanwhile, and if the power fails nothing has happened: do it again.
+
+  Only the makers of DuffOS can sign an update. An update that nobody has
+  signed, or somebody else, is not taken, whatever you say. As long as they
+  have no key for that, the answer is
+
+      This DuffOS knows no maker of updates yet.
+
+  and there is no update that could be taken.
+
+After that
+
+  The next start tries the new version. If it gets as far as the desktop
+  and stays, it is used from then on. If not, the computer goes back to the
+  version you had by itself, with the programs you had, and says so.
+
+  The version before stays on the disk as well. To start it, hold F8 down
+  while the computer starts and choose it from the list.
+
+  Only one earlier version stays. If the kernel of an older one has to go
+  so that the new one has room, you are told, and nothing happens unless
+  you say -f:
+
+  /System/Apps/update.app -f /Home/DuffOS-0.8.0.dsu

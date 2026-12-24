@@ -588,7 +588,7 @@ pub(super) fn prepare(
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
-    added.files.extend(packages::make(&options.packages, paths, folder, built)?);
+    added.files.extend(packages::make(&options.packages, paths, folder, built, wanted)?);
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
     let mut files = Vec::new();

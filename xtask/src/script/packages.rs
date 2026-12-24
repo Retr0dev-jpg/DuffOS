@@ -1,5 +1,5 @@
-//! Packages that somebody has signed, and packages that need others, made of what is on
-//! the volume anyway:
+//! Packages that somebody has signed, packages that need others, and updates of the
+//! system, made of what is on the volume anyway:
 //!
 //! ```text
 //! option signed-package <sample> <makers> <guest> [<damage>]  put a package on the volume of
@@ -15,24 +15,30 @@
 //! option package-that-needs <program> <guest> <needs>  the package of the program that is
 //!                               there as <program>, with this line `needs` in it, as in
 //!                               clock >= 2.1.0, system >= 0.6.0
+//! option update-file <makers> <guest> [<features> [wrong-signature]]  an update of the system
+//!                               to a later version (<version>.1), as `cargo xtask
+//!                               update-file` makes it, signed by these makers, or by
+//!                               nobody. Its kernel is built with the feature next-version
+//!                               and those named here. With wrong-signature a bit of the
+//!                               last signature is another one
 //! ```
 
 use std::fs;
 use std::path::Path;
 
 use duffos_pack::needs::Need;
-use duffos_pack::sign::{block, sign, sign_package};
-use duffos_pack::{Description, Kind, PackError, build, from_memory, host, read_head};
+use duffos_pack::sign::{block, sign, sign_package, sign_update};
+use duffos_pack::{Description, Kind, PackError, build, from_memory, host, read_head, system};
 
 use crate::image::AddedFile;
 use crate::programs::names_in;
-use crate::scenarios::Built;
-use crate::{Paths, Result, signing};
+use crate::scenarios::{Built, Wanted};
+use crate::{NEXT_VERSION, Paths, Result, signing};
 
 use super::{Area, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
-    options: &[("signed-package", signed_package), ("package-that-needs", package_that_needs)],
+    options: &[("signed-package", signed_package), ("package-that-needs", package_that_needs), ("update-file", update_file)],
     steps: &[],
     check_options: |options| match options.packages.is_empty() || !options.disk.keep_image {
         true => Ok(()),
@@ -69,23 +75,33 @@ const DAMAGES: [(&str, Damage); 3] = [
     ("longer", Damage::Longer),
 ];
 
-/// A package that is made before the machine starts.
+/// A package, or an update, that is made before the machine starts.
 #[derive(Debug)]
 pub struct PackageToMake {
-    /// Where what it is made of is on the volume.
-    sample: Vec<String>,
     /// Where it goes.
     volume_path: Vec<String>,
     how: How,
 }
 
-/// What a package is made of, and how.
+impl PackageToMake {
+    /// The features of the kernel that an update brings.
+    pub fn update(&self) -> Option<&str> {
+        match &self.how {
+            How::Update { features, .. } => Some(features),
+            _ => None,
+        }
+    }
+}
+
+/// What it is made of, and how. A sample is the place on the volume of what is there.
 #[derive(Debug)]
 enum How {
     /// The package that is there, signed.
-    Signed { signers: Vec<Signer>, damage: Option<Damage> },
+    Signed { sample: Vec<String>, signers: Vec<Signer>, damage: Option<Damage> },
     /// The program that is there, packed as one that needs this.
-    Needs(Vec<Need>),
+    Needs { sample: Vec<String>, needs: Vec<Need> },
+    /// The system with a kernel of these features.
+    Update { features: String, signers: Vec<Signer>, is_wrong: bool },
 }
 
 /// What a word of this list stands for.
@@ -99,10 +115,10 @@ fn named<T: Copy>(list: &[(&str, T)], word: &str) -> Result<T> {
 
 fn signed_package(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.packages.push(PackageToMake {
-        sample: names_in(words.text(0)?)?,
         volume_path: names_in(words.text(2)?)?,
         how: How::Signed {
-            signers: words.text(1)?.split('+').map(|signer| named(&SIGNERS, signer)).collect::<Result<_>>()?,
+            sample: names_in(words.text(0)?)?,
+            signers: signers(words.text(1)?)?,
             damage: words.words.get(3).map(|damage| named(&DAMAGES, damage)).transpose()?,
         },
     });
@@ -112,42 +128,93 @@ fn signed_package(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn package_that_needs(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(2)?;
     options.packages.push(PackageToMake {
-        sample: names_in(words.text(0)?)?,
         volume_path: names_in(words.text(1)?)?,
-        how: How::Needs(Need::list(&words.words[2..].join(" "))?),
+        how: How::Needs { sample: names_in(words.text(0)?)?, needs: Need::list(&words.words[2..].join(" "))? },
     });
     Ok(())
 }
 
-/// Makes the packages in the folder of the machine, for its volume.
-pub(super) fn make(packages: &[PackageToMake], paths: &Paths, folder: &Path, built: &Built) -> Result<Vec<AddedFile>> {
+fn update_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let makers = words.text(0)?;
+    let more = words.words.get(2).map(|features| format!(",{features}"));
+    options.packages.push(PackageToMake {
+        volume_path: names_in(words.text(1)?)?,
+        how: How::Update {
+            features: format!("{NEXT_VERSION}{}", more.unwrap_or_default()),
+            signers: if makers == "nobody" { Vec::new() } else { signers(makers)? },
+            is_wrong: match words.words.get(3).map(String::as_str) {
+                None => false,
+                Some("wrong-signature") => true,
+                Some(other) => return Err(format!("an update cannot have {other:?}, only wrong-signature").into()),
+            },
+        },
+    });
+    Ok(())
+}
+
+/// The makers that a word names.
+fn signers(word: &str) -> Result<Vec<Signer>> {
+    word.split('+').map(|signer| named(&SIGNERS, signer)).collect()
+}
+
+/// Their secret keys.
+fn secrets(signers: &[Signer], paths: &Paths) -> Result<Vec<[u8; 32]>> {
+    let secret = |signer: &Signer| match signer {
+        Signer::TestMaker => Ok(*signing::open_key(&paths.root.join(TEST_MAKER))?.0),
+        Signer::Unknown(byte) => Ok([*byte; 32]),
+    };
+    signers.iter().map(secret).collect()
+}
+
+/// Makes the packages in the folder of the machine, for its volume. What an update starts with
+/// is signed as what the machine starts with, which is `wanted`.
+pub(super) fn make(
+    packages: &[PackageToMake],
+    paths: &Paths,
+    folder: &Path,
+    built: &Built,
+    wanted: Wanted<'_>,
+) -> Result<Vec<AddedFile>> {
+    let sample = |place: &[String]| -> Result<Vec<u8>> {
+        let found = built.program_at(place).ok_or_else(|| format!("no program is on the volume as /{}", place.join("/")))?;
+        Ok(fs::read(found)?)
+    };
     let mut made = Vec::new();
     for (number, package) in packages.iter().enumerate() {
-        let sample = built.program_at(&package.sample);
-        let sample = sample.ok_or_else(|| format!("no program is on the volume as /{}", package.sample.join("/")))?;
-        let sample = fs::read(sample)?;
         let bytes = match &package.how {
-            How::Signed { signers, damage } => {
-                let mut secrets = Vec::new();
-                for signer in signers {
-                    secrets.push(match signer {
-                        Signer::TestMaker => *signing::open_key(&paths.root.join(TEST_MAKER))?.0,
-                        Signer::Unknown(byte) => [*byte; 32],
-                    });
-                }
-                signed(&sample, &secrets, *damage)
+            How::Signed { sample: place, signers, damage } => {
+                signed(&sample(place)?, &secrets(signers, paths)?, *damage).map_err(|error| error.to_string())
             }
-            How::Needs(needs) => {
-                let description = Description { needs: needs.clone(), ..host::describe(&sample)? };
-                build(&description, &[(&description.program, &sample)])
+            How::Needs { sample: place, needs } => {
+                let program = sample(place)?;
+                let description = Description { needs: needs.clone(), ..host::describe(&program)? };
+                build(&description, &[(&description.program, &program)]).map_err(|error| error.to_string())
+            }
+            How::Update { features, signers, is_wrong } => {
+                let update = built.update_file(Wanted { features: Some(features), ..wanted })?;
+                signed_update(update, &secrets(signers, paths)?, *is_wrong).map_err(|why| why.to_string())
             }
         };
-        let bytes = bytes.map_err(|error| format!("no package can be made of /{}: {error}", package.sample.join("/")))?;
-        let file = folder.join(format!("made-{number}.duff"));
+        let bytes = bytes.map_err(|error| format!("/{} cannot be made: {error}", package.volume_path.join("/")))?;
+        let file = folder.join(format!("made-{number}"));
         fs::write(&file, bytes)?;
         made.push(AddedFile { file, volume_path: package.volume_path.clone() });
     }
     Ok(made)
+}
+
+/// The update signed with these keys, and with a wrong signature if that is wanted.
+fn signed_update(mut update: Vec<u8>, secrets: &[[u8; 32]], is_wrong: bool) -> std::result::Result<Vec<u8>, system::Refusal> {
+    for secret in secrets {
+        update = sign_update(&update, secret)?;
+    }
+    if is_wrong {
+        let head = system::read_head(update.len() as u64, from_memory(&update))?;
+        // The last signature ends where the files begin.
+        let files = update.len() - head.bytes as usize;
+        update[files - 1] ^= 1;
+    }
+    Ok(update)
 }
 
 /// The package signed with these keys, and what is wrong done to it.
@@ -194,8 +261,8 @@ mod tests {
         assert_eq!(
             how,
             [
-                "Signed { signers: [TestMaker], damage: None }",
-                "Signed { signers: [Unknown(9), TestMaker], damage: Some(ForAnUpdate) }"
+                "Signed { sample: [\"samples\", \"a.duff\"], signers: [TestMaker], damage: None }",
+                "Signed { sample: [\"samples\", \"a.duff\"], signers: [Unknown(9), TestMaker], damage: Some(ForAnUpdate) }"
             ]
         );
         assert_eq!(options.packages[1].volume_path.join("/"), "Home/b.duff");
@@ -209,10 +276,33 @@ mod tests {
     fn a_script_says_what_a_package_needs() {
         let line = "option package-that-needs /samples/a.app /Home/a.duff clock >= 2.1.0, system >= 0.6.0\n";
         let options = options_of(line).unwrap();
-        let How::Needs(needs) = &options.packages[0].how else { panic!("{:?}", options.packages) };
+        let How::Needs { needs, .. } = &options.packages[0].how else { panic!("{:?}", options.packages) };
         assert_eq!(Need::text(needs), "clock >= 2.1.0, system >= 0.6.0");
         for wrong in ["/a.app /b.duff", "/a.app /b.duff clock > 2"] {
             assert!(options_of(&format!("option package-that-needs {wrong}")).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn a_script_says_who_has_signed_an_update() {
+        let options = options_of(
+            "option update-file test-maker /Home/a.dsu\n\
+             option update-file nobody /Home/b.dsu test-mirror,start-windows\n\
+             option update-file eve+test-maker /Home/c.dsu test-mirror wrong-signature\n",
+        )
+        .unwrap();
+        let made: Vec<String> = options.packages.iter().map(|package| format!("{:?}", package.how)).collect();
+        assert_eq!(
+            made,
+            [
+                "Update { features: \"next-version\", signers: [TestMaker], is_wrong: false }",
+                "Update { features: \"next-version,test-mirror,start-windows\", signers: [], is_wrong: false }",
+                "Update { features: \"next-version,test-mirror\", signers: [Unknown(9), TestMaker], is_wrong: true }"
+            ]
+        );
+        assert_eq!(options.packages[1].update(), Some("next-version,test-mirror,start-windows"));
+        for wrong in ["", "test-maker", "bruno /a.dsu", "eve /a.dsu test-mirror longer"] {
+            assert!(options_of(&format!("option update-file {wrong}")).is_err(), "{wrong}");
         }
     }
 
