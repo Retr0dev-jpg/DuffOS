@@ -5,6 +5,7 @@
 
 "something that DuffOS does not know" = "qualcosa che DuffOS non conosce"
 "empty" = "vuoto"
+"empty partition" = "partizione vuota"
 "encrypted by DuffOS" = "cifrato da DuffOS"
 "{first}, {next}" = "{first}, {next}"
 "1 more partition" = "un'altra partizione"
@@ -38,6 +39,7 @@
 
 "The disk is too small. DuffOS needs {needed}." = "Il disco è troppo piccolo. A DuffOS servono {needed}."
 "DuffOS needs {needed} that belong to no partition, in one piece, and the largest piece has {largest}. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions." = "A DuffOS servono {needed} di spazio non assegnato, tutti di seguito, e il pezzo più grande ne ha {largest}. Lo spazio si può fare da un altro sistema: in Windows con \"Riduci volume\" in Gestione disco, in Linux con il suo programma per le partizioni."
+"DuffOS needs {needed} that belong to no partition, and the partitions take all of the disk. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions." = "A DuffOS servono {needed} di spazio non assegnato, e le partizioni occupano tutto il disco. Lo spazio si può fare da un altro sistema: in Windows con \"Riduci volume\" in Gestione disco, in Linux con il suo programma per le partizioni."
 "DuffOS needs {needed}, and that part of the disk has {size}. There is a larger one." = "A DuffOS servono {needed}, e quella parte del disco ne ha {size}. Ce n'è una più grande."
 "That part of the disk is not free." = "Quella parte del disco non è libera."
 "DuffOS is running from this disk." = "DuffOS è in esecuzione da questo disco."

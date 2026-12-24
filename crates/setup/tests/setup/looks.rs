@@ -85,6 +85,11 @@ fn a_table_of_the_older_kind_can_only_be_erased() {
     let view = look_at(&old_table(false));
     assert_eq!(view.in_words().to_string(), "2 partitions");
     assert!(!view.has_windows());
+    // Divided, and never used.
+    let mut unused = Contents::new(20 * GIB, 512);
+    unused.put_sector(0, &old_table(false).sector(0));
+    let losses = look_at(&unused).losses().unwrap();
+    assert_eq!(losses.to_string(), "empty partition (10.0 GB), empty partition (100 MB)");
 }
 
 #[test]

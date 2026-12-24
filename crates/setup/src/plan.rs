@@ -107,6 +107,11 @@ impl Say for Obstacle {
             Obstacle::DiskTooSmall(needed) => {
                 say!(to, "The disk is too small. DuffOS needs {needed}.", needed = Size(*needed))
             }
+            Obstacle::NoRoom { needed, largest: 0 } => say!(
+                to,
+                "DuffOS needs {needed} that belong to no partition, and the partitions take all of the disk. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions.",
+                needed = Size(*needed)
+            ),
             Obstacle::NoRoom { needed, largest } => say!(
                 to,
                 "DuffOS needs {needed} that belong to no partition, in one piece, and the largest piece has {largest}. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions.",

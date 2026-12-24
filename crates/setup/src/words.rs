@@ -130,6 +130,7 @@ impl Part {
             (Kind::Other, _) if !self.name.is_empty() && self.name != "Basic data partition" => {
                 Said::of(&Plain(&self.name))
             }
+            (Kind::Other, Content::Empty) => said!("empty partition"),
             (Kind::Other, content) => Said::of(&ContentName(content)),
         }
     }
