@@ -14,7 +14,7 @@
 
 use alloc::string::String;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
@@ -124,18 +124,32 @@ const REQUEST_REBOOT: u8 = 2;
 
 /// The shutdown that was asked for, as one of the `REQUEST_` values.
 static REQUEST: AtomicU8 = AtomicU8::new(REQUEST_NONE);
-/// It cannot wait for anybody to be asked.
-static IS_URGENT: AtomicBool = AtomicBool::new(false);
+/// The one that cannot wait for anybody to be asked, in the same way.
+static URGENT: AtomicU8 = AtomicU8::new(REQUEST_NONE);
+
+impl Action {
+    /// The value that stands for it in what was asked for.
+    fn number(self) -> u8 {
+        match self {
+            Action::PowerOff => REQUEST_POWER_OFF,
+            Action::Reboot => REQUEST_REBOOT,
+        }
+    }
+
+    fn from_number(number: u8) -> Option<Self> {
+        match number {
+            REQUEST_POWER_OFF => Some(Action::PowerOff),
+            REQUEST_REBOOT => Some(Action::Reboot),
+            _ => None,
+        }
+    }
+}
 
 /// Asks for the system to be shut down. Only the first request counts;
 /// returns whether this was the first one.
 pub fn request(action: Action) -> bool {
-    let value = match action {
-        Action::PowerOff => REQUEST_POWER_OFF,
-        Action::Reboot => REQUEST_REBOOT,
-    };
     let first = REQUEST
-        .compare_exchange(REQUEST_NONE, value, Ordering::AcqRel, Ordering::Acquire)
+        .compare_exchange(REQUEST_NONE, action.number(), Ordering::SeqCst, Ordering::SeqCst)
         .is_ok();
     task::wake_soon(TaskId::KERNEL);
     first
@@ -143,27 +157,24 @@ pub fn request(action: Action) -> bool {
 
 /// Asks for the system to be shut down without asking anybody about work that
 /// is not saved: in a moment there is no power for it any more. A question that
-/// is on the screen already is not waited for.
+/// is on the screen already is not waited for, and a computer that was to be
+/// restarted is switched off if that is what cannot wait.
 pub fn request_now(action: Action) {
     // In this order: whoever calls a shutdown off looks at the first again after
     // the second is gone.
-    IS_URGENT.store(true, Ordering::SeqCst);
+    URGENT.store(action.number(), Ordering::SeqCst);
     request(action);
 }
 
-/// Whether a shutdown cannot wait.
-fn is_urgent() -> bool {
-    IS_URGENT.load(Ordering::SeqCst)
+/// The shutdown that cannot wait, if there is one.
+fn urgent() -> Option<Action> {
+    Action::from_number(URGENT.load(Ordering::SeqCst))
 }
 
 /// The shutdown that has been asked for, if any. The kernel's own task,
 /// which [`request`] wakes, looks here.
 pub fn requested() -> Option<Action> {
-    match REQUEST.load(Ordering::Acquire) {
-        REQUEST_POWER_OFF => Some(Action::PowerOff),
-        REQUEST_REBOOT => Some(Action::Reboot),
-        _ => None,
-    }
+    Action::from_number(REQUEST.load(Ordering::Acquire))
 }
 
 /// Whether a shutdown has been asked for and not been called off.
@@ -178,7 +189,7 @@ pub fn is_requested() -> bool {
 /// Programs that hold unsaved work ask the user about it first. If the
 /// user decides to go on working, the shutdown is called off and this
 /// function returns; otherwise it does not. One that cannot wait
-/// ([`request_now`]) asks nobody.
+/// ([`request_now`]) asks nobody, and takes the place of the one that could.
 pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) {
     log_info!(
         "{} requested; shutting down",
@@ -187,15 +198,24 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
             Action::Reboot => "Restart",
         }
     );
-    if !apps::close_unsaved(&is_urgent) {
+    if !apps::close_unsaved(&|| urgent().is_some()) {
         REQUEST.store(REQUEST_NONE, Ordering::SeqCst);
-        if !is_urgent() {
+        if urgent().is_none() {
             return;
         }
     }
-    if is_urgent() {
-        log_warn!("Shutdown — it cannot wait: nobody is asked about unsaved work any more");
-    }
+    let action = match urgent() {
+        None => action,
+        Some(urgent) => {
+            log_warn!("Shutdown — it cannot wait: nobody is asked about unsaved work any more");
+            if urgent != action {
+                log_info!("The computer is switched off and not restarted");
+            }
+            // It may just have been called off.
+            REQUEST.store(urgent.number(), Ordering::SeqCst);
+            urgent
+        }
+    };
     stop_programs(desktop_task);
     // When no program uses the partition that the computer starts from any more.
     proof::stop();
