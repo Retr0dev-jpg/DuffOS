@@ -278,7 +278,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 84] = [
+const ALL: [Icon; 91] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,

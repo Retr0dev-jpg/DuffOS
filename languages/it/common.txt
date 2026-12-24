@@ -826,7 +826,6 @@
 "it speaks another version of IPP" = "parla un'altra versione di IPP"
 "it gives the error {code} of IPP" = "dà l'errore {code} di IPP"
 "it could not be read to its end" = "non è stato possibile leggerlo fino alla fine"
-"it is damaged ({why})" = "è danneggiato ({why})"
 "it has something that is not read here ({what})" = "contiene qualcosa che qui non si legge ({what})"
 "it does not begin as such a document does" = "non inizia come un documento di questo tipo"
 "it ends too early" = "finisce troppo presto"

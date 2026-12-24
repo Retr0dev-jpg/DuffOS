@@ -17,7 +17,7 @@ line "crash disks"
 wait-serial "shell| Secure Boot: not offered; live: false; safe: false." 20
 wait-serial "shell? /> " 20
 key ctrl-esc
-wait-serial "| Prompt dei comandi | Calcolatrice | Peek | Impostazioni | " 10
+wait-serial "| Prompt dei comandi | Calcolatrice | Lettore | Peek | Impostazioni | " 10
 wait-idle
 shot i3-safe-2
 key esc

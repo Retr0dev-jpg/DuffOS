@@ -74,7 +74,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 13] = [
+pub const SYSTEM: [OfTheSystem; 14] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -381,8 +381,8 @@ mod tests {
                 "peek"
             ]
         );
-        assert_eq!(known[13].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[14].file, "/samples/peek.app");
+        assert_eq!(known[14].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[15].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -454,7 +454,7 @@ mod tests {
                 "fine"
             ]
         );
-        assert_eq!(known[13].file, "/a.app");
+        assert_eq!(known[14].file, "/a.app");
         let told: Vec<String> = unusable
             .iter()
             .map(|unusable| unusable.key.clone())
