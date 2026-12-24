@@ -1,0 +1,30 @@
+# An ordinary build of the system, without anything for tests. The key of the tests lies in
+# the repository, and everybody can sign with it: so it is the key of somebody unknown here,
+# as any other that nobody has said to trust. There are no lines for the test runner in such
+# a build, but the log says who has signed what was installed.
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/clock.duff
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-idle
+key ctrl-esc
+wait-idle
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 20
+wait-idle
+line "/System/Apps/installer.app /Home/clock.duff"
+wait-serial "Started installer (window 2" 20
+wait-idle
+shot s5-signed-ordinary-01
+key ret
+wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from /Home/clock.duff), signed by somebody unknown (635f 3569 f0e2 3ce8)" 60
+wait-idle
+key ret
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Test maker"
+reject-serial "installer|"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,125 @@
+# Packages that somebody has signed. The Installer says who it was, the registry
+# remembers the key, and from then on only the same maker replaces the program: not a
+# package that nobody has signed, and not one of somebody else. Somebody else's signature
+# beside that of the maker changes nothing. Once the program is off the system, it is
+# anybody's again.
+#
+# The test build knows the maker of the tests. Anna is somebody nobody here has heard of.
+option features test-mirror,start-windows
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/clock-2.0.duff
+option signed-package /samples/clock-2.1.0.duff anna /Home/anna.duff
+option signed-package /samples/clock-2.1.0.duff anna+test-maker /Home/both.duff
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+# By somebody this computer knows: with a shield, and nothing more to say.
+line "/System/Apps/installer.app /Home/clock-2.0.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: Install Clock 2.0.0? [Install | Cancel] (x) Put a shortcut on the desktop" 10
+wait-idle
+shot s5-signed-01-known
+key ret
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-log "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from /Home/clock-2.0.duff), signed by Test maker" 10
+wait-serial "installer| says: Clock 2.0.0 is installed." 10
+wait-idle
+shot s5-signed-02-installed
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/installed"
+wait-serial "shell| system/installed/clock/folder = /Apps/Clock" 10
+wait-serial "shell| system/installed/clock/key = ed25519 ca6a907de5d792922902cf1b19d45ef227caaacc713f999d5f25326ad39c22a0" 10
+wait-serial "shell| system/installed/clock/name = Clock" 10
+wait-serial "shell| system/installed/clock/version = 2.0.0" 10
+wait-serial "shell? /> " 10
+
+# The newer version that nobody has signed, and the one that Anna has.
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "[ WARN ] Installer — /samples/clock-2.1.0.duff was not installed: Clock was signed by Test maker, and this package is not." 20
+wait-serial "installer| says: clock-2.1.0.duff cannot be installed: Clock was signed by Test maker, and this package is not. Uninstall Clock first if you want this one. Nothing was changed. [Close]" 10
+wait-idle
+shot s5-signed-03-not-signed-any-more
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| refused /Home/anna.duff: Clock was signed by Test maker, and this package is not." 20
+wait-serial "installer| says: anna.duff cannot be installed: " 10
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "reg system/installed/clock/version"
+wait-serial "shell| system/installed/clock/version = 2.0.0" 10
+wait-serial "shell? /> " 10
+
+# Both have signed this one. It is taken, and the maker stays the maker.
+line "/System/Apps/installer.app /Home/both.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? [Replace | Cancel]" 10
+key ret
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
+wait-log "[  OK  ] Replaced Clock 2.0.0 with Clock 2.1.0 in /Apps/Clock (from /Home/both.duff), signed by Test maker" 10
+wait-serial "installer| says: Clock 2.1.0 is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/installed/clock/key"
+wait-serial "shell| system/installed/clock/key = ed25519 ca6a907de5d792922902cf1b19d45ef227caaacc713f999d5f25326ad39c22a0" 10
+wait-serial "shell? /> " 10
+
+# If nobody can read the key any more, nobody replaces the program, its maker neither.
+line "reg set system/installed/clock/key = ed25519 ca6a"
+wait-serial "shell? /> " 10
+line "/System/Apps/installer.app /Home/clock-2.0.duff"
+wait-serial "installer| says: clock-2.0.duff cannot be installed: Clock was signed, and by whom cannot be read any more. Uninstall Clock first if you want this one. Nothing was changed. [Close]" 20
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+
+# Settings takes it off, and the key goes with the rest.
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 1 installed (Clock 2.1.0 in /Apps/Clock, 2 files, {n} KB), marked Clock, keyboard on Pages" 20
+key tab
+wait-serial "marked Clock, keyboard on Apps" 10
+key delete
+wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system?" 10
+key ret
+wait-serial "settings| uninstalled clock 2.1.0" 20
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/installed"
+wait-serial "shell| reg: system/installed: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+
+# Now Anna can come.
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 20
+wait-serial "installer| asks: Install Clock 2.1.0? This computer does not know who signed it. [Install | Cancel] ( ) Trust this maker from now on (x) Put a shortcut on the desktop" 10
+wait-idle
+shot s5-signed-04-unknown
+key ret
+wait-serial "installer| answer: Install, box ( ), box (x)" 10
+wait-log "[  OK  ] Installed Clock 2.1.0 in /Apps/Clock (from /Home/anna.duff), signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 30
+wait-serial "installer| says: Clock 2.1.0 is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/installed/clock/key"
+wait-serial "shell| system/installed/clock/key = ed25519 ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c" 10
+wait-serial "shell? /> " 10
+# She is as unknown as before, but the same.
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| asks: Install Clock 2.1.0 again? It was signed by the same unknown maker as the installed version. [Install again | Cancel] ( ) Trust this maker from now on" 20
+wait-idle
+shot s5-signed-05-same-unknown
+key esc
+wait-serial "installer| left /Home/anna.duff alone" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/System/Keys"
+host-missing "/System/Installer/journal.txt"

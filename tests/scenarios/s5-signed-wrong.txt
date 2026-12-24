@@ -1,0 +1,63 @@
+# Packages whose signature is wrong are not installed, however well known the maker is: one
+# in which a bit of the signature is another one, one in which the second of two
+# signatures is wrong, one with a signature that was made for an update of the system, and
+# one with something behind its end. And the files in /System/Keys are looked at before
+# they are believed: one that is named after another key than the one in it, one that calls
+# its key DuffOS, and one that wants it to count for the system.
+option features test-mirror,start-windows
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/bit.duff wrong-signature
+option signed-package /samples/clock-2.0.0.duff test-maker+eve /Home/second.duff wrong-signature
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/update.duff for-an-update
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/longer.duff longer
+option signed-package /samples/clock-2.0.0.duff eve /Home/eve.duff
+option add-file tests/keys/lies/another-key.txt /System/Keys/fe812c12f3ab4ce6.txt
+option add-file tests/keys/lies/name-of-the-system.txt /System/Keys/dbc298251c51321b.txt
+option add-file tests/keys/lies/for-the-system.txt /System/Keys/more.txt
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+line "/System/Apps/installer.app /Home/bit.duff"
+wait-serial "[ WARN ] Installer — /Home/bit.duff was not installed: its signature is wrong: it was changed after it was signed, or it is damaged" 20
+wait-serial "installer| says: bit.duff cannot be installed: its signature is wrong: it was changed after it was signed, or it is damaged. Nothing was changed. [Close]" 10
+wait-idle
+shot s5-signed-wrong-01
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/second.duff"
+wait-serial "installer| refused /Home/second.duff: its signature is wrong: " 20
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/update.duff"
+wait-serial "installer| refused /Home/update.duff: its signature is wrong: " 20
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/longer.duff"
+wait-serial "installer| refused /Home/longer.duff: it is damaged: by what it says of itself it is " 20
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+
+# None of the three files makes Eve anybody.
+line "/System/Apps/installer.app /Home/eve.duff"
+wait-aside "[ WARN ] Installer — /System/Keys/fe812c12f3ab4ce6.txt is not believed: the file is not named after the key in it" 20
+wait-aside "[ WARN ] Installer — /System/Keys/dbc298251c51321b.txt is not believed: its name is not one a maker can have" 20
+wait-aside "[ WARN ] Installer — /System/Keys/more.txt is not believed: a key that a user has added counts for packages only" 20
+wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
+wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. " 10
+key esc
+wait-serial "installer| left /Home/eve.duff alone" 10
+wait-serial "shell? /> " 20
+line "reg system"
+wait-serial "shell| reg: system: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 10
+line "ls /Apps"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "installer| installed"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Apps/Clock"

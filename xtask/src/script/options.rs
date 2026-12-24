@@ -41,6 +41,7 @@ use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
 use super::network::NetworkOptions;
+use super::packages::SignedPackage;
 use super::{Area, Words};
 
 pub(super) const AREA: Area = Area {
@@ -70,6 +71,8 @@ pub struct ScriptOptions {
     needs: Vec<&'static Need>,
     /// What is done to its disks before it starts.
     pub disk: DiskOptions,
+    /// The packages that are signed for its volume.
+    pub packages: Vec<SignedPackage>,
     /// What the other end of its network cable is.
     pub network: NetworkOptions,
     /// The USB device that the runner plays, if the machine has one.
@@ -85,6 +88,7 @@ impl Default for ScriptOptions {
             features: None,
             needs: Vec::new(),
             disk: DiskOptions::default(),
+            packages: Vec::new(),
             network: NetworkOptions::default(),
             usb_lab: None,
         }

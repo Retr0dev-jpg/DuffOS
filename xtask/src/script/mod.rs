@@ -25,6 +25,7 @@
 //! | [`options`] | the processor, the memory, the kernel's features, what the scenario needs of QEMU | |
 //! | [`firmware`] | the firmware, its variables, what the kernel is told at its start | |
 //! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
+//! | [`packages`] | packages that somebody has signed | |
 //! | [`archives`] | | what this computer's own programs say about an archive |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
@@ -61,6 +62,7 @@ mod input;
 mod memory;
 mod network;
 mod options;
+mod packages;
 mod sound;
 mod usb_lab;
 
@@ -90,6 +92,7 @@ const AREAS: &[&Area] = &[
     &options::AREA,
     &firmware::AREA,
     &disk::AREA,
+    &packages::AREA,
     &archives::AREA,
     &input::AREA,
     &network::AREA,

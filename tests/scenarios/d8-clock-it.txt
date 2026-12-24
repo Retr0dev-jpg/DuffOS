@@ -44,7 +44,7 @@ wait-serial "shell? /> " 20
 
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
 wait-serial "installer| /samples/clock-2.0.0.duff holds Clock 2.0.0 (clock), 3 files, for /Apps/Clock" 20
-wait-serial "installer| asks: Installare Orologio 2.0.0? I pacchetti non sono firmati: nulla dice chi ha fatto questo. [Installa | Annulla] (x) Metti un collegamento sul desktop" 10
+wait-serial "installer| asks: Installare Orologio 2.0.0? Non è firmato: nulla dice chi l'ha fatto. [Installa | Annulla] (x) Metti un collegamento sul desktop" 10
 wait-idle
 shot d8-clock-it-02-install
 key ret

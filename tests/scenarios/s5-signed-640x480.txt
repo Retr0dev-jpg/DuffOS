@@ -1,0 +1,125 @@
+# The four faces of the Installer on the smallest screen, 640x480, in Italian and in
+# English, light and dark: a package signed by somebody this computer knows, by somebody it
+# does not know, by nobody, and wrongly. The pictures are there to be looked at: no text may
+# be cut off, and the two boxes have to be apart from the text above them. At the end the
+# longest name a maker can have, in the question for it and on the line behind the shield.
+option features test-mirror,small-screen
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/known.duff
+option signed-package /samples/clock-2.0.0.duff eve /Home/unknown.duff
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/wrong.duff wrong-signature
+option signed-package /samples/clock-2.0.0.duff anna /Home/anna.duff
+option add-file tests/keys/anna.txt /System/Keys/fe812c12f3ab4ce6.txt
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/known.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-1-it-1-known
+key esc
+wait-serial "installer| left /Home/known.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-1-it-2-unknown
+key esc
+wait-serial "installer| left /Home/unknown.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| signed by nobody" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-1-it-3-unsigned
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/wrong.duff"
+wait-serial "installer| refused /Home/wrong.duff: its signature is wrong: " 20
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-small-1-it-4-wrong
+key ret
+wait-serial "installer| answer: Close" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| signed by Anna's programs (fe81 2c12 f3ab 4ce6)" 20
+wait-serial "installer| asks: Installare Orologio 2.0.0? [Installa | Annulla] (x) Metti un collegamento sul desktop" 10
+wait-idle
+shot s5-signed-small-1-it-5-added
+key esc
+wait-serial "installer| left /Home/anna.duff alone" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = en"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/known.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-2-dark-1-known
+key esc
+wait-serial "installer| left /Home/known.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-2-dark-2-unknown
+key esc
+wait-serial "installer| left /Home/unknown.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| signed by nobody" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-small-2-dark-3-unsigned
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/wrong.duff"
+wait-serial "installer| refused /Home/wrong.duff: its signature is wrong: " 20
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-small-2-dark-4-wrong
+key ret
+wait-serial "installer| answer: Close" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| asks: Installare Orologio 2.0.0? Questo computer non sa chi l'ha firmato. [Installa | Annulla] ( ) Fidati di questo autore d'ora in poi (x) Metti un collegamento sul desktop" 20
+key tab
+key tab
+key spc
+wait-serial "installer| box (x) Fidati di questo autore d'ora in poi" 10
+key ret
+wait-serial "dialog| Fidarsi di un autore: Che nome dare a questo autore su questo computer? La sua chiave è dbc2 9825 1c51 321b. [Installa | Annulla]" 10
+type "Eva e le sue 24 lettere!"
+wait-idle
+shot s5-signed-small-3-it-dark-name
+key ret
+wait-serial "installer| trusts Eva e le sue 24 lettere! (dbc2 9825 1c51 321b)" 30
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-small-3-it-dark-trusted
+key ret
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

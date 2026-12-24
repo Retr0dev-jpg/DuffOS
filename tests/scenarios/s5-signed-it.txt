@@ -1,0 +1,99 @@
+# The four faces of the Installer in Italian on a screen of 1280x800, light and dark. In
+# English and light they are in s5-signed, s5-signed-trust and s5-signed-wrong, and on the
+# smallest screen in s5-signed-640x480. At the end what it says when a signed program would
+# be replaced by a package that nobody has signed.
+option features test-mirror,start-windows
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/known.duff
+option signed-package /samples/clock-2.0.0.duff eve /Home/unknown.duff
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/wrong.duff wrong-signature
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/known.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-1-1-known
+key esc
+wait-serial "installer| left /Home/known.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-1-2-unknown
+key esc
+wait-serial "installer| left /Home/unknown.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| signed by nobody" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-1-3-unsigned
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/wrong.duff"
+wait-serial "installer| refused /Home/wrong.duff: its signature is wrong: " 20
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-it-1-4-wrong
+key ret
+wait-serial "installer| answer: Close" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/known.duff"
+wait-serial "installer| signed by Test maker" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-2-dark-1-known
+key esc
+wait-serial "installer| left /Home/known.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| signed by somebody unknown (dbc2 9825 1c51 321b)" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-2-dark-2-unknown
+key esc
+wait-serial "installer| left /Home/unknown.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| signed by nobody" 20
+wait-serial "installer| asks: " 10
+wait-idle
+shot s5-signed-it-2-dark-3-unsigned
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/wrong.duff"
+wait-serial "installer| refused /Home/wrong.duff: its signature is wrong: " 20
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-it-2-dark-4-wrong
+key ret
+wait-serial "installer| answer: Close" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/known.duff"
+wait-serial "installer| asks: Installare Orologio 2.0.0? [Installa | Annulla] (x) Metti un collegamento sul desktop" 20
+key ret
+wait-serial "installer| says: " 30
+wait-idle
+shot s5-signed-it-3-installed
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| refused /samples/clock-2.1.0.duff: Clock was signed by Test maker, and this package is not." 20
+wait-serial "installer| says: " 10
+wait-idle
+shot s5-signed-it-4-other-maker
+key ret
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

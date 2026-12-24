@@ -104,6 +104,12 @@ impl Built {
         }
     }
 
+    /// The file of this computer that is on the volume at this place, as the file of a
+    /// program or as its package.
+    pub fn program_at(&self, volume_path: &[String]) -> Option<&Path> {
+        self.programs.iter().find(|program| program.volume_path == volume_path).map(|program| program.file.as_path())
+    }
+
     fn contents<'a>(&'a self, boot_files: &'a image::BootFiles, added: &'a image::Added) -> image::Contents<'a> {
         image::Contents {
             rootfs: &self.rootfs,

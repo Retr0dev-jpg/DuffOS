@@ -19,7 +19,7 @@ Installing
                             at the lower right
   Install                   copies the program to /Apps/<its name> and
                             puts it into the Menu
-  the box at the lower left
+  the box beside the buttons
                             "Put a shortcut on the desktop". It is
                             ticked: the program gets an icon. A click,
                             or Shift+Tab and the space bar, clears it
@@ -32,12 +32,29 @@ Installing
   room than the volume has left. It says what is wrong and writes
   nothing.
 
-  A package is not signed. Its sums show that it arrived as it was
-  made, not who made it: install what you have reason to trust.
+  The maker of a package can sign it, and the Installer says who that
+  was: a name with a shield if this computer knows the key, or else
+  "somebody unknown" and eight pairs of digits that stand for the key. A
+  package that nobody has signed can be installed as well. Its sums show
+  that it arrived as it was made, not who made it: install what you have
+  reason to trust. One whose signature is wrong was changed after it was
+  signed, and is refused.
+
+  "Trust this maker from now on"
+                            is a second box, for a maker who is unknown
+                            here. The Installer asks for a name, and
+                            shows it with every later package of theirs.
+                            First compare the digits with those that the
+                            maker tells you, somewhere else than where
+                            the package comes from. Each such maker is a
+                            file in /System/Keys: without it, they are
+                            unknown again
 
   A program that is installed already is replaced, after a question.
   What the program has kept for itself stays, and so does the desktop:
   no icon is added, and the one that is there starts the newer version.
+  One that was signed is only replaced by a package of the same maker:
+  if you want that of somebody else, uninstall the program first.
 
   If the computer goes off in the middle of an installation, the system
   undoes what was begun when it starts again: the program is there

@@ -1,0 +1,89 @@
+# "Trust this maker from now on": the user gives the holder of a key a name, and every
+# later package of theirs comes with it. The name cannot be one that would pass for the
+# system's, and whoever thinks better of it is asked the whole question again.
+option features test-mirror,start-windows
+option signed-package /samples/clock-2.0.0.duff anna /Home/anna-2.0.duff
+option signed-package /samples/clock-2.1.0.duff anna /Home/anna-2.1.duff
+option signed-package /samples/clock-2.1.0.duff eve /Home/eve.duff
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /Home/anna-2.0.duff"
+wait-serial "installer| signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 20
+wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. [Install | Cancel] ( ) Trust this maker from now on (x) Put a shortcut on the desktop" 10
+# From the first button over "Cancel" to the first box.
+key tab
+key tab
+key spc
+wait-serial "installer| box (x) Trust this maker from now on" 10
+wait-idle
+shot s5-signed-trust-01-box
+key ret
+wait-serial "installer| answer: Install, box (x), box (x)" 10
+wait-serial "dialog| Trust a maker: What is this maker to be called on this computer? The key is fe81 2c12 f3ab 4ce6. [Install | Cancel]" 10
+type "DuffOS"
+wait-idle
+shot s5-signed-trust-02-name
+key ret
+wait-serial "dialog| answer: Install" 10
+wait-serial "dialog| This name cannot be used: This name would pass for that of the system. [OK]" 10
+key ret
+wait-serial "dialog| Trust a maker: " 10
+# Back to the question, with the boxes as they were.
+key esc
+wait-serial "dialog| answer: Cancel" 10
+wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. [Install | Cancel] (x) Trust this maker from now on (x) Put a shortcut on the desktop" 10
+key ret
+wait-serial "dialog| Trust a maker: " 10
+type "Anna's programs"
+key ret
+wait-serial "dialog| answer: Install" 10
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| trusts Anna's programs (fe81 2c12 f3ab 4ce6)" 10
+wait-log "[  OK  ] Installer — the maker Anna's programs (fe81 2c12 f3ab 4ce6) is trusted from now on" 10
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+wait-idle
+shot s5-signed-trust-03-trusted
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "cat /System/Keys/fe812c12f3ab4ce6.txt"
+wait-serial "shell| DuffOS key 1" 10
+wait-serial "shell| name = Anna's programs" 10
+wait-serial "shell| key = ed25519 ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c" 10
+wait-serial "shell| use = packages" 10
+wait-serial "shell? /> " 10
+
+# Her next package. The name comes with the fingerprint, so that it can never pass for
+# one that the system came with.
+line "/System/Apps/installer.app /Home/anna-2.1.duff"
+wait-serial "installer| signed by Anna's programs (fe81 2c12 f3ab 4ce6)" 20
+wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? [Replace | Cancel]" 10
+wait-idle
+shot s5-signed-trust-04-known
+key ret
+wait-log "[  OK  ] Replaced Clock 2.0.0 with Clock 2.1.0 in /Apps/Clock (from /Home/anna-2.1.duff), signed by Anna's programs (fe81 2c12 f3ab 4ce6)" 30
+wait-serial "installer| says: Clock 2.1.0 is installed." 10
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+
+# Eve is not Anna.
+line "/System/Apps/installer.app /Home/eve.duff"
+wait-serial "installer| says: eve.duff cannot be installed: Clock was signed by Anna's programs (fe81 2c12 f3ab 4ce6), and this package is not. Uninstall Clock first if you want this one. Nothing was changed. [Close]" 20
+wait-idle
+shot s5-signed-trust-05-other-maker
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+# Without the file nobody knows Anna, and the program is hers all the same.
+line "rm /System/Keys/fe812c12f3ab4ce6.txt"
+wait-serial "shell? /> " 10
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| refused /samples/clock-2.1.0.duff: Clock was signed by somebody unknown (fe81 2c12 f3ab 4ce6), and this package is not." 20
+key ret
+wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

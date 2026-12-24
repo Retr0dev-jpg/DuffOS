@@ -31,7 +31,7 @@ host-synced "/System/Registry/apps/notes.txt" "title = kept"
 host-synced "/tmp/safe.txt" "and one more line"
 
 line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 30
+wait-serial "installer| asks: Install Clock 2.0.0? It is not signed: nothing says who made it. [Install | Cancel]" 30
 key ret
 wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10

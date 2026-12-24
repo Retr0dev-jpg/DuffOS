@@ -213,7 +213,7 @@ use crate::scenarios::Built;
 use crate::{Output, Paths, Result, accounts, lab_printer};
 
 use super::expect::{Expected, with_numbers};
-use super::{Area, Runner, ScriptOptions, Words};
+use super::{Area, Runner, ScriptOptions, Words, packages};
 
 pub(super) const AREA: Area = Area {
     options: &[
@@ -567,7 +567,8 @@ pub(super) fn prepare(
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
-    let added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
+    let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
+    added.files.extend(packages::make(&options.packages, paths, folder, built)?);
     let boot_options = boot_options.as_deref();
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;

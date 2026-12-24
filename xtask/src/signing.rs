@@ -204,9 +204,9 @@ fn check_place(root: &Path, file: &Path) -> Result<()> {
 
 // --- Signing --------------------------------------------------------------------------
 
-/// The secret half that the file of a key holds. The passphrase is asked for only if
-/// there is one.
-fn open_key(file: &Path) -> Result<(SecretKey, bool)> {
+/// The secret half that the file of a key holds, and whether everybody may have it.
+/// Only for one that is not for everybody a passphrase is asked for.
+pub fn open_key(file: &Path) -> Result<(SecretKey, bool)> {
     let text = fs::read_to_string(file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
     let wrong = |error: signing::SigningError| format!("{}: {error}", file.display());
     let kept = SigningFile::read(&text).map_err(wrong)?;

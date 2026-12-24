@@ -27,7 +27,7 @@ key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
 line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
-wait-serial "installer| asks: Install Clock 2.1.0? Packages are not signed: nothing says who made this one. [Install | Cancel] (x) Put a shortcut on the desktop" 20
+wait-serial "installer| asks: Install Clock 2.1.0? It is not signed: nothing says who made it. [Install | Cancel] (x) Put a shortcut on the desktop" 20
 key ret
 wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
 wait-log "[  OK  ] Changed the programs of the Menu (" 30

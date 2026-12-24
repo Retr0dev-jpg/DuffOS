@@ -13,7 +13,7 @@ wait-serial "shell| faults: wrote /tmp/long.duff (" 60
 wait-serial "shell? /> " 30
 line "/System/Apps/installer.app /tmp/long.duff"
 wait-serial "installer| /tmp/long.duff holds Clock 2.0.0 (clock), 4 files, for /Apps/Clock" 20
-wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed" 10
+wait-serial "installer| asks: Install Clock 2.0.0? It is not signed" 10
 key ret
 # Well into the long file, and with the power gone.
 wait-serial "installer| copying long.bin: 2" 60
