@@ -1502,6 +1502,22 @@ fn check_frees_lost_clusters_and_refuses_to_touch_damage() {
     let disk = volume.into_device();
     assert_eq!(disk.writes, 0);
     assert!(disk.as_slice() == &before[..], "a damaged volume must be left as it is");
+
+    // Whoever asks for a check of a volume that was in order as far as anybody knew leaves
+    // the mark there, so that the next one who opens it knows as well.
+    let mut unknown = before.clone();
+    unknown[0x41] &= !1;
+    let mut volume = mount(unknown.clone());
+    assert!(!volume.was_dirty());
+    assert!(volume.inspect(true, &mut |_| {}).unwrap().is_damaged());
+    volume.unmount().unwrap();
+    assert!(volume.into_device().as_slice() == &before[..], "nothing but the mark");
+    // One that is in order is marked as clean afterwards.
+    let mut sound = image.clone();
+    sound[0x41] |= 1;
+    let mut volume = mount(sound);
+    assert!(!volume.inspect(false, &mut |_| {}).unwrap().is_damaged());
+    assert!(!mount(unmount(volume)).was_dirty());
 }
 
 /// A disk that stops working after a number of requests, like a machine

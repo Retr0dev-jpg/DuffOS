@@ -172,7 +172,15 @@ impl Volume {
         };
         let path = self.path();
         match open.volume.unmount() {
-            Ok(()) => log_ok!("Closed {path} ({})", how_it_was_left(&*open.volume)),
+            Ok(()) => {
+                let health = open.volume.health();
+                if health.marked {
+                    log_warn!("Closed {path} — the volume stays marked for checking");
+                } else {
+                    let changed = health.read_only.is_none();
+                    log_ok!("Closed {path} ({})", if changed { "volume marked clean" } else { "nothing was changed on it" });
+                }
+            }
             Err(FsError::Disk(BlockError::Removed)) => {
                 log_warn!("Closed {path}, whose disk was removed; what was changed last may not be on it");
             }
@@ -322,17 +330,5 @@ impl Volume {
             title: &tf!("{name} is damaged", name = self.name),
             text: tr("Your files can be read, but nothing can be saved on it."),
         });
-    }
-}
-
-/// How the volume was left behind, for the log.
-fn how_it_was_left(volume: &fs::AnyVolume) -> &'static str {
-    let health = volume.health();
-    if health.marked {
-        "the volume stays marked for checking"
-    } else if health.read_only.is_some() {
-        "nothing was changed on it"
-    } else {
-        "volume marked clean"
     }
 }

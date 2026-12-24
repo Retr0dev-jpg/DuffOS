@@ -146,7 +146,7 @@
 
 "The check was broken off: {error}." = "Il controllo è stato interrotto: {error}."
 "No errors were found (files: {files}, folders: {folders})." = "Nessun errore trovato (file: {files}, cartelle: {folders})."
-"The volume is damaged: {what}." = "Il volume è danneggiato: {what}."
+"The volume is damaged ({what})." = "Il volume è danneggiato ({what})."
 "DuffOS cannot repair a volume of this format. Copy the files that can still be read to another disk." = "DuffOS non può riparare un volume di questo formato. Copia su un altro disco i file che si possono ancora leggere."
 "Nothing was changed on it. Copy the files that can still be read to another disk." = "Non è stato modificato niente. Copia su un altro disco i file che si possono ancora leggere."
 "Room that belonged to no file is free again (clusters: {count})." = "Lo spazio che non apparteneva a nessun file è di nuovo libero (cluster: {count})."

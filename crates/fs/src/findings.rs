@@ -18,22 +18,6 @@ pub enum Findings {
 }
 
 impl Findings {
-    /// How many files and folders there are on the volume.
-    pub fn files_and_folders(&self) -> (u32, u32) {
-        match self {
-            Findings::Fat32(report) => (report.files, report.folders),
-            Findings::Duff { report, .. } => (report.files, report.folders),
-        }
-    }
-
-    /// The first thing that was found to be wrong, if anything was.
-    pub fn damage(&self) -> Option<&'static str> {
-        match self {
-            Findings::Fat32(report) => report.damage,
-            Findings::Duff { report, .. } => report.damage,
-        }
-    }
-
     /// Whether something is wrong with the volume now.
     pub fn is_damaged(&self) -> bool {
         match self {

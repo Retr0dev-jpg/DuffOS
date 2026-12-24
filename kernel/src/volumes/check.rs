@@ -156,7 +156,7 @@ fn tell_that_it_is_sound(lines: &mut Lines, files: u32, folders: u32) {
 
 fn tell_fat32(lines: &mut Lines, found: &CheckReport, repair: bool) {
     if let Some(damage) = found.damage {
-        lines.add(&tf!("The volume is damaged: {what}.", what = shown(&Word(damage))));
+        lines.add(&tf!("The volume is damaged ({what}).", what = shown(&Word(damage))));
         lines.add(if repair {
             tr("DuffOS cannot repair a volume of this format. Copy the files that can still be read to another disk.")
         } else {
@@ -184,7 +184,7 @@ fn tell_duff(lines: &mut Lines, found: &DuffReport, is_repaired: bool) {
     if is_repaired {
         lines.add(tr("The volume was damaged and has been repaired."));
     } else {
-        lines.add(&tf!("The volume is damaged: {what}.", what = shown(&Word(damage))));
+        lines.add(&tf!("The volume is damaged ({what}).", what = shown(&Word(damage))));
         lines.add(tr("Nothing can be saved on it until it was repaired. A repair would do this:"));
     }
     lines.add_paths(&found.shortened, |path| tf!("{path}: the end is lost.", path = path), |count| {

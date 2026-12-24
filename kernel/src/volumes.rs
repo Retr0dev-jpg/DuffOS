@@ -147,7 +147,9 @@ pub fn names() -> Vec<String> {
 
 /// The volumes there are, without the root. Looks at the disks that nobody has looked at yet.
 pub fn list() -> Vec<Info> {
-    look();
+    // Whoever calls a volume by its name is not to get the root in its place.
+    let root = fs::info().map(|info| info.label).unwrap_or_default();
+    look(&root);
     let volumes = TABLE.lock().volumes.clone();
     volumes.iter().map(|volume| volume.info()).collect()
 }
@@ -174,8 +176,9 @@ fn is_any_busy() -> bool {
     TABLE.lock().volumes.iter().any(|volume| volume.is_busy())
 }
 
-/// Finds out what is on the disks that nobody has looked at yet.
-fn look() {
+/// Finds out what is on the disks that nobody has looked at yet. `root_label` is what the
+/// root is called.
+fn look(root_label: &str) {
     let _turn = LOOKING.lock();
     for disk in (0..disk::count()).filter_map(disk::open) {
         let number = disk.number();
@@ -205,12 +208,12 @@ fn look() {
         {
             part.is_system = true;
         }
-        add(&disk, found);
+        add(&disk, found, root_label);
     }
 }
 
 /// Puts what was found on a disk into the table, in the place of what was known before.
-fn add(disk: &DiskRef, found: Vec<Part>) {
+fn add(disk: &DiskRef, found: Vec<Part>, root_label: &str) {
     let number = disk.number();
     let mut table = TABLE.lock();
     table.volumes.retain(|volume| volume.disk.number() != number || volume.is_held());
@@ -218,7 +221,9 @@ fn add(disk: &DiskRef, found: Vec<Part>) {
         if table.volumes.iter().any(|volume| volume.disk.number() == number && volume.part.first == part.first) {
             continue;
         }
-        let is_taken = |name: &str| table.volumes.iter().any(|volume| names_equal(&volume.name, name));
+        let is_taken = |name: &str| {
+            names_equal(root_label, name) || table.volumes.iter().any(|volume| names_equal(&volume.name, name))
+        };
         let name = parts::name_of(&part.label, number, part.partition, is_taken);
         table.volumes.push(Arc::new(Volume::new(disk.clone(), part, name)));
     }
@@ -286,6 +291,8 @@ pub fn eject(id: u32) -> Result<(), FsError> {
         return Err(FsError::InUse);
     }
     volume.close(&mut volume.mounted.lock(), false)?;
+    // What a check has found says nothing about the volume when it is opened the next time.
+    *volume.report.lock() = None;
     fs::note_change();
     if volume.disk.can_be_taken_out() {
         stop_disk(&volume.disk)?;

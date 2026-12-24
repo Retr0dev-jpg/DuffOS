@@ -1346,7 +1346,14 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     /// What it does for a volume that was not unmounted it always does. There is nothing
     /// that repairs damage.
     fn inspect(&mut self, _repair: bool, _say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
-        self.check().map(Findings::Fat32)
+        let report = self.check()?;
+        if report.damage.is_some() {
+            // It may have been in order as far as anybody knew. With the mark whoever opens it
+            // next looks as well; a disk that does not take it changes nothing about the news.
+            self.trusted = false;
+            let _ = self.mark_dirty();
+        }
+        Ok(Findings::Fat32(report))
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
