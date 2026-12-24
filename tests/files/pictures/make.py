@@ -161,6 +161,15 @@ for number in range(8):
     fast.append(picture)
 moving('fast.gif', fast, 20, loop=0)
 
+# Three that are as large as photographs: an emulated computer is busy with each of them
+# for so long that several keys are pressed meanwhile.
+slow = []
+for number in range(3):
+    picture = Image.new('RGB', (6400, 4800), (30, 48, 58))
+    ImageDraw.Draw(picture).rectangle([0, 1600 * number, 6399, 1600 * number + 1599], fill=(150, 206, 84))
+    slow.append(picture)
+moving('slow.gif', slow, 20, loop=0)
+
 # Half of a picture.
 with open(path('leaf.png'), 'rb') as file:
     whole = file.read()

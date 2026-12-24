@@ -1,0 +1,95 @@
+# Pictures, with keys that come while it is busy: with the next picture of one that
+# moves, of which each takes an emulated computer most of a second, or with a long
+# one that is read. The movement is stopped and goes on several times while a single
+# picture is made; a question is asked in the middle of that, and the window behind
+# it gets another size; two arrow keys that come together go two files on; and a file
+# is chosen, or its properties are read, while another one is unpacked.
+option features test-mirror,start-windows
+option memory 2048
+option add-file tests/files/pictures/slow.gif /Home/Movies/Alder.gif
+option add-file tests/files/pictures/leaf.png /Home/Movies/Birch.png
+option add-file tests/files/pictures/clock.gif /Home/Movies/Cedar.gif
+option add-file tests/files/pictures/long.png /Home/Movies/Dogwood.png
+option add-file tests/files/pictures/leaf.png /Home/Movies/Elder.png
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+wait-log "explorer| /Home: 4 items" 10
+line "/System/Apps/pictures.app /Home/Movies/Alder.gif"
+wait-serial "pictures| /Home/Movies/Alder.gif, 6400x4800, Gif, fitted at " 60
+
+# An even number of times, so that it moves again afterwards.
+type "          "
+wait-serial "pictures| stopped after " 10
+sleep 2000
+type "          "
+sleep 2000
+
+# What is asked meanwhile takes the window over, and gives it back.
+key alt-ret
+wait-serial "dialog| Properties: Name: Alder.gif" 20
+wait-idle
+shot a9-pictures-m-01-properties
+key meta_l-up
+wait-serial " maximized" 10
+wait-idle
+shot a9-pictures-m-02-larger
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-serial "pictures| /Home/Movies/Alder.gif, 6400x4800, Gif, fitted at " 20
+sleep 3000
+key spc
+wait-serial "pictures| stopped after {n} pictures in {n} ms; making them took {n:slow} % of the time" 20
+at-most slow 50 1 5
+wait-idle
+shot a9-pictures-m-03-stopped
+
+# At rest as well: the window gets smaller again behind the question.
+key alt-ret
+wait-serial "dialog| Properties: Name: Alder.gif" 20
+key meta_l-down
+wait-idle
+shot a9-pictures-m-04-smaller
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+shot a9-pictures-m-05-after
+
+# Two keys while the whole picture is drawn anew: two files on, and none between
+# them.
+type "0"
+wait-serial "pictures| /Home/Movies/Alder.gif, 6400x4800, Gif, shown at 100 % from " 20
+type "f"
+key right
+key right
+wait-serial "pictures| /Home/Movies/Cedar.gif, 200x200, Gif, fitted at 100 %, 3 of 5" 30
+key spc
+wait-serial "pictures| stopped after " 10
+
+# A long one: its properties, which hold it up, and another file instead of it.
+key right
+wait-serial "pictures| reading /Home/Movies/Dogwood.png" 20
+key alt-ret
+wait-serial "dialog| Properties: Name: Dogwood.png" 20
+wait-idle
+shot a9-pictures-m-06-reading
+key ret
+wait-serial "dialog| answer: OK" 10
+key ctrl-o
+wait-serial "picker| Open in /Home/Movies: 5 items" 20
+wait-idle
+shot a9-pictures-m-07-open
+key esc
+wait-serial "picker| chose nothing" 10
+key ctrl-o
+wait-serial "picker| Open in /Home/Movies: 5 items" 20
+type "Elder.png"
+key ret
+wait-serial "pictures| stopped reading /Home/Movies/Dogwood.png" 20
+wait-serial "pictures| /Home/Movies/Elder.png, 480x480, Png, fitted at 100 %, 5 of 5" 30
+key alt-f4
+wait-serial "Stopped pictures (window {n})" 10
+wait-serial "shell? /> " 20
+reject-serial "panicked"
+reject-serial "pictures| cannot show"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

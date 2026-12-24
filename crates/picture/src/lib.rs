@@ -29,7 +29,8 @@
 //!   how it has to be turned.
 //!
 //! A large photograph takes a while. A program that has a window to look after
-//! reads it with [`decode_while`], which asks again and again whether to go on.
+//! reads it with [`decode_while`], which asks again and again whether to go on. When
+//! the pictures of a GIF are to be seen is worked out by [`Play`].
 //!
 //! There is no floating point in it. Colours are taken as they are in the file:
 //! profiles of colours are not followed.
@@ -43,6 +44,7 @@ mod chain;
 mod gif;
 mod jpeg;
 mod memory;
+mod play;
 mod png;
 mod turn;
 mod watch;
@@ -53,6 +55,7 @@ use core::fmt;
 use duffos_lang::t;
 
 pub use gif::Animation;
+pub use play::Play;
 use watch::Watch;
 
 /// A picture, row by row from the top.
