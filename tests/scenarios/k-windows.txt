@@ -1,0 +1,167 @@
+# Phase 7, steps 4.12 and 4.13: a program with several windows. "hello --windows" opens three while
+# it runs: its main window, another one, and a tool. What is done to each is told of that one, and a
+# thread that has no window tells one what it has counted to. On the desktop the other window is a
+# window like all others; the tool stays in front of the main window, goes away and comes back with
+# it, and has no button.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "/samples/hello.app --windows"
+wait-serial "[ INFO ] Hello (program {n}) opened its window (window 3)" 20
+wait-serial "[ INFO ] Hello (program {n}) opened another window (window 4)" 10
+wait-serial "[ INFO ] Hello (program {n}) opened another window (window 5)" 10
+wait-serial "shell| I have three windows: 3 is the main one, 4 another one, and 5 a tool." 10
+wait-log "desktop| window 3 opened: Hello, the main window at " 10
+wait-log "desktop| window 4 opened: Hello, another window at " 10
+wait-log "desktop| window 5 opened: Hello, a tool at " 10
+wait-log "desktop| taskbar: File Explorer | Command Prompt | Hello x2" 10
+wait-log "desktop| focus 5 Hello, a tool" 10
+wait-log "shell| Tool 5 has the keyboard." 10
+# The thread that counts.
+wait-serial "shell| Tool 5: a thread has counted to 4." 10
+wait-serial "shell| Tool 5: a thread has counted to 5." 10
+key a
+wait-serial "shell| Tool 5: a was typed." 10
+wait-idle
+shot k-windows-1-three
+
+# Alt+Tab leads to the other window: the tool is where its main window is. The other one goes to
+# its place on the screen like any window.
+key alt-tab
+wait-serial "desktop| focus 4 Hello, another window" 10
+key b
+wait-serial "shell| Window 4: b was typed." 10
+key meta_l-right
+wait-serial "desktop| window 4 frame 640 0 640 756 right" 10
+wait-serial "shell| Window 4 is 638 x 722 now." 10
+mouse-to 800 400
+mouse-click
+wait-serial "shell| Window 4: a click at 159, 367." 10
+wait-idle
+shot k-windows-2-other
+
+# A click on the main window: it has the keyboard, and the tool stays in front of it.
+mouse-to 100 250
+mouse-click
+wait-serial "desktop| focus 3 Hello, the main window" 10
+wait-serial "shell| The main window: a click at 27, 169." 10
+key c
+wait-serial "shell| The main window: c was typed." 10
+wait-idle
+shot k-windows-3-main
+
+# The two leave the screen together. The button shows the windows that have one there, and the main
+# window brings the tool back.
+key meta_l-down
+wait-serial "desktop| window 3 minimized" 10
+wait-serial "desktop| focus 4 " 10
+wait-idle
+shot k-windows-4-minimized
+mouse-to 600 779
+mouse-click
+wait-serial "desktop| preview of Hello: Hello, the main window | Hello, another window" 10
+wait-idle
+shot k-windows-5-preview
+mouse-to 490 665
+mouse-click
+wait-serial "desktop| preview closed" 10
+wait-serial "desktop| focus 3 Hello, the main window" 10
+wait-idle
+shot k-windows-6-back
+# So they do from the tool, which has no button that could bring it back.
+mouse-to 400 200
+mouse-click
+wait-serial "desktop| focus 5 Hello, a tool" 10
+key meta_l-down
+wait-serial "desktop| window 3 minimized" 10
+key meta_l-d
+wait-serial "desktop| desktop: 3 windows put away" 10
+key meta_l-d
+wait-serial "desktop| desktop: 3 windows come back" 10
+key alt-shift-tab
+wait-serial "desktop| focus 3 Hello, the main window" 10
+
+# As many as there can be: eight, tools among them. A new window has the keyboard.
+key n
+wait-serial "shell| Window 6 is open; I have 4 now." 10
+wait-log "desktop| taskbar: File Explorer | Command Prompt | Hello x3" 10
+wait-log "desktop| focus 6 Hello, another window" 10
+key t
+wait-serial "shell| Tool 7 is open; I have 5 now." 10
+wait-log "desktop| focus 7 Hello, a tool" 10
+key n
+wait-log "desktop| focus 8 " 10
+key n
+wait-log "desktop| focus 9 " 10
+key n
+wait-serial "shell| Window 10 is open; I have 8 now." 10
+wait-log "desktop| focus 10 " 10
+key n
+wait-serial "shell| I have 8 windows and get no more: too many windows are open." 10
+# One that is closed makes room for another.
+key alt-f4
+wait-serial "shell| Window 10 is closed; I have 7 now." 10
+wait-log "[ INFO ] Hello (program {n}) closed window 10" 10
+wait-log "desktop| focus 9 " 10
+key n
+wait-serial "shell| Window 11 is open; I have 8 now." 10
+wait-idle
+shot k-windows-7-eight
+
+# The main window goes, and with it all the others and the program.
+mouse-to 600 779
+mouse-click
+wait-serial "desktop| preview of Hello: Hello, the main window | " 10
+wait-idle
+shot k-windows-8-preview
+mouse-to 118 670
+mouse-click
+wait-serial "desktop| focus 3 Hello, the main window" 10
+wait-idle
+shot k-windows-9-tools
+key alt-f4
+wait-serial "shell| The main window is closed, and with it 7 more." 10
+wait-serial "shell? /> " 10
+wait-log "[ INFO ] Hello (program {n}) closed window 11" 10
+wait-log "[  OK  ] Stopped hello (window 3)" 10
+wait-log "desktop| focus 2 Command Prompt" 10
+wait-idle
+shot k-windows-10-after
+
+# The system shuts down. Three of the windows have work that is not saved, and each is asked: the
+# main window last, because everything else goes with it.
+line "/samples/hello.app --windows"
+wait-serial "shell| Tool 14: a thread has counted to 5." 20
+key u
+wait-serial "shell| Tool 14: u was typed." 10
+key alt-tab
+wait-serial "desktop| focus 13 " 10
+key n
+wait-serial "shell| Window 15 is open; I have 4 now." 10
+key alt-tab
+key u
+wait-serial "shell| Window 13: u was typed." 10
+mouse-to 600 779
+mouse-click
+wait-serial "desktop| preview of Hello: " 10
+wait-idle
+shot k-windows-11-unsaved
+mouse-to 390 670
+mouse-click
+wait-serial "desktop| focus 12 Hello, the main window" 10
+key u
+wait-serial "shell| The main window: u was typed." 10
+key ctrl-esc
+wait-serial "| Restart | Shut down" 10
+key up
+key ret
+wait-serial "Hello (window 13) holds unsaved work; asking the user what to do with it" 10
+wait-serial "[ INFO ] Hello (program {n}) closed window 13" 10
+wait-serial "Hello (window 14) holds unsaved work; asking the user what to do with it" 10
+wait-serial "[ INFO ] Hello (program {n}) closed window 14" 10
+wait-serial "Hello (window 12) holds unsaved work; asking the user what to do with it" 10
+wait-serial "[ INFO ] Hello (program {n}) closed window 15" 10
+wait-serial "[  OK  ] Stopped hello (window 12)" 10
+wait-serial "[  OK  ] Stopped scheduler" 60

@@ -32,6 +32,8 @@ const GAP: i32 = 4;
 const TITLE_ROW: i32 = 30;
 /// Height of the room for the picture of a window.
 const PICTURE_HEIGHT: i32 = 124;
+/// Height of a card.
+const CARD_HEIGHT: i32 = TITLE_ROW + PICTURE_HEIGHT + PAD;
 /// Size of the button that closes a window.
 const CLOSE_SIZE: i32 = 22;
 /// How far above the taskbar the panel ends.
@@ -71,6 +73,8 @@ pub struct Preview {
     pub cards: Vec<Card>,
     pub rect: Rect,
     card_width: i32,
+    /// How many cards stand beside each other.
+    columns: usize,
     /// What the pointer is over.
     pub hovered: Option<Spot>,
     /// A click brought the panel up: it stays until it is put away, and it
@@ -109,10 +113,13 @@ impl Preview {
         pinned: bool,
     ) -> Self {
         let count = windows.len().max(1) as i32;
-        let room = bounds.w - 2 * LIFT - 2 * PAD - (count - 1) * GAP;
-        let card_width = (room / count).clamp(MIN_CARD_WIDTH, CARD_WIDTH);
-        let width = 2 * PAD + count * card_width + (count - 1) * GAP;
-        let height = 2 * PAD + TITLE_ROW + PICTURE_HEIGHT + PAD;
+        // As many beside each other as the screen has room for; the others below them.
+        let across = bounds.w - 2 * LIFT - 2 * PAD + GAP;
+        let columns = (across / (MIN_CARD_WIDTH + GAP)).clamp(1, count);
+        let rows = (count + columns - 1) / columns;
+        let card_width = (across / columns - GAP).clamp(MIN_CARD_WIDTH, CARD_WIDTH);
+        let width = 2 * PAD + columns * (card_width + GAP) - GAP;
+        let height = 2 * PAD + rows * (CARD_HEIGHT + GAP) - GAP;
         let x = (anchor.x + anchor.w / 2 - width / 2).min(bounds.right() - LIFT - width).max(bounds.x + LIFT);
         let mut preview = Self {
             program,
@@ -128,6 +135,7 @@ impl Preview {
                 .collect(),
             rect: Rect::new(x, bounds.bottom() - LIFT - height, width, height),
             card_width,
+            columns: columns as usize,
             hovered: None,
             pinned,
             cursor: None,
@@ -161,11 +169,12 @@ impl Preview {
     }
 
     fn card_rect(&self, index: usize) -> Rect {
+        let (row, column) = ((index / self.columns) as i32, (index % self.columns) as i32);
         Rect::new(
-            self.rect.x + PAD + index as i32 * (self.card_width + GAP),
-            self.rect.y + PAD,
+            self.rect.x + PAD + column * (self.card_width + GAP),
+            self.rect.y + PAD + row * (CARD_HEIGHT + GAP),
             self.card_width,
-            self.rect.h - 2 * PAD,
+            CARD_HEIGHT,
         )
     }
 

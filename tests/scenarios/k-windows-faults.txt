@@ -16,12 +16,12 @@ wait-serial "shell| faults: waiting for an event of any window: refused (the pro
 wait-serial "shell| faults: a window of no size: refused (" 20
 wait-serial "shell| faults: a tool of a window that is not there: refused (" 20
 wait-serial "shell| faults: a window as the kernel says: refused (the memory named is not the program's to use)" 20
-wait-serial "[ INFO ] Faults (program {n}) opened its window (window {n})" 20
+wait-log "[ INFO ] Faults (program {n}) opened its window (window {n})" 20
 wait-serial "shell| faults: drawing into the window of somebody else: refused (the program has no window)" 20
 wait-serial "shell| faults: posting to the window of somebody else: refused (the program has no window)" 20
 wait-serial "shell| faults: closing my main window: refused (" 20
 wait-serial "shell| faults: a window for a call that is about none: refused (the system has no such call)" 20
-wait-serial "[ INFO ] Faults (program {n}) opened another window (window {n})" 20
+wait-log "[ INFO ] Faults (program {n}) opened another window (window {n})" 20
 wait-serial "shell| faults: 7 more windows, then: refused (" 20
 wait-serial "shell| faults: closing a window that I have closed: refused (the program has no window)" 20
 wait-serial "shell| faults: 32 values posted, then: refused (" 20
@@ -29,7 +29,7 @@ wait-serial "shell| faults: 32 values posted, then: refused (" 20
 wait-serial "shell| faults: 6 threads opened and closed {n} windows and took {n} events; 0 calls had another answer." 60
 wait-serial "shell| faults: four programs opened as many as they got: 8 windows, then: " 60
 wait-serial "shell| faults: every one was refused, and I am still here." 20
-wait-serial "[  OK  ] Stopped faults (window {n})" 20
+wait-log "[  OK  ] Stopped faults (window {n})" 20
 wait-serial "shell? /> " 20
 wait-idle
 shot windows-faults

@@ -375,8 +375,10 @@ impl Desktop {
         let (width, height) = window.size();
         let (width, height) = frame_size(width, height);
         let work = self.work();
-        let x = main.frame.right() - width as i32 - TITLE_HEIGHT;
-        let y = main.frame.y + 2 * TITLE_HEIGHT;
+        // Each further one lets the title of the one before show.
+        let step = self.windows.iter().filter(|other| other.window.tool_of() == window.tool_of()).count() as i32 * CASCADE_STEP;
+        let x = main.frame.right() - width as i32 - TITLE_HEIGHT - step;
+        let y = main.frame.y + 2 * TITLE_HEIGHT + step;
         Some((x.min(work.right() - width as i32).max(work.x), y.min(work.bottom() - height as i32).max(work.y)))
     }
 
@@ -574,6 +576,7 @@ impl Desktop {
                 }),
             }
         }
+        entries.truncate(self.most_task_buttons());
         if entries != self.entries {
             if cfg!(feature = "test-mirror") {
                 let names: Vec<String> = entries

@@ -15,6 +15,10 @@ use crate::gui::preview::Spot;
 
 /// Width of a window's button on the taskbar, if there is room.
 const TASK_BUTTON_WIDTH: i32 = 190;
+/// The narrowest it gets when many share the room: there is still room for the picture.
+const MIN_TASK_BUTTON_WIDTH: i32 = 28;
+/// Space between two of them.
+const TASK_BUTTON_GAP: i32 = 6;
 /// Width of the button that opens the list of programs.
 const LAUNCHER_WIDTH: i32 = 96;
 /// Where its word begins, behind the picture.
@@ -100,12 +104,20 @@ impl Desktop {
     /// The button on the taskbar that is number `position` from the left.
     pub(super) fn task_button(&self, position: usize) -> Rect {
         let launcher = self.launcher();
-        let start = launcher.right() + 12;
-        let room = (self.tray_rect().x - 8 - start).max(0);
         let count = self.entries.len().max(1) as i32;
-        let gap = 6;
-        let width = ((room - gap * (count - 1)) / count).clamp(28, TASK_BUTTON_WIDTH);
-        Rect::new(start + position as i32 * (width + gap), launcher.y, width, TASK_BUTTON_HEIGHT)
+        let width = ((self.task_room() + TASK_BUTTON_GAP) / count - TASK_BUTTON_GAP).clamp(MIN_TASK_BUTTON_WIDTH, TASK_BUTTON_WIDTH);
+        let x = launcher.right() + 12 + position as i32 * (width + TASK_BUTTON_GAP);
+        Rect::new(x, launcher.y, width, TASK_BUTTON_HEIGHT)
+    }
+
+    /// The room for the buttons of the windows, between the Menu and the signs.
+    fn task_room(&self) -> i32 {
+        (self.tray_rect().x - 8 - self.launcher().right() - 12).max(0)
+    }
+
+    /// How many buttons there is room for. The windows beyond that have none.
+    pub(super) fn most_task_buttons(&self) -> usize {
+        ((self.task_room() + TASK_BUTTON_GAP) / (MIN_TASK_BUTTON_WIDTH + TASK_BUTTON_GAP)) as usize
     }
 
     /// The place on the taskbar of the button that goes by `key`.
