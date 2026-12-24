@@ -19,7 +19,7 @@ use crate::output::{FAILED, Output, WRONG_CALL};
 pub(super) const SORT: Command = Command {
     name: "sort",
     arguments: t!("[-nrufb] [-k <word>] [file]..."),
-    summary: t!("print the lines of files in the order of the alphabet"),
+    summary: t!("print the lines of files in alphabetical order"),
     more: &[
         More::Option("-n", t!("in the order of the numbers they begin with")),
         More::Option("-r", t!("the other way round")),

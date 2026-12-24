@@ -25,7 +25,7 @@ pub(super) const ZIP: Command = Command {
 pub(super) const UNZIP: Command = Command {
     name: "unzip",
     arguments: t!("[-l] <archive> [-d <folder>]"),
-    summary: t!("take everything out of a ZIP archive (-l: only list it)"),
+    summary: t!("take all out of a ZIP archive (-l: only list it)"),
     more: &[
         More::Option(t!("-d <folder>"), t!("put it into this folder, and not into the current one")),
     ],

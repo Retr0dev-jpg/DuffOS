@@ -29,7 +29,7 @@ wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for 
 wait-serial "shell? /work> " 20
 
 line "help"
-wait-serial "shell| Per gli script e le righe con più comandi (vedi /docs/shell.txt, in inglese):" 20
+wait-serial "shell| Per script e righe con più comandi (vedi /docs/shell.txt, in inglese):" 20
 wait-serial "shell| Per file e testo (\"help sort\" dice di più su \"sort\"):" 20
 wait-serial "shell| Comandi:" 20
 wait-serial "shell|   ls [percorso]        elenca una cartella" 20

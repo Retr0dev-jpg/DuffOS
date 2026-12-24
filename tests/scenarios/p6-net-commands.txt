@@ -26,7 +26,7 @@ expect-serial "ask a computer whether it answers (-t: until Ctrl+C)"
 expect-serial "ask the name servers for the addresses of a name"
 expect-serial "list the machines heard on the cable"
 expect-serial "list the sockets of the programs"
-expect-serial "fetch what an address on the web names (-o: into a file)"
+expect-serial "fetch what a web address names (-o: into a file)"
 
 line "ipconfig"
 wait-serial "shell| Computer name     duffos" 20

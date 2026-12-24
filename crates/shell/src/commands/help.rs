@@ -13,7 +13,8 @@ use crate::{Outcome, Shell};
 /// The width of the column of `help` that shows how a command is called.
 const HELP_COLUMN: usize = 20;
 /// No line of the text about one command is longer: so many characters have room
-/// on the smallest screen. A window that has room for its own size has 80.
+/// on the smallest screen. A window that has room for its own size has 80. (The
+/// lines of the list are not broken: the tests say when a summary is too long.)
 const LINE: usize = 75;
 /// The blanks in front of all that stands below the first two lines, and
 /// between an option and what is said about it.
@@ -35,7 +36,7 @@ fn help(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
         [] => {
             // The whole is longer than the window, which shows the end of it:
             // what most people look for comes last.
-            output.line(tr("For scripts, and for lines with more than one command (see /docs/shell.txt):"));
+            output.line(tr("For scripts and lines with more than one command (see /docs/shell.txt):"));
             list(LANGUAGE, output);
             output.line(tr("For files and text (\"help sort\" says more about \"sort\"):"));
             list(TOOLS, output);

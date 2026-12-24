@@ -51,10 +51,11 @@ fn help_lists_every_command() {
     assert!(help.contains("  help [command]       list the commands"));
     // A call that is too long for its column stands on a line of its own.
     assert!(help.contains(
-        "  curl [-I] [-C] [-o <file>] <address>\n                       fetch what an address on the web names (-o: into a file)\n"
+        "  curl [-I] [-C] [-o <file>] <address>\n                       fetch what a web address names (-o: into a file)\n"
     ));
     assert!(help.contains("  nslookup <name>      ask the name servers for the addresses of a name\n"));
-    assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
+    // The window has 80 characters in a line, and 75 on the smallest screen.
+    assert!(help.lines().all(|line| line.len() <= 75), "a line is too long for the window:\n{help}");
     assert_eq!(env.run(&mut shell, "help me now"), "help: unexpected argument \"now\" (usage: help [command])\n");
     assert_eq!(env.run(&mut shell, "help me"), "help: me: there is no such command\n");
 }
@@ -74,7 +75,8 @@ fn help_says_more_about_a_command() {
         assert_eq!(env.run(&mut shell, &format!("{name} --help")), help, "{name}");
         assert_eq!(env.run(&mut shell, "echo $?"), "0\n", "{name}");
         assert!(help.starts_with(name) && help.lines().count() >= 2, "{help}");
-        assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
+        // The window has 80 characters in a line, and 75 on the smallest screen.
+    assert!(help.lines().all(|line| line.len() <= 75), "a line is too long for the window:\n{help}");
     }
 }
 

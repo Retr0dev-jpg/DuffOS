@@ -18,7 +18,7 @@ pub(super) const CURL: Command = Command {
     name: "curl",
     // The program has the same text for whoever calls it the wrong way.
     arguments: t!("[-I] [-C] [-o <file>] <address>"),
-    summary: t!("fetch what an address on the web names (-o: into a file)"),
+    summary: t!("fetch what a web address names (-o: into a file)"),
     more: &[],
     run: |shell, arguments, output| ended(curl(shell, arguments, output)),
 };

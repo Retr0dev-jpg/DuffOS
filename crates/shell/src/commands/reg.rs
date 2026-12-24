@@ -12,7 +12,7 @@ use crate::{Outcome, Shell};
 pub(super) const REG: Command = Command {
     name: "reg",
     arguments: t!("[key]"),
-    summary: t!("show the registry: the settings of system and programs"),
+    summary: t!("show the registry: settings of system and programs"),
     more: &[],
     run: reg,
 };

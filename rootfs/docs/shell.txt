@@ -28,7 +28,7 @@ Commands:
   arp [-a]             list the machines heard on the cable
   netstat              list the sockets of the programs
   curl [-I] [-C] [-o <file>] <address>
-                       fetch what an address on the web names (-o: into a file)
+                       fetch what a web address names (-o: into a file)
   reboot               restart the computer
   shutdown             turn the computer off
 

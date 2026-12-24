@@ -15,7 +15,7 @@ use crate::output::Output;
 pub(super) const TEE: Command = Command {
     name: "tee",
     arguments: t!("[-a] [file]..."),
-    summary: t!("write what comes out of a \"|\" to files, and hand it on"),
+    summary: t!("write what a \"|\" brings to files, and hand it on"),
     more: &[
         More::Option("-a", t!("add it to the end of the files")),
     ],

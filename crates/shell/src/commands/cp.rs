@@ -27,7 +27,7 @@ use crate::output::Output;
 pub(super) const CP: Command = Command {
     name: "cp",
     arguments: t!("[-rinv] <path>... <to>"),
-    summary: t!("copy files (-r: also folders with everything in them)"),
+    summary: t!("copy files (-r: also folders, with what is in them)"),
     more: &[
         More::Text(t!(
             "If the last path is a folder, the copies go into it. A file that is there already is replaced."

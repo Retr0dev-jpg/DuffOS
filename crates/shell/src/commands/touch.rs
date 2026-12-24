@@ -13,7 +13,7 @@ use crate::output::Output;
 pub(super) const TOUCH: Command = Command {
     name: "touch",
     arguments: t!("[-c] <file>..."),
-    summary: t!("make empty files; one that is there gets the time of now"),
+    summary: t!("make empty files, or give one the time of now"),
     more: &[
         More::Option("-c", t!("make no files")),
     ],

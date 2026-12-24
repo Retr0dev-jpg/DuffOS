@@ -17,7 +17,7 @@ use crate::walk::{MAX_DEPTH, TOO_DEEP};
 pub(super) const RM: Command = Command {
     name: "rm",
     arguments: t!("[-rf] <path>..."),
-    summary: t!("remove files and empty folders (-r: also non-empty ones)"),
+    summary: t!("remove files and empty folders (-r: also full ones)"),
     more: &[
         More::Option(
             "-r",

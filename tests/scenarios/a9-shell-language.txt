@@ -113,7 +113,7 @@ line "unset -f f1; unset b; echo there is room again"
 wait-serial "shell| there is room again" 20
 wait-serial "shell? /tmp/work> " 20
 line "help"
-wait-serial "shell| For scripts, and for lines with more than one command (see /docs/shell.txt):" 20
+wait-serial "shell| For scripts and lines with more than one command (see /docs/shell.txt):" 20
 wait-serial "trap <commands> EXIT run commands when the script ends (-: not any more)" 20
 # The usual commands come last, where the window shows them.
 wait-serial "shell| Commands:" 20

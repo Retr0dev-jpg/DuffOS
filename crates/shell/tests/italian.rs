@@ -31,19 +31,19 @@ fn the_shell_speaks_italian() {
     Loaded::read("it", &texts, read).expect("Italian is in the repository").use_from_now_on();
 
     // The list has the same names, and every line has room in the window: the
-    // 80 columns it has, and the 75 of the smallest screen for one command.
+    // 75 columns it has on the smallest screen.
     let help = env.run(&mut shell, "help");
     assert_eq!(names(&help), names(&english));
     assert!(help.contains("\nComandi:\n  help [comando]       elenca i comandi, o dice di pi\u{f9} su uno\n"), "{help}");
     assert!(help.contains("  ls [percorso]        elenca una cartella\n"), "{help}");
-    let too_long = |text: &str, most: usize| -> Vec<String> {
-        text.lines().filter(|line| line.chars().count() > most).map(String::from).collect()
+    let too_long = |text: &str| -> Vec<String> {
+        text.lines().filter(|line| line.chars().count() > 75).map(String::from).collect()
     };
-    assert_eq!(too_long(&help, 79), [""; 0]);
+    assert_eq!(too_long(&help), [""; 0]);
     for name in names(&english) {
         let about = env.run(&mut shell, &format!("help {name}"));
         assert!(about.starts_with(name), "{about}");
-        assert_eq!(too_long(&about, 75), [""; 0], "{name}");
+        assert_eq!(too_long(&about), [""; 0], "{name}");
     }
     let about = env.run(&mut shell, "head --help");
     assert_eq!(about.lines().next(), Some("head [-n <numero>] [file]..."));

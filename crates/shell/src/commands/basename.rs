@@ -24,7 +24,7 @@ pub(super) const BASENAME: Command = Command {
 pub(super) const DIRNAME: Command = Command {
     name: "dirname",
     arguments: t!("<path>..."),
-    summary: t!("print what stands in front of the last part of a path"),
+    summary: t!("print what stands before the last part of a path"),
     more: &[],
     run: |_, arguments, output| ended(dirname(arguments, output)),
 };
