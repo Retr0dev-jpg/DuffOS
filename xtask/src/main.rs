@@ -179,6 +179,9 @@ OPTIONS for test:
 OPTIONS for test and script:
     --smp <n>            Give every machine n processors whose scenario does not say
                          itself how many it has (`option qemu -smp ...`)
+    --cpu <model>        Give every machine processors of this model of QEMU whose scenario
+                         does not name one itself (`option cpu ...`). With Haswell, for
+                         example, programs run with page tables of their own
     --disk-bus <bus>     Attach the disk of every machine by sata, usb, usb2 or nvme whose
                          scenario does not say itself how (`option disk-bus ...`), to
                          run whole sessions on such a disk
@@ -429,6 +432,7 @@ fn take_file_system(args: &mut Vec<String>) -> Result<Option<VolumeKind>> {
 fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
     Ok(script::ForAll {
         processors: take_processors(args)?,
+        cpu: take_option(args, "--cpu")?,
         disk_bus: take_disk_bus(args)?,
         patience: take_patience(args)?,
         sector_bytes: take_sector_size(args)?,
@@ -619,6 +623,8 @@ mod tests {
         assert_eq!(args, words("m4-shell m7-disk"));
         assert_eq!(take_for_all(&mut words("m4-shell")).unwrap(), script::ForAll::default());
         assert!(take_for_all(&mut words("--disk-bus floppy")).is_err());
+        assert_eq!(take_for_all(&mut words("k- --cpu Haswell")).unwrap().cpu.as_deref(), Some("Haswell"));
+        assert!(take_for_all(&mut words("k- --cpu")).is_err());
         assert!(take_for_all(&mut words("--patience 0")).is_err());
         let large = take_for_all(&mut words("--sector-size 4096")).unwrap();
         assert_eq!(large.sector_bytes, Some(4096));

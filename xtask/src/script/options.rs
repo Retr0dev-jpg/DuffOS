@@ -129,6 +129,8 @@ impl ScriptOptions {
 pub struct ForAll {
     /// How many processors a machine has whose script does not say it.
     pub processors: Option<u32>,
+    /// The model of the processors of a machine whose script does not name one.
+    pub cpu: Option<String>,
     /// How the disk is attached that a machine starts from, if its script does
     /// not say it.
     pub disk_bus: Option<Bus>,
@@ -145,6 +147,9 @@ impl ForAll {
     pub(super) fn apply_to(&self, options: &mut ScriptOptions) {
         if !options.config.names_its_processors() {
             options.config.machine.processors = self.processors;
+        }
+        if options.config.machine.cpu.is_none() {
+            options.config.machine.cpu.clone_from(&self.cpu);
         }
         if let Some(bus) = self.disk_bus
             && !options.disk.names_its_bus
@@ -256,6 +261,19 @@ mod tests {
         assert_eq!(processors("sleep 5\n", Some(4)), Some(4));
         assert_eq!(processors("option cpu qemu64\noption qemu -vga std\n", Some(4)), Some(4));
         assert_eq!(processors("option qemu -smp 2,sockets=2\n", Some(4)), None);
+    }
+
+    #[test]
+    fn the_model_of_all_is_not_for_a_machine_that_names_its_own() {
+        let cpu = |script: &str, for_all: Option<&str>| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { cpu: for_all.map(String::from), ..ForAll::default() }.apply_to(&mut options);
+            options.config.machine.cpu
+        };
+        assert_eq!(cpu("sleep 5\n", None), None);
+        assert_eq!(cpu("sleep 5\n", Some("Haswell")).as_deref(), Some("Haswell"));
+        assert_eq!(cpu("option cpu EPYC\n", Some("Haswell")).as_deref(), Some("EPYC"));
+        assert_eq!(cpu("option cpu EPYC\n", None).as_deref(), Some("EPYC"));
     }
 
     #[test]
