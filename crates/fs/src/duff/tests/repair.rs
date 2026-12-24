@@ -5,7 +5,8 @@
 //! and the power goes in the middle of it, after any request. The next repair has to make of
 //! what is left what the first one would have made of the whole: the same files
 //! in the same places, with the same names, contents and rights. That repair is
-//! cut short as well, now and then.
+//! cut short as well, now and then. The second reader looks at some of what comes
+//! of it.
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -82,6 +83,7 @@ fn try_repair(damaged: &Raw, tried: Tried) -> Result<usize, String> {
     let before = Contents::new(damaged.bytes.clone());
     let disk = CutDisk::new(before.clone());
     let (expected, mounted) = repaired(&disk)?;
+    second::finds(&disk.contents(), &expected.tree)?;
     // What a look at the volume shows as long as nothing was repaired.
     let look = |disk: &CutDisk| Duff::mount(disk.clone(), clock).map_err(|error| error.to_string());
     let unrepaired = all_of(&mut look(&CutDisk::new(before.clone()))?);
@@ -112,6 +114,9 @@ fn try_repair(damaged: &Raw, tried: Tried) -> Result<usize, String> {
         let next = CutDisk::new(left.clone());
         let (found, _) = repaired(&next).map_err(|error| format!("{cut}: {error}"))?;
         is_right(cut, &found)?;
+        if count % 29 == 0 {
+            second::finds(&next.contents(), &expected.tree).map_err(|error| format!("{cut}: {error}"))?;
+        }
         if count % tried.again != 0 {
             return Ok(());
         }

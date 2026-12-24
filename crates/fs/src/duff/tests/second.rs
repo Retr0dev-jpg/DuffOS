@@ -33,8 +33,8 @@ impl reader::Source for Bytes {
 fn read(left: &Contents) -> Result<(Volume, Tree), String> {
     let mut source = Bytes(CutDisk::new(left.clone()));
     let volume = reader::read(&mut source)?;
-    if !volume.faults.is_empty() || !volume.remarks.is_empty() {
-        return Err(format!("the reader finds {}{}", volume.faults, volume.remarks));
+    if !volume.faults.is_empty() {
+        return Err(format!("the reader finds {}", volume.faults));
     }
     let mut tree = Tree::new();
     for item in volume.tree() {
@@ -45,6 +45,20 @@ fn read(left: &Contents) -> Result<(Volume, Tree), String> {
         tree.insert(item.path.to_lowercase(), (item.node.name.clone(), node));
     }
     Ok((volume, tree))
+}
+
+/// The same for a volume that was never damaged. There is nothing on it that is
+/// not written as it should be either.
+fn read_tidy(left: &Contents) -> Result<(Volume, Tree), String> {
+    let (volume, tree) = read(left)?;
+    if volume.remarks.is_empty() { Ok((volume, tree)) } else { Err(format!("the reader finds {}", volume.remarks)) }
+}
+
+/// Whether this tree is on a medium, and nothing wrong. A repair leaves what does
+/// no harm: a number behind the last extent, for one.
+pub fn finds(left: &Contents, tree: &Tree) -> Result<(), String> {
+    let (_, found) = read(left)?;
+    if found == *tree { Ok(()) } else { Err(format!("the reader finds another tree: {}", difference(tree, &found))) }
 }
 
 /// How often the log was in which state.
@@ -59,7 +73,7 @@ struct Seen {
 /// Lets both read a medium. Every now and then the start of the driver is cut
 /// short as well, and what is left then is still the same.
 fn compare(left: &Contents, seen: &mut Seen, cut_again: bool) -> Result<(), String> {
-    let (volume, tree) = read(left)?;
+    let (volume, tree) = read_tidy(left)?;
     seen.records += volume.journal.records.len();
     seen.torn_records += usize::from(matches!(volume.journal.end, End::Image { .. } | End::Piece { .. }));
     seen.damaged_headers += usize::from(volume.journal.headers.contains(&Header::Damaged));
@@ -74,7 +88,7 @@ fn compare(left: &Contents, seen: &mut Seen, cut_again: bool) -> Result<(), Stri
     if cut_again {
         each_cut(left, &events, Order::Any, &mut |cut, left| {
             seen.cut_starts += 1;
-            let (_, found) = read(&left).map_err(|error| format!("the start, {cut}: {error}"))?;
+            let (_, found) = read_tidy(&left).map_err(|error| format!("the start, {cut}: {error}"))?;
             if found == tree { Ok(()) } else { Err(format!("the start, {cut}: {}", difference(&tree, &found))) }
         })?;
     }
@@ -91,7 +105,7 @@ fn many(from: u64, count: u64) {
                 compare(&left, &mut seen, cuts % 97 == 0)?;
                 // What was being written may be neither old nor new. Contents
                 // have no second copy, so the driver promises nothing there.
-                let data = read(&left)?.0.superblock.data as u64 * 8;
+                let data = read_tidy(&left)?.0.superblock.data as u64 * 8;
                 if let Some((lba, sectors)) = moment.being_written().filter(|(lba, _)| *lba < data) {
                     let mut dice = Rng::new(cuts);
                     left.write(lba + dice.below(sectors) as u64, &dice.bytes(SECTOR_SIZE));
