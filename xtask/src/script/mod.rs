@@ -15,6 +15,7 @@
 //! | [`options`] | the processor, the memory, the kernel's features, what the scenario needs of QEMU | |
 //! | [`firmware`] | the firmware, its variables, what the kernel is told at its start | |
 //! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
+//! | [`archives`] | | what this computer's own programs say about an archive |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
@@ -38,6 +39,7 @@ use crate::scenarios::Built;
 use crate::usblab;
 use crate::{Output, Paths, Result};
 
+mod archives;
 mod disk;
 mod expect;
 mod firmware;
@@ -68,8 +70,16 @@ type SetOption = fn(&mut ScriptOptions, &Words) -> Result<()>;
 type Step = fn(&mut Runner, &Words) -> Result<()>;
 
 /// The areas. No name of an option or of a step comes twice in them.
-const AREAS: &[&Area] =
-    &[&options::AREA, &firmware::AREA, &disk::AREA, &input::AREA, &network::AREA, &usb_lab::AREA, &expect::AREA];
+const AREAS: &[&Area] = &[
+    &options::AREA,
+    &firmware::AREA,
+    &disk::AREA,
+    &archives::AREA,
+    &input::AREA,
+    &network::AREA,
+    &usb_lab::AREA,
+    &expect::AREA,
+];
 
 /// The steps that do something to the machine, along with those whose name
 /// begins with `mouse-`. A wait behind one of them is for what comes of it:
@@ -405,10 +415,11 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 7] = [
+    const FILES: [&str; 8] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
+        include_str!("archives.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),
         include_str!("usb_lab.rs"),
