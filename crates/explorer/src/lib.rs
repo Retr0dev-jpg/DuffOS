@@ -11,6 +11,7 @@
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`archives`] knows an archive by its name.
 //! * [`ops`] copies, moves and removes files and whole folders.
+//! * [`row`] goes from a file of a folder to the next one of its kind.
 //!
 //! Nothing here knows about pixels or windows, and the disk is reached
 //! through the [`Files`] trait, so all of it is tested on the host; the
@@ -24,6 +25,7 @@ pub mod archives;
 pub mod drop;
 pub mod names;
 pub mod ops;
+pub mod row;
 pub mod selection;
 pub mod several;
 pub mod words;
@@ -185,10 +187,14 @@ pub struct Sorting {
     pub ascending: bool,
 }
 
+/// A name without regard to case, to be compared with others.
+fn folded(name: &str) -> String {
+    name.chars().flat_map(char::to_lowercase).collect()
+}
+
 /// Compares two names the way a list of files is read: without regard to
 /// case.
 fn by_name(a: &str, b: &str) -> Ordering {
-    let folded = |name: &str| name.chars().flat_map(char::to_lowercase).collect::<String>();
     folded(a).cmp(&folded(b)).then_with(|| a.cmp(b))
 }
 
