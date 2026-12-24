@@ -15,6 +15,7 @@
 //! makes its [`super::Keyboard`] with that one.
 
 use core::fmt;
+use core::iter;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 pub use super::layouts::ALL;
@@ -207,6 +208,8 @@ pub fn by_id(id: &str) -> Option<&'static Layout> {
 
 /// How many layouts there can be to change to.
 pub const MOST_OTHERS: usize = 4;
+/// How many the user can choose: those, and the one that is in use.
+pub const MOST: usize = MOST_OTHERS + 1;
 
 /// The layouts to change to, in the order the user wants them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -224,7 +227,7 @@ impl Others {
         Some(others)
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &'static Layout> {
+    pub fn iter(&self) -> impl Iterator<Item = &'static Layout> + use<> {
         self.0.into_iter().flatten()
     }
 }
@@ -252,6 +255,31 @@ impl Choice {
         let next = self.next()?;
         let others = self.others.0.map(|other| if other == Some(next) { Some(self.layout) } else { other });
         Some(Self { layout: next, others: Others(others) })
+    }
+
+    /// All of them as one list: the one in use first, and each of them once.
+    pub fn all(self) -> impl Iterator<Item = &'static Layout> {
+        let Self { layout, others } = self;
+        let is_new = move |&(place, other): &(usize, &Layout)| {
+            other != layout && !others.iter().take(place).any(|before| before == other)
+        };
+        iter::once(layout).chain(others.iter().enumerate().filter(is_new).map(|(_, other)| other))
+    }
+
+    /// The choice that such a list stands for. `None` for an empty one, and for one
+    /// of more than [`MOST`].
+    pub fn of(layouts: impl IntoIterator<Item = &'static Layout>) -> Option<Self> {
+        let mut layouts = layouts.into_iter();
+        Some(Self { layout: layouts.next()?, others: Others::new(layouts)? })
+    }
+
+    /// The choice after `layout` was put to use. If it is one of them it goes to the
+    /// top of the list; otherwise it takes the place of the one that was in use.
+    pub fn with(self, layout: &'static Layout) -> Self {
+        let has_it = self.all().any(|other| other == layout);
+        let others = self.all().skip(usize::from(!has_it)).filter(|&other| other != layout);
+        // One is left out in either case, so there is room for the others.
+        Others::new(others).map_or(self, |others| Self { layout, others })
     }
 }
 
@@ -379,12 +407,16 @@ mod tests {
         }
     }
 
+    fn layout(id: &str) -> &'static Layout {
+        by_id(id).unwrap()
+    }
+
+    fn choice(id: &str, others: &[&str]) -> Choice {
+        Choice { layout: layout(id), others: Others::new(others.iter().map(|id| layout(id))).unwrap() }
+    }
+
     #[test]
     fn two_layouts_change_places() {
-        fn layout(id: &str) -> &'static Layout {
-            by_id(id).unwrap()
-        }
-        let choice = |id, others: &[&str]| Choice { layout: layout(id), others: Others::new(others.iter().map(|id| layout(id))).unwrap() };
         assert_eq!(Choice::default(), choice("us", &[]));
         assert_eq!((Choice::default().next(), Choice::default().changed_over()), (None, None));
 
@@ -398,6 +430,39 @@ mod tests {
 
         assert_eq!(Others::new([layout("it"); MOST_OTHERS]).unwrap().iter().count(), MOST_OTHERS);
         assert_eq!(Others::new([layout("it"); MOST_OTHERS + 1]), None);
+    }
+
+    #[test]
+    fn a_choice_is_a_list_with_the_one_in_use_at_its_top() {
+        let ids = |choice: Choice| choice.all().map(|layout| layout.id).collect::<Vec<_>>();
+        assert_eq!(ids(Choice::DEFAULT), ["us"]);
+        assert_eq!(ids(choice("it", &["us", "de"])), ["it", "us", "de"]);
+        // The registry may have the same one several times.
+        assert_eq!(ids(choice("it", &["us", "it", "us", "de"])), ["it", "us", "de"]);
+        assert_eq!(ids(choice("it", &["it"])), ["it"]);
+
+        for ids in [&["fr"][..], &["it", "us"], &["us", "it", "de", "fr", "es"]] {
+            assert_eq!(Choice::of(ids.iter().map(|id| layout(id))), Some(choice(ids[0], &ids[1..])));
+        }
+        assert_eq!(Choice::of([]), None);
+        assert_eq!(Choice::of(&ALL[..MOST]).map(|choice| choice.all().count()), Some(MOST));
+        assert_eq!(Choice::of(&ALL[..MOST + 1]), None);
+    }
+
+    #[test]
+    fn a_layout_is_put_to_use() {
+        // One that the user has goes to the top, and none is lost.
+        let three = choice("us", &["it", "de"]);
+        assert_eq!(three.with(layout("de")), choice("de", &["us", "it"]));
+        assert_eq!(three.with(layout("it")), choice("it", &["us", "de"]));
+        assert_eq!(three.with(layout("us")), three);
+        // Another one replaces the one that was in use, so there are never more.
+        assert_eq!(three.with(layout("fr")), choice("fr", &["it", "de"]));
+        assert_eq!(Choice::DEFAULT.with(layout("it")), choice("it", &[]));
+        let most = choice("us", &["us-intl", "uk", "it", "de"]);
+        assert_eq!(most.with(layout("fr")), choice("fr", &["us-intl", "uk", "it", "de"]));
+        assert_eq!(most.with(layout("de")), choice("de", &["us", "us-intl", "uk", "it"]));
+        assert_eq!(choice("us", &["it", "us", "it"]).with(layout("it")), choice("it", &["us"]));
     }
 
     #[test]
