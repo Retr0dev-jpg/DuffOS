@@ -29,7 +29,7 @@ wait-serial "shell| Secure Boot: not offered; live: false; safe: true." 20
 wait-serial "shell? /> " 20
 # The keyboard has the layout that was chosen, and the default one to change to.
 key meta_l-spc
-wait-serial "desktop| layout sign: Tastiera: US\n" 10
+wait-serial "desktop| layout sign: Tastiera: Stati Uniti\n" 10
 key meta_l-spc
 wait-serial "desktop| layout sign: Tastiera: Italiano" 10
 # The Menu has the programs of the system and no others.
