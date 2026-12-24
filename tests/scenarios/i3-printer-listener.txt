@@ -1,7 +1,7 @@
 # A printer that prints whatever comes to its port and answers nothing. Settings finds that
 # somebody listens there, and asks the user what it reads. The test page arrives in that
 # language. Without paper it takes nothing more, and does not say why: the window says
-# that much, and Cancel ends it.
+# that much, and Cancel ends it. Or it stays until the printer has taken the last byte.
 option features test-mirror,start-windows
 option network lab
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
@@ -69,7 +69,29 @@ wait-serial "print| says: Colours takes nothing at the moment. It should show it
 wait-idle
 shot i3-printer-listener-04-stalled
 key esc
-wait-serial "print| says: Printing is being cancelled... [Cancel]" 10
+wait-serial "print| says: Printing is being cancelled... [Close]" 10
 wait-log "Print — \"Test page\" was given up: cancelled" 10
+wait-serial "desktop| focus 3" 10
+
+# This page is so small that all of it fits into what the printer and the two computers keep
+# for a while: it is sent, and the end of it is not there. The printer is asked for longer than
+# a minute whether there is room, and has the whole page when there is paper.
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key up
+wait-serial "standard old-printer.lab, marked old-printer.lab" 10
+key tab
+key tab
+key tab
+wait-serial "keyboard on TestPage; " 10
+key ret
+wait-serial "print| says: old-printer.lab takes nothing at the moment. It should show itself why. [Cancel]" 60
+sleep 80000
+lab printer paper in
+wait-serial "print| says: Sent to old-printer.lab. [Close]" 60
+wait-lab "print: port 9100 got {n} KiB from 10.77.0.50" 10
+lab-pages 3 "PCL, 1 page\n" "page 1: A4, black at 300 dpi, 2480 x 3508 dots"
 wait-serial "desktop| focus 3" 10
 quit

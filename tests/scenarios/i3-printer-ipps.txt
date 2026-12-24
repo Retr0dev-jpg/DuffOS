@@ -1,6 +1,7 @@
 # A printer that is spoken to in secret. One that has signed its certificate itself is
 # refused with a sentence that says what is left: the same address without encryption. One
-# with a certificate that this computer trusts is asked and prints.
+# with a certificate that this computer trusts is asked and prints, and goes on where it was
+# when it had no paper for a while.
 option features test-mirror,start-windows
 option network lab
 option lab time 2026-12-22 12:00:00
@@ -36,4 +37,12 @@ wait-serial "keyboard on TestPage; " 10
 key ret
 wait-serial "print| says: Printed on Lab Printer 400. [Close]" 90
 lab-pages 1 "PWG raster, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+lab printer paper out
+key ret
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 60
+sleep 12000
+lab printer paper in
+wait-serial "print| says: Printed on Lab Printer 400. [Close]" 90
+lab-pages 2 "PWG raster, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
 quit

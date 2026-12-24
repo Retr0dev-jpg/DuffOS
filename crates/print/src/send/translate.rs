@@ -6,15 +6,15 @@ use duffos_lang::t;
 
 use super::{Original, Unsent};
 use crate::ipp::Way;
-use crate::page::{Back, Document, Paper, Shape};
+use crate::page::{Back, Document, Shape};
 use crate::raster::Fit;
 use crate::{PrintError, Source, Stop, pwg};
 
 /// What is written is handed on in pieces of about this size.
 const OUT_BYTES: usize = 64 * 1024;
 /// A page has to be in memory as a whole for a printer that wants the back of a sheet from the
-/// other end. One that takes more than this is not: such a document is printed on one side.
-/// There is room for paper of all sizes in colour with 300 dots to the inch, and for A4 in
+/// other end. One that takes more than this is not: such a document is printed on one side
+/// ([`has_room`]). There is room for paper of all sizes in colour with 300 dots to the inch, and for A4 in
 /// grey with 600.
 const MOST_PAGE_BYTES: usize = 36 * 1024 * 1024;
 
@@ -51,14 +51,29 @@ fn begin(original: &mut dyn Original) -> Result<(Reader<'_>, Shape), PrintError>
 
 /// What there is to know about a document before it is printed.
 pub struct First {
-    pub paper: Paper,
+    pub shape: Shape,
     /// How many pages there are, or 0 if the document does not say it.
     pub pages: u32,
 }
 
 pub fn first_page(original: &mut dyn Original) -> Result<First, PrintError> {
     let (reader, shape) = begin(original)?;
-    Ok(First { paper: shape.paper, pages: reader.pages() })
+    Ok(First { shape, pages: reader.pages() })
+}
+
+/// What a page becomes that goes this way.
+fn wanted(shape: &Shape, way: &Way) -> Shape {
+    Shape::new(shape.paper, way.dpi, way.colours)
+}
+
+fn page_bytes(shape: &Shape) -> usize {
+    shape.line_bytes() * shape.height as usize
+}
+
+/// Whether pages like this one can be printed on both sides in this way. The printer has to be
+/// told before the first of them is written.
+pub fn has_room(shape: &Shape, way: &Way) -> bool {
+    way.back == Back::Same || page_bytes(&wanted(shape, way)) <= MOST_PAGE_BYTES
 }
 
 /// Writes a document in another way, page by page, and hands it to `sink`.
@@ -71,10 +86,7 @@ pub fn translate(
 ) -> Result<(), Unsent> {
     let (mut reader, first) = begin(original)?;
     let pages = reader.pages();
-    let wanted = |shape: Shape| Shape::new(shape.paper, way.dpi, way.colours);
-    let page_bytes = |shape: &Shape| shape.line_bytes() * shape.height as usize;
-    let has_room = way.back == Back::Same || page_bytes(&wanted(first)) <= MOST_PAGE_BYTES;
-    let back = (both_sides && has_room).then_some(way.back);
+    let back = both_sides.then_some(way.back);
 
     let mut out = Vec::new();
     let mut writer = way.language.writer(&Document { title, pages, both_sides: back }, &mut out);
@@ -83,12 +95,15 @@ pub fn translate(
     while let Some(shape) = next {
         number += 1;
         sink(Out::Page { page: number, pages: pages.max(number) })?;
-        let to = wanted(shape);
+        let to = wanted(&shape, way);
         // The second page, the fourth and so on are on the back of a sheet.
         let turned = back.filter(|&back| back != Back::Same && number % 2 == 0);
         let mut fit = Fit::new(shape, to);
         writer.begin_page(&to, &mut out);
         lines.clear();
+        if turned.is_some() {
+            lines.try_reserve_exact(page_bytes(&to)).map_err(|_| Unsent::NoMemory)?;
+        }
         while let Some(line) = reader.line()? {
             fit.line(line, &mut lines);
             if turned.is_none() {
@@ -98,8 +113,6 @@ pub fn translate(
                     sink(Out::Bytes(&out))?;
                     out.clear();
                 }
-            } else if lines.is_empty() && lines.capacity() < page_bytes(&to) {
-                lines.try_reserve_exact(page_bytes(&to)).map_err(|_| Stop)?;
             }
         }
         if let Some(back) = turned {

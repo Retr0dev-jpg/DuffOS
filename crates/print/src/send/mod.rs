@@ -3,7 +3,7 @@
 //! A program has written its pages into a file ([`pwg`](crate::pwg)), or has a PDF document.
 //! [`send`] asks the printer what it reads, turns the pages into that, sends them, and asks
 //! every second how far the printer is. A printer behind a port to which one only sends
-//! ([`Address::Raw`]) can be asked nothing: there it is over when everything is sent.
+//! ([`Address::Raw`]) can be asked nothing: there it is over when it has taken everything.
 //!
 //! What is wrong with a printer is no error as long as somebody can do something about it: it
 //! is told ([`News::Trouble`]) and waited for, for hours if need be. Whoever waits decides when
@@ -45,6 +45,8 @@ const CONNECT_MS: u64 = 10_000;
 const ANSWER_MS: u64 = 15_000;
 /// The same for the questions that are asked while something else is waited for.
 const LOOK_MS: u64 = 4000;
+/// How often it is asked whether a printer that cannot say anything has taken everything.
+const TAKEN_MS: u64 = 5000;
 /// How often a job is asked about.
 const EVERY_MS: u64 = 1000;
 /// After how many of these questions the printer itself is asked how it is, if nothing seems
@@ -175,8 +177,9 @@ pub enum Unsent {
     CancelledThere,
     /// The printer could not print the document.
     GivenUp,
-    /// The printer had everything, and does not answer any more.
+    /// The printer had everything, and does not say any more what becomes of it.
     Lost,
+    NoMemory,
     /// Something is wrong with the document.
     Document(PrintError),
 }
@@ -225,7 +228,8 @@ impl Unsent {
             Unsent::NoPdf => String::from("the printer does not read PDF"),
             Unsent::CancelledThere => String::from("it was cancelled at the printer"),
             Unsent::GivenUp => String::from("the printer has given it up"),
-            Unsent::Lost => String::from("the printer had all of it and does not answer any more"),
+            Unsent::Lost => String::from("the printer had all of it and does not say what becomes of it"),
+            Unsent::NoMemory => String::from("not enough memory"),
             Unsent::Document(error) => alloc::format!("the document cannot be printed: {error}"),
         }
     }
@@ -252,6 +256,7 @@ impl Say for Unsent {
             Unsent::CancelledThere => say!(to, "The document was cancelled at the printer."),
             Unsent::GivenUp => say!(to, "The printer could not print the document, and has given it up."),
             Unsent::Lost => say!(to, "The printer does not answer any more. It had the whole document, and may still print it."),
+            Unsent::NoMemory => say!(to, "There is not enough memory."),
             Unsent::Document(error) => say!(to, "The document cannot be printed: {why}.", why = error),
         }
     }
@@ -361,6 +366,7 @@ pub fn send(
         bytes: 0,
         pages: None,
         told: Vec::new(),
+        early: None,
     };
     let (language, is_printed) = match errand.printer {
         Address::Ipp(url) => (sender.with_ipp(url, original)?, true),
@@ -398,6 +404,8 @@ struct Sender<'a> {
     pages: Option<u32>,
     /// What the printer said of itself and was noted.
     told: Vec<String>,
+    /// What it has said to a document before it had all of it.
+    early: Option<Message>,
 }
 
 impl Sender<'_> {
@@ -415,12 +423,23 @@ impl Sender<'_> {
         for _ in 0..self.errand.copies.max(1) {
             self.watch.news(News::Asking);
             open(self.main, false, host, port)?;
-            let outcome = self.document(original, &way, self.errand.both_sides);
-            // What was sent is still on its way, and arrives.
+            let outcome = self.document(original, &way, self.errand.both_sides).and_then(|()| self.until_taken());
             self.main.close();
             outcome?;
         }
         Ok(language)
+    }
+
+    /// Waits until the printer has taken everything. The last part of a document is on its way
+    /// still when all of it is sent, and is lost with the connection if the printer has no paper
+    /// for it.
+    fn until_taken(&mut self) -> Result<(), Unsent> {
+        loop {
+            match self.main.flush(TAKEN_MS) {
+                Err(WireError::Quiet) => self.watch.news(News::Stalled),
+                outcome => return outcome.map_err(Unsent::broken),
+            }
+        }
     }
 
     // --- IPP ---------------------------------------------------------------
@@ -463,17 +482,22 @@ impl Sender<'_> {
     }
 
     fn print_now(&mut self, url: &Url, printer: &Printer, way: &Way, copies: u8, original: &mut dyn Original) -> Result<Job, Unsent> {
-        let (mut paper, mut has_more_pages) = (self.errand.paper, true);
+        let (mut paper, mut both_sides) = (self.errand.paper, self.errand.both_sides && printer.both_sides);
         if !self.is_pdf {
             let first = translate::first_page(original)?;
-            (paper, has_more_pages) = (first.paper, first.pages != 1);
+            paper = first.shape.paper;
+            // One page has no other side.
+            both_sides &= first.pages != 1;
+            if both_sides && !translate::has_room(&first.shape, way) {
+                both_sides = false;
+                self.watch.note("the pages are too large to be turned for the back of a sheet: they go on one side");
+            }
         }
-        // One page has no other side.
-        let both_sides = self.errand.both_sides && printer.both_sides && has_more_pages;
         let ticket = Ticket { title: self.errand.title, way, paper, copies, both_sides };
         let mut message = Vec::new();
         self.asker.print(printer, &ticket).write(&mut message);
 
+        self.early = None;
         open(self.main, self.errand.printer.is_secure(), &url.host, url.port)?;
         let outcome = self.bring(url, &message, original, way, both_sides);
         self.main.close();
@@ -490,7 +514,10 @@ impl Sender<'_> {
             .and_then(|()| self.document(original, way, both_sides))
             .and_then(|()| self.put(&[]));
         match sent {
-            Ok(()) => self.answer(url),
+            Ok(()) => match self.early.take() {
+                Some(answer) => Ok(answer),
+                None => self.answer(url),
+            },
             // A printer that wants no more of a document says so before the end of it, and may
             // hang up then.
             Err(Unsent::Broken(why)) => match exchange::answer(self.main, LOOK_MS, &mut || {}) {
@@ -508,7 +535,7 @@ impl Sender<'_> {
             // Whoever waits has the wire, and whoever looks at the printer the rest.
             let Self { main, other, watch, asker, agent, told, .. } = self;
             let mut is_there = false;
-            let mut look = || is_there = look_at(*other, url, asker, agent, *watch, told);
+            let mut look = || is_there = look_at(*other, url, asker, agent, *watch, told, News::Printing);
             match exchange::answer(*main, TAKES_AT_MOST_MS, &mut look) {
                 // As long as the printer answers other questions, it works on it.
                 Err(Unsent::Silent) if is_there => {}
@@ -521,6 +548,9 @@ impl Sender<'_> {
     /// counted.
     fn stay(&mut self, url: &Url, mut job: Job, pages: Option<u32>) -> Result<(), Unsent> {
         let (mut round, mut unanswered) = (0, 0);
+        // What was wrong when the printer was last asked, and is as long as it does not say
+        // something else.
+        let mut trouble = None;
         loop {
             note(self.watch, &mut self.told, "job", &job.reasons);
             match job.state {
@@ -529,16 +559,17 @@ impl Sender<'_> {
                 JobState::Failed => return Err(Unsent::GivenUp),
                 JobState::Waiting | JobState::Printing | JobState::Stopped => {}
             }
-            // The job knows whether it goes on, and the printer why it does not.
-            let mut trouble = None;
-            if job.state == JobState::Stopped || !job.reasons.is_empty() || round % LOOK_EVERY == LOOK_EVERY - 1 {
-                if let Ok(printer) = about(self.other, url, &mut self.asker, self.agent, LOOK_MS) {
-                    note(self.watch, &mut self.told, "printer", &printer.reasons);
-                    trouble = printer.trouble();
-                }
-                trouble = trouble.or((job.state == JobState::Stopped).then_some(Trouble::Other));
+            // The job knows whether it goes on, and the printer why it does not. With some the
+            // job knows nothing of it.
+            let seems_wrong = job.state == JobState::Stopped || !job.reasons.is_empty() || trouble.is_some();
+            if (seems_wrong || round % LOOK_EVERY == LOOK_EVERY - 1)
+                && let Ok(printer) = about(self.other, url, &mut self.asker, self.agent, LOOK_MS)
+            {
+                note(self.watch, &mut self.told, "printer", &printer.reasons);
+                trouble = printer.trouble();
             }
-            self.watch.news(match (trouble, job.state) {
+            let shown = trouble.or((job.state == JobState::Stopped).then_some(Trouble::Other));
+            self.watch.news(match (shown, job.state) {
                 (Some(trouble), _) => News::Trouble(trouble),
                 (None, JobState::Waiting) => News::Waiting,
                 (None, _) => match (job.pages, pages) {
@@ -548,29 +579,31 @@ impl Sender<'_> {
             });
             round += 1;
 
-            let answer = if self.watch.pause(EVERY_MS) {
-                question(self.main, url, self.agent, &self.asker.job(job.number), ANSWER_MS)
-            } else {
-                Err(Unsent::Cancelled)
-            };
-            match answer {
-                Ok(answer) => {
-                    unanswered = 0;
-                    match Refusal::read(&answer) {
-                        // It has forgotten what is printed.
-                        Err(Refusal::NotFound) => return Ok(()),
-                        outcome => outcome?,
-                    }
-                    job = Job::read(&answer).map_err(|error| Unsent::NoPrinter(Said::of(&error)))?;
-                }
+            if !self.watch.pause(EVERY_MS) {
+                self.cancel(url, job.number);
+                return Err(Unsent::Cancelled);
+            }
+            match self.how_is(url, job.number) {
+                Ok(now) => (job, unanswered) = (now, 0),
+                // It has forgotten what is printed.
+                Err(Unsent::Refused(Refusal::NotFound)) => return Ok(()),
                 Err(Unsent::Cancelled) => {
                     self.cancel(url, job.number);
                     return Err(Unsent::Cancelled);
                 }
+                // The printer has the document and prints it, whatever it says to this question:
+                // that it is busy, for instance.
                 Err(_) if unanswered < MOST_UNANSWERED => unanswered += 1,
                 Err(_) => return Err(Unsent::Lost),
             }
         }
+    }
+
+    /// Asks how far a job is.
+    fn how_is(&mut self, url: &Url, job: i32) -> Result<Job, Unsent> {
+        let answer = question(self.main, url, self.agent, &self.asker.job(job), ANSWER_MS)?;
+        Refusal::read(&answer)?;
+        Job::read(&answer).map_err(|error| Unsent::NoPrinter(Said::of(&error)))
     }
 
     /// Has the printer forget a job. Otherwise it would go on with it as soon as somebody puts
@@ -633,7 +666,8 @@ impl Sender<'_> {
             while outcome == Err(WireError::Quiet) {
                 match self.url {
                     Some(url) => {
-                        look_at(self.other, url, &mut self.asker, self.agent, self.watch, &mut self.told);
+                        self.hear()?;
+                        look_at(self.other, url, &mut self.asker, self.agent, self.watch, &mut self.told, News::Stalled);
                     }
                     None => self.watch.news(News::Stalled),
                 }
@@ -643,22 +677,42 @@ impl Sender<'_> {
         }
         Ok(())
     }
-}
 
-/// Asks a printer that takes nothing, or says nothing, what is the matter, and tells it.
-/// Whether it has answered.
-fn look_at(wire: &mut dyn Wire, url: &Url, asker: &mut Asker, agent: &str, watch: &mut dyn Watch, told: &mut Vec<String>) -> bool {
-    match about(wire, url, asker, agent, LOOK_MS) {
-        Ok(printer) => {
-            note(watch, told, "printer", &printer.reasons);
-            watch.news(printer.trouble().map_or(News::Stalled, News::Trouble));
-            true
+    /// Listens whether a printer that takes nothing more of a document has said something to it
+    /// already. One that does not want it need not hang up, and would never take the rest.
+    fn hear(&mut self) -> Result<(), Unsent> {
+        if self.early.is_some() {
+            return Ok(());
         }
-        Err(_) => {
-            watch.news(News::Stalled);
-            false
+        match exchange::answer(self.main, 0, &mut || {}) {
+            Ok(answer) => {
+                Refusal::read(&answer)?;
+                self.early = Some(answer);
+                Ok(())
+            }
+            Err(Unsent::Silent) => Ok(()),
+            Err(why) => Err(why),
         }
     }
+}
+
+/// Asks a printer that takes nothing, or says nothing, what is the matter, and tells it, or
+/// `otherwise` if nothing is. Whether it has answered.
+fn look_at(
+    wire: &mut dyn Wire,
+    url: &Url,
+    asker: &mut Asker,
+    agent: &str,
+    watch: &mut dyn Watch,
+    told: &mut Vec<String>,
+    otherwise: News,
+) -> bool {
+    let printer = about(wire, url, asker, agent, LOOK_MS).ok();
+    if let Some(printer) = &printer {
+        note(watch, told, "printer", &printer.reasons);
+    }
+    watch.news(printer.as_ref().and_then(Printer::trouble).map_or(otherwise, News::Trouble));
+    printer.is_some()
 }
 
 /// The most different things one printer has written down. It may go on finding new ones.

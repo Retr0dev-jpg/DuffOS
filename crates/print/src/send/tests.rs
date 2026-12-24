@@ -46,6 +46,10 @@ enum Manner {
     NoPaper(u64, u64),
     /// The same, but takes the whole document before.
     StopsWithAll(u64, u64),
+    /// The same, but only the printer says so: the job is being printed, if one asks for it.
+    KeepsItToItself(u64, u64),
+    /// Up to this moment it has no time to say how far a job is.
+    NoTimeUntil(u64),
     /// The connection breaks after so many bytes of a document, and there is nobody any more.
     VanishesAfter(usize),
     /// It does not answer any more when it has a document.
@@ -56,6 +60,9 @@ enum Manner {
     Forgets,
     /// It refuses a document before it has it all, and hangs up.
     RefusesEarly,
+    /// It says this to a document before it has it all, does not hang up, and takes nothing more
+    /// up to this moment.
+    SaysEarly(u16, u64),
 }
 
 struct MadeUp {
@@ -82,8 +89,24 @@ struct Line {
     request: Vec<u8>,
     answer: VecDeque<u8>,
     has_answered: bool,
+    /// Somebody has waited until it had everything.
+    has_all: bool,
     /// What this wire is stopped by.
     stop: Rc<RefCell<bool>>,
+}
+
+impl Line {
+    fn to(printer: &Shared, stop: Rc<RefCell<bool>>) -> Self {
+        Self {
+            printer: printer.clone(),
+            is_open: false,
+            request: Vec::new(),
+            answer: VecDeque::new(),
+            has_answered: false,
+            has_all: false,
+            stop,
+        }
+    }
 }
 
 fn failed(words: &'static str) -> WireError {
@@ -129,7 +152,7 @@ impl MadeUp {
     fn has_no_paper(&self) -> bool {
         match self.manner {
             Manner::NoPaper(from, to) => (from..to).contains(&self.now_ms),
-            Manner::StopsWithAll(from, to) => !self.jobs.is_empty() && (from..to).contains(&self.now_ms),
+            Manner::StopsWithAll(from, to) | Manner::KeepsItToItself(from, to) => !self.jobs.is_empty() && (from..to).contains(&self.now_ms),
             _ => false,
         }
     }
@@ -145,6 +168,8 @@ impl MadeUp {
         // A page takes three seconds.
         let passed_ms = self.now_ms - self.got_ms;
         let (state, reason) = match self.manner {
+            Manner::KeepsItToItself(_, to) if self.now_ms < to => (5, "none"),
+            Manner::NoTimeUntil(end) if self.now_ms < end => return message_of(0x0507, vec![]),
             _ if self.has_no_paper() => (6, "printer-stopped"),
             Manner::GivesUp if passed_ms > 2000 => (8, "document-format-error"),
             Manner::Forgets if passed_ms > 3000 => return message_of(0x0406, vec![]),
@@ -179,7 +204,7 @@ impl MadeUp {
                     self.is_gone = true;
                     return None;
                 }
-                self.job(self.jobs.len() as i32)
+                message_of(0, vec![attributes(group::JOB, &[("job-id", vec![Value::Integer(1)]), ("job-state", vec![Value::Enum(3)])])])
             }
             (_, 0x0009) => self.job(job.expect("the number of a job")),
             (_, 0x0008) => {
@@ -248,8 +273,31 @@ impl Wire for Line {
                 self.has_answered = true;
                 return Err(failed("the connection was cut before the end"));
             }
+            Manner::SaysEarly(code, until_ms) if is_document && self.request.len() > 30_000 && printer.now_ms < until_ms => {
+                if !self.has_answered {
+                    let of_it = [("job-id", vec![Value::Integer(1)]), ("job-state", vec![Value::Enum(3)])];
+                    self.answer = with_head("200 OK", &message_of(code, vec![attributes(group::JOB, &of_it)])).into();
+                    self.has_answered = true;
+                }
+                printer.now_ms += 5000;
+                return Err(WireError::Quiet);
+            }
             _ => {}
         }
+        Ok(())
+    }
+
+    fn flush(&mut self, ms: u64) -> Result<(), WireError> {
+        assert!(self.is_open && ms > 0);
+        if *self.stop.borrow() {
+            return Err(WireError::Stopped);
+        }
+        let mut printer = self.printer.borrow_mut();
+        if printer.has_no_paper() {
+            printer.now_ms += ms;
+            return Err(WireError::Quiet);
+        }
+        self.has_all = true;
         Ok(())
     }
 
@@ -260,8 +308,9 @@ impl Wire for Line {
         }
         let mut printer = self.printer.borrow_mut();
         let manner = printer.manner;
-        if !self.has_answered && !printer.is_gone && manner != Manner::Mute {
-            let (head, body, is_whole) = taken_apart(&self.request).expect("a request");
+        let (head, body, is_whole) = taken_apart(&self.request).expect("a request");
+        // Whoever sends still may look whether there is an answer already.
+        if !self.has_answered && !printer.is_gone && manner != Manner::Mute && (is_whole || ms > 0) {
             assert!(head.starts_with("POST /ipp/print HTTP/1.1\r\nHost: printer.lab:631\r\n"), "{head}");
             assert!(is_whole, "nobody waits for an answer before everything is said");
             self.has_answered = true;
@@ -305,13 +354,15 @@ impl Wire for Line {
 
     fn close(&mut self) {
         let mut printer = self.printer.borrow_mut();
-        // What goes to the other port is a document, whenever it ends.
+        // What goes to the other port is a document, whenever it ends. Its last part is lost if
+        // the printer had no room for it yet.
         if self.is_open && !self.request.is_empty() && !self.request.starts_with(b"POST ") {
             let nothing = Message { version: (0, 0), code: 0, number: 0, groups: vec![] };
-            printer.jobs.push((nothing, self.request.clone()));
+            let lost = if self.has_all { 0 } else { self.request.len().min(PIECE_BYTES) };
+            printer.jobs.push((nothing, self.request[..self.request.len() - lost].to_vec()));
         }
         drop(printer);
-        (self.is_open, self.has_answered) = (false, false);
+        (self.is_open, self.has_answered, self.has_all) = (false, false, false);
         self.request.clear();
         self.answer.clear();
     }
@@ -403,8 +454,7 @@ const USUAL: Wish = Wish { address: "ipp://printer.lab/ipp/print", language: Lan
 fn print(printer: MadeUp, document: &[u8], wish: &Wish) -> Outcome {
     let printer = Rc::new(RefCell::new(printer));
     let stop = Rc::new(RefCell::new(false));
-    let line = |stop| Line { printer: printer.clone(), is_open: false, request: Vec::new(), answer: VecDeque::new(), has_answered: false, stop };
-    let (mut main, mut other) = (line(stop.clone()), line(Rc::default()));
+    let (mut main, mut other) = (Line::to(&printer, stop.clone()), Line::to(&printer, Rc::default()));
     let mut waits = Waits { printer: printer.clone(), stop, until_ms: wish.until_ms, news: Vec::new(), notes: Vec::new() };
     let errand = Errand {
         printer: &Address::parse(wish.address).unwrap(),
@@ -514,6 +564,34 @@ fn the_back_of_a_sheet_is_turned_for_a_printer_that_wants_it() {
 }
 
 #[test]
+fn pages_too_large_to_be_turned_go_on_one_side_and_the_printer_knows() {
+    let sides = |dpi: i32, colour: bool| {
+        let mut printer = MadeUp::new(Manner::Good);
+        printer.about.retain(|(name, _)| *name != "pwg-raster-document-resolution-supported");
+        printer.about.push(("pwg-raster-document-resolution-supported", vec![Value::Resolution(dpi, dpi, 3)]));
+        printer.about.push(("pwg-raster-document-sheet-back", words(&["rotated"])));
+        printer.about[3].1 = vec![Value::Boolean(colour)];
+        if !colour {
+            printer.about.retain(|(name, _)| *name != "pwg-raster-document-type-supported");
+            printer.about.push(("pwg-raster-document-type-supported", words(&["sgray_8"])));
+        }
+        let done = print(printer, &pages(2), &Wish { both_sides: true, ..USUAL });
+        assert!(done.result.is_ok(), "{:?}", done.result);
+        let is_noted = done.notes.iter().any(|note| note.contains("too large to be turned"));
+        let printer = done.printer.borrow();
+        let (message, got) = &printer.jobs[0];
+        // What stands in front of the first page says the same as the message.
+        let duplex = got[4 + 272..][..4] == [0, 0, 0, 1];
+        let sides = message.text(group::JOB, "sides").unwrap().to_string();
+        assert_eq!((sides.starts_with("two-sided"), is_noted), (duplex, !duplex));
+        sides
+    };
+    assert_eq!(sides(300, true), "two-sided-long-edge");
+    assert_eq!(sides(600, false), "two-sided-long-edge");
+    assert_eq!(sides(600, true), "one-sided");
+}
+
+#[test]
 fn a_pdf_goes_to_the_printer_as_it_is() {
     let document = [&b"%PDF-1.4\n"[..], &[7; 40_000]].concat();
     let done = print(MadeUp::new(Manner::Good), &document, &USUAL);
@@ -559,11 +637,50 @@ fn a_printer_without_paper_is_waited_for() {
     let done = print(MadeUp::new(Manner::StopsWithAll(0, 1_800_000)), &pages(1), &USUAL);
     assert!(done.result.is_ok(), "{:?}", done.result);
     assert_eq!(done.news.iter().filter(|news| matches!(news, News::Trouble(Trouble::NoPaper))).count(), 1);
-    // One behind the other port cannot say what is wrong with it.
-    let wish = Wish { address: "socket://printer.lab:9100", ..USUAL };
-    let mut printer = MadeUp::new(Manner::Good);
-    printer.manner = Manner::NoPaper(0, 0);
-    assert!(print(printer, &pages(1), &wish).result.is_ok());
+    // Or says so itself, and of the job only that it is being printed. That is no news every other
+    // second.
+    let done = print(MadeUp::new(Manner::KeepsItToItself(0, 1_800_000)), &pages(2), &USUAL);
+    assert!(done.result.is_ok(), "{:?}", done.result);
+    assert_eq!(done.news.iter().filter(|news| matches!(news, News::Trouble(Trouble::NoPaper))).count(), 1, "{:?}", done.news);
+}
+
+#[test]
+fn the_last_part_of_a_document_is_waited_for_as_well() {
+    // A printer behind the other port cannot say what is wrong with it. It takes everything half
+    // an hour later.
+    let wish = Wish { address: "socket://printer.lab:9100", copies: 2, ..USUAL };
+    let whole = print(MadeUp::new(Manner::Good), &pages(1), &wish);
+    let done = print(MadeUp::new(Manner::NoPaper(1100, 1_800_000)), &pages(1), &wish);
+    let sent = done.result.clone().unwrap();
+    assert!(done.news.contains(&News::Stalled));
+    let (printer, whole) = (done.printer.borrow(), whole.printer.borrow());
+    assert_eq!(sent.bytes, printer.jobs.iter().map(|(_, got)| got.len() as u64).sum::<u64>());
+    assert!(printer.jobs == whole.jobs);
+    // Who does not want to wait any more need not.
+    let done = print(MadeUp::new(Manner::NoPaper(1100, u64::MAX)), &pages(1), &Wish { until_ms: 60_000, ..wish });
+    assert_eq!(done.result, Err(Unsent::Cancelled));
+}
+
+#[test]
+fn a_document_that_is_printed_is_not_given_up_for_an_answer() {
+    // The printer has no time to say how far it is.
+    let done = print(MadeUp::new(Manner::NoTimeUntil(8000)), &pages(1), &USUAL);
+    assert!(done.result.is_ok(), "{:?}", done.result);
+    // And if that never ends, whoever waits hears that it may be printed. It was sent once.
+    let done = print(MadeUp::new(Manner::NoTimeUntil(u64::MAX)), &pages(1), &USUAL);
+    assert_eq!(done.result, Err(Unsent::Lost));
+    assert_eq!(done.printer.borrow().jobs.len(), 1);
+}
+
+#[test]
+fn a_printer_can_answer_before_it_has_the_whole_document() {
+    // It does not want it, and would never take the rest.
+    let done = print(MadeUp::new(Manner::SaysEarly(0x0408, u64::MAX)), &pages(1), &USUAL);
+    assert_eq!(done.failure(), "The printer refuses: it gives the error 0x0408 of IPP.");
+    assert!(done.printer.borrow().now_ms < 10_000);
+    // It wants it, and goes on with it later.
+    let done = print(MadeUp::new(Manner::SaysEarly(0, 100_000)), &pages(1), &USUAL);
+    assert!(done.result.is_ok(), "{:?}", done.result);
 }
 
 #[test]
@@ -640,8 +757,7 @@ fn a_document_that_is_none_is_not_sent() {
 fn a_printer_is_found_by_what_people_know_of_it() {
     let look = |manner: Manner, text: &str| {
         let printer = Rc::new(RefCell::new(MadeUp::new(manner)));
-        let mut line =
-            Line { printer: printer.clone(), is_open: false, request: Vec::new(), answer: VecDeque::new(), has_answered: false, stop: Rc::default() };
+        let mut line = Line::to(&printer, Rc::default());
         let found = ask(&Address::guess(text).unwrap(), "anna", AGENT, &mut line);
         (found, printer.borrow().connections)
     };

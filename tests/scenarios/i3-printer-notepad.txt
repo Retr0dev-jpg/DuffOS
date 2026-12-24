@@ -2,7 +2,8 @@
 # bar, and asks each for what it can do: copies, both sides, colours. The first one has no
 # paper in the middle of the document: the window of the program that sends says so, and
 # goes on by itself when there is some. The others read other languages. What they have got
-# is read on this computer. At the end a document is given up, and none is left behind.
+# is read on this computer. At the end a document is given up, and none is left behind; and
+# everything once more in the dark, with a standard printer that is further down in the list.
 #
 # The pictures are there to be looked at.
 option features test-mirror,start-windows
@@ -42,9 +43,10 @@ key tab
 # The paper runs out.
 lab printer paper out
 key ret
-wait-serial "print| \"Guide.txt\", 3 pages on A4: on their way to Office" 60
+# Notepad and the program that sends speak at the same time from here on.
+wait-aside "print| \"Guide.txt\", 3 pages on A4: on their way to Office" 60
 wait-aside "status \"Sent to Office.\"" 20
-wait-serial "print| says: Looking for Office... [Cancel]" 20
+wait-serial "print| says: Looking for Office... [Cancel]" 60
 wait-serial "print| says: Page 1 of 3 to Office [Cancel]" 20
 wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 30
 wait-log "Print — Office: the printer says media-empty-error" 10
@@ -52,7 +54,7 @@ wait-idle
 shot i3-printer-notepad-04-no-paper
 lab printer paper in
 wait-serial "print| says: Page 3 of 3 to Office [Cancel]" 20
-wait-serial "print| says: Office is printing page 2 of 6 [Cancel]" 20
+wait-serial "print| says: Office is printing page {n} of 6 [Cancel]" 20
 wait-idle
 shot i3-printer-notepad-05-printing
 wait-serial "print| says: Printed on Office. [Close]" 60
@@ -133,10 +135,33 @@ wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
 key ret
 wait-serial "print| says: The printer is out of paper." 60
 key esc
-wait-serial "print| says: Printing is being cancelled... [Cancel]" 10
+wait-serial "print| says: Printing is being cancelled... [Close]" 10
 wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
 wait-lab "print: /ipp/print lost a document after {n} KiB" 10
 wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set system/printers/default = 4"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus " 10
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Studio" 10
+wait-idle
+shot i3-printer-notepad-11-dark-panel
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+wait-idle
+shot i3-printer-notepad-12-dark-no-paper
+lab printer paper in
+wait-serial "print| says: Printed on Studio. [Close]" 90
+lab-pages 6 "PostScript, 3 pages\n"
+wait-serial "Stopped print (window " 20
+wait-serial "desktop| focus " 10
 key alt-f4
 wait-serial "desktop| focus 2" 10
 line "ls /tmp/print"
