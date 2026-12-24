@@ -20,11 +20,18 @@ const NVME_THIRD_NAMESPACE: &str = "02010c00d041030a00000000 010106000007 031710
 const VIRTIO: &str = "02010c00d041030a00000000 010106000003";
 const SCSI: &str = "02010c00d041030a00000000 010106000004 0302080000000000";
 const CD: &str = "02010c00d041030a00000000 01010600021f 03120a000100ffff0000 04021800000000002200000000000000965e000000000000";
+/// The image of a CD, written to a stick as it is.
+const CD_ON_A_STICK: &str = "02010c00d041030a00000000 010106000002 030506000000 04021800000000002200000000000000965e000000000000";
 
 const GUID: &str = "C86486F3-0B2D-4A23-8A22-A5FDFD46BF21";
 
 fn on_partition(way: &str) -> Vec<u8> {
     hex(&format!("{way} {PARTITION} f38664c82d0b234a8a22a5fdfd46bf21 0202 7fff0400"))
+}
+
+/// In a drive nobody knows where.
+fn a_cd() -> Origin {
+    Origin { place: Place::Cd, partition: None, from_cd_image: true }
 }
 
 fn pci(steps: &[(u8, u8)]) -> PciPath {
@@ -52,7 +59,9 @@ fn an_origin_in_words() {
         assert_eq!(Origin::parse(&on_partition(way)).to_string(), words);
     }
     assert_eq!(Origin::parse(&hex(&format!("{USB} 7fff0400"))).to_string(), "a USB disk on port 1");
-    assert_eq!(Origin::parse(&hex(&format!("{CD} 7fff0400"))).to_string(), "a CD");
+    assert_eq!(Origin::parse(&hex(&format!("{CD} 7fff0400"))).to_string(), "a CD or the image of one, on AHCI port 1");
+    assert_eq!(Origin::parse(&hex(&format!("{CD_ON_A_STICK} 7fff0400"))).to_string(), "a CD or the image of one, on USB port 1");
+    assert_eq!(a_cd().to_string(), "a CD");
     // A kernel that QEMU hands to the firmware itself, for one.
     assert_eq!(Origin::UNKNOWN.to_string(), "a place DuffOS does not know");
 }
@@ -71,10 +80,17 @@ fn what_ovmf_says() {
         (SCSI, Place::Unknown),
     ] {
         let origin = Origin::parse(&on_partition(way));
-        assert_eq!(origin, Origin { place, partition: Some(partition()) }, "{way}");
+        assert_eq!(origin, Origin { place, ..from(Place::Unknown) }, "{way}");
     }
     let cd = Origin::parse(&hex(&format!("{CD} 7fff0400")));
-    assert_eq!(cd, Origin { place: Place::Cd, partition: None });
+    assert_eq!(cd, Origin { place: Place::Sata { pci: pci(&[(0x1F, 2)]), port: 1 }, ..a_cd() });
+    // From a stick with the image of a CD the firmware starts as from a CD, but it is a
+    // disk like any other to the kernel.
+    let stick = Origin::parse(&hex(&format!("{CD_ON_A_STICK} 7fff0400")));
+    assert_eq!(stick, Origin { place: Place::Usb { pci: pci(&[(2, 0)]), ports: vec![1] }, ..a_cd() });
+    // In a drive of a kind that DuffOS does not know.
+    let drive = Origin::parse(&hex(&format!("{SCSI} 04021800000000002200000000000000965e000000000000 7fff0400")));
+    assert_eq!(drive, a_cd());
     // A whole disk with a file system and no table.
     let stick = Origin::parse(&hex(&format!("{USB} 7fff0400")));
     assert_eq!(stick.partition, None);
@@ -194,7 +210,7 @@ fn volume(disk: usize, place: Place, guid: Guid, holds_origin: bool) -> Candidat
 }
 
 fn from(place: Place) -> Origin {
-    Origin { place, partition: Some(partition()) }
+    Origin { place, partition: Some(partition()), from_cd_image: false }
 }
 
 fn chosen(origin: &Origin, asked: Option<Guid>, found: &[Candidate]) -> (usize, Why, Option<Doubt>) {
@@ -211,7 +227,7 @@ fn no_volume_is_no_root() {
 #[test]
 fn a_live_image_comes_first() {
     let found = [volume(0, sata(0), ROOT, true), volume(1, Place::Memory, OTHER_ROOT, false)];
-    for origin in [Origin { place: Place::Cd, partition: None }, from(sata(0)), Origin::UNKNOWN] {
+    for origin in [a_cd(), Origin { place: sata(0), ..a_cd() }, from(sata(0)), Origin::UNKNOWN] {
         assert_eq!(chosen(&origin, Some(ROOT), &found), (1, Why::LiveImage, None));
     }
 }
@@ -283,13 +299,13 @@ fn started_from_a_disk_nobody_found() {
 #[test]
 fn where_nothing_is_known_it_is_the_first_as_ever() {
     let found = [volume(0, sata(0), ROOT, false), volume(1, usb(2), OTHER_ROOT, false)];
-    for origin in [Origin::UNKNOWN, Origin { place: Place::Cd, partition: None }] {
+    for origin in [Origin::UNKNOWN, a_cd(), Origin { place: usb(3), ..a_cd() }] {
         assert_eq!(chosen(&origin, None, &found), (0, Why::First, None));
     }
     // A stick without a table has a place, if nothing else.
-    let stick = Origin { place: usb(2), partition: None };
+    let stick = Origin { place: usb(2), ..Origin::UNKNOWN };
     assert_eq!(chosen(&stick, None, &found), (1, Why::SamePlace, None));
-    let stick = Origin { place: usb(3), partition: None };
+    let stick = Origin { place: usb(3), ..Origin::UNKNOWN };
     assert_eq!(chosen(&stick, None, &found), (0, Why::First, None));
 }
 
@@ -309,7 +325,7 @@ fn whatever_there_is_the_choice_makes_sense() {
             .collect();
         for origin_place in &places {
             for (asked, partition) in [(None, None), (None, Some(partition())), (Some(ROOT), Some(partition()))] {
-                let origin = Origin { place: origin_place.clone(), partition };
+                let origin = Origin { place: origin_place.clone(), partition, from_cd_image: false };
                 let root = choose_root(&origin, asked, &found).unwrap();
                 let it = &found[root.index];
                 match root.why {
@@ -336,7 +352,7 @@ fn whatever_there_is_the_choice_makes_sense() {
 #[test]
 fn the_disk_of_the_start_is_found_by_its_partition_and_then_by_its_place() {
     let disk = |place: Place, holds_origin: Option<bool>| SeenDisk { place, holds_origin };
-    let start = |place: Place, partition: Option<HardDrive>| Origin { place, partition };
+    let start = |place: Place, partition: Option<HardDrive>| Origin { place, partition, from_cd_image: false };
     let with = |place: Place| start(place, Some(partition()));
 
     // The partition says it, whatever the firmware calls the place.
@@ -354,6 +370,9 @@ fn the_disk_of_the_start_is_found_by_its_partition_and_then_by_its_place() {
     assert_eq!(with(usb(1)).find_disk(&sticks), Some(1));
     assert_eq!(with(usb(2)).find_disk(&sticks), None);
     assert_eq!(start(usb(2), None).find_disk(&sticks), Some(2));
+    // One with the image of a CD, and a drive for CDs, which is no disk here.
+    assert_eq!(Origin { place: usb(1), ..a_cd() }.find_disk(&sticks), Some(1));
+    assert_eq!(Origin { place: sata(1), ..a_cd() }.find_disk(&sticks), None);
     // A CD, a disk without a driver, and nothing at all.
     for place in [Place::Cd, Place::Unknown, usb(7)] {
         assert_eq!(start(place.clone(), None).find_disk(&sticks), None);

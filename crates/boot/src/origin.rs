@@ -101,6 +101,9 @@ pub struct Origin {
     pub place: Place,
     /// `None` if it was not a partition of a disk.
     pub partition: Option<HardDrive>,
+    /// The firmware has started it as it starts a CD. That need not be one: a stick
+    /// that the image of a CD was written to as it is looks the same to it.
+    pub from_cd_image: bool,
 }
 
 impl Origin {
@@ -108,6 +111,7 @@ impl Origin {
     pub const UNKNOWN: Self = Self {
         place: Place::Unknown,
         partition: None,
+        from_cd_image: false,
     };
 
     /// Reads the device path of the volume the firmware has started the
@@ -162,11 +166,14 @@ impl Origin {
                     };
                 }
                 kind::HARD_DRIVE => origin.partition = Some(HardDrive::from_node(node)?),
-                // The drive is on a port like a disk; what counts is that the
-                // system came from a CD.
-                kind::CD => origin.place = Place::Cd,
+                kind::CD => origin.from_cd_image = true,
                 _ => {}
             }
+        }
+        // Where the drive is says which of the disks it is, if it is a stick and no
+        // drive for CDs.
+        if origin.from_cd_image && origin.place == Place::Unknown {
+            origin.place = Place::Cd;
         }
         Some(origin)
     }
@@ -178,7 +185,8 @@ impl Origin {
     /// of one another, it is the one at the place the firmware names, or else the
     /// first, just as the root is chosen ([`choose_root`]). A disk without a table that
     /// can be read is known by its place alone, and so is every disk if the firmware
-    /// names no partition: it also starts from sticks that were divided in the old way.
+    /// names no partition: it also starts from sticks that were divided in the old way,
+    /// and from those with the image of a CD.
     pub fn find_disk(&self, disks: &[SeenDisk]) -> Option<usize> {
         let at_its_place = |disk: &SeenDisk| self.place != Place::Unknown && disk.place == self.place;
         let has_it = |disk: &SeenDisk| disk.holds_origin == Some(true);
@@ -200,9 +208,17 @@ pub struct SeenDisk {
     pub holds_origin: Option<bool>,
 }
 
-/// For the log: "partition 1 of a USB disk on port 1".
+/// For the log: "partition 1 of a USB disk on port 1", "a CD or the image of one, on USB
+/// port 1".
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.from_cd_image {
+            return match &self.place {
+                Place::Sata { port, .. } => write!(f, "a CD or the image of one, on AHCI port {port}"),
+                Place::Usb { ports, .. } => write!(f, "a CD or the image of one, on USB port {}", Ports(ports)),
+                _ => f.write_str("a CD"),
+            };
+        }
         match &self.partition {
             Some(partition) => write!(f, "partition {} of ", partition.number)?,
             // It need not be a disk at all.
@@ -220,15 +236,21 @@ fn write_place(place: &Place, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         Place::Memory => f.write_str("a disk in memory"),
         Place::Sata { port, .. } => write!(f, "a SATA disk on AHCI port {port}"),
         Place::Nvme { namespace, .. } => write!(f, "an NVMe disk, namespace {namespace}"),
-        Place::Usb { ports, .. } => {
-            f.write_str("a USB disk on port ")?;
-            for (index, port) in ports.iter().enumerate() {
-                write!(f, "{}{port}", if index == 0 { "" } else { "-" })?;
-            }
-            Ok(())
-        }
+        Place::Usb { ports, .. } => write!(f, "a USB disk on port {}", Ports(ports)),
         Place::Cd => f.write_str("a CD"),
         Place::Unknown => f.write_str("a disk of a kind DuffOS does not know"),
+    }
+}
+
+/// The ports on the way to a USB device: "7-2-4" behind two hubs.
+struct Ports<'a>(&'a [u8]);
+
+impl fmt::Display for Ports<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, port) in self.0.iter().enumerate() {
+            write!(f, "{}{port}", if index == 0 { "" } else { "-" })?;
+        }
+        Ok(())
     }
 }
 
