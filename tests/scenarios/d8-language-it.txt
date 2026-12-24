@@ -42,7 +42,7 @@ wait-serial "shell? /> " 20
 
 # The Menu, and the menu of a window.
 key ctrl-esc
-wait-serial "desktop| menu at 8 472: Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-serial "desktop| menu at 8 470: Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
 key down
 key down
 wait-idle

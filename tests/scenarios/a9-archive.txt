@@ -193,7 +193,7 @@ key end
 key up
 wait-serial "selected old.tar," 10
 key ret
-wait-serial "archive| /Home/Work/old.tar, /: Links and devices that are not listed: 1., selected nothing" 20
+wait-serial "archive| /Home/Work/old.tar, /: Links not listed: 1, selected nothing" 20
 wait-idle
 shot a9-archive-10-tar
 key alt-f4

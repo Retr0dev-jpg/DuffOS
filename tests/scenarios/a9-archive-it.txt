@@ -105,6 +105,13 @@ key ret
 wait-serial "archive| answer: OK" 10
 wait-aside "desktop| focus 2" 10
 
+key ret
+wait-serial "archive| /Home/Lavori/nomi.zip, /: Unusable names: 4, selected nothing" 20
+wait-idle
+shot a9-archive-it-08b-names
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
 # In the dark, with the window of the archive over the whole screen: there is
 # room for all the columns.
 key alt-tab

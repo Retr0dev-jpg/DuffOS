@@ -35,7 +35,7 @@ wait-serial "desktop| menu closed" 10
 mouse-to 45 779
 mouse-click
 wait-serial "desktop| menu at" 10
-mouse-to 90 492
+mouse-to 90 490
 mouse-click
 wait-serial "desktop| menu chose Notepad" 10
 wait-serial "Started notepad (window 3)" 10

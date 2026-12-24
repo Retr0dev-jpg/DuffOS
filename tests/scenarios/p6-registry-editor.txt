@@ -16,7 +16,7 @@ expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, 
 
 # The Menu has it between the Task Manager and Restart.
 key ctrl-esc
-wait-serial "desktop| menu at 8 472: Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 470: Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 wait-idle
 shot p6-registry-editor-menu
 key up
