@@ -1,10 +1,10 @@
 # DuffOS
 
 DuffOS is a minimal x86_64 desktop operating system written in Rust, from
-scratch. It boots through UEFI, shows a complete log of its boot, and starts
-a windowed desktop with a taskbar and its programs: a text editor
-(Notepad), a file explorer, a command prompt, a calculator, a program for
-archives, one for pictures, a task manager and a program for the settings.
+scratch. It boots through UEFI, shows a complete log of its boot, and starts a
+windowed desktop with a taskbar and its programs: a text editor (Notepad), a
+file explorer, a command prompt, a calculator, a program for archives, one for
+pictures, one for PDF documents, a task manager and a program for the settings.
 The programs are files on the disk. They run outside the kernel, each in an
 address space of its own, and more of them can be installed from packages.
 
@@ -56,8 +56,11 @@ address space of its own, and more of them can be installed from packages.
   another address every time it is started. A program that does what it may
   not is ended, and the system goes on. One can have several windows.
 * A calculator that works with fifty digits, a program that looks into ZIP,
-  tar and gzip archives, unpacks and makes them, and one that shows JPEG,
-  PNG, GIF and BMP pictures.
+  tar and gzip archives, unpacks and makes them, one that shows JPEG,
+  PNG, GIF and BMP pictures, and one that shows PDF documents, with their
+  outline, their links and a search.
+* Printing into a PDF file, from Notepad and from the PDF Viewer. No printer
+  can be reached so far.
 * A command prompt with the language of `sh`: pipes, patterns for the names of
   files, variables, decisions, loops, functions and scripts, and the usual
   commands for files and text, from `cp` and `mv` to `find`, `grep`, `sort` and
@@ -711,13 +714,14 @@ A little later, with a File Explorer, a Command Prompt and Notepad open:
 
 The Menu has seven programs of the system: **Notepad**, **File Explorer**,
 **Command Prompt**, **Calculator**, **Settings**, **Task Manager** and
-**Registry Editor**. Two more come with a file: **Archive** opens when an
-archive is opened, and **Pictures** with a picture. Each runs in a window of
-its own. Settings, the Task Manager and the Registry Editor have one window
-each, and opening one again brings that window to the front; the others can be
-open several times. Twelve programs with a window can be open at once. More
-programs can be installed; see [Programs](#programs) below. A program can also
-open more than one window, up to eight; none of these does.
+**Registry Editor**. Three more come with a file: **Archive** opens when an
+archive is opened, **Pictures** with a picture, and the **PDF Viewer** with a
+PDF document. Each runs in a window of its own. Settings, the Task Manager and
+the Registry Editor have one window each, and opening one again brings that
+window to the front; the others can be open several times. Twelve programs with
+a window can be open at once. More programs can be installed; see
+[Programs](#programs) below. A program can also open more than one window, up
+to eight; of these only the PDF Viewer does, for the licences of its parts.
 
 **Windows**
 
@@ -1038,6 +1042,7 @@ a copy, a crossed circle where nothing takes them.
 | on the icon of a program, or of a shortcut to one | the files are opened with that program; up to eight, and no folder |
 | on Notepad | the file is opened, after the question about changes that are not saved; one file, and no folder |
 | on Pictures | the picture is shown; one file, and no folder |
+| on the PDF Viewer | the document is opened in place of the one that is shown; one file, and no folder |
 | on Archive | the things are put into the archive, into the folder of it that is shown |
 | on the Command Prompt | the path is written at the prompt, in quotes if it holds a blank or a sign that would mean something there: type `cat `, let a file go, press Enter |
 | on Settings, the Task Manager, the Calculator, a title bar, the taskbar | nothing: the crossed circle |
@@ -1098,7 +1103,7 @@ there are changes that are not saved.
 
 | Menu | Items |
 |------|-------|
-| File | New (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save as (Ctrl+Shift+S), Close (Alt+F4) |
+| File | New (Ctrl+N), Open (Ctrl+O), Save (Ctrl+S), Save as (Ctrl+Shift+S), Print (Ctrl+P; see **Printing** below), Close (Alt+F4) |
 | Edit | Undo (Ctrl+Z), Redo (Ctrl+Y), Cut (Ctrl+X), Copy (Ctrl+C), Paste (Ctrl+V), Select all (Ctrl+A), Find (Ctrl+F), Find next (F3), Find previous (Shift+F3) |
 
 *Open* and *Save as* show the folders and files to choose from, in the
@@ -1148,6 +1153,7 @@ for files of its kind, and the kind is what the ending of the name says:
 | a text file (`.txt`, `.md`, `.log`, ...) | opens in Notepad, or in the program that was chosen for the ending |
 | a program (`.app`) | starts it. It has the picture the program asks for |
 | a picture (`.bmp`, `.png`, `.jpg`, `.jpeg`, `.gif`) | shows it, in Pictures |
+| a PDF document (`.pdf`) | shows it, in the PDF Viewer |
 | an archive (`.zip`, `.tar`, `.tar.gz`, `.tgz`, `.gz`) | shows what is in it, in Archive |
 | a package (`.duff`) | starts the Installer with it; see [Programs](#programs) |
 | a shortcut (`.link`) | opens what it leads to: a folder in this window, a file in its program, a program by starting it. Properties say where it leads |
@@ -1260,6 +1266,49 @@ bytes for each pixel, and one that the computer has no memory for is refused
 with a sentence that says so. So is a file of a kind it does not know, by the
 name of the kind: WebP, HEIC, AVIF, TIFF and SVG among them.
 
+**PDF Viewer**
+
+Shows a PDF document, its pages one below the other. The bar at the top has
+the outline, the number of the page, which can be typed, and the size; the
+line at the bottom says where a link leads, and whether something on the page
+could not be shown.
+
+| Key | What it does |
+|-----|--------------|
+| Up, Down; Page Up, Page Down, Space | a few lines; nearly a window |
+| Left, Right | the page before, the next one. A page that is wider than the window is moved to the side instead, and Ctrl+Page Up and Ctrl+Page Down change the page |
+| Home, End, Ctrl+G | the beginning, the end; type the number of a page |
+| Alt+Left | back to where one was before a link, or a heading of the outline |
+| +, -, 0, F, W | larger, smaller, from 10 to 400 %; the actual size; as wide as the window; the whole page |
+| O | the outline: the arrow keys choose, Enter goes there |
+| Ctrl+F, F3, Shift+F3 | find words; the next place, the one before |
+| Ctrl+A, Ctrl+C | mark the page; copy what is marked |
+| Ctrl+O, Ctrl+P, F10 | another document; print it, or some of its pages; the menu |
+
+With the mouse text is marked by drawing over it, a word with a double click,
+a line with a third one, and with Shift everything up to the click, over 64
+pages at most. Beside the text the page itself is held and moved. A link goes
+to where it leads in the document; if that is the web, its address is shown and
+can be copied, for DuffOS has no browser. A document with a password asks for
+it, and does not keep it.
+
+**A document can be damaged, or made to do harm**, and what can be read of it
+is shown all the same. A page that takes longer than a minute, or more memory
+than there is, is left out with a sentence in its place, and the others can be
+read; that holds too when the drawing of it goes wrong altogether, for the
+pages are drawn in a thread that can end without the program (see
+[Tasks](#tasks)). A program may use a quarter of the memory of the computer,
+and a file that is larger than half of that is refused, with a sentence that
+says how much it would need. Where there is too little for a page at the size
+that was chosen, it is drawn with fewer dots, and the line at the bottom says
+so.
+
+What it does not do: fill in forms, write notes, check signatures, play films or
+sound, or run the programs that some documents carry. It does not remember the
+place for the next time. Its fonts and the program code of others in it have
+licences of their own, which *Licences...* in its menu shows.
+`/docs/pdf.txt` has all of its keys.
+
 **Calculator**
 
 Three calculators in one window, which the button at the upper left or Alt
@@ -1276,6 +1325,26 @@ a comma are both read as one, so the two values of a function have a semicolon
 between them: `root(27; 3)`. There is a memory (MS, MR, M+, M-, MC), and
 Ctrl+H opens a list of the terms before, at the right. `/docs/calculator.txt`
 has every key.
+
+**Printing**
+
+*Print* in Notepad and in the PDF Viewer (Ctrl+P) opens a panel that is the same
+in both: on what to print, on which paper (A4, A5, Letter or Legal), and all the
+pages or those from one number to another. **There is one thing to print on so
+far, *Save as PDF***: it asks for a folder and a name, and writes a file that
+other computers can open and print. DuffOS cannot reach a printer yet.
+
+Notepad prints the text as it is in the window, saved or not, with the name of
+the file and the number of the page above it; a page of A4 has 63 lines of 83
+characters, and a longer line goes on below. The PDF Viewer makes each page as
+large as the paper has room for, and turns one that is wide if the paper is
+high. While it prints, a panel shows how far it is, and *Cancel* or Escape ends
+it. The file gets its name when all of it is on the disk: a printing that is
+stopped, or for which the disk has no room, leaves nothing behind, and a file
+of that name stays as it was.
+
+What is written is a picture of each page, 300 dots to an inch. So a page takes
+about 0.8 MB, and in the file no text can be searched or marked.
 
 **Command Prompt**
 
@@ -1486,12 +1555,12 @@ the field stays.
 ### Programs
 
 A program is a file whose name ends with `.app`. The seven in the Menu are in
-`/System/Apps`, and so are six that are not in it: Archive, Pictures and the
-Installer, which open with a file, Desktop, which draws the icons of the
-desktop, Message, which shows in a window of its own what the Desktop has to
-say or to ask, and `curl.app`, the command `curl`, which has no window. Any
-other program runs from wherever its file is: a double click in the File
-Explorer starts it, and so does its path at the Command Prompt.
+`/System/Apps`, and so are seven that are not in it: Archive, Pictures, the PDF
+Viewer and the Installer, which open with a file, Desktop, which draws the
+icons of the desktop, Message, which shows in a window of its own what the
+Desktop has to say or to ask, and `curl.app`, the command `curl`, which has no
+window. Any other program runs from wherever its file is: a double click in the
+File Explorer starts it, and so does its path at the Command Prompt.
 
 ```
 /> /samples/hello.app /samples/hello.txt
@@ -1717,20 +1786,20 @@ folders `Desktop` (what is in it is on the desktop), `Documents` and `Pictures`
 and a few files to try things on; `/Home/.profile`, which is not there until
 somebody writes it, is for the Command Prompt. `/readme.txt` and the texts in
 `/docs` (`desktop.txt`, `notepad.txt`, `explorer.txt`, `archive.txt`,
-`pictures.txt`, `calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`)
-describe the system from the inside, and `/samples` has files for the commands
-of the Command Prompt, seven programs and the two packages. `/System/Apps` holds
-the programs of the system, `/System/Registry` the registry, `/System/Fonts`
-the font in four sizes with its licence, `/System/Languages` the texts of the
-other languages, `/System/Certificates` the certificates of this computer (see
-[The network](#the-network)), `/System/Versions` the kernel and the boot
-manager of this version for an installer to come, with their sums,
-`/System/Logs` the log of this start and of the two before it and the reports
-of a system that has failed (see [The log](#the-log)), and `/Apps` (once
-something was installed) a folder for each installed program. A program may
-change files anywhere but under `/System` and `/Apps`, by whatever name: on
-FAT32 a folder can have a short one beside its own (`/APPS~1`), and that is the
-same folder.
+`pictures.txt`, `pdf.txt`, `calculator.txt`, `shell.txt`, `programs.txt`,
+`network.txt`) describe the system from the inside, and `/samples` has files
+for the commands of the Command Prompt, seven programs and the two packages.
+`/System/Apps` holds the programs of the system, `/System/Registry` the
+registry, `/System/Fonts` the font in four sizes with its licence,
+`/System/Languages` the texts of the other languages, `/System/Certificates`
+the certificates of this computer (see [The network](#the-network)),
+`/System/Versions` the kernel and the boot manager of this version for an
+installer to come, with their sums, `/System/Logs` the log of this start and of
+the two before it and the reports of a system that has failed (see [The
+log](#the-log)), and `/Apps` (once something was installed) a folder for each
+installed program. A program may change files anywhere but under `/System` and
+`/Apps`, by whatever name: on FAT32 a folder can have a short one beside its
+own (`/APPS~1`), and that is the same folder.
 
 On a computer where neither the processor nor the firmware has a generator
 of random numbers there is one more file, `/System/random seed`: what the
@@ -2300,11 +2369,12 @@ bootmgr/             what the firmware starts on a computer DuffOS is installed 
 sdk/                 what a program is built against: the place it starts at, its memory,
                        the system calls as Rust functions, threads and what they get
                        along with (locks, channels), its windows, questions, the
-                       panels for choosing a file or a program, notifications, sound, the
-                       language, fetching from the web, encrypted or not, for the
-                       programs that want it, and floating-point functions for those
-                       that want the registers for them; for the programs of the system
-                       the disks as such, and how the system was started
+                       panels for choosing a file or a program, printing with its panel,
+                       notifications, sound, the language, fetching from the web,
+                       encrypted or not, for the programs that want it, and
+                       floating-point functions for those that want the registers for
+                       them; for the programs of the system the disks as such, and how
+                       the system was started
 crates/abi/          the contract between the kernel and the programs: the numbers of
                      the system calls, the error codes, the structures that cross, and
                      since which version of the contract each of them holds
@@ -2420,7 +2490,11 @@ crates/guard/        who may do what: the panel in which the system asks for pas
                      (panel/, waiting.rs, delay.rs). The rest waits for the users to come:
                      who they are, their homes, what a program may do with which file, and
                      what it asks for; it decides, and does nothing
-(These eight are written ahead for phases to come; nothing in the running system
+crates/print/        pages for paper: a text laid out on them, a page as a picture, as PDF
+                     and in the languages printers read; how a printer on the network is
+                     spoken to. The programs make PDF files with it; the languages of
+                     printers wait for one
+(These seven are written ahead for phases to come; nothing in the running system
 uses them yet.)
 crates/bluetooth/    Bluetooth of the classic kind for keyboards and mice: what an adapter
                      is told, what it says, looking for devices, pairing, and the reports,
@@ -2437,8 +2511,6 @@ crates/setup/        installing DuffOS onto a disk, beside another system or alo
                      the build tool makes disks for the scenarios with it
 crates/media/        sound in files: WAV, FLAC, MP3 and Ogg Vorbis, and what they say
                      about the music
-crates/print/        pages for paper: in the languages printers read, and as PDF; how a
-                     printer on the network is spoken to
 xtask/               build tool: the programs, the kernel, the boot manager, disk image,
                      ISO image, QEMU, VMware files, release files, the font files of the
                      volume, work with a volume in a file (`volume.rs`), the texts that
@@ -2453,7 +2525,8 @@ languages/           the texts of the system in other languages, a folder for ea
 rootfs/              the files of the DuffOS volume, but for the programs, the fonts, the
                      kernel with the boot manager, and what a new desktop holds
 tests/scenarios/     scripted QEMU sessions
-tests/files/         files that scenarios put on the volume
+tests/files/         files that scenarios put on the volume, PDF documents among them with
+                     the script that makes them
 tests/scripts/       scripts for the Command Prompt that scenarios run on the system
 tests/acpi/          ACPI tables, some with a battery, a lid and an embedded controller and
                      some that reach for what is not theirs, for the machines of the
@@ -2476,7 +2549,7 @@ be written without touching hardware. They are `no_std` libraries that also
 build for the host, which is where their unit tests run. The kernel supplies
 what is left: the hardware, and the glue between it and those crates.
 (`crates/bootui` alone asks the firmware for keys and files, in two of its
-files.) Eight of them wait: they are tested like the others, but neither the
+files.) Seven of them wait: they are tested like the others, but neither the
 kernel nor a program depends on them so far, so nobody who uses the system
 meets anything of them.
 
@@ -2484,9 +2557,9 @@ meets anything of them.
 
 No program is part of the kernel. Notepad, the File Explorer, the Command
 Prompt, the Calculator, Settings, the Task Manager, the Registry Editor,
-Archive, Pictures, the Installer, the Desktop, Message and curl are files in
-`/System/Apps` on the volume, and their sources are not in this repository:
-they are a Cargo workspace of their own, the repository
+Archive, Pictures, the PDF Viewer, the Installer, the Desktop, Message and curl
+are files in `/System/Apps` on the volume, and their sources are not in this
+repository: they are a Cargo workspace of their own, the repository
 [DuffOS-Apps](https://github.com/Retr0dev-jpg/DuffOS-Apps), which is expected
 in a folder called `DuffOS Apps` next to the folder of this repository
 (`--apps <folder>` or the variable `DUFFOS_APPS` names another place). Its
@@ -2507,12 +2580,13 @@ the reader of the executable format (`crates/exe`), the drawing code
 and the SDK (`sdk/`), which is the programs' half of every system call and
 changes together with the kernel's half. `crates/shell`, `crates/explorer`,
 `crates/text`, `crates/calc`, `crates/archive`, `crates/picture`,
-`crates/fetch` and `crates/tls` are used by the programs alone; the kernel does
-not depend on them.
+`crates/print`, `crates/fetch` and `crates/tls` are used by the programs alone;
+the kernel does not depend on them. What draws the pages of a PDF document is
+in the folder of the programs (`pdf/`).
 
 Every command of the build tool that makes an image builds the programs first,
 reads each file with the checks the loader of the kernel makes, and puts it
-where the file `programs.txt` of `DuffOS Apps` says: the thirteen of the system
+where the file `programs.txt` of `DuffOS Apps` says: the fourteen of the system
 in `/System/Apps`, seven samples in `/samples` (`hello.app`, `peek.app`,
 `faults.app`, `threads.app`, `knock.app`, `beep.app`, `curves.app`), and the
 two packages of Clock beside them. The target is `x86_64-unknown-none`, or
@@ -2631,6 +2705,15 @@ when one of them panics or does what it may not. The others are woken from
 whatever they wait for, those that run on another processor are interrupted
 there, each goes at its next step over the border of the kernel, and the last
 one gives back what the program had.
+
+One kind of thread may panic without the program (`Builder::spawn_alone` of the
+SDK): one that works on what comes from strangers with code that asks for
+memory as if there were always enough. It gets none any more once so much is
+left as the others are to keep, a panic ends it alone, and its last words tell
+the others. What it had is lost to the program until that ends. The kernel knows
+nothing of this; a thread that does what it may not, or whose stack is full,
+still ends the program. The PDF Viewer draws its pages in such a thread, and
+prints in another.
 
 The registers for floating-point numbers and vectors (x87, SSE, AVX and
 AVX-512, as far as the processor has them) belong to the programs; those
@@ -3302,15 +3385,15 @@ test fails, user space stays closed and the log says why.
   each of the 29 looks like in the light theme and in the dark one; a test
   holds every pair that is written on each other to the contrast it needs
   to be read, in both themes and with every accent.
-* **Font**: Noto Sans Mono, regular and bold. The kernel and every program
-  with a window carry the characters Western Europe writes with, at 16
-  pixels; the euro sign, dashes, quotation marks and a few more are drawn
-  by hand (`crates/gfx/src/extra.rs`). The files in `/System/Fonts` have those of
-  Central Europe, Turkish and the like as well, each at one of four sizes,
-  16, 20, 24 and 32 pixels; whoever has to draw a character that is not
-  built in reads the one for 16 pixels then. Nothing uses the larger ones
-  yet. What no file has either is shown as `?`; the text itself stays as
-  it is, also when it is saved.
+* **Font**: Noto Sans Mono, regular and bold. The kernel and every program with
+  a window carry the characters Western Europe writes with, at 16 pixels; the
+  euro sign, dashes, quotation marks and a few more are drawn by hand
+  (`crates/gfx/src/extra.rs`). The files in `/System/Fonts` have those of
+  Central Europe, Turkish and the like as well, each at one of four sizes, 16,
+  20, 24 and 32 pixels; whoever has to draw a character that is not built in
+  reads the one for 16 pixels then. The largest is what a text is printed with;
+  on the screen nothing uses the larger ones yet. What no file has either is
+  shown as `?`; the text itself stays as it is, also when it is saved.
 
 ### Unsafe code
 
@@ -3701,7 +3784,7 @@ changed:
 [  OK  ] Started registry (nothing is stored yet; the defaults are in use)
 ...
 [  OK  ] Started languages (English)
-[  OK  ] Drew the icons of the desktop (144 pictures of 16 and 20 pixels)
+[  OK  ] Drew the icons of the desktop (150 pictures of 16 and 20 pixels)
 [  OK  ] Started clipboard (empty)
 [  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Settings, Task Manager, Registry Editor; up to 12 windows)
 [ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them
@@ -4093,7 +4176,7 @@ was asked for was taken:
   pixels. Text layout stays grid arithmetic in the whole system, in the
   terminal as in a menu, and the kernel needs no floating-point numbers.
   Since phase 7 the volume has the font in three larger sizes as well, for
-  the day the desktop can be scaled.
+  the day the desktop can be scaled; the largest is used on paper already.
 * **The places.** *Home* is the folder `/Home`, *Documents* and *Pictures*
   are folders in it, *Computer* shows the disks, of which there is one:
   the volume the system runs from, whose top is `/`. The three folders
@@ -4797,10 +4880,11 @@ decided in it:
 * **What can be written ahead is a library.** Seven more crates waited for
   their turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`,
   `print`), and in the folder of the programs the one that draws PDF: each
-  whole and tested before anything of the system used it. `aml` has had its
-  turn since, and so have `archive`, `calc`, `picture`, `audio` and a part of
-  `guard` of those before. What they decide about data and about strangers was
-  easier to get right without a computer around it.
+  whole and tested before anything of the system used it. `aml`, `print` and
+  the one that draws PDF have had their turn since, and so have `archive`,
+  `calc`, `picture`, `audio` and a part of `guard` of those before. What they
+  decide about data and about strangers was easier to get right without a
+  computer around it.
 
 The second part of the third wave brought threads and several windows for
 programs, safe mode with the choices of a start, the disks as such for the
@@ -4935,8 +5019,9 @@ What was decided in it:
 
 The second part of the fourth wave brought the power button, the lid and the
 events of the firmware, the embedded controller of laptops, a way into the
-kernel for processors that guess too much, sound, and the panel in which the
-system will ask for passwords. What was decided in it:
+kernel for processors that guess too much, sound, the panel in which the system
+will ask for passwords, printing into a file, and the PDF Viewer. What was
+decided in it:
 
 * **The power button is a click on *Shut down*, and nothing stronger.**
   Programs with work that is not saved ask, and whoever cancels goes on
@@ -4981,24 +5066,47 @@ system will ask for passwords. What was decided in it:
   the last 256 of them, whoever had taken them out; now it forgets each at
   once. A scenario looks through the whole memory of the machine for the
   password.
+* **One prints into a file before there is a printer.** *Save as PDF* is the
+  first entry of a list that the printers are to join. Everything up to there
+  is the same: the panel, the pages, the thread that prints and the window that
+  shows how far it is. And what comes out can be read back by a test, which
+  paper cannot.
+* **A printed page is a picture.** The programs draw it as they draw a window,
+  and nobody has to describe letters to a printer. Its price is the size of the
+  file, and that nothing can be searched in it. It is asked for in strips of 256
+  lines, so that nobody has to keep a page in memory whole, which takes 35 MB.
+* **The panel asks nothing that has no meaning yet**: no copies, no two sides,
+  and nothing it would keep in the registry. That comes with the first printer.
+* **A thread may fall alone where strangers decide what it does.** What draws
+  PDF documents is written by others and takes it for granted that memory is
+  there; a few bytes in a document can ask for more than any computer has. To
+  make every one of its requests ask first would have been to write it anew. So
+  it works in a thread of its own, which has a border for its memory and whose
+  end is not the end of the program.
+* **What takes too long is stopped, and what is missing is said.** A page has a
+  minute, and after ten seconds everything else goes before it. A page that
+  could not be shown whole has a line that says so: whoever reads a contract has
+  to know.
+* **A link to the web is shown and not opened**, for there is no browser. The
+  address can be copied.
 
 ## Dependencies
 
 The kernel has five dependencies outside this repository. Two of them, the
 font and `zeroize`, are in every program with a window as well. One more is in
-programs only, those that say `float`, and the last two rows are in one program
-each:
+programs only, those that say `float`, and the last two rows are in single
+programs. HTTPS and the PDF Viewer have tables of their own further down:
 
 | Crate | Used for | Why not written here |
 |-------|----------|----------------------|
 | [`uefi`](https://crates.io/crates/uefi) (without default features) | the calls to the firmware before `ExitBootServices`: Graphics Output Protocol, loaded image, configuration tables, memory map; the types of its services for the calls afterwards, which the kernel makes itself | the UEFI structures and calling conventions are a large, exactly specified interface; a maintained binding is safer than a private copy of it, and most of it is used during a few milliseconds of the boot only |
 | [`noto-sans-mono-bitmap`](https://crates.io/crates/noto-sans-mono-bitmap) 0.4 (licence MIT; the font in it has one of its own, see below) | the font: pre-rendered bitmaps of the characters of ASCII and Latin-1, regular and bold, 16 pixels high | a font is data, not code; drawing 189 characters twice by hand adds nothing |
 | [`chacha20`](https://crates.io/crates/chacha20) 0.10.2 (without default features; licence MIT or Apache-2.0) | the cipher that makes the random numbers from what was collected | a cipher that is written once more is a cipher nobody has looked at; this one is of the project RustCrypto and has been audited |
-| [`zeroize`](https://crates.io/crates/zeroize) 1.9.2 (without default features; licence Apache-2.0 or MIT) | wipes memory in a way the compiler does not leave out: what is typed as a password (in the panel of the system, with which nothing asks yet, and in a field for one, which no program has yet), and what the cipher of the random numbers leaves behind | the compiler may drop a write that nobody reads; that it does not is all this crate is about |
+| [`zeroize`](https://crates.io/crates/zeroize) 1.9.2 (without default features; licence Apache-2.0 or MIT) | wipes memory in a way the compiler does not leave out: what is typed as a password (in the panel of the system, with which nothing asks yet, and in the field for one in a program, as the PDF Viewer has for a locked document), and what the cipher of the random numbers leaves behind | the compiler may drop a write that nobody reads; that it does not is all this crate is about |
 | [`smoltcp`](https://crates.io/crates/smoltcp) 0.14.0 (without default features; licence 0BSD) | the TCP/IP stack of the network: Ethernet frames, ARP, IPv4, ICMP, UDP, TCP, and its clients for DHCP and DNS | a stack that has been run against real networks for years is worth more than one written in a few weeks; see [Design decisions](#design-decisions) |
 | [`libm`](https://crates.io/crates/libm) 0.2.16 (without default features, with `arch`; licence MIT) | in programs with floating-point numbers only: sine, square root, logarithm and the other functions that `core` does not have, as `duffos_sdk::float::math` | it is of the Rust project itself, in Rust alone, and is what Rust uses where there is no C library; functions like these are right to the last bit only after years of others looking at them |
-| [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (without default features; licence MIT, Apache-2.0 or Zlib) | in Archive, by way of `crates/archive`: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
-| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+| [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (without default features; licence MIT, Apache-2.0 or Zlib) | in Archive, by way of `crates/archive`, and in the PDF Viewer: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
+| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed; the one for JPEG is in the PDF Viewer as well | these formats have corners that take years to be found; BMP and everything around the insides are written here |
 
 All of them are `no_std`. `uefi` pulls in a few small helper crates for its
 types and no further run-time code. The boot manager has `uefi` and nothing
@@ -5017,9 +5125,10 @@ dependency of `crates/bootui` too, which asks the firmware for keys and is part
 of the kernel and of the boot manager. The font and `zeroize` are dependencies
 of `crates/gfx`, so the programs carry them too. They and the SDK have no other
 dependency outside this repository but `libm`, for the programs that ask for
-it, what archives and pictures take, for the one program each, and what HTTPS
-takes, for those that have the feature `web` (`curl` and `knock.app` so far):
-the stack and the cipher of the random numbers are in the kernel alone.
+it, what archives, pictures and PDF documents take, for the programs that open
+them, and what HTTPS takes, for those that have the feature `web` (`curl` and
+`knock.app` so far): the stack and the cipher of the random numbers are in the
+kernel alone.
 
 **HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates
 in a program that has it, all of them Rust, and none that runs a C compiler.
@@ -5041,10 +5150,25 @@ the cryptography of
 [`rustls-rustcrypto`](https://crates.io/crates/rustls-rustcrypto) 0.1.0-pre.0
 (Apache-2.0, ISC or MIT), so that both ends do not have the same mistakes in
 the piece that joins the two; it is in no program. Most of these licences ask
-for their text beside a program that is handed on. **So far only that of the
-font is on the volume**; the others are owed.
+for their text beside a program that is handed on. **So far that of the
+font is on the volume, and the PDF Viewer shows those of its own parts**
+(*Licences...* in its menu); the others are owed.
 
-The eight crates that are written ahead (see [Workspace](#workspace)) bring
+**The PDF Viewer** has 34 crates from outside in it, and 12 more take part while
+it is compiled only. Those its library asks for by name:
+
+| Crate | Used for | Why not written here |
+|-------|----------|----------------------|
+| [`hayro-syntax`](https://crates.io/crates/hayro-syntax) 0.10.0 (Apache-2.0 or MIT), which brings readers for the pictures in a document (`hayro-jpeg2000`, `hayro-jbig2`, `hayro-ccitt`, `zune-jpeg`) | the objects of a document, also of a damaged one, and what is locked with a password | the format has thirty years of corners, and most programs that write it have made some of their own |
+| [`hayro-interpret`](https://crates.io/crates/hayro-interpret) 0.10.0 and [`hayro-font`](https://crates.io/crates/hayro-font) 0.6.0 (each Apache-2.0 or MIT), **taken over** into `pdf/` of the programs | what a page says, step by step, and the older kinds of fonts | as above. The two want a standard library, which no program here has, and could not be stopped in the middle of a page; what was changed is in `pdf/TAKEN-OVER.md` |
+| [`skrifa`](https://crates.io/crates/skrifa) 0.50.0 (MIT or Apache-2.0), [`hayro-cmap`](https://crates.io/crates/hayro-cmap) 0.1.2 and [`hayro-postscript`](https://crates.io/crates/hayro-postscript) 0.2.0 (each Apache-2.0 or MIT) | the outlines of the letters, and which letter is meant | as above |
+| [`tiny-skia`](https://crates.io/crates/tiny-skia) 0.12.0 (BSD-3-Clause), [`kurbo`](https://crates.io/crates/kurbo) 0.13.2 (Apache-2.0 or MIT) | lines, dashes, pictures that are turned, and most of the ways in which one thing shines through another; the curves of an outline | a line with dashes, joints and ends has many cases that are easily got wrong. Filling an outline is written here (`pdf/src/fill.rs`): with lines that lead far away from the page, as damaged documents have them, the crate ended the program |
+| [`phf`](https://crates.io/crates/phf) 0.13.1 (MIT), [`siphasher`](https://crates.io/crates/siphasher) 1.0.5, [`smallvec`](https://crates.io/crates/smallvec) 1.16.7, [`bitflags`](https://crates.io/crates/bitflags) 2.13.2, [`once_cell`](https://crates.io/crates/once_cell) 1.21.4 (each MIT or Apache-2.0), [`bytemuck`](https://crates.io/crates/bytemuck) 1.25.2 (Zlib, Apache-2.0 or MIT), `libm` | tables that are made while the program is built, sums over names, short lists, and the like, which the two that were taken over ask for; `bytemuck` hands the pixels to `tiny-skia` | the others bring most of them anyway |
+
+The fourteen fonts that a document may use without bringing them are those of
+PDFium, by Foxit, under a licence of the BSD kind.
+
+The seven crates that are written ahead (see [Workspace](#workspace)) bring
 some of their own, none of which is in the kernel or in a program for their
 sake yet. Each is pinned to one version and comes without default features:
 
@@ -5058,11 +5182,11 @@ sake yet. Each is pinned to one version and comes without default features:
 which the kernel uses; `miniz_oxide` is in `backup`, by way of `archive`.
 `setup`, `catalogue` and `bluetooth` have no dependency outside this
 repository, and neither have `hid`, `aml` and `audio`, which the kernel uses,
-and `calc`; `print` has only the font, by way of `gfx`. The ciphers are told,
-like `chacha20`, to use their forms without vector instructions, for the kernel
-and for programs (`.cargo/config.toml`); without that the compiler gives up on
-two of them. The tests of `crypt` compare it with another implementation of the
-same mode, `xts-mode` 0.6.0 (MIT).
+and `calc`; `print` has only the font and `zeroize`, by way of `gfx`. The
+ciphers are told, like `chacha20`, to use their forms without vector
+instructions, for the kernel and for programs (`.cargo/config.toml`); without
+that the compiler gives up on two of them. The tests of `crypt` compare it with
+another implementation of the same mode, `xts-mode` 0.6.0 (MIT).
 
 **The font** is Noto Sans Mono, Copyright 2022 The Noto Project Authors
 (<https://github.com/notofonts/latin-greek-cyrillic>), under the
@@ -5297,7 +5421,9 @@ How far each part could be run:
 | HTTPS | run in QEMU against the server of the build tool, which shows good certificates and bad ones of every kind, and on the build machine against OpenSSL and seven servers of the internet. DuffOS itself has **never** spoken to a server of the internet over it |
 | Setting the clock of the computer | run in QEMU; a clock that counts to twelve, one that does not count in decimal digits, and one whose battery is empty are tested on the build machine or read only |
 | Pictures and archives | run in QEMU with files of other programs: 23 archives, three of which mean harm, and pictures made for the tests, damaged ones among them. That a photograph of 12 million pixels is there in a second or two was measured on the build machine; how long it takes on a real computer with a slow disk was **never** seen |
-| Bluetooth, installing beside another system, backups, a catalogue, printing, sound in files, PDF | the crates `bluetooth`, `setup`, `backup`, `catalogue`, `print`, `media`, and `pdf` in the folder of the programs: tested on the build machine, and **nothing in the running system calls them yet**. No printer was ever spoken to; the words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| Printing | run in QEMU into PDF files, from Notepad and from the PDF Viewer, also onto a disk that is full; the files were read back on the build machine (so many pages, on that paper, with something on each), where other programs have read, dot by dot, what the same code writes. **Never** on paper. The languages of printers, and the words one is spoken to with on the network, are tested on the build machine only; **no printer was ever spoken to**, and the system cannot do it yet |
+| The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine that a browser, an office program and a library for reports have written. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
+| Bluetooth, installing beside another system, backups, a catalogue, sound in files | the crates `bluetooth`, `setup`, `backup`, `catalogue` and `media`: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -5319,6 +5445,7 @@ How far each part could be run:
   amplifiers of laptops that only their makers know how to switch on.
 * The installer: the boot manager and the way back to the version before wait
   for it.
+* Printers: programs print into a file so far.
 
 ## Testing
 
@@ -5404,13 +5531,14 @@ In short:
   made up for it, and a device that plays and says what cannot be; which
   question of the system comes first, and what comes of an answer to one that
   is gone; and that the careful way into the kernel goes nowhere by a register
-  or by memory. The eight crates that are written ahead have 660 tests more:
-  the examples of the standards for the ciphers, an installation whose power is
-  cut at every write beside other systems, and all of them fed with damaged
-  data. (`cargo test` counts 2892, because 33 of them, for the ciphers, run
-  once more in the form that the kernel would use.) Another 49 take long, or
-  need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 441 scripted sessions that boot the real images in QEMU
+  or by memory; and a page that is read back from the PDF file it was printed
+  into. The crates that were written ahead, seven of which still wait, have 997
+  tests more: the examples of the standards for the ciphers, an installation
+  whose power is cut at every write beside other systems, and all of them fed
+  with damaged data. (`cargo test` counts 2892, because 33 of them, for the
+  ciphers, run once more in the form that the kernel would use.) Another 49
+  take long, or need a program that not everybody has, and are run by hand.
+* `cargo xtask test`: 452 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -5552,7 +5680,7 @@ In short:
   written; a computer that rests and writes nothing; the boot manager on an
   installed disk, with a new version that works and with four that do not, and
   beside another system; and the Command Prompt and the Task Manager in
-  Italian. Forty-three more came with the second part: the power button,
+  Italian. Fifty-four more came with the second part: the power button,
   pressed once, ten times, at the wrong moment, with work that is not saved and
   on a computer without a screen; a lid; events of the firmware that have a
   method, that never end and that nobody has a method for, and a line that is
@@ -5563,16 +5691,21 @@ In short:
   step of the way between the two, and panics on it; tones that a program
   plays, listened to in what the machine has played, alone and together, on two
   kinds of controllers, without any, in safe mode, up to a panic and through a
-  controller that disappears; and the panel in which the system asks for
+  controller that disappears; the panel in which the system asks for
   passwords, every question of it, over busy programs, over a desktop that is
   not to notice anything, on two sizes of the screen, in both languages, and
-  with the memory of the machine searched for the password. Three hundred and
-  seventy-one of all run with a test build that opens the two windows of the
+  with the memory of the machine searched for the password; a text that Notepad
+  prints, all of it and one of its pages, over a file that is there, onto a
+  disk that gets full, and given up in the middle, and the files read back; and
+  the PDF Viewer with a document of 26 pages, one of 2,000, ones that other
+  programs have written, one with a password, ones that want all the memory or
+  all the time there is, on a computer with 160 MB too. Three hundred and
+  seventy-nine of all run with a test build that opens the two windows of the
   old start, so that they test what they tested. Several machines run at once,
-  each in a folder of its own, and each can have several processors (`--smp
-  4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A scenario
-  that needs something the QEMU at hand does not have is skipped, and the
-  reason is printed.
+  each in a folder of its own, and each can have several processors
+  (`--smp 4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A
+  scenario that needs something the QEMU at hand does not have is skipped, and
+  the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as it
@@ -5712,13 +5845,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 
 ## Known limitations
 
-* **Processors**: at most 64. All interrupts of devices go to the first one,
-  and none of the programs of the system has more than one thread yet, so each
-  runs on one processor at a time. A program or a task is moved to any
-  processor that is free, without regard to which cores are fast and which are
-  slow, or which two are threads of one core. A processor with nothing to do
-  is halted; nothing makes it use less power beyond that, and nothing changes
-  its speed. How much faster anything is with several was not measured yet.
+* **Processors**: at most 64. All interrupts of devices go to the first one. Of
+  the programs of the system only the PDF Viewer has more than one thread, and
+  Notepad while it prints; each of the others runs on one processor at a time.
+  A program or a task is moved to any processor that is free, without regard to
+  which cores are fast and which are slow, or which two are threads of one
+  core. A processor with nothing to do is halted; nothing makes it use less
+  power beyond that, and nothing changes its speed. How much faster anything is
+  with several was not measured yet.
 * **Who goes first**: the levels are strict. On a computer with one processor
   a program in front that never rests leaves the others 10 of every 500
   milliseconds. The user can give a program a low priority until it ends, and
@@ -5749,7 +5883,8 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   shared libraries: every program carries its own copy of the SDK, the font and
   the controls, which is why the smallest one of the system is a file of 149
   KiB, the File Explorer one of 807 KiB and Pictures one of a megabyte, and why
-  one that can fetch over HTTPS has 1.1 MB more. There are two kinds of
+  one that can fetch over HTTPS has 1.1 MB more. The PDF Viewer is the largest,
+  with 5.3 MB: it has fonts and tables of colours in it. There are two kinds of
   programs, those in `/System/Apps` and all others, and no finer permissions:
   any program may read every file but the seed of the random numbers and change
   everything outside `/System` and `/Apps`. The id a program names is its own
@@ -5776,19 +5911,19 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   a release with older programs than the ones `main` was tested with, and
   the CI of the tag says so in a notice and goes on.
 * **Desktop**: twelve programs with a window at most, and 24 windows that they
-  open besides, eight in one program. No program of the system opens a second
-  one yet. Questions are still painted inside the window they belong to, and
-  while one waits for its answer the other windows of that program wait too.
-  With a button for each window, those there is no room for have none, and
-  Alt+Tab leads to them. There is one font, and one size of it is used. Of the
-  look, the theme (light or dark), the accent and the colour of the desktop
-  can be changed; there is no wallpaper. The icons on the desktop stand in the
-  cells of a grid, and nowhere between two cells. A window takes a half or a
-  quarter of the screen, and no other part; two windows beside each other do
-  not change their size together. A window that is moved or resized shows its
-  contents all the time, which costs more on a slow machine than an outline
-  would. The clipboard holds one thing, text or the names of files, and is
-  empty after a restart.
+  open besides, eight in one program. Of the programs of the system only the
+  PDF Viewer opens a second one, for the licences. Questions are still painted
+  inside the window they belong to, and while one waits for its answer the
+  other windows of that program wait too. With a button for each window, those
+  there is no room for have none, and Alt+Tab leads to them. There is one font,
+  and one size of it is used on the screen. Of the look, the theme (light or
+  dark), the accent and the colour of the desktop can be changed; there is no
+  wallpaper. The icons on the desktop stand in the cells of a grid, and nowhere
+  between two cells. A window takes a half or a quarter of the screen, and no
+  other part; two windows beside each other do not change their size together.
+  A window that is moved or resized shows its contents all the time, which
+  costs more on a slow machine than an outline would. The clipboard holds one
+  thing, text or the names of files, and is empty after a restart.
 * **Language**: English and Italian, which every program of the system speaks.
   Before the desktop is there, and while the computer shuts down, what shows is
   the log, which is English; only the choices of a start are in the language
@@ -5827,6 +5962,27 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   photograph of 24 million pixels and not for one of 100, and a JPEG in passes
   takes two to three times as much for a moment. It does not print, and *Copy*
   copies the file, not the picture.
+* **PDF Viewer**: it shows documents and changes nothing in them: no forms, no
+  notes of one's own, no signatures, no films, no sound, no scripts. What is
+  drawn is the whole page and not the part in view, with 4096 pixels on a side
+  at most, so a large plan is not sharp at 400 %. Colours made of the four inks
+  of a printer are worked out with a plain formula, and are brighter than
+  elsewhere. Chinese, Japanese and Korean text shows if the document brings its
+  own table of letters, as most do today. Of a search the first 10,000 places
+  are kept, and of a page the first 262,144 letters. A password with letters
+  beyond ASCII may not open a document from before PDF 2.0. What was marked in
+  text that is turned is shown in boxes that do not turn with it. A thread that
+  ends over a page takes its memory with it: after more than twenty such pages,
+  or with less than a quarter of the memory left, the document is closed with a
+  sentence that says so. Where one was in a document is forgotten when it is
+  closed. Nothing was measured of how fast it is.
+* **Printing**: into a PDF file only; **no printer can be reached**. Each page
+  is a picture, about 0.8 MB large, in which nothing can be searched or marked;
+  a text of hundreds of pages may not fit on a small disk, and then nothing of
+  it is kept. Four sizes of paper, no copies, no two sides, and nothing is
+  remembered for the next time. Notepad and the PDF Viewer print, and no other
+  program does. When the PDF Viewer prints a page of which something could not
+  be shown, it does not say so.
 * **Recycle Bin**: it takes what the desktop and the File Explorer
   delete, not what `rm` or another program removes, and nothing from
   `/System` and `/Apps`. It is never emptied by itself and has no limit,
@@ -5835,11 +5991,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   goes to the place it was in, not to one that is chosen, and a folder
   comes back whole or not at all. Nothing in the bin can be looked at
   before it is brought back.
-* **Notepad**: plain text in UTF-8, files of up to 1 MB. Long lines are
-  not wrapped; the window scrolls sideways. A character the font does not
-  have (Greek, Cyrillic, everything written in other than Latin letters) is
-  shown as `?` and saved unchanged. The kind of line ends a
-  file has is kept. There is no printing and no choice of font.
+* **Notepad**: plain text in UTF-8, files of up to 1 MB. Long lines are not
+  wrapped; the window scrolls sideways. A character the font does not have
+  (Greek, Cyrillic, everything written in other than Latin letters) is shown as
+  `?` and saved unchanged. The kind of line ends a file has is kept. There is
+  no choice of font, neither on the screen nor on paper.
 * **Storage**: three drivers, AHCI, NVMe and USB mass storage, each with one
   request at a time. No IDE or SCSI controllers, and none in RAID mode. Disks
   are looked for once, when the system starts: a USB disk that is plugged in
