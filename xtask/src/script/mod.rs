@@ -469,10 +469,11 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 10] = [
+    const FILES: [&str; 11] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
+        include_str!("packages.rs"),
         include_str!("archives.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),
