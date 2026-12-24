@@ -1,0 +1,36 @@
+# The Task Manager in Italian on the smallest screen, 640x480, on a machine without a
+# network adapter: first as wide as it opens, in the dark as well, then as narrow as
+# its window can be. The pictures are there to be looked at. (The Task Manager
+# measures once a second; the pixel is a quarter along the bar of the processor.)
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
+wait-serial "Started task manager (window 2)" 20
+wait-serial "taskmgr| programs: Prompt dei comandi (window 1), Gestione attività (window 2), Desktop (no window); system: kernel, idle, desktop; on Prompt dei comandi (window 1); keyboard on List" 20
+wait-log "taskmgr| network: no adapter" 10
+sleep 2500
+shot d8-taskmgr-small-it-01-list
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+sleep 2500
+shot d8-taskmgr-small-it-02-dark
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

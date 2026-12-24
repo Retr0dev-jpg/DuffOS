@@ -1,0 +1,94 @@
+# The Task Manager in Italian, on a machine in the lab of the runner: the boxes at
+# the top, the columns, what each program does, the line below the table, the menu
+# of a program, and the question before work is lost. It is opened in English and
+# follows when the language is changed, with its columns as wide as the new words
+# need. The lines for the tests stay English. At the end the dark theme, and the
+# window as narrow as it can be.
+#
+# The pictures are there to be looked at: no text may be cut off but a title that
+# is longer than its column. (The Task Manager measures once a second; the pixel is
+# a quarter along the bar of the processor, which is empty there when the machine is
+# at rest.)
+option features test-mirror,crash-test,start-windows
+option network lab
+option lab bytes /big.bin 300000
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "crash detached /samples/faults.app loop-low"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "curl -o /tmp/big.bin http://files.lab/big.bin"
+wait-serial "shell| Wrote 293 KB to /tmp/big.bin in " 60
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
+wait-serial "Started task manager (window 3)" 20
+wait-serial "Desktop (no window), Faults (no window, low priority); system: kernel, idle, " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-log "taskmgr| programs: Home - Esplora file (window 1), Prompt dei comandi (window 2), Gestione attività (window 3), Desktop (no window), Faults (no window, low priority); system: kernel, idle, " 20
+wait-serial "shell? /> " 20
+line "crash stall"
+wait-serial "shell! crash stall" 10
+key ctrl-shift-esc
+wait-serial "desktop| focus 3" 10
+wait-log "Prompt dei comandi (window 2, not responding)" 20
+# Faults takes the processor all the time, so the machine is never at rest before
+# it has ended, and the first two pictures wait for a time instead.
+sleep 500
+shot d8-taskmgr-it-01-not-responding
+
+# The menu of a program, and its end.
+key end
+key home
+key down
+wait-serial "on Prompt dei comandi (window 2, not responding); keyboard on List" 10
+key delete
+wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
+wait-serial "desktop| window 2 closed" 10
+mouse-to 180 289
+mouse-right-click
+wait-serial ": Passa a | Termina attività | Priorità bassa | Priorità normale" 10
+sleep 500
+shot d8-taskmgr-it-02-menu
+key down
+key ret
+wait-serial "desktop| menu chose Termina attività" 10
+wait-serial "[  OK  ] Stopped Faults (program {n}; it was ended from outside;" 10
+
+# Work that is not saved.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 4)" 10
+wait-log "notepad| title: Senza titolo - Blocco note" 10
+type "ciao"
+wait-serial "notepad| title: *Senza titolo - Blocco note" 10
+key ctrl-shift-esc
+wait-serial "desktop| focus 3" 10
+key home
+key down
+key down
+wait-serial "on *Senza titolo - Blocco note (window 4); keyboard on List" 10
+sleep 1500
+wait-pixel 125 150 bac7ce 20
+shot d8-taskmgr-it-03-list
+key delete
+wait-serial "dialog| Termina attività: \"Senza titolo - Blocco note\" contiene lavoro non salvato. Se il programma viene terminato adesso, quel lavoro va perso. [Termina attività | Annulla]" 10
+wait-idle
+shot d8-taskmgr-it-04-question
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key tab
+key tab
+wait-serial "keyboard on EndTask" 10
+sleep 1500
+wait-pixel 125 150 bac7ce 20
+shot d8-taskmgr-it-05-buttons
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

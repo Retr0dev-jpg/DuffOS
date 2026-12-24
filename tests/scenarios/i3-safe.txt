@@ -53,6 +53,14 @@ wait-idle
 shot i3-safe-sign
 key alt-f4
 wait-serial "desktop| window 3 closed" 10
+# And so does the Task Manager, whose box about the network has two lines for it. (It
+# measures once a second: the second picture of it is the one with numbers.)
+key ctrl-shift-esc
+wait-serial "taskmgr| network: off in safe mode" 20
+sleep 2500
+shot i3-safe-task-manager
+key alt-f4
+wait-serial "desktop| window 4 closed" 10
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"
