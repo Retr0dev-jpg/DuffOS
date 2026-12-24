@@ -4435,7 +4435,9 @@ tagged.
 | 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
 | 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS; crates for printing, sound files and PDF | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
 | 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
-| 4 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
+| 4, the rest | begun; nothing of it is in this tree yet |
+| 5 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4482,6 +4484,19 @@ several windows, and one of the system can write to a disk as such, which is
 what will install DuffOS. DuffFS, a file system that a power cut does not
 damage, is written, with its check and its repair, and nothing uses it yet.
 
+Wave 4 is put together in parts as well, and its first one shows most in three
+programs: a calculator that counts in decimal, one for archives, which the File
+Explorer starts for *Extract here* and *Compress to ZIP*, and one that shows
+pictures. With the Command Prompt and the Task Manager every program of the
+system speaks Italian. What is below them shows less. The kernel runs the
+programs that the firmware brings along, and learns from them by which line a
+device interrupts that has no messages. A program is somewhere else each time
+it is started. DuffOS runs from a DuffFS volume, if one asks for it when the
+image is made, and the power was cut there after every single write. And there
+is a boot manager that goes back to the version before by itself, which waits
+for the installer: **nobody can get it without making a disk by hand**.
+**Nothing of it has run on a real computer**, as before.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4506,8 +4521,9 @@ steps and their numbers are the same. The last wave, which that table calls
 | Wave | Steps | What is there after it |
 |---|---|---|
 | 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
-| 4 | 4.14, 4.15, 5.13, 5.15; 1.10, 1.12, 1.13, 1.21; 3.5, 6.6 to 6.11; 8.7e, 9.13, 9.18, 9.20, 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; programs at random places and Meltdown closed; the power button and the battery; pictures, PDF, archives and the calculator; all programs in Italian |
-| 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.12, 2.23; 2.14 to 2.16; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; DuffFS as the root, by choice; sound and a player |
+| 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
+| 4, the rest | 4.14, 4.15, 5.15; 1.12, 1.13, 1.21; 6.7 to 6.11; 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; Meltdown closed; the power button and the battery; PDF |
+| 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; sound and a player |
 | 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
@@ -6273,3 +6289,360 @@ the first part are in this prompt too, and were not in that branch.
 * **`m7-memory-51m`, `-52m`, `-53m` and `-73m` stand at an edge that moves
   with the size of the kernel**, which has grown again. They are measured at
   the end of the phase.
+
+## What was built (phase 7, wave 4, first part)
+
+Thirteen steps, three of them from what was wave 5: 100 commits in `DuffOS` and
+25 in `DuffOS Apps`, without those of the documents. They were made on several
+branches, each step was reviewed, and what the reviews found is below.
+
+**Three programs** (9.20, 9.18, 9.13 with 8.14r)
+
+* **The Calculator** is the fourth line of the Menu: *Standard*, *Scientific*
+  and *Programmer* in one window. It counts in decimal with fifty digits and
+  shows 34, so `0.1 + 0.2` is 0.3. What a term comes to shows while it is
+  typed; a mistake is said in words, and the caret goes to it. What every key
+  does is in `crates/calc` and tested there.
+* **Archive** shows what is in a ZIP, tar, `.tar.gz` or `.gz`, unpacks all of it
+  or some, makes archives and adds to them. The menu of the File Explorer has
+  *Extract here*, *Extract to "name"* and *Compress to ZIP*, and stays usable
+  while a small window does the work. At the prompt the same program is `zip`
+  and `unzip`, without a window and without questions. No name in an archive
+  leads out of the folder that was chosen, and one that was there stays whole
+  until the new one is.
+* **Pictures** opens BMP, PNG, JPEG and GIF from the File Explorer: larger and
+  smaller at the place under the pointer, moved, turned, a photograph as the
+  camera was held, the next one of the folder, GIFs that move at their speed
+  and leave half of a processor to others. The window answers while a long
+  picture is read.
+* A program can say in its note that it wants no window when somebody reads its
+  output (`window_when_read`). "Open with" can be asked for by any program
+  (`files` in `DuffOS Apps`).
+
+**The language** (8.7e, 8.7c)
+
+* **The Command Prompt and the Task Manager speak Italian, and with them every
+  program of the system.** What a command tells somebody is in the language of
+  the user: `help`, questions, reports, what went wrong. What a command finds is
+  the same in every language, so that a script does the same everywhere. A
+  sentence that nobody has marked for translation does not compile in the shell.
+* The names of the keys in the menus are Italian too (*Canc*, *Maiusc*).
+* `calc` is a command. `curl` is only its program now; the prompt fetches
+  nothing by itself any more.
+* What stays English, and on purpose: `/docs`, the log, the report of a panic,
+  the names of commands and folders, and the programs that are samples.
+
+**The start** (1.10)
+
+* **A boot manager** (`bootmgr/`, 150 KiB) starts a computer that DuffOS is
+  installed on, and writes into the boot record that it does *before* it loads
+  the kernel. A new version has one try: if it panics, stands still for three
+  minutes or dies without a word, the version before starts again.
+* A start is good when the desktop has been there for ten seconds, or when the
+  computer is shut down in an orderly way before that. After two in a row that
+  are not, the list of the choices comes by itself; it has *Start the version
+  before* and *Another system* now.
+* Every image has the kernel and the boot manager once more, in
+  `/System/Versions/<version>`, with their sums, for the installer to take from
+  there.
+* **It is on no disk that a user can have**: the build tool makes such disks for
+  the scenarios, with the code that is to install DuffOS.
+
+**DuffFS** (2.12, 2.14, 2.15)
+
+* **DuffOS runs from it**: `--file-system duff` for whatever makes an image. The
+  start completes the journal, repairs a volume that is damaged and tells the
+  user what came of it; a volume of a later version is only read. FAT32 is what
+  every image and every release has, as before.
+* `cargo xtask volume` makes, lists, reads, writes, checks and repairs a volume
+  in a file, with either file system.
+* **A second reader** was written from `docs/DUFFFS.md` alone, by somebody who
+  had not seen the driver. The document was corrected in some 25 places after
+  that, and the driver in four.
+* **The power is cut after every single write** of a session (`host-cuts`), on
+  what QEMU has written down. Every volume that this leaves is looked at by the
+  driver and by the second reader.
+
+**The hardware** (6.6, 3.5)
+
+* **The kernel runs the programs in the ACPI tables**, behind a fence: nothing
+  in them gets at the memory of the kernel, the interrupts, the screen or the
+  disks, and one that does not end is given up. `acpi=off` in the options of a
+  start leaves them out, and safe mode does so by itself. So far they are asked
+  two things: by which line a device interrupts, and what is to be done before
+  the power goes.
+* **A device without messages interrupts by its line**, which up to four can
+  share: the old network adapters of virtual machines and the first ones of
+  Realtek's for PCI Express, which were looked at a hundred times a second. A
+  line that somebody pulls without end is masked, with a warning.
+
+**Security** (5.13): **a program is somewhere else each time it is started**,
+and with it its stack and its memory: a thousand million places for the
+program, a hundred million for its memory, eight million for its stack. What
+the system says of a program that it ended has the address in the file as well.
+Programs linked to an address, as all of them were up to 0.6.0, run as before;
+a package built from now on does not run on 0.6.0.
+
+**The contract**: 103 calls are answered, as after wave 3; no call, no error
+and no structure is new, and the note of a program has one line more that it
+may have (`window_when_read`). `ABI_VERSION` is still 1. **New keys of the
+registry**: `apps/calc/mode`, `angle` and `base`, and the kinds of files for
+archives and pictures. **No outside crate is new**, but `miniz_oxide`,
+`zune-png`, `zune-jpeg` and `weezl` are on the volume for the first time. **New
+on the volume**: the three programs, `archive.txt`, `calculator.txt` and
+`pictures.txt` in `/docs`, and `/System/Versions`. Ten crates wait for a user
+now; there were fourteen.
+
+**Scenarios**: 398, of which 61 are new; 113 older ones were changed, half of
+them so that they pass on DuffFS as well. New test features of the kernel:
+`no-messages`, `fixed-places`, `next-version` and `fails-at-start`.
+
+## Decisions that depart from the plan (phase 7, wave 4, first part)
+
+* **Three steps about DuffFS came forward from wave 5**, because the driver was
+  there and everything else that is to be built on it waits for them.
+* **The window of the Calculator is larger than the design has it**, so that 32
+  digits of a binary number have room. The terms before stand in a list that is
+  opened beside the keys, and angles are in degrees when it is started for the
+  first time. The command `calc` counts in radians, as `awk` and `bc` do.
+* **Archive has tar and gzip from the beginning.** *Extract here* makes no
+  folder for a single file, and a program is not started out of an archive:
+  what lies in `/tmp` belongs to nobody.
+* **Pictures has no whole screen, no printing and no wallpaper.** The desktop
+  has no state without a taskbar, and the other two are steps of their own.
+  WebP is refused by its name.
+* **The boot manager writes the record before it loads the kernel**, and not
+  between loading and starting, so that a firmware that stands still while it
+  reads a new kernel does so once. The word that the entry in the firmware was
+  made is written before it is made, for the same reason. While a kernel is
+  started the watchdog of the firmware is on.
+* **Recovery is not among the choices yet** (1.15), and **the programs do not go
+  back with the kernel** (1.13).
+* **DuffFS is repaired at once if a folder is damaged that the start goes into
+  itself**, whether or not the volume says that it wants a repair: without the
+  root folder there would be no desktop to tell anybody.
+* **`host-cuts` cuts after every write**, where the plan has 200 places, and
+  asks for more than that what was synced is there: the volume has to be as it
+  was after one of its changes. `host-synced` is new: it asks while the machine
+  runs whether a file would outlast a power cut now.
+* **A program in the tables may not even read the configuration of a disk**, and
+  what it writes to a port that belongs to the kernel is lost without an error,
+  as in Windows and Linux.
+* **The method that says how the computer is switched off is asked at the
+  shutdown**, and not at the start. A restart asks nothing.
+* **A device whose messages do not arrive is looked at, and its line is not
+  tried.**
+* **The memory of a program goes over a border of the tables of pages by
+  chance**, so its number in the Task Manager can differ by 4 KiB from one
+  start to the next. To keep it the same would have cost 8 of the 27 bits.
+* **The copy of the prompt in the kernel has no translation in it.** It reads
+  that of the volume, if there is one.
+* **`/docs` stays English**: it changes with nearly every step, and nothing
+  would notice a translation that is no longer true.
+
+## Found on the way (phase 7, wave 4, first part)
+
+Faults that were there before:
+
+* **A processor that had not had the time to answer was taken for lost.** One
+  start in about 140 with four processors ended with a panic, "processors 0x2
+  do not answer the request to forget pages", and hundreds more did not show it
+  again. A processor that waits for another one gives up after ten seconds, and
+  it took them from the counter, which goes on when a virtual machine stands
+  still as a whole; whoever looked first afterwards gave up on the other one.
+  The scenario `k-smp-stress` ended with the same words when its machine was
+  stopped for eleven seconds. Only the time counts now in which the one who
+  waits was at work, and the scenario passes with six such stops.
+* **DuffFS could bring a change back that was lost**: with one header of the
+  journal damaged and a block that the disk could not read for a moment, the
+  next epoch got the number of the one before. Three more faults of the driver
+  were in volumes that nothing of ours makes: one that is too small was opened,
+  a superblock was written anew without what the driver does not know, and a
+  volume with four thousand million places for files stopped the check. The
+  comparison with the second reader found them.
+* **A handler could come too late for its own interrupt**: with several
+  processors, one for a disk came in between the moment in which the waiting
+  task took the answer and the note that it had. If that was the first
+  interrupt, the driver took it for lost and looked at the disk until the
+  computer was switched off. It was shown for NVMe with a build that holds the
+  interrupts off.
+* **`faults edges` renamed `/tmp`** now and then, by giving the call a length
+  that was too short, and the mode after it had no place for its file. That was
+  a fault of the test program, and looked like one of the system.
+* **The list of `help` broke words at the edge of the smallest window**, in
+  English too. The Task Manager counted a program without a window among the
+  tasks of the system.
+
+Of the new code, found by its review or by the runs:
+
+* **An update that was only not tried was called a failed one** after the list
+  had been shown, and could be struck out of the boot record. **Where the
+  firmware has no console the boot manager ended in its first line**, and its
+  report of that in its own.
+* **The driver of the firmware for FAT32 gives a volume up when one write to it
+  fails**, with all files on it: with one bad sector no DuffOS would have
+  started. The boot manager has it look at the partition anew.
+* **A repair of DuffFS that had been cut off was called a full success** when
+  it was made again, though the first one may have dropped files. **Damage in
+  the folder of the desktop or of the logs was only come across a moment after
+  the start**, and nothing could be saved for the whole session; both are
+  repaired by that start now. `cargo xtask volume make` wrote over a disk of
+  which only the first copy of the partition table was damaged.
+* **A table of the firmware could stop the kernel**: the lock that the two share
+  was written to wherever the table said that it is.
+* **On a disk that is gone, the search for a free name never ended** in Archive
+  and at *Compress to ZIP*: every error counted as "taken". Names of nearly 255
+  characters could not be replaced or kept twice. A folder of the system under
+  its short name was let through if the volume answered with an error. To look
+  for 30,000 chosen names took 7 seconds.
+* **The space bar pressed twice while the next picture of a GIF was made ended
+  Pictures.** Two arrow keys that came together went one picture on.
+* **A result of the Calculator came to life again** when the same digits were
+  typed after it had been changed.
+* **In Italian four sentences of the prompt had their reason in English**, and
+  in the narrowest window of the Task Manager no name had room.
+* **QEMU 8.2.2 crashes now and then with several processors when the memory of
+  a device is switched off and on**, which measuring its size does. Every
+  address is measured once now. It was not seen again.
+
+Found when the lines were put together:
+
+* **The two readers of DuffFS had been written on different branches.** The
+  second one is one of those that look at every volume a power cut has left,
+  and at the volume that every other scenario on DuffFS leaves. Nothing was
+  found.
+* **A scenario that starts from a disk on which DuffOS was installed has FAT32
+  as its root, whatever `--file-system` says**: the installation makes no other
+  volumes until 1.12.
+* **Two scenarios of Archive seemed to hang.** The disk of the computer was
+  full, and QEMU stops a machine without a word when it cannot write its image.
+  That is in TESTING.md now.
+* The sentences about a wrong term and about a damaged volume had been
+  translated twice, on two branches each.
+
+## Final checks (phase 7, wave 4, first part)
+
+All on 24 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
+that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST@ |
+| `cargo xtask words` | @WORDS@ |
+
+The whole suite of 398 scenarios:
+
+| Processors in each machine | How it went |
+|---|---|
+| one | @SUITE1@ |
+| four | @SUITE4@ |
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **The whole suite on DuffFS**, of its branch: with one processor 303 passed,
+  18 failed and 2 were left out; with four 316, 6 and 2. Of the 18, 13 were
+  scenarios that knew FAT32 only, and pass now; the others fail on FAT32 as
+  well. No file was lost and no volume was damaged that a scenario had not
+  damaged. The one more with four processors counted how often a key repeats on
+  a busy computer.
+* **The second reader and the driver**: 10,000 volumes damaged at random, 6,394
+  of which had something wrong, and the two agreed about every one; what 42,440
+  power cuts leave, read by both; a thousand sessions.
+* **24 machines whose DuffFS volume had one to seven sectors of zeros** where
+  dice had chosen, each started twice with four processors: no panic, and a
+  volume that can be read afterwards.
+* **The boot manager**: more than 2000 power cuts over the whole life of an
+  installed system on the build machine, and by hand one before each write of a
+  start of an update in QEMU, each of which was started afterwards. A firmware
+  without a console, a kernel that stands still before its first line (the
+  watchdog of the firmware ends it after five minutes), and Secure Boot in its
+  setup mode, by hand as well.
+* **The places of programs**: all 18 programs moved to one address by the
+  kernel's code and by a script that reads the same list with other tools: the
+  same to the last byte. 200,000 programs damaged at random.
+* **Archives and pictures**: `unzip`, `tar` and `gzip` test what DuffOS has
+  made; 150,000 pictures that were damaged, or that other programs had made.
+* **The tables of the firmware**: the scenarios with interrupts, disks and USB
+  hubs three times over with four processors, 102 of 102.
+
+How much DuffFS asks of a disk was counted by QEMU, the same session on both:
+the start reads 219 times where FAT32 reads 936 times, and writes 17 times
+where it is 35; a small file with `sync` is 3 writes and not 8. It writes more
+bytes, up to three times as many for a program that is installed, because whole
+blocks go to the journal first. Ten minutes at rest: no write and no flush, on
+either.
+
+How large it is now:
+
+| File | Bytes | After the first part of wave 3 |
+|---|---|---|
+| the kernel, plain | 3,272,192 | 2,439,680 |
+| the boot manager | 154,112 | new |
+| `curl` | 1,401,712 | 1,307,872 |
+| `pictures` | 1,046,144 | new |
+| `prompt` | 920,328 | 459,872 |
+| `archive` | 913,144 | new |
+| `settings` | 837,720 | 770,608 |
+| `explorer` | 826,400 | 721,224 |
+| `desktop` | 707,560 | 637,456 |
+| `calc` | 391,040 | new |
+| `taskmgr` | 309,952 | 278,608 |
+
+The programs are as they are on the volume, without the names of their
+functions. Of the kernel 784,136 bytes are its copy of the Command Prompt, and
+about 270 KB what runs the tables of the firmware. The root volume has 68.5 MiB
+free (75.9 after the first part of wave 3), of which the second copy of the
+kernel in `/System/Versions` takes the most.
+
+**The performance was not measured**, and will be at the end of the phase on the
+user's own computer.
+
+## Missing / open (phase 7, wave 4, first part)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. What only a real one can say, beside what was open
+  before: whether the tables of its firmware, thirty times as long as those of
+  QEMU, do what they are for within the fence; whether a line interrupts where a
+  link has to be switched on first or two bridges are in a row; whether its
+  firmware keeps an entry that the boot manager has made; and what a disk with a
+  cache of its own makes of the journal of DuffFS.
+* **There is no installer** (1.12), and with it nobody has the boot manager.
+  What comes with updates is not there either: programs that go back with the
+  kernel, a notice, the version before in About (1.13). Nothing is signed
+  (1.21). A new version that stands still between leaving the firmware and
+  mounting the volume, or after the desktop has come and before its ten seconds
+  are over, is ended by nobody but the user.
+* **DuffFS is not for everyday use yet.** The size of the screen and the number
+  of processors that are chosen in Settings have no effect there, because the
+  firmware reads them, and reads FAT32 only (2.23). No other system reads it. A
+  repair at the start does not say how far it is, and nothing shows how many
+  files a volume still has room for. The contents of files have no sums.
+* **The events of the firmware are not there**: the power button, the lid and
+  the battery (6.7 to 6.10). What a driver could ask the tables about a
+  touchpad is written and in test builds only.
+* **`scripts/check-images.sh` refuses the images of today**, and with it the
+  Linux job of the CI will: it does not know `/System/Languages`, which is
+  there since wave 2, nor `/System/Versions`. That goes unnoticed as long as
+  the CI does not run.
+* **On a disk that is gone the search for a free name still never ends in three
+  older places**: a copy beside its original, *New folder* and *New text file*,
+  in the File Explorer and on the desktop.
+* **Archive opens no archive with a password**, and none packed with anything
+  but Deflate; what it has unpacked into `/tmp` to show it stays there. A file
+  that is unpacked has the time of now (9.24).
+* **Pictures reads the next picture when it is asked for**, and not before. A
+  photograph of 100 million pixels does not fit into the memory a program may
+  have on a computer with 1 GB.
+* **The prompt breaks a long line in the middle of a word**, which nobody saw
+  while its messages were short enough. Several in Italian are not.
+* **The kernel itself is always in the same place**, and a program whose memory
+  is read by another way can be found all the same.
+* **`m7-memory-51m`, `-52m`, `-53m`, `-64m` and `-73m` stand at an edge that
+  moves with the size of the kernel**, which has grown again. They are measured
+  at the end of the phase.
+* **What the workflows in `.github` need** is still not in them (see the parts
+  before); new are a call of Clippy for the boot manager and the four test
+  features. The user decides about those files.
+* The pictures of the README are still those of 0.6. None shows the three new
+  programs.
