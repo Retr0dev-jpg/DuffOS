@@ -1,0 +1,67 @@
+# The same as k-memory-refused, with the root on a DuffFS volume: what the kernel is refused
+# is also asked for by the driver of the file system, in the middle of its changes. Whatever
+# it does then, a file is there whole or not at all, and the volume stays in order: it
+# is never said to be damaged, and what was on it is on it in the end.
+option file-system duff
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started memory keeper (" 20
+wait-log "explorer| /Home: 3 items" 20
+line "mkdir /Home/kept; cp /samples/hello.app /Home/kept/before.app; echo written before > /Home/kept/before.txt"
+wait-serial "shell? /> " 20
+
+# Every request from the two hundredth on, large or small. Small ones are met from what is kept for
+# that. So whoever wants a folder or a few lines still gets that, and a large file is refused.
+line "crash memory refuse 1000 200"
+wait-serial "shell| 0 small requests and 0 larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+line "ls /samples"
+wait-serial "shell? /> " 20
+line "echo a line > /Home/kept/during.txt"
+wait-serial "shell? /> " 20
+line "cat /Home/kept/before.txt"
+wait-serial "shell? /> " 20
+line "cp /samples/faults.app /Home/kept/during.app"
+wait-serial "shell? /> " 20
+line "mv /Home/kept/during.txt /Home/during.txt; mkdir /Home/kept/new; rm /Home/kept/new"
+wait-serial "shell? /> " 20
+line "crash memory trial 5"
+wait-serial "shell| Of 55 things {n} were done, and {n} were refused." 120
+wait-serial "shell? /> " 20
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+
+# One in ten, wherever it hits: programs come and go, and files are written, read, given other
+# names and removed. Some of that works and some does not.
+line "crash memory refuse 100"
+wait-serial "shell? /> " 20
+line "crash memory trial 6"
+wait-serial "shell| Of 66 things {n} were done, and {n} were refused." 300
+wait-serial "shell? /> " 20
+line "cp /samples/faults.app /Home/kept/1.app; mv /Home/kept/1.app /Home/2.app; cp /Home/2.app /Home/kept/3.app"
+wait-serial "shell? /> " 60
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+
+# Now there is memory again, and nothing is missing.
+line "crash memory trial 1"
+wait-serial "shell| Of 11 things 11 were done, and 0 were refused." 60
+wait-serial "shell? /> " 20
+line "/Home/kept/before.app"
+wait-serial "shell| Hello from outside the kernel!" 20
+wait-serial "shell? /> " 20
+line "echo written after > /Home/kept/after.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped memory keeper (it had no program to end)" 60
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "by force"
+reject-serial "is damaged"
+host-file "/Home/kept/before.txt" "written before"
+host-file "/Home/kept/after.txt" "written after"
+host-missing "/Home/trial.bin"
