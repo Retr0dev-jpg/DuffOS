@@ -596,7 +596,7 @@ mod tests {
     use duffos_duff_reader::{Date, Header, Kind, Source};
     use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
     use duffos_fs::duff::Duff;
-    use duffos_fs::{FileSystem, FsError};
+    use duffos_fs::{FileSystem, FsError, fat32};
 
     use super::*;
     use crate::common::{bytes_at, driver_operation, refused_operations};
@@ -864,6 +864,43 @@ mod tests {
         assert!(matches!(driver.check(true, &mut |_| ()), Err(FsError::Unsupported(_))));
         driver.unmount().unwrap();
         assert!(image_of(driver) == image);
+    }
+
+    /// Another file system was made over a volume and has left the copy of the
+    /// superblock alone. That is not a volume with a damaged beginning.
+    #[test]
+    fn a_volume_that_something_else_was_made_over() {
+        let mut dice = Rng::new(12);
+        let volume = ByHand::new(Shape::usual(20_000), "Old", &mut dice, 0);
+        let both = |begins: &[u8]| {
+            let mut image = volume.image.clone();
+            image[..begins.len()].copy_from_slice(begins);
+            let read = duffos_duff_reader::read(&mut &image[..]);
+            let mounted = Duff::mount(MemoryDisk::from_vec(image), crate::clock);
+            assert_eq!(read.is_ok(), mounted.is_ok(), "{:?}", read.err());
+            read.is_ok()
+        };
+        let mark = |at: usize, mark: &[u8]| {
+            let mut begins = vec![0; BLOCK];
+            begins[at..at + mark.len()].copy_from_slice(mark);
+            begins
+        };
+        assert!(both(&mark(0, b"")));
+        assert!(both(&mark(510, &[0x55, 0xAA])));
+        assert!(!both(&mark(3, b"NTFS    ")));
+        assert!(!both(&mark(3, b"EXFAT   ")));
+        assert!(!both(&mark(3, b"-FVE-FS-")));
+        assert!(!both(&mark(0, b"LUKS\xBA\xBE")));
+        assert!(!both(&mark(0, b"DUFFLOCK")));
+        assert!(!both(&mark(0, b"DuffOS swap")));
+        assert!(!both(&mark(4086, b"SWAPSPACE2")));
+        assert!(!both(&mark(1080, &[0x53, 0xEF])));
+
+        let mut disk = MemoryDisk::from_vec(volume.image.clone());
+        let wanted =
+            fat32::Format { label: "New", serial: 1, hidden_sectors: 0, made: crate::clock(), cluster_bytes: None };
+        fat32::format(&mut disk, &wanted, &mut |_, _| ()).unwrap();
+        assert!(!both(&disk.into_vec()));
     }
 
     /// A disk with a block that it cannot read.

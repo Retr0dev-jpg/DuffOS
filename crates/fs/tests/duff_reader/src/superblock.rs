@@ -44,6 +44,9 @@ impl Superblock {
         let (place, bytes) = match &first {
             Ok(bytes) if is_superblock(bytes, 0) => (0, bytes.clone()),
             _ => {
+                if let Some(name) = first.as_ref().ok().and_then(|bytes| other_system(bytes)) {
+                    return Err(format!("this is {name}"));
+                }
                 let what = match &first {
                     Ok(_) => "is not a whole superblock".into(),
                     Err(error) => format!("cannot be read ({error})"),
@@ -175,6 +178,35 @@ fn read(source: &mut dyn Source, block: u32) -> Result<Vec<u8>, String> {
 
 fn is_superblock(bytes: &[u8], place: u32) -> bool {
     bytes[4..12] == *b"DUFFFS01" && is_whole(&bytes[64..80].try_into().unwrap(), place, bytes)
+}
+
+/// The file system that begins with this block, if it is one that is known and
+/// not DuffFS. Its marks are where its maker has put them. Whoever made it need
+/// not have touched the end of the partition, where the copy of an older DuffFS
+/// volume may still be.
+fn other_system(bytes: &[u8]) -> Option<&'static str> {
+    let marks: [(usize, &[u8], &'static str); 8] = [
+        (3, b"NTFS    ", "NTFS"),
+        (3, b"EXFAT   ", "exFAT"),
+        (3, b"-FVE-FS-", "encrypted by BitLocker"),
+        (0, b"LUKS\xBA\xBE", "encrypted by LUKS"),
+        (0, b"DUFFLOCK", "encrypted by DuffOS"),
+        (0, b"DuffOS swap", "swap of DuffOS"),
+        (4086, b"SWAPSPACE2", "swap of Linux"),
+        (1080, b"\x53\xEF", "ext2, ext3 or ext4"),
+    ];
+    // The mark of FAT is that of any sector a computer can be started from, so
+    // the numbers behind the name have to be possible as well: bytes in a
+    // sector, sectors in a cluster, reserved sectors, copies of the table.
+    let sector = u32_at(bytes, 11) & 0xFFFF;
+    let is_fat = sector.is_power_of_two()
+        && (512..=4096).contains(&sector)
+        && bytes[13].is_power_of_two()
+        && bytes[14..16] != [0; 2]
+        && bytes[16] != 0
+        && bytes[510..512] == *b"\x55\xAA";
+    let marked = marks.iter().find(|(at, mark, _)| bytes[*at..].starts_with(mark));
+    marked.map(|(.., name)| *name).or(is_fat.then_some("FAT"))
 }
 
 /// The two sizes that are free to choose, as whoever makes a volume takes them:
