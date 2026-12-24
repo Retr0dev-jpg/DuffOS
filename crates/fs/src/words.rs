@@ -53,39 +53,35 @@ pub const REASONS: &[&str] = &[
     t!("folder is in two folders, neither its parent"),
     t!("folder is too large"),
     t!("folder without an entry for its parent"),
-    // What is wrong with a DuffFS volume.
-    t!("superblock"),
-    t!("block map"),
-    t!("node map"),
-    t!("node"),
-    t!("node of an unknown kind"),
-    t!("a node that is not on the volume"),
-    t!("a node that is in use is marked as free"),
-    t!("a block that is not on the volume"),
-    t!("a block that is in use is marked as free"),
-    t!("a block that belongs to two files"),
-    t!("number of extents"),
-    t!("list of extents"),
-    t!("a file does not have as many blocks as its size says"),
-    t!("name of a file"),
-    t!("a name that is there twice"),
-    t!("folder"),
-    t!("size of a folder"),
-    t!("a folder that is gone"),
-    t!("a folder leads to nothing"),
-    t!("a folder leads to what is not in it"),
-    t!("something is in no folder"),
-    t!("something is not in its folder"),
-    t!("journal header"),
-    t!("a part of the journal cannot be read"),
-    t!("a part of the volume cannot be read"),
-    t!("the parts of the volume are not where they should be"),
-    t!("the volume is larger than its partition"),
-    t!("the volume needs a check"),
-    t!("made by a newer version of DuffOS"),
-    t!("made by a newer version of DuffOS, it can only be read"),
+    // A DuffFS volume that cannot be used, or only be read.
     t!("no DuffFS volume"),
     t!("too small for a DuffFS volume"),
+    t!("the volume is larger than its partition"),
+    t!("the parts of the volume are not where they should be"),
+    t!("made by a newer version of DuffOS"),
+    t!("made by a newer version of DuffOS, it can only be read"),
+    t!("the volume needs a check"),
+    t!("a part of the volume cannot be read"),
+    t!("a part of the journal cannot be read"),
+    // What is damaged on it.
+    t!("superblock"),
+    t!("journal header"),
+    t!("block map"),
+    t!("a block that is in use is marked as free"),
+    t!("a block that is not on the volume"),
+    t!("node map"),
+    t!("a node that is in use is marked as free"),
+    t!("a node that is not on the volume"),
+    t!("node"),
+    t!("node of an unknown kind"),
+    t!("name of a file"),
+    t!("list of extents"),
+    t!("number of extents"),
+    t!("a file does not have as many blocks as its size says"),
+    t!("folder"),
+    t!("size of a folder"),
+    t!("a folder leads to what is not in it"),
+    t!("a folder leads to nothing"),
 ];
 
 #[cfg(test)]
@@ -95,13 +91,17 @@ mod tests {
 
     use super::*;
 
-    /// Adds the reasons that the sources in `folder` write into an error.
-    fn collect(folder: &Path, reasons: &mut Vec<String>) {
+    /// Adds the reasons that the sources in `folder` write into an error, and to
+    /// `sources` all they say.
+    fn collect(folder: &Path, reasons: &mut Vec<String>, sources: &mut String) {
         for entry in fs::read_dir(folder).expect("the folder of the sources") {
             let path = entry.expect("an entry of it").path();
             if path.is_dir() {
-                collect(&path, reasons);
-            } else if path.extension().is_some_and(|ending| ending == "rs") && !path.ends_with("tests.rs") {
+                collect(&path, reasons, sources);
+            } else if path.extension().is_some_and(|ending| ending == "rs")
+                && !path.ends_with("tests.rs")
+                && !path.ends_with("words.rs")
+            {
                 let source = fs::read_to_string(&path).expect("a source");
                 // The check of a DuffFS volume notes what it finds, without an error.
                 let ways = ["FsError::Corrupt", "FsError::Unsupported", "FsError::NotAllowed", ".note", "damage.get_or_insert"];
@@ -112,6 +112,7 @@ mod tests {
                         }
                     }
                 }
+                sources.push_str(&source);
             }
         }
     }
@@ -119,17 +120,17 @@ mod tests {
     #[test]
     fn every_reason_is_marked() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let mut written = Vec::new();
+        let (mut written, mut sources) = (Vec::new(), String::new());
         for folder in ["crates/fs/src", "kernel/src", "sdk/src"] {
-            collect(&root.join(folder), &mut written);
+            collect(&root.join(folder), &mut written, &mut sources);
         }
         assert!(written.len() > 20, "{written:?}");
         let missing: Vec<_> = written.iter().filter(|reason| !REASONS.contains(&reason.as_str())).collect();
         assert!(missing.is_empty(), "to be marked in words.rs, and translated in common.txt: {missing:?}");
         for reason in REASONS {
-            let is_used = written.iter().any(|written| written == reason)
-                // The last one stands where one of several is chosen.
-                || [ONLY_THE_SYSTEM, NO_PROGRAM, HOLDS_SUCH_A_FILE, NOT_BY_ITS_DISK, "block map"].contains(reason);
+            // Some are chosen from several before they are put into an error.
+            let is_used = sources.contains(&format!("{reason:?}"))
+                || [ONLY_THE_SYSTEM, NO_PROGRAM, HOLDS_SUCH_A_FILE, NOT_BY_ITS_DISK].contains(reason);
             assert!(is_used, "nothing says {reason:?} any more");
         }
     }
