@@ -1,0 +1,58 @@
+# DuffOS goes beside Linux, part 1 of 2: the disk has free room in two places, and the person
+# takes the smaller one, with the keyboard, and not all of it. The other piece and everything
+# of Linux stay as they are. The disk of Windows beside it is not touched at all.
+option media iso
+option target-disk 1800 linux
+option target-disk 200 windows
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 180
+line "crash firmware install 4C4E5801-5C50-4D1F-8102-445546464F53 2048 131072 /EFI/ubuntu/shimx64.efi ubuntu"
+wait-serial ", and it is the first." 20
+wait-serial "shell? /> " 20
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (1.8 GB): Linux, 2 more partitions | QEMU HARDDISK (200 MB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| chosen: beside, 997 MB from sector 231424 on" 20
+wait-idle
+shot i2-install-linux-01-how
+# To the size, to the button behind it, and back.
+key tab
+key tab
+key ret
+wait-serial "setup| chosen: beside, {n} MB from sector {n} on" 10
+key shift-tab
+key left
+key left
+wait-serial "setup| chosen: beside, {n} MB from sector {n} on" 10
+key end
+wait-idle
+key home
+wait-serial "setup| chosen: beside, 512 MB from sector {n} on" 10
+wait-idle
+shot i2-install-linux-02-smallest
+key pgup
+wait-idle
+shot i2-install-linux-03-size
+key ret
+wait-serial "setup| plan: Every partition that is on the disk stays as it is, with all its files." 20
+wait-serial "setup| plan: At every start you have 5 seconds to choose another system (Linux, Windows)." 10
+wait-serial "setup| after: EFI partition 64.0 MB | volume of Linux 48.0 MB | free 997 MB | volume of Linux 24.0 MB | new DuffOS {n} {n} MB | free " 10
+wait-idle
+shot i2-install-linux-04-ready
+key tab
+key tab
+key ret
+wait-serial "setup| says: DuffOS is installed. " 200
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "4 partitions"
+host-same-outside "EFI System Partition" "DuffOS"
+host-same-files "EFI System Partition"
+host-on target2
+host-same

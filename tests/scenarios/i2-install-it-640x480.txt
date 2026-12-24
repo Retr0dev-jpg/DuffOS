@@ -1,0 +1,146 @@
+# Every page of the installation in Italian, in the dark, on the smallest screen, with the
+# keyboard. The pictures are there to be looked at: every sentence is whole, but for the
+# plan, which is scrolled, and what is on a disk, which can end in dots.
+option media iso
+option target-disk 1800 linux
+option target-disk 700 windows+setup
+option target-disk 200 dynamic nvme
+option features test-mirror,small-screen,start-windows
+wait-serial "shell? /> " 180
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key meta_l-d
+wait-idle
+shot i2-install-it-01-desktop
+key ctrl-esc
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
+wait-idle
+shot i2-install-it-02-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Installa DuffOS" 10
+wait-serial "setup| disks: " 60
+wait-idle
+shot i2-install-it-03-disks
+key ret
+wait-serial "setup| ways: Usa tutto il disco | Installa accanto a quello che c'è | (Ripara il DuffOS che c'è) Su questo disco non c'è DuffOS." 20
+wait-idle
+shot i2-install-it-04-how
+key ret
+wait-serial "setup| plan: Tutte le partizioni che sono sul disco restano come sono, con tutti i loro file." 20
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-it-05-ready
+key end
+wait-idle
+shot i2-install-it-06-ready-end
+key tab
+key spc
+wait-serial "setup| plan: I tuoi file, i tuoi programmi e le tue impostazioni vengono copiati." 10
+wait-idle
+shot i2-install-it-07-along
+key backspace
+wait-serial "setup| ways: " 10
+key backspace
+wait-serial "setup| disks: " 10
+# The one that has DuffOS already: everything but a place beside it.
+key down
+key ret
+wait-serial "setup| ways: Usa tutto il disco | (Installa accanto a quello che c'è) A DuffOS servono 712 MB di spazio non assegnato, e le partizioni occupano tutto il disco. " 20
+wait-idle
+shot i2-install-it-08-no-room
+# All of them do not fit, so they scroll: what is chosen is seen as a whole.
+key up
+wait-serial "setup| chosen: a repair of partition 4" 10
+wait-idle
+shot i2-install-it-08b-repair-chosen
+key up
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "setup| plan: Tutto quello che c'è su questo disco viene cancellato: " 20
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-it-09-loss
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+wait-idle
+shot i2-install-it-10-agreed
+key ret
+wait-serial "dialog| Cancellare questo disco?: " 10
+wait-idle
+shot i2-install-it-11-sure
+key ret
+wait-serial "dialog| answer: Annulla" 10
+key backspace
+wait-serial "setup| chosen: the whole disk" 10
+key down
+wait-serial "setup| chosen: a repair of partition 4" 10
+key ret
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-it-12-repair
+key backspace
+wait-serial "setup| ways: " 10
+key backspace
+wait-serial "setup| disks: " 10
+key up
+key ret
+wait-serial "setup| chosen: beside, 997 MB from sector 231424 on" 10
+key ret
+wait-serial "setup| after: " 10
+monitor "block_set_io_throttle target 0 0 6000000 0 0 0"
+key tab
+key tab
+key ret
+wait-serial "setup| step: Copying the files" 60
+wait-idle
+shot i2-install-it-13-working
+key esc
+wait-serial "dialog| Interrompere l'installazione?: Niente di quello che era sul disco va perso, e la nuova partizione non viene creata. [Interrompi | Continua]" 10
+wait-idle
+shot i2-install-it-14-stop
+key left
+key ret
+wait-serial "setup| says: L'installazione è stata interrotta. " 60
+wait-idle
+shot i2-install-it-15-stopped
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+key ret
+wait-serial "setup| disks: " 60
+key ret
+wait-serial "setup| chosen: beside, 997 MB from sector 231424 on" 10
+key ret
+wait-serial "setup| after: " 10
+key tab
+key spc
+wait-serial "setup| plan: Il nuovo DuffOS comincia senza i tuoi file e le tue impostazioni. Lingua, tastiera e fuso orario sono quelli di questo." 10
+key tab
+key ret
+wait-serial "setup| says: DuffOS è installato. D'ora in poi il computer avvia DuffOS da questo disco. Togli il supporto da cui hai avviato il computer, e riavvia. [Riavvia ora | Più tardi]" 200
+wait-idle
+shot i2-install-it-16-installed
+key right
+key ret
+wait-serial "setup| closed" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same-outside "EFI System Partition" "DuffOS"
+host-on target2
+host-same
+host-on target3
+host-same

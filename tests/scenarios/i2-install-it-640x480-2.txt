@@ -1,0 +1,22 @@
+# The system that was installed from an Italian one begins in Italian, although no files and
+# settings were taken along.
+option media target
+option target-disk 1800 linux
+option target-disk 700 windows+setup
+option target-disk 200 dynamic nvme
+option keep-image
+option keep-firmware
+option features test-mirror,small-screen,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+key ctrl-esc
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
+key esc
+line "reg system/appearance/theme"
+wait-serial "shell| reg: " 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

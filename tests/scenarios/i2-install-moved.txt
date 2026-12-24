@@ -1,0 +1,66 @@
+# A person moves with everything they have from the disk of the computer to a USB disk that
+# another system had: its table is of the older kind (MBR), and it is erased. The disk DuffOS
+# runs from is in the list and cannot be chosen. Part 1 of 2.
+option target-disk 700 usb mbr
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "echo anna was here > Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU QEMU HARDDISK (700 MB): " 60
+wait-serial " | QEMU HARDDISK (128 MB): DuffOS is running from this disk." 10
+wait-idle
+shot i2-install-moved-01-disks
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) The disk has a partition table of the older kind (MBR), which DuffOS cannot start from. DuffOS can only be installed on it if everything on it is erased. | " 20
+# Something is on it, so nobody has chosen anything for the person.
+wait-serial "setup| chosen: nothing" 10
+key down
+wait-serial "setup| chosen: the whole disk" 10
+wait-idle
+shot i2-install-moved-02-how
+key ret
+wait-serial "setup| plan: Everything on this disk is erased: " 20
+wait-serial "setup| plan: Your files, your programs and your settings are taken along." 10
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-moved-03-ready
+key tab
+key spc
+wait-serial "setup| box ( ) Take my files and settings along" 10
+wait-serial "setup| plan: The new DuffOS begins without your files and settings. " 10
+key spc
+wait-serial "setup| box (x) Take my files and settings along" 10
+wait-serial "setup| plan: Your files, your programs and your settings are taken along." 10
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU QEMU HARDDISK (700 MB): " 10
+wait-idle
+shot i2-install-moved-04-sure
+key left
+key ret
+wait-serial "[ INFO ] Installing DuffOS {n} on disk {n} (whole disk)" 20
+wait-serial "setup| step: Copying the files" 60
+# Whoever closes the window is asked, and is not taken at their word by accident.
+key alt-f4
+wait-serial "dialog| Stop the installation?: What was on the disk is gone already. The computer cannot start from it until DuffOS is installed. [Stop installing | Continue]" 10
+wait-idle
+shot i2-install-moved-05-stop
+key ret
+wait-serial "dialog| answer: Continue" 10
+wait-idle
+shot i2-install-moved-06-goes-on
+wait-serial "setup| says: DuffOS is installed. From now on the computer starts DuffOS from this disk. [Restart now | Later]" 300
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

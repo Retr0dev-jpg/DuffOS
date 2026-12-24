@@ -1,0 +1,23 @@
+# Installed on an empty disk, part 2 of 3: the medium is gone, and the disk is all there is.
+# The firmware starts the boot manager from the entry the installation made. Somebody writes
+# a file.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "echo from the first day > Home/diary.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "Showing the choices"
+reject-serial "The boot record"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/Home/diary.txt" "from the first day"

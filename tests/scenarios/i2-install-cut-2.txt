@@ -1,0 +1,27 @@
+# The power fails, part 2 of 4: the disk is offered as it was before, and the installation
+# begins again. This time the power fails while the boot files are written, which is the one
+# moment in which something is written to a partition of others.
+option media iso
+option target-disk 900 windows
+option keep-image
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+key ret
+wait-serial "setup| after: " 20
+key tab
+key tab
+key ret
+wait-serial "setup| step: Comparing the files" 120
+monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
+wait-serial "setup| step: Writing the files that start DuffOS" 120
+sleep 1500
+quit
+reject-serial "setup| step: Writing the partition table"
+host-table target "3 partitions"
+host-same-files "EFI system partition"
+host-same "Microsoft reserved partition"
+host-same "Basic data partition"

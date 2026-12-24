@@ -1,0 +1,28 @@
+# The power fails while a disk with Linux on it is erased for DuffOS, part 1 of 3.
+option media iso
+option target-disk 700 linux
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (700 MB): Linux, 2 more partitions" 60
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) DuffOS needs " 20
+key down
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "setup| plan: Everything on this disk is erased: " 20
+wait-serial "setup| after: " 20
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (700 MB): " 10
+wait-idle
+shot i2-install-cut-erased-01-sure
+key left
+key ret
+wait-serial "setup| step: Copying the files" 60
+sleep 300
+quit
+reject-serial "setup| step: Writing the partition table"

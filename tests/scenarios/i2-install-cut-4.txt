@@ -1,0 +1,16 @@
+# The power fails, part 4 of 4: DuffOS starts from the disk as if nothing had happened.
+option media target
+option target-disk 900 windows
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same-outside "EFI system partition" "DuffOS"
+host-same-files "EFI system partition"

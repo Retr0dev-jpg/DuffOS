@@ -1,0 +1,32 @@
+# The power fails, part 3 of 4: once more from the beginning, and to the end. What the two
+# before have left on the EFI partition is not in the way, and the rest is as it was.
+option media iso
+option target-disk 900 windows
+option keep-image
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+wait-idle
+shot i2-install-cut-01-how
+key ret
+wait-serial "setup| plan: The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes." 20
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-cut-02-ready
+key tab
+key tab
+key ret
+wait-serial "setup| says: DuffOS is installed. " 300
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table target "4 partitions"
+host-same-outside "EFI system partition" "DuffOS"
+host-same-files "EFI system partition"

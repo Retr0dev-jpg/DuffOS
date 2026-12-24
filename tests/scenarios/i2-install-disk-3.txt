@@ -1,0 +1,16 @@
+# Installed on an empty disk, part 3 of 3: it starts once more, and the file is there.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "shell? /> " 120
+line "cat Home/diary.txt"
+wait-serial "shell| from the first day" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

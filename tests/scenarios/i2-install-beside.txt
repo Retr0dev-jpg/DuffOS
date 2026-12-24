@@ -1,0 +1,73 @@
+# DuffOS goes beside Windows, part 1 of 3, from the live system. The firmware has an entry
+# for Windows, as the setup of Windows leaves it. The person moves the size with the mouse,
+# reads the plan and installs. Afterwards everything on the disk but the new partition and
+# the files that were added to the EFI partition is what it was, byte for byte.
+option media iso
+option target-disk 1500 windows
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 180
+line "crash firmware install 57494E01-5C50-4D1F-8102-445546464F53 2048 204800 /EFI/Microsoft/Boot/bootmgfw.efi Windows Boot Manager"
+wait-serial ", and it is the first." 20
+wait-serial "shell? /> " 20
+# From the Menu this time.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
+wait-idle
+shot i2-install-beside-01-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Install DuffOS" 10
+wait-serial "setup| disks: QEMU HARDDISK (1.5 GB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| ways: Use the whole disk | Install beside what is there | (Repair the DuffOS that is there) There is no DuffOS on this disk." 20
+# What takes nothing from anybody is chosen already, with all the room there is.
+wait-serial "setup| chosen: beside, 1.3 GB from sector 305152 on" 10
+wait-idle
+shot i2-install-beside-02-how
+mouse-to 577 352
+mouse-drag-to 380 352
+wait-serial "setup| chosen: beside, {n} MB from sector 305152 on" 10
+wait-idle
+shot i2-install-beside-03-size
+key ret
+wait-serial "setup| plan: DuffOS goes into the free room of " 20
+wait-serial "setup| plan: Every partition that is on the disk stays as it is, with all its files." 10
+wait-serial "setup| plan: The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes." 10
+wait-serial "setup| plan: A new partition of {n} MB is made for DuffOS {n} and your files." 10
+wait-serial "setup| plan: At every start you have 5 seconds to choose another system (Windows)." 10
+wait-serial "setup| plan: Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there." 10
+wait-serial "setup| after: EFI partition 100 MB | volume of Windows 16.0 MB | volume of Windows 32.0 MB | new DuffOS {n} {n} MB | free " 10
+wait-idle
+shot i2-install-beside-04-ready
+# The keyboard is on the plan, so whoever still holds Enter down begins nothing.
+key ret
+key ret
+key end
+wait-idle
+shot i2-install-beside-05-rest-of-the-plan
+reject-serial "[ INFO ] Installing DuffOS"
+key tab
+key tab
+key ret
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (beside what is there, {n} MB)" 20
+wait-serial "[  OK  ] Wrote the partition table of disk 1" 200
+wait-serial "[  OK  ] Entered DuffOS into the firmware (Boot{n}, the first)" 60
+wait-serial "setup| says: DuffOS is installed. " 20
+wait-idle
+shot i2-install-beside-06-installed
+# Later.
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "4 partitions"
+host-same-outside "EFI system partition" "DuffOS"
+host-same-files "EFI system partition"
+host-same "Microsoft reserved partition"
+host-same "Basic data partition"

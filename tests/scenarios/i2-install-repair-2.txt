@@ -1,0 +1,14 @@
+# A DuffOS that did not start any more, part 2 of 2: it does.
+option media target
+option target-disk 700 windows+setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -1,0 +1,27 @@
+# Beside Windows, part 2 of 3: the medium is gone. DuffOS starts by itself after the five
+# seconds in which somebody could choose Windows. The clock of the computer has the local
+# time, as Windows keeps it. Nothing of Windows has changed after that either.
+option media target
+option target-disk 1500 windows
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "Showing the choices: they are shown at every start" 60
+wait-serial "Windows Boot Manager" 10
+wait-serial "Nobody has chosen anything" 20
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reg system/clock/hardware"
+wait-serial "shell| system/clock/hardware = local" 20
+wait-serial "shell? /> " 20
+line "echo beside others > Home/diary.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-file "/Home/diary.txt" "beside others"
+host-same-outside "EFI system partition" "DuffOS"
+host-same-files "EFI system partition"

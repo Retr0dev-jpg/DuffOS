@@ -1,0 +1,35 @@
+# The USB disk that DuffOS is being installed on is pulled out. The program says what is so
+# now, and looks at the disks again: none is left. A disk that comes later shows by itself.
+option media iso
+option target-disk 600 usb
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU QEMU HARDDISK (600 MB): empty" 60
+monitor "block_set_io_throttle target 0 0 6000000 0 0 0"
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+key ret
+wait-serial "setup| after: " 20
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?" 10
+key left
+key ret
+wait-serial "setup| step: Copying the files" 60
+usb-unplug target
+wait-serial "setup| says: DuffOS was not installed. " 60
+wait-idle
+shot i2-install-unplugged-01-failed
+key ret
+wait-serial "setup| disks: none" 60
+wait-idle
+shot i2-install-unplugged-02-no-disk
+key esc
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

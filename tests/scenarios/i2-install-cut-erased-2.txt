@@ -1,0 +1,34 @@
+# The power fails while a disk is erased, part 2 of 3: the computer does not start from the
+# disk, and says so. From the medium the disk is there, with nothing on it, and DuffOS is
+# installed on it once more.
+option media iso
+option target-disk 700 linux
+option keep-image
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (700 MB): " 60
+wait-idle
+shot i2-install-cut-erased-02-disks
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) " 20
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} {n} MB" 20
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (700 MB)" 10
+key left
+key ret
+wait-serial "setup| says: DuffOS is installed. " 300
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table target "2 partitions"

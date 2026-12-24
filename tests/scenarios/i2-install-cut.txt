@@ -1,0 +1,24 @@
+# The power fails while DuffOS is installed beside Windows, part 1 of 4: the files are being
+# copied. The partition table is the one of before, and so is everything of Windows.
+option media iso
+option target-disk 900 windows
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
+monitor "block_set_io_throttle target 0 0 6000000 0 0 0"
+key ret
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+key ret
+wait-serial "setup| after: " 20
+key tab
+key tab
+key ret
+wait-serial "setup| step: Copying the files" 60
+sleep 700
+quit
+reject-serial "setup| step: Comparing the files"
+host-table target "3 partitions"
+host-same "EFI system partition"
+host-same "Microsoft reserved partition"
+host-same "Basic data partition"

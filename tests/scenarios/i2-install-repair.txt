@@ -1,0 +1,39 @@
+# A DuffOS that does not start any more, part 1 of 2: its kernel is gone from the EFI
+# partition. The medium it was installed from puts it in order. The plan says that files and
+# settings stay, and nothing is asked for that takes anything away.
+option media iso
+option target-disk 700 windows+setup
+option boot-files no-kernel
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (700 MB): Windows, DuffOS " 60
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) DuffOS needs {n} MB that belong to no partition, and the partitions take all of the disk. " 20
+wait-serial " | Repair the DuffOS that is there" 10
+key end
+key up
+wait-serial "setup| chosen: a repair of partition 4" 10
+wait-idle
+shot i2-install-repair-01-how
+key ret
+wait-serial "setup| plan: Your files, your programs and your settings stay." 20
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-repair-02-ready
+key tab
+key ret
+wait-serial "[ INFO ] Repairing DuffOS on disk 1 (partition 4)" 20
+wait-serial "[  OK  ] Repaired DuffOS {n} on disk 1 (" 200
+wait-serial "setup| says: DuffOS is repaired. " 20
+wait-idle
+shot i2-install-repair-03-repaired
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same "Basic data partition"

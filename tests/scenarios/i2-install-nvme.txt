@@ -1,0 +1,29 @@
+# DuffOS is installed on an NVMe disk with sectors of 4096 bytes, part 1 of 2.
+option media iso
+option target-disk 700 nvme 4096
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU NVMe Ctrl (700 MB): empty" 60
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+key ret
+wait-serial "setup| after: new EFI partition {n} MB | new DuffOS {n} {n} MB" 20
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU NVMe Ctrl (700 MB). This cannot be undone. [Erase | Cancel]" 10
+key left
+key ret
+wait-serial "setup| says: DuffOS is installed. " 300
+key right
+key ret
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "2 partitions"

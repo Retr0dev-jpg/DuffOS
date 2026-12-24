@@ -1,0 +1,98 @@
+# DuffOS is installed on an empty disk, part 1 of 3: from the live system, with the icon that
+# is on its desktop. Everything is done with the mouse. Before the disk is written to there
+# is a box to tick and one more question, and "Cancel" is what stands out there. After that
+# the person takes the medium out and restarts, as the program says.
+option media iso
+option target-disk 600
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+wait-log "icons| /Home/Desktop: 8 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin, Install DuffOS)" 20
+# The windows that are open at a start lie on the icon.
+key meta_l-d
+wait-idle
+shot i2-install-disk-01-desktop
+mouse-to 1215 660
+mouse-double-click
+wait-serial "icons| started /System/Apps/setup.app" 10
+wait-serial "setup| disks: QEMU HARDDISK (600 MB): empty" 60
+wait-idle
+shot i2-install-disk-02-where
+# Next.
+mouse-to 558 487
+mouse-click
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) There is nothing on this disk. | (Repair the DuffOS that is there) There is no DuffOS on this disk." 20
+wait-serial "setup| chosen: the whole disk" 10
+wait-idle
+shot i2-install-disk-03-how
+# What cannot be done cannot be chosen.
+mouse-to 300 385
+mouse-click
+mouse-to 466 487
+mouse-click
+wait-serial "setup| plan: This disk is empty, so nothing is lost." 20
+wait-serial "setup| plan: A new EFI partition of 200 MB is made for the files that start DuffOS." 10
+wait-serial "setup| plan: A new partition of 398 MB is made for DuffOS {n} and your files." 10
+wait-serial "setup| plan: The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one." 10
+wait-serial "setup| plan: The computer starts DuffOS first from then on." 10
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 10
+expect-serial "[ INFO ] Install DuffOS (program {n}) may write to sectors 0 to "
+wait-idle
+shot i2-install-disk-04-ready
+# Nobody has agreed yet, so the button does nothing.
+mouse-to 440 487
+mouse-click
+wait-idle
+reject-serial "dialog| Erase this disk?"
+mouse-to 100 450
+mouse-click
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+mouse-to 440 487
+mouse-click
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (600 MB). This cannot be undone. [Erase | Cancel]" 10
+wait-idle
+shot i2-install-disk-05-sure
+# Cancel: nothing has happened.
+mouse-to 542 343
+mouse-click
+wait-serial "dialog| answer: Cancel" 10
+wait-idle
+reject-serial "[ INFO ] Installing DuffOS"
+mouse-to 440 487
+mouse-click
+wait-serial "dialog| Erase this disk?" 10
+wait-idle
+mouse-to 450 343
+mouse-click
+wait-serial "dialog| answer: Erase" 10
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (whole disk)" 20
+wait-serial "setup| step: Preparing the disk" 20
+wait-serial "[  OK  ] Made the volume of DuffOS on disk 1" 60
+wait-serial "setup| step: Copying the files" 20
+wait-serial "setup| step: Comparing the files" 120
+wait-serial "[  OK  ] Copied the files to disk 1 and compared their sums" 120
+wait-serial "[  OK  ] Wrote the files that start DuffOS to the EFI partition of disk 1" 60
+wait-serial "[  OK  ] Wrote the partition table of disk 1" 60
+wait-serial "[  OK  ] Entered DuffOS into the firmware (Boot{n}, the first)" 60
+wait-serial "[  OK  ] Installed DuffOS {n} on disk 1 ({n} files copied)" 20
+wait-serial "setup| says: DuffOS is installed. From now on the computer starts DuffOS from this disk. Take out the medium you started the computer from, and restart. [Restart now | Later]" 20
+wait-idle
+shot i2-install-disk-06-installed
+monitor "eject -f cd0"
+mouse-to 542 487
+mouse-click
+wait-serial "DuffOS boot manager {n}" 120
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "[  OK  ] This start was told to use the volume on disk 0" 60
+wait-serial "shell? /> " 120
+# The icon that installs belongs to the medium.
+wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "2 partitions"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 0"
+host-file "/EFI/DUFFOS/start.txt" "entry = done"

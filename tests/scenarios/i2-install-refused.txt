@@ -1,0 +1,93 @@
+# What the installation leaves alone, and what it says about it: the stick the computer was
+# started from, a disk that Windows uses together with others, one with BitLocker, one whose
+# partition table is damaged, one without room beside Windows, and one that is too small. The
+# program is asked about each of them, and nothing is written to any.
+option media iso-as-disk
+option disk-bus usb
+option target-disk 700 dynamic
+option target-disk 900 bitlocker
+option target-disk 900 damaged nvme
+option target-disk 600 windows usb
+option target-disk 128 usb
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+# Those that cannot be chosen come last.
+wait-serial "setup| disks: " 60
+expect-serial "QEMU HARDDISK (900 MB): Windows, 2 more partitions"
+expect-serial "QEMU NVMe Ctrl (900 MB): a damaged partition table"
+expect-serial "QEMU QEMU HARDDISK (600 MB): Windows, 2 more partitions"
+expect-serial "QEMU QEMU HARDDISK (128 MB): empty"
+expect-serial "QEMU HARDDISK (700 MB): Windows uses it together with other disks."
+expect-serial ": The computer was started from this disk."
+wait-idle
+shot i2-install-refused-01-disks
+# BitLocker: only the whole disk, and nothing is chosen, so Enter does nothing.
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) A part of this disk is encrypted with BitLocker, and Windows can ask for the recovery key when another system starts first. Turn BitLocker off in Windows, and install DuffOS when Windows has finished decrypting. | (Repair the DuffOS that is there) There is no DuffOS on this disk." 20
+wait-serial "setup| chosen: nothing" 10
+key ret
+wait-idle
+shot i2-install-refused-02-bitlocker
+key backspace
+wait-serial "setup| disks: " 10
+# A damaged table.
+key down
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) The partition table of the disk is damaged. DuffOS can only be installed on it if everything on it is erased. | (Repair the DuffOS that is there) There is no DuffOS on this disk." 20
+wait-serial "setup| chosen: nothing" 10
+wait-idle
+shot i2-install-refused-03-damaged
+key backspace
+wait-serial "setup| disks: " 10
+# Windows has not left enough room.
+key down
+key ret
+wait-serial "setup| ways: Use the whole disk | (Install beside what is there) DuffOS needs 512 MB that belong to no partition, in one piece, and the largest piece has 450 MB. Another system can make room: Windows in Disk Management with \"Shrink Volume\", Linux with its program for partitions. | (Repair the DuffOS that is there) There is no DuffOS on this disk." 20
+wait-idle
+shot i2-install-refused-04-no-room
+# Somebody reads what erasing the disk would mean, and goes back.
+key up
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "setup| plan: Everything on this disk is erased: " 20
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS " 10
+wait-idle
+shot i2-install-refused-05-loss
+key backspace
+wait-serial "setup| chosen: the whole disk" 10
+key backspace
+wait-serial "setup| disks: " 10
+# Too small altogether.
+key down
+key ret
+wait-serial "setup| ways: (Use the whole disk) The disk is too small. DuffOS needs 512 MB. | (Install beside what is there) " 20
+wait-serial "setup| chosen: nothing" 10
+wait-idle
+shot i2-install-refused-06-too-small
+key backspace
+wait-serial "setup| disks: " 10
+# The others cannot be entered at all.
+key down
+wait-idle
+shot i2-install-refused-07-started-from
+key ret
+key end
+key ret
+wait-idle
+key esc
+wait-serial "setup| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "Installing DuffOS"
+reject-serial "kernel panic"
+host-on target
+host-same
+host-on target2
+host-same
+host-on target3
+host-same
+host-on target4
+host-same
+host-on target5
+host-same
