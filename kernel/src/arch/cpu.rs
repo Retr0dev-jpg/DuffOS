@@ -446,6 +446,14 @@ const CR4_SMEP: u64 = 1 << 20;
 /// CR4: the kernel never reads or writes pages a program can reach.
 const CR4_SMAP: u64 = 1 << 21;
 
+/// The register with the switches of 64-bit mode.
+pub const EFER: u32 = 0xC000_0080;
+/// EFER: there is the instruction `syscall`.
+const EFER_SYSCALL: u64 = 1 << 0;
+/// The segment that the instruction `sysenter` goes to. There is no such instruction while
+/// it is zero.
+const SYSENTER_SEGMENT: u32 = 0x174;
+
 /// What [`protect_from_programs`] switched on.
 #[derive(Clone, Copy, Debug)]
 pub struct ProgramProtection {
@@ -464,7 +472,9 @@ pub struct ProgramProtection {
 /// costs nothing. And a program is kept from asking the CPU where the tables of
 /// the kernel are, which would help it to find what it is not to know, and from
 /// changing where FS and GS point, which it has to tell the kernel, so that each
-/// thread gets back what it had.
+/// thread gets back what it had. Nor is there any way into the kernel but interrupts: the
+/// two instructions that are others lead to where the firmware has said, if it has used them,
+/// in ring 0, and with the page tables and the stack of the program.
 pub fn protect_from_programs() -> ProgramProtection {
     let features = if cpuid(0, 0).eax >= 7 { cpuid(7, 0) } else { CpuidResult::default() };
     let protection = ProgramProtection {
@@ -487,5 +497,11 @@ pub fn protect_from_programs() -> ProgramProtection {
     // cannot make a kernel access fail. The third is about programs alone, and so is
     // the one that is cleared: the kernel does not use the instructions it allows.
     unsafe { write_cr4(cr4) };
+    // SAFETY: every processor that runs 64-bit code has the first register, and the kernel does
+    // not use the instruction. Not every one needs to have the second.
+    unsafe {
+        wrmsr(EFER, rdmsr(EFER) & !EFER_SYSCALL);
+        try_wrmsr(SYSENTER_SEGMENT, 0);
+    }
     protection
 }

@@ -110,7 +110,6 @@ pub const MAX_USER_SPACES: usize = crate::user::MAX_PROGRAMS + 8;
 const CR0_WRITE_PROTECT: u64 = 1 << 16;
 const CR4_PAGE_GLOBAL: u64 = 1 << 7;
 const CR4_LA57: u64 = 1 << 12;
-const MSR_EFER: u32 = 0xC000_0080;
 const EFER_NXE: u64 = 1 << 11;
 const MSR_PAT: u32 = 0x277;
 /// PAT with entry 1 changed from write-through to write-combining; all other
@@ -614,7 +613,7 @@ pub unsafe fn activate_on_this_cpu() {
         if USES_PAT.load(Ordering::Relaxed) {
             cpu::wrmsr(MSR_PAT, PAT_WITH_WRITE_COMBINING);
         }
-        cpu::wrmsr(MSR_EFER, cpu::rdmsr(MSR_EFER) | no_execute_in_efer());
+        cpu::wrmsr(cpu::EFER, cpu::rdmsr(cpu::EFER) | no_execute_in_efer());
         cpu::write_cr0(cpu::read_cr0() | CR0_WRITE_PROTECT);
         cpu::write_cr3(kernel_root());
         cpu::write_cr4(cpu::read_cr4() & !CR4_PAGE_GLOBAL);

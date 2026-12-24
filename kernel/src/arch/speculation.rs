@@ -39,7 +39,7 @@ use core::sync::atomic::Ordering;
 
 use duffos_kcore::speculation::{self, Branch, Cpu, Lfence, Measures, Remedy};
 
-use super::cpu::{self, IrqGuard};
+use super::cpu::{self, EFER, IrqGuard};
 use super::gate::{self, GuardedBranches};
 use super::gdt::KERNEL_DATA_SELECTOR;
 use super::percpu::{self, PerCpu};
@@ -72,9 +72,7 @@ const DE_CFG: u32 = 0xC001_1029;
 /// `lfence` waits.
 const LFENCE_WAITS: u64 = 1 << 1;
 
-/// Extensions; the kernel's own bits in it are set with the page tables.
-const EFER: u32 = 0xC000_0080;
-/// AMD: automatic IBRS.
+/// AMD, in the register EFER: automatic IBRS.
 const AUTOMATIC_IBRS: u64 = 1 << 21;
 
 /// Bits of `PerCpu::forget`: what [`switch`] has to do, and [`before_halt`].
