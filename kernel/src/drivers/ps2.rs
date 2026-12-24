@@ -613,6 +613,7 @@ fn keyboard_byte(state: &mut State, byte: u8, now: u64) -> Events {
     };
     let events = keyboard.feed(byte);
     let leds = keyboard.leds();
+    input::set_lights(leds);
     if state.led_update == LedUpdate::Idle && leds != state.leds_shown {
         begin_led_update(state, leds, now);
     }

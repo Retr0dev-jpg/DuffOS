@@ -199,7 +199,9 @@ impl KeyboardState {
         let Self { keys, layout, typematic, .. } = self;
         keys.report(report, &mut |change| {
             typematic.change(change, now);
-            layout.key_by_usage(change.usage, change.pressed).map(Event::Key).for_each(input::push);
+            let events = layout.key_by_usage(change.usage, change.pressed);
+            input::set_lights(layout.leds());
+            events.map(Event::Key).for_each(input::push);
         });
     }
 

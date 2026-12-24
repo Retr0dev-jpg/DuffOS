@@ -4,9 +4,14 @@
 //! The drivers put events in from their interrupt handlers; the desktop
 //! takes them out and decides which window they belong to. Whatever hardware
 //! the events come from (PS/2 or USB), nothing behind this queue has to know.
+//!
+//! What somebody types may be a password. So nothing of a key stays in the queue
+//! once it was taken out: something else is written over it at once.
+
+use core::sync::atomic::{AtomicU8, Ordering};
 
 pub use duffos_hid::Control;
-use duffos_kcore::keyboard::KeyEvent;
+use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers, led};
 use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 
 use crate::random;
@@ -32,6 +37,29 @@ pub enum Event {
     Control(Control),
 }
 
+/// What stands in a place of the queue that no event is in. It is a key, so that
+/// each part of a key that was there before has something else written over it.
+const NOTHING: Event = Event::Key(KeyEvent {
+    key: Key::Character('\0'),
+    pressed: false,
+    modifiers: Modifiers { shift: false, ctrl: false, alt: false },
+    character: Some('\0'),
+});
+
+/// The lights of the keyboard that was used last, as the bits of [`led`].
+static LIGHTS: AtomicU8 = AtomicU8::new(0);
+
+/// Says which lights a keyboard is to have after a key. Called by its driver
+/// before the key goes into the queue.
+pub fn set_lights(lights: u8) {
+    LIGHTS.store(lights, Ordering::Relaxed);
+}
+
+/// Whether Caps Lock is on, on the keyboard that was used last.
+pub fn is_caps_lock_on() -> bool {
+    LIGHTS.load(Ordering::Relaxed) & led::CAPS_LOCK != 0
+}
+
 impl Event {
     /// The buttons that are held down as of this event, if it is about them.
     fn buttons(&self) -> Option<Buttons> {
@@ -44,7 +72,8 @@ impl Event {
 }
 
 struct Queue {
-    events: [Option<Event>; CAPACITY],
+    /// [`NOTHING`] where no event waits.
+    events: [Event; CAPACITY],
     /// Test builds only: when each of them came.
     #[cfg(feature = "test-mirror")]
     came: [u64; CAPACITY],
@@ -65,7 +94,7 @@ struct Queue {
 static QUEUE: SpinLock<Queue> = SpinLock::new(
     "input-queue",
     Queue {
-        events: [None; CAPACITY],
+        events: [NOTHING; CAPACITY],
         #[cfg(feature = "test-mirror")]
         came: [0; CAPACITY],
         head: 0,
@@ -83,7 +112,14 @@ impl Queue {
         if self.len == 0 {
             return None;
         }
-        self.events[(self.head + self.len - 1) % CAPACITY].as_mut()
+        Some(&mut self.events[(self.head + self.len - 1) % CAPACITY])
+    }
+
+    /// Throws away whatever waits.
+    fn clear(&mut self) {
+        self.events = [NOTHING; CAPACITY];
+        self.head = 0;
+        self.len = 0;
     }
 }
 
@@ -91,8 +127,7 @@ impl Queue {
 /// not kept: nobody was there to act on it.
 pub fn start() {
     let mut queue = QUEUE.lock();
-    queue.head = 0;
-    queue.len = 0;
+    queue.clear();
     queue.buttons = Buttons::NONE;
     queue.buttons_before = Buttons::NONE;
     queue.accepting = true;
@@ -104,8 +139,7 @@ pub fn start() {
 pub fn stop() -> u64 {
     let mut queue = QUEUE.lock();
     queue.accepting = false;
-    queue.head = 0;
-    queue.len = 0;
+    queue.clear();
     queue.consumer = None;
     queue.dropped
 }
@@ -139,7 +173,7 @@ pub fn push(event: Event) {
                 return;
             }
             let slot = (queue.head + queue.len) % CAPACITY;
-            queue.events[slot] = Some(event);
+            queue.events[slot] = event;
             #[cfg(feature = "test-mirror")]
             {
                 queue.came[slot] = crate::gui::timing::now();
@@ -164,11 +198,11 @@ pub fn pop() -> Option<Event> {
         return None;
     }
     let head = queue.head;
-    let event = queue.events[head].take();
+    let event = core::mem::replace(&mut queue.events[head], NOTHING);
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::looks_at(queue.came[head]);
     queue.head = (head + 1) % CAPACITY;
     queue.len -= 1;
-    event
+    Some(event)
 }
 
