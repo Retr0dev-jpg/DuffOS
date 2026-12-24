@@ -1355,6 +1355,27 @@ fn a_journal_that_was_read_once_is_enough() {
     }
 }
 
+/// How far it is has to say something while all the nodes are read, which is
+/// what takes long on a large volume.
+#[test]
+fn a_check_is_not_at_its_end_before_it_is() {
+    let mut case = Case::new(&small_volume());
+    case.change("/pieces", |node| node[MODE + 1] = 1);
+    for repair in [false, true] {
+        let (disk, state) = bad_disk(&case.raw, State::default());
+        let mut volume = Duff::mount(disk, clock).unwrap();
+        // Nothing is known of the damage before the first look has found it.
+        assert!(!volume.needs_check());
+        state.borrow_mut().read.clear();
+        let mut said = Vec::new();
+        volume.check(repair, &mut |now| said.push((now, state.borrow().read.len()))).unwrap();
+        let all = state.borrow().read.len();
+        // The first look leaves most of the nodes out.
+        let late = said.iter().filter(|(_, read)| *read > all / 2).count();
+        assert!(late > said.len() / 3, "{said:?} of {all}");
+    }
+}
+
 #[test]
 fn a_superblock_that_is_damaged_later_is_written_anew() {
     let base = small_volume();

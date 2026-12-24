@@ -263,15 +263,24 @@ impl<D: BlockDevice> Duff<D> {
         let layout = self.store.layout;
         let none = Change::default();
         survey.claim_fixed(&layout);
+        let mut damaged_map = 0;
         for block in layout.node_blocks() {
             progress.at(block - layout.node_table, layout.node_blocks().len() as u32);
             let first = (block - layout.node_table) * NODES_IN_BLOCK;
             // The eight of one block share a byte of the map.
             let map = layout.node_map + first / MAP_BITS;
-            let marked = self.store.view(&none, map, Part::Map(NODES)).map(|map| {
-                map[MAP_HEAD + (first % MAP_BITS / 8) as usize]
-            });
-            let marked = survey.sound(marked)?;
+            let marked = if map == damaged_map {
+                None
+            } else {
+                let marked = self.store.view(&none, map, Part::Map(NODES)).map(|map| {
+                    map[MAP_HEAD + (first % MAP_BITS / 8) as usize]
+                });
+                survey.sound(marked)?
+            };
+            if marked.is_none() {
+                // It is not kept in memory, and thousands of blocks ask for it.
+                damaged_map = map;
+            }
             if marked == Some(0) && !all {
                 continue;
             }

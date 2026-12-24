@@ -109,6 +109,11 @@ impl Progress<'_> {
             (self.say)(now);
         }
     }
+
+    fn end(&mut self) {
+        self.to = 1000;
+        self.at(1, 1);
+    }
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -144,7 +149,10 @@ impl<D: BlockDevice> Duff<D> {
         let mut progress = Progress { say, said: 0, from: 0, to: 0 };
         let end = if repair { 800 } else { 1000 };
         let all = known.is_some() || self.needs_check();
-        let mut survey = self.examine(all, known, end, &mut progress)?;
+        // If something is wrong all of it is gone through once more, and that is
+        // what takes long.
+        let first = if all { end } else { end / 2 };
+        let mut survey = self.examine(all, known, first, &mut progress)?;
         if survey.damage.is_some() && !all {
             survey = self.examine(true, known, end, &mut progress)?;
         }
@@ -154,7 +162,7 @@ impl<D: BlockDevice> Duff<D> {
                 self.read_only.get_or_insert(FsError::Corrupt(what));
                 self.journal.mark_damaged();
             }
-            progress.at(1, 1);
+            progress.end();
             return Ok(report);
         }
         if survey.has_no_room {
@@ -178,8 +186,7 @@ impl<D: BlockDevice> Duff<D> {
             self.mend(&mut survey, true, &mut progress)?;
         }
         self.end_repair()?;
-        progress.to = 1000;
-        progress.at(1, 1);
+        progress.end();
         Ok(report)
     }
 
