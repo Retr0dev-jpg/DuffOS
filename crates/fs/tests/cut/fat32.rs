@@ -311,15 +311,42 @@ fn is_wrong(
     catch_unwind(AssertUnwindSafe(|| session.each_cut(order, look))).map_or(true, |found| found.is_err())
 }
 
+/// What holds for whoever reads a volume without checking it first, as the firmware does
+/// that starts the boot manager: while a file takes the name of another one, there is the
+/// old one under that name or the new one, and it is whole.
+fn whole_without_a_check(moment: &Moment<'_>, left: &Contents) -> Result<(), String> {
+    let (Some(Step::Replace(_, path)), Some(after)) = (moment.step(), moment.after()) else {
+        return Ok(());
+    };
+    if file(moment.before(), path).is_none() {
+        // The name is a new one, and nobody can have relied on it.
+        return Ok(());
+    }
+    let mut volume = Fat32::mount(CutDisk::new(left.clone()), running_clock).map_err(|error| error.to_string())?;
+    let mut contents = vec![0; volume.metadata(path).map_err(|error| format!("{path}: {error}"))?.size as usize];
+    let read = volume.read_at(path, 0, &mut contents).map_err(|error| format!("{path}: {error}"))?;
+    contents.truncate(read);
+    let is_one = [moment.before(), after].into_iter().any(|tree| file(tree, path) == Some(&contents[..]));
+    is_one.then_some(()).ok_or_else(|| format!("{path} holds something else"))
+}
+
+#[test]
+fn a_file_that_takes_the_name_of_another_is_whole_for_who_checks_nothing() {
+    session(story()).each_cut(Order::Any, &mut |moment, left| whole_without_a_check(moment, &left)).unwrap();
+}
+
 #[test]
 fn a_flush_that_is_forgotten_is_missed() {
     let session = session(story());
     let flushes = session.flushes();
-    // One for each mark, one for each sync, two for each settling.
-    assert_eq!(flushes.len(), 3 + 3 + 2 * 2);
+    // One for each mark, one for each sync, two for each settling, one for each file that
+    // takes the name of another.
+    assert_eq!(flushes.len(), 3 + 3 + 2 * 2 + 2);
     for flush in flushes {
-        let missed =
-            is_wrong(&session.without_flush(flush), Order::Any, &mut |moment, left| said_to_be_damaged(moment, &left, &mut 0));
+        let missed = is_wrong(&session.without_flush(flush), Order::Any, &mut |moment, left| {
+            said_to_be_damaged(moment, &left, &mut 0)?;
+            whole_without_a_check(moment, &left)
+        });
         assert!(missed, "nothing is wrong without the flush {flush}, during \"{}\"", session.step_of(flush));
     }
 }

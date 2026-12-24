@@ -1197,6 +1197,11 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         // takes the old ones their only name. Then the first name goes, and
         // last the clusters of the old contents, which nothing leads to by
         // now. In between, the check finds two names (see `check`).
+        //
+        // The disk is free to do what comes after the flush in any order, but not
+        // before the name leads to the new contents: it would lead to clusters that
+        // are free. Whoever checks the volume could put that right; the firmware,
+        // which reads the boot manager from one, checks nothing.
         let mut carried = [0u8; SLOT_SIZE];
         carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
         let taken_over = if same_folder {
@@ -1204,7 +1209,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         } else {
             self.take_over(&mut target, &old, &carried)
         };
-        let replaced = taken_over.and_then(|()| self.erase_entry(&mut source, &entry));
+        let replaced = taken_over
+            .and_then(|()| Ok(self.device.flush()?))
+            .and_then(|()| self.erase_entry(&mut source, &entry));
         if replaced.is_err() {
             self.doubt(entry.first_cluster);
         }
