@@ -583,9 +583,10 @@ text is in that. It reads what `duffos-print` writes, and no other PDF.
 
 **PDF documents.** Those in `tests/files/pdf` are made by `make.py` beside
 them, which needs `reportlab` and `pypdf`; they are in the repository so that
-nobody else needs the two. `a9-pdf-samples` takes the ones that the tests of the library
-have, in `DuffOS Apps`. The places of the links and of the words are written
-down in the scenarios: a guide that is made anew wants them looked up again.
+nobody else needs the two. `a9-pdf-samples` takes the ones that the tests of
+the library have, in `DuffOS Apps`. The places of the links and of the words
+are written down in the scenarios: a guide that is made anew wants them looked
+up again.
 
 **Room on the computer.** A machine whose image cannot be written because the
 disk of the computer is full does not fail: QEMU stops it without a word, and
