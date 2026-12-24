@@ -22,8 +22,9 @@ wait-serial "shell| faults: removing it: done" 10
 wait-serial "shell| faults: every answer was the expected one, and I am still here." 10
 wait-serial "shell? /> " 10
 
-line "sync now"
-wait-serial "shell| sync: unexpected argument \"now\" (usage: sync)" 10
+line "sync now; sync /tmp now"
+wait-serial "shell| sync: now: no such file or folder" 10
+wait-serial "shell| sync: unexpected argument \"now\" (usage: sync [path])" 10
 wait-serial "shell? /> " 10
 line "echo this one is safe > /tmp/safe.txt"
 wait-serial "shell? /> " 10

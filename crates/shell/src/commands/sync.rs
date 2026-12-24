@@ -27,7 +27,10 @@ fn sync(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         [] => {}
         [shown] => {
             let path = shell.resolve(shown).map_err(|error| failed(output, shown, &error))?;
-            return output.env().sync(&path).map_err(|error| failed(output, shown, &error));
+            // The system takes any path. But whoever has mistyped one, or takes the word for
+            // something else, is not to believe that it was about what they had in mind.
+            let done = output.env().metadata(&path).and_then(|_| output.env().sync(&path));
+            return done.map_err(|error| failed(output, shown, &error));
         }
         [_, second, ..] => return Err(unexpected(output, second)),
     }

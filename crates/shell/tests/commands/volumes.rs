@@ -281,7 +281,9 @@ fn a_sync_is_about_one_volume_or_about_all() {
     two.is_open = true;
     two.quiet(&mut shell, "sync");
     assert_eq!((two.root.syncs, two.stick.syncs), (2, 1));
-    two.quiet(&mut shell, "sync /Volumes/STICK/whatever");
+    two.quiet(&mut shell, "sync /Volumes/STICK");
+    assert_eq!((two.root.syncs, two.stick.syncs), (2, 2));
+    assert_eq!(two.run(&mut shell, "sync /Volumes/STICK/a"), "sync: /Volumes/STICK/a: no such file or folder\n");
     assert_eq!((two.root.syncs, two.stick.syncs), (2, 2));
     two.stick.writes_left = Some(0);
     assert_eq!(two.run(&mut shell, "sync"), "sync: /Volumes/STICK: disk error (device reported an error)\n");
