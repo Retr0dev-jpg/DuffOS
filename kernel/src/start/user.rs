@@ -35,7 +35,7 @@ pub fn start_user_space() {
     log_ok!("Guarded against speculation ({})", space.measures);
     if gate::splits_tables() {
         log_info!(
-            "Programs run without the kernel in their page tables, but for {} pages that lead into it",
+            "Programs run without the kernel in their page tables, but for {} pages that lead into it (and one for each further processor)",
             gate::parts().map(|(_, pages, _)| pages).sum::<usize>()
         );
     }

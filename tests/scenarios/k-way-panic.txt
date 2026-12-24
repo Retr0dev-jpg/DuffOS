@@ -8,11 +8,16 @@ wait-serial "[  OK  ] Started 3 further processors" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program " 30
 line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program " 30
 line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program " 30
 line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program " 30
 line "crash detached /samples/faults.app loop"
-sleep 3000
+wait-serial "[  OK  ] Started Faults (program " 30
+sleep 1000
 monitor "nmi"
 wait-serial "*** DuffOS kernel panic ***" 20
 wait-serial "Reason:   Non-maskable interrupt (NMI) - CPU exception 2, error code 0x0" 10

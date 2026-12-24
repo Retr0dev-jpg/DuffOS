@@ -6,8 +6,9 @@ option features test-mirror,crash-test,start-windows
 wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for 7 pages that lead into it" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-line "crash way nmis 8 2"
-sleep 1500
+line "crash way nmis 12 2"
+# Before that, or after the twelve seconds, an NMI stops the system.
+wait-serial "[ INFO ] NMIs come back for the next 12000 ms" 30
 monitor "nmi"
 sleep 70
 monitor "nmi"

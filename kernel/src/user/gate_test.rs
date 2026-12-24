@@ -134,6 +134,8 @@ fn send_nmis(milliseconds: u16) -> Result<u64, Error> {
         counter.store(0, Ordering::Relaxed);
     }
     EXPECTED.store(true, Ordering::Release);
+    // Whoever sends some from outside has to wait for this: before it, one stops the system.
+    log_info!("NMIs come back for the next {milliseconds} ms");
     let is_there = |number: usize| ARRIVED[number].load(Ordering::Acquire) >= SENT[number].load(Ordering::Relaxed);
     let end = Deadline::after_ms(milliseconds as u64);
     while !end.expired() {
