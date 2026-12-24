@@ -1,0 +1,206 @@
+# Phase 7, step 5.5: the panel of the system and the desktop behind it. While it is there no
+# key and no click does anything to a window or to the desktop, and no program learns of
+# one. Whatever the user was doing when it came is over: a menu and the lists are closed,
+# a window that was being moved stays where it is, and what was carried is let go of.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+wait-log "icons| /Home/Desktop: 7 icons" 20
+
+# Every key that means something to the desktop or to the window in front, and the mouse on
+# a window, on the taskbar and on the desktop. The program has asked and waits.
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 20
+wait-aside "desktop| focus none" 10
+sleep 1000
+key alt-tab
+key alt-f4
+key ctrl-esc
+key ctrl-shift-esc
+key meta_l
+key meta_l-d
+key meta_l-n
+key meta_l-left
+key meta_l-up
+key ctrl-alt-d
+key menu
+key shift-f10
+key ctrl-c
+type "abc"
+mouse-to 300 142
+mouse-double-click
+mouse-right-click
+mouse-to 800 298
+mouse-drag-to 500 200
+mouse-to 1067 779
+mouse-click
+mouse-to 40 779
+mouse-click
+mouse-to 1215 130
+mouse-double-click
+mouse-wheel -1
+wait-idle
+reject-serial "desktop| menu"
+reject-serial "desktop| history"
+reject-serial "desktop| press"
+reject-serial "desktop| preview"
+reject-serial "desktop| switch"
+reject-serial "desktop| window 1 frame"
+reject-serial "desktop| window 2 frame"
+reject-serial "windows put away"
+reject-serial "sign says"
+reject-serial "window 1 closed"
+reject-serial "window 2 closed"
+reject-serial "window 3"
+shot s5-guard-desktop-1-nothing-happens
+# A click is one only where it began: not on what is under the panel, nor beside a button.
+# The answer is taken from the one that says so.
+key tab
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "guard| the answer is yes" 10
+wait-serial "shell? /> " 20
+wait-idle
+line "echo none of it came through"
+wait-serial "shell! echo none of it came through\nshell| none of it came through\nshell? /> " 20
+
+# The key that has answered is still held: it repeats, and the prompt gets none of that. Nor
+# does it get what is typed behind the password.
+line "crash guard allow"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key-down ret
+wait-serial "guard| the answer is yes" 20
+sleep 2500
+key-up ret
+line "echo once"
+wait-serial "shell! echo once\nshell| once\nshell? /> " 20
+reject-serial "shell! \n"
+# (This is what an Enter that gets there looks like.)
+key ret
+wait-serial "shell! \n" 10
+wait-serial "shell? /> " 10
+
+# The menu of a folder is open.
+line "crash guard in 5 allow"
+wait-serial "shell? /> " 20
+mouse-to 300 400
+mouse-right-click
+wait-serial "desktop| menu at 300 400: " 10
+wait-serial "desktop| menu closed" 20
+wait-serial "guard| administrator: " 20
+sleep 1000
+wait-idle
+shot s5-guard-desktop-2-was-menu
+key esc
+wait-aside "guard| the answer is no" 10
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+# The list of the notices.
+line "crash guard in 5 allow"
+wait-serial "shell? /> " 20
+key meta_l-n
+wait-serial "desktop| history at " 10
+wait-serial "desktop| history closed" 20
+wait-serial "guard| administrator: " 20
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+
+# A window that is being moved stays where it is, and goes to no edge of the screen.
+wait-idle
+line "crash guard in 8 allow"
+wait-serial "shell? /> " 20
+mouse-to 800 298
+mouse-down
+mouse-to 700 198
+mouse-to 0 398
+wait-serial "desktop| outline at 0 0 640 756 left" 10
+wait-serial "desktop| outline closed" 20
+wait-serial "guard| administrator: " 20
+mouse-to 640 100
+mouse-up
+sleep 1500
+wait-idle
+shot s5-guard-desktop-3-was-moved
+key esc
+wait-serial "guard| the answer is no" 10
+reject-serial "desktop| window 2 frame 0 0 640 756 left"
+wait-idle
+
+# The button that closes a window is held.
+line "crash guard in 5 allow"
+wait-serial "shell? /> " 20
+mouse-to 724 40
+mouse-down
+wait-serial "guard| administrator: " 20
+sleep 1000
+mouse-up
+mouse-to 100 100
+key esc
+wait-serial "guard| the answer is no" 10
+reject-serial "window 1 closed"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+
+# An icon of the desktop is carried to a window.
+line "crash guard in 8 allow"
+wait-serial "shell? /> " 20
+mouse-to 1215 130
+mouse-down
+mouse-to 1000 200
+mouse-to 500 400
+wait-serial "desktop| carrying from the desktop: Home" 10
+wait-serial "desktop| the carrying was called off: the system has something to ask" 20
+wait-serial "guard| administrator: " 20
+mouse-up
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+reject-serial "desktop| dropped"
+mouse-to 200 398
+mouse-click
+wait-serial "desktop| focus 2" 10
+wait-idle
+
+# Two programs ask at the same time: the second question comes when the first is over. And that
+# one is over because the program that has asked is ended.
+line "crash detached /System/Apps/prompt.app"
+wait-serial "desktop| focus 3" 30
+wait-idle
+line "crash guard in 25 permission"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "crash guard in 8 allow"
+wait-serial "shell? /> " 20
+line "sleep 30"
+line "crash program"
+wait-serial "guard| administrator: " 40
+type "Quark-7-"
+wait-serial "field filled" 10
+wait-serial "guard| permission: knock (" 90
+wait-log "desktop| notice: Command Prompt was closed by the system" 20
+wait-idle
+shot s5-guard-desktop-4-next
+reject-memory "Quark-7-"
+key esc
+wait-aside "guard| the answer is no" 20
+wait-serial "guard| closed" 20
+
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "[  OK  ] Stopped guard (9 questions since boot)" 60
+wait-exit 60
+reject-serial "Quark"
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

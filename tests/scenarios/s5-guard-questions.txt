@@ -5,8 +5,8 @@
 # the password; and nothing of what was typed in the log or left in the memory. The pictures
 # are there to be looked at.
 option features test-mirror,crash-test,start-windows
-wait-serial "[  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)" 120
 wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)" 20
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 
@@ -17,7 +17,7 @@ wait-serial "guard| administrator: Settings (Change the size of the screen), Ann
 wait-aside "desktop| focus none" 10
 sleep 1500
 wait-idle
-shot s5-guard-01-allow
+shot s5-guard-questions-01-allow
 key esc
 wait-serial "guard| the answer is no" 10
 wait-serial "shell| The answer was no.\nshell? /> " 20
@@ -33,13 +33,13 @@ wait-serial "field empty; \"Type the password first.\"" 10
 type "Wrong-1-Password"
 wait-serial "Anna, field filled\n" 10
 wait-idle
-shot s5-guard-02-filled
+shot s5-guard-questions-02-filled
 expect-memory "Wrong-1-Password"
 key ret
 wait-serial "Anna, field filled, busy\n" 10
 wait-serial "Anna, field empty, {n} s to wait; \"That is not the password.\"" 20
 wait-idle
-shot s5-guard-03-wrong
+shot s5-guard-questions-03-wrong
 # What is typed meanwhile stays, and Enter does nothing yet.
 type "Quark-7-Zebra"
 wait-serial "field filled, {n} s to wait\n" 10
@@ -63,7 +63,7 @@ wait-serial "guard| administrator: Settings (Change the size of the screen), Ann
 sleep 1500
 key caps_lock
 wait-idle
-shot s5-guard-04-others-caps-lock
+shot s5-guard-questions-04-others-caps-lock
 key caps_lock
 mouse-to 817 435
 mouse-click
@@ -77,7 +77,7 @@ wait-serial "guard| administrator: Settings (Change the size of the screen), Eve
 keyboard it
 type "Quark-7-Zebra"
 wait-idle
-shot s5-guard-05-others-italian
+shot s5-guard-questions-05-others-italian
 key ret
 wait-serial "guard| the answer is yes" 20
 wait-serial "shell? /> " 20
@@ -92,7 +92,7 @@ line "crash guard permission"
 wait-serial "guard| permission: knock (" 20
 sleep 1500
 wait-idle
-shot s5-guard-06-permission
+shot s5-guard-questions-06-permission
 # Enter takes the answer that changes nothing. The mouse allows it.
 key ret
 wait-serial "guard| the answer is no" 10
@@ -108,7 +108,7 @@ type "Short"
 key tab
 type "Short"
 wait-idle
-shot s5-guard-07-change-password
+shot s5-guard-questions-07-change-password
 key ret
 wait-serial "guard| the answer is yes" 20
 wait-serial "shell? /> " 20
@@ -122,7 +122,7 @@ type "Another"
 key ret
 wait-serial "\"The two passwords are not the same.\"" 10
 wait-idle
-shot s5-guard-08-new-password
+shot s5-guard-questions-08-new-password
 key esc
 wait-serial "guard| the answer is no" 10
 wait-serial "shell? /> " 20
@@ -134,7 +134,7 @@ key ret
 key ret
 wait-serial "\"An encrypted disk needs a password.\"" 10
 wait-idle
-shot s5-guard-09-disk-password
+shot s5-guard-questions-09-disk-password
 key esc
 wait-serial "guard| the answer is no" 10
 wait-serial "shell? /> " 20
@@ -144,11 +144,11 @@ wait-idle
 line "crash guard sign in"
 wait-serial "guard| sign in: Anna, field empty\n" 20
 wait-idle
-shot s5-guard-10-sign-in
+shot s5-guard-questions-10-sign-in
 key down
 wait-serial "guard| sign in: Bruno\n" 10
 wait-idle
-shot s5-guard-11-sign-in-without
+shot s5-guard-questions-11-sign-in-without
 key ret
 wait-serial "guard| the answer is yes" 20
 wait-serial "shell? /> " 20
@@ -158,7 +158,7 @@ line "crash guard lock"
 wait-log "guard| locked: Anna, field empty\n" 20
 wait-serial "shell? /> " 20
 wait-idle
-shot s5-guard-12-lock
+shot s5-guard-questions-12-lock
 line "Quark-7-Zebra"
 wait-serial "guard| closed" 20
 wait-idle
@@ -166,7 +166,7 @@ wait-idle
 line "crash guard disk"
 wait-serial "guard| disk: DuffOS, field empty\n" 20
 wait-idle
-shot s5-guard-13-disk
+shot s5-guard-questions-13-disk
 key tab
 key tab
 key tab
@@ -174,7 +174,7 @@ key ret
 wait-serial "guard| recovery key, field empty\n" 10
 type "v6w7x-8y9z2 A3B4C5D6E7F8G9H2J3K4M5N6P7Q8R9"
 wait-idle
-shot s5-guard-14-recovery-key
+shot s5-guard-questions-14-recovery-key
 key ret
 wait-serial "guard| the answer is yes" 20
 wait-serial "shell? /> " 20
@@ -185,7 +185,7 @@ wait-idle
 line "crash guard damaged"
 wait-serial "guard| notice: The list of users cannot be read.\n" 20
 wait-idle
-shot s5-guard-15-damaged
+shot s5-guard-questions-15-damaged
 # There is nothing to go on with but the two buttons.
 key esc
 key tab

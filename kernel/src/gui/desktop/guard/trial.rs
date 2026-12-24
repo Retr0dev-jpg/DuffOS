@@ -9,7 +9,6 @@ use alloc::string::String;
 use alloc::vec;
 
 use duffos_guard::panel::{Answer, PanelUser, Question, Verdict};
-use duffos_lang::tr;
 
 use crate::gui::icons::PEOPLE;
 use crate::{apps, task, time};
@@ -49,6 +48,7 @@ fn disk() -> Question {
 fn question(which: u64) -> Option<Question> {
     use crate::gui::icons::Icon;
     use duffos_guard::{asks::Asks, panel::Whose};
+    use duffos_lang::tr;
     let elevate = |who, own| Question::Elevate {
         program: String::from(tr("Settings")),
         reason: String::from("Change the size of the screen"),

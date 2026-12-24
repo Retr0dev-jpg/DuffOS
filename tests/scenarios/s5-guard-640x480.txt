@@ -1,0 +1,172 @@
+# Phase 7, step 5.5: the panel in which the system asks for passwords and permissions, on the
+# smallest screen there is: in English and light, and in Italian and dark. The pictures are there
+# to be looked at: everything has to be on the screen, and no text may be cut off. Behind a lock
+# there is room for one notice.
+option features test-mirror,crash-test,start-windows,small-screen
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+wait-idle
+
+line "crash guard allow others"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-01-allow-others
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 20
+wait-idle
+shot s5-guard-640x480-02-permission
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard change password"
+wait-serial "guard| new password: Anna, " 20
+wait-idle
+shot s5-guard-640x480-03-change-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard sign in"
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-04-sign-in
+line "Quark-7-Zebra"
+wait-serial "guard| the answer is yes" 20
+wait-idle
+line "crash guard lock"
+wait-serial "guard| locked: Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-05-lock
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 20
+wait-idle
+
+line "crash guard allow"
+wait-serial "guard| administrator: Impostazioni (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-06-allow
+sleep 1500
+key ret
+wait-idle
+shot s5-guard-640x480-06-allow-empty
+key-down caps_lock
+key-up caps_lock
+type "Wrong-1"
+key ret
+wait-serial " s to wait; " 20
+wait-idle
+shot s5-guard-640x480-06-allow-wrong
+key caps_lock
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard allow others"
+wait-serial "guard| administrator: Impostazioni (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-07-allow-others
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 20
+wait-idle
+shot s5-guard-640x480-08-permission
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard change password"
+wait-serial "guard| new password: Anna, " 20
+wait-idle
+shot s5-guard-640x480-09-change-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard new password"
+wait-serial "guard| new password: Anna, " 20
+wait-idle
+shot s5-guard-640x480-10-new-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard disk password"
+wait-serial "guard| new password: the disk, " 20
+wait-idle
+shot s5-guard-640x480-11-disk-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard sign in"
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-12-sign-in
+line "Quark-7-Zebra"
+wait-serial "guard| the answer is yes" 20
+wait-idle
+line "crash guard lock"
+wait-serial "guard| locked: Anna, field empty" 20
+wait-idle
+shot s5-guard-640x480-13-lock
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+line "crash guard disk"
+wait-serial "guard| disk: DuffOS, field empty" 20
+wait-idle
+shot s5-guard-640x480-14-disk
+line "Quark-7-Zebra"
+wait-serial "guard| the answer is yes" 20
+wait-idle
+line "crash guard recovery key"
+wait-serial "guard| recovery key, field empty" 20
+wait-idle
+shot s5-guard-640x480-15-recovery-key
+type "V6W7X8Y9Z2A3B4C5D6E7F8G9H2J3K4M5N6P7Q8R9"
+wait-idle
+shot s5-guard-640x480-15-recovery-key-typed
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-idle
+
+line "crash guard in 6 lock"
+wait-idle
+line "sleep 9; /samples/faults.app notify"
+wait-serial "guard| locked: Anna, field empty" 20
+wait-log "desktop| notices on the screen: 3 at " 40
+wait-idle
+shot s5-guard-640x480-16-notice
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+shot s5-guard-640x480-17-notices
+
+# With all that they say there is no room for three of them. The last one is a problem and
+# stays: it is there as soon as the others have gone.
+wait-serial "desktop| notices on the screen: 5 at 194 292 430 128" 60
+line "crash guard damaged"
+wait-serial "guard| notice: " 20
+wait-idle
+shot s5-guard-640x480-18-damaged
+key tab
+key ret
+wait-serial "[  OK  ] Stopped guard (17 questions since boot)" 60
+wait-exit 60
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
