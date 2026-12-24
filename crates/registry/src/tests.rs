@@ -625,7 +625,7 @@ fn a_branch_is_read_from_its_text_and_written_back() {
         }
     );
     assert_eq!(text_of_branch(&again, "system"), written);
-    assert_eq!(again.list("").unwrap(), registry.list("").unwrap());
+    assert!(again.list("").unwrap().eq(registry.list("").unwrap()));
 }
 
 #[test]
@@ -715,8 +715,8 @@ fn damaged_texts_do_no_harm() {
             "{text:?}"
         );
         assert_eq!(
-            again.list("").unwrap(),
-            registry.list("").unwrap(),
+            again.list("").unwrap().collect::<Vec<_>>(),
+            registry.list("").unwrap().collect::<Vec<_>>(),
             "{text:?}"
         );
     }
@@ -921,7 +921,6 @@ fn listing_goes_by_whole_names_in_the_order_of_the_keys() {
         registry
             .list(prefix)
             .unwrap()
-            .into_iter()
             .map(|entry| entry.key.clone())
             .collect()
     };

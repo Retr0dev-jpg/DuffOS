@@ -42,6 +42,7 @@ use duffos_kcore::xhci::completion;
 
 use crate::input::{self, Event};
 use crate::klog::{log_info, log_ok, log_warn};
+use crate::room;
 use crate::sync::SpinLock;
 use crate::time;
 
@@ -584,7 +585,7 @@ impl Interface {
         let id = info.id;
         let bytes = info.interface(self.number).and_then(|interface| layout::report_descriptor_bytes(&interface));
         let bytes = bytes.filter(|&bytes| bytes > 0).ok_or(Trouble::NotDescribed)?;
-        let mut descriptor = vec![0; bytes as usize];
+        let mut descriptor = room::zeros(bytes as usize).map_err(|_| Trouble::Request(UsbError::OutOfMemory))?;
         let read = xhci::control(id, layout::get_report_descriptor(self.number, bytes), &[], &mut descriptor).map_err(Trouble::Request)?;
         descriptor.truncate(read);
         let descriptor = duffos_hid::parse(&descriptor).map_err(Trouble::Damaged)?;

@@ -29,6 +29,8 @@ pub enum Problem {
     UnknownPart,
     /// The first day of the week is not a number from 1 to 7.
     NotADay,
+    /// Nothing is wrong with it, but the computer has no memory left for it.
+    NoMemory,
 }
 
 impl fmt::Display for Problem {
@@ -44,6 +46,7 @@ impl fmt::Display for Problem {
             Problem::WordCount => "a year has 12 months and a week 7 days, with blanks between them",
             Problem::UnknownPart => "a date has a {day}, a {month}, a {year} and a {weekday}, and nothing else in braces",
             Problem::NotADay => "the first day of the week is a number from 1 (Monday) to 7",
+            Problem::NoMemory => "there is not enough memory for it",
         })
     }
 }
@@ -81,6 +84,8 @@ pub fn quoted(line: &str) -> Result<(String, &str), Problem> {
     let mut text = String::new();
     let mut chars = inside.char_indices();
     while let Some((index, ch)) = chars.next() {
+        // A file that is something else may be one line from its beginning to its end.
+        text.try_reserve(ch.len_utf8()).map_err(|_| Problem::NoMemory)?;
         match ch {
             '"' => return Ok((text, &inside[index + 1..])),
             '\\' => text.push(match chars.next() {

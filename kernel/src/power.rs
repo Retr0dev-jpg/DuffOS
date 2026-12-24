@@ -278,7 +278,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         Content::Empty => log_ok!("Stopped clipboard (it was empty)"),
         Content::Text(text) => log_ok!("Stopped clipboard (it held {} characters of text)", text.chars().count()),
         Content::Files { paths, .. } => {
-            log_ok!("Stopped clipboard (it held the names of {} files or folders)", paths.len());
+            log_ok!("Stopped clipboard (it held the names of {} files or folders)", paths.matches('\0').count());
         }
     }
     if let Some(desktop_task) = desktop_task {

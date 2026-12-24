@@ -17,10 +17,16 @@ impl Catalogue {
     /// there twice the last one counts: a program puts its own words behind
     /// those all programs have in common, and has its own where they differ.
     pub fn new(mut texts: Vec<(String, String)>) -> Self {
-        // Sorting keeps equal texts in the order they are in, and of those
-        // that are equal the first one stays.
+        // Each is put behind those that are not greater, so equal texts keep the
+        // order they are in, and of those that are equal the first one stays. The
+        // library has a faster way for thousands of texts, which takes memory
+        // that may not be there.
         texts.reverse();
-        texts.sort_by(|(one, _), (other, _)| one.cmp(other));
+        for index in 1..texts.len() {
+            let (sorted, rest) = texts.split_at(index);
+            let place = sorted.partition_point(|(text, _)| *text <= rest[0].0);
+            texts[place..=index].rotate_right(1);
+        }
         texts.dedup_by(|(one, _), (other, _)| one == other);
         texts.shrink_to_fit();
         Self { texts }
@@ -92,7 +98,8 @@ pub fn find<'a>(file: &'a str, text: &str) -> Option<&'a str> {
 pub(crate) fn read(text: &str, texts: &mut Vec<(String, String)>, bad: &mut dyn FnMut(BadLine)) {
     for (number, said) in said(text) {
         match line(said) {
-            Ok(pair) => texts.push(pair),
+            Ok(pair) if texts.try_reserve(1).is_ok() => texts.push(pair),
+            Ok(_) => bad(BadLine { line: number, problem: Problem::NoMemory }),
             Err(problem) => bad(BadLine { line: number, problem }),
         }
     }

@@ -16,6 +16,7 @@ use duffos_net::Ipv4;
 use super::Process;
 use super::access::{check, copy_out, records_out, text_in};
 use crate::net::{self, ClockNow, address, names, sockets};
+use crate::room;
 
 /// The most bytes one call hands to a connection or takes from one. A
 /// program that has more calls again.
@@ -223,9 +224,7 @@ pub(super) fn send(
     // A connection takes a part and says how much; a datagram that is
     // longer than this is too long anyway.
     let length = usize::try_from(bytes_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
-    let mut data = Vec::new();
-    data.try_reserve_exact(length).map_err(|_| Error::NoMemory)?;
-    data.resize(length, 0);
+    let mut data = room::zeros(length).map_err(|_| Error::NoMemory)?;
     process.with_memory(|memory| if memory.space.read(bytes, &mut data) { Ok(()) } else { Err(Error::BadAddress) })?;
     let to = match (address, to) {
         (0, 0) => None,
@@ -250,9 +249,7 @@ pub(super) fn receive(
     if from != 0 {
         check(process, from, size_of::<Endpoint>(), true)?;
     }
-    let mut data = Vec::new();
-    data.try_reserve_exact(length).map_err(|_| Error::NoMemory)?;
-    data.resize(length, 0);
+    let mut data = room::zeros(length).map_err(|_| Error::NoMemory)?;
     let (taken, sender) = sockets::receive(process.id(), socket, &mut data, milliseconds, &|| stopped(process))?;
     copy_out(process, buffer, &data[..taken])?;
     if from != 0 {

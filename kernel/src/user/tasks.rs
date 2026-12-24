@@ -6,7 +6,6 @@
 //! kernel; these calls are for the programs of the system only. The threads of a
 //! program are told of as one.
 
-use alloc::vec::Vec;
 
 use duffos_abi::{Error, TaskList, TaskRecord, task as flag};
 use duffos_gfx::icons::Icon;
@@ -16,6 +15,7 @@ use super::{Process, level};
 use crate::apps;
 use crate::arch::percpu;
 use crate::gui::desktop::{self, Command};
+use crate::room;
 use crate::task::{self, Activity, MAX_TASKS, Snapshot, TaskId, TaskInfo};
 
 pub(super) fn system_only(process: &Process) -> Result<(), Error> {
@@ -98,10 +98,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
     let with_window = apps::programs();
     let without = super::programs();
     let now = task::snapshot();
-    let mut records = Vec::new();
-    records
-        .try_reserve_exact(with_window.len() + without.len() + MAX_TASKS + 1)
-        .map_err(|_| Error::NoMemory)?;
+    let mut records = room::list(with_window.len() + without.len() + MAX_TASKS + 1).map_err(|_| Error::NoMemory)?;
     for program in &with_window {
         // One that was started this moment has no task yet.
         let Some(mut record) = program_as_tasks(&now, program.program, &program.title, program.icon) else {
@@ -143,8 +140,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
     };
     let needed = size_of::<TaskList>() + records.len() * size_of::<TaskRecord>();
     if needed as u64 <= buffer_len {
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(needed).map_err(|_| Error::NoMemory)?;
+        let mut bytes = room::list(needed).map_err(|_| Error::NoMemory)?;
         bytes.extend_from_slice(duffos_abi::bytes_of(&header));
         for record in &records {
             bytes.extend_from_slice(duffos_abi::bytes_of(record));

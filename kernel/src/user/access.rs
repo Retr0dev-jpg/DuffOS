@@ -14,6 +14,7 @@ use duffos_abi::{Error, Plain};
 use duffos_fs::path;
 
 use super::Process;
+use crate::room;
 
 /// The longest text a call takes: a path, mostly.
 const MAX_TEXT_BYTES: usize = 4096;
@@ -54,9 +55,7 @@ pub(super) fn bytes_in(process: &Process, address: u64, length: u64, max: usize)
     if length > max {
         return Err(Error::BadArgument);
     }
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(length).map_err(|_| Error::NoMemory)?;
-    bytes.resize(length, 0);
+    let mut bytes = room::zeros(length).map_err(|_| Error::NoMemory)?;
     copy_in(process, address, &mut bytes)?;
     Ok(bytes)
 }
@@ -80,8 +79,7 @@ pub(super) fn text_out(process: &Process, text: &str, buffer: u64, buffer_len: u
 pub(super) fn records_out<T: Plain>(process: &Process, records: &[T], buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let needed = size_of_val(records);
     if needed as u64 <= buffer_len {
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(needed).map_err(|_| Error::NoMemory)?;
+        let mut bytes = room::list(needed).map_err(|_| Error::NoMemory)?;
         for record in records {
             bytes.extend_from_slice(duffos_abi::bytes_of(record));
         }

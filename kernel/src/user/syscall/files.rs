@@ -11,7 +11,7 @@ use duffos_fs::{FsError, Metadata, WriteMode, words};
 use super::Outcome;
 use crate::user::Process;
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
-use crate::{fs, random};
+use crate::{fs, random, room};
 
 /// The most a single call writes to a file. Larger files are written in
 /// pieces, the later ones added to the end.
@@ -179,8 +179,7 @@ fn push_record(bytes: &mut Vec<u8>, entry: &Metadata) {
 fn records_out(process: &Process, entries: &[Metadata], buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let total: usize = entries.iter().map(|entry| DirEntry::record_len(entry.name.len())).sum();
     if total as u64 <= buffer_len {
-        let mut bytes = Vec::new();
-        bytes.try_reserve_exact(total).map_err(|_| Error::NoMemory)?;
+        let mut bytes = room::list(total).map_err(|_| Error::NoMemory)?;
         for entry in entries {
             push_record(&mut bytes, entry);
         }
@@ -226,13 +225,9 @@ fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64
     not_the_seed(process, &path)?;
     let wanted = length(buffer_len)?;
     check(process, buffer, wanted, true)?;
-    let mut piece = Vec::new();
-    let mut fits = wanted.min(READ_BUFFER_BYTES);
-    if piece.try_reserve_exact(fits).is_err() {
-        fits = fits.min(SMALL_READ_BUFFER_BYTES);
-        piece.try_reserve_exact(fits).map_err(|_| Error::NoMemory)?;
-    }
-    piece.resize(fits, 0);
+    let mut piece = room::zeros(wanted.min(READ_BUFFER_BYTES))
+        .or_else(|_| room::zeros(wanted.min(SMALL_READ_BUFFER_BYTES)))
+        .map_err(|_| Error::NoMemory)?;
     let mut done = 0;
     while done < wanted {
         // A long file takes its time, and the program may end meanwhile.

@@ -1,0 +1,96 @@
+//! Memory of a size that somebody else has a say in: a file, a disk, a device or a program.
+//!
+//! A small thing the kernel takes without a word. That goes wrong only where nothing at all is
+//! left, and then nothing can go on. But what others make large may be larger than what is
+//! there. That is their error, and is told to them. So nobody writes `vec![0; found.size]`,
+//! or puts a text together that a program has made long: that is done here, and says so
+//! where there is no memory for it.
+
+use alloc::alloc::{Layout, alloc_zeroed};
+use alloc::collections::TryReserveError;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+
+use duffos_fs::FsError;
+
+/// There is not enough memory for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoMemory;
+
+impl From<TryReserveError> for NoMemory {
+    fn from(_: TryReserveError) -> Self {
+        NoMemory
+    }
+}
+
+impl From<NoMemory> for FsError {
+    fn from(_: NoMemory) -> Self {
+        FsError::NoMemory
+    }
+}
+
+/// Memory for `bytes` bytes, filled with zeros.
+pub fn zeros(bytes: usize) -> Result<Vec<u8>, NoMemory> {
+    if bytes == 0 {
+        return Ok(Vec::new());
+    }
+    let layout = Layout::array::<u8>(bytes).map_err(|_| NoMemory)?;
+    // Large pieces are empty when they are new, so this does not clear them again.
+    // SAFETY: the layout is not empty.
+    let start = unsafe { alloc_zeroed(layout) };
+    if start.is_null() {
+        return Err(NoMemory);
+    }
+    // SAFETY: the memory was just taken with the layout of so many bytes, and each of them is
+    // a zero.
+    Ok(unsafe { Vec::from_raw_parts(start, bytes, bytes) })
+}
+
+/// A copy of these bytes.
+pub fn copy(bytes: &[u8]) -> Result<Vec<u8>, NoMemory> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(bytes.len())?;
+    copy.extend_from_slice(bytes);
+    Ok(copy)
+}
+
+/// A list with room for `count` things.
+pub fn list<T>(count: usize) -> Result<Vec<T>, NoMemory> {
+    let mut list = Vec::new();
+    list.try_reserve_exact(count)?;
+    Ok(list)
+}
+
+/// A text that becomes as long as it becomes. To write to it fails where there is no memory
+/// for more, and nowhere else.
+#[derive(Default)]
+struct Growing(String);
+
+impl fmt::Write for Growing {
+    fn write_str(&mut self, more: &str) -> fmt::Result {
+        self.0.try_reserve(more.len()).map_err(|_| fmt::Error)?;
+        self.0.push_str(more);
+        Ok(())
+    }
+}
+
+/// The text that `write` writes.
+pub fn text(write: impl FnOnce(&mut dyn fmt::Write) -> fmt::Result) -> Result<String, NoMemory> {
+    let mut text = Growing::default();
+    write(&mut text).map_err(|_| NoMemory)?;
+    Ok(text.0)
+}
+
+/// What `bytes` say as a text. What is no text in them is replaced by a sign that stands for
+/// that.
+pub fn text_of(bytes: Vec<u8>) -> Result<String, NoMemory> {
+    String::from_utf8(bytes).or_else(|error| {
+        text(|text| {
+            error.as_bytes().utf8_chunks().try_for_each(|chunk| {
+                text.write_str(chunk.valid())?;
+                if chunk.invalid().is_empty() { Ok(()) } else { text.write_char(char::REPLACEMENT_CHARACTER) }
+            })
+        })
+    })
+}

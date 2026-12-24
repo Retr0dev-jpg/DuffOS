@@ -37,6 +37,7 @@ mod power;
 mod proof;
 mod random;
 mod registry;
+mod room;
 mod settings;
 mod start;
 mod sync;

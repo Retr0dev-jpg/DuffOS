@@ -42,6 +42,7 @@ use crate::arch::cpu;
 use crate::boot::origin;
 use crate::drivers::disk::{self, DiskRef, InUse};
 use crate::klog::log_info;
+use crate::room;
 use crate::sync::Mutex;
 
 /// What goes to a disk or comes from it in one request. Others that need the same disk
@@ -106,10 +107,7 @@ fn bytes_of_request(bytes: u64) -> Result<usize, Error> {
 
 /// Room for one piece of a request.
 fn piece(bytes: usize) -> Result<Vec<u8>, Error> {
-    let mut piece = Vec::new();
-    piece.try_reserve_exact(bytes.min(PIECE_BYTES)).map_err(|_| Error::NoMemory)?;
-    piece.resize(bytes.min(PIECE_BYTES), 0);
-    Ok(piece)
+    room::zeros(bytes.min(PIECE_BYTES)).map_err(|_| Error::NoMemory)
 }
 
 fn disk_failed(process: &Process, error: BlockError) -> Error {

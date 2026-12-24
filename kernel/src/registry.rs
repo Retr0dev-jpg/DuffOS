@@ -25,14 +25,16 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
+use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, Who, key, old_settings};
 
-use crate::klog::{log_ok, log_warn};
+use crate::klog::{MAX_LINE, log_ok, log_warn};
+use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
+use crate::util::FixedString;
 use crate::{apps, fs, settings, task, time};
 
 /// The folder for what belongs to the system itself.
@@ -119,7 +121,7 @@ fn read_text(path: &str) -> Result<Option<String>, Unread> {
     if found.size > model::MAX_FILE_BYTES as u64 {
         return Err(Unread::TooLarge(found.size));
     }
-    let mut bytes = alloc::vec![0u8; found.size as usize];
+    let mut bytes = room::zeros(found.size as usize).map_err(FsError::from)?;
     let mut length = 0;
     while length < bytes.len() {
         match fs::read_at(path, length as u64, &mut bytes[length..])? {
@@ -127,8 +129,9 @@ fn read_text(path: &str) -> Result<Option<String>, Unread> {
             count => length += count,
         }
     }
+    bytes.truncate(length);
     // Bytes that are not text say nothing; the lines around them do.
-    Ok(Some(String::from_utf8_lossy(&bytes[..length]).into_owned()))
+    Ok(Some(room::text_of(bytes).map_err(FsError::from)?))
 }
 
 fn make_folder(path: &str) -> Result<(), FsError> {
@@ -151,10 +154,7 @@ fn save(branch: &str) -> Result<(), FsError> {
     let _writing = WRITING.lock();
     let (text, values) = {
         let registry = REGISTRY.lock();
-        let mut text = String::new();
-        // Writing into a string does not fail.
-        let _ = registry.write_branch(branch, &mut text);
-        (text, registry.count_in(branch))
+        (room::text(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
     };
     let path = file_of(branch);
     if values == 0 {
@@ -220,9 +220,21 @@ pub fn read(key: &str) -> Result<Option<Value>, KeyError> {
     Ok(REGISTRY.lock().get(key)?.map(|entry| entry.value.clone()))
 }
 
-/// Everything at or below `prefix`, in the order of the keys.
-pub fn list(prefix: &str) -> Result<Vec<Entry>, KeyError> {
-    Ok(REGISTRY.lock().list(prefix)?.into_iter().cloned().collect())
+/// Everything at or below a key, in the order of the keys. `None` if there is no memory for
+/// it.
+pub fn list(key: &str) -> Option<Vec<Entry>> {
+    let registry = REGISTRY.lock();
+    let found = registry.list(key).ok()?;
+    let mut list = room::list(found.clone().count()).ok()?;
+    list.extend(found.cloned());
+    Some(list)
+}
+
+/// Everything at or below `prefix` as a text, with a line for each value.
+pub fn lines(prefix: &str) -> Result<Result<String, NoMemory>, KeyError> {
+    let registry = REGISTRY.lock();
+    let mut found = registry.list(prefix)?;
+    Ok(room::text(|text| found.try_for_each(|entry| writeln!(text, "{} = {}", entry.key, entry.value))))
 }
 
 /// Stores `value` at `key` for `who`.
@@ -232,11 +244,13 @@ pub fn write(key: &str, value: Value, who: Who<'_>) -> Result<Written, Error> {
     if !model::may_write(&key, who) {
         return Err(Error::NotAllowed);
     }
-    let what = format!("{key} = {value}");
+    let mut what = FixedString::<MAX_LINE>::new();
+    // What is too long for a line of the log is left out.
+    let _ = write!(what, "{key} = {value}");
     let (change, branch) = REGISTRY.lock().set(&key, value)?;
     let stored = match change {
         Change::Unchanged => Ok(()),
-        Change::Added | Change::Replaced => changed(&branch, &what),
+        Change::Added | Change::Replaced => changed(&branch, what.as_str()),
     };
     Ok(Written { change, stored })
 }
@@ -245,7 +259,10 @@ pub fn write(key: &str, value: Value, who: Who<'_>) -> Result<Written, Error> {
 /// come into use and go to the disk as one change, and no power cut leaves one
 /// of them without the others. `what` names the change for the log.
 pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
-    let what = values.iter().map(|(key, value)| format!("{key} = {value}")).collect::<Vec<_>>().join(", ");
+    let mut what = FixedString::<MAX_LINE>::new();
+    for (index, (key, value)) in values.iter().enumerate() {
+        let _ = write!(what, "{}{key} = {value}", if index == 0 { "" } else { ", " });
+    }
     let mut new = false;
     {
         let mut registry = REGISTRY.lock();
@@ -257,7 +274,7 @@ pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
     if new {
         // What cannot be written to the disk is in use all the same, and the log
         // has said so.
-        let _ = changed(key::SYSTEM, &what);
+        let _ = changed(key::SYSTEM, what.as_str());
     }
     Ok(())
 }

@@ -25,7 +25,7 @@ use duffos_pack::install::{self, Entry, Failure, Recovered, Room, System};
 use duffos_registry::{Value, Who};
 
 use crate::klog::{log_fail, log_warn};
-use crate::{fs, registry};
+use crate::{fs, registry, room};
 
 /// The most of a file that is read here: the note of an installation is a
 /// few lines.
@@ -71,7 +71,7 @@ impl System for Kernel {
     }
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
-        let mut bytes = alloc::vec![0u8; MAX_READ_BYTES];
+        let mut bytes = room::zeros(MAX_READ_BYTES).map_err(|error| failed(path, FsError::from(error)))?;
         let count = fs::read_at(path, 0, &mut bytes).map_err(|error| failed(path, error))?;
         bytes.truncate(count);
         Ok(bytes)

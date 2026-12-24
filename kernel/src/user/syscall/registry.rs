@@ -1,6 +1,5 @@
 //! Calls 48 to 63: the registry.
 
-use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 
@@ -9,6 +8,7 @@ use duffos_registry::{Change, Value, Who};
 
 use super::{Outcome, failed};
 use crate::registry::{self, NoChange};
+use crate::room;
 use crate::user::Process;
 use crate::user::access::{bytes_in, text_in, text_out};
 
@@ -48,7 +48,7 @@ fn registry_error(error: duffos_registry::Error) -> Error {
 fn registry_read(process: &Process, key: u64, key_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let key = text_in(process, key, key_len)?;
     let value = registry::read(&key).map_err(|_| Error::BadKey)?.ok_or(Error::NotFound)?;
-    text_out(process, &format!("{value}"), buffer, buffer_len)
+    text_out(process, &room::text(|text| write!(text, "{value}")).map_err(|_| Error::NoMemory)?, buffer, buffer_len)
 }
 
 fn registry_write(process: &Process, key: u64, key_len: u64, value: u64, value_len: u64) -> Result<u64, Error> {
@@ -74,11 +74,7 @@ fn registry_remove(process: &Process, key: u64, key_len: u64) -> Result<u64, Err
 
 fn registry_list(process: &Process, key: u64, key_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let key = text_in(process, key, key_len)?;
-    let entries = registry::list(&key).map_err(|_| Error::BadKey)?;
-    let mut text = String::new();
-    for entry in entries {
-        text.push_str(&format!("{} = {}\n", entry.key, entry.value));
-    }
+    let text = registry::lines(&key).map_err(|_| Error::BadKey)?.map_err(|_| Error::NoMemory)?;
     text_out(process, &text, buffer, buffer_len)
 }
 

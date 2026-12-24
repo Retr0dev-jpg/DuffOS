@@ -31,6 +31,7 @@ use duffos_lang::{locale, tf, tr};
 use crate::drivers::disk::InUse;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_info, log_warn, test_line};
+use crate::room;
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time;
@@ -374,9 +375,7 @@ pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsEr
 /// files that the kernel can do without: where there is no memory for one,
 /// that is an error and nothing worse.
 pub fn read_first(path: &str, size: usize) -> Result<Vec<u8>, FsError> {
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(size).map_err(|_| FsError::NoMemory)?;
-    bytes.resize(size, 0);
+    let mut bytes = room::zeros(size)?;
     let mut length = 0;
     while length < bytes.len() {
         match read_at(path, length as u64, &mut bytes[length..])? {

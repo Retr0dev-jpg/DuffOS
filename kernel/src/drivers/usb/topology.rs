@@ -14,7 +14,6 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
 use core::sync::atomic::Ordering;
@@ -28,6 +27,7 @@ use duffos_kcore::xhci::{LINK_COMPLIANCE, LINK_INACTIVE, PortStatus, speed_id};
 
 use crate::drivers::disk::pci_path;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::room;
 use crate::sync::Mutex;
 use crate::task;
 use crate::time::{self, Deadline};
@@ -276,7 +276,7 @@ fn read_configuration(id: DeviceId, index: u8) -> Result<(u8, Vec<u8>), AttachEr
     let mut start = [0u8; CONFIGURATION_HEADER_BYTES];
     let bytes = read_descriptor(id, descriptor::CONFIGURATION, index, 0, &mut start).map_err(refused)?;
     let header = configuration::parse_configuration_header(&start[..bytes]).map_err(damaged)?;
-    let mut data = vec![0u8; header.total_bytes.min(MAX_CONFIGURATION_BYTES)];
+    let mut data = room::zeros(header.total_bytes.min(MAX_CONFIGURATION_BYTES)).map_err(|_| refused(UsbError::OutOfMemory))?;
     let bytes = read_descriptor(id, descriptor::CONFIGURATION, index, 0, &mut data).map_err(refused)?;
     data.truncate(bytes);
     let header = configuration::check_configuration(&data).map_err(damaged)?;

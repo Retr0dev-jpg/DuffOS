@@ -31,10 +31,14 @@ use smoltcp::wire::{Icmpv4Packet, Icmpv4Repr, IpAddress, IpEndpoint};
 use super::names::v4_of;
 use super::{Net, WAITERS, kick, kick_soon, micros, millis, with};
 use crate::arch::cpu;
-use crate::{random, task};
+use crate::{random, room, task};
 
 /// How many sockets all programs together can have.
 const MAX_ALL: usize = 24;
+/// How many there can be with those that the programs have closed and that still have something
+/// to say, and the few that are the system's own. Each has its buffers, so a program that
+/// goes on opening and closing connections would otherwise have the memory of the kernel.
+pub(super) const MOST_SOCKETS: usize = 64;
 /// Room of a connection for what came in and for what is to go out.
 const TCP_RECEIVE_BYTES: usize = 32 * 1024;
 const TCP_SEND_BYTES: usize = 16 * 1024;
@@ -120,20 +124,19 @@ pub(super) struct Table {
     next_ident: u16,
 }
 
-fn tcp_socket() -> tcp::Socket<'static> {
-    let mut socket = tcp::Socket::new(
-        tcp::SocketBuffer::new(vec![0u8; TCP_RECEIVE_BYTES]),
-        tcp::SocketBuffer::new(vec![0u8; TCP_SEND_BYTES]),
-    );
+fn tcp_socket() -> Result<tcp::Socket<'static>, Error> {
+    let buffer = |bytes| room::zeros(bytes).map(tcp::SocketBuffer::new).map_err(|_| Error::NoMemory);
+    let mut socket = tcp::Socket::new(buffer(TCP_RECEIVE_BYTES)?, buffer(TCP_SEND_BYTES)?);
     socket.set_timeout(Some(Duration::from_secs(TCP_SILENCE_S)));
-    socket
+    Ok(socket)
 }
 
-fn udp_socket() -> udp::Socket<'static> {
-    udp::Socket::new(
-        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_PACKETS], vec![0u8; UDP_RECEIVE_BYTES]),
-        udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; UDP_PACKETS], vec![0u8; UDP_SEND_BYTES]),
-    )
+/// A socket for datagrams, with room for `packets` of them, of so many bytes together, on the way
+/// in and on the way out.
+pub(super) fn udp_socket(packets: usize, [receive, send]: [usize; 2]) -> Result<udp::Socket<'static>, Error> {
+    let packets = || vec![udp::PacketMetadata::EMPTY; packets];
+    let buffer = |bytes| room::zeros(bytes).map(|bytes| udp::PacketBuffer::new(packets(), bytes)).map_err(|_| Error::NoMemory);
+    Ok(udp::Socket::new(buffer(receive)?, buffer(send)?))
 }
 
 fn name_of(name: &str) -> ([u8; 28], u8) {
@@ -164,6 +167,11 @@ fn port_taken(sockets: &SocketSet<'static>, port: u16, connections: bool, datagr
         Socket::Udp(socket) if datagrams => socket.endpoint().port == port,
         _ => false,
     })
+}
+
+/// Fails if there are as many sockets as there can be.
+fn room_for_one_more(sockets: &SocketSet<'static>) -> Result<(), Error> {
+    if sockets.iter().count() < MOST_SOCKETS { Ok(()) } else { Err(Error::TooManySockets) }
 }
 
 impl Table {
@@ -285,10 +293,11 @@ impl Net {
         if entry.kind != Kind::Tcp {
             return Err(Error::BadArgument);
         }
-        let socket = self.sockets.get_mut::<tcp::Socket>(entry.handle);
-        if socket.state() != tcp::State::Closed {
-            socket.close();
-            let old = core::mem::replace(&mut entry.handle, self.sockets.add(tcp_socket()));
+        if self.sockets.get::<tcp::Socket>(entry.handle).state() != tcp::State::Closed {
+            room_for_one_more(&self.sockets)?;
+            let fresh = tcp_socket()?;
+            self.sockets.get_mut::<tcp::Socket>(entry.handle).close();
+            let old = core::mem::replace(&mut entry.handle, self.sockets.add(fresh));
             self.table.leaving.push(Leaving {
                 handle: old,
                 how: Left::Closing {
@@ -342,9 +351,10 @@ pub fn open(program: u32, name: &str, kind: u64) -> Result<u32, Error> {
         if own >= abi::MAX_SOCKETS || net.table.entries.len() >= MAX_ALL {
             return Err(Error::TooManySockets);
         }
+        room_for_one_more(&net.sockets)?;
         let (kind, handle) = match kind {
-            abi::TCP => (Kind::Tcp, net.sockets.add(tcp_socket())),
-            abi::UDP => (Kind::Udp, net.sockets.add(udp_socket())),
+            abi::TCP => (Kind::Tcp, net.sockets.add(tcp_socket()?)),
+            abi::UDP => (Kind::Udp, net.sockets.add(udp_socket(UDP_PACKETS, [UDP_RECEIVE_BYTES, UDP_SEND_BYTES])?)),
             _ => return Err(Error::BadArgument),
         };
         let id = net.table.next_id;
@@ -724,6 +734,7 @@ pub fn ping(
         if !address.is_host() {
             return Err(Error::BadArgument);
         }
+        room_for_one_more(&net.sockets)?;
         let ident = net.table.next_ident;
         net.table.next_ident = ident.wrapping_add(1);
         let buffer = || icmp::PacketBuffer::new(vec![icmp::PacketMetadata::EMPTY; 2], vec![0u8; 256]);

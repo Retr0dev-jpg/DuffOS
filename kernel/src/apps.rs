@@ -50,6 +50,7 @@ use crate::gui::theme;
 use crate::drivers::framebuffer;
 use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::user::UserMapError;
 use crate::{fs, registry, settings};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
@@ -436,7 +437,11 @@ pub fn refresh() {
     if !LIST_STALE.swap(false, Ordering::AcqRel) {
         return;
     }
-    let stored = registry::list(programs::BRANCH).unwrap_or_default();
+    let Some(stored) = registry::list(programs::BRANCH) else {
+        // The list stays what it is, and the next time there may be memory.
+        LIST_STALE.store(true, Ordering::Release);
+        return;
+    };
     let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)));
     // A program of the system that is only there to open files of one kind
     // is not in the Menu, and in safe mode only those of the system are. The
@@ -593,6 +598,9 @@ fn start_file(file: &str, argument: Option<&str>, place: Place) -> Result<u32, L
     // What the program is to open travels as its one argument.
     let mut arguments = Vec::new();
     if let Some(argument) = argument {
+        arguments
+            .try_reserve_exact(argument.len() + 1)
+            .map_err(|_| LaunchError::Program(StartError::Memory(UserMapError::OutOfMemory)))?;
         arguments.extend_from_slice(argument.as_bytes());
         arguments.push(0);
     }

@@ -20,7 +20,6 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 use core::net::Ipv4Addr;
 
 use duffos_net::time::{Date, Zone};
@@ -32,7 +31,7 @@ use smoltcp::socket::udp;
 use smoltcp::wire::{DnsQueryType, IpAddress};
 
 use super::names::v4_of;
-use super::{ClockNow, Net, micros, millis};
+use super::{ClockNow, Net, micros, millis, sockets};
 use crate::drivers::rtc::{self, DateTime, RtcError};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::SpinLock;
@@ -261,8 +260,9 @@ impl Net {
     /// Sends a request to a time server.
     fn clock_ask(&mut self, server: Ipv4, name: String, tries: u32, now_ms: u64) -> Stage {
         let port = self.table.take_port(&self.sockets);
-        let buffer = || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 2], vec![0u8; 256]);
-        let mut socket = udp::Socket::new(buffer(), buffer());
+        let Ok(mut socket) = sockets::udp_socket(2, [256; 2]) else {
+            return self.clock_failed(now_ms, &format!("there is no memory to ask {name}"));
+        };
         // A number that no answer can guess: the request carries it, and the
         // answer must bring it back.
         let mark = random::u64();

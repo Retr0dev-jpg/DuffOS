@@ -361,14 +361,13 @@ impl Registry {
 
     /// Everything at or below `prefix`, in the order of the keys. Nothing
     /// at all as the prefix lists the whole registry.
-    pub fn list(&self, prefix: &str) -> Result<Vec<&Entry>, KeyError> {
+    pub fn list(&self, prefix: &str) -> Result<impl Iterator<Item = &Entry> + Clone, KeyError> {
         let prefix = key::lower(&key::normalize_prefix(prefix)?);
         Ok(self
             .entries
             .iter()
-            .filter(|(lower, _)| key::is_under(lower, &prefix))
-            .map(|(_, entry)| entry)
-            .collect())
+            .filter(move |(lower, _)| key::is_under(lower, &prefix))
+            .map(|(_, entry)| entry))
     }
 
     /// The branches that hold at least one value, in order.
@@ -433,7 +432,7 @@ impl Registry {
 
     /// Writes the text of a branch: a few lines of remarks, then every
     /// value on a line of its own, in the order of the keys.
-    pub fn write_branch(&self, branch: &str, out: &mut impl fmt::Write) -> fmt::Result {
+    pub fn write_branch(&self, branch: &str, out: &mut (impl fmt::Write + ?Sized)) -> fmt::Result {
         let branch = key::lower(branch);
         writeln!(out, "# The registry of DuffOS, branch \"{branch}\".")?;
         writeln!(

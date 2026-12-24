@@ -24,10 +24,9 @@ use smoltcp::wire::{
     IpCidr,
 };
 
-use super::{Lease, Net, kick, millis, with};
+use super::{Lease, Net, kick, millis, sockets, with};
 use crate::klog::{log_info, log_ok, log_warn};
-use crate::registry;
-use crate::task;
+use crate::{registry, room, task};
 
 /// The DHCP option with the name of the computer.
 const OPTION_HOST_NAME: u8 = 12;
@@ -466,7 +465,7 @@ impl Net {
             rebind_duration: None,
             additional_options: &[],
         };
-        let mut bytes = vec![0u8; message.buffer_len()];
+        let mut bytes = room::zeros(message.buffer_len()).ok()?;
         let mut packet = DhcpPacket::new_unchecked(&mut bytes[..]);
         message.emit(&mut packet).ok()?;
         Some(bytes)
@@ -533,8 +532,9 @@ pub fn release(stop: &dyn Fn() -> bool) -> Result<(), Error> {
         let Some(message) = net.release_message(&lease, server) else {
             return Ok(None);
         };
-        let buffer = || udp::PacketBuffer::new(vec![udp::PacketMetadata::EMPTY; 1], vec![0u8; 600]);
-        let mut socket = udp::Socket::new(buffer(), buffer());
+        let Ok(mut socket) = sockets::udp_socket(1, [600; 2]) else {
+            return Ok(None);
+        };
         let sent = socket.bind(DHCP_CLIENT_PORT).is_ok()
             && socket.send_slice(&message, (IpAddress::Ipv4(to_v4(server)), DHCP_SERVER_PORT)).is_ok();
         Ok(sent.then(|| (net.sockets.add(socket), lease.address, server)))

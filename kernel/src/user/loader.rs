@@ -35,6 +35,7 @@ use duffos_fs::path;
 use super::StartError;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace, UserMapError};
+use crate::room::{self, NoMemory};
 use crate::task::UserEntry;
 use crate::{fs, random};
 
@@ -138,19 +139,13 @@ pub struct Loaded {
     pub window: Option<WindowSpec>,
 }
 
-/// Memory of the kernel for a file of `bytes`, filled with zeros.
-fn room_for(bytes: usize) -> Result<Vec<u8>, StartError> {
-    let mut room = Vec::new();
-    room.try_reserve_exact(bytes).map_err(|_| StartError::Memory(UserMapError::OutOfMemory))?;
-    room.resize(bytes, 0);
-    Ok(room)
+fn no_memory(_: NoMemory) -> StartError {
+    StartError::Memory(UserMapError::OutOfMemory)
 }
 
 /// A file that lies in memory where nobody may write, as one that [`load`] can work on.
 pub fn copy(file: &[u8]) -> Result<Vec<u8>, StartError> {
-    let mut copy = room_for(file.len())?;
-    copy.copy_from_slice(file);
-    Ok(copy)
+    room::copy(file).map_err(no_memory)
 }
 
 /// Reads the file at `path` whole.
@@ -165,7 +160,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
     if found.size > MAX_FILE_BYTES {
         return Err(StartError::TooLarge);
     }
-    let mut file = room_for(found.size as usize)?;
+    let mut file = room::zeros(found.size as usize).map_err(no_memory)?;
     let mut done = 0;
     while done < file.len() {
         match fs::read_at(path, done as u64, &mut file[done..]).map_err(StartError::File)? {
@@ -209,7 +204,7 @@ pub fn about_file(path: &str) -> Result<About, StartError> {
     if found.is_dir {
         return Err(StartError::Folder);
     }
-    let mut room = room_for(duffos_exe::MAX_NOTE_BYTES)?;
+    let mut room = room::zeros(duffos_exe::MAX_NOTE_BYTES).map_err(no_memory)?;
     let mut failed = None;
     let read = |offset: u64, into: &mut [u8]| {
         let mut done = 0;

@@ -192,6 +192,9 @@ static TASK_BUTTONS: AtomicUsize = AtomicUsize::new(0);
 /// What the rest of the system asks of the desktop.
 static COMMANDS: Mutex<Vec<Command>> = Mutex::new("desktop-commands", Vec::new());
 
+/// How long somebody waits for whose command there is no memory, before the next try.
+const POST_AGAIN_MS: u64 = 50;
+
 /// Something the rest of the system asks of the desktop.
 pub enum Command {
     /// Put a window on the screen, in front of the others: with the top-left
@@ -247,8 +250,24 @@ fn wake_desktop() {
 }
 
 /// Hands a command to the desktop. Not to be called from interrupt handlers.
+///
+/// Somebody counts on each of them, so where there is no memory for one more the
+/// caller waits until there is. The exception is the one that says that there are
+/// notices: the desktop finds those whenever it looks the next time.
 pub fn post(command: Command) {
-    COMMANDS.lock().push(command);
+    loop {
+        {
+            let mut commands = COMMANDS.lock();
+            if commands.try_reserve(1).is_ok() {
+                commands.push(command);
+                break;
+            }
+        }
+        if matches!(command, Command::Notices) || desktop_task().is_none() {
+            break;
+        }
+        task::sleep_ms(POST_AGAIN_MS);
+    }
     wake_desktop();
 }
 

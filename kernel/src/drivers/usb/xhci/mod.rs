@@ -57,6 +57,7 @@ use crate::klog::log_warn;
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::mm::paging::MapError;
+use crate::room;
 use crate::sync::{Mutex, Signal};
 use crate::time::{self, Deadline};
 
@@ -924,6 +925,9 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
     // No interrupts yet: the enable bit stays clear, a pending one is cleared.
     runtime.write32(RT_IMAN, IMAN_PENDING);
 
+    // As many as the controller says that it has.
+    let mut slots = room::list(slots_enabled as usize + 1).map_err(|_| XhciError::OutOfMemory)?;
+    slots.resize_with(slots_enabled as usize + 1, || None);
     let mut host = Host {
         index,
         location: device.location,
@@ -938,7 +942,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         commands,
         events,
         command_done: None,
-        slots: (0..=slots_enabled).map(|_| None).collect(),
+        slots,
         next_serial: 1,
         irq: None,
         has_interrupted: false,

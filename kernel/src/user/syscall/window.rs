@@ -17,6 +17,7 @@ use crate::gui::canvas::Rect;
 use crate::gui::carry::{self, Load};
 use crate::gui::icons::Icon;
 use crate::gui::window::{Waited, WindowEvent};
+use crate::room;
 use crate::user::Process;
 use crate::user::access::{bytes_in, check, copy_out};
 use crate::user::process::Memory;
@@ -191,31 +192,29 @@ fn window_menu(process: &Process, window: u64, x: u64, y: u64, items: u64, items
 
 fn clipboard_kind() -> u64 {
     use duffos_abi::clipboard::{EMPTY, FILES_COPIED, FILES_CUT, TEXT};
-    match clipboard::content() {
+    clipboard::read(|content| match content {
         Content::Empty => EMPTY,
         Content::Text(_) => TEXT,
         Content::Files { cut: false, .. } => FILES_COPIED,
         Content::Files { cut: true, .. } => FILES_CUT,
-    }
+    })
 }
 
 fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
-    let bytes = match clipboard::content() {
-        Content::Empty => Vec::new(),
-        Content::Text(text) => text.into_bytes(),
-        Content::Files { paths, .. } => {
-            let mut bytes = Vec::new();
-            for path in &paths {
-                bytes.extend_from_slice(path.as_bytes());
-                bytes.push(0);
-            }
-            bytes
-        }
-    };
-    if bytes.len() as u64 <= buffer_len {
-        copy_out(process, buffer, &bytes)?;
+    // It is copied twice, because the memory of a program and the clipboard are not locked
+    // together.
+    let (length, fits) = clipboard::read(|content| {
+        let held = match content {
+            Content::Empty => "",
+            Content::Text(text) | Content::Files { paths: text, .. } => text.as_str(),
+        };
+        let length = held.len() as u64;
+        (length, (length <= buffer_len).then(|| room::copy(held.as_bytes())))
+    });
+    if let Some(bytes) = fits {
+        copy_out(process, buffer, &bytes.map_err(|_| Error::NoMemory)?)?;
     }
-    Ok(bytes.len() as u64)
+    Ok(length)
 }
 
 fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Result<u64, Error> {
@@ -227,15 +226,13 @@ fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Re
         }
         TEXT => {
             let text = String::from_utf8(bytes_in(process, data, data_len, MAX_BYTES)?).map_err(|_| Error::BadText)?;
-            if !clipboard::set_text(&text) {
+            if !clipboard::set_text(text) {
                 return Err(Error::BadArgument);
             }
         }
         FILES_COPIED | FILES_CUT => {
-            let bytes = bytes_in(process, data, data_len, MAX_BYTES)?;
-            let text = core::str::from_utf8(&bytes).map_err(|_| Error::BadText)?;
-            let paths: Vec<String> = text.split('\0').filter(|path| !path.is_empty()).map(String::from).collect();
-            clipboard::set_files(paths, kind == FILES_CUT);
+            let paths = String::from_utf8(bytes_in(process, data, data_len, MAX_BYTES)?).map_err(|_| Error::BadText)?;
+            clipboard::set_files(paths, kind == FILES_CUT).map_err(|_| Error::NoMemory)?;
         }
         _ => return Err(Error::BadArgument),
     }
@@ -287,7 +284,7 @@ fn drag_kind(process: &Process, window: u64) -> Result<u64, Error> {
 
 fn drag_read(process: &Process, window: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let window = process.windows.named(window)?;
-    let bytes = carry::read(window.id(), |_, bytes| bytes.to_vec()).unwrap_or_default();
+    let bytes = carry::read(window.id(), |_, bytes| room::copy(bytes)).unwrap_or(Ok(Vec::new())).map_err(|_| Error::NoMemory)?;
     if bytes.len() as u64 <= buffer_len {
         copy_out(process, buffer, &bytes)?;
     }
