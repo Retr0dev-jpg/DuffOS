@@ -904,6 +904,17 @@
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
 "{path} is damaged" = "{path} è danneggiato"
 
+# --- What the next start does ------------------------------------------------------
+# Why the computer does not do what somebody wants of its next start. They stand in
+# brackets, behind a few words that say so.
+
+"a system that was started from a live medium keeps nothing for the next start" = "un sistema avviato da un supporto live non conserva nulla per il prossimo avvio"
+"only the boot manager can start another version, and this system was started without it" = "solo il gestore di avvio può avviare un'altra versione, e questo sistema è partito senza"
+"there is no version before this one that can be started" = "non c'è una versione precedente che si possa avviare"
+"the firmware of this computer cannot be asked to show its settings" = "al firmware di questo computer non si può chiedere di mostrare le sue impostazioni"
+"the program for putting things right is not a part of DuffOS yet" = "il programma per rimettere a posto il sistema non fa ancora parte di DuffOS"
+"DuffOS does not check a volume yet that is in order by its own account" = "DuffOS non controlla ancora un volume che risulta in ordine"
+
 "it has no pages" = "non ha pagine"
 # How a printer is connected, beside its name.
 "{host}, over IPP" = "{host}, con IPP"

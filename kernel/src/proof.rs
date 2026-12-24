@@ -39,7 +39,7 @@ use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
 use crate::util::FixedString;
-use crate::{VERSION, boot, fs, time, versions};
+use crate::{VERSION, boot, fs, next_start, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -212,6 +212,12 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
     if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, VERSION)) {
         // A record that was lost does not know it any more, so it is said every time.
         is_changed |= record.root_needs(oldest);
+    }
+    // What was asked for this start is still there if the boot manager could not write the
+    // record. It was done all the same, and it was not meant for every start.
+    if record.once().is_some() && next_start::asked().is_none() {
+        record.ask_once(None);
+        is_changed = true;
     }
     if is_changed {
         #[cfg(feature = "fails-at-start")]

@@ -407,6 +407,13 @@ pub fn start() {
     }
 }
 
+/// Whether its variables can be read and written, as far as that is known without asking for
+/// one. After [`start`].
+pub fn has_variables() -> bool {
+    SERVICES.get().is_some_and(|services| services.get_variable.is_some() && services.set_variable.is_some())
+        && ASKING.lock().spoiled.is_none()
+}
+
 /// Asks the firmware for something, with everything the head of this file says.
 /// `None` if it is being asked for something else, which can only be if that never came
 /// back.

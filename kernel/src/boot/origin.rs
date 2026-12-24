@@ -10,8 +10,10 @@
 
 use core::fmt;
 
+use duffos_boot::next::{self, NextStart};
 use duffos_boot::options::{Options, Wish};
 use duffos_boot::origin::Origin;
+use duffos_boot::sector::SECTOR_BYTES;
 use duffos_boot::secure::SecureBoot;
 use duffos_bootui::files;
 use duffos_fs::gpt::Guid;
@@ -19,8 +21,9 @@ use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams};
 use uefi::proto::device_path::DevicePath;
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::runtime::{self, VariableVendor};
-use uefi::{CStr16, Status, cstr16};
+use uefi::{CStr16, Handle, Status, cstr16};
 
+use crate::klog::{log_ok, log_warn};
 use crate::sync::InitCell;
 
 /// Where a person can say something to a kernel that the firmware has started
@@ -28,6 +31,11 @@ use crate::sync::InitCell;
 pub const OPTIONS_PATH: &CStr16 = cstr16!("\\DUFFOS\\OPTIONS.TXT");
 /// The same path, for the log.
 pub const OPTIONS_NAME: &str = "\\DUFFOS\\OPTIONS.TXT";
+/// Where the running system writes down what the next start is asked for, if there is no
+/// boot manager ([`duffos_boot::next`]).
+const NEXT_PATH: &CStr16 = cstr16!("\\DUFFOS\\NEXT.TXT");
+/// The same path, for the log.
+pub const NEXT_NAME: &str = "\\DUFFOS\\NEXT.TXT";
 
 /// Room for what the firmware says about the way to the volume, and for what
 /// the kernel was told. Both are a tenth of that. A path that is longer is
@@ -70,6 +78,11 @@ pub struct Answers {
     file: Option<Copied>,
     /// Whether it asks for signatures.
     pub secure_boot: SecureBoot,
+    /// Whether it shows its settings if a system asks for them.
+    pub has_settings: bool,
+    /// Whether there is something in the file for the next start that the firmware could
+    /// not take out.
+    has_leftover: bool,
     /// What is wanted of this start, and who has said so. Both are others once somebody
     /// has chosen something ([`super::choices`]).
     pub wish: Wish,
@@ -82,6 +95,8 @@ pub enum SaidBy {
     Nobody,
     /// Whoever has started it, in the load options: the boot manager.
     Starter,
+    /// Whoever has restarted the computer, for this start only.
+    Before,
     /// Somebody who has written the file.
     File,
     /// Somebody who has chosen it from the list.
@@ -93,6 +108,7 @@ impl fmt::Display for SaidBy {
         f.write_str(match self {
             SaidBy::Nobody => "nobody",
             SaidBy::Starter => "whoever has started the kernel",
+            SaidBy::Before => NEXT_NAME,
             SaidBy::File => OPTIONS_NAME,
             SaidBy::Choice => "the choices of this start",
         })
@@ -114,6 +130,8 @@ pub fn ask() -> (Answers, Option<Status>) {
         load_options: Copied::new(),
         file: None,
         secure_boot: secure_boot(),
+        has_settings: super::choices::can_open_settings(),
+        has_leftover: false,
         wish: Wish::default(),
         said_by: SaidBy::Nobody,
     };
@@ -138,6 +156,14 @@ pub fn ask() -> (Answers, Option<Status>) {
     {
         answers.path.push(path.as_bytes());
     }
+    // The boot manager has the same in its record.
+    if answers.said_by == SaidBy::Nobody {
+        match take_next(volume) {
+            Next::Nothing => {}
+            Next::Asked(wish) => (answers.wish, answers.said_by) = (wish, SaidBy::Before),
+            Next::Stays => answers.has_leftover = true,
+        }
+    }
     let mut file = Copied::new();
     let failure = match files::read_pieces(volume, OPTIONS_PATH, COPIED_BYTES, &mut |piece| file.push(piece)) {
         Ok(true) => {
@@ -151,6 +177,43 @@ pub fn ask() -> (Answers, Option<Status>) {
         Err(status) => Some(status),
     };
     (answers, failure)
+}
+
+/// What the file for the next start says, which is this one.
+enum Next {
+    Nothing,
+    Asked(Wish),
+    /// It is not done, and it is still there.
+    Stays,
+}
+
+/// Takes out of the file what this start was asked for.
+fn take_next(volume: Handle) -> Next {
+    // A byte more than it has is enough to see that it is something else.
+    let mut bytes = [0; SECTOR_BYTES + 1];
+    let once = match files::read_beginning(volume, NEXT_PATH, &mut bytes).map(|read| read.map(|read| next::parse(&bytes[..read]))) {
+        Ok(None | Some(Ok(None))) => return Next::Nothing,
+        Ok(Some(Ok(Some(once)))) => once,
+        Ok(Some(Err(error))) => {
+            log_warn!("What this start was asked for — {NEXT_NAME} is not used: {error}");
+            return Next::Stays;
+        }
+        Err(status) => {
+            log_warn!("What this start was asked for — the firmware cannot read {NEXT_NAME} ({status:?})");
+            return Next::Nothing;
+        }
+    };
+    let asked = NextStart::from_once(once);
+    // Before anything is done of it: if this start ends in a panic, or the power goes, the
+    // next one is to be like any other.
+    if let Err(status) = files::overwrite(volume, NEXT_PATH, &next::NOTHING) {
+        log_warn!(
+            "This start was asked for {asked} — the firmware cannot take that out of {NEXT_NAME} ({status:?}), and every start would do it again; it is not done"
+        );
+        return Next::Stays;
+    }
+    log_ok!("This start was asked for {asked}, and only this one ({NEXT_NAME})");
+    Next::Asked(next::wish(once))
 }
 
 /// Asks the firmware whether it starts only what is signed.
@@ -176,6 +239,10 @@ pub struct Start {
     pub said_by: SaidBy,
     /// Whether the firmware asks for signatures.
     pub secure_boot: SecureBoot,
+    /// Whether it shows its settings if a system asks for them.
+    pub has_settings: bool,
+    /// What an earlier start was asked for is still in the file, and was not done.
+    pub has_leftover: bool,
 }
 
 static START: InitCell<Start> = InitCell::new();
@@ -192,6 +259,8 @@ pub fn understand(answers: &Answers) -> Option<&'static Start> {
         options,
         said_by: answers.said_by,
         secure_boot: answers.secure_boot,
+        has_settings: answers.has_settings,
+        has_leftover: answers.has_leftover,
     };
     START.set(start).ok()?;
     START.get()

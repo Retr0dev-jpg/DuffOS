@@ -1,6 +1,6 @@
-//! How this system was started ([`info`]), and what the computer starts next: the list
-//! of systems that its firmware has, and which of them it takes. For programs of the
-//! system.
+//! How this system was started ([`info`]), what the next start of it does
+//! ([`set_next_start`]), and what the computer starts next: the list of systems that its
+//! firmware has, and which of them it takes. For programs of the system.
 //!
 //! The firmware keeps the list in variables ([`duffos_boot::variables`] has those that
 //! can be used, [`duffos_boot::entry`] what is in them). Not every computer lets
@@ -22,6 +22,7 @@ use core::fmt;
 
 use duffos_abi::{BootInfo, Error, boot as abi, call, disk};
 pub use duffos_boot::entry::{self, LoadOption, Variables};
+pub use duffos_boot::next::NextStart;
 pub use duffos_boot::origin::HardDrive;
 pub use duffos_boot::secure::SecureBoot;
 use duffos_boot::signature;
@@ -63,6 +64,11 @@ pub struct Info {
     pub partition: Option<BootPartition>,
     /// The volume of the system. `None` if there is none that can be used.
     pub root: Option<Root>,
+    /// What the next start can be asked for here. [`NextStart::Previous`] is among them once
+    /// [`Self::before`] is known.
+    pub offers: Vec<NextStart>,
+    /// What it was asked for until now.
+    pub next: Option<NextStart>,
 }
 
 /// The partition the firmware has started the system from.
@@ -119,6 +125,8 @@ impl From<BootInfo> for Info {
                 partition: record.root_partition,
                 guid: Guid(record.root_guid),
             }),
+            offers: NextStart::ALL.into_iter().filter(|next| record.offers & 1 << next.number() != 0).collect(),
+            next: NextStart::from_number(record.next),
         }
     }
 }
@@ -133,6 +141,17 @@ pub fn info() -> Result<Info, Error> {
     Ok(record.into())
 }
 
+/// Has the next start do this, and only that one; `None` takes back what was asked for.
+/// There is one wish at a time, and the last one counts. It holds for whenever the computer
+/// is started again: who wants that now goes on with [`system::restart`].
+///
+/// This is for an administrator, since it is for everybody who uses the computer.
+pub fn set_next_start(next: Option<NextStart>) -> Result<(), Failure> {
+    let number = next.map_or(abi::NEXT_NOTHING, NextStart::number);
+    // SAFETY: the call takes a number and no address.
+    unsafe { sys::ask(call::BOOT_NEXT, [number.into(), 0, 0, 0, 0, 0]) }.map(|_| ()).map_err(Failure::new)
+}
+
 /// Whose key this kernel is signed with for Secure Boot, by the name in the certificate;
 /// `None` if nobody has signed it. Whether the signature is a good one is for the firmware
 /// to say.
@@ -145,13 +164,14 @@ pub fn signer() -> Result<Option<String>, Error> {
     Ok(signer.map(|signer| signer.name.unwrap_or_else(|| "?".into())))
 }
 
-/// Why a variable could not be read or written: "the firmware reported an error
-/// (SetVariable answers OUT_OF_RESOURCES)". In English as it stands, and through
+/// Why a variable could not be read or written, or the next start cannot be asked for
+/// something: "the firmware reported an error (SetVariable answers OUT_OF_RESOURCES)". In English as it stands, and through
 /// [`crate::lang::shown`] in the language of the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
-    /// [`Error::NotOffered`] if there are no variables to use, and
-    /// [`Error::FirmwareError`] if the firmware has said that it cannot do it.
+    /// [`Error::NotOffered`] if there are no variables to use, or nobody who would do it at
+    /// the next start, and [`Error::FirmwareError`] if the firmware has said that it cannot
+    /// do it.
     pub error: Error,
     /// What the system adds to it, in the language of the user. Empty for nothing.
     why: String,
@@ -161,7 +181,12 @@ impl Failure {
     /// Has to be made before the program asks the system for anything else.
     fn new(error: Error) -> Self {
         let why = match error {
-            Error::NotOffered | Error::FirmwareError => fs::error_detail(),
+            Error::NotOffered
+            | Error::FirmwareError
+            | Error::NotAllowed
+            | Error::InUse
+            | Error::Corrupt
+            | Error::Unsupported => fs::error_detail(),
             _ => String::new(),
         };
         Self { error, why }
@@ -303,6 +328,7 @@ mod tests {
         assert_eq!((nothing.before, nothing.failed), (None, None));
         assert!(!nothing.safe && !nothing.manager && !nothing.live);
         assert_eq!(nothing.secure_boot, SecureBoot::NotOffered);
+        assert_eq!((nothing.offers.len(), nothing.next), (0, None));
 
         record.flags = abi::MANAGER | abi::SAFE | abi::WENT_BACK;
         record.secure_boot = abi::SECURE_BOOT_SETUP;
@@ -319,6 +345,12 @@ mod tests {
         assert_eq!(info.disk, Some(1));
         assert_eq!(info.partition, Some(BootPartition { number: 1, first: 2048, sectors: 4096, guid: None }));
         assert_eq!(info.root, Some(Root { disk: 0, partition: 2, guid: Guid([7; 16]) }));
+
+        // And something that only a system to come knows.
+        record.offers = 1 << abi::NEXT_SAFE | 1 << abi::NEXT_FIRMWARE | 1 << 30;
+        record.next = abi::NEXT_FIRMWARE;
+        let info = Info::from(record);
+        assert_eq!((info.offers, info.next), (vec![NextStart::Safe, NextStart::Firmware], Some(NextStart::Firmware)));
     }
 
     #[test]

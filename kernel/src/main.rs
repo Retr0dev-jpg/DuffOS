@@ -33,6 +33,7 @@ mod lang;
 mod logfile;
 mod mm;
 mod net;
+mod next_start;
 mod panic;
 mod password;
 mod power;
@@ -108,6 +109,7 @@ fn kernel_main() -> ! {
     firmware::start();
     let is_known = registry::load(handoff.stored.settings.layout);
     bootfile::start(&handoff, is_known);
+    next_start::start(&handoff);
     if !users::has_accounts() {
         installer::recover();
     }

@@ -49,7 +49,7 @@ pub fn ask(said: &mut Answers, language: Language) {
     log_info!("Showing the choices of this start ({reason})");
 
     // The settings of the computer are left out where there is no way to them.
-    let choices: &[Choice] = if can_open_settings() {
+    let choices: &[Choice] = if said.has_settings {
         &[Choice::Start, Choice::Safe, Choice::Firmware, Choice::TurnOff]
     } else {
         &[Choice::Start, Choice::Safe, Choice::TurnOff]
@@ -99,7 +99,7 @@ fn wishes(name: &CStr16) -> Option<u64> {
 }
 
 /// Whether the firmware shows its settings if it is asked to.
-fn can_open_settings() -> bool {
+pub(super) fn can_open_settings() -> bool {
     wishes(OFFERED).is_some_and(|offered| offered & OS_INDICATION_SETTINGS != 0)
 }
 
