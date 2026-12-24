@@ -1475,7 +1475,7 @@ Shutdown
       `reg rm 'system/power/power button'` brings it back.
 
 Sound (a machine with Intel HD Audio, which VMware calls *HD Audio*; for QEMU
-see "Run in QEMU" in the README)
+see "Running in QEMU" in the README)
 
 - [ ] The boot log has `Detected sound controller at ...`, lines about its
       codec, and `Started sound (...)`, before the desktop.

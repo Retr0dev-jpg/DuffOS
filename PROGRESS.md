@@ -4436,7 +4436,8 @@ tagged.
 | 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS; crates for printing, sound files and PDF | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
 | 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
 | 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
-| 4, the rest | begun; nothing of it is in this tree yet |
+| 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
+| 4, the rest | in work, with the first steps of 5; nothing of it is in this tree yet |
 | 5 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
@@ -4497,6 +4498,17 @@ is a boot manager that goes back to the version before by itself, which waits
 for the installer: **nobody can get it without making a disk by hand**.
 **Nothing of it has run on a real computer**, as before.
 
+The second part can be heard. Programs play sound, several at once, on a
+computer with Intel HD Audio, which nearly every PC has; there is one small
+program so far that does. The power button shuts the computer down as the Menu
+does, and the lid of a laptop does if the user wants it to. The rest is not to
+be seen. On the processors that are open to Meltdown a program does not have
+the kernel in its page tables any more, and each call of the system takes a
+little longer there. And the kernel can ask for a password where no program
+sees it, as soon as there is somebody to ask: users are the next thing that is
+built on it. **Nobody has heard it on a real computer**, and nothing else of it
+has run on one.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4522,8 +4534,9 @@ steps and their numbers are the same. The last wave, which that table calls
 |---|---|---|
 | 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
-| 4, the rest | 4.14, 4.15, 5.15; 1.12, 1.13, 1.21; 6.7 to 6.11; 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; Meltdown closed; the power button and the battery; PDF |
-| 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; sound and a player |
+| 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; programs that are heard; the panel in which the system asks |
+| 4, the rest | 4.14, 4.15; 1.12, 1.13, 1.21; 6.9 to 6.11; 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; the battery; PDF |
+| 5 | 5.6 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23; 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; the volume beside the clock and a player |
 | 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
@@ -6665,3 +6678,303 @@ user's own computer.
   features. The user decides about those files.
 * The pictures of the README are still those of 0.6. None shows the three new
   programs.
+
+## What was built (phase 7, wave 4, second part)
+
+Seven steps, four of them from what was wave 5: 54 commits in `DuffOS` and 8 in
+`DuffOS Apps`, without those of the documents. They were made on four branches,
+each step was reviewed, and what the reviews found is below.
+
+**The computer itself** (6.7, 6.8)
+
+* **The power button shuts the computer down as the Menu does**: a program with
+  unsaved work asks first, and whoever cancels goes on working. That holds on a
+  computer without a screen, in safe mode and with `acpi=off` as well. It can
+  be told to do nothing (`system/power/power button`), and the lid of a laptop,
+  which does nothing by itself, to shut the computer down (`system/power/lid`).
+* **The kernel listens to the events of the firmware** and runs the programs
+  that its tables have for them. The handler of the interrupt only notes the
+  number of the event and holds it back; a task of the kernel, `power`, does
+  the rest. What could go on for ever has an end: an event that comes a hundred
+  times in ten seconds is switched off, one whose program was cut off three
+  times as well, and a line that nobody can explain is masked, after which the
+  registers are looked at twice a second.
+* **The embedded controller of a laptop has a driver**, which the tables ask
+  through it: also before any device is got ready, if the firmware says early
+  where it is. One that does not answer costs half a second three times and is
+  given up. Nothing uses it yet but the tables themselves; the battery comes
+  with 6.9.
+
+**The way into the kernel** (5.15)
+
+* **On a processor that is open to Meltdown a program runs with page tables
+  that do not have the kernel**, but for seven pages, and one more for each
+  further processor: the code that goes over, and what the processor itself
+  needs on the way. A program can read out of them where the kernel lies, and
+  none of its memory.
+* **On processors that need it, IBRS is switched on at every way into the
+  kernel**, and the buffers that MDS and its relatives are about are emptied at
+  every way out and before a processor halts. All of that is one way, which the
+  first processor chooses for all of them at the start. Those that need none of
+  it go the way they have always gone, instruction by instruction.
+* **`syscall` and `sysenter` are switched off.** DuffOS uses neither; a
+  firmware that leaves them on would have left a way into the kernel that
+  nobody watches.
+* The log says what holds: `Meltdown: separate page tables`, and how many pages
+  of the kernel a program has.
+
+**Sound** (9.5, 9.3, 9.4)
+
+* **Programs are heard on computers with Intel HD Audio**, several at once:
+  eight sounds for a program, 32 for all. A program writes into a queue of a
+  third of a second, for which the SDK takes several kinds of numbers and any
+  usual rate, and the kernel mixes 100 times a second. One that is late has a
+  gap, one that crashes fades out, and none of them can hold up another one or
+  the system.
+* **A computer without a device for sound plays as well**: the sound goes on by
+  the clock, and the program is told that nobody hears it. So no program has to
+  care.
+* The driver finds the ways through the codec by itself, uses what is plugged
+  in, headphones first, and moves the sound when a plug moves. A device that
+  fails is started anew three times in a minute, and then the next one is
+  taken.
+* **How loud everything is** stands in the registry (`system/sound/volume` and
+  `muted`) and holds at once. Settings has no page for it yet, and the taskbar
+  no sign.
+* `/samples/beep.app` plays tones, and shows what becomes of a program that
+  does it badly.
+
+**The panel in which the system asks** (5.5). The kernel draws it, in front of
+everything: for a sign-in, a lock, an administrator's yes, a permission, a new
+password and an encrypted disk. While it is there no key and no click reaches a
+program or the desktop, and what was typed is wiped wherever it was. It works
+before there is a desktop as well. **Nothing of the system asks anything yet**:
+the users come with 5.6, and until then only test builds show the panel.
+
+**The clock is measured until the result is sure**, five times at most. A
+computer that is busy, a virtual one above all, held the one measurement of the
+start up now and then, and everything that waits by the clock waited too long
+until the next start.
+
+**The runner** hears: `option sound` has a machine play into a file, and
+`host-sound` finds a tone there. It looks for a text in the memory of the
+machine (`reject-memory`), gives all machines another processor (`--cpu`), and
+takes a list that has grown for the same list (`{more}`).
+
+**The contract**: 109 calls are answered, six more than before, all of them for
+sound; two structures are new, `StreamState` and `SoundRecord`, and no error.
+`ABI_VERSION` is still 1. **New keys of the registry**: the four named above.
+**No outside crate is new.** **New on the volume**:
+`/samples/beep.app`. Eight crates wait for a user now; there were ten.
+
+**Scenarios**: 441, of which 43 are new; 16 older ones were changed: four
+because the step asks for the opposite of what they held (that Meltdown is left
+open), five for one more task in a list or folder in the registry, three to
+listen in the new way, two so that they stay what they are about with `--cpu`,
+and two that had waited for the wrong thing. New test features of the kernel:
+`stand-in-guards` and `ask-alone`.
+
+## Decisions that depart from the plan (phase 7, wave 4, second part)
+
+* **Four steps came forward from wave 5**: the sound and the panel hang on
+  nothing that is still open in wave 4, and others are to build on them.
+* **The lid does nothing unless somebody says so.** The plan has it send the
+  computer to sleep, and there is no sleep yet; to shut down behind the back of
+  whoever closes a laptop would be worse than nothing. For the same reason the
+  registry takes neither `sleep` nor `screen off`.
+* **A press of the button while the system starts is forgotten.** It can be the
+  one that has switched the computer on.
+* **The embedded controller may have something to say a thousand times in ten
+  seconds**, and not a hundred times like the other events: a key for the
+  brightness that is held says so thirty times a second. Whoever asks it stays
+  awake for a whole millisecond, where the plan has a fifth of one, because the
+  shortest sleep is ten to twenty.
+* **The code of the way in lies where it lies for the kernel**, and not at a
+  second address, as the plan has it. With two addresses it would have to jump
+  by a register before the guard against exactly that is switched on.
+* **There are two whole tables of interrupts**, of which one is loaded, and no
+  entry is ever changed. And **a mistake on the way itself has a way of its
+  own**, on another stack, which finds out where it was and puts everything
+  back.
+* **The first processor decides for all.** One that needs more than it is left
+  alone, and the log says why.
+* **A computer without a device for sound has no task for it** as long as no
+  program plays. The task goes by the clock and asks the device where it is,
+  and not by an interrupt for every piece: a device that cannot interrupt is
+  then no other case.
+* **What a program plays when there is no device is no error at the opening**,
+  but a mark in the state of its sound. **The registry has no key for an
+  output, an input or the sounds of the system**: a value that does nothing
+  would be a promise.
+* **A device for sound has stopped when it stood still for a second**, and not
+  for 50 ms, because an emulated one stands still for as long as its emulator
+  does.
+* **Whoever asks through the panel also judges the answer**, so that a wrong
+  password is told on the panel that is there. What is asked does not go
+  through the commands of the desktop: it would wait behind a thousand of a
+  program that opens windows.
+* **Behind a lock no computer is shut down that holds unsaved work**, whether
+  by the panel, the button or a program. The question of the program would
+  stand where nobody sees it, and whoever is in front of the screen is not the
+  one to answer it.
+
+## Found on the way (phase 7, wave 4, second part)
+
+Faults that were there before:
+
+* **The speed of the clock was measured once, for 50 ms, and a virtual machine
+  that was held up at the end of them added all of that time**: 4,859 MHz were
+  seen for a processor of 2,300. Every wait of the system took twice as long
+  then, until the next start. The measurement says how sure it is now, and is
+  made up to five times; with a load of 27 on four processors, 13 of 18
+  machines came to 2,299 or 2,300 MHz, and the others to between 2,178 and
+  2,522.
+* **A key stayed in the queue of the input until others had taken its place**,
+  up to 256 presses and movements later. A password could have been read there
+  letter by letter. A place is written over now when it is emptied.
+* **The programs of the firmware ran before the firmware was told that somebody
+  else looks after the board.** It was told only before the power went. Now it
+  is before the first of them.
+* **`k-log-order` waited for a sentence that no program has said** since
+  programs lie anywhere, and `k-windows-faults` typed while the last windows of
+  a program were still there. Both were faults of the scenarios.
+  `crash detached` handed over one argument and forgot the others.
+
+Of the new code, found by its review or by the runs:
+
+* **A sound could make the kernel panic**: a device that had seemed to run a
+  whole round backwards was counted below zero. In a replay with a clock that
+  is 5 % off, 240 of 400 runs of 25 seconds ended in it. **In a busy emulator
+  the rounds were counted wrongly**, and a device that was in order was given
+  up. A device may be half as fast again as the clock now, and not an eighth.
+* **The controller for sound could write in memory before it was reset**, and
+  an interrupt that came between the last look and the answer to it counted as
+  nobody's, which costs a shared line after a thousand of them. A sound that
+  was written in pieces of less than 20 ms began with a hole. It clicked when a
+  sound was stopped, thrown away or ended at the wrong moment.
+* **An embedded controller that interrupted and had nothing to say was not
+  listened to any more after a second**, and with it a laptop would have had no
+  lid until the next start. One pulse that came a little late was enough. An
+  event could also be lost between two tasks.
+* **An interrupt right before the first instruction of the way out was handled
+  on the stack for emergencies**, with a change of tasks on it. No code of the
+  kernel could bring that about; a kernel that was changed for it lost the
+  registers of a program without a word.
+* **The task that waits behind a lock stayed when the lock was opened**, with
+  its stack. A shutdown that was refused could answer the questions behind the
+  lock with *no*. Whoever had to wait after a wrong password got rid of the
+  wait by calling the question off and asking again. And the step that looks
+  for a password in the memory would not have found the fault it was made for,
+  because the keys do not lie side by side there.
+
+Found when the lines were put together:
+
+* **`i3-safe` and `i3-safe-2` failed on every branch**: they hold the Menu in
+  Italian word by word, and the Calculator had come into it. They have it now.
+* What a branch says about another one did not hold any more: the panel was
+  written when there was no power button. The button asks for a shutdown as a
+  program does, which the scenarios of the panel try; **the button itself has
+  not been pressed while the panel is open**.
+
+## Final checks (phase 7, wave 4, second part)
+
+All on 24 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
+that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST@ |
+| `cargo xtask words` | @WORDS@ |
+
+The whole suite of 441 scenarios:
+
+| Processors in each machine | How it went |
+|---|---|
+| one | @SUITE1@ |
+| four | @SUITE4@ |
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **The careful way into the kernel**: 74 of 76 scenarios on a processor of
+  2013 (`--cpu Haswell`) with one processor, and the two others when they had
+  been corrected; 39 with four and 23 with two, all passed. After the review 19
+  on the processors they name, 15 on that of 2013 with four and 6 on the
+  ordinary one: all passed.
+* **Interrupts that nothing can mask, at every step of that way**: 112,050 in
+  one run, of which 20,814 came on the way, at 144 different instructions: all
+  there are between a program and the kernel, in both directions, but for two
+  that such a run does not reach. Each found the right page tables and the
+  right IBRS.
+* **Six mistakes made on purpose** in that way, one after the other: each was
+  found by a scenario.
+* **What a program has loaded, asked of QEMU and not of the kernel**: its own
+  pages and seven others. And with five levels of page tables, by a kernel that
+  was changed to turn them on itself, since no firmware here does: 12 scenarios
+  passed.
+* **The power button, the events and the embedded controller**: 80 scenarios
+  with one processor and 81 with four, 31 with QEMU 10.1.0; after the review
+  27, 37 and 14. All passed.
+* **Sound**: the seven scenarios three times, with one processor and with four,
+  while other suites ran beside them, and 27 older ones: all passed. Without
+  the line that stops the controller in a panic the tone went on for 15.5
+  seconds, until the machine was switched off.
+* **The panel**: its nine scenarios with one processor and with four, and ten
+  older ones with each: all passed.
+
+What the way into the kernel costs, counted by QEMU in instructions and not in
+time (a call that does next to nothing, in a plain build; 2 ns stand for one
+instruction):
+
+| | Before | Now |
+|---|---|---|
+| a processor that needs none of it | 446 ns | 506 ns |
+| one that needs page tables of their own for programs | 446 ns | 614 ns |
+
+The 60 in the first row are not the way, which is the same to the last
+instruction, but the compiler, which has divided the kernel differently around
+it. The careful way is 54 instructions longer, and 63 with IBRS and the emptied
+buffers. **What it costs a real processor is something else**: two times it
+forgets where everything is in memory, which no emulator shows. By the clock a
+call took about 2 µs on the one and 7 µs on the other in a busy emulator. What
+gives most of that back is a step of its own (4.20).
+
+**The size of the kernel and the performance were not measured**, and will be
+at the end of the phase, the latter on the user's own computer.
+
+## Missing / open (phase 7, wave 4, second part)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. What only a real one can say, beside what was
+  open before: whether its button, its lid and its embedded controller say what
+  the specification has them say; whether anything is heard at all, and without
+  a gap; whether a processor that is open to Meltdown starts, and how much
+  slower it is.
+* **No real codec has ever met the driver for sound.** Two loudspeakers with a
+  converter each, as many laptops have them, are taken for one, and only the
+  first plays. Codecs that need a word of their maker before anything is heard
+  stay silent; there is no table of such computers. Screens and digital cables
+  are not used, and nothing is recorded. Laptops with their sound on another
+  bus have none.
+* **Nothing but the registry says how loud it is**: the sign beside the clock
+  and the page of Settings are 9.6, the keys for it on a keyboard do nothing.
+  The programs of the system make no sound, the alarm of Clock among them.
+* **The events of the firmware have nobody who listens to them** but the button
+  and the lid: battery, mains and temperature are 6.9. The task for them does
+  one thing at a time, so a press of the button can wait for a program of the
+  firmware, ten seconds at most.
+* **What the guards leave open**: a program can still find out where the kernel
+  lies, and where a program on another processor is; what some processors guess
+  at the end of a function (Retbleed, SRSO); two programs on two threads of one
+  core. A program that starts needs two frames of memory side by side now.
+* **The panel has no users.** With a real password, whose check takes its time
+  on purpose, it has not been tried. The second click of a double click on
+  *Allow* can reach the window beneath it. The registers of a processor were
+  not searched for what was typed.
+* **When the desktop does not start, the log says that the computer has to be
+  switched off or reset by hand.** The power button shuts it down properly in
+  that state, and the sentence does not know it yet.
+* **What the workflows in `.github` need** is still not in them (see the parts
+  before); new are the two test features in the call of Clippy for the kernel.
+  Wished is a run of some whole sessions with `--cpu Haswell`. The user decides
+  about those files.
