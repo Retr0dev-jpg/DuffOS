@@ -4,20 +4,17 @@
 
 "it was not finished" = "non è stato completato"
 "it is not an archive" = "non è un archivio"
-"it is damaged ({why})" = "è danneggiato ({why})"
 "it is damaged (what was unpacked is not what was packed)" = "è danneggiato (quello che è stato estratto non è quello che era stato compresso)"
 "it needs a password, which Archive cannot use yet" = "serve una password, che Archivio non sa ancora usare"
 "it is packed in a way that is not known here (number {number})" = "è compresso in un modo che qui non è conosciuto (numero {number})"
 "it is packed in a way that is not read here ({method})" = "è compresso in un modo che qui non viene letto ({method})"
 "it is one part of an archive that consists of several files" = "è una parte di un archivio composto da più file"
-"it has something that is not read here ({what})" = "contiene qualcosa che qui non viene letto ({what})"
 "it holds more than {count} files and folders" = "contiene più di {count} file e cartelle"
 "it is too large" = "è troppo grande"
 "a file became shorter while it was read" = "un file si è accorciato mentre veniva letto"
 "a name in it cannot be used (\"{name}\": {why})" = "un nome al suo interno non si può usare (\"{name}\": {why})"
 
 # Why it is damaged.
-"it ends too early" = "finisce troppo presto"
 "its list of contents is missing" = "manca l'elenco del contenuto"
 "its list of contents is not complete" = "l'elenco del contenuto non è completo"
 "its list of contents is not where it says" = "l'elenco del contenuto non è dove dovrebbe essere"

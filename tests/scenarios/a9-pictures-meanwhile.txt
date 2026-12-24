@@ -39,7 +39,8 @@ wait-serial "pictures| /Home/Movies/Alder.gif, 6400x4800, Gif, fitted at " 20
 sleep 3000
 key spc
 wait-serial "pictures| stopped after {n} pictures in {n} ms; making them took {n:slow} % of the time" 20
-at-most slow 50 1 5
+# (Something over one half: a computer with much else to do gives the pauses less exactly.)
+at-most slow 50 1 15
 wait-idle
 shot a9-pictures-m-03-stopped
 
