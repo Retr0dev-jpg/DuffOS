@@ -30,6 +30,7 @@ wait-idle
 shot i2-install-unplugged-02-no-disk
 key esc
 wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
 line "shutdown"
 wait-exit 60
 reject-serial "kernel panic"

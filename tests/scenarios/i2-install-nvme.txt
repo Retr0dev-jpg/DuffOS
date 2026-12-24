@@ -21,6 +21,7 @@ wait-serial "setup| says: DuffOS is installed. " 300
 key right
 key ret
 wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"

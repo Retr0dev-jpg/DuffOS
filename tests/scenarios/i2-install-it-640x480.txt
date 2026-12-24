@@ -97,12 +97,12 @@ key ret
 wait-serial "setup| chosen: beside, 997 MB from sector 231424 on" 10
 key ret
 wait-serial "setup| after: " 10
-monitor "block_set_io_throttle target 0 0 6000000 0 0 0"
+monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
 key tab
 key tab
 key ret
 wait-serial "setup| step: Copying the files" 60
-wait-idle
+sleep 500
 shot i2-install-it-13-working
 key esc
 wait-serial "dialog| Interrompere l'installazione?: Niente di quello che era sul disco va perso, e la nuova partizione non viene creata. [Interrompi | Continua]" 10

@@ -46,6 +46,7 @@ key left
 key ret
 wait-serial "[ INFO ] Installing DuffOS {n} on disk {n} (whole disk)" 20
 wait-serial "setup| step: Copying the files" 60
+monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
 # Whoever closes the window is asked, and is not taken at their word by accident.
 key alt-f4
 wait-serial "dialog| Stop the installation?: What was on the disk is gone already. The computer cannot start from it until DuffOS is installed. [Stop installing | Continue]" 10
@@ -53,12 +54,14 @@ wait-idle
 shot i2-install-moved-05-stop
 key ret
 wait-serial "dialog| answer: Continue" 10
-wait-idle
+sleep 500
 shot i2-install-moved-06-goes-on
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
 wait-serial "setup| says: DuffOS is installed. From now on the computer starts DuffOS from this disk. [Restart now | Later]" 300
 key right
 key ret
 wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"

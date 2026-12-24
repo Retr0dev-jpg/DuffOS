@@ -9,7 +9,7 @@ wait-serial "shell? /> " 180
 line "/System/Apps/setup.app"
 wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
 # The disk is as slow as an old stick, so that there is time to change one's mind.
-monitor "block_set_io_throttle target 0 0 6000000 0 0 0"
+monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
 key ret
 wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
 key ret
@@ -18,12 +18,14 @@ key tab
 key tab
 key ret
 wait-serial "setup| step: Copying the files" 60
-wait-idle
+sleep 500
 shot i2-install-cancel-01-copying
 key esc
 wait-serial "dialog| Stop the installation?: Nothing that was on the disk is lost, and the new partition is not made. [Stop installing | Continue]" 10
 wait-idle
 shot i2-install-cancel-02-stop
+# As fast as the disk is now, everything would be copied long before that.
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
 sleep 4000
 reject-serial "setup| step: Comparing the files"
 key left
@@ -35,6 +37,7 @@ reject-serial "[  OK  ] Wrote the "
 wait-idle
 shot i2-install-cancel-03-stopped
 # Start again: the disk is what it was.
+monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
 key ret
 wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
 key ret
@@ -49,10 +52,12 @@ key alt-f4
 wait-serial "dialog| Stop the installation?: " 10
 key ret
 wait-serial "dialog| answer: Continue" 10
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
 wait-serial "setup| says: DuffOS is installed. " 300
 key right
 key ret
 wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
