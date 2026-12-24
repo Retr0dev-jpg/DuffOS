@@ -11,17 +11,15 @@ mod sparse;
 use duffos_fs::duff::{Duff, Format, format};
 use duffos_fs::{Access, FileSystem, Timestamp, WriteMode};
 
-use counting::{Aside, NOW, measure};
+use counting::{Aside, MIB, in_use, measure};
 use sparse::SparseDisk;
-
-const MIB: usize = 1024 * 1024;
 
 fn clock() -> Timestamp {
     Timestamp::EPOCH
 }
 
 fn new_disk(bytes: u64) -> Aside {
-    let mut disk = Aside(SparseDisk::new(bytes, 512));
+    let mut disk = Aside::new(SparseDisk::new(bytes, 512));
     format(&mut disk, &Format { label: "", id: [3; 16], made: clock(), owner: 0 }, &mut |_, _| {}).unwrap();
     disk
 }
@@ -92,7 +90,7 @@ fn memory_stays_within_its_limits() {
     assert!((8_000..32 * 1024 + 5000).contains(&most), "{most} KiB for what is not at home yet");
     let (_, after) = measure("settle", || volume.settle().unwrap());
     assert!(left - after < 5000 || after == 0, "{after} KiB more after settling");
-    assert!(NOW.get() < 40 * MIB as isize);
+    assert!(in_use() < 40 * MIB as isize);
 
     // A check keeps a few numbers of each file. One of a volume with damage
     // looks at every node there can be, four million, and keeps nothing of those
@@ -104,7 +102,7 @@ fn memory_stays_within_its_limits() {
     volume.unmount().unwrap();
     let mut disk = volume.into_device();
     // The first block of the block map.
-    disk.0.put(8195 * 4096, &[0; 4096]);
+    disk.disk.put(8195 * 4096, &[0; 4096]);
     let mut volume = Duff::mount(disk, clock).unwrap();
     let (most, _) = measure("repair it", || {
         let report = volume.check(true, &mut |_| {}).unwrap();

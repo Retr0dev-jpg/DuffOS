@@ -6,17 +6,27 @@
 //! get additional long-name entries, plus a generated short alias such as
 //! `LONGFI~1.TXT`.
 
+use alloc::format;
 use alloc::string::String;
 
-pub use crate::name::{names_equal, validate};
+pub use crate::name::{has_forbidden, names_equal, validate};
+
+/// So many characters stay of a name that has to change. With a number that is still one
+/// that can be stored, whatever they are.
+const MOST_KEPT: usize = 120;
+/// The highest number behind a name. There cannot be more entries in a folder.
+const MOST_NUMBER: u32 = 65_536;
 
 /// Entry flag: the base of the short name is stored in lower case.
 pub const CASE_LOWER_BASE: u8 = 0x08;
 /// Entry flag: the extension of the short name is stored in lower case.
 pub const CASE_LOWER_EXTENSION: u8 = 0x10;
 
+/// Both of them.
+pub const CASE_FLAGS: u8 = CASE_LOWER_BASE | CASE_LOWER_EXTENSION;
+
 /// Whether a byte may appear in a short name (upper case form).
-fn is_short_char(byte: u8) -> bool {
+pub fn is_short_char(byte: u8) -> bool {
     byte.is_ascii_uppercase() || byte.is_ascii_digit() || b"$%'-_@~`!(){}^#&".contains(&byte)
 }
 
@@ -142,6 +152,30 @@ pub fn generate_short_name(name: &str, taken: impl Fn(&[u8; 11]) -> bool) -> Opt
         }
     }
     None
+}
+
+/// A name by which two that are the same are equal.
+pub fn folded(name: &str) -> String {
+    name.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// The name for something that cannot have the one it has: the same as far as that can
+/// be, with a number if something else has it.
+pub fn another(name: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> {
+    let usable = |ch: char| if has_forbidden(ch.encode_utf8(&mut [0; 4])) { '_' } else { ch };
+    let cleaned: String = name.chars().map(usable).take(MOST_KEPT).collect();
+    let cleaned = cleaned.trim_start_matches(' ').trim_end_matches([' ', '.']);
+    with_number(if cleaned.is_empty() { "unnamed" } else { cleaned }, is_taken)
+}
+
+/// A name that nothing has yet: this one, or one like `plan 2.txt`.
+pub fn with_number(name: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> {
+    let (stem, ending) = match name.rfind('.') {
+        Some(dot) if dot > 0 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let numbered = (2..=MOST_NUMBER).map(|number| format!("{stem} {number}{ending}"));
+    core::iter::once(String::from(name)).chain(numbered).find(|name| !is_taken(name))
 }
 
 /// Text form of a short name, applying the lower-case flags.

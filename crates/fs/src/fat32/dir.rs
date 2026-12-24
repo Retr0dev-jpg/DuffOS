@@ -9,8 +9,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::name;
+use core::mem;
+use core::ops::Range;
+
+use crate::block::SECTOR_SIZE;
 use crate::{FsError, Timestamp};
 use crate::bytes::u16_at;
+use crate::memory::{copy, push};
 
 /// Size of one directory slot.
 pub const SLOT_SIZE: usize = 32;
@@ -32,6 +37,8 @@ pub const SLOT_END: u8 = 0x00;
 /// First byte of a slot whose entry was deleted.
 pub const SLOT_DELETED: u8 = 0xE5;
 
+/// The bits beside a short name by which Windows knows files that it has encrypted.
+const ENCRYPTED: u8 = 0x03;
 /// Flag in the sequence byte of the long-name slot that holds the last part.
 const LONG_LAST: u8 = 0x40;
 /// Most long-name slots one entry can have (255 units / 13 per slot).
@@ -69,6 +76,19 @@ impl DirEntry {
     /// Whether this is one of the `.` and `..` entries of a subfolder.
     pub fn is_dot(&self) -> bool {
         self.short_name[0] == b'.'
+    }
+
+    /// Whether the entry has a name that it can be found by, and that other systems do
+    /// not take for damage. What bytes above ASCII mean nobody knows here.
+    pub fn has_usable_name(&self) -> bool {
+        let is_usable = |&byte: &u8| byte > b' ' && byte != 0x7F && !br#""*+,./:;<=>?[\]|"#.contains(&byte);
+        let short = &self.short_name;
+        let parts = [&short[..8], &short[8..]].map(|part| part.trim_ascii_end());
+        let has_short = (is_usable(&short[0]) || short[0] == 0x05) && parts.iter().all(|part| part.iter().skip(1).all(is_usable))
+            && parts[1].first().is_none_or(is_usable);
+        // Other systems have long names that this one does not give, and can open them.
+        let is_long = self.first_slot < self.short_slot;
+        has_short && !(is_long && (name::has_forbidden(&self.name) || ["", ".", ".."].contains(&self.name.as_str())))
     }
 
     /// Whether `name` names this entry, by its long name or its 8.3 alias.
@@ -268,6 +288,164 @@ fn can_be_slot(slot: &[u8; SLOT_SIZE]) -> bool {
     }
 }
 
+/// The slots of a sector up to the first that was never used.
+fn used_slots(sector: &[u8]) -> impl Iterator<Item = &[u8; SLOT_SIZE]> {
+    sector.as_chunks::<SLOT_SIZE>().0.iter().take_while(|slot| slot[0] != SLOT_END)
+}
+
+/// Whether a cluster that belongs to a folder by its chain does so by what is in it: in
+/// some sector of it there are entries and nothing else, or there is nothing at all.
+pub fn can_be_part(cluster: &[u8]) -> bool {
+    let is_right = |slot: &[u8; SLOT_SIZE]| slot[0] == SLOT_DELETED || can_be_slot(slot);
+    let is_part = |sector| used_slots(sector).next().is_some() && used_slots(sector).all(is_right);
+    cluster.chunks(SECTOR_SIZE).any(is_part) || cluster.iter().all(|&byte| byte == 0)
+}
+
+/// Whether what begins with these sectors is a folder, though it does not say so itself:
+/// in some sector most of what is there are entries as every system writes them, or there
+/// is nothing at all. In a file that is no accident, and a folder that is damaged itself
+/// has the others still.
+pub fn looks_like_folder(sectors: &[u8]) -> bool {
+    let is_right = |slot: &[u8; SLOT_SIZE]| {
+        let is_long = slot[11] & ATTR_LONG_NAME_MASK == ATTR_LONG_NAME;
+        let is_link = slot[..11] == DOT || slot[..11] == DOT_DOT;
+        // What was deleted has lost the first letter of its name only.
+        let is_deleted = slot[0] == SLOT_DELETED;
+        let is_blank = is_deleted && slot[1..].iter().all(|&byte| byte == 0);
+        is_blank || can_be_slot(slot) && (is_long || is_link || is_deleted || has_plain_name(slot))
+    };
+    let is_folder = |sector| {
+        let right = used_slots(sector).filter(|slot| is_right(slot)).count();
+        right > used_slots(sector).count() / 2
+    };
+    sectors.chunks(SECTOR_SIZE).any(is_folder) || sectors.iter().all(|&byte| byte == 0)
+}
+
+/// Whether a short name is written as every system writes one.
+fn has_plain_name(slot: &[u8; SLOT_SIZE]) -> bool {
+    let is_name = |&byte: &u8| byte == b' ' || name::is_short_char(byte) || byte >= 0x80;
+    slot[0] != b' ' && slot[..11].iter().all(is_name) && slot[12] & !name::CASE_FLAGS == 0
+}
+
+/// The slots of a folder that are in use and cannot be a part of an entry.
+pub fn nonsense(raw: &[u8], is_root: bool) -> Result<Vec<usize>, FsError> {
+    let links = if is_root { (None, None) } else { links(raw) };
+    let mut has_label = false;
+    let is_nonsense = |&(index, slot): &(usize, &[u8; SLOT_SIZE])| {
+        if slot[0] == SLOT_DELETED || index == 0 && links.0.is_some() || index == 1 && links.1.is_some() {
+            return false;
+        }
+        let attributes = slot[11];
+        if attributes & ATTR_LONG_NAME_MASK == ATTR_LONG_NAME {
+            return !can_be_slot(slot);
+        }
+        if attributes & ATTR_VOLUME_ID != 0 {
+            // The root folder has the name of the volume, once. It leads to nothing.
+            let is_label = attributes & ATTR_DIRECTORY == 0 && slot[20..22] == [0, 0] && slot[26..] == [0; 6];
+            return !(is_root && is_label && can_be_slot(slot)) || mem::replace(&mut has_label, true);
+        }
+        // Only the first two names can begin with a dot. A file whose name is right is one,
+        // whatever is in the two bits that have no meaning.
+        slot[0] == b'.' || !can_be_slot(slot) && !has_plain_name(slot)
+    };
+    let slots = raw.as_chunks::<SLOT_SIZE>().0.iter().take_while(|slot| slot[0] != SLOT_END);
+    let mut found = Vec::new();
+    for (index, _) in slots.enumerate().filter(is_nonsense) {
+        push(&mut found, index)?;
+    }
+    Ok(found)
+}
+
+/// Clears the slots of a folder that cannot be a part of an entry, or that belong to
+/// none, and what has no meaning in the others: the size of a folder and some of the bits
+/// beside each name. Returns how many of the first kind there were.
+pub fn remove_nonsense(raw: &mut [u8], is_root: bool) -> Result<usize, FsError> {
+    let nonsense = nonsense(raw, is_root)?;
+    for slot in &nonsense {
+        raw[slot * SLOT_SIZE] = SLOT_DELETED;
+    }
+    for slot in raw.as_chunks_mut::<SLOT_SIZE>().0.iter_mut().take_while(|slot| slot[0] != SLOT_END) {
+        slot[11] &= ATTR_LONG_NAME_MASK;
+        let is_long = slot[11] == ATTR_LONG_NAME;
+        if !is_long && slot[12] & !(name::CASE_FLAGS | ENCRYPTED) != 0 {
+            slot[12] &= name::CASE_FLAGS;
+        }
+    }
+    let scan = parse(raw)?;
+    clear_leftovers(raw, &scan.entries, &scan.orphans);
+    Ok(nonsense.len())
+}
+
+/// Clears what does no harm in a folder: parts of names that belong to nothing, and the
+/// sizes of folders. Returns the slots that were changed, and maybe some between them.
+pub fn clear_leftovers(raw: &mut [u8], entries: &[DirEntry], orphans: &[usize]) -> Option<Range<usize>> {
+    for &slot in orphans {
+        raw[slot * SLOT_SIZE] = SLOT_DELETED;
+    }
+    let sized = || entries.iter().filter(|entry| has_wrong_size(entry)).map(|entry| entry.short_slot);
+    for slot in sized() {
+        raw[slot * SLOT_SIZE..][28..SLOT_SIZE].fill(0);
+    }
+    let changed = || orphans.iter().copied().chain(sized());
+    Some(changed().min()?..changed().max()? + 1)
+}
+
+/// Makes an entry for a file one for a folder, or the other way round.
+pub fn change_kind(slot: &mut [u8]) {
+    slot[11] ^= ATTR_DIRECTORY;
+}
+
+/// Whether this is a folder with a size.
+pub fn has_wrong_size(entry: &DirEntry) -> bool {
+    entry.is_dir() && entry.size != 0
+}
+
+/// Whether anything behind the end of a folder is in use.
+pub fn is_used_behind(raw: &[u8], end: usize) -> bool {
+    let behind = raw.as_chunks::<SLOT_SIZE>().0.iter().skip(end);
+    behind.into_iter().any(|slot| !matches!(slot[0], SLOT_END | SLOT_DELETED))
+}
+
+/// The entries behind the end of a folder, as if that were a hole. Of each it is said
+/// whether all of it is behind the hole. It may not be if it is the first one: then the
+/// hole is where a part of its name was never written, which a power cut can leave.
+pub fn behind(raw: &[u8], end: usize) -> Result<Vec<(DirEntry, bool)>, FsError> {
+    let mut rest = copy(&raw[end.min(raw.len() / SLOT_SIZE) * SLOT_SIZE..])?;
+    close_hole(&mut rest, 0, |_| true);
+    let first = rest.as_chunks::<SLOT_SIZE>().0.iter().position(|slot| slot[0] != SLOT_DELETED);
+    remove_nonsense(&mut rest, true)?;
+    let entries = parse(&rest)?.entries;
+    let mut found = Vec::new();
+    found.try_reserve_exact(entries.len())?;
+    found.extend(entries.into_iter().map(|mut entry| {
+        let is_long = entry.short_slot > entry.first_slot;
+        let has_all = is_long || !entry.short_name.contains(&b'~') && Some(entry.first_slot) != first;
+        entry.first_slot += end;
+        entry.short_slot += end;
+        (entry, has_all)
+    }));
+    Ok(found)
+}
+
+/// Makes the entries behind the end of a folder count again: those that `is_kept` names
+/// by their short slots. All other slots up to the last one in use are deleted.
+pub fn close_hole(raw: &mut [u8], end: usize, is_kept: impl Fn(usize) -> bool) {
+    let slots = raw.as_chunks_mut::<SLOT_SIZE>().0;
+    let Some(last) = slots.iter().rposition(|slot| slot[0] != SLOT_END) else {
+        return;
+    };
+    // From the back, because a long name stands in front of what it belongs to.
+    let mut is_kept_name = false;
+    for (index, slot) in slots.iter_mut().enumerate().take(last + 1).skip(end).rev() {
+        if slot[0] != SLOT_END && slot[11] & ATTR_LONG_NAME_MASK != ATTR_LONG_NAME {
+            is_kept_name = is_kept(index);
+        }
+        if slot[0] == SLOT_END || !is_kept_name {
+            slot[0] = SLOT_DELETED;
+        }
+    }
+}
+
 /// Encodes a short entry.
 pub fn encode_short(
     short_name: &[u8; 11],
@@ -336,8 +514,39 @@ pub fn encode(
     slots
 }
 
+/// How many slots an entry with a long name takes.
+pub fn slots_for(name: &str) -> usize {
+    name.encode_utf16().count().div_ceil(LONG_UNITS) + 1
+}
+
+/// The short name of the entry that leads from a folder to itself.
+const DOT: [u8; 11] = *b".          ";
 /// The short name of the entry that leads from a folder to its parent.
 pub const DOT_DOT: [u8; 11] = *b"..         ";
+
+/// What the first two entries of a folder say: the cluster it begins with, and that of
+/// the folder it is in, each if there is such an entry.
+pub fn links(raw: &[u8]) -> (Option<u32>, Option<u32>) {
+    let link = |slot: usize, name: [u8; 11]| {
+        let slot = &raw[slot * SLOT_SIZE..][..SLOT_SIZE];
+        (slot[..11] == name && slot[11] & ATTR_LONG_NAME_MASK & !ATTR_LONG_NAME == ATTR_DIRECTORY)
+            .then(|| (u16_at(slot, 20) as u32) << 16 | u16_at(slot, 26) as u32)
+    };
+    (link(0, DOT), link(1, DOT_DOT))
+}
+
+/// Writes these two entries. Those that are there only get the right numbers.
+pub fn set_links(raw: &mut [u8], own: u32, parent: u32, now: Timestamp) {
+    let there = links(raw);
+    let entries = [(0, DOT, own, there.0), (1, DOT_DOT, parent, there.1)];
+    for (slot, name, cluster, link) in entries {
+        let slot = &mut raw[slot * SLOT_SIZE..][..SLOT_SIZE];
+        match link {
+            Some(_) => set_first_cluster(slot, cluster),
+            None => slot.copy_from_slice(&encode_short(&name, 0, ATTR_DIRECTORY, cluster, 0, now)),
+        }
+    }
+}
 
 /// The part of a short entry that goes along when the entry gets another
 /// name: the times, the first cluster and the size.
@@ -396,6 +605,12 @@ fn a_moment_before(mut time: u64) -> u64 {
 pub fn set_first_cluster(slot: &mut [u8], first_cluster: u32) {
     slot[20..22].copy_from_slice(&((first_cluster >> 16) as u16).to_le_bytes());
     slot[26..28].copy_from_slice(&(first_cluster as u16).to_le_bytes());
+}
+
+/// Makes a short entry lead to other contents, or to fewer of them.
+pub fn set_contents(slot: &mut [u8], first_cluster: u32, size: u32) {
+    set_first_cluster(slot, first_cluster);
+    slot[28..32].copy_from_slice(&size.to_le_bytes());
 }
 
 /// Updates the fields of a short entry that change when a file is written.

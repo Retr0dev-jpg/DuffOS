@@ -9,6 +9,9 @@ use crate::bytes::{put_u16, put_u32, u16_at, u32_at};
 pub const STATE_OFFSET: usize = 0x41;
 /// "Volume is dirty" bit of the state byte.
 pub const STATE_DIRTY: u8 = 0x01;
+/// Flag beside it: a repair of the volume was begun. Other systems take it for the wish
+/// that somebody looks at the volume thoroughly, which is right as well.
+pub const STATE_IN_REPAIR: u8 = 0x02;
 
 /// Offset of the field that says which of the FATs count, and in it the bit
 /// that says that only one does, whose number is in the lowest four bits.
@@ -48,6 +51,8 @@ pub struct Geometry {
     pub label: [u8; 11],
     /// Whether the volume was already marked dirty when it was read.
     pub dirty: bool,
+    /// Whether a repair of it was begun and not finished.
+    pub in_repair: bool,
 }
 
 impl Geometry {
@@ -68,6 +73,7 @@ impl Geometry {
         let same = Self {
             label: other.label,
             dirty: other.dirty,
+            in_repair: other.in_repair,
             active_fat: other.active_fat,
             ..self.clone()
         };
@@ -174,6 +180,7 @@ pub fn parse(sector: &[u8; SECTOR_SIZE], device_sectors: u64) -> Result<Geometry
         total_sectors,
         label,
         dirty: sector[STATE_OFFSET] & STATE_DIRTY != 0,
+        in_repair: sector[STATE_OFFSET] & STATE_DIRTY != 0 && sector[STATE_OFFSET] & STATE_IN_REPAIR != 0,
     })
 }
 

@@ -1,5 +1,6 @@
-//! An allocator that counts, for the tests that measure what a driver needs. A test
-//! program that takes this in has it as its own.
+//! How much memory something takes, measured.
+//!
+//! A test program that uses this has an allocator that counts, so it is one of its own.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -8,10 +9,12 @@ use duffos_fs::block::{BlockDevice, BlockError};
 
 use super::sparse::SparseDisk;
 
+pub const MIB: usize = 1024 * 1024;
+
 thread_local! {
     /// Bytes that this thread has now, and the most it had. The disk is in
     /// memory here, which is not the driver's fault: it does not count.
-    pub static NOW: Cell<isize> = const { Cell::new(0) };
+    static NOW: Cell<isize> = const { Cell::new(0) };
     static MOST: Cell<isize> = const { Cell::new(0) };
     static COUNTS: Cell<bool> = const { Cell::new(true) };
 }
@@ -46,13 +49,22 @@ unsafe impl GlobalAlloc for Counting {
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
 
-/// A disk whose memory does not count.
-pub struct Aside(pub SparseDisk);
+/// A disk whose memory does not count, and that counts what it is asked for.
+pub struct Aside {
+    pub disk: SparseDisk,
+    pub reads: usize,
+    pub read_bytes: usize,
+    pub writes: usize,
+}
 
 impl Aside {
+    pub fn new(disk: SparseDisk) -> Self {
+        Self { disk, reads: 0, read_bytes: 0, writes: 0 }
+    }
+
     fn aside<T>(&mut self, action: impl FnOnce(&mut SparseDisk) -> T) -> T {
         COUNTS.set(false);
-        let result = action(&mut self.0);
+        let result = action(&mut self.disk);
         COUNTS.set(true);
         result
     }
@@ -60,14 +72,17 @@ impl Aside {
 
 impl BlockDevice for Aside {
     fn sector_count(&self) -> u64 {
-        self.0.sector_count()
+        self.disk.sector_count()
     }
 
     fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.reads += 1;
+        self.read_bytes += buffer.len();
         self.aside(|disk| disk.read(lba, buffer))
     }
 
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.writes += 1;
         self.aside(|disk| disk.write(lba, data))
     }
 
@@ -85,4 +100,9 @@ pub fn measure(name: &str, action: impl FnOnce()) -> (usize, usize) {
     let (most, left) = (MOST.get() - before, NOW.get() - before);
     println!("{name}: at most {} KiB, {} KiB afterwards", most / 1024, left / 1024);
     (most as usize / 1024, left.max(0) as usize / 1024)
+}
+
+/// How much memory is in use now.
+pub fn in_use() -> isize {
+    NOW.get()
 }

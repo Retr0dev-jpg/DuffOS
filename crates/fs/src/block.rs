@@ -341,6 +341,8 @@ pub struct MemoryDisk {
     data: Vec<u8>,
     /// Bytes in a sector of the disk.
     native: u32,
+    /// Number of read requests served so far.
+    pub reads: u64,
     /// Number of write requests served so far.
     pub writes: u64,
     /// When set, every request fails with this error.
@@ -358,6 +360,7 @@ impl MemoryDisk {
         Self {
             data,
             native: SECTOR_SIZE as u32,
+            reads: 0,
             writes: 0,
             fail_with: None,
         }
@@ -406,6 +409,7 @@ impl BlockDevice for MemoryDisk {
         self.check(lba, buffer.len())?;
         let start = lba as usize * SECTOR_SIZE;
         buffer.copy_from_slice(&self.data[start..start + buffer.len()]);
+        self.reads += 1;
         Ok(())
     }
 

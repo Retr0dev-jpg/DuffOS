@@ -405,7 +405,8 @@ fn a_write_that_comes_too_late_is_missed() {
     // By the first word of the step: how many writes were delayed, and with how
     // many of them something was wrong. Not every write has to come before the
     // others: the second copy of the FAT is read by nobody, and where two
-    // names are left, the check takes one away.
+    // names are left, the check takes one away. The one write of a renaming that can be
+    // moved is what a folder says of where it is, and the check puts that right.
     let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     for event in 0..session.event_count() {
         let Some(delayed) = session.with_delayed(event) else {
@@ -417,7 +418,7 @@ fn a_write_that_comes_too_late_is_missed() {
         *missed += usize::from(is_wrong(&delayed, Order::Kept, &mut |moment, left| as_promised(moment, &left, 0)));
     }
     assert_eq!(kinds.keys().collect::<Vec<_>>(), ["append", "make", "remove", "rename", "replace", "write"]);
-    assert!(kinds.values().all(|(_, missed)| *missed > 0), "{kinds:?}");
+    assert!(kinds.iter().all(|(kind, (_, missed))| (*missed > 0) == (kind != "rename")), "{kinds:?}");
     let (tried, missed) = kinds.values().fold((0, 0), |sum, kind| (sum.0 + kind.0, sum.1 + kind.1));
     assert!(missed * 2 > tried, "{kinds:?}");
 }

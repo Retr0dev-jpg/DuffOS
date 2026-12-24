@@ -26,6 +26,14 @@ pub(crate) fn filled<T: Clone>(value: T, count: usize) -> Result<Vec<T>, FsError
     Ok(list)
 }
 
+/// The same in a place of its own.
+pub(crate) fn copy<T: Clone>(from: &[T]) -> Result<Vec<T>, FsError> {
+    let mut room = Vec::new();
+    room.try_reserve_exact(from.len())?;
+    room.extend_from_slice(from);
+    Ok(room)
+}
+
 /// Puts something at the end of a list that may become long.
 pub(crate) fn push<T>(list: &mut Vec<T>, new: T) -> Result<(), FsError> {
     list.try_reserve(1)?;
@@ -69,6 +77,7 @@ mod tests {
     fn what_there_is_no_memory_for_is_an_error() {
         assert_eq!(zeros(3), Ok(alloc::vec![0; 3]));
         assert_eq!(zeros(isize::MAX as usize), Err(FsError::NoMemory));
+        assert_eq!(copy(&[5, 6]), Ok(alloc::vec![5, 6]));
         let mut list = Vec::new();
         assert_eq!((push(&mut list, 1), push(&mut list, 2)), (Ok(()), Ok(())));
         assert_eq!(list, [1, 2]);

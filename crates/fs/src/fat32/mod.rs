@@ -48,19 +48,27 @@
 //!
 //! A volume keeps two copies of what it cannot do without: the boot sector and
 //! the FAT. [`Fat32::open`] and [`Fat32::check`] use the second one where the
-//! first is damaged, and put it in its place ([`rescue`]).
+//! first is damaged, and put it in its place ([`rescue`]). What has no second copy
+//! [`Fat32::repair`] puts in order as far as nothing has to be guessed
+//! ([`repair`]). A volume where somebody came across damage keeps its mark, so
+//! that the next start looks at all of it.
 
 pub(crate) mod bpb;
 mod check;
 mod dir;
 mod format;
 pub(crate) mod name;
+mod repair;
+mod report;
 mod rescue;
+mod survey;
 mod table;
 
 pub use check::CheckReport;
 pub use format::{Format, FormatError, efi_partition_bytes, format};
+pub use repair::Repair;
 pub use rescue::Rescue;
+pub use report::report_text;
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -145,8 +153,40 @@ struct Directory {
 }
 
 impl Directory {
+    fn new(clusters: Vec<u32>, raw: Vec<u8>) -> Result<Self, FsError> {
+        let scan = dir::parse(&raw)?;
+        Ok(Self {
+            clusters,
+            raw,
+            entries: scan.entries,
+            end_slot: scan.end_slot,
+            volume_label: scan.volume_label,
+            orphans: scan.orphans,
+        })
+    }
+
+    /// The same after its bytes have changed.
+    fn read_again(self) -> Result<Self, FsError> {
+        Self::new(self.clusters, self.raw)
+    }
+
+    /// The same up to the cluster `length`.
+    fn cut_off(mut self, length: usize, cluster_bytes: usize) -> Result<Self, FsError> {
+        self.clusters.truncate(length);
+        self.raw.truncate(length * cluster_bytes);
+        self.read_again()
+    }
+
     fn slot_count(&self) -> usize {
         self.raw.len() / SLOT_SIZE
+    }
+
+    fn slot(&self, slot: usize) -> &[u8] {
+        &self.raw[slot * SLOT_SIZE..][..SLOT_SIZE]
+    }
+
+    fn slot_mut(&mut self, slot: usize) -> &mut [u8] {
+        &mut self.raw[slot * SLOT_SIZE..][..SLOT_SIZE]
     }
 
     fn find(&self, name: &str) -> Option<&DirEntry> {
@@ -157,10 +197,10 @@ impl Directory {
         slot >= self.end_slot || self.raw[slot * SLOT_SIZE] == dir::SLOT_DELETED
     }
 
-    /// Finds `count` consecutive free slots.
-    fn find_free_run(&self, count: usize) -> Option<usize> {
+    /// Finds `count` consecutive free slots, from the slot `from` on.
+    fn find_free_run(&self, count: usize, from: usize) -> Option<usize> {
         let mut run = 0;
-        for slot in 0..self.slot_count() {
+        for slot in from..self.slot_count() {
             run = if self.slot_is_free(slot) { run + 1 } else { 0 };
             if run == count {
                 return Some(slot + 1 - count);
@@ -196,6 +236,10 @@ pub struct Fat32<D: BlockDevice> {
     /// Whether the volume was not cleanly unmounted before this mount, or was
     /// damaged.
     was_dirty: bool,
+    /// Whether a repair was begun that is not finished. The disk says so as well.
+    in_repair: bool,
+    /// Why nothing can be changed on the volume, if that is so.
+    read_only: Option<&'static str>,
     /// Whether the dirty flag is currently set on disk.
     flag_set: bool,
     /// Whether that is not certain, because the disk failed while the flag was
@@ -204,6 +248,9 @@ pub struct Fat32<D: BlockDevice> {
     /// Whether the structure of the volume is known to be sound: it was
     /// clean when mounted, or a check found nothing wrong.
     trusted: bool,
+    /// Whether somebody came across damage since then. The volume gets its mark for that
+    /// too, so that the next start looks at all of it.
+    has_seen_damage: bool,
     /// Whether the hints in the FSInfo sector are out of date.
     info_stale: bool,
     /// The cluster chains of the files accessed last, keyed by their first
@@ -236,7 +283,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn new(mut device: D, geometry: Geometry, clock: Clock) -> Result<Self, FsError> {
         // The FSInfo hints are only believed if the volume was cleanly
         // unmounted; otherwise they may not match the FAT.
-        let was_dirty = geometry.dirty;
+        let (was_dirty, in_repair) = (geometry.dirty, geometry.in_repair);
         let mut free_clusters = None;
         let mut next_free = 2;
         if let Some(info_sector) = geometry.fs_info_sector.filter(|_| !was_dirty) {
@@ -263,9 +310,12 @@ impl<D: BlockDevice> Fat32<D> {
             lost_boot_sector: None,
             lost_fat: false,
             was_dirty,
+            in_repair,
+            read_only: None,
             flag_set: was_dirty,
             flag_unsure: false,
             trusted: !was_dirty,
+            has_seen_damage: false,
             info_stale: false,
             chains: Vec::new(),
             in_doubt: BTreeMap::new(),
@@ -300,8 +350,16 @@ impl<D: BlockDevice> Fat32<D> {
     /// checked since, or because its disk failed a request and the unmount
     /// left the mark in place. A boot sector that could not be written when it
     /// had to be is as good as the mark.
+    ///
+    /// [`Self::has_seen_damage`] is what will be marked with the next settling.
     pub fn is_marked_dirty(&self) -> bool {
         self.flag_set || self.flag_unsure || self.lost_boot_sector.is_some()
+    }
+
+    /// Whether somebody came across damage since the volume was mounted or checked. That
+    /// is a reason for a check at once, whatever the volume says of itself.
+    pub fn has_seen_damage(&self) -> bool {
+        self.has_seen_damage
     }
 
     /// Gives the device back without unmounting.
@@ -370,6 +428,15 @@ impl<D: BlockDevice> Fat32<D> {
 
     // --- Cluster chains ---------------------------------------------------
 
+    /// Passes a result on, and takes a note if it says that something is damaged.
+    fn noted<T>(&mut self, result: Result<T, FsError>) -> Result<T, FsError> {
+        if let Err(FsError::Corrupt(_)) = result {
+            self.has_seen_damage = true;
+            self.trusted = false;
+        }
+        result
+    }
+
     /// Collects the clusters of the chain that starts at `first`.
     ///
     /// Of a chain with more of them than a file can have only so much is read
@@ -379,12 +446,17 @@ impl<D: BlockDevice> Fat32<D> {
         let most = (1u64 << 32) / self.geometry.cluster_bytes() as u64;
         let most = most.min(self.geometry.cluster_count as u64) as usize;
         let clusters = self.chain_up_to(first, most + 1)?;
-        if clusters.len() > most { Err(FsError::Corrupt("cluster chain loops")) } else { Ok(clusters) }
+        self.noted(if clusters.len() > most { Err(FsError::Corrupt("cluster chain loops")) } else { Ok(clusters) })
     }
 
     /// The first `most` clusters of the chain that starts at `first`, or all of
     /// them if it has fewer.
     fn chain_up_to(&mut self, first: u32, most: usize) -> Result<Vec<u32>, FsError> {
+        let clusters = self.collect_chain(first, most);
+        self.noted(clusters)
+    }
+
+    fn collect_chain(&mut self, first: u32, most: usize) -> Result<Vec<u32>, FsError> {
         let mut clusters: Vec<u32> = Vec::new();
         let mut cluster = first;
         // A chain that runs in a circle comes back to one of these, which are
@@ -468,7 +540,7 @@ impl<D: BlockDevice> Fat32<D> {
         let chain = self.take_chain(entry.first_cluster)?;
         let extents = self.extents(&chain, offset, len);
         self.keep_chain(entry.first_cluster, chain);
-        extents
+        self.noted(extents)
     }
 
     /// Allocates a cluster and appends it to the chain ending at `previous`.
@@ -477,7 +549,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn allocate(&mut self, previous: Option<u32>) -> Result<u32, FsError> {
         let cluster = self
             .fat
-            .find_free(&mut self.device, self.next_free)?
+            .find_free(&mut self.device, self.next_free, |_| true)?
             .ok_or(FsError::NoSpace)?;
         self.fat.mark_end(&mut self.device, cluster)?;
         if let Some(previous) = previous {
@@ -593,13 +665,17 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Reads a whole folder into memory.
     fn load_dir(&mut self, first_cluster: u32) -> Result<Directory, FsError> {
-        let cluster_bytes = self.geometry.cluster_bytes();
-        let most = dir::MAX_SLOTS * SLOT_SIZE / cluster_bytes;
+        let most = dir::MAX_SLOTS * SLOT_SIZE / self.geometry.cluster_bytes();
         let clusters = self.chain_up_to(first_cluster, most + 1)?;
         if clusters.len() > most {
-            return Err(FsError::Corrupt("folder is too large"));
+            return self.noted(Err(FsError::Corrupt("folder is too large")));
         }
-        let mut raw = zeros(clusters.len() * cluster_bytes)?;
+        self.read_folder(clusters)
+    }
+
+    /// The same for the clusters it is in.
+    fn read_folder(&mut self, clusters: Vec<u32>) -> Result<Directory, FsError> {
+        let mut raw = zeros(clusters.len() * self.geometry.cluster_bytes())?;
         // Extents come in file order, so each one continues where the
         // previous one ended.
         let mut done = 0;
@@ -607,15 +683,7 @@ impl<D: BlockDevice> Fat32<D> {
             self.read_bytes(disk, &mut raw[done..done + length])?;
             done += length;
         }
-        let scan = dir::parse(&raw)?;
-        Ok(Directory {
-            clusters,
-            raw,
-            entries: scan.entries,
-            end_slot: scan.end_slot,
-            volume_label: scan.volume_label,
-            orphans: scan.orphans,
-        })
+        Directory::new(clusters, raw)
     }
 
     /// Writes the given slots of a loaded folder back to the disk.
@@ -656,12 +724,13 @@ impl<D: BlockDevice> Fat32<D> {
         let mut passed = Vec::new();
         for component in path::components(normalized) {
             let cluster = match &node {
-                Node::Root => self.geometry.root_cluster,
-                Node::Entry(entry) => self.folder_cluster(entry)?,
+                Node::Root => Ok(self.geometry.root_cluster),
+                Node::Entry(entry) => self.folder_cluster(entry),
             };
+            let cluster = self.noted(cluster)?;
             // Whoever goes through such folders would never come to an end.
             if passed.contains(&cluster) {
-                return Err(FsError::Corrupt("a folder is inside itself"));
+                return self.noted(Err(FsError::Corrupt("a folder is inside itself")));
             }
             passed.push(cluster);
             let directory = self.load_dir(cluster)?;
@@ -759,14 +828,24 @@ impl<D: BlockDevice> Fat32<D> {
         }
 
         let position = loop {
-            match directory.find_free_run(slots.len()) {
+            match directory.find_free_run(slots.len(), 0) {
                 Some(position) => break position,
                 None => self.extend_dir(directory)?,
             }
         };
+        self.put_slots(directory, &slots, position)?;
+        Ok(position + slots.len() - 1)
+    }
+
+    /// Writes the slots of an entry into free ones of a loaded folder.
+    fn put_slots(
+        &mut self,
+        directory: &mut Directory,
+        slots: &[[u8; SLOT_SIZE]],
+        position: usize,
+    ) -> Result<(), FsError> {
         for (index, slot) in slots.iter().enumerate() {
-            let start = (position + index) * SLOT_SIZE;
-            directory.raw[start..start + SLOT_SIZE].copy_from_slice(slot);
+            directory.slot_mut(position + index).copy_from_slice(slot);
         }
         let end = position + slots.len();
         let mut changed = position..end;
@@ -779,8 +858,7 @@ impl<D: BlockDevice> Fat32<D> {
             }
             directory.end_slot = end;
         }
-        self.store_dir(directory, changed)?;
-        Ok(end - 1)
+        self.store_dir(directory, changed)
     }
 
     /// Makes the entry of a file lead to the contents of another one, whose
@@ -875,7 +953,7 @@ impl<D: BlockDevice> Fat32<D> {
                 sector
             }
         };
-        sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY;
+        sector[bpb::STATE_OFFSET] |= bpb::STATE_DIRTY | if self.in_repair { bpb::STATE_IN_REPAIR } else { 0 };
         bpb::set_active_fat(&mut sector, self.geometry.active_fat);
         self.device.write(0, &sector)?;
         self.lost_boot_sector = None;
@@ -886,6 +964,14 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Sets the volume's dirty flag before the first change.
     fn mark_dirty(&mut self) -> Result<(), FsError> {
+        match self.read_only {
+            Some(why) => Err(FsError::Corrupt(why)),
+            None => self.raise_mark(),
+        }
+    }
+
+    /// The same for a volume that is not going to be changed.
+    fn raise_mark(&mut self) -> Result<(), FsError> {
         if self.flag_set && !self.flag_unsure {
             return Ok(());
         }
@@ -1294,9 +1380,10 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     fn settle(&mut self) -> Result<(), FsError> {
         self.sync()?;
         // What the boot sector could not be told when it had to be comes first:
-        // without the mark nobody would look whether anything is missing.
-        if self.flag_unsure || self.lost_boot_sector.is_some() {
-            self.mark_dirty()?;
+        // without the mark nobody would look whether anything is missing. The same
+        // holds for damage that somebody came across.
+        if self.flag_unsure || self.lost_boot_sector.is_some() || self.has_seen_damage && !self.flag_set {
+            self.raise_mark()?;
         }
         // A volume that was found dirty keeps its mark unless a check has
         // shown it to be sound: it still needs to be looked at. So does one
@@ -1304,18 +1391,19 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         if self.flag_set && self.trusted && !self.device.failed {
             let mut sector = [0u8; SECTOR_SIZE];
             self.device.read(0, &mut sector)?;
-            sector[bpb::STATE_OFFSET] &= !bpb::STATE_DIRTY;
+            sector[bpb::STATE_OFFSET] &= !(bpb::STATE_DIRTY | bpb::STATE_IN_REPAIR);
             // The disk may do this and still say that it failed. Then nobody
             // knows whether the mark is there, and it is put back: at once,
             // or if that fails too, by whoever comes next.
             self.flag_unsure = true;
             let cleared = self.device.write(0, &sector).and_then(|()| self.device.flush());
             if let Err(error) = cleared {
-                let _ = self.mark_dirty();
+                let _ = self.raise_mark();
                 return Err(error.into());
             }
             self.flag_unsure = false;
             self.flag_set = false;
+            self.in_repair = false;
         }
         Ok(())
     }
@@ -1337,7 +1425,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     fn health(&self) -> Health {
         Health {
-            read_only: None,
+            read_only: self.read_only,
             marked: self.is_marked_dirty(),
             unsynced: self.device.unsynced,
         }
@@ -1357,6 +1445,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+        if let Some(why) = self.read_only {
+            return Err(FsError::Corrupt(why));
+        }
         let entry = self.resolve_file(path)?;
         let end = offset.checked_add(data.len() as u64);
         if end.is_none_or(|end| end > entry.size as u64) {

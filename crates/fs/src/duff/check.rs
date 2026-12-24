@@ -82,7 +82,7 @@ pub struct Paths {
 }
 
 impl Paths {
-    fn push(&mut self, path: Option<String>) {
+    pub(crate) fn push(&mut self, path: Option<String>) {
         self.count += 1;
         self.first.extend(path.filter(|_| self.first.len() < MOST_PATHS));
     }

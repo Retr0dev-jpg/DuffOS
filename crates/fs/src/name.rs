@@ -20,11 +20,16 @@ pub fn validate(name: &str) -> Result<(), FsError> {
     if name.starts_with(' ') || name.ends_with(' ') || name.ends_with('.') {
         return Err(FsError::InvalidName);
     }
-    let forbidden = |ch: char| ch < ' ' || ch == '\u{7F}' || matches!(ch, '"' | '*' | '/' | ':' | '<' | '>' | '?' | '\\' | '|');
-    if name.chars().any(forbidden) {
+    if has_forbidden(name) {
         return Err(FsError::InvalidName);
     }
     Ok(())
+}
+
+/// Whether there is a character in a name that no system gives to a file.
+pub fn has_forbidden(name: &str) -> bool {
+    let forbidden = |ch: char| ch < ' ' || ch == '\u{7F}' || matches!(ch, '"' | '*' | '/' | ':' | '<' | '>' | '?' | '\\' | '|');
+    name.chars().any(forbidden)
 }
 
 /// Compares two names without regard to case.

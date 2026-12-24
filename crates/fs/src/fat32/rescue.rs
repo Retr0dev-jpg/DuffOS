@@ -231,7 +231,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Reads the FAT with this number from now on, as if only that one
     /// counted, or all of them.
-    fn read_table(&mut self, active: Option<u32>) {
+    pub(super) fn read_table(&mut self, active: Option<u32>) {
         self.geometry.active_fat = active;
         self.fat = FatTable::new(&self.geometry);
         self.chains.clear();

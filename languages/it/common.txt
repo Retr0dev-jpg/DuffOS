@@ -340,6 +340,16 @@
 "folder is too large" = "la cartella è troppo grande"
 "folder without an entry for its parent" = "la cartella non indica quella che la contiene"
 "a folder is inside itself" = "una cartella si trova dentro sé stessa"
+
+"a file has more clusters than its size needs" = "un file ha più cluster di quanti ne richiede la sua dimensione"
+"a folder does not end where its chain does" = "una cartella non finisce dove finisce la sua catena"
+"a folder does not say where it is" = "una cartella non indica dove si trova"
+"a name that cannot be one" = "un nome non valido"
+"a part of a folder is gone" = "manca una parte di una cartella"
+"a repair of it was not finished" = "una riparazione non è stata completata"
+"an entry does not say what it leads to" = "una voce non dice se è un file o una cartella"
+"an entry that cannot be one" = "una voce non valida in una cartella"
+"too much of it is damaged" = "è danneggiato in troppi punti"
 "a part of the volume cannot be read" = "una parte del volume non si può leggere"
 "the volume needs a check" = "il volume va controllato"
 "made by a newer version of DuffOS" = "creato da una versione più recente di DuffOS"
@@ -412,6 +422,19 @@
 "a JPEG that says its height at the end" = "un JPEG che indica la sua altezza alla fine"
 "a JPEG with an unusual grid" = "un JPEG con una griglia di campioni insolita"
 "a PNG of a later kind" = "un PNG di un tipo più recente"
+
+# --- The report of a repair of a FAT32 volume --------------------------------------
+
+"The disk was damaged, and DuffOS has repaired it." = "Il disco era danneggiato e DuffOS l'ha riparato."
+"What was found first: {damage}." = "La prima cosa trovata: {damage}."
+"An earlier repair was interrupted. If that one has found something, it is written in a report of its own." = "Una riparazione precedente è stata interrotta. Se aveva trovato qualcosa, è scritto in un rapporto a parte."
+"These files have lost their end, or everything that was in them:" = "Questi file hanno perso la parte finale o tutto il contenuto:"
+"Something that was in these folders is not in them any more:" = "Da queste cartelle manca qualcosa che c'era:"
+"Each of these files had a part in common with another one. Both have it now, and in one of them it is wrong:" = "Ognuno di questi file aveva una parte in comune con un altro. Ora ce l'hanno tutti e due, e in uno dei due è sbagliata:"
+"This has lost its name and its folder. It is here now:" = "Questi elementi hanno perso il nome e la cartella. Ora sono qui:"
+"These had a name that cannot be used, or that something else has. This is the new one:" = "Questi elementi avevano un nome non valido o già usato. Ecco quello nuovo:"
+"    and {count} more" = "    e altri {count}"
+"Open what is in this folder. What you still need can go back to its place and get its old name; the rest can be deleted." = "Apri quello che c'è in questa cartella. Quello che ti serve ancora può tornare al suo posto e riavere il suo nome; il resto si può eliminare."
 
 # --- The network, as its sign in the taskbar says it ------------------------------
 

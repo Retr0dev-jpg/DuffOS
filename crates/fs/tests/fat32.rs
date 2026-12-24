@@ -8,6 +8,8 @@
 //! * the power goes at every moment of a session ([`power_cuts`]);
 //! * a volume whose boot sector or first FAT is damaged comes back from the
 //!   second copies ([`rescue`]);
+//! * one that is damaged where there is no second copy is put in order as far as
+//!   nothing is guessed ([`repair`]);
 //! * the report of a panic gets to the next start, or there is none
 //!   ([`reports`]).
 
@@ -15,6 +17,8 @@ mod common;
 mod cut;
 #[path = "cut/fat32.rs"]
 mod power_cuts;
+#[path = "cut/repair.rs"]
+mod repair;
 #[path = "cut/reports.rs"]
 mod reports;
 #[path = "cut/rescue.rs"]
