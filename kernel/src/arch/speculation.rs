@@ -15,6 +15,8 @@
 //!   processor says for itself which of the three it is;
 //! * before another program runs, the processor forgets what it has learned from
 //!   the one before ([`switch`], from the task switch);
+//! * the buffers are emptied before a processor halts, too ([`before_halt`]): the other thread of
+//!   its core gets its part of them then;
 //! * the kernel waits after it has checked a number of a program and before it
 //!   uses it as a place in memory
 //!   ([`speculation_barrier`](super::cpu::speculation_barrier));
@@ -29,9 +31,8 @@
 //!
 //! What is not done: nothing helps against returns of the kernel where a program can teach
 //! the processor where they lead. The log says so where it is open. And a processor that has
-//! nothing to do halts with IBRS on and with its buffers as they are. If its core has another
-//! thread, a program that runs there meanwhile is slowed down by the one, and on some
-//! processors could find in the other what the kernel did last before it halted.
+//! nothing to do halts with IBRS on, which slows down a program that runs on the other
+//! thread of its core meanwhile, if there is one.
 
 use core::arch::asm;
 use core::sync::atomic::Ordering;
@@ -40,6 +41,7 @@ use duffos_kcore::speculation::{self, Branch, Cpu, Lfence, Measures, Remedy};
 
 use super::cpu::{self, IrqGuard};
 use super::gate::{self, GuardedBranches};
+use super::gdt::KERNEL_DATA_SELECTOR;
 use super::percpu::{self, PerCpu};
 use super::smp;
 use crate::mm::paging::MapError;
@@ -75,9 +77,10 @@ const EFER: u32 = 0xC000_0080;
 /// AMD: automatic IBRS.
 const AUTOMATIC_IBRS: u64 = 1 << 21;
 
-/// Bits of `PerCpu::forget`: what [`switch`] has to do.
+/// Bits of `PerCpu::forget`: what [`switch`] has to do, and [`before_halt`].
 const FORGET_BRANCHES: u8 = 1 << 0;
 const FORGET_RETURNS: u8 = 1 << 1;
+const FORGET_BUFFERS: u8 = 1 << 2;
 
 fn detect() -> Cpu {
     let mut cpu = Cpu::of(|leaf, part| cpu::cpuid(leaf, part).into(), || cpu::try_rdmsr(ARCH_CAPABILITIES));
@@ -160,6 +163,9 @@ pub fn apply() -> Measures {
     if now.fill_returns {
         forget |= FORGET_RETURNS;
     }
+    if now.buffers == Remedy::Offered {
+        forget |= FORGET_BUFFERS;
+    }
     percpu::this().forget.store(forget, Ordering::Relaxed);
     if gate::is_used() {
         let mut branches = GuardedBranches::default();
@@ -213,6 +219,18 @@ pub fn switch(cpu: &PerCpu, program: Option<u64>) {
     }
     if forget & FORGET_RETURNS != 0 {
         fill_returns();
+    }
+}
+
+/// The processor `cpu`, which is this one, is about to halt until an interrupt comes. Interrupts
+/// are masked, and nothing that anybody must not know may be read before the halt.
+#[inline]
+pub fn before_halt(cpu: &PerCpu) {
+    static SEGMENT: u16 = KERNEL_DATA_SELECTOR;
+    if cpu.forget.load(Ordering::Relaxed) & FORGET_BUFFERS != 0 {
+        // SAFETY: the instruction looks at a segment and says in a flag whether it can be written
+        // to. That it empties the buffers comes with it, if the segment is named by memory.
+        unsafe { asm!("verw word ptr [{}]", in(reg) &SEGMENT, options(nostack)) };
     }
 }
 

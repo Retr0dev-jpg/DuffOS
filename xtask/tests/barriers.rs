@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 /// The functions whose instructions change what the CPU does with memory or
 /// with interrupts, or start a device. Nothing may be moved across them.
-const BARRIERS: [(&str, &str); 21] = [
+const BARRIERS: [(&str, &str); 22] = [
     ("arch/cpu.rs", "disable_interrupts"),
     ("arch/cpu.rs", "enable_interrupts"),
     ("arch/cpu.rs", "wait_for_interrupt"),
@@ -37,6 +37,7 @@ const BARRIERS: [(&str, &str); 21] = [
     ("arch/port.rs", "outl"),
     ("arch/interrupts.rs", "self_test"),
     ("arch/speculation.rs", "fill_returns"),
+    ("arch/speculation.rs", "before_halt"),
     (SPECULATION, "barrier"),
 ];
 
@@ -262,6 +263,28 @@ fn the_kernel_waits_wherever_a_program_has_named_a_place() {
         let waits = code.match_indices("barrier();").any(|(at, _)| last_function(&code[..at]).as_deref() == Some(function));
         assert!(waits, "{function} in {file} does not wait between the check of a number and its first use");
     }
+}
+
+/// On the careful way into the kernel a processor must not go anywhere by what it has learned from
+/// a program, before it is told not to, or after it is told that it may again. Where an instruction
+/// says itself where it leads, there is nothing to guess.
+#[test]
+fn the_careful_way_into_the_kernel_goes_nowhere_by_a_register_or_by_memory() {
+    let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let source = fs::read_to_string(project.join("kernel/src/arch/gate.rs")).unwrap();
+    let (_, code) = source.split_once(".section .gate").unwrap();
+    let (code, _) = code.split_once(".org duffos_gate_code").unwrap();
+    let mut ways_to_programs = 0;
+    for line in code.lines().map(str::trim).filter(|line| !line.starts_with("//")) {
+        let (instruction, target) = line.split_once(' ').unwrap_or((line, ""));
+        let leads_on = instruction.starts_with('j') || instruction == "call";
+        let is_a_place = target.starts_with("duffos_gate_") || target.starts_with(|digit: char| digit.is_ascii_digit());
+        assert!(!leads_on || is_a_place, "`{line}` goes where a processor may guess");
+        assert!(!instruction.starts_with("ret"), "`{line}` goes where a processor may guess");
+        ways_to_programs += usize::from(instruction == "verw");
+    }
+    // One before a program goes on, and one before what an NMI has interrupted does.
+    assert_eq!(ways_to_programs, 2);
 }
 
 #[test]

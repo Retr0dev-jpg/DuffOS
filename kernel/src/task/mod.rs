@@ -86,7 +86,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::Area;
 use crate::arch::percpu::{self, MAX_CPUS, PerCpu};
-use crate::arch::smp;
+use crate::arch::{smp, speculation};
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
 #[cfg(feature = "crash-test")]
@@ -99,8 +99,6 @@ use crate::util::FixedString;
 pub use duffos_kcore::sched::Level;
 pub use selftest::{self_test, self_test_levels};
 pub use switch::set_base;
-#[cfg(feature = "crash-test")]
-pub use switch::enter_user;
 use switch::{CONTEXTS, Switch, switch_to, task_start};
 
 /// Most tasks that can exist at the same time, without the idle tasks.
@@ -379,6 +377,7 @@ fn idle() -> ! {
         if cpu.reschedule.load(Ordering::Relaxed) {
             look();
         } else {
+            speculation::before_halt(cpu);
             // SAFETY: the scheduler runs, so the interrupt tables are in
             // place, and the idle task holds no lock.
             unsafe { cpu::wait_for_interrupt() };
