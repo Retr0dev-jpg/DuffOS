@@ -73,13 +73,13 @@ line "echo $?"
 wait-serial "shell| 130" 20
 wait-serial "shell? /> " 20
 
-# The program that knows about archives is not there yet.
+# Archives are the work of a program, which these two start.
 line "zip log.zip log.txt; echo $?"
-wait-serial "shell| zip: /System/Apps/archive.app: the program that does this is not on this computer" 20
-wait-serial "shell| 1" 20
+wait-serial "shell| 1 file put into log.zip." 20
+wait-serial "shell| 0" 20
 wait-serial "shell? /> " 20
-line "unzip -l log.zip"
-wait-serial "shell| unzip: /System/Apps/archive.app: the program that does this is not on this computer" 20
+line "unzip -l log.zip; echo $?"
+wait-serial "shell| 0" 20
 wait-serial "shell? /> " 20
 
 # What was made is there after a restart, and what was removed is not.

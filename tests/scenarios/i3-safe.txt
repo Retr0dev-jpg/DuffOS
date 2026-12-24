@@ -41,6 +41,7 @@ key down
 key down
 key down
 key down
+key down
 key ret
 wait-serial "desktop| focus 3" 20
 wait-idle
