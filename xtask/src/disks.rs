@@ -27,7 +27,7 @@ mod table;
 mod windows;
 
 use files::Entry;
-pub use newer::{Newer, make_newer};
+pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
 pub use table::describe;
 
@@ -612,6 +612,23 @@ pub(crate) mod tests {
             let error = device(Newer::Unreadable).err().unwrap().to_string();
             assert_eq!(error, "unsupported volume (made by a newer version of DuffOS)");
         }
+    }
+
+    #[test]
+    fn a_duff_volume_can_say_that_a_repair_of_it_was_cut_off() {
+        let disk = Temporary::new("cut-off");
+        let image = &disk.0;
+        make(image, 0, 160, Contents::Installed, MadeFor { file_system: VolumeKind::Duff, ..USUAL }, &Small).unwrap();
+        assert_eq!(cut_repair_off(image).unwrap().len(), 2);
+        let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
+        let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
+        assert!(volume.is_in_repair() && volume.wants_repair().is_some());
+        // Nothing is wrong with it but that.
+        assert_eq!(volume.check(true, &mut |_| {}).unwrap().damage, None);
+        assert!(!volume.is_in_repair() && volume.wants_repair().is_none());
+        // FAT32 has nothing that could say so.
+        make(image, 0, 160, Contents::Installed, USUAL, &Small).unwrap();
+        assert!(cut_repair_off(image).is_err());
     }
 
     #[test]

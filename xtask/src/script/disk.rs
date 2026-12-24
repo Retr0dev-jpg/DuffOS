@@ -35,6 +35,9 @@
 //!                               a version of DuffOS to come has made: only-to-read, or
 //!                               unreadable for the version of today. Needs `option
 //!                               file-system duff`
+//! option repair-cut-off         have the volume of the system on the disk image say that
+//!                               a repair of it was begun and not finished. Needs `option
+//!                               file-system duff`
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -151,6 +154,7 @@ pub(super) const AREA: Area = Area {
         ("sector-size", sector_size),
         ("file-system", file_system),
         ("newer-volume", newer_volume),
+        ("repair-cut-off", repair_cut_off),
         ("disk-fault", disk_fault),
         ("record-writes", record_writes),
         ("disk-size", disk_size),
@@ -188,6 +192,8 @@ pub struct DiskOptions {
     grown_to_mib: Option<u64>,
     /// The volume on it says that a newer version has made it.
     newer: Option<Newer>,
+    /// It says that a repair of it was begun and not finished.
+    is_repair_cut_off: bool,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
     /// Files put on the volume, by their paths from the root of the
@@ -209,7 +215,8 @@ pub struct Further {
 }
 
 impl DiskOptions {
-    /// The file system of the volumes of the system.
+    /// The file system of the volumes of the system, on the disk image and on the
+    /// further disks.
     pub fn system_is_on(&self) -> VolumeKind {
         self.file_system.unwrap_or(MadeFor::USUAL.file_system)
     }
@@ -267,6 +274,11 @@ fn file_system(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn newer_volume(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     options.disk.newer = Some(Newer::parse(name).ok_or_else(|| format!("a newer volume is not {name:?}"))?);
+    Ok(())
+}
+
+fn repair_cut_off(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.disk.is_repair_cut_off = true;
     Ok(())
 }
 
@@ -353,8 +365,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if config.disks.is_recorded && (config.disks.fault.is_some() || !(media.has_disk_image() || media == Media::Target)) {
         return Err("record-writes is about a disk with the system, and one without a disk-fault".into());
     }
-    if disk.newer.is_some() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
-        return Err("newer-volume is about a disk image with option file-system duff".into());
+    let is_changed = disk.newer.is_some() || disk.is_repair_cut_off;
+    if is_changed && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
+        return Err("newer-volume and repair-cut-off are about a disk image with option file-system duff".into());
     }
     if disk.file_system.is_some() && !media.has_disk_image() && !disk.has_further_system() {
         return Err("file-system is about the disk image or a further disk that holds the system".into());
@@ -402,7 +415,8 @@ pub(super) fn prepare(
     built: &Built,
     output: &Output,
 ) -> Result<FromTheHost> {
-    let DiskOptions { keep_image, grown_to_mib, newer, zero_sectors, added_files, boot_options, targets, .. } = &options.disk;
+    let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
+    let DiskOptions { added_files, boot_options, targets, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
@@ -424,6 +438,9 @@ pub(super) fn prepare(
             }
             if let Some(newer) = *newer {
                 changed.extend(disks::make_newer(&image, newer)?);
+            }
+            if *is_repair_cut_off {
+                changed.extend(disks::cut_repair_off(&image)?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&image, sector)?);
@@ -780,6 +797,7 @@ mod tests {
             "option media iso\noption record-writes\n",
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
+            "option repair-cut-off\n",
             "option media iso\noption target-disk 64\noption file-system duff\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");

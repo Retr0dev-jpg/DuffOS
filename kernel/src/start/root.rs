@@ -43,6 +43,9 @@ const DAMAGED: u8 = 8;
 const NEWER: u8 = 16;
 /// or not even that.
 const NEWER_UNREADABLE: u8 = 32;
+/// An earlier start had begun to repair it and was cut off. What that one has made
+/// shorter or found to be gone nobody can say any more.
+const CUT_OFF: u8 = 64;
 
 /// So many of the paths that a repair is about are in the log, of each kind.
 const MOST_PATHS: usize = 10;
@@ -95,10 +98,12 @@ pub fn tell_the_user() {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
         (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
-    } else if has(REPAIRED | SOME_LOST | RECOVERED) {
+    } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF) {
         let mut text = String::new();
         if has(SOME_LOST) {
             text += tr("Some files are damaged or gone. The file /System/Logs/log.txt says which.");
+        } else if has(CUT_OFF) {
+            text += tr("The repair was interrupted once. Some files may be damaged or gone.");
         }
         if has(RECOVERED) {
             text += if text.is_empty() { "" } else { " " };
@@ -247,7 +252,8 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
 /// Repairs a volume that says it is damaged. The result is whether something was
 /// wrong and is in order again.
 fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
-    if volume.is_in_repair() {
+    let was_cut_off = volume.is_in_repair();
+    if was_cut_off {
         log_warn!("Root file system check — a repair of it was begun and not finished; what that has found is not named here once more");
     } else {
         log_warn!("Root file system — it is damaged ({why}); repairing it");
@@ -259,10 +265,14 @@ fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
             return false;
         }
     };
+    if was_cut_off {
+        hear(CUT_OFF);
+    }
     let (files, folders) = (report.files, report.folders);
     if report.damage.is_none() {
         log_ok!("Checked root file system ({files} files, {folders} folders; nothing is wrong with it)");
-        return false;
+        // The repair that was cut off may have come to its end but for saying so.
+        return was_cut_off;
     }
     log_ok!(
         "Repaired root file system ({files} files, {folders} folders; {} shortened, {} lost, {} moved to /Recovered, {} renamed)",

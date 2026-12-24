@@ -1,0 +1,33 @@
+# A DuffFS volume says that a repair of it was begun and not finished, as after a power
+# cut in the middle of one that has much to do. The start does the rest, which is
+# nothing here. What the first one has made shorter or found to be gone nobody knows
+# any more, so the user is not told that all is well. The start after that says nothing.
+option file-system duff
+option repair-cut-off
+option features test-mirror,start-windows
+wait-serial "[ WARN ] Root file system check — a repair of it was begun and not finished; what that has found is not named here once more" 120
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; nothing is wrong with it)" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was damaged and has been repaired. The repair was interrupted once. Some files may be damaged or gone." 20
+wait-log "explorer| /Home: 3 items" 20
+line "echo new > /tmp/new.txt"
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-duff-cut-repair
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+
+# The next start.
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "cat /tmp/new.txt"
+wait-serial "shell| new" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Logs/log-1.txt" "a repair of it was begun and not finished"
+host-missing "/Recovered"

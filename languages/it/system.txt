@@ -25,6 +25,7 @@
 "The disk was damaged and has been repaired" = "Il disco era danneggiato ed è stato riparato"
 "Your files are still there. If this happens again, copy them to another disk." = "I tuoi file ci sono ancora. Se succede di nuovo, copiali su un altro disco."
 "Some files are damaged or gone. The file /System/Logs/log.txt says which." = "Alcuni file sono danneggiati o persi. Il file /System/Logs/log.txt dice quali."
+"The repair was interrupted once. Some files may be damaged or gone." = "La riparazione è stata interrotta una volta. Alcuni file potrebbero essere danneggiati o persi."
 "What has lost its folder is in the folder /Recovered." = "Quello che ha perso la sua cartella è nella cartella /Recovered."
 "The disk is damaged" = "Il disco è danneggiato"
 "Nothing can be saved until DuffOS has repaired it. Restart the computer." = "Non si può salvare niente finché DuffOS non lo ha riparato. Riavvia il computer."
