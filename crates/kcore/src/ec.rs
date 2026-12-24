@@ -161,19 +161,25 @@ pub enum Pause {
 
 /// How long a controller has for one transaction, all its steps together.
 pub const LONGEST_US: u64 = 500_000;
-/// How much of that nobody sleeps for.
+/// For so long the status is looked at all the time in each step.
 const QUICK_US: u64 = 200;
+/// And for so long nobody sleeps in it.
+const AWAKE_US: u64 = 1_000;
 
-/// How to wait in a transaction that began `since_us` ago. `None` if that is
-/// too long: the controller does not answer.
+/// How to wait in a step that began `step_us` ago, in a transaction that began
+/// `since_us` ago. `None` if that is too long: the controller does not answer.
 ///
-/// Most answer at once, within some ten microseconds. One that is busy, or slow,
-/// takes milliseconds, and nobody should wait for that in a loop.
-pub const fn pause(since_us: u64) -> Option<Pause> {
-    match since_us {
+/// Most do a step at once, within some ten microseconds, others need a few hundred.
+/// Whoever sleeps does so until the clock has ticked, which is ten milliseconds and
+/// more. Reading a battery takes some twenty questions of three steps each, and would
+/// take a second if each step were slept for. One that is busy needs longer than all
+/// that, and nobody should wait for it in a loop.
+pub const fn pause(step_us: u64, since_us: u64) -> Option<Pause> {
+    match step_us {
+        _ if since_us >= LONGEST_US => None,
         0..QUICK_US => Some(Pause::StallUs(10)),
-        QUICK_US..LONGEST_US => Some(Pause::SleepMs(1)),
-        _ => None,
+        QUICK_US..AWAKE_US => Some(Pause::StallUs(50)),
+        _ => Some(Pause::SleepMs(1)),
     }
 }
 
@@ -290,13 +296,14 @@ fn carry_out(registers: &mut impl Registers, mut transaction: Transaction) -> Op
             Step::WriteData(byte) => registers.write_data(byte),
             Step::ReadData => answer = Some(registers.read_data()),
             Step::ReadStatusUntil { set, clear } => {
+                let step_began = registers.now_us();
                 answer = loop {
                     let status = registers.status();
                     if status & set == set && status & clear == 0 {
                         break Some(status);
                     }
-                    let since = registers.now_us().saturating_sub(began);
-                    registers.wait(pause(since)?);
+                    let now = registers.now_us();
+                    registers.wait(pause(now.saturating_sub(step_began), now.saturating_sub(began))?);
                 }
             }
         }
@@ -480,8 +487,12 @@ mod tests {
         assert_eq!(READY, Step::ReadStatusUntil { set: 0, clear: 0x02 });
         assert_eq!(ANSWERED, Step::ReadStatusUntil { set: 0x01, clear: 0 });
         assert_eq!((status::BURST, status::EVENT), (0x10, 0x20));
-        assert_eq!([0, 199, 200].map(pause), [Pause::StallUs(10), Pause::StallUs(10), Pause::SleepMs(1)].map(Some));
-        assert_eq!((pause(499_999), pause(500_000)), (Some(Pause::SleepMs(1)), None));
+        let step = |step_us| pause(step_us, 100_000);
+        assert_eq!([0, 199].map(step), [Some(Pause::StallUs(10)); 2]);
+        assert_eq!([200, 999].map(step), [Some(Pause::StallUs(50)); 2]);
+        assert_eq!([1_000, 100_000].map(step), [Some(Pause::SleepMs(1)); 2]);
+        // However quick the steps were, all of them have to be over in time.
+        assert_eq!((pause(0, 499_999), pause(0, 500_000)), (Some(Pause::StallUs(10)), None));
     }
 
     #[test]
@@ -521,6 +532,14 @@ mod tests {
         assert_eq!(controller.run(Transaction::read(8)), Some(in_memory(8)));
         assert_eq!(controller.sleeps, 0);
         assert!(controller.now_us < 400, "{}", controller.now_us);
+        // One that needs a while for each step, as many do: a whole battery is read before
+        // the clock has ticked a few times, and nobody has slept.
+        let mut controller = Controller::new(300);
+        for address in 0..60 {
+            assert_eq!(controller.run(Transaction::read(address)), Some(in_memory(address)));
+        }
+        assert_eq!(controller.sleeps, 0);
+        assert!((54_000..70_000).contains(&controller.now_us), "{}", controller.now_us);
     }
 
     #[test]
@@ -529,8 +548,9 @@ mod tests {
         assert_eq!(controller.run(Transaction::write(200, 1)), Some(0));
         assert_eq!(controller.run(Transaction::read(200)), Some(1));
         assert!(controller.sleeps >= 170, "{}", controller.sleeps);
-        // Nobody has looked at it in a loop for all that time.
-        assert!(controller.looks < 300, "{}", controller.looks);
+        // Nobody has looked at it in a loop for all that time: only at the beginning of
+        // each step.
+        assert!(controller.looks < 400, "{}", controller.looks);
         // One that is slower still is not waited for.
         assert_eq!(Controller::new(200_000).run(Transaction::read(1)), None);
     }
