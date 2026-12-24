@@ -4,7 +4,7 @@
 //! of a machine with `option secure-boot` knows the certificate of the first one (see
 //! `qemu/variables.rs`) and has never heard of the second.
 
-use duffos_boot::signature::Parts;
+use duffos_boot::signature::{About, Parts};
 
 use crate::Result;
 
@@ -26,9 +26,11 @@ const ANOTHER_CERTIFICATE: &[u8] = file!("another.cer");
 const ANOTHER_KEY: &[u8] = file!("another.key.der");
 const ANOTHER_NAME: &str = "Another TEST KEY, everybody has it";
 
-/// Whether everybody has the key to this certificate.
+/// Whether everybody has the key to this certificate. It is asked by the key: anybody can
+/// make another certificate for the same one, with a name that does not warn of it.
 pub(super) fn is_public(certificate: &[u8]) -> bool {
-    [TEST_CERTIFICATE, ANOTHER_CERTIFICATE].contains(&certificate)
+    let key = |certificate| About::read(certificate).map(|about| about.key);
+    [TEST_CERTIFICATE, ANOTHER_CERTIFICATE].into_iter().any(|public| key(public) == key(certificate))
 }
 
 /// Who has signed what the machine of a scenario starts.

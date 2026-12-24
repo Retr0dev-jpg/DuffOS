@@ -140,9 +140,17 @@ fn what_is_no_key_to_sign_a_system_with() {
     assert!(wanted(&key, &certificate).starts_with("this is a key of the tests."));
     let missing = wanted(&folder.0.join("b.key"), &certificate);
     assert!(missing.starts_with("cannot read the key "), "{missing}");
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/secure-boot/test.key.der");
-    let kept = wanted(&here, &certificate);
-    assert!(kept.contains("which is kept by Git"), "{kept}");
+    // Another certificate for the same key is no better: here one with another name in it.
+    let mut renamed = TEST_CERTIFICATE.to_vec();
+    let name = renamed.windows(8).rposition(|word| word == b"TEST KEY").unwrap();
+    renamed[name..name + 8].copy_from_slice(b"own  key");
+    assert!(renamed != TEST_CERTIFICATE);
+    assert!(wanted(&key, &folder.file("b.crt", &renamed)).starts_with("this is a key of the tests."));
+    // A folder of Git, and one in it.
+    fs::create_dir_all(folder.0.join("source/keys")).unwrap();
+    fs::write(folder.0.join("source/.git"), "gitdir: elsewhere").unwrap();
+    let kept = wanted(&folder.file("source/keys/a.key", KEY), &certificate);
+    assert!(kept.contains("source, which is kept by Git"), "{kept}");
     // Nothing of a key is ever in what is said.
     fs::write(&key, in_pem_form("OPENSSH PRIVATE KEY", KEY)).unwrap();
     assert_eq!(wanted(&key, &certificate), "the file with the key has something else in it: OPENSSH PRIVATE KEY");
