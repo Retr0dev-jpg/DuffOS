@@ -331,6 +331,21 @@ impl Sound {
         self.set_level(with_headphones, turned as u8);
         self.muted = stays_muted;
     }
+
+    /// What holds if two change something at the same time: the user this, in the taskbar,
+    /// and Settings or the prompt what was `before` to what is `now`. What they have changed
+    /// is as they want it, and the rest as it is here.
+    pub fn joined(self, before: Self, now: Self) -> Self {
+        fn one<T: PartialEq>(here: T, before: T, now: T) -> T {
+            if now == before { here } else { now }
+        }
+        Self {
+            volume: one(self.volume, before.volume, now.volume),
+            headphones: one(self.headphones, before.headphones, now.headphones),
+            muted: one(self.muted, before.muted, now.muted),
+            output: one(self.output, before.output, now.output),
+        }
+    }
 }
 
 /// Everything the user can set.
@@ -474,6 +489,20 @@ mod tests {
         sound.muted = true;
         sound.set_level(false, 200);
         assert_eq!((sound.level(false), sound.level(true), sound.muted), (100, 25, false));
+    }
+
+    #[test]
+    fn two_who_change_the_sound_at_the_same_time_lose_nothing() {
+        let before = Settings::DEFAULT.sound;
+        let speaker = DeviceName::new("Speaker of Intel HD Audio");
+        let here = Sound { volume: 80, ..before };
+        // Silent there, louder here: both.
+        assert_eq!(here.joined(before, Sound { muted: true, ..before }), Sound { volume: 80, muted: true, ..before });
+        let there = Sound { headphones: 30, output: speaker, ..before };
+        assert_eq!(here.joined(before, there), Sound { volume: 80, ..there });
+        // The same number there and here: what came last.
+        assert_eq!(here.joined(before, Sound { volume: 20, ..before }), Sound { volume: 20, ..before });
+        assert_eq!(here.joined(before, before), here);
     }
 
     #[test]

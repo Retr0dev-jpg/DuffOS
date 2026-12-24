@@ -246,9 +246,13 @@ pub fn refresh() {
             // What was changed with a key is not in the registry, and another choice counts now.
             current.layouts = None;
         }
-        if current.settings.sound != settings.sound && current.sound_on_its_way != Some(settings.sound) {
-            // Settings has another volume now, or somebody at the prompt: that is the last word.
-            current.sound = None;
+        if current.settings.sound != settings.sound
+            && current.sound_on_its_way != Some(settings.sound)
+            && let Some((sound, changed)) = current.sound
+        {
+            // Settings has another volume now, or somebody at the prompt: that is the last word
+            // on what they have changed. The rest of what is not written down yet still holds.
+            current.sound = Some((sound.joined(current.settings.sound, settings.sound), changed));
         }
         current.settings = settings;
         if current.layouts.is_none() {

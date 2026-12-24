@@ -45,6 +45,14 @@ wait-serial "settings| Sound: 65 %, muted yes, " 20
 key volumeup
 wait-serial "desktop| sound sign: Speaker: 70 %" 20
 wait-serial "settings| Sound: 70 %, muted no, " 20
+# Both at once: the key has not been written down yet when the switch is, and still counts.
+key volumeup
+key spc
+wait-serial "desktop| sound sign: Speaker: muted" 20
+wait-serial "settings| Sound: 75 %, muted yes, " 20
+wait-log "system/sound/volume = 75;" 20
+key spc
+wait-serial "settings| Sound: 75 %, muted no, " 20
 wait-serial "desktop| sound panel closed" 20
 
 # The same in the dark theme, and the slider with the mouse: it is not written down at every
@@ -54,7 +62,7 @@ wait-serial "desktop| focus 2 Command Prompt" 20
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20
 line "/System/Apps/settings.app sound"
-wait-serial "settings| Sound: 70 %, muted no, " 20
+wait-serial "settings| Sound: 75 %, muted no, " 20
 wait-idle
 shot a9-sound-settings-4-dark
 mouse-to 400 350
