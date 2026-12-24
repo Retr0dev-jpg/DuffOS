@@ -75,8 +75,8 @@
 //!                               otherwise; the homes of the others are empty. Who has
 //!                               no password says nothing behind the name, or nothing
 //!                               between the colons
-//! option target-disk <MiB> [<contents>] [<bus>] [<sectors>]  give the machine a further
-//!                               disk of that size, beside the one it starts from. It is empty
+//! option target-disk <MiB> [<contents>] [<bus>] [<sectors>] [later]  give the machine a
+//!                               further disk of that size, beside the one it starts from. It is empty
 //!                               (every sector full of zeros, the default), has the
 //!                               partition table of an older computer (mbr), or holds
 //!                               the system, as if the disk image had been written to it
@@ -122,7 +122,9 @@
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
 //!                               bytes that was made as if they had 512, on another
 //!                               connector, and 4096-on-512 the other way round. (The
-//!                               one with windows is made for 512.) The first
+//!                               one with windows is made for 512.) With later the disk,
+//!                               which is on USB then, is not there when the machine
+//!                               starts: `usb-plug target` plugs it in. The first
 //!                               is called target, the others target2, target3 ..., and
 //!                               the firmware tries them in this order after the disk
 //!                               and the CD drive, unless it has an order of its own
@@ -445,7 +447,7 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         return Err("a disk of 0 MiB is none".into());
     }
     let mut further = Further { mib, contents: Contents::Empty, sector_bytes: USUAL_SECTOR_BYTES, zero_sectors: Vec::new() };
-    let (mut bus, mut sector_bytes) = (Bus::Sata, USUAL_SECTOR_BYTES);
+    let (mut bus, mut sector_bytes, mut comes_late) = (Bus::Sata, USUAL_SECTOR_BYTES, false);
     for word in &words.words[1..] {
         if let Some(named) = Contents::parse(word) {
             further.contents = named;
@@ -453,12 +455,22 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
             bus = named;
         } else if let Some((made_for, disk)) = sectors_of(word) {
             (further.sector_bytes, sector_bytes) = (made_for, disk);
+        } else if word == "later" {
+            comes_late = true;
         } else {
             return Err(format!("{word:?} is neither what a disk holds nor how it is attached nor its sectors").into());
         }
     }
     let targets = &mut options.config.disks.targets;
-    targets.push(Target { name: Target::name_of(targets.len()), bus, sector_bytes });
+    let target = Target { name: Target::name_of(targets.len()), bus, sector_bytes, comes_late };
+    if comes_late {
+        if !target.is_on_usb() {
+            return Err("only a disk on USB can be plugged in later".into());
+        }
+        // The controller has to be there before the disk is.
+        options.config.usb.devices.get_or_insert_with(Vec::new);
+    }
+    targets.push(target);
     options.disk.targets.push(further);
     Ok(())
 }
@@ -524,8 +536,8 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(volume::SETTINGS)) && !has_settings {
         return Err("disk-fault with start-settings needs option start-settings".into());
     }
-    if media == Media::Target && disk.targets.is_empty() {
-        return Err("option media target needs option target-disk".into());
+    if media == Media::Target && config.disks.targets.first().is_none_or(|target| target.comes_late) {
+        return Err("option media target needs option target-disk, with a disk that is there at the start".into());
     }
     Ok(())
 }
@@ -966,7 +978,7 @@ mod tests {
     fn further_disks_have_a_size_contents_and_a_bus() {
         let script = "option target-disk 160 system\noption target-disk 48 usb mbr\noption target-disk 64\n";
         let options = options(script);
-        let target = |name: &str, bus: Bus| Target { name: name.into(), bus, sector_bytes: 512 };
+        let target = |name: &str, bus: Bus| Target { name: name.into(), bus, sector_bytes: 512, comes_late: false };
         assert_eq!(
             options.config.disks.targets,
             [target("target", Bus::Sata), target("target2", Bus::Usb), target("target3", Bus::Sata)]
@@ -976,6 +988,9 @@ mod tests {
             options.disk.targets,
             [further(160, Contents::System), further(48, Contents::Mbr), further(64, Contents::Empty)]
         );
+        // The machine has a controller for one that comes later.
+        let later = self::options("option target-disk 64 usb later\n").config;
+        assert!(later.disks.targets[0].comes_late && later.usb.devices == Some(Vec::new()));
         let with_manager = self::options("option target-disk 600 setup\noption target-disk 700 windows+setup nvme\n").disk;
         assert_eq!(with_manager.targets, [further(600, Contents::Setup), further(700, Contents::WindowsAndSetup)]);
         assert!(with_manager.has_further_system() && with_manager.needs_stand_in());
@@ -987,6 +1002,9 @@ mod tests {
             "option target-disk system\n",
             "option target-disk 0\n",
             "option target-disk 64 full\n",
+            "option target-disk 64 later\n",
+            "option target-disk 64 nvme later\n",
+            "option media target\noption target-disk 64 usb later\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

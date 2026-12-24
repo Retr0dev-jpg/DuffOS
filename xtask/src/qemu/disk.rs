@@ -171,6 +171,8 @@ pub struct Target {
     pub bus: Bus,
     /// Bytes in its sectors.
     pub sector_bytes: u32,
+    /// It is only plugged in while the machine runs, if it ever is.
+    pub comes_late: bool,
 }
 
 impl Target {
@@ -186,6 +188,28 @@ impl Target {
     /// The file it is kept in, in the folder of the machine.
     pub fn file(&self) -> String {
         format!("{}.img", self.name)
+    }
+
+    /// Whether it can be plugged in and pulled out while the machine runs.
+    pub fn is_on_usb(&self) -> bool {
+        self.bus.is_usb()
+    }
+
+    /// What the monitor of QEMU has to be told to plug it in while the machine runs, into
+    /// the port `port` if one is said. What its file is described with is gone each time
+    /// that it is pulled out, along with the device.
+    pub fn plug(&self, port: Option<usb::Port>) -> Result<Vec<String>> {
+        let Target { name, sector_bytes, .. } = self;
+        let bus = port.map_or(self.bus, Bus::UsbPort);
+        let mut commands = vec![format!("drive_add 0 if=none,id={name},{}", raw_file(&self.file()))];
+        let devices = devices(name, name, bus, 0, *sector_bytes)?;
+        commands.extend(devices.iter().map(|device| format!("device_add {device}")));
+        // One that says by itself which disk it has is only there for the guest once that
+        // is complete.
+        if devices.len() > 1 {
+            commands.push(format!("qom-set /machine/peripheral/{} attached true", usb::device_id(name)));
+        }
+        Ok(commands)
     }
 }
 
@@ -240,9 +264,14 @@ impl Disks {
     /// whether the controller is to be one without USB 3 ports.
     pub(super) fn on_usb(&self) -> (Vec<Option<usb::Port>>, bool) {
         let first = self.first_disk().map(|_| self.bus);
-        let buses: Vec<Bus> = first.into_iter().chain(self.targets.iter().map(|target| target.bus)).collect();
+        let buses: Vec<Bus> = first.into_iter().chain(self.at_first().map(|target| target.bus)).collect();
         let ports = buses.iter().filter(|bus| bus.is_usb()).map(|bus| bus.usb_port()).collect();
         (ports, buses.contains(&Bus::Usb2))
+    }
+
+    /// The further disks that are there when the machine starts.
+    fn at_first(&self) -> impl Iterator<Item = &Target> {
+        self.targets.iter().filter(|target| !target.comes_late)
     }
 
     /// The file of the disk that hangs where a computer has its first one,
@@ -330,7 +359,7 @@ impl Disks {
         // disk behind a USB hub, and may start none of them then. So it is left to
         // find the system by itself. Nor is it told anything if it has an order of
         // its own: what it is told takes the place of that, for good.
-        let drives = usize::from(cd.is_some()) + usize::from(first.is_some()) + self.targets.len();
+        let drives = usize::from(cd.is_some()) + usize::from(first.is_some()) + self.at_first().count();
         let is_understood = !self.on_usb().0.into_iter().flatten().any(|port| port.is_behind_a_hub());
         let mut place = 0..;
         let mut boot_order = || match place.next() {
@@ -366,7 +395,7 @@ impl Disks {
             );
         }
         let mut port = FIRST_FREE_PORT;
-        for target in &self.targets {
+        for target in self.at_first() {
             if target.bus == Bus::Sata && port >= SATA_PORTS {
                 return Err(format!("no SATA port is left for the disk {}", target.name).into());
             }
@@ -424,7 +453,7 @@ mod tests {
     }
 
     fn target(index: usize, bus: Bus) -> Target {
-        Target { name: Target::name_of(index), bus, sector_bytes: 512 }
+        Target { name: Target::name_of(index), bus, sector_bytes: 512, comes_late: false }
     }
 
     #[test]
@@ -449,6 +478,29 @@ mod tests {
         // What the firmware is told belongs to the disk, not to what it is behind.
         assert_eq!(arguments[7], "usb-bot,id=usb-target,bus=xhci.0");
         assert_eq!(arguments[9], format!("scsi-hd,bus=usb-target.0,drive=target,{sizes},bootindex=1"));
+    }
+
+    #[test]
+    fn a_disk_can_come_later() {
+        let late = Target { comes_late: true, ..target(0, Bus::Usb) };
+        let plug = |target: &Target, port: Option<&str>| {
+            let commands = target.plug(port.map(|port| usb::Port::parse(port).unwrap())).unwrap();
+            commands.join("; ").replace(",file.locking=off", "")
+        };
+        let drive = "drive_add 0 if=none,id=target,format=raw,file=target.img";
+        assert_eq!(plug(&late, None), format!("{drive}; device_add usb-storage,id=usb-target,drive=target,bus=xhci.0"));
+        assert_eq!(
+            plug(&late, Some("1.2")),
+            format!("{drive}; device_add usb-storage,id=usb-target,drive=target,bus=xhci.0,port=1.2")
+        );
+        let large = plug(&Target { sector_bytes: 4096, ..late.clone() }, None);
+        assert!(large.contains("; device_add scsi-hd,bus=usb-target.0,drive=target,"), "{large}");
+        assert!(large.ends_with("; qom-set /machine/peripheral/usb-target attached true"), "{large}");
+        // Nothing of it is there when the machine starts, and it takes no place.
+        let disks = Disks { targets: vec![late, target(1, Bus::Usb)], ..Disks::default() };
+        assert_eq!(disks.on_usb(), (vec![None], false));
+        let arguments = arguments(&disks).join(" ");
+        assert!(!arguments.contains("target.img") && arguments.contains("target2.img"), "{arguments}");
     }
 
     #[test]

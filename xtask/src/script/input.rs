@@ -67,16 +67,22 @@
 //! usb-plug <device>             plug a USB device in while the machine runs (the
 //!                               devices of `option usb`, with or without a port; not
 //!                               the last free socket of four, where QEMU would add a
-//!                               hub by itself)
+//!                               hub by itself), or a further disk that is on USB, by its
+//!                               name, with a port or without: one that comes later, or
+//!                               one that was pulled out before. What was written to it
+//!                               is there again
 //! usb-unplug <device>           pull a USB device out: one of those, by the name it
 //!                               was plugged in with, and a hub with everything behind
 //!                               it; `disk`, the disk of `option disk-bus usb`; or a
-//!                               further disk that is on USB, by its name
+//!                               further disk that is on USB, by its name without a
+//!                               port. `host-on` and the steps behind it look at what
+//!                               was on it
 //! ```
 
 use duffos_kcore::keyboard::layout::{Layout, Stroke, by_id};
 
 use crate::Result;
+use crate::qemu::disk::Target;
 use crate::qemu::usb;
 
 use super::expect::with_numbers;
@@ -148,10 +154,13 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
             let there_is_one = options.config.usb.devices.iter().flatten().any(|name| name.starts_with("tablet"));
             return if there_is_one { Ok(()) } else { Err("there is no tablet: `option usb tablet`".into()) };
         }
-        "usb-plug" => usb::device(words.text(0)?).is_some(),
+        "usb-plug" => {
+            let name = words.text(0)?;
+            disk_named(&options.config.disks.targets, name).is_some() || usb::device(name).is_some()
+        }
         "usb-unplug" => {
             let name = words.text(0)?;
-            let disk = options.config.disks.targets.iter().any(|target| target.name == name);
+            let disk = options.config.disks.targets.iter().any(|target| target.is_on_usb() && target.name == name);
             name == usb::DISK || disk || usb::device(name).is_some()
         }
         _ => true,
@@ -426,8 +435,18 @@ fn tablet_to(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// The further disk on USB that a script names, and the port if it says one.
+fn disk_named<'a>(disks: &'a [Target], name: &str) -> Option<(&'a Target, Option<usb::Port>)> {
+    let (name, port) = usb::name_and_port(name)?;
+    let disk = disks.iter().find(|disk| disk.is_on_usb() && disk.name == name)?;
+    Some((disk, port))
+}
+
 fn usb_plug(runner: &mut Runner, words: &Words) -> Result<()> {
     let name = words.text(0)?;
+    if let Some((disk, port)) = disk_named(&runner.further_disks, name) {
+        return disk.plug(port)?.iter().try_for_each(|command| runner.monitor_quietly(command));
+    }
     let device = usb::device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
     runner.monitor_quietly(&format!("device_add {device}"))
 }
@@ -512,6 +531,10 @@ mod tests {
         assert_eq!(parse("option usb-interrupts msi\n").unwrap().0.config.usb.interrupts.as_deref(), Some("msi"));
         assert!(parse("option disk-bus usb\nusb-unplug disk\n").is_ok());
         assert!(parse("option target-disk 64 usb\nusb-unplug target\n").is_ok());
+        assert!(parse("option target-disk 64\nusb-unplug target\n").is_err());
+        assert!(parse("option target-disk 64 usb later\nusb-plug target\nusb-unplug target\nusb-plug target@3\n").is_ok());
+        assert!(parse("option target-disk 64 usb later\nusb-plug target@\n").is_err());
+        assert!(parse("option target-disk 64 usb later\nusb-plug target2\n").is_err());
     }
 
     #[test]

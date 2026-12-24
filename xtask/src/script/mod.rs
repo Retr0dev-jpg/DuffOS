@@ -17,6 +17,18 @@
 //! on-duff expect-serial "Mounted DuffFS volume"
 //! ```
 //!
+//! What is to be done many times stands once, between `repeat <times>` and `end`. A
+//! `sleep` in there can say a second number: that many milliseconds more each time, so
+//! that something else is interrupted at every round:
+//!
+//! ```text
+//! repeat 100
+//!   usb-plug target
+//!   sleep 100 7
+//!   usb-unplug target
+//! end
+//! ```
+//!
 //! The options and the steps are described at the top of the file they are
 //! in, one for each area:
 //!
@@ -49,6 +61,7 @@ use duffos_kcore::keyboard::layout::{self, Layout};
 
 use crate::disks::files;
 use crate::lab::Lab;
+use crate::qemu::disk::Target;
 use crate::qemu::{self, Qmp};
 use crate::scenarios::Built;
 use crate::usblab;
@@ -110,6 +123,7 @@ const ACTIONS: &[&str] =
     &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "usb-lab", "cable", "lab", "monitor"];
 
 /// The words of one option or step.
+#[derive(Clone)]
 struct Words {
     /// The first one, which says what it is.
     name: String,
@@ -189,11 +203,52 @@ fn tokenize(line: &str) -> Result<Vec<String>> {
     Ok(tokens)
 }
 
+/// Steps that are done many times.
+struct Repeated {
+    /// The line it begins on.
+    line_number: usize,
+    times: u64,
+    /// The index of the first step.
+    from: usize,
+}
+
+impl Repeated {
+    fn new(line_number: usize, words: &Words, from: usize) -> Result<Self> {
+        let times = words.number(0)?;
+        if times == 0 { Err("repeat: 0 times is not at all".into()) } else { Ok(Self { line_number, times, from }) }
+    }
+
+    /// Puts the steps for every round there, which has them for one.
+    fn write_out(&self, commands: &mut Vec<Command>) -> Result<()> {
+        let once = commands.split_off(self.from);
+        for round in 0..self.times {
+            for command in &once {
+                let again = command.in_round(round).map_err(|error| format!("line {}: {error}", command.line_number))?;
+                commands.push(again);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Command {
+    /// The same step for one of many rounds: a `sleep` can be longer each time.
+    fn in_round(&self, round: u64) -> Result<Self> {
+        let mut words = self.words.clone();
+        if words.name == "sleep" && words.words.len() > 1 {
+            let (first, more): (u64, u64) = (words.number(0)?, words.number(1)?);
+            words.words = vec![(first + round * more).to_string()];
+        }
+        Ok(Self { words, ..*self })
+    }
+}
+
 /// Reads a script: its options, and its steps. What is wrong with it is
 /// said here, with the number of the line, before anything is built.
 fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
     let mut options = ScriptOptions::default();
     let mut commands = Vec::new();
+    let mut repeated: Option<Repeated> = None;
     for (index, line) in text.lines().enumerate() {
         let line_number = index + 1;
         let on_line = |error| -> Box<dyn std::error::Error> { format!("line {line_number}: {error}").into() };
@@ -219,6 +274,15 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
                 return Err(on_line(format!("unknown option {:?}", words.name).into()));
             };
             set(&mut options, &words).map_err(on_line)?;
+        } else if name == "repeat" && only_on.is_none() {
+            if repeated.is_some() {
+                return Err(on_line("one repeat cannot stand in another".into()));
+            }
+            let words = Words { name, words };
+            repeated = Some(Repeated::new(line_number, &words, commands.len()).map_err(on_line)?);
+        } else if name == "end" && only_on.is_none() {
+            let steps = repeated.take().ok_or_else(|| on_line("there is no repeat that ends here".into()))?;
+            steps.write_out(&mut commands)?;
         } else {
             let known = AREAS.iter().flat_map(|area| area.steps).find(|(step, _)| *step == name);
             let Some(&(_, step)) = known else {
@@ -226,6 +290,9 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
             };
             commands.push(Command { line_number, only_on, step, words: Words { name, words } });
         }
+    }
+    if let Some(repeated) = repeated {
+        return Err(format!("line {}: repeat has no end", repeated.line_number).into());
     }
     options.config.check()?;
     for area in AREAS {
@@ -280,6 +347,8 @@ struct Runner {
     keyboard: &'static Layout,
     /// The disks, for the host to look at.
     disks: disk::FromTheHost,
+    /// The further ones, for those that are plugged in and pulled out.
+    further_disks: Vec<Target>,
     /// The other end of the network cable, if the runner plays it.
     lab: Option<Lab>,
     /// The USB device that the runner plays, if the machine has one.
@@ -304,7 +373,8 @@ impl Runner {
     /// Runs a monitor command that says nothing unless something is wrong.
     fn monitor_quietly(&mut self, command: &str) -> Result<()> {
         let output = self.qmp.hmp(command)?;
-        if output.contains(r#""return": """#) {
+        // A few say that it is done.
+        if [r#""return": """#, r#""return": "OK\r\n""#].iter().any(|done| output.contains(done)) {
             Ok(())
         } else {
             Err(format!("QEMU did not do {command:?}: {}", output.trim()).into())
@@ -388,6 +458,7 @@ pub fn run_in(
         pointer: input::Pointer::new(&options),
         keyboard: layout::in_use(),
         disks,
+        further_disks: options.config.disks.targets.clone(),
         lab,
         usb_lab,
         heard,
@@ -444,6 +515,19 @@ mod tests {
     }
 
     #[test]
+    fn steps_can_be_done_many_times() {
+        let steps = |script: &str| -> Vec<String> {
+            let (_, commands) = parse(script).unwrap();
+            commands.iter().map(|Command { words, .. }| format!("{} {}", words.name, words.words.join(" "))).collect()
+        };
+        assert_eq!(
+            steps("sleep 1\nrepeat 3\n  sleep 10 5\n  type a\nend\nsleep 2\n"),
+            ["sleep 1", "sleep 10", "type a", "sleep 15", "type a", "sleep 20", "type a", "sleep 2"]
+        );
+        assert_eq!(steps("repeat 2\nend\n"), Vec::<String>::new());
+    }
+
+    #[test]
     fn what_is_wrong_with_a_script_is_said_with_its_line() {
         for (script, wanted) in [
             ("option bogus\n", "line 1: unknown option \"bogus\""),
@@ -457,6 +541,12 @@ mod tests {
             ("on-ntfs sleep 5\n", "line 1: the file systems are fat32 and duff, not \"ntfs\""),
             ("on-duff\n", "line 1: on-duff needs a step"),
             ("on-duff option no-reboot\n", "line 1: unknown command \"option\""),
+            ("sleep 1\nrepeat 2\nsleep 1\n", "line 2: repeat has no end"),
+            ("repeat 2\nrepeat 2\n", "line 2: one repeat cannot stand in another"),
+            ("sleep 1\nend\n", "line 2: there is no repeat that ends here"),
+            ("repeat 0\n", "line 1: repeat: 0 times is not at all"),
+            ("repeat often\n", "line 1: repeat: \"often\" is not a number it takes"),
+            ("repeat 2\nsleep 5 long\nend\n", "line 2: sleep: \"long\" is not a number it takes"),
             // More devices than the machine has ports for.
             (
                 "option disk-bus usb\noption target-disk 64 usb\noption usb keyboard mouse\n",
