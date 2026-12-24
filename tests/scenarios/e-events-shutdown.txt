@@ -1,0 +1,22 @@
+# Phase 7, step 6.7: the system is shut down while a method of the firmware runs that never
+# ends. It is waited for for a while, and then the computer is switched off all the
+# same, as the numbers in the tables say and without a word to the firmware. (The
+# Command Prompt, whose command has reported the event, waits for it as well. That it does
+# not end in time is the one thing that fails.)
+option features test-mirror,start-windows,crash-test
+option acpi-table events
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+line "crash event 18 3"
+sleep 500
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[ WARN ] Stopping ACPI events — a method of the firmware is still running; it is left alone" 60
+wait-serial "[ WARN ] Preparing the firmware for power-off — a task is still using its tables; it is not told" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "kernel panic"
