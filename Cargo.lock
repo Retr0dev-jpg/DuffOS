@@ -1808,6 +1808,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-boot",
  "duffos-desk",
+ "duffos-duff-reader",
  "duffos-exe",
  "duffos-fetch",
  "duffos-fs",

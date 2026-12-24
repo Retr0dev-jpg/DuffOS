@@ -12,6 +12,9 @@ duffos-exe = { path = "../crates/exe" }
 # Reads the partition tables of the disks a scenario's machine leaves, the
 # way the kernel does.
 duffos-fs = { path = "../crates/fs" }
+# Reads a DuffFS volume by the document of the format, and knows nothing of the
+# driver: what a power cut leaves is shown to both.
+duffos-duff-reader = { path = "../crates/fs/tests/duff_reader" }
 # The layouts of the keyboard: a scenario is typed on one, and a language names
 # one.
 duffos-kcore = { path = "../crates/kcore" }

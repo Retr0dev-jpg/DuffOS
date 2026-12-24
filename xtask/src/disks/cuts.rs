@@ -21,6 +21,7 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 
+use duffos_duff_reader::{self as reader, Kind};
 use duffos_fs::block::{BlockDevice, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::duff::Duff;
 use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind};
@@ -54,10 +55,8 @@ type Reader = fn(&mut dyn BlockDevice) -> Result<Tree>;
 
 /// Everybody who can read a DuffFS volume. Each of them sees every volume that a cut
 /// has left, and finds the same on it as the others.
-///
-/// A second reader, made from `docs/DUFFFS.md` and not from the driver, joins in
-/// with a line here.
-const READERS: &[(&str, Reader)] = &[("the driver", read_with_the_driver)];
+const READERS: &[(&str, Reader)] =
+    &[("the driver", read_with_the_driver), ("the reader made from the document", read_by_the_document)];
 
 /// The driver of the kernel: it completes the journal, finds nothing wrong, and reads
 /// all there is.
@@ -92,6 +91,45 @@ fn read_with_the_driver(disk: &mut dyn BlockDevice) -> Result<Tree> {
     }
     if tree.len() != (report.files + report.folders) as usize {
         return Err(format!("{} files and folders are in its folders and {} in all", tree.len(), report.files + report.folders).into());
+    }
+    Ok(tree)
+}
+
+/// The disk for the second reader, which asks for any bytes and not for sectors.
+struct Bytes<'a>(&'a mut dyn BlockDevice);
+
+impl reader::Source for Bytes<'_> {
+    fn bytes(&self) -> u64 {
+        self.0.sector_count() * SECTOR_SIZE as u64
+    }
+
+    fn read_at(&mut self, at: u64, into: &mut [u8]) -> std::result::Result<(), String> {
+        let in_front = (at % SECTOR_SIZE as u64) as usize;
+        let mut around = vec![0; (in_front + into.len()).next_multiple_of(SECTOR_SIZE)];
+        self.0.read(at / SECTOR_SIZE as u64, &mut around).map_err(|e| e.to_string())?;
+        into.copy_from_slice(&around[in_front..][..into.len()]);
+        Ok(())
+    }
+}
+
+/// Somebody who knows `docs/DUFFFS.md` and has never seen the driver. The journal is
+/// as the cut has left it, and there is nothing on the volume that is not written as
+/// the document asks for.
+fn read_by_the_document(disk: &mut dyn BlockDevice) -> Result<Tree> {
+    let mut source = Bytes(disk);
+    let volume = reader::read(&mut source)?;
+    if !(volume.faults.is_empty() && volume.remarks.is_empty()) {
+        return Err(format!("{}{}", volume.faults, volume.remarks).into());
+    }
+    let mut tree = Tree::new();
+    for item in volume.tree() {
+        let is_folder = item.node.kind == Kind::Folder;
+        let mut sum = DefaultHasher::new();
+        if !is_folder && item.path != WRITTEN_IN_PLACE {
+            sum.write(&volume.contents(&mut source, item.node)?);
+        }
+        let contents = if is_folder || item.path == WRITTEN_IN_PLACE { 0 } else { sum.finish() };
+        tree.insert(item.path, Item { is_folder, bytes: if is_folder { 0 } else { item.node.size }, contents });
     }
     Ok(tree)
 }
