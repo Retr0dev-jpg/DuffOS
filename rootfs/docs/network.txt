@@ -128,6 +128,26 @@ Encrypted connections
   cryptography is that of the project RustCrypto. Nobody has audited it as
   a whole.
 
+Printers
+
+  Settings, page Printers, adds a printer by its address. The menu of the
+  printer says it, or a page that it prints about itself: 192.168.1.20,
+  for instance. The printer is asked what it can do. One that cannot be
+  asked, and only prints what comes, gets PCL or PostScript, as its manual
+  says. "Print a test page" shows whether it is right.
+
+  A small window stays while a document is on its way, says what is wrong
+  with the printer (no paper, a cover that is open) and goes on by itself
+  when it is put right. Cancel takes the document back.
+
+  An address that begins with "ipps://" is one for an encrypted
+  connection. Most printers have made their certificate themselves, and
+  are refused then, as servers are (see above). The same address with
+  "ipp://" works, and others on the network can read what is printed.
+
+  Printers are not found by themselves yet, and one on a USB cable cannot
+  be used.
+
 Programs
 
   A program reaches the network through the system: it can ask for the
