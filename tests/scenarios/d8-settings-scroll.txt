@@ -1,5 +1,5 @@
-# The list of the pages of Settings in the smallest window it can have: three of
-# the twelve pages do not fit. The list scrolls with the wheel and with its bar,
+# The list of the pages of Settings in the smallest window it can have: four of
+# the thirteen pages do not fit. The list scrolls with the wheel and with its bar,
 # follows the keyboard, and shows the row of the page that is asked for.
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
@@ -41,7 +41,7 @@ wait-idle
 shot d8-settings-scroll-3-bar
 mouse-to 157 106
 mouse-click
-wait-serial "settings| Keyboard: shortcuts in menus yes" 10
+wait-serial "settings| Network: no network adapter" 10
 
 # Every page in this little room.
 key home
