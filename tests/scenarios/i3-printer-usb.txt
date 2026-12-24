@@ -11,7 +11,8 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (" 20
 usb-lab unplug
-wait-serial "[ INFO ] USB device on port 5 was removed: Lab Laser 500 [1209:0005], printer" 20
+# (The system has nothing to say of a device that goes when nobody was using it.)
+sleep 1000
 line "/System/Apps/settings.app printers"
 wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet. Plug one in, or add one by its address on the network." 20
 wait-idle
@@ -43,7 +44,7 @@ wait-serial "desktop| focus 3" 10
 
 # It is pulled out. What stands for it in the registry stays.
 usb-lab unplug
-wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on " 20
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Printers; The pages go into a file. This needs no printer." 20
 wait-idle
 shot i3-printer-usb-04-gone
 usb-lab plug
@@ -80,8 +81,8 @@ wait-serial "shell? /> " 20
 
 line "shutdown"
 wait-exit 60
-host-file "/System/Registry/system.txt" "address = \"usb:1209:0005:LAB0001\""
-host-file "/System/Registry/system.txt" "address = \"usb:1209:0005:LAB0002\""
+host-file "/System/Registry/system.txt" "address = usb:1209:0005:LAB0001"
+host-file "/System/Registry/system.txt" "address = usb:1209:0005:LAB0002"
 host-file "/System/Registry/system.txt" "address = usb:1209:0005@5"
 host-file "/System/Registry/system.txt" "usb port = "
 reject-serial "[FAILED]"

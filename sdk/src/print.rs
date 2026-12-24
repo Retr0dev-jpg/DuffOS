@@ -169,8 +169,10 @@ impl Lookout {
                 // That one began before the new one came. It is asked when this is over.
                 return false;
             }
-            // Without the program the new one stays unknown, and trying again would not help.
-            self.asked = process::spawn(SENDER, &[LOOK_AT_PLUGGED], false).ok();
+            // Without the program the new one stays unknown, and trying again would not help. It says
+            // nothing, but only a program whose output is read has no window, and one would take
+            // the keyboard away from whoever is choosing a printer.
+            self.asked = process::spawn(SENDER, &[LOOK_AT_PLUGGED], true).ok();
         }
         self.seen = plugged;
         true

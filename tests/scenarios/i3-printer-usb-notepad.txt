@@ -66,10 +66,8 @@ wait-serial "print| says: Printing is being cancelled... [Close]" 10
 wait-usb "printer: forgets {n} KiB of a document" 10
 wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
 wait-serial "desktop| focus 3" 10
-usb-lab paper in
 
 # The cable is pulled out in the middle, and plugged in again. The printer still has the half.
-usb-lab paper out
 key ctrl-p
 wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
 key ret
@@ -84,6 +82,7 @@ wait-serial "print| answer: Try again" 10
 wait-serial "print| says: The printer is not connected." 20
 usb-lab plug
 usb-lab paper in
+wait-serial "USB device on port 5 is not used: Lab Laser 500" 20
 key ret
 wait-serial "print| answer: Try again" 10
 wait-usb "printer: forgets {n} KiB of a document" 20
@@ -131,6 +130,7 @@ wait-usb "printer: forgets {n} KiB of a document" 10
 wait-idle
 shot i3-printer-usb-notepad-06-given-up
 usb-lab plug postscript
+wait-serial "USB device on port 5 is not used: Lab Script 20" 20
 key ret
 wait-serial "print| answer: Try again" 10
 wait-serial "print| says: Sent to Lab Script 20. [Close]" 60

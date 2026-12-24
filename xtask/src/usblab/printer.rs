@@ -31,7 +31,7 @@
 //! machine never hears from QEMU.
 
 use std::collections::VecDeque;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::Result;
 use crate::lab_printer::{self, OverCable};
@@ -61,8 +61,10 @@ const PRODUCT_AT: usize = 15;
 
 /// What a printer without paper takes of a document.
 const WITHOUT_PAPER: usize = 32 * 1024;
-/// What a slow one takes in a second.
-const SLOW_BYTES: usize = 12 * 1024;
+/// What a slow one takes in a second, and how often it does. (The lab looks more than once in a
+/// millisecond, and all those that were not whole would be lost.)
+const SLOW_BYTES: usize = 32 * 1024;
+const SLOW_STEP: Duration = Duration::from_millis(50);
 /// What it has room for that it has not looked at yet.
 const ROOM: usize = 4096;
 
@@ -190,6 +192,9 @@ impl Printer {
     /// Looks at what has come, as fast as it can.
     fn look(&mut self, now: Instant) {
         let last = *self.looked.get_or_insert(now);
+        if self.is_slow && now - last < SLOW_STEP {
+            return;
+        }
         let mut most = if self.is_slow { SLOW_BYTES * (now - last).as_millis() as usize / 1000 } else { usize::MAX };
         if !self.has_paper {
             most = most.min(WITHOUT_PAPER.saturating_sub(self.half.len()));
@@ -221,11 +226,19 @@ impl Printer {
             document.truncate(begin + length);
             return Some(document.split_off(begin));
         }
-        let is_whole = match self.kind {
-            Kind::Script => self.half.ends_with(&[END_OF_FILE]),
-            _ => self.half.len() > 2 * PCL_RESET.len() && self.half.ends_with(PCL_RESET),
+        let (end, begin): (&[u8], &[u8]) = match self.kind {
+            Kind::Script => (&[END_OF_FILE], b"%!PS"),
+            _ => (PCL_RESET, PCL_RESET),
         };
-        is_whole.then(|| std::mem::take(&mut self.half))
+        // The end alone can also be a part of a picture. It is one where another document begins right
+        // behind it, or nothing comes.
+        let both = [end, begin].concat();
+        let length = match self.half.windows(both.len()).position(|window| window == both) {
+            Some(at) if at > 0 => at + end.len(),
+            _ if self.half.len() > 2 * end.len() && self.half.ends_with(end) => self.half.len(),
+            _ => return None,
+        };
+        Some(self.half.drain(..length).collect())
     }
 
     fn got(&mut self, mut document: Vec<u8>) {
@@ -439,8 +452,6 @@ impl Device for Printer {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use duffos_print::Language;
     use duffos_print::cable::{Road, Roads};
     use duffos_print::id::Identity;
@@ -526,6 +537,11 @@ mod tests {
         for (words, document) in [("old", pcl), ("postscript", [&ps[..], &[END_OF_FILE]].concat())] {
             let mut printer = plugged(words);
             assert_eq!((send(&mut printer, &document).len(), printer.documents().len()), (1, 1), "{words}");
+            // One right behind the other.
+            printer.coming.extend(document.iter().chain(&document));
+            let mut said = Vec::new();
+            printer.go_on(Instant::now(), &mut said);
+            assert_eq!((said.len(), printer.documents().len(), printer.half.len()), (2, 2, 0), "{words}: {said:?}");
         }
     }
 
@@ -567,9 +583,11 @@ mod tests {
 
         let mut slow = plugged("slow");
         slow.go_on(begin, &mut said);
-        assert_eq!(slow.take(TO_IT, &[7; 16 * 1024]), Answer::DONE);
-        slow.go_on(begin + Duration::from_millis(500), &mut said);
-        assert_eq!((slow.half.len(), slow.take(TO_IT, &[7])), (SLOW_BYTES / 2, Answer::Nothing));
+        assert_eq!(slow.take(TO_IT, &[7; 32 * 1024]), Answer::DONE);
+        (0..1000).for_each(|step| slow.go_on(begin + Duration::from_micros(step * 501), &mut said));
+        // The last step may not be over yet.
+        assert!((SLOW_BYTES / 2 - 2000..=SLOW_BYTES / 2).contains(&slow.half.len()), "{}", slow.half.len());
+        assert_eq!(slow.take(TO_IT, &[7]), Answer::Nothing);
         slow.go_on(begin + Duration::from_millis(1100), &mut said);
         assert_eq!(slow.take(TO_IT, &[7]), Answer::DONE);
     }

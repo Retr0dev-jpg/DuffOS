@@ -30,7 +30,7 @@ line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
-wait-log "desktop| focus 3" 10
+wait-log "desktop| focus 4" 10
 key ctrl-p
 wait-serial "print| asked for \"Guide.txt\" [Save as PDF | USB printer]" 10
 key tab
@@ -42,7 +42,7 @@ wait-serial "print| says: The printer does not say which language it reads, and 
 wait-idle
 shot i3-printer-usb-bad-02-not-said
 key esc
-wait-serial "desktop| focus 3" 10
+wait-serial "desktop| focus 4" 10
 key alt-f4
 wait-serial "desktop| focus 2" 10
 line "reg set system/printers/1/language = pcl"
@@ -98,7 +98,7 @@ key tab
 key down
 wait-serial "with Lab Dot 3" 10
 key ret
-wait-serial "print| says: Page 1 of 3 to Lab Dot 3 [Cancel]" 60
+wait-serial "print| says: Page 2 of 3 to Lab Dot 3 [Cancel]" 60
 key esc
 wait-usb "printer: forgets {n} KiB of a document" 20
 wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
