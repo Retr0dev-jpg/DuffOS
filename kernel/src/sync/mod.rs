@@ -53,7 +53,8 @@
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
 //!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
 //!   a program (`program-threads`) before the scheduler, too: as long as nobody
-//!   changes them, the level of each is given to the right task. Who gets which interrupt,
+//!   changes them, the level of each is given to the right task. Its windows
+//!   (`program-windows`) come in between: one of them may be in front. Who gets which interrupt,
 //!   before the controller that is told so (`interrupts`, `io-apic`). And the
 //!   log, the heap, the page tables, the frames (`klog-ring`, `kernel-heap`,
 //!   `page-tables`, `frame-allocator`). Memory may be wanted with nearly any
@@ -139,7 +140,7 @@ const RULES: [&[&str]; 13] = [
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["ps2", "input-queue"],
-    &["program-threads", "scheduler"],
+    &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],
     &["klog-ring", "kernel-heap", "page-tables", "frame-allocator"],
 ];

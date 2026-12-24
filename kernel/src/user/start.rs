@@ -17,6 +17,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::thread::{self, FIRST};
+use super::windows::Windows;
 use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, syscall};
 use crate::apps::{self, Place, WindowError};
 use crate::gui::window::Window;
@@ -178,7 +179,7 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
         place,
     };
     let child = start_file(path, arguments, duffos_fs::path::ROOT, options)?;
-    Ok(child.process.window.as_ref().map(|window| window.id()))
+    Ok(child.process.window_id())
 }
 
 /// Starts the program in the file at `path`. If the file is the trouble
@@ -299,7 +300,7 @@ fn start_loaded(
         children: Mutex::new("program-children", Children::default()),
         folder: Mutex::new("program-folder", String::from(folder)),
         long_data: Mutex::new("program-long-data", ()),
-        window,
+        windows: Windows::new(window),
     });
 
     {

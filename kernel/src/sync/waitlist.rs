@@ -55,6 +55,11 @@ impl WaitList {
         }
     }
 
+    /// Whether somebody waits this moment.
+    pub fn is_anybody_there(&self) -> bool {
+        self.0.iter().any(|word| word.load(Ordering::SeqCst) != 0)
+    }
+
     /// Wakes everybody who waits, as [`task::wake`] does. May be called from everywhere, also
     /// with a spin lock held that comes before that of the scheduler.
     pub fn wake_all(&self) {

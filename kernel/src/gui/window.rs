@@ -9,12 +9,12 @@
 //! the program is told when its client area has a new size and draws it
 //! again.
 
-use alloc::collections::VecDeque;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
+use duffos_gfx::inbox::Queue;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
 use duffos_kcore::settings::{Accent, Theme};
@@ -32,9 +32,6 @@ use crate::settings;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
-
-/// Events that are queued for a window at most; further ones are dropped.
-const MAX_EVENTS: usize = 64;
 
 /// The pixels of a client area.
 pub struct Surface {
@@ -135,18 +132,51 @@ impl Surface {
     }
 }
 
+/// The events that wait for the program.
 struct Inbox {
-    events: VecDeque<WindowEvent>,
-    /// The tick at which the program last took an event, or at which the
-    /// first of the queued events arrived, whichever is later: since then
-    /// the program has had something to do and has not come for it.
-    idle_since: u64,
+    queue: Queue,
+    /// The tick at which the first of them came.
+    since: u64,
 }
 
-impl Inbox {
-    /// The program has come for its events.
-    fn taken(&mut self) {
-        self.idle_since = time::ticks();
+/// What all windows of a program have in common.
+struct Common {
+    /// The threads of the program that wait for something to happen to one of
+    /// them, or to any.
+    readers: WaitList,
+    /// The tick at which the program last looked whether something has.
+    came: AtomicU64,
+}
+
+impl Common {
+    /// Waits until `take` finds something that has happened, `timeout_ms`
+    /// milliseconds at most (without a limit, if that is `None`), and gives up as
+    /// soon as `stop` says so. The calling task is one of those that are woken
+    /// when events arrive; whoever makes `stop` say so wakes it as well.
+    fn wait<T>(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool, take: impl Fn() -> Option<T>) -> Waited<T> {
+        let end = timeout_ms.map(|timeout_ms| time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK)));
+        let waited = loop {
+            self.readers.enter();
+            self.came.store(time::ticks(), Ordering::Relaxed);
+            if let Some(taken) = take() {
+                break Waited::Event(taken);
+            }
+            if stop() {
+                break Waited::Stopped;
+            }
+            match end {
+                None => task::wait(),
+                Some(end) => {
+                    let now = time::ticks();
+                    if now >= end {
+                        break Waited::TimedOut;
+                    }
+                    task::wait_timeout(time::ms_of(end - now));
+                }
+            }
+        };
+        self.readers.leave();
+        waited
     }
 }
 
@@ -168,27 +198,10 @@ const COLOURS_OF_THEME: u8 = 1;
 /// ground, so its window has one in every theme.
 const COLOURS_LIGHT: u8 = 2;
 
-/// Whether an event is one of those that a full queue does not lose, and
-/// that are not given up for another one there.
-fn never_lost(event: &WindowEvent) -> bool {
-    matches!(
-        event,
-        WindowEvent::Close
-            | WindowEvent::CloseRequest
-            | WindowEvent::Resized
-            | WindowEvent::Menu(_)
-            | WindowEvent::DragLeave
-            | WindowEvent::Drop { .. }
-            | WindowEvent::DragEnd { .. }
-            | WindowEvent::Again
-            | WindowEvent::Appearance
-    )
-}
-
 /// What a wait for an event came to; see [`Window::next_event_unless`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Waited {
-    Event(WindowEvent),
+pub enum Waited<T> {
+    Event(T),
     /// Nothing happened in time.
     TimedOut,
     /// The wait was called off.
@@ -211,8 +224,43 @@ pub enum CloseAnswer {
 /// nothing.
 const EFFECTS: [Effect; 4] = [Effect::Nothing, Effect::Move, Effect::Copy, Effect::Use];
 
+/// Counts what has happened to windows, all of them together: the order in which
+/// it did ([`Window::next_event_of_all`]).
+static HAPPENED: AtomicU64 = AtomicU64::new(0);
 /// Gives every window a number of its own, counted from 1.
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
+
+/// How many there are of [`Further`].
+static FURTHER: AtomicUsize = AtomicUsize::new(0);
+/// Windows besides the main windows that all programs together can have open at the
+/// same time.
+const MAX_FURTHER: usize = 24;
+
+/// The right to one more window besides the main windows. Each one has it for as long as
+/// there is memory with its picture, which may be a moment longer than it is on the
+/// screen: a program that opens and closes one after the other gets no more memory
+/// that way.
+pub struct Further(());
+
+impl Further {
+    /// `None` if there are [`MAX_FURTHER`] already.
+    pub fn take() -> Option<Self> {
+        let more = |count| (count < MAX_FURTHER).then_some(count + 1);
+        FURTHER.fetch_update(Ordering::Relaxed, Ordering::Relaxed, more).ok().map(|_| Self(()))
+    }
+}
+
+impl Drop for Further {
+    fn drop(&mut self) {
+        FURTHER.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// The number of the next window. It is taken only when the window is made.
+fn next_id() -> u32 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 /// The number of the background of the screen where it is the window of a
 /// program ([`Window::new_backdrop`]). There is one at a time, and the
 /// windows of the other programs are counted without it.
@@ -239,8 +287,14 @@ pub struct Window {
     title_version: AtomicU32,
     surface: Mutex<Surface>,
     inbox: SpinLock<Inbox>,
-    /// The threads of the program that wait for events.
-    readers: WaitList,
+    /// What it shares with the other windows of its program.
+    common: Arc<Common>,
+    /// The number of the main window of its program, if it is a tool of that one.
+    tool_of: Option<u32>,
+    /// The program has closed it. (The main window goes with its program.)
+    closed: AtomicBool,
+    /// It counts among the further windows, if it is not a main window.
+    _place: Option<Further>,
     /// The program holds work that is not saved.
     unsaved: AtomicBool,
     close: AtomicU8,
@@ -273,15 +327,33 @@ impl Window {
         min_size: (usize, usize),
         background: Color,
     ) -> Option<Arc<Self>> {
-        // The number is taken only when the window is made.
-        Self::make(|| NEXT_ID.fetch_add(1, Ordering::Relaxed), program, icon, size, min_size, background)
+        Self::make(next_id, program, icon, size, min_size, background).map(Arc::new)
+    }
+
+    /// Creates another window for the program that has this one, in the same way.
+    /// It is a tool of this one if `is_tool` says so: the desktop keeps the two
+    /// together.
+    pub fn another(
+        &self,
+        place: Further,
+        program: &str,
+        size: (usize, usize),
+        min_size: (usize, usize),
+        background: Color,
+        is_tool: bool,
+    ) -> Option<Arc<Self>> {
+        let mut window = Self::make(next_id, program, self.icon, size, min_size, background)?;
+        window.common = self.common.clone();
+        window.tool_of = is_tool.then_some(self.id);
+        window._place = Some(place);
+        Some(Arc::new(window))
     }
 
     /// Creates the window that is the background of the screen: `size` is
     /// the part of the screen that windows can use. It has the number
     /// [`BACKDROP_ID`] and never another size than this.
     pub fn new_backdrop(program: &str, icon: Icon, size: (usize, usize), background: Color) -> Option<Arc<Self>> {
-        Self::make(|| BACKDROP_ID, program, icon, size, size, background)
+        Self::make(|| BACKDROP_ID, program, icon, size, size, background).map(Arc::new)
     }
 
     fn make(
@@ -291,11 +363,11 @@ impl Window {
         (width, height): (usize, usize),
         min_size: (usize, usize),
         background: Color,
-    ) -> Option<Arc<Self>> {
+    ) -> Option<Self> {
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
         pixels.resize(width * height, background.to_native());
-        Some(Arc::new(Self {
+        Some(Self {
             id: id(),
             icon,
             background,
@@ -311,16 +383,11 @@ impl Window {
                     dirty: Rect::new(0, 0, width as i32, height as i32),
                 },
             ),
-            readers: WaitList::new(),
-            inbox: SpinLock::new(
-                "window-inbox",
-                Inbox {
-                    // Never grows beyond this, so adding an event does not
-                    // allocate while the lock masks interrupts.
-                    events: VecDeque::with_capacity(MAX_EVENTS),
-                    idle_since: 0,
-                },
-            ),
+            inbox: SpinLock::new("window-inbox", Inbox { queue: Queue::new(), since: 0 }),
+            common: Arc::new(Common { readers: WaitList::new(), came: AtomicU64::new(0) }),
+            tool_of: None,
+            closed: AtomicBool::new(false),
+            _place: None,
             unsaved: AtomicBool::new(false),
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
@@ -330,12 +397,29 @@ impl Window {
             colours: AtomicU8::new(COLOURS_UNKNOWN),
             #[cfg(feature = "test-mirror")]
             timing: super::timing::WindowTiming::new(),
-        }))
+        })
     }
 
     /// The number of the window, which no other window ever had.
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// The number of the window it is a tool of, if it is one.
+    pub(super) fn tool_of(&self) -> Option<u32> {
+        self.tool_of
+    }
+
+    /// The program closes the window: whoever waits for its events waits for
+    /// nothing. The desktop takes it off the screen when it is told to.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.common.readers.wake_all();
+    }
+
+    /// Whether the program has closed the window.
+    pub fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::SeqCst)
     }
 
     /// The program of the window was started again, to open `what`: keeps
@@ -585,8 +669,10 @@ impl Window {
         self.close.store(CLOSE_IDLE, Ordering::Release);
     }
 
-    /// Queues an event for the program and wakes it. Called by the desktop.
-    pub fn send(&self, event: WindowEvent) {
+    /// Queues an event for the program and wakes it. Called by the desktop, and
+    /// for what a thread of the program itself posts. Returns whether it stands in
+    /// the queue as an event of its own ([`Queue::add`]).
+    pub fn send(&self, event: WindowEvent) -> bool {
         #[cfg(feature = "test-mirror")]
         match event {
             WindowEvent::MouseDown { .. } | WindowEvent::Wheel { .. } => self.timing.asked(super::timing::Input::Click),
@@ -595,84 +681,49 @@ impl Window {
         }
         {
             let mut inbox = self.inbox.lock();
-            // Only the newest position of the pointer matters, and one note
-            // about a new size, or another look, is as good as several.
-            match event {
-                WindowEvent::MouseMove { .. } => {
-                    if let Some(last @ WindowEvent::MouseMove { .. }) = inbox.events.back_mut() {
-                        *last = event;
-                        return;
-                    }
-                }
-                // The same goes for where something is carried over the
-                // window.
-                WindowEvent::DragOver { .. } => {
-                    if let Some(last @ WindowEvent::DragOver { .. }) = inbox.events.back_mut() {
-                        *last = event;
-                        return;
-                    }
-                }
-                WindowEvent::Resized | WindowEvent::Appearance if inbox.events.contains(&event) => return,
-                _ => {}
+            let is_first = inbox.queue.is_empty();
+            // Counted with the queue in hand, so that the numbers in it grow.
+            if !inbox.queue.add(HAPPENED.fetch_add(1, Ordering::Relaxed), event) {
+                return false;
             }
-            if inbox.events.len() >= MAX_EVENTS {
-                // The program is not keeping up, and what it was sent is
-                // lost. A few things it must not miss, though: the requests
-                // to end, a new size, another look, how a drag went on that
-                // it was told the beginning of, and Ctrl+C, which is the way
-                // to stop whatever keeps it busy. Those take the place of
-                // the newest event that can be done without.
-                let urgent = match &event {
-                    WindowEvent::Key(key) => key.is_ctrl('c'),
-                    other => never_lost(other),
-                };
-                let replaced = inbox.events.iter().rposition(|queued| !never_lost(queued));
-                match replaced {
-                    Some(index) if urgent => {
-                        inbox.events.remove(index);
-                    }
-                    _ => return,
-                }
+            if is_first {
+                inbox.since = time::ticks();
             }
-            if inbox.events.is_empty() {
-                inbox.idle_since = time::ticks();
-            }
-            inbox.events.push_back(event);
         }
-        self.readers.wake_all();
+        self.common.readers.wake_all();
+        true
     }
 
     /// Waits for the next event, `timeout_ms` milliseconds at most (without
-    /// a limit, if that is `None`), and gives up as soon as `stop` says so.
-    /// The calling task is one of those that are woken when events arrive;
-    /// whoever makes `stop` say so wakes it as well.
-    pub fn next_event_unless(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool) -> Waited {
-        let end = timeout_ms.map(|timeout_ms| time::ticks().saturating_add(timeout_ms.div_ceil(time::MS_PER_TICK)));
-        let waited = loop {
-            self.readers.enter();
-            {
-                let mut inbox = self.inbox.lock();
-                inbox.taken();
-                if let Some(event) = inbox.events.pop_front() {
-                    break Waited::Event(event);
+    /// a limit, if that is `None`), and gives up as soon as `stop` says so, or
+    /// the window is closed.
+    pub fn next_event_unless(&self, timeout_ms: Option<u64>, stop: &dyn Fn() -> bool) -> Waited<WindowEvent> {
+        self.common.wait(timeout_ms, &|| self.is_closed() || stop(), || self.inbox.lock().queue.take())
+    }
+
+    /// Waits in the same way for the next event of any window of the program, of
+    /// which this is one, and says which it is about. `all` names them, and is
+    /// asked in every round, because they come and go. If events wait in several,
+    /// the one that has waited for the longest time is taken: what has happened
+    /// first comes first.
+    pub fn next_event_of_all<All: Iterator<Item = Arc<Self>>>(
+        &self,
+        all: impl Fn() -> All,
+        timeout_ms: Option<u64>,
+        stop: &dyn Fn() -> bool,
+    ) -> Waited<(u32, WindowEvent)> {
+        self.common.wait(timeout_ms, stop, || {
+            loop {
+                let waiting = |window: Arc<Self>| window.inbox.lock().queue.oldest().map(|number| (number, window.clone()));
+                let (_, window) = all().filter_map(waiting).min_by_key(|(number, _)| *number)?;
+                // Another thread may have been faster. Then there is another
+                // one that has waited for the longest time.
+                let taken = window.inbox.lock().queue.take();
+                if let Some(event) = taken {
+                    return Some((window.id, event));
                 }
             }
-            if stop() {
-                break Waited::Stopped;
-            }
-            match end {
-                None => task::wait(),
-                Some(end) => {
-                    let now = time::ticks();
-                    if now >= end {
-                        break Waited::TimedOut;
-                    }
-                    task::wait_timeout(time::ms_of(end - now));
-                }
-            }
-        };
-        self.readers.leave();
-        waited
+        })
     }
 
     /// Lets a program that draws into pixels of its own show a part of
@@ -691,44 +742,28 @@ impl Window {
     /// How long the program has left events waiting, in milliseconds; zero
     /// if nothing waits for it. A program that is busy looks at its events
     /// now and then all the same; one that does not for seconds on end has
-    /// most likely stopped working.
+    /// most likely stopped working. It has not if it came for the events of
+    /// another window of its own, or waits for them this moment: a question in one
+    /// of them keeps a program from the others for as long as the user thinks.
     pub fn unanswered_ms(&self) -> u64 {
-        let inbox = self.inbox.lock();
-        if inbox.events.is_empty() {
-            0
-        } else {
-            time::ticks().saturating_sub(inbox.idle_since) * time::MS_PER_TICK
+        let since = {
+            let inbox = self.inbox.lock();
+            if inbox.queue.is_empty() {
+                return 0;
+            }
+            inbox.since
+        };
+        if self.common.readers.is_anybody_there() {
+            return 0;
         }
+        time::ticks().saturating_sub(since.max(self.common.came.load(Ordering::Relaxed))) * time::MS_PER_TICK
     }
 
     /// Looks through the queued events for a request to stop what the
-    /// program is doing: Ctrl+C, or a request to end.
-    ///
-    /// Ctrl+C is taken out of the queue together with everything typed
-    /// before it; a request to end stays, so that the program finds it when
-    /// it next asks for an event.
+    /// program is doing; see [`Queue::take_interrupt`].
     pub fn take_interrupt(&self) -> bool {
-        let mut inbox = self.inbox.lock();
-        inbox.taken();
-        let ctrl_c = inbox
-            .events
-            .iter()
-            .rposition(|event| matches!(event, WindowEvent::Key(key) if key.is_ctrl('c')));
-        if let Some(index) = ctrl_c {
-            // A new size is not something typed, and neither is another
-            // look: the notes about them stay.
-            let notes = [WindowEvent::Resized, WindowEvent::Appearance]
-                .map(|note| inbox.events.iter().take(index + 1).any(|event| *event == note).then_some(note));
-            inbox.events.drain(..=index);
-            for note in notes.into_iter().flatten() {
-                inbox.events.push_front(note);
-            }
-        }
-        ctrl_c.is_some()
-            || inbox
-                .events
-                .iter()
-                .any(|event| matches!(event, WindowEvent::Close | WindowEvent::CloseRequest))
+        self.common.came.store(time::ticks(), Ordering::Relaxed);
+        self.inbox.lock().queue.take_interrupt()
     }
 
     /// Whether [`Window::take_interrupt`] would say yes. Takes nothing out
@@ -736,9 +771,6 @@ impl Window {
     /// ends early by this, and the program then finds its Ctrl+C or its
     /// request to end where it was.
     pub fn wants_interrupt(&self) -> bool {
-        self.inbox.lock().events.iter().any(|event| {
-            matches!(event, WindowEvent::Close | WindowEvent::CloseRequest)
-                || matches!(event, WindowEvent::Key(key) if key.is_ctrl('c'))
-        })
+        self.inbox.lock().queue.wants_interrupt()
     }
 }

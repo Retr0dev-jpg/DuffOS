@@ -16,48 +16,42 @@ use crate::drivers::framebuffer;
 use crate::gui::canvas::Rect;
 use crate::gui::carry::{self, Load};
 use crate::gui::icons::Icon;
-use crate::gui::window::{Waited, Window};
+use crate::gui::window::{Waited, WindowEvent};
 use crate::user::Process;
-use crate::user::access::{bytes_in, check, copy_out, text_in};
+use crate::user::access::{bytes_in, check, copy_out};
 use crate::user::process::Memory;
+use crate::user::windows::{MAX_ASKED_SIDE, title_in};
 
-/// The longest title a window can be given, in characters.
-const MAX_TITLE_CHARS: usize = 200;
-/// The longest side a program can ask for its window, in pixels.
-const MAX_ASKED_SIDE: u64 = 1 << 14;
 /// No picture of a client area is wider or higher than this.
 const MAX_SIDE: u64 = 1 << 14;
 
-pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
+/// Answers a call. Where it is about a window, that is the one with the number
+/// `window`.
+pub(super) fn call(process: &Arc<Process>, number: u64, window: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
-        call::WINDOW_INFO => window_info(process, a[0]),
-        call::WINDOW_SET_TITLE => window_set_title(process, a[0], a[1]),
-        call::WINDOW_SET => window_set(process, a[0], a[1]),
-        call::WINDOW_EVENT => window_event(process, a[0], a[1]),
-        call::WINDOW_DRAW => window_draw(process, a[0], [a[1], a[2], a[3], a[4], a[5]]),
+        call::WINDOW_INFO => window_info(process, window, a[0]),
+        call::WINDOW_SET_TITLE => window_set_title(process, window, a[0], a[1]),
+        call::WINDOW_SET => window_set(process, window, a[0], a[1]),
+        call::WINDOW_EVENT => window_event(process, window, a[0], a[1]),
+        call::WINDOW_DRAW => window_draw(process, window, a[0], [a[1], a[2], a[3], a[4], a[5]]),
         // A picture of the rectangle alone: its rows are as long as it is
         // wide, and its first pixel is the corner of the rectangle.
-        call::WINDOW_DRAW_PART => window_draw_part(process, a[0], [a[1], a[2], a[3], a[4]]),
-        call::WINDOW_MENU => window_menu(process, a[0], a[1], a[2], a[3]),
-        call::WINDOW_INTERRUPT => window(process).map(|window| window.take_interrupt() as u64),
+        call::WINDOW_DRAW_PART => window_draw_part(process, window, a[0], [a[1], a[2], a[3], a[4]]),
+        call::WINDOW_MENU => window_menu(process, window, a[0], a[1], a[2], a[3]),
+        call::WINDOW_INTERRUPT => process.windows.named(window).map(|window| window.take_interrupt() as u64),
         call::CLIPBOARD_KIND => Ok(clipboard_kind()),
         call::CLIPBOARD_READ => clipboard_read(process, a[0], a[1]),
         call::CLIPBOARD_WRITE => clipboard_write(process, a[0], a[1], a[2]),
-        call::DRAG_BEGIN => drag_begin(process, a),
-        call::DRAG_KIND => Ok(drag_kind(process)),
-        call::DRAG_READ => drag_read(process, a[0], a[1]),
+        call::DRAG_BEGIN => drag_begin(process, window, a),
+        call::DRAG_KIND => drag_kind(process, window),
+        call::DRAG_READ => drag_read(process, window, a[0], a[1]),
         _ => Err(Error::BadCall),
     };
     result.into()
 }
 
-/// The window of the program, if it has one.
-fn window(process: &Process) -> Result<&Arc<Window>, Error> {
-    process.window().ok_or(Error::NoWindow)
-}
-
-fn window_info(process: &Process, address: u64) -> Result<u64, Error> {
-    let window = window(process)?;
+fn window_info(process: &Process, window: u64, address: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
     window.draws();
     let (width, height) = window.size();
     let info = WindowInfo {
@@ -71,19 +65,16 @@ fn window_info(process: &Process, address: u64) -> Result<u64, Error> {
     Ok(0)
 }
 
-fn window_set_title(process: &Process, title: u64, title_len: u64) -> Result<u64, Error> {
-    let window = window(process)?;
-    let title = text_in(process, title, title_len)?;
-    // One line, and no longer than a title bar could ever show.
-    let title: String = title.chars().filter(|character| !character.is_control()).take(MAX_TITLE_CHARS).collect();
-    window.set_title(&title);
+fn window_set_title(process: &Process, window: u64, title: u64, title_len: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
+    window.set_title(&title_in(process, title, title_len)?);
     Ok(0)
 }
 
-fn window_set(process: &Process, what: u64, value: u64) -> Result<u64, Error> {
+fn window_set(process: &Process, window: u64, what: u64, value: u64) -> Result<u64, Error> {
     use duffos_abi::drag::{COPY, MOVE, NOTHING, USE};
     use duffos_abi::window::{CLOSE, CLOSE_DECLINED, CLOSE_PROMPTING, CLOSE_REQUEST, CURSOR, DROP, SIZE, UNSAVED};
-    let window = window(process)?;
+    let window = process.windows.named(window)?;
     match (what, value) {
         (UNSAVED, 0 | 1) => window.set_unsaved(value == 1),
         (DROP, NOTHING) => window.set_drop_answer(Effect::Nothing),
@@ -95,8 +86,6 @@ fn window_set(process: &Process, what: u64, value: u64) -> Result<u64, Error> {
         (CLOSE, CLOSE_PROMPTING) => window.close_prompting(),
         (CLOSE, CLOSE_DECLINED) => window.close_declined(),
         (SIZE, _) => {
-            // No screen is as large as that; what the screen has room for
-            // is the desktop's to say.
             let (width, height) = (value >> 32, value & 0xffff_ffff);
             if width == 0 || height == 0 || width > MAX_ASKED_SIDE || height > MAX_ASKED_SIDE {
                 return Err(Error::BadArgument);
@@ -108,24 +97,46 @@ fn window_set(process: &Process, what: u64, value: u64) -> Result<u64, Error> {
     Ok(0)
 }
 
-fn window_event(process: &Process, record: u64, milliseconds: u64) -> Result<u64, Error> {
-    let window = window(process)?;
+fn window_event(process: &Process, window: u64, record: u64, milliseconds: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
+    let taken = take_event(process, record, milliseconds, |timeout, stop| {
+        match window.next_event_unless(timeout, stop) {
+            Waited::Event(event) => Waited::Event((1, event)),
+            Waited::TimedOut => Waited::TimedOut,
+            Waited::Stopped => Waited::Stopped,
+        }
+    });
+    match taken {
+        // Another thread has closed it meanwhile.
+        Err(Error::Interrupted) if window.is_closed() => Err(Error::NoWindow),
+        taken => taken.map(u64::from),
+    }
+}
+
+/// Hands the program the event that `wait` finds, which is given how long it may take and what
+/// calls it off. Answers the number that comes with it.
+pub(super) fn take_event(
+    process: &Process,
+    record: u64,
+    milliseconds: u64,
+    wait: impl FnOnce(Option<u64>, &dyn Fn() -> bool) -> Waited<(u32, WindowEvent)>,
+) -> Result<u32, Error> {
     // Asked before an event is taken: one that cannot be handed over would
     // be lost.
     check(process, record, RECORD_BYTES, true)?;
     let timeout = (milliseconds != FOREVER).then_some(milliseconds);
-    match window.next_event_unless(timeout, &|| process.is_killed()) {
-        Waited::Event(event) => {
+    match wait(timeout, &|| process.is_killed()) {
+        Waited::Event((number, event)) => {
             copy_out(process, record, &event.to_bytes())?;
-            Ok(1)
+            Ok(number)
         }
         Waited::TimedOut => Err(Error::TimedOut),
         Waited::Stopped => Err(Error::Interrupted),
     }
 }
 
-fn window_draw(process: &Process, pixels: u64, [stride, x, y, width, height]: [u64; 5]) -> Result<u64, Error> {
-    let window = window(process)?;
+fn window_draw(process: &Process, window: u64, pixels: u64, [stride, x, y, width, height]: [u64; 5]) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
     if [stride, x, y, width, height].iter().any(|&number| number > MAX_SIDE) || x + width > stride {
         return Err(Error::BadArgument);
     }
@@ -148,8 +159,8 @@ fn read_pixels(memory: &Memory, pixels: u64, first: u64, bytes: &mut [u8]) -> bo
     pixels.checked_add(first * 4).is_some_and(|address| memory.space.read(address, bytes))
 }
 
-fn window_draw_part(process: &Process, pixels: u64, [x, y, width, height]: [u64; 4]) -> Result<u64, Error> {
-    let window = window(process)?;
+fn window_draw_part(process: &Process, window: u64, pixels: u64, [x, y, width, height]: [u64; 4]) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
     if [x, y, width, height].iter().any(|&number| number > MAX_SIDE) {
         return Err(Error::BadArgument);
     }
@@ -166,8 +177,8 @@ fn window_draw_part(process: &Process, pixels: u64, [x, y, width, height]: [u64;
     if taken { Ok(0) } else { Err(Error::BadAddress) }
 }
 
-fn window_menu(process: &Process, x: u64, y: u64, items: u64, items_len: u64) -> Result<u64, Error> {
-    let window = window(process)?;
+fn window_menu(process: &Process, window: u64, x: u64, y: u64, items: u64, items_len: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
     let bytes = bytes_in(process, items, items_len, menu::MAX_ENCODED_BYTES)?;
     let items = menu::decode(&bytes).ok_or(Error::BadArgument)?;
     // The point is a signed number of 32 bits in the low half of each
@@ -231,12 +242,12 @@ fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Re
     Ok(0)
 }
 
-/// A program hands over what the user has taken hold of in its window, to
+/// A program hands over what the user has taken hold of in a window of it, to
 /// be carried to wherever the button is let go.
-fn drag_begin(process: &Process, arguments: [u64; 6]) -> Result<u64, Error> {
+fn drag_begin(process: &Process, window: u64, arguments: [u64; 6]) -> Result<u64, Error> {
     use duffos_abi::drag::{FILES, MAX_BYTES, MAX_LABEL, TEXT};
     let [kind, data, data_len, icon, label, label_len] = arguments;
-    let window = window(process)?;
+    let window = process.windows.named(window)?;
     if !matches!(kind, TEXT | FILES) {
         return Err(Error::BadArgument);
     }
@@ -263,16 +274,19 @@ fn drag_begin(process: &Process, arguments: [u64; 6]) -> Result<u64, Error> {
     if carry::offer(window.id(), load) { Ok(0) } else { Err(Error::NotAllowed) }
 }
 
-/// What is carried over the window of the program, or was let go on it.
-fn drag_kind(process: &Process) -> u64 {
-    process
-        .window()
-        .and_then(|window| carry::read(window.id(), |kind, _| kind))
-        .unwrap_or(duffos_abi::drag::NONE)
+/// What is carried over a window of the program, or was let go on it.
+fn drag_kind(process: &Process, window: u64) -> Result<u64, Error> {
+    let kind = match process.windows.named(window) {
+        Ok(window) => carry::read(window.id(), |kind, _| kind),
+        // Nothing is carried over a program that has no window.
+        Err(_) if window == 0 => None,
+        Err(error) => return Err(error),
+    };
+    Ok(kind.unwrap_or(duffos_abi::drag::NONE))
 }
 
-fn drag_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
-    let window = window(process)?;
+fn drag_read(process: &Process, window: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
     let bytes = carry::read(window.id(), |_, bytes| bytes.to_vec()).unwrap_or_default();
     if bytes.len() as u64 <= buffer_len {
         copy_out(process, buffer, &bytes)?;

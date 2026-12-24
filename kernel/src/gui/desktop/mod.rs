@@ -348,9 +348,12 @@ pub struct Desktop {
     /// The screen as it should be, `fb.width * fb.height` native pixels.
     back: Vec<u32>,
     /// The windows from back to front. The last one that is not minimized
-    /// has the focus, unless the background has it. The window that is the
+    /// has the focus, unless the background has it, or one that belongs
+    /// together with it ([`Managed::main`]). The window that is the
     /// background, if a program has it, is the first.
     windows: Vec<Managed>,
+    /// Counts how often a window was brought to the front.
+    used: u64,
     /// Number of the window that has the focus, as the windows were told.
     focus: Option<u32>,
     /// The background has the keyboard though windows are on the screen:
@@ -444,6 +447,7 @@ impl Desktop {
             fb,
             back,
             windows: Vec::new(),
+            used: 0,
             focus: None,
             desk_focus: false,
             put_away: Vec::new(),

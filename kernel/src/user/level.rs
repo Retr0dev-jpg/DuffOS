@@ -62,7 +62,7 @@ pub(super) fn for_child_of(parent: Option<&Thread>) -> Level {
 /// was said up to now.
 pub(super) fn wanted(process: &Process, own: Level) -> Level {
     let front = FRONT.load(Ordering::Relaxed);
-    let is_in_front = process.window_id().is_some_and(|window| u64::from(window) == front);
+    let is_in_front = process.windows.has(front);
     said(process, own).level(is_in_front, process.is_killed())
 }
 
@@ -84,7 +84,7 @@ pub fn set_front(window: Option<u32>) {
     let of = |window: u64| {
         BY_TASK.iter().find_map(|place| {
             let thread = place.lock().clone();
-            thread.map(|thread| thread.process.clone()).filter(|process| process.window_id().map(u64::from) == Some(window))
+            thread.map(|thread| thread.process.clone()).filter(|process| process.windows.has(window))
         })
     };
     for window in [before, FRONT.load(Ordering::Relaxed)] {

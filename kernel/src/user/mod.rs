@@ -38,8 +38,8 @@
 //!
 //! The record of a program is in `process.rs`, how one is started in
 //! `start.rs`, and how it ends and is cleaned up after in `ending.rs`. Its threads
-//! are in `thread.rs`, and how they wait for each other in `futex.rs`. What
-//! a program asks for while it runs is in [`syscall`]. Here is what they
+//! are in `thread.rs`, how they wait for each other in `futex.rs`, and its windows
+//! in `windows.rs`. What a program asks for while it runs is in [`syscall`]. Here is what they
 //! share: which programs there are, and whether any can be started.
 
 mod access;
@@ -61,6 +61,7 @@ mod start;
 pub mod syscall;
 mod tasks;
 mod thread;
+mod windows;
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -207,7 +208,7 @@ pub fn programs() -> Vec<ProgramInfo> {
     let processes: Vec<Arc<Process>> = PROCESSES.lock().iter().filter(|process| !process.quiet).cloned().collect();
     processes
         .iter()
-        .filter(|process| process.ended().is_none() && process.window.is_none())
+        .filter(|process| process.ended().is_none() && process.windows.main().is_none())
         .map(|process| ProgramInfo {
             id: process.id,
             name: process.name.clone(),

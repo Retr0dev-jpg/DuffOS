@@ -183,8 +183,9 @@ pub(super) fn icon(process: &Process, program: u64, buffer: u64, buffer_len: u64
 /// window; every other program only its own, for something the user has to
 /// see now, such as an alarm that rings.
 pub(super) fn raise(process: &Process, window: u64) -> Result<u64, Error> {
+    let is_own = process.windows.has(window);
     let window = u32::try_from(window).map_err(|_| Error::NotFound)?;
-    if process.window().is_none_or(|own| own.id() != window) {
+    if !is_own {
         system_only(process)?;
     }
     if !apps::has_window(window) {

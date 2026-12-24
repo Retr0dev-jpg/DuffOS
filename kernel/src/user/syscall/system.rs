@@ -147,7 +147,7 @@ fn power_request(process: &Process, action: u64) -> Result<u64, Error> {
 }
 
 fn window_asked(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
-    let window = process.window().ok_or(Error::NoWindow)?;
+    let window = process.windows.main().ok_or(Error::NoWindow)?;
     let Some(asked) = window.asked() else {
         return Ok(0);
     };

@@ -27,10 +27,10 @@ fn system_only(process: &Process) -> Result<(), Error> {
 
 /// Whether a call that waits for the network is to give up: its program
 /// is being ended, or the user asked it to stop what it is doing (Ctrl+C
-/// in its window, or the window is to be closed). The program finds that
+/// in its main window, or that window is to be closed). The program finds that
 /// request among its events afterwards.
 fn stopped(process: &Process) -> bool {
-    process.is_killed() || process.window().is_some_and(|window| window.wants_interrupt())
+    process.is_killed() || process.windows.main().is_some_and(|window| window.wants_interrupt())
 }
 
 fn socket_id(value: u64) -> Result<u32, Error> {

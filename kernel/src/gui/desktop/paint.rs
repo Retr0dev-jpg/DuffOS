@@ -266,7 +266,7 @@ impl Desktop {
                 continue;
             };
             let many = members.len() > 1;
-            let focused = members.iter().any(|managed| self.focus == Some(managed.id()));
+            let focused = members.iter().any(|managed| self.focused_main() == Some(managed.id()));
             // The button whose windows a click has brought up.
             let showing = many
                 && self

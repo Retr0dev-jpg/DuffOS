@@ -17,8 +17,8 @@ use duffos_kcore::threads::{MOST_THREADS, Threads};
 
 use super::fault::Fault;
 use super::thread::{Detail, FIRST, Thread};
+use super::windows::Windows;
 use super::{current_thread, level, reap};
-use crate::gui::window::Window;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
 use crate::sync::{Mutex, MutexGuard, SpinLock, WaitList};
@@ -248,8 +248,8 @@ pub struct Process {
     /// Whose turn it is to have the kernel keep something long; see
     /// [`Process::turn_at_long_data`].
     pub(super) long_data: Mutex<()>,
-    /// Its window, if its note asked for one.
-    pub(super) window: Option<Arc<Window>>,
+    /// Its windows, if it has any.
+    pub(super) windows: Windows,
 }
 
 impl Process {
@@ -278,14 +278,9 @@ impl Process {
         &self.name
     }
 
-    /// The window of the program, if it has one.
-    pub(super) fn window(&self) -> Option<&Arc<Window>> {
-        self.window.as_ref()
-    }
-
-    /// The number of its window, if it has one.
+    /// The number of its main window, if it has one.
     pub fn window_id(&self) -> Option<u32> {
-        self.window.as_ref().map(|window| window.id())
+        self.windows.main().map(|window| window.id())
     }
 
     /// Whether the program is over and everything it had has been freed.

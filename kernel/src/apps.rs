@@ -10,6 +10,10 @@
 //! however it came to that, the kernel's own task takes its window off the
 //! screen ([`reap`]). Every start and every end is written to the log.
 //!
+//! A program can open more windows while it runs, and one without a window its first
+//! ([`crate::user`]). Here a program stands once, with its main window; the others
+//! are asked of the program itself. They are closed with it, before its main window.
+//!
 //! What a program is called, which picture stands for it and whether it
 //! has one window at most is nothing the kernel knows: the note of the
 //! program's file says so ([`Identity`]). Which programs the Menu lists is
@@ -160,6 +164,12 @@ impl Identity {
         }
     }
 
+    /// A running program that has no window yet, and is about to open one.
+    pub fn of(process: &Process) -> Self {
+        // What the note says of a window does not travel with a program that asks for none.
+        Self::read(process.file()).unwrap_or_else(|_| Self::without_window(process))
+    }
+
     /// What the file at `path` says about its program, read without
     /// loading the program.
     fn read(path: &str) -> Result<Self, StartError> {
@@ -273,6 +283,7 @@ struct Program {
     /// What its file says about it.
     identity: Arc<Identity>,
     runner: Runner,
+    /// Its main window.
     window: Arc<Window>,
     /// Where the frame of the window is to be put, if somebody said.
     at: Option<(i32, i32)>,
@@ -302,6 +313,32 @@ impl Program {
     fn is_backdrop(&self) -> bool {
         self.window.id() == BACKDROP_ID
     }
+
+    /// All windows it has open, the main window last.
+    fn windows(&self) -> impl Iterator<Item = Arc<Window>> + use<> {
+        let others = match &self.runner {
+            Runner::Starting => None,
+            Runner::Process(process) => Some(process.other_windows()),
+        };
+        others.into_iter().flatten().chain([self.window.clone()])
+    }
+
+    /// How long it has left its events waiting.
+    fn unanswered_ms(&self) -> u64 {
+        self.windows().map(|window| window.unanswered_ms()).max().unwrap_or(0)
+    }
+
+    /// Tells it to end, whichever of its windows it looks after.
+    fn tell_to_end(&self) {
+        for window in self.windows() {
+            window.send(WindowEvent::Close);
+        }
+    }
+
+    /// Whether the window with this number is one of them.
+    fn has(&self, id: u32) -> bool {
+        self.windows().any(|window| window.id() == id)
+    }
 }
 
 /// What the Task Manager is told of a program with a window.
@@ -312,14 +349,14 @@ pub struct ProgramInfo {
     pub program: u32,
     /// The memory the program has, in bytes.
     pub memory_bytes: u64,
-    /// The number of the program's window.
+    /// The number of the program's main window.
     pub window: u32,
-    /// What the title bar of the window says.
+    /// What the title bar of that window says.
     pub title: String,
-    /// The program holds work that is not saved.
+    /// The program holds work that is not saved, in any of its windows.
     pub unsaved: bool,
-    /// How long the program has left its events waiting; see
-    /// [`Window::unanswered_ms`].
+    /// How long the program has left its events waiting, those of the window that has
+    /// waited for the longest time; see [`Window::unanswered_ms`].
     pub unanswered_ms: u64,
     /// The program was told to end and has not ended yet.
     pub ending: bool,
@@ -701,23 +738,45 @@ pub fn forget(window: &Window) {
 /// window on the screen. `argument` is what the program was started with,
 /// for the log.
 pub fn adopt(window: &Window, process: Arc<Process>, argument: Option<&str>) {
-    let adopted = {
-        let mut programs = PROGRAMS.lock();
-        programs.iter_mut().find(|program| program.window.id() == window.id()).map(|program| {
-            program.runner = Runner::Process(process);
-            (program.identity.clone(), program.window.clone(), program.at)
-        })
-    };
-    let Some((program, window, at)) = adopted else {
+    let Some((program, command)) = runs(window, process) else {
         return;
     };
     STARTED.fetch_add(1, Ordering::Relaxed);
     log_started(&program.name, window.id(), argument);
-    if window.id() == BACKDROP_ID {
-        desktop::post(Command::AddBackdrop { window, program });
+    desktop::post(command);
+}
+
+/// Enters the process of a program for which [`open_window`] made `window`. Returns which
+/// program that is and what the desktop is to do with the window, unless the program has
+/// been taken off the list meanwhile.
+fn runs(window: &Window, process: Arc<Process>) -> Option<(Arc<Identity>, Command)> {
+    let mut programs = PROGRAMS.lock();
+    let found = programs.iter_mut().find(|program| program.window.id() == window.id())?;
+    found.runner = Runner::Process(process);
+    let (window, program) = (found.window.clone(), found.identity.clone());
+    let command = if found.is_backdrop() {
+        Command::AddBackdrop { window, program }
     } else {
-        desktop::post(Command::Add { window, at, program });
+        Command::Add { window, at: found.at, program }
+    };
+    Some((found.identity.clone(), command))
+}
+
+/// Puts the first window of a program that ran without one on the screen. [`open_window`]
+/// made it.
+pub fn show_first(window: &Window, process: Arc<Process>) {
+    if let Some((_, command)) = runs(window, process) {
+        desktop::post(command);
     }
+}
+
+/// Puts another window of a program on the screen, which has its main window there.
+pub fn show_another(window: &Arc<Window>, process: &Process) {
+    desktop::post(Command::Add {
+        window: window.clone(),
+        at: None,
+        program: identity_of(process),
+    });
 }
 
 /// Number of programs that were started since boot.
@@ -742,7 +801,7 @@ fn wait_for_process(process: &Process, timeout_ms: u64) -> bool {
     }
 }
 
-/// Frees what a program used and takes its window off the screen.
+/// Frees what a program used and takes its windows off the screen.
 fn clean_up(program: Program, timeout_ms: u64) {
     let (name, id) = (program.identity.name.as_str(), program.window.id());
     let over = match &program.runner {
@@ -759,6 +818,13 @@ fn clean_up(program: Program, timeout_ms: u64) {
             }
         }
     };
+    if let Runner::Process(process) = &program.runner {
+        match process.close_others() {
+            0 => {}
+            1 => log_info!("Closed the other window of {name}"),
+            count => log_info!("Closed the {count} other windows of {name}"),
+        }
+    }
     if over {
         log_ok!("Stopped {name} (window {id})");
     } else {
@@ -829,8 +895,8 @@ pub fn programs() -> Vec<ProgramInfo> {
                 memory_bytes: 0,
                 window: program.window.id(),
                 title: program.window.title(),
-                unsaved: program.window.has_unsaved(),
-                unanswered_ms: program.window.unanswered_ms(),
+                unsaved: program.windows().any(|window| window.has_unsaved()),
+                unanswered_ms: program.unanswered_ms(),
                 ending: program.ending.is_some(),
             };
             (info, process)
@@ -849,7 +915,7 @@ pub fn programs() -> Vec<ProgramInfo> {
     running
 }
 
-/// The window of the program with this number, if it has one.
+/// The main window of the program with this number, if it has one.
 pub fn window_of(program: u32) -> Option<u32> {
     PROGRAMS
         .lock()
@@ -891,7 +957,7 @@ pub fn has_window(id: u32) -> bool {
 pub fn end_program(id: u32) -> bool {
     {
         let mut programs = PROGRAMS.lock();
-        let Some(program) = programs.iter_mut().find(|program| program.window.id() == id) else {
+        let Some(program) = programs.iter_mut().find(|program| program.has(id)) else {
             return false;
         };
         if program.ending.is_some() {
@@ -899,7 +965,7 @@ pub fn end_program(id: u32) -> bool {
         }
         program.ending = Some(time::ticks());
         match &program.runner {
-            Runner::Process(process) if program.window.unanswered_ms() >= NOT_ANSWERING_MS => {
+            Runner::Process(process) if program.unanswered_ms() >= NOT_ANSWERING_MS => {
                 log_info!(
                     "Ending {} (window {id}) at the request of the user; it does not answer, so it is not asked",
                     program.identity.name
@@ -912,7 +978,7 @@ pub fn end_program(id: u32) -> bool {
                     program.identity.name,
                     END_TIMEOUT_MS / 1000
                 );
-                program.window.send(WindowEvent::Close);
+                program.tell_to_end();
             }
         }
     }
@@ -948,25 +1014,29 @@ pub fn end_overdue() -> bool {
     programs.iter().any(|program| program.ending.is_some())
 }
 
-/// Whether the program of a window is still running.
+/// Whether a program has the window with this number, and is still running.
 fn is_running(id: u32) -> bool {
-    PROGRAMS.lock().iter().any(|program| program.window.id() == id)
+    PROGRAMS.lock().iter().any(|program| program.has(id))
 }
 
 /// First part of a shutdown: every program that holds unsaved work is asked
-/// to close its window, which makes it ask the user what to do with the
-/// work. Returns `false` if the user chose to go on working instead: the
+/// to close the windows that have it, the main window last, which makes it ask
+/// the user what to do with the work. Returns `false` if the user chose to go on working instead: the
 /// shutdown is off then.
 pub fn close_unsaved() -> bool {
     let unsaved: Vec<(Arc<Identity>, Arc<Window>)> = PROGRAMS
         .lock()
         .iter()
-        .filter(|program| program.window.has_unsaved())
-        .map(|program| (program.identity.clone(), program.window.clone()))
+        .flat_map(|program| program.windows().map(|window| (program.identity.clone(), window)))
+        .filter(|(_, window)| window.has_unsaved())
         .collect();
     for (program, window) in unsaved {
         let (name, title) = (program.name.as_str(), program.title.as_str());
         let id = window.id();
+        // What the program did for one of its windows may have been for another, too.
+        if !window.has_unsaved() || !is_running(id) {
+            continue;
+        }
         log_info!("{title} (window {id}) holds unsaved work; asking the user what to do with it");
         desktop::post(Command::Raise(id));
         window.close_reset();
@@ -1016,7 +1086,7 @@ pub fn stop_all() {
         let Some(program) = next else {
             break;
         };
-        program.window.send(WindowEvent::Close);
+        program.tell_to_end();
         clean_up(program, STOP_TIMEOUT_MS);
     }
 }

@@ -24,8 +24,8 @@
 //! first use as a place in memory there is a
 //! [`speculation_barrier`](cpu::speculation_barrier). That is so for the number of
 //! the call here, for every copy out of and into the memory of a program
-//! ([`crate::mm::user`]), for the programs it has started, its threads and its sockets, for the
-//! place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`), for
+//! ([`crate::mm::user`]), for the programs it has started, its threads, its windows and its
+//! sockets, for the place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`), for
 //! the texts of a menu (`duffos-gfx`) and for the place of a picture in a window.
 //! Whatever is found by comparing names, is only counted, or is the length of a copy
 //! that has its own end needs none. A new call that takes a number of something looks
@@ -59,9 +59,8 @@ mod threads;
 mod volumes;
 mod window;
 
-
-use duffos_abi::Error;
 use duffos_abi::contract::LAST_CALL;
+use duffos_abi::{Error, call};
 
 pub(super) use files::{failed, file_error};
 
@@ -118,12 +117,11 @@ pub fn handle(frame: &mut InterruptFrame) {
 /// in `duffos-abi`, for all groups at once.
 fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
     let process = &thread.process;
-    // The number is the lower half of the register. The upper half is meant for
-    // the calls about a window (64 to 79, and those from 192 on that are about
-    // one): there it will say which of its windows a program means. A program has
-    // one so far, so nothing but zero is right in any call.
+    // The number is the lower half of the register. In a call about a window the
+    // upper half says which of its windows the program means, by the number of that
+    // one; zero is its main window. In any other call nothing but zero is right.
     let (number, window) = (frame.rax & 0xFFFF_FFFF, frame.rax >> 32);
-    if number > LAST_CALL || window != 0 {
+    if number > LAST_CALL || window != 0 && !is_about_a_window(number) {
         return Err(Error::BadCall).into();
     }
     // From here on the number decides which code runs.
@@ -139,7 +137,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 48: the registry.
         3 => registry::call(process, number, a),
         // 64: the window, the clipboard, dragging.
-        4 => window::call(process, number, a),
+        4 => window::call(process, number, window, a),
         // 80: the system, its log, its tasks, its power.
         5 => system::call(process, number, a),
         // 96: test builds, the state of the network.
@@ -155,7 +153,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 176: handles, pipes.
         11 => not_built(),
         // 192: more windows, notifications, the look of things, screens.
-        12 => desktop::call(process, number, a),
+        12 => desktop::call(process, number, window, a),
         // 208: disks, starting the system, the variables of the firmware.
         13 => starting::call(process, number, a),
         // 224: users, their rights, the lock of the disk.
@@ -170,6 +168,19 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         18 => not_built(),
         _ => Err(Error::BadCall).into(),
     }
+}
+
+/// Whether a call is about one window, which its program can name. (The clipboard is
+/// everybody's, and what is about all windows of a program or about any window says so
+/// in its arguments.)
+fn is_about_a_window(number: u64) -> bool {
+    matches!(
+        number,
+        call::WINDOW_INFO..=call::WINDOW_DRAW_PART
+            | call::DRAG_BEGIN..=call::DRAG_READ
+            | call::WINDOW_CLOSE
+            | call::WINDOW_POST
+    )
 }
 
 /// The answer of a group whose numbers are given out and of which nothing is

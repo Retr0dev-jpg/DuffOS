@@ -69,6 +69,8 @@ pub(super) struct Managed {
     /// The frame the window goes back to when it leaves that place.
     pub(super) restore: Rect,
     pub(super) minimized: bool,
+    /// When it was last used, as [`Desktop::used`] counts.
+    used: u64,
     /// The window is the background of the screen: it has no frame, and
     /// its place is behind all others.
     pub(super) backdrop: bool,
@@ -77,6 +79,18 @@ pub(super) struct Managed {
 impl Managed {
     pub(super) fn id(&self) -> u32 {
         self.window.id()
+    }
+
+    /// Whether it is a tool: of the main window of its program, and with no button of
+    /// its own on the taskbar.
+    pub(super) fn is_tool(&self) -> bool {
+        self.window.tool_of().is_some()
+    }
+
+    /// The number of the window it belongs to if it is a tool, and its own if not. All
+    /// that have the same stand together, and come and go together.
+    pub(super) fn main(&self) -> u32 {
+        self.window.tool_of().unwrap_or(self.id())
     }
 
     pub(super) fn title_bar(&self) -> Rect {
@@ -150,13 +164,15 @@ impl Desktop {
 
     /// Tells the windows which of them has the focus now, if that changed.
     /// It is the window in front; the background has it instead when the
-    /// user gave it to it, and when no window is on the screen.
+    /// user gave it to it, and when no window is on the screen. A window
+    /// with tools does not have to be in front of them for that: among those
+    /// it is the one that was used last.
     pub(super) fn update_focus(&mut self) {
-        let front = self
-            .windows
-            .iter()
-            .rev()
-            .find(|managed| !managed.minimized && !managed.backdrop)
+        let on_screen = || self.windows.iter().rev().filter(|managed| !managed.minimized && !managed.backdrop);
+        let front = on_screen().next().map(Managed::main);
+        let front = on_screen()
+            .filter(|managed| Some(managed.main()) == front)
+            .max_by_key(|managed| managed.used)
             .map(Managed::id);
         let focus = match (front, self.backdrop()) {
             (Some(front), _) if !self.desk_focus => Some(front),
@@ -186,8 +202,22 @@ impl Desktop {
         }
     }
 
+    /// The window whose button on the taskbar stands for the one with the focus.
+    pub(super) fn focused_main(&self) -> Option<u32> {
+        self.focus.and_then(|id| self.index_of(id)).map(|index| self.windows[index].main())
+    }
+
+    /// Takes a window and its tools out of the pile, or a tool and all that it belongs
+    /// to: from the back to the front, as they are to stand in it again.
+    fn take_group(&mut self, main: u32) -> Vec<Managed> {
+        let mut group: Vec<Managed> = self.windows.extract_if(.., |managed| managed.main() == main).collect();
+        group.sort_by_key(|managed| (managed.is_tool(), managed.used));
+        group
+    }
+
     /// Brings a window to the front and back on the screen if it was
-    /// minimized. The background stays behind everything: it is given the
+    /// minimized, and with it whatever belongs to it: its tools stay in front of
+    /// it. The background stays behind everything: it is given the
     /// keyboard.
     pub(super) fn activate(&mut self, id: u32) {
         let Some(index) = self.index_of(id) else {
@@ -198,27 +228,35 @@ impl Desktop {
             return;
         }
         self.desk_focus = false;
-        let mut managed = self.windows.remove(index);
-        managed.minimized = false;
-        self.windows.push(managed);
-        self.damage_window(self.windows.len() - 1);
+        self.used += 1;
+        self.windows[index].used = self.used;
+        for mut managed in self.take_group(self.windows[index].main()) {
+            managed.minimized = false;
+            self.windows.push(managed);
+            self.damage_window(self.windows.len() - 1);
+        }
         self.damage_taskbar();
     }
 
-    /// Takes a window off the screen; its button on the taskbar stays. The
-    /// window goes behind all others, so that Alt+Tab comes to it last.
+    /// Takes a window off the screen, and its tools with it; its button on the
+    /// taskbar stays. A tool has none that could bring it back, so it takes
+    /// along what it belongs to. The window goes behind all others, so that
+    /// Alt+Tab comes to it last.
     pub(super) fn minimize(&mut self, id: u32) {
         if let Some(index) = self.index_of(id)
             && !self.windows[index].backdrop
         {
-            self.damage_window(index);
-            let mut managed = self.windows.remove(index);
-            managed.minimized = true;
+            let main = self.windows[index].main();
+            let mut group = self.take_group(main);
+            for managed in &mut group {
+                self.add_damage(managed.outer());
+                managed.minimized = true;
+            }
             // Behind all others, and in front of the background.
             let behind = self.windows.iter().take_while(|managed| managed.backdrop).count();
-            self.windows.insert(behind, managed);
+            self.windows.splice(behind..behind, group);
             self.damage_taskbar();
-            mirror!("window {id} minimized");
+            mirror!("window {main} minimized");
         }
     }
 
@@ -231,7 +269,7 @@ impl Desktop {
             .windows
             .iter()
             .rev()
-            .filter(|managed| !managed.minimized && !managed.backdrop)
+            .filter(|managed| !managed.minimized && !managed.backdrop && !managed.is_tool())
             .map(Managed::id)
             .collect();
         if on_screen.is_empty() {
@@ -263,7 +301,8 @@ impl Desktop {
     /// there before the one in front; while Alt stays down, each further
     /// press goes one window further back in the order in which the windows
     /// were last used, and around. With Shift it goes the other way. The
-    /// windows that are passed on the way stay where they were.
+    /// windows that are passed on the way stay where they were. Tools come along
+    /// with the window they belong to.
     pub(super) fn switch_window(&mut self, forward: bool) {
         // A round that begins while the background has the keyboard begins
         // one step earlier: its first step leads to the window in front,
@@ -275,7 +314,7 @@ impl Desktop {
                 self.windows
                     .iter()
                     .rev()
-                    .filter(|managed| !managed.backdrop)
+                    .filter(|managed| !managed.backdrop && !managed.is_tool())
                     .map(|managed| (managed.id(), managed.minimized))
                     .collect(),
                 0,
@@ -299,10 +338,10 @@ impl Desktop {
         // behind them all.
         let place = |id: u32| order.iter().position(|&(other, _)| other == id);
         self.windows.sort_by_key(|managed| {
-            core::cmp::Reverse(if managed.backdrop { usize::MAX } else { place(managed.id()).map_or(0, |place| place + 1) })
+            core::cmp::Reverse(if managed.backdrop { usize::MAX } else { place(managed.main()).map_or(0, |place| place + 1) })
         });
         for managed in &mut self.windows {
-            if let Some(&(_, minimized)) = order.iter().find(|&&(id, _)| id == managed.id()) {
+            if let Some(&(_, minimized)) = order.iter().find(|&&(id, _)| id == managed.main()) {
                 managed.minimized = minimized;
             }
         }
@@ -330,13 +369,24 @@ impl Desktop {
         true
     }
 
+    /// Where a tool goes: on the window it belongs to, below the title of that one.
+    fn on_main(&self, window: &Window) -> Option<(i32, i32)> {
+        let main = &self.windows[self.index_of(window.tool_of()?)?];
+        let (width, height) = window.size();
+        let (width, height) = frame_size(width, height);
+        let work = self.work();
+        let x = main.frame.right() - width as i32 - TITLE_HEIGHT;
+        let y = main.frame.y + 2 * TITLE_HEIGHT;
+        Some((x.min(work.right() - width as i32).max(work.x), y.min(work.bottom() - height as i32).max(work.y)))
+    }
+
     /// Puts a new window on the screen.
     pub(super) fn add_window(&mut self, window: Arc<Window>, at: Option<(i32, i32)>, program: Arc<Identity>) {
         let work = self.work();
         let (width, height) = window.size();
         let (frame_width, frame_height) = frame_size(width, height);
         let (mut w, mut h) = (frame_width as i32, frame_height as i32);
-        let (x, y) = match at {
+        let (x, y) = match at.or_else(|| self.on_main(&window)) {
             Some(at) => at,
             None => {
                 let step = (self.cascade % CASCADE_COUNT) as i32 * CASCADE_STEP;
@@ -363,7 +413,8 @@ impl Desktop {
         // next frame. The other way round it would be missed for good.
         let title_version = window.title_version();
         let title = window.title();
-        mirror!("window {} opened: {} at {} {} {} {}", window.id(), title, frame.x, frame.y, frame.w, frame.h);
+        let id = window.id();
+        mirror!("window {id} opened: {} at {} {} {} {}", title, frame.x, frame.y, frame.w, frame.h);
         self.windows.push(Managed {
             title_version,
             title,
@@ -373,12 +424,11 @@ impl Desktop {
             place: None,
             restore: frame,
             minimized: false,
+            used: 0,
             backdrop: false,
         });
         // A new window is in front and has the keyboard.
-        self.desk_focus = false;
-        self.damage_window(self.windows.len() - 1);
-        self.damage_taskbar();
+        self.activate(id);
         WINDOWS_OPENED.fetch_add(1, Ordering::Release);
         WINDOWS.store(self.count_windows(), Ordering::Release);
         self.rebuild_entries();
@@ -406,6 +456,7 @@ impl Desktop {
                 place: None,
                 restore: frame,
                 minimized: false,
+                used: 0,
                 backdrop: true,
             },
         );
@@ -503,12 +554,12 @@ impl Desktop {
 
     /// Works out the buttons of the taskbar again: one for each window, or,
     /// if the settings say so, one for all windows of a program. They stand
-    /// in the order in which their first windows were opened.
+    /// in the order in which their first windows were opened. Tools have none.
     pub(super) fn rebuild_entries(&mut self) {
         let mut windows: Vec<(u32, Arc<Identity>)> = self
             .windows
             .iter()
-            .filter(|managed| !managed.backdrop)
+            .filter(|managed| !managed.backdrop && !managed.is_tool())
             .map(|managed| (managed.id(), managed.program.clone()))
             .collect();
         windows.sort_by_key(|(id, _)| *id);

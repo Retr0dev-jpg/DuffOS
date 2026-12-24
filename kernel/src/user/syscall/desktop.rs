@@ -1,6 +1,6 @@
-//! Calls 192 to 207: what the desktop has for programs beyond their one window.
-//! So far that is how things are to look, and telling the user something; the
-//! other calls of the group are given out in `duffos-abi` and not built.
+//! Calls 192 to 207: what the desktop has for programs beyond their one window:
+//! more windows, how things are to look, and telling the user something. The other
+//! calls of the group are given out in `duffos-abi` and not built.
 
 use alloc::sync::Arc;
 
@@ -8,17 +8,23 @@ use duffos_abi::{Error, call, notify};
 use duffos_desk::notices::{Kind, Words};
 
 use super::Outcome;
+use super::window::take_event;
 use crate::gui::desktop;
+use crate::gui::window::WindowEvent;
 use crate::settings;
-use crate::user::Process;
 use crate::user::access::{record_out, text_in, unused};
+use crate::user::{Process, windows};
 
-pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
+/// Answers a call. Where it is about one window, that is the one with the number
+/// `window`.
+pub(super) fn call(process: &Arc<Process>, number: u64, window: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
+        call::WINDOW_OPEN => unused(&a[2..]).and_then(|()| windows::open(process, a[0], a[1])),
+        call::WINDOW_CLOSE => unused(&a).and_then(|()| windows::close(process, window)),
+        call::WINDOW_EVENT_ANY => unused(&a[2..]).and_then(|()| event_any(process, a[0], a[1])),
+        call::WINDOW_POST => unused(&a[1..]).and_then(|()| post(process, window, a[0])),
         call::APPEARANCE => {
-            if let Some(window) = process.window() {
-                window.draws_by_theme();
-            }
+            process.windows.all().for_each(|window| window.draws_by_theme());
             record_out(process, &settings::appearance(), a[0], a[1])
         }
         call::NOTIFY => tell(process, a),
@@ -26,6 +32,22 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         _ => Err(Error::BadCall),
     };
     result.into()
+}
+
+/// Hands the program what has happened first to any of its windows, and answers the number
+/// of that window.
+fn event_any(process: &Process, record: u64, milliseconds: u64) -> Result<u64, Error> {
+    let main = process.windows.main().ok_or(Error::NoWindow)?;
+    take_event(process, record, milliseconds, |timeout, stop| {
+        main.next_event_of_all(|| process.windows.all(), timeout, stop)
+    })
+    .map(u64::from)
+}
+
+/// Puts a value among the events of a window of the program.
+fn post(process: &Process, window: u64, value: u64) -> Result<u64, Error> {
+    let window = process.windows.named(window)?;
+    if window.send(WindowEvent::Posted(value)) { Ok(0) } else { Err(Error::Busy) }
 }
 
 /// Tells the user something for the program.

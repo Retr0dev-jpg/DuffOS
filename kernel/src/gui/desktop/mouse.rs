@@ -482,7 +482,7 @@ impl Desktop {
                     (true, _) => self.group_menu(program, x),
                     // One window, which the button goes by.
                     (false, MouseButton::Left) => {
-                        if self.focus == Some(key) {
+                        if self.focused_main() == Some(key) {
                             self.minimize(key);
                         } else {
                             self.activate(key);

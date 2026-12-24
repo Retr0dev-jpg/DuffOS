@@ -42,7 +42,7 @@ pub const PROGRAM_ENDING: &str = ".app";
 /// The largest side of a window a program can ask for, in pixels.
 const MAX_WINDOW_SIDE: usize = 4096;
 /// The smallest client area a window has if its program names none.
-const SMALLEST_WINDOW: (usize, usize) = (160, 80);
+pub(super) const SMALLEST_WINDOW: (usize, usize) = (160, 80);
 
 /// What a note says in place of a size when its program asks for the
 /// background of the screen, to draw the icons of the desktop on.
