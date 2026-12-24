@@ -19,7 +19,7 @@ The two archives each have a `README.txt` with the details.
 
 ## What it needs
 
-* A 64-bit x86 machine with UEFI firmware. Secure Boot has to be off.
+* A 64-bit x86 machine with UEFI firmware. Secure Boot has to be off: nobody has signed these files, neither Microsoft nor this project. To keep it on, build DuffOS signed with a key of your own and give that to the firmware of the computer; `docs/SECURE-BOOT.md` in the repository says how.
 * A keyboard and a mouse: PS/2 devices, or USB devices on an xHCI (USB 3) controller, also behind a hub. The packaged VMware machine has no USB controller, which makes them PS/2 devices there.
 * For the disk image, a disk on a SATA (AHCI) controller, an NVMe disk, or a USB disk or stick.
 * For the network, a cable and an Ethernet adapter of Intel's or of Realtek's. Both packaged machines have one, on the network QEMU or VMware makes out of the host's. The drivers for the adapters on the boards of PCs were written from documents and have never been run; the boot log says so of such an adapter. Without one that DuffOS knows it starts without a network and says so.
