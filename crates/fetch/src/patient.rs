@@ -1,0 +1,90 @@
+//! The way to a machine that takes its time.
+
+use alloc::vec::Vec;
+
+use crate::{Network, PlainWire, Wire, WireError};
+
+/// How often it is asked whether to go on.
+const ASKED_MS: u64 = 200;
+/// After so long without a byte that the other side has taken, whoever sends hears of it.
+const STALL_MS: u64 = 5000;
+
+/// A [`Wire`] to a machine that takes a document as it works on it, and nothing while it
+/// cannot go on: a printer that waits for paper. How long that takes nobody knows, so
+/// nothing is an error here but the end of the connection. It sends everything as it is.
+///
+/// There is one more thing to [`Wire::send`] than is said there. [`WireError::Quiet`] means
+/// that for five seconds nothing of what is to be sent was taken. The rest is kept, and
+/// goes out in front of what is sent next; and with no bytes at all, `send` only goes on with
+/// that.
+///
+/// While it waits it asks `goes_on` again and again whether to go on. If not, that is
+/// [`WireError::Stopped`]. (A name is looked for and a connection made without that.)
+pub struct PatientWire<N: Network, G: FnMut() -> bool> {
+    plain: PlainWire<N>,
+    goes_on: G,
+    /// What is to be sent and was not taken yet.
+    rest: Vec<u8>,
+}
+
+impl<N: Network, G: FnMut() -> bool> PatientWire<N, G> {
+    pub fn new(network: N, goes_on: G) -> Self {
+        Self { plain: PlainWire::new(network), goes_on, rest: Vec::new() }
+    }
+
+    /// Whoever has asked to stop hears that before anything else.
+    fn ask(&mut self) -> Result<(), WireError> {
+        if (self.goes_on)() { Ok(()) } else { Err(WireError::Stopped) }
+    }
+}
+
+impl<N: Network, G: FnMut() -> bool> Wire for PatientWire<N, G> {
+    fn open(&mut self, secure: bool, host: &str, port: u16, ms: u64) -> Result<(), WireError> {
+        self.rest.clear();
+        self.ask()?;
+        self.plain.open(secure, host, port, ms)
+    }
+
+    fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
+        self.rest.extend_from_slice(bytes);
+        let (mut sent, mut since_ms) = (0, self.plain.now_ms());
+        while sent < self.rest.len() {
+            self.ask()?;
+            match self.plain.send_some(&self.rest[sent..], ASKED_MS) {
+                Ok(count) => {
+                    sent += count;
+                    since_ms = self.plain.now_ms();
+                }
+                Err(WireError::Quiet) if self.plain.now_ms().saturating_sub(since_ms) >= STALL_MS => {
+                    self.rest.drain(..sent);
+                    return Err(WireError::Quiet);
+                }
+                Err(WireError::Quiet) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        self.rest.clear();
+        Ok(())
+    }
+
+    fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        let end_ms = self.plain.now_ms().saturating_add(ms);
+        loop {
+            self.ask()?;
+            let left_ms = end_ms.saturating_sub(self.plain.now_ms());
+            match self.plain.receive(buffer, left_ms.min(ASKED_MS)) {
+                Err(WireError::Quiet) if left_ms > ASKED_MS => {}
+                come => return come,
+            }
+        }
+    }
+
+    fn close(&mut self) {
+        self.rest.clear();
+        self.plain.close();
+    }
+
+    fn now_ms(&mut self) -> u64 {
+        self.plain.now_ms()
+    }
+}

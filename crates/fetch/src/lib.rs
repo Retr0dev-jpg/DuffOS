@@ -37,11 +37,13 @@ pub mod curl;
 mod error;
 mod fetch;
 mod file;
+mod patient;
 mod plain;
 mod wire;
 
 pub use error::{FetchError, Trouble};
 pub use fetch::{About, Done, Sink, Stop, Wanted, fetch};
 pub use file::{Begun, Store, begun, to_file};
+pub use patient::PatientWire;
 pub use plain::{Network, PlainWire};
 pub use wire::{Wire, WireError};

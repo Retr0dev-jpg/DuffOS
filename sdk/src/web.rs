@@ -48,7 +48,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::Error;
 pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
-use duffos_fetch::{About, Network, PlainWire, Sink, Stop, Store, Wanted};
+use duffos_fetch::{About, Network, PatientWire, PlainWire, Sink, Stop, Store, Wanted};
 use duffos_lang::{Said, said};
 use duffos_net::Ipv4;
 use duffos_tls::{Computer, NoRandom, Random, Seconds, SecureWire};
@@ -57,7 +57,7 @@ use crate::net::{self, Tcp};
 use crate::{fs, random, time};
 
 /// Who fetches, as the servers are told.
-const AGENT: &str = concat!("DuffOS/", env!("CARGO_PKG_VERSION"));
+pub const AGENT: &str = concat!("DuffOS/", env!("CARGO_PKG_VERSION"));
 
 /// How something is fetched.
 #[derive(Clone, Copy, Debug)]
@@ -225,6 +225,13 @@ impl Wire for Connection {
     fn now_ms(&mut self) -> u64 {
         self.0.now_ms()
     }
+}
+
+/// A connection to a machine that takes its time: a printer that has to print what it has got
+/// before there is room for more. While it waits it asks `goes_on` a few times a second whether to
+/// go on. [`PatientWire`] says what else is different.
+pub fn patient(goes_on: impl FnMut() -> bool) -> impl Wire {
+    SecureWire::new(PatientWire::new(Sockets, goes_on), ThisComputer)
 }
 
 /// What the encryption needs of the system.

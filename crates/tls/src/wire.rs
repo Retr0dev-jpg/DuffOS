@@ -87,8 +87,10 @@ impl<W: Wire, C: Computer> Wire for SecureWire<W, C> {
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
         match &mut self.session {
-            Some(session) => session.send(&mut self.plain, bytes).map_err(Into::into),
-            None => self.plain.send(bytes),
+            // No bytes are none for whoever listens at the other end. A wire that has kept
+            // some of what it was to send goes on with that.
+            Some(session) if !bytes.is_empty() => session.send(&mut self.plain, bytes).map_err(Into::into),
+            _ => self.plain.send(bytes),
         }
     }
 

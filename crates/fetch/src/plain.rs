@@ -48,6 +48,13 @@ impl<N: Network> PlainWire<N> {
         Self { network, socket: None }
     }
 
+    /// Sends what there is room for within the time, at least one byte, and says how much
+    /// that was.
+    pub(crate) fn send_some(&mut self, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
+        let socket = self.socket.as_mut().ok_or_else(not_open)?;
+        self.network.send(socket, bytes, ms).map(|sent| sent.min(bytes.len()))
+    }
+
     /// Connects to the first of the addresses that answers. All of them
     /// together have until `end_ms`, and none can use up the time of those
     /// behind it.
@@ -98,12 +105,11 @@ impl<N: Network> Wire for PlainWire<N> {
     }
 
     fn send(&mut self, mut bytes: &[u8]) -> Result<(), WireError> {
-        let socket = self.socket.as_mut().ok_or_else(not_open)?;
         let end_ms = self.network.now_ms().saturating_add(SEND_MS);
         while !bytes.is_empty() {
             let left_ms = end_ms.saturating_sub(self.network.now_ms());
-            match self.network.send(socket, bytes, left_ms) {
-                Ok(sent) => bytes = &bytes[sent.min(bytes.len())..],
+            match self.send_some(bytes, left_ms) {
+                Ok(sent) => bytes = &bytes[sent..],
                 Err(WireError::Quiet) => return Err(no_answer()),
                 Err(error) => return Err(error),
             }

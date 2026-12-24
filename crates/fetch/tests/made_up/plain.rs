@@ -1,6 +1,6 @@
 //! From the name of a server to a connection, on a network that is made up.
 
-use duffos_fetch::{Network, PlainWire, Wire, WireError};
+use duffos_fetch::{Network, PatientWire, PlainWire, Wire, WireError};
 use duffos_lang::said;
 use duffos_net::{Ipv4, State};
 
@@ -16,6 +16,10 @@ struct Lab {
     log: Vec<String>,
     /// How many bytes are taken at once; none: it is silent.
     takes: usize,
+    /// It takes nothing from the first moment to the second.
+    busy_ms: (u64, u64),
+    /// What it has taken.
+    taken: Vec<u8>,
 }
 
 impl Lab {
@@ -28,6 +32,8 @@ impl Lab {
             now_ms: 0,
             log: Vec::new(),
             takes: 1000,
+            busy_ms: (0, 0),
+            taken: Vec::new(),
         }
     }
 }
@@ -62,16 +68,22 @@ impl Network for &mut Lab {
 
     fn send(&mut self, _: &mut u8, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
         self.log.push(format!("send {} {ms}", bytes.len()));
-        if self.takes == 0 {
+        if self.takes == 0 || (self.busy_ms.0..self.busy_ms.1).contains(&self.now_ms) {
             self.now_ms += ms;
             return Err(WireError::Quiet);
         }
         self.now_ms += 100;
-        Ok(self.takes.min(bytes.len()))
+        let count = self.takes.min(bytes.len());
+        self.taken.extend(&bytes[..count]);
+        Ok(count)
     }
 
-    fn receive(&mut self, _: &mut u8, _: &mut [u8], _: u64) -> Result<usize, WireError> {
-        Ok(0)
+    fn receive(&mut self, _: &mut u8, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
+        if (self.busy_ms.0..self.busy_ms.1).contains(&self.now_ms) {
+            self.now_ms += ms;
+            return Err(WireError::Quiet);
+        }
+        Ok(if self.busy_ms.1 == 0 { 0 } else { buffer.len() })
     }
 
     fn close(&mut self, socket: u8) {
@@ -167,4 +179,48 @@ fn all_of_the_request_is_sent() {
     let mut wire = PlainWire::new(&mut lab);
     wire.open(false, "files.lab", 80, 20_000).unwrap();
     assert_eq!(failed(&wire.send(b"x")), "the server does not answer");
+}
+
+#[test]
+fn what_a_slow_machine_did_not_take_goes_out_first_with_the_next() {
+    let mut lab = Lab::new();
+    lab.busy_ms = (300, 13_000);
+    let mut wire = PatientWire::new(&mut lab, || true);
+    wire.open(false, "printer.lab", 9100, 1000).unwrap();
+    // Three thousand bytes are taken, and then it is out of paper. That is said, and is no error.
+    let (first, second) = (vec![1; 5000], vec![2; 10]);
+    assert_eq!(wire.send(&first), Err(WireError::Quiet));
+    assert_eq!(wire.now_ms(), 5300);
+    assert_eq!(wire.send(&second), Err(WireError::Quiet));
+    assert_eq!(wire.send(&[]), Ok(()));
+    assert_eq!(wire.send(&[]), Ok(()));
+    drop(wire);
+    assert_eq!(lab.taken, [first, second].concat());
+}
+
+#[test]
+fn nobody_waits_for_a_slow_machine_who_does_not_want_to() {
+    let mut lab = Lab::new();
+    lab.busy_ms = (300, u64::MAX);
+    let mut asked = 0;
+    let mut wire = PatientWire::new(&mut lab, || {
+        asked += 1;
+        asked <= 10
+    });
+    wire.open(false, "printer.lab", 9100, 1000).unwrap();
+    assert_eq!(wire.send(&[0; 5000]), Err(WireError::Stopped));
+    // Whoever has said it once has said it for good, whatever is tried.
+    assert_eq!(wire.receive(&mut [0; 4], 1000), Err(WireError::Stopped));
+    assert_eq!(wire.open(false, "printer.lab", 9100, 1000), Err(WireError::Stopped));
+    assert!(wire.now_ms() < 2000);
+}
+
+#[test]
+fn an_answer_is_waited_for_as_long_as_was_said() {
+    let mut lab = Lab::new();
+    lab.busy_ms = (0, 3000);
+    let mut wire = PatientWire::new(&mut lab, || true);
+    wire.open(false, "printer.lab", 631, 1000).unwrap();
+    assert_eq!((wire.receive(&mut [0; 4], 1000), wire.now_ms()), (Err(WireError::Quiet), 1000));
+    assert_eq!((wire.receive(&mut [0; 4], 10_000), wire.now_ms()), (Ok(4), 3000));
 }

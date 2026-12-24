@@ -6,6 +6,8 @@
 //! the connection. Whether the connection is encrypted makes no difference
 //! here: the scheme of the address says whether it has to be.
 //!
+//! A request can also bring something ([`post`]): that is how a printer is spoken to.
+//!
 //! Nothing a server sends is trusted. What has no end is given up after
 //! [`MAX_HEAD`] bytes, and an answer that contradicts itself is an error.
 //! `duffos-fetch` does the fetching with this.
@@ -281,6 +283,28 @@ impl fmt::Display for Request<'_> {
         }
         f.write_str("Connection: close\r\n\r\n")
     }
+}
+
+/// The head of a request that brings something: bytes of the kind `kind`, which follow it.
+/// Either it is said how many they are, or they come in pieces ([`put_piece`]).
+pub fn post(url: &Url, agent: &str, kind: &str, length: Option<u64>) -> String {
+    let framing = match length {
+        Some(length) => format!("Content-Length: {length}"),
+        None => String::from("Transfer-Encoding: chunked"),
+    };
+    format!(
+        "POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: {agent}\r\nAccept: {kind}\r\nContent-Type: {kind}\r\n{framing}\r\nConnection: close\r\n\r\n",
+        url.path,
+        url.server()
+    )
+}
+
+/// Puts a piece of what a request brings behind `out`, with its size in front. One without
+/// any bytes is the end.
+pub fn put_piece(bytes: &[u8], out: &mut Vec<u8>) {
+    out.extend(format!("{:x}\r\n", bytes.len()).into_bytes());
+    out.extend_from_slice(bytes);
+    out.extend_from_slice(b"\r\n");
 }
 
 /// Whether a text can be the tag of a thing, which goes back to the server as
@@ -680,6 +704,26 @@ mod tests {
 
     fn url(text: &str) -> Url {
         Url::parse(text).unwrap_or_else(|error| panic!("{text:?}: {error}"))
+    }
+
+    /// What a request brings is put into pieces as an answer comes in them.
+    #[test]
+    fn what_is_brought_says_how_long_it_is_or_comes_in_pieces() {
+        let printer = Url { port: 631, ..url("http://printer.lab/ipp/print") };
+        let head = post(&printer, "DuffOS/1", "application/ipp", Some(300));
+        assert!(head.starts_with("POST /ipp/print HTTP/1.1\r\nHost: printer.lab:631\r\n"));
+        assert!(head.contains("\r\nContent-Type: application/ipp\r\nContent-Length: 300\r\n") && head.ends_with("\r\n\r\n"));
+        let head = post(&printer, "DuffOS/1", "application/ipp", None);
+        assert!(head.contains("\r\nTransfer-Encoding: chunked\r\n") && !head.contains("Length"));
+
+        let mut pieces = Vec::new();
+        for piece in [&[7; 300][..], b"end", b""] {
+            put_piece(piece, &mut pieces);
+        }
+        let (mut body, mut come) = (Body::new(Framing::Chunked), Vec::new());
+        body.feed(&pieces, &mut |bytes| come.extend_from_slice(bytes)).unwrap();
+        assert!(body.is_done());
+        assert_eq!(come, [&[7; 300][..], b"end"].concat());
     }
 
     #[test]
