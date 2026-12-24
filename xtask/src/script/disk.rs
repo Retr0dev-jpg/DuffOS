@@ -94,6 +94,10 @@
 //!                               ones; `cargo xtask test` runs the two one after the
 //!                               other on one machine
 //!
+//! After every scenario the runner itself looks at a DuffFS volume that the system was
+//! on: it has to be in order, also when the machine did not end by itself. (Not after
+//! `option zero-sector`, `disk-fault` and `newer-volume`.)
+//!
 //! host-on <disk> [<partition>]  which disk and which of its partitions the steps below
 //!                               look at from here on: image (the disk image) or the
 //!                               name of a further disk, and the name in the partition
@@ -629,6 +633,21 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
     let outcome = cuts::look(before.file(), SYSTEM_PARTITION, &recording, sector_bytes, cuts)?;
     runner.say(&format!("  {outcome}"));
     Ok(())
+}
+
+/// Whether what a machine leaves on the disk it has started from is in order, however it
+/// ended, if the system is on DuffFS there. A scenario that damages the disk, or whose
+/// disk does, says itself what is left; so does one with a volume that this version
+/// does not write to.
+pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
+    let DiskOptions { newer, zero_sectors, .. } = &options.disk;
+    let is_damaged = !zero_sectors.is_empty() || newer.is_some() || options.config.disks.fault.is_some();
+    if options.root_is_on() != VolumeKind::Duff || is_damaged {
+        return Ok(());
+    }
+    let Some((name, file)) = runner.disks.disks.first() else { return Ok(()) };
+    cuts::is_in_order(file, SYSTEM_PARTITION)
+        .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}").into())
 }
 
 fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {

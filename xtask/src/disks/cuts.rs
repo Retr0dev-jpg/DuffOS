@@ -12,6 +12,9 @@
 //! one before it, so a disk that had carried out everything in order, up to some
 //! moment since the last flush, has the volume as it was after one of them. What a
 //! cut has left has to be the same as one of these ([`Window::is_a_moment`]).
+//!
+//! A scenario that nobody records leaves one such volume, that of its end
+//! ([`is_in_order`]).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -91,6 +94,24 @@ fn read_with_the_driver(disk: &mut dyn BlockDevice) -> Result<Tree> {
         return Err(format!("{} files and folders are in its folders and {} in all", tree.len(), report.files + report.folders).into());
     }
     Ok(tree)
+}
+
+/// Shows a volume to each of the [`READERS`], who have to find the same.
+fn read_by_everybody(disk: &mut dyn BlockDevice) -> Result<Tree> {
+    let mut first: Option<Tree> = None;
+    for (who, read) in READERS {
+        // What one of them writes is not for the next one.
+        let tree = read(&mut Overlay::new(&mut *disk)).map_err(|e| format!("{who}: {e}"))?;
+        match &first {
+            Some(first) if *first != tree => {
+                let differ = difference(first, &tree);
+                return Err(format!("{who} and {} do not find the same: {differ}", READERS[0].0).into());
+            }
+            Some(_) => {}
+            None => first = Some(tree),
+        }
+    }
+    first.ok_or_else(|| "nobody has read it".into())
 }
 
 /// A sum over what is in a file.
@@ -196,23 +217,11 @@ impl Window<'_> {
                 disk.write(*lba, data).map_err(|e| e.to_string())?;
             }
         }
-        let mut first: Option<Tree> = None;
-        for (who, read) in READERS {
-            // What one of them writes is not for the next one.
-            let tree = read(&mut Overlay::new(&mut disk)).map_err(|e| format!("{who}: {e}"))?;
-            if tree.contains_key(RECOVERED) {
-                return Err(format!("{who}: something is in {RECOVERED}").into());
-            }
-            match &first {
-                Some(first) if *first != tree => {
-                    let differ = difference(first, &tree);
-                    return Err(format!("{who} and {} do not find the same: {differ}", READERS[0].0).into());
-                }
-                Some(_) => {}
-                None => first = Some(tree),
-            }
+        let tree = read_by_everybody(&mut disk)?;
+        if tree.contains_key(RECOVERED) {
+            return Err(format!("something is in {RECOVERED}").into());
         }
-        first.ok_or_else(|| "nobody has read it".into())
+        Ok(tree)
     }
 
     /// What the volume holds after so many of the writes, one after the other.
@@ -261,6 +270,16 @@ pub fn look(before: &Path, partition: &str, recording: &Recording, sector_bytes:
     }
     volume.truncate(place.sectors() as usize * SECTOR_SIZE);
     look_at(volume, place.first_lba, recording, sector_bytes, cuts)
+}
+
+/// Has everybody read the DuffFS volume in the partition `partition` of a disk whose
+/// machine has ended, however it did: nothing may be wrong with it. What the journal
+/// still has is completed in memory.
+pub fn is_in_order(disk: &Path, partition: &str) -> Result<()> {
+    let place = partition_named(disk, partition)?;
+    let mut volume = ImageFile::open(disk)?.contents(&place)?;
+    volume.truncate(place.sectors() as usize * SECTOR_SIZE);
+    read_by_everybody(&mut MemoryDisk::from_vec(volume)).map(drop)
 }
 
 /// Whether the file `path` has `text` in it on a disk whose power goes now, and of what

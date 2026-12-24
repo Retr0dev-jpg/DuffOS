@@ -239,12 +239,16 @@ impl Vm {
     fn has_exited(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
+
+    fn end(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
 }
 
 impl Drop for Vm {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.end();
     }
 }
 
@@ -389,6 +393,9 @@ pub fn run_in(
             return Err(format!("{}:{line_number}: {} failed: {error}", script.display(), words.name).into());
         }
     }
+    // A machine that still runs ends here, as if its power went.
+    runner.vm.end();
+    disk::look_at_what_is_left(&runner, &options).map_err(|error| format!("{}: {error}", script.display()))?;
     runner.say("script finished");
     Ok(())
 }

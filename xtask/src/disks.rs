@@ -632,6 +632,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_duff_volume_that_a_machine_leaves_has_to_be_in_order() {
+        let disk = Temporary::new("in-order");
+        let image = &disk.0;
+        make(image, 0, 160, Contents::Installed, MadeFor { file_system: VolumeKind::Duff, ..USUAL }, &Small).unwrap();
+        cuts::is_in_order(image, SYSTEM_PARTITION).unwrap();
+        assert!(cuts::is_in_order(image, "Data").is_err());
+        // The map of the blocks: it has a sum, and nothing needs it to read a file.
+        let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
+        let block_map = u64::from(u32::from_le_bytes(volume[36..40].try_into().unwrap()));
+        let first = partition_named(image, SYSTEM_PARTITION).unwrap().first_lba;
+        zero_sector(image, first + block_map * 8).unwrap();
+        assert!(cuts::is_in_order(image, SYSTEM_PARTITION).is_err());
+    }
+
+    #[test]
     fn the_free_room_of_a_duff_volume_is_empty() {
         let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
         for (made_for, mib) in [(duff, 161), (MadeFor { sector_bytes: 4096, ..duff }, 561)] {
