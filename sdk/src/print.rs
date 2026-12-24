@@ -92,16 +92,22 @@ pub struct Printers {
     pub paper: Paper,
 }
 
+/// Whether an interface is one of a printer that a program can have. In safe mode the system keeps
+/// all of them.
+pub fn is_printer(device: &usb::Device) -> bool {
+    cable::is_printer(&device.class) && !matches!(device.holder, usb::Holder::System(_))
+}
+
 /// The printers that are plugged in now.
 fn plugged() -> Vec<usb::Device> {
     let mut devices = usb::list().unwrap_or_default();
-    devices.retain(|device| cable::is_printer(&device.class));
+    devices.retain(is_printer);
     devices
 }
 
 /// Whether a printer is one on the network, or is plugged in where it was seen last.
 fn is_there(printer: &printers::Printer, plugged: &[usb::Device]) -> bool {
-    let Ok(Address::Usb(Plug { vendor, product, .. })) = Address::parse(&printer.address) else { return true };
+    let Ok(Address::Usb(Plug { vendor, product, .. })) = Address::parse(&printer.address) else { return !printer.is_usb() };
     let is_it = |device: &usb::Device| {
         (device.vendor, device.product) == (vendor, product) && Some(&device.place) == printer.usb_port.as_ref()
     };
@@ -546,5 +552,56 @@ fn end(title: &str, order: &Order, progress: &Progress, result: Result<(), Unfin
         if time::sleep_ms(10).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usb::{ClassCode, Device, Holder, Speed};
+
+    fn device(product: u16, place: &str, holder: Holder) -> Device {
+        let class = ClassCode { class: 7, subclass: 1, protocol: 2 };
+        let (place, name) = (place.into(), "Laser".into());
+        Device { device: 3, vendor: 0x03f0, product, interface: 0, class, speed: Speed::High, holder, place, name }
+    }
+
+    #[test]
+    fn a_printer_behind_a_cable_is_there_while_it_is_plugged_in() {
+        let printer = |address: &str, port: Option<&str>| printers::Printer {
+            number: 1,
+            name: "Laser".into(),
+            address: address.into(),
+            language: "pcl".into(),
+            colour: false,
+            both_sides: true,
+            pdf: false,
+            usb_port: port.map(String::from),
+        };
+        let plugged = [device(0x1234, "5-2", Holder::Nobody)];
+        for (address, port, there) in [
+            ("usb:03f0:1234:VNB3K00001", Some("5-2"), true),
+            ("usb:03f0:1234@5-2", Some("5-2"), true),
+            // It was seen at another port last, or another one is there now, or another model.
+            ("usb:03f0:1234:VNB3K00001", Some("5"), false),
+            ("usb:03f0:1234:VNB3K00001", None, false),
+            ("usb:03f0:1235:VNB3K00001", Some("5-2"), false),
+            ("usb:3f0", Some("5-2"), false),
+            // One on the network has no cable. What is no address is shown, so that it can be removed.
+            ("ipp://192.168.1.20/ipp/print", None, true),
+            ("192.168.1.20", None, true),
+        ] {
+            assert_eq!(is_there(&printer(address, port), &plugged), there, "{address} {port:?}");
+        }
+        assert!(!is_there(&printer("usb:03f0:1234:VNB3K00001", Some("5-2")), &[]));
+    }
+
+    #[test]
+    fn a_printer_that_the_system_keeps_is_none() {
+        assert!(is_printer(&device(1, "5", Holder::Nobody)) && is_printer(&device(1, "5", Holder::Program("Print".into()))));
+        assert!(!is_printer(&device(1, "5", Holder::System(String::new()))));
+        let mut scanner = device(1, "5", Holder::Nobody);
+        scanner.class.class = 0xFF;
+        assert!(!is_printer(&scanner));
     }
 }
