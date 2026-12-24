@@ -102,19 +102,18 @@ impl Laps {
         // As many whole laps more as bring it nearest to what the clock says.
         let laps = (passed.saturating_sub(further) + self.len / 2) / self.len;
         let gone = further + laps * self.len;
-        let mut counted = self.counted + gone;
         // A device that is simulated stands still with everything around it, and catches up
         // at once. The laps that the clock had suggested were none then.
-        self.guess = self.guess.filter(|guess| time.saturating_sub(guess.time) < STANDSTILL);
-        if let Some(guess) = self.guess
-            && (counted - guess.counted).saturating_sub(time.saturating_sub(guess.time)) > self.len / 2
-        {
-            counted -= guess.frames;
-            self.guess = None;
-        }
-        if laps > 0 {
-            self.guess = Some(Guess { time: before, counted: self.counted, frames: laps * self.len });
-        }
+        let guess = self.guess.filter(|guess| time.saturating_sub(guess.time) < STANDSTILL);
+        let is_wrong = |guess: &Guess| {
+            let since_then = self.counted + gone - guess.counted;
+            since_then.saturating_sub(time.saturating_sub(guess.time)) > self.len / 2
+        };
+        let (had, guess) = match guess {
+            Some(guess) if is_wrong(&guess) => (self.counted - guess.frames, None),
+            guess => (self.counted, guess),
+        };
+        let counted = had + gone;
         let (since, had_counted) = self.since;
         let elapsed = time.saturating_sub(since);
         let ahead = counted.saturating_sub(had_counted).saturating_sub(elapsed);
@@ -132,6 +131,7 @@ impl Laps {
         }
         self.place = place;
         self.counted = counted;
+        self.guess = if laps > 0 { Some(Guess { time: before, counted: had, frames: laps * self.len }) } else { guess };
         self.played = self.played.max(counted);
         self.moved = time;
         if elapsed > COMPARED_FOR {
@@ -258,6 +258,38 @@ mod tests {
             fault
         });
         assert!(matches!(fault, Some(Fault::TooFast(_))), "{fault:?}");
+    }
+
+    /// Whatever a device says, and whenever somebody looks, also after a long time: what
+    /// was played never goes back, and there is an answer.
+    #[test]
+    fn any_place_at_any_time() {
+        let mut state = 0x2545_F491_4F6C_DD1D_u64;
+        let mut random = move |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) % below
+        };
+        for _ in 0..200_000 {
+            let mut laps = Laps::new(LEN);
+            let (mut time, mut before) = (0, 0);
+            for _ in 0..30 {
+                time += match random(3) {
+                    0 => random(STEP),
+                    1 => random(3 * u64::from(LEN)),
+                    _ => random(20 * u64::from(LEN)),
+                };
+                match laps.look(random(u64::from(LEN)) as u32, time) {
+                    Ok(played) => {
+                        assert!(played >= before && played == laps.played());
+                        before = played;
+                    }
+                    Err(Fault::Outside(_)) => unreachable!(),
+                    Err(_) => break,
+                }
+            }
+        }
     }
 
     #[test]
