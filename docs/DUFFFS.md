@@ -2,7 +2,9 @@
 
 The file system of DuffOS, as it is on the disk. This document is meant to be enough: whoever reads
 it can write a program that reads a volume, checks it or changes it, without looking at the driver
-(`crates/fs/src/duff`). Where the two differ, one of them has a fault.
+(`crates/fs/src/duff`). Where the two differ, one of them has a fault. The reader and checker in
+`crates/fs/tests/duff_reader` was made in this way, and the tests hold the two against each other.
+Whoever changes the format changes this document first, and then each of them from it.
 
 The words **must** and **may** are meant literally. "Writer" is whatever changes a volume, "reader"
 whatever does not.
