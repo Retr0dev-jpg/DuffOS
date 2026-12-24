@@ -16,12 +16,14 @@ use duffos_guard::panel::Secret;
 use duffos_lang::t;
 use duffos_secrets::password::{self as model, Block, Strength};
 
+use crate::klog::test_line;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::phys;
 use crate::mm::workspace::Workspace;
 use crate::random;
 use crate::sync::Mutex;
 use crate::task::{self, Level};
+use crate::time;
 
 /// What the task is called that does the work.
 const TASK: &str = "password";
@@ -109,12 +111,20 @@ fn with_memory<T: Send + 'static>(
 ) -> Result<T, Trouble> {
     let job = Arc::new(Job { work: Mutex::new("password-work", Some(work)), result: Mutex::new("password-result", None) });
     let theirs = job.clone();
+    let since = time::uptime_ms();
     match task::spawn_at(TASK, Level::Front, move || theirs.run(bytes)) {
         Ok(task) => {
             task::join(task, u64::MAX);
         }
         Err(_) => job.run(bytes),
     }
+    test_line!(
+        "password",
+        "worked through {} KiB for {} ms; {} MiB are free again",
+        bytes / 1024,
+        time::uptime_ms() - since,
+        phys::frame_counts().0 as u64 * PAGE_SIZE / (1024 * 1024)
+    );
     let result = job.result.lock().take();
     result.ok_or(Trouble::NoMemory)
 }

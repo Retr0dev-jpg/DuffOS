@@ -1,0 +1,126 @@
+# Phase 7, step 5.6: the power fails while the files of the computer become those of its first
+# user, and while they go back when he is removed: at four places on the way there and two on
+# the way back. (All the others are tried on the host, by the tests of crates/guard.) After each
+# cut the next start goes on where the last one stopped, and the files are there once.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+line "echo mine > /Home/Documents/mine.txt"
+wait-serial "shell? /> " 20
+line "reg set types/xyz/opens with = notepad"
+wait-serial "shell? /> " 20
+
+# Nothing says yet that there is a user: there is none.
+line "crash users cut 2"
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: wrote " 30
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+
+# The list says that there is one, and no file has moved.
+line "crash users cut 3"
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: put " 30
+wait-serial "[  OK  ] Moved the home folder to its user (/Home to /Users/anna)" 120
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 20
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /> " 20
+
+# On the way back: the home folder is where it was, and the rest is not.
+line "crash users cut 5"
+wait-serial "shell? /> " 20
+line "crash users remove 1 keep"
+wait-serial "guard| administrator: Command Prompt (Remove the user Anna), Anna" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: moved /Users/anna to /Home" 30
+wait-serial "used without accounts" 120
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 20
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /> " 20
+
+# The home folder is his already, and the Recycle Bin and the settings are not.
+line "crash users cut 9"
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: moved /Home to /Users/anna" 30
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 120
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /> " 20
+
+# Back once more, and the power fails behind the settings.
+line "crash users cut 7"
+wait-serial "shell? /> " 20
+line "crash users remove 1 keep"
+wait-serial "guard| administrator: Command Prompt (Remove the user Anna), Anna" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: moved /System/Users/1/Registry/types.txt to /System/Registry/types.txt" 30
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /> " 20
+
+# Everything is his, and the list still says that it has to be moved.
+line "crash users cut 11"
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "The power fails, for a test, right after this: moved /System/Registry/types.txt to /System/Users/1/Registry/types.txt" 30
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 120
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-serial "shell? /> " 120
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\nshell? /> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-first-user-cut-the-last-one
+line "shutdown"
+wait-serial "[  OK  ] Stopped users (1 user)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/Documents/mine.txt" "mine"
+host-file "/Users/anna/Documents/Welcome.txt" ""
+host-missing "/Home"
+host-missing "/System/Recycle"
+host-missing "/System/Registry/types.txt"

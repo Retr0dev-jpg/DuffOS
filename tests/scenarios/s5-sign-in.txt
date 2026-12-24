@@ -1,0 +1,79 @@
+# Phase 7, step 5.6: signing in on a computer with two users, with nothing but the keyboard. Wrong
+# passwords cost time after the third one, and a restart does not help against that. Whoever
+# has no password gets in without one, and the computer can be switched off by nobody in
+# particular.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
+wait-serial "Nobody is signed in yet; no program is started before" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-sign-in-1-two-users
+sleep 1500
+line "one"
+wait-serial "wrong password for Anna (1 in a row)" 30
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 20
+line "two"
+wait-serial "wrong password for Anna (2 in a row)" 30
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 20
+line "three"
+wait-serial "wrong password for Anna (3 in a row)" 30
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 20
+line "four"
+wait-serial "wrong password for Anna (4 in a row)" 30
+wait-serial "s to wait" 20
+# What is typed meanwhile counts for nothing, the right password neither.
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 60
+line "five"
+wait-serial "wrong password for Anna (5 in a row)" 30
+wait-serial "s to wait" 20
+shot s5-sign-in-2-wait
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 60
+line "six"
+wait-serial "wrong password for Anna (6 in a row)" 30
+wait-serial "8 s to wait" 20
+reject-serial "Signed in"
+
+# A restart from the panel. Whoever has typed six wrong ones still has to wait.
+key shift-tab
+key shift-tab
+key shift-tab
+key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped users (2 users)" 60
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
+wait-serial "guard| sign in: Anna, field empty, {n} s to wait" 60
+wait-idle
+shot s5-sign-in-3-after-restart
+wait-serial "guard| sign in: Anna, field empty\n" 60
+sleep 1000
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+
+# Signed out from the Start menu, and somebody else gets in, who has no password.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+wait-idle
+shot s5-sign-in-4-start-menu
+key esc
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Anna" 30
+wait-serial "guard| sign in: Anna, field empty\n" 20
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+wait-idle
+shot s5-sign-in-5-somebody-else
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+quit

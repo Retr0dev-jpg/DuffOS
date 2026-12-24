@@ -1,0 +1,43 @@
+# Phase 7, step 5.6: nobody can tell any more who uses this computer: both copies of the list of
+# users are damaged. That is never taken for a computer without accounts. The panel says
+# what can be done, no key and no click leads past it, no program is started, and the
+# files stay where they are.
+option features test-mirror,crash-test,start-windows
+option users Anna:Quark-7-Zebra Bruno::standard
+option add-file tests/files/users-damaged.txt /System/Users/users.txt
+option add-file tests/files/users-damaged.txt /System/Users/users.old
+wait-serial "[FAILED] Loading users — nobody knows who uses this computer, so nobody is let in" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "guard| notice: " 20
+wait-idle
+shot s5-users-damaged-1
+sleep 1500
+key esc
+key alt-tab
+key ctrl-shift-esc
+key meta_l-l
+key meta_l-e
+key ctrl-esc
+mouse-to 40 779
+mouse-click
+mouse-to 1215 130
+mouse-double-click
+sleep 3000
+wait-idle
+shot s5-users-damaged-2-still-there
+reject-serial "Signed in"
+reject-serial "guard| closed"
+reject-serial "desktop| menu"
+reject-serial "[  OK  ] Started prompt"
+reject-serial "shell? "
+# Restart, and the same again.
+key tab
+wait-idle
+key tab
+wait-idle
+key ret
+wait-serial "requested; shutting down" 20
+wait-serial "Stopped users" 60
+quit
+host-file "/Users/anna/Documents/Welcome.txt" ""
+host-file "/System/Users/users.txt" "name = Anna"

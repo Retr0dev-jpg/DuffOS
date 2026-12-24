@@ -1,0 +1,37 @@
+# Phase 7, step 5.6: safe mode opens nothing that is closed otherwise. It asks who uses the
+# computer as every start does, and only then there are his files.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option boot-options safe
+wait-serial "[ INFO ] This start is one in safe mode" 120
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 60
+wait-serial "[  OK  ] Started desktop (1024x768, no window is open)" 60
+wait-log "guard| sign in: Anna, field empty" 20
+screen 1024 768
+wait-idle
+shot s5-users-safe-1-sign-in
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-users-safe-2-bruno
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno" 60
+wait-serial "guard| sign in: Bruno" 20
+wait-idle
+sleep 1500
+key tab
+key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped users (2 users)" 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

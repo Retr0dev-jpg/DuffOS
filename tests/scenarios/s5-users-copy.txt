@@ -1,0 +1,22 @@
+# Phase 7, step 5.6: one of the two copies of the list of users is damaged. The other one is used,
+# the log says so, and the damaged one is whole again after that.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option add-file tests/files/users-damaged.txt /System/Users/users.txt
+wait-serial "[ WARN ] Users — " 120
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 20
+wait-serial "guard| sign in: Anna, field empty" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "[  OK  ] Stopped users (2 users)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+host-file "/System/Users/users.txt" "name = Bruno"
+host-file "/System/Users/users.old" "name = Bruno"

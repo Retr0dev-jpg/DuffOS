@@ -1,0 +1,179 @@
+# Phase 7, step 5.6: two users, and what one has is not the other's: the files, the colour of the
+# desktop, the clipboard, the windows. No way leads a program of the one to the files of the
+# other, nor to what the system keeps of the two, and only an administrator changes what
+# is everybody's. In the end both are gone, and the computer is used without accounts again,
+# with all their files in it.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo a secret of Anna > /Home/Documents/private.txt"
+wait-serial "shell? /> " 20
+line "reg set user/desktop/colour = Sand"
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /Users/bruno"
+wait-serial "faults: /Users/bruno is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "notepad"
+wait-serial "Started notepad" 20
+wait-serial "desktop| focus 2" 20
+wait-idle
+type "Not saved yet."
+wait-idle
+shot s5-two-homes-1-anna
+
+# A window with something in it that is not saved can keep the user.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "dialog| Unsaved changes" 20
+wait-idle
+key esc
+wait-serial "Signing out cancelled: " 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "dialog| Unsaved changes" 20
+wait-idle
+key right
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-two-homes-2-bruno
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /Home/Documents/private.txt"
+wait-serial "no such file" 20
+wait-serial "shell? /> " 20
+line "cat /Users/anna/Documents/private.txt"
+wait-serial "cat: /Users/anna/Documents/private.txt: not allowed (" 20
+wait-serial "shell? /> " 20
+line "ls /Users/anna"
+wait-serial "not allowed (" 20
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /Users/anna/Documents/private.txt"
+wait-serial "faults: /Users/anna/Documents/private.txt is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /Users/anna"
+wait-serial "faults: /Users/anna is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /System/Users/1/Registry/user.txt"
+wait-serial "is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /System/Users/users.txt"
+wait-serial "is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "reg set system/desktop/colour = Forest"
+wait-serial "not allowed (" 20
+wait-serial "shell? /> " 20
+line "echo mine > /System/Apps/mine.txt"
+wait-serial "not allowed (" 20
+wait-serial "shell? /> " 20
+line "echo mine > /Home/Documents/mine.txt"
+wait-serial "shell? /> " 20
+reject-serial "I COULD"
+# What needs an administrator asks for one. Without him nothing happens.
+line "crash users create standard Eve"
+wait-serial "guard| administrator: Command Prompt (Create the user Eve), Anna, field empty" 20
+wait-idle
+shot s5-two-homes-3-asks-for-anna
+sleep 1500
+key esc
+wait-serial "shell| crash users: " 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/explorer.app /Users/anna"
+wait-serial "Started file explorer (window " 20
+wait-idle
+shot s5-two-homes-4-explorer
+key alt-f4
+wait-idle
+line "crash users sign out"
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-two-homes-5-anna-again
+
+# Bruno goes, and Anna gets his files. She is asked for her password, and for the next thing that
+# the same program wants to change she is not asked again. A new program asks again.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash users remove 2 keep"
+wait-serial "guard| administrator: Command Prompt (Remove the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: Remove the user Bruno)" 30
+wait-serial "[  OK  ] Moved the files of Bruno, who is no user any more (to /Users/anna/Documents/Files of Bruno)" 30
+wait-serial "[  OK  ] Removed the user Bruno" 20
+wait-serial "shell? /> " 20
+line "cat \"/Home/Documents/Files of Bruno/Documents/mine.txt\""
+wait-serial "shell| mine\nshell? /> " 20
+line "reg set system/desktop/colour = Forest"
+wait-serial "[  OK  ] Changed registry (system/desktop/colour = Forest; " 20
+wait-serial "shell? /> " 20
+line "crash users allow 1 standard"
+wait-serial "shell| crash users: " 20
+wait-serial "shell? /> " 20
+line "crash users remove 1 delete"
+wait-serial "[  OK  ] Removed the user Anna, the last one: this computer has no accounts from now on" 30
+wait-serial "shell? /> " 20
+line "reg system/desktop/colour"
+wait-serial "shell| system/desktop/colour = Sand" 20
+wait-serial "shell? /> " 20
+line "cat /Home/Documents/private.txt"
+wait-serial "shell| a secret of Anna\nshell? /> " 20
+wait-idle
+shot s5-two-homes-6-without-accounts
+line "shutdown"
+wait-serial "[  OK  ] Stopped users (none)" 60
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/Documents/private.txt" "a secret of Anna"
+host-file "/Home/Documents/Files of Bruno/Documents/mine.txt" "mine"
+host-missing "/System/Apps/mine.txt"
+host-missing "/Users"
+host-missing "/System/Users"

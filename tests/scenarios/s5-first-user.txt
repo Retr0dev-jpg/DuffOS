@@ -1,0 +1,107 @@
+# Phase 7, step 5.6: a computer that is used without accounts gets its first user. What is
+# there becomes his, in a folder of his own, and is still shown where it was: a program that
+# runs meanwhile, with a file of the home folder open, notices nothing. Settings that are a
+# matter of taste are his too. After the next start he is asked for his password, a wrong
+# one gets nobody in, and no program was started before the right one.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started desktop (1280x800, 2 windows)" 20
+line "crash users"
+wait-serial "shell| There are no accounts.\nshell? /> " 20
+line "crash users lock"
+wait-serial "shell| crash users: " 20
+line "echo written before there were users > /Home/Documents/before.txt"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/accent = Green"
+wait-serial "shell? /> " 20
+line "reg set types/xyz/opens with = notepad"
+wait-serial "shell? /> " 20
+line "cd /Home/Documents"
+wait-serial "shell? /Home/Documents> " 20
+
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-idle
+shot s5-first-user-1-new-password
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Moved the home folder to its user (/Home to /Users/anna)" 60
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in): this computer has accounts from now on" 20
+wait-serial "shell| Anna is user 1.\nshell? /Home/Documents> " 20
+reject-memory "Quark-7-"
+
+# The files are where they were, for whoever looks: for the prompt and the Explorer.
+line "cat before.txt"
+wait-serial "shell| written before there were users" 20
+wait-serial "shell? /Home/Documents> " 20
+line "echo written by Anna > after.txt"
+wait-serial "shell? /Home/Documents> " 20
+line "crash users"
+wait-serial "shell| 1 Anna: administrator, /Users/anna, picture 0, has a password, is signed in\nshell? " 20
+line "ls /"
+wait-serial "<DIR>  Home" 20
+wait-serial "shell? /Home/Documents> " 20
+# What holds for him alone is kept beside his files, and what everybody has stays.
+line "reg set user/security/lock after = 25"
+wait-serial "shell? /Home/Documents> " 20
+line "reg types/xyz/opens with"
+wait-serial "notepad" 20
+wait-serial "shell? /Home/Documents> " 20
+wait-idle
+shot s5-first-user-2-as-before
+
+# There is no way back to the desktop without the password.
+line "reboot"
+wait-serial "[  OK  ] Signed out Anna (the system is shutting down)" 60
+wait-serial "[  OK  ] Stopped users (1 user)" 20
+wait-serial "[  OK  ] Loaded users (1 user, 1 administrator)" 120
+wait-serial "Nobody is signed in yet; no program is started before" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-log "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-first-user-3-sign-in
+sleep 1500
+line "quark-7-zebra"
+wait-serial "[ WARN ] Signing in — wrong password for Anna (1 in a row)" 30
+wait-serial "guard| sign in: Anna, field empty; \"That is not the password.\"" 20
+reject-serial "Signed in"
+reject-serial "icons| /Home/Desktop: 7 icons\nicons|"
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-aside "guard| closed" 20
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-first-user-4-desktop
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /Home/Documents/before.txt /Home/Documents/after.txt"
+wait-serial "shell| written before there were users" 20
+wait-serial "shell| written by Anna" 20
+wait-serial "shell? /> " 20
+line "reg user/security/lock after"
+wait-serial "25" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+reject-serial "<DIR>  Users"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/Documents/before.txt" "written before there were users"
+host-file "/Users/anna/Documents/after.txt" "written by Anna"
+host-file "/System/Users/1/Registry/types.txt" "xyz"
+host-file "/System/Users/1/Registry/user.txt" "lock after"
+host-file "/System/Registry/system.txt" "accent"
+host-missing "/Home"
+host-missing "/System/Recycle"
+host-missing "/System/Registry/types.txt"
