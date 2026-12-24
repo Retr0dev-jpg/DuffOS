@@ -49,6 +49,9 @@ wait-serial "on Prompt dei comandi (window 2, not responding); keyboard on List"
 key delete
 wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
 wait-serial "desktop| window 2 closed" 10
+# The row stays until the next measurement, and the one of Faults is a row lower
+# until then.
+wait-log "taskmgr| programs: Home - Esplora file (window 1), Gestione attività (window 3), Desktop (no window), Faults (no window, low priority); system: " 10
 mouse-to 180 289
 mouse-right-click
 wait-serial ": Passa a | Termina attività | Priorità bassa | Priorità normale" 10
