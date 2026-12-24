@@ -26,7 +26,8 @@
 //!                               the same for the echo, which behaves as it is told
 //!                               here (`usblab/echo.rs`). The words can also stand
 //!                               behind its name in `option usb-lab`
-//! usb-lab plug [postscript | ipp | old | secret | rubbish] [slow] [no-serial | another]
+//! usb-lab plug [postscript | ipp | old | secret | rubbish | moody] [slow]
+//!              [no-serial | another]
 //!                               the same for the printer: which one it is
 //!                               (`usblab/printer.rs`). One with the same words still has
 //!                               what it had of a document. The words can also stand

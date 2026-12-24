@@ -16,7 +16,9 @@
 //! - `old`: "Lab Dot 3", which reads PCL, has nothing to say, and wants to be told to forget in the way
 //!   of the first version of the standard;
 //! - `secret`: "Lab Host 1", which knows a language of its maker only;
-//! - `rubbish`: what it says about itself, how it is and what it has to say, all makes no sense.
+//! - `rubbish`: what it says about itself, how it is and what it has to say, all makes no sense;
+//! - `moody`: "Lab Laser 50", which reads PCL, says all the time that something is wrong with it and
+//!   prints nevertheless, and answers at once with nothing when it is listened to.
 //!
 //! Behind that can stand `slow`, for one that takes [`SLOW_BYTES`] bytes in a second, and
 //! `no-serial` or `another`, for one without a serial number, or with a second one.
@@ -75,6 +77,8 @@ const END_OF_FILE: u8 = 0x04;
 
 const READY: u8 = 0x18;
 const NO_PAPER: u8 = 0x30;
+/// The same as [`READY`] without the bit for "no error".
+const MOODY: u8 = 0x10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -84,10 +88,17 @@ enum Kind {
     Old,
     Secret,
     Rubbish,
+    Moody,
 }
 
-const KINDS: [(&str, Kind); 5] =
-    [("postscript", Kind::Script), ("ipp", Kind::Ipp), ("old", Kind::Old), ("secret", Kind::Secret), ("rubbish", Kind::Rubbish)];
+const KINDS: [(&str, Kind); 6] = [
+    ("postscript", Kind::Script),
+    ("ipp", Kind::Ipp),
+    ("old", Kind::Old),
+    ("secret", Kind::Secret),
+    ("rubbish", Kind::Rubbish),
+    ("moody", Kind::Moody),
+];
 
 impl Kind {
     /// The name of the product, and what it answers when it is asked who it is.
@@ -98,6 +109,7 @@ impl Kind {
             Kind::Ipp => ("Lab Printer 400", "MFG:Lab;MDL:Printer 400;CMD:PWGRaster,URF;CLS:PRINTER;"),
             Kind::Old => ("Lab Dot 3", "MFG:Lab;MDL:Dot 3;CMD:PCL;"),
             Kind::Secret => ("Lab Host 1", "MFG:Lab;MDL:Host 1;CMD:GDI,ZJS;CLS:PRINTER;"),
+            Kind::Moody => ("Lab Laser 50", "MFG:Lab;MDL:Laser 50;CMD:PJL,PCL;CLS:PRINTER;"),
             Kind::Rubbish => ("", "MFG:\u{1}\u{2}\u{3};MDL;CMD: ,,,;;;:::CMD:\u{7};\u{1b}[2J"),
         }
     }
@@ -332,6 +344,7 @@ impl Device for Printer {
             }
             (0xA1, 1) if low < 2 => vec![match self.kind {
                 Kind::Rubbish => 0xFF,
+                Kind::Moody if self.has_paper => MOODY,
                 _ if self.has_paper => READY,
                 _ => NO_PAPER,
             }],
@@ -384,6 +397,7 @@ impl Device for Printer {
             return Answer::Data(vec![0xE7; most.min(100)]);
         }
         match self.saying.len().min(most) {
+            0 if self.kind == Kind::Moody => Answer::DONE,
             0 => Answer::Nothing,
             count => Answer::Data(self.saying.drain(..count).collect()),
         }
@@ -507,6 +521,7 @@ mod tests {
             ("old", "Lab Dot 3", Some(Language::Pcl), (Some((0, 0)), &[])),
             ("secret no-serial", "Lab Host 1", None, (Some((0, 0)), &[])),
             ("rubbish", "", None, (Some((0, 0)), &[])),
+            ("moody", "Lab Laser 50", Some(Language::Pcl), (Some((0, 0)), &[])),
         ] {
             let mut printer = plugged(words);
             let (Answer::Data(id), _) = ask(&mut printer, 0xA1, 0, 0) else { panic!("{words}") };
@@ -518,6 +533,7 @@ mod tests {
         }
         assert!(Printer::new().plug(&["ipp".into(), "old".into()]).is_err());
         assert_eq!(ask(&mut plugged("rubbish"), 0xA1, 1, 0).0, Answer::Data(vec![0xFF]));
+        assert_eq!(ask(&mut plugged("moody"), 0xA1, 1, 0).0, Answer::Data(vec![MOODY]));
         // The number of the interface is in the other half of the first request, and only there.
         assert_eq!(ask(&mut plugged(""), 0xA1, 0, 0x0200).0, Answer::Stall);
         assert_eq!(ask(&mut plugged(""), 0xA1, 1, 0x0002).0, Answer::Stall);
@@ -602,5 +618,6 @@ mod tests {
         assert_eq!(printer.give(FROM_IT, 64), Answer::Nothing);
         assert!(printer.order(&["say".into()]).is_err() && printer.order(&["ring".into()]).is_err());
         assert!(matches!(plugged("rubbish").give(FROM_IT, 64), Answer::Data(rubbish) if rubbish.len() == 64));
+        assert_eq!(plugged("moody").give(FROM_IT, 64), Answer::DONE);
     }
 }

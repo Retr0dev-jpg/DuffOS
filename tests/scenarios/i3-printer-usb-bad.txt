@@ -1,7 +1,7 @@
 # Printers behind a USB cable that cannot be used, or not easily: one that knows only a language
 # of its maker, which is said; one whose every word makes no sense, and which the system bears; one so
-# old that it only listens. And two documents at once, of which the second waits until the
-# first is through.
+# old that it only listens; one that always says that something is wrong with it, and nothing is.
+# And two documents at once, of which the second waits until the first is through.
 #
 # The pictures are there to be looked at.
 option features test-mirror,start-windows
@@ -131,6 +131,26 @@ wait-serial "print| says: Sent to Lab Dot 3. [Close]" 120
 wait-usb "printer: got {n} KiB: PCL, 3 pages" 60
 wait-usb "printer: got {n} KiB: PCL, 3 pages" 120
 usb-pages 3 "PCL, 3 pages\n"
+wait-serial "Stopped print (window " 20
+
+# One that says all the time that something is wrong with it, and that answers at once with nothing
+# when it is listened to. It takes its time as well, and the document goes on nevertheless.
+usb-lab plug moody slow
+wait-serial "USB device on port 5 is not used: Lab Laser 50 [1209:000b], full-speed, printer" 20
+key ctrl-p
+wait-serial "Print — found Lab Laser 50 on USB port 5 (PCL)" 20
+wait-serial "print| now there are [Save as PDF | Lab Laser 50]" 20
+key tab
+key tab
+key down
+wait-serial "with Lab Laser 50" 10
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Laser 50 [Cancel]" 60
+wait-serial "print| says: Page 3 of 3 to Lab Laser 50 [Cancel]" 60
+wait-serial "print| says: Sent to Lab Laser 50. [Close]" 60
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 10
+usb-pages 4 "PCL, 3 pages\n"
+reject-serial "print| says: The printer has stopped."
 reject-usb "no whole document"
 line "shutdown"
 quit
