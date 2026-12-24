@@ -1,0 +1,39 @@
+# Two programs use the same two volumes at the same time, a hundred times over: each opens
+# and closes them, one copies folders there, and the other one checks them, takes the
+# folders away again and moves things about. Whoever comes at the wrong moment is told so.
+# In the end nobody waits for anybody, and both volumes are in order. With several
+# processors the two are never in the same places twice.
+option features test-mirror,start-windows
+option disk-bus sata
+option add-file tests/scripts/volumes-one.sh /Home/one.sh
+option add-file tests/scripts/volumes-other.sh /Home/other.sh
+option target-disk 96 fat32:STICK+duff:Data
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 5 items" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| focus 3" 10
+line "/Home/one.sh > /tmp/one.txt; echo the first is done"
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "/Home/other.sh > /tmp/other.txt; echo the second is done"
+wait-aside "shell| the first is done" 300
+wait-aside "shell| the second is done" 300
+line "check STICK; check Data; echo both are checked"
+wait-serial "shell| No errors were found (" 60
+wait-serial "shell| No errors were found (" 60
+wait-serial "shell| both are checked" 60
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/hello.txt" "Hello from STICK"

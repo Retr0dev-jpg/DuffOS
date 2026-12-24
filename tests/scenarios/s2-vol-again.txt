@@ -1,0 +1,34 @@
+# A volume that was repaired and is damaged once more while it is open: the user is told of
+# that as well. The block with the names in /Letters is filled with zeros before the machine
+# starts, and nearly everything that is on the volume after the repair.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 duff:Data
+option zero-sector 7104 target
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o Data; ls /Volumes/Data/Letters"
+wait-log "[ WARN ] /Volumes/Data — it is damaged (folder): nothing can be changed on it until it was repaired" 20
+wait-log "notice: Data is damaged. Your files can be read, but nothing can be saved on it." 20
+wait-serial "shell? /> " 20
+line "check --repair Data"
+wait-serial "shell| The volume was damaged and has been repaired." 60
+wait-serial "shell? /> " 20
+line "disks"
+wait-serial " /Volumes/Data\n" 20
+wait-serial "shell? /> " 20
+# The driver keeps the last thousand blocks in memory. That these are others than those of
+# /Letters takes as many folders, and what was changed has to be in its place on the disk.
+line "n='1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34'; mkdir /Volumes/Data/x; cd /Volumes/Data/x; for a in $n; do mkdir $a; for b in $n; do mkdir $a/$b $a/$b/c; done; done; cd /; echo made"
+wait-serial "shell| made" 120
+wait-serial "shell? /> " 20
+wait-serial "fs| /Volumes/Data is marked as clean" 60
+monitor "qemu-io target \"write -P 0 1088k 32M\""
+line "ls /Volumes/Data/Letters"
+wait-serial "[ WARN ] /Volumes/Data — it is damaged (" 20
+wait-serial "notice: Data is damaged. Your files can be read, but nothing can be saved on it." 20
+line "shutdown"
+wait-serial "] Closed /Volumes/Data" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "kernel panic"

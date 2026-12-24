@@ -1,0 +1,37 @@
+# A check of a volume on a slow disk, which takes its minutes. Whoever wants something of
+# the volume meanwhile is told so at once and does not wait for the end of it, and neither
+# does the shutdown. The next one who opens the volume has the check that it needs.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; cp -r /docs /Volumes/STICK; sync"
+wait-serial "shell? /> " 60
+wait-serial "fs| /Volumes/STICK is marked as clean" 60
+line "echo changed > /Volumes/STICK/changed.txt; sync /Volumes/STICK"
+wait-serial "shell? /> " 20
+# One request in a second.
+monitor "block_set_io_throttle target 0 0 0 1 0 0"
+line "check STICK"
+wait-serial "[ INFO ] Checking /Volumes/STICK" 20
+key ctrl-c
+wait-serial "shell| The check goes on by itself; \"disks\" shows how far it is." 20
+wait-serial "shell? /> " 20
+line "disks -o STICK; cat /Volumes/STICK/changed.txt; echo no > /Volumes/STICK/no.txt; check STICK; eject STICK; disks"
+wait-serial "shell| STICK is open: /Volumes/STICK" 10
+wait-serial "shell| cat: /Volumes/STICK/changed.txt: it is in use" 10
+wait-serial "shell| echo: /Volumes/STICK/no.txt: it is in use" 10
+wait-serial "shell| check: STICK: it is in use" 10
+wait-serial "shell| eject: STICK: it is in use" 10
+wait-serial "/Volumes/STICK (is being checked: 0 %)" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-log "[ WARN ] Closing /Volumes/STICK — it is still being checked; it stays as it is" 20
+wait-log "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "Checked /Volumes/STICK"
+reject-serial "kernel panic"
+host-on target
+host-file "/changed.txt" "changed"
+host-missing "/no.txt"

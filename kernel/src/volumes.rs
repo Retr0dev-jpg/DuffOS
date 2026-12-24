@@ -245,8 +245,12 @@ pub fn open(id: u32) -> Result<(), FsError> {
         return Err(FsError::Unsupported(words::FORMAT_NOT_READ));
     }
     {
-        // Whoever asks for the same volume meanwhile waits here, and finds it open.
-        let mut mounted = volume.mounted.lock();
+        // Whoever asks for the same volume meanwhile waits here, and finds it open. One that
+        // is being checked is open too, and nobody has to wait for the end of that.
+        let mut mounted = match volume.take() {
+            Err(FsError::InUse) if volume.is_open() => return Ok(()),
+            taken => taken?,
+        };
         if mounted.is_some() {
             return Ok(());
         }
@@ -287,10 +291,10 @@ pub fn open(id: u32) -> Result<(), FsError> {
 /// stopped as well, and can be taken out.
 pub fn eject(id: u32) -> Result<(), FsError> {
     let volume = by_id(id)?;
-    if volume.is_busy() || files::open_on(id).is_some() {
+    if files::open_on(id).is_some() {
         return Err(FsError::InUse);
     }
-    volume.close(&mut volume.mounted.lock(), false)?;
+    volume.close(&mut *volume.take()?, false)?;
     // What a check has found says nothing about the volume when it is opened the next time.
     *volume.report.lock() = None;
     fs::note_change();

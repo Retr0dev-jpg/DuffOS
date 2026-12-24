@@ -21,7 +21,7 @@ use crate::fs::open::{self as opening, Called};
 use crate::fs::{self, BUSY_MS, Done, Mounted};
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_ok, log_warn};
-use crate::sync::{Mutex, SpinLock};
+use crate::sync::{Mutex, MutexGuard, SpinLock};
 use crate::util::Mib;
 
 /// What is known about a volume without asking its disk.
@@ -239,18 +239,23 @@ impl Volume {
         let _ = self.close(&mut self.mounted.lock(), true);
     }
 
-    /// Lets `f` do something with the volume. It says as well whether the volume has to be
-    /// looked after for that.
-    fn with<R>(&self, f: impl FnOnce(&mut Mounted) -> (Result<R, FsError>, bool)) -> Result<R, FsError> {
-        // A check takes its time, and may begin while this one stands in line.
-        let mut mounted = loop {
+    /// Waits until nobody else uses the volume, but not for a check: that takes minutes, and
+    /// may begin while somebody stands in line.
+    pub(super) fn take(&self) -> Result<MutexGuard<'_, Option<Mounted>>, FsError> {
+        loop {
             if self.is_busy() {
                 return Err(FsError::InUse);
             }
             if let Some(mounted) = self.mounted.lock_timeout(BUSY_MS) {
-                break mounted;
+                return Ok(mounted);
             }
-        };
+        }
+    }
+
+    /// Lets `f` do something with the volume. It says as well whether the volume has to be
+    /// looked after for that.
+    fn with<R>(&self, f: impl FnOnce(&mut Mounted) -> (Result<R, FsError>, bool)) -> Result<R, FsError> {
+        let mut mounted = self.take()?;
         // It may have been closed since the path has led to it.
         let (result, wake) = f(mounted.as_mut().ok_or(FsError::NotFound)?);
         drop(mounted);

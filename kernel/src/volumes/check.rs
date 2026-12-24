@@ -74,25 +74,27 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
     let result = {
         let mut mounted = volume.mounted.lock();
         match mounted.as_mut() {
-            None => Err(FsError::NotMounted),
+            // Somebody stood in line for it already, and has closed it.
+            None => None,
             Some(mounted) => {
                 let mut say = |now| volume.progress.store(now, Ordering::Relaxed);
                 let (result, _) = mounted.change(|volume| volume.inspect(repair, &mut say));
                 // What it has found the one who has asked for it is told.
-                let _ = mounted.take_bad_news();
+                mounted.damage_is_told();
                 if let Ok(findings) = &result {
                     volume.has_damage.store(findings.is_damaged(), Ordering::Relaxed);
                 }
                 volume.note_facts(mounted);
-                result
+                Some(result)
             }
         }
     };
     match &result {
-        Ok(findings) => log_findings(findings, Called { first: &path, inside: &path }),
-        Err(error) => log_fail!("{path} check — {error}"),
+        Some(Ok(findings)) => log_findings(findings, Called { first: &path, inside: &path }),
+        Some(Err(error)) => log_fail!("{path} check — {error}"),
+        None => log_info!("{path} was closed before the check of it has begun"),
     }
-    *volume.report.lock() = Some(Report { repair, result });
+    *volume.report.lock() = result.map(|result| Report { repair, result });
     volume.is_busy.store(false, Ordering::Release);
     fs::note_change();
     super::wake_task();

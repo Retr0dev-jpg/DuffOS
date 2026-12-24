@@ -85,6 +85,12 @@ impl Mounted {
         self.volume.health().read_only
     }
 
+    /// Whoever has just had a look at the volume tells what is wrong with it. What is found
+    /// later is news again: a repair may have put everything in order.
+    pub fn damage_is_told(&mut self) {
+        self.told_of_damage = self.volume.health().read_only.is_some();
+    }
+
     /// Lets `f` read something. Also says whether whoever looks after the volume has
     /// to be woken for it.
     pub fn read<R>(&mut self, f: impl FnOnce(&mut AnyVolume) -> R) -> (R, bool) {
