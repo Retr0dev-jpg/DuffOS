@@ -17,6 +17,7 @@
 //! * [`grid`]: the measures of a grid of characters, as a terminal shows.
 //! * [`painter`]: the canvas in the terms of the look: surfaces, lines,
 //!   shadows, text in the colours of [`theme`].
+//! * [`resize`]: pictures made larger and smaller.
 //! * [`theme`]: the colours and measures of DuffOS.
 //! * [`icons`]: the pictures, described by shapes and turned into pixels
 //!   when they are first needed.
@@ -46,5 +47,6 @@ pub mod inbox;
 pub mod menu;
 mod once;
 pub mod painter;
+pub mod resize;
 pub mod theme;
 pub mod window;
