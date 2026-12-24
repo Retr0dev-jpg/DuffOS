@@ -1,21 +1,32 @@
 //! ACPI: the firmware's description of the machine.
 //!
-//! The kernel reads the static tables it needs and nothing more: the MADT
-//! (interrupt controllers) and the FADT (power management registers). There
-//! is no AML interpreter; see `duffos_kcore::acpi` for the parsers and for
-//! how the soft-off sleep type is obtained without one.
+//! There are two kinds of tables. Some have numbers at fixed places. The kernel
+//! reads those of them it needs early in the start: the MADT (interrupt
+//! controllers) and the FADT (power management registers); see
+//! `duffos_kcore::acpi` for the parsers, and for how the soft-off sleep type is
+//! obtained before anybody can run a program.
+//!
+//! The others, the DSDT and the SSDTs, have programs: what devices there are on the
+//! board, which interrupt each has, how one is switched on. [`interpreter`] runs them,
+//! [`host`] is what they get at, and [`firmware`] is how a driver asks them. A start can
+//! do without ([`why_left_out`]), and then the kernel gets by with the first kind.
 //!
 //! This module finds the tables in physical memory, validates them and keeps
 //! the parsed results for the rest of the kernel. [`registers`] reads and
 //! writes the hardware registers the tables point to.
 
+#[cfg(feature = "crash-test")]
+pub mod firmware;
+mod host;
+pub mod interpreter;
 pub mod registers;
 
 use core::fmt;
 
 use duffos_kcore::acpi::{self as parse, Fadt, Madt, RsdpError, SDT_HEADER_LEN, SleepType};
+use duffos_kcore::label::Label;
 
-use crate::boot::RsdpLocation;
+use crate::boot::{self, RsdpLocation, origin};
 use crate::mm::paging;
 use crate::sync::InitCell;
 
@@ -45,6 +56,12 @@ impl Table {
     /// Four-character table signature, e.g. `FACP`.
     pub fn signature(&self) -> &str {
         ascii_field(&self.signature)
+    }
+
+    /// The name its maker has given it, to tell it from others of the same kind.
+    pub fn name(&self) -> Label<8> {
+        // The header has it behind the one of the maker.
+        Label::decode(self.bytes[16..24].iter().copied())
     }
 
     /// The complete table, header included.
@@ -221,4 +238,16 @@ pub fn init(location: RsdpLocation) -> Result<&'static Acpi, AcpiError> {
 /// The ACPI information, once [`init`] has succeeded.
 pub fn get() -> Option<&'static Acpi> {
     ACPI.get()
+}
+
+/// Why the programs in the tables are not run in this start, if they are not: the
+/// answer is for the log.
+pub fn why_left_out() -> Option<&'static str> {
+    if boot::safe_mode() {
+        Some("this is safe mode")
+    } else if origin::start().is_some_and(|start| start.options.acpi_off) {
+        Some("this start was told to do without them (acpi=off)")
+    } else {
+        None
+    }
 }

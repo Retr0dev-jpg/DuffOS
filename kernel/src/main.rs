@@ -72,6 +72,7 @@ fn kernel_main() -> ! {
     // long.
     start::processor::start_further_processors(&handoff);
     start::processor::enumerate_pci();
+    start::acpi::start_acpi();
     usb::start();
     start::storage::start_storage_driver(handoff.live_image);
     let mut log_file = start::storage::mount_root_file_system();

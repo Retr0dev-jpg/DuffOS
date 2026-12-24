@@ -541,6 +541,7 @@ name = "duffos-kernel"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-aml",
  "duffos-boot",
  "duffos-bootui",
  "duffos-desk",

@@ -11,6 +11,7 @@ use crate::drivers::serial;
 use crate::klog::log_fail;
 use crate::mm::memmap::PhysicalMemoryMap;
 
+pub mod acpi;
 pub mod desktop;
 pub mod firmware;
 pub mod memory;

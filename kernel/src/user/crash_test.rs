@@ -19,7 +19,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use duffos_abi::{Error, test};
 use duffos_fs::WriteMode;
 
-use super::access::{copy_out, path_in};
+use super::access::{copy_out, path_in, text_in};
 use super::syscall::failed;
 use super::{Process, stress_test};
 use crate::arch::fpu;
@@ -27,7 +27,8 @@ use crate::arch::fpu;
 use crate::gui::timing;
 use crate::mm::{heap, phys};
 use crate::sync::{Mutex, SpinLock};
-use crate::{crash, firmware, fs, klog, power, task};
+use crate::klog::log_warn;
+use crate::{acpi, crash, firmware, fs, klog, power, task};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -113,6 +114,13 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 _ => return Err(Error::BadArgument),
             };
             done.map(|()| 0).ok_or(Error::NotOffered)
+        }
+        test::ACPI_RESOURCES => {
+            let name = text_in(process, a, b)?;
+            acpi::firmware::test_hooks::report(&name).map_err(|error| {
+                log_warn!("Devices of the firmware — {error}");
+                Error::Unknown
+            })
         }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);

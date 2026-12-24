@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use duffos_fs::FileSystem;
 use duffos_kcore::acpi::{Fadt, SleepType};
 
-use crate::acpi::{self, registers};
+use crate::acpi::{self, interpreter, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
@@ -185,11 +185,16 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     }
     stop_storage(action);
     stop_usb();
+    // Once nobody uses a device any more, and as long as tasks can wait for something.
+    let sleep_type = match action {
+        Action::PowerOff => prepare_firmware(),
+        Action::Reboot => None,
+    };
     stop_processors();
     stop_interrupts();
     serial::flush();
     match action {
-        Action::PowerOff => power_off(),
+        Action::PowerOff => power_off(sleep_type),
         Action::Reboot => reboot(),
     }
 }
@@ -367,6 +372,31 @@ fn stop_usb() {
     }
 }
 
+/// Tells the firmware that the computer is about to be switched off, for which it may
+/// have something to do first, and asks its tables how that is done. `None` if they do
+/// not say: then what was read out of them at the start has to do.
+fn prepare_firmware() -> Option<SleepType> {
+    let prepared = match interpreter::prepare_power_off()? {
+        Ok(prepared) => prepared,
+        Err(interpreter::Busy) => {
+            log_warn!("Preparing the firmware for power-off — a task is still using its tables; it is not told");
+            return None;
+        }
+    };
+    match prepared.told {
+        None => {}
+        Some(Ok(())) => log_ok!("Prepared the firmware for power-off (its method _PTS)"),
+        Some(Err(error)) => log_warn!("Preparing the firmware for power-off — {error}"),
+    }
+    match prepared.sleep_type {
+        Ok(sleep_type) => sleep_type,
+        Err(error) => {
+            log_warn!("Sleep type of state S5 — {error}; the one that was found at the start is used");
+            None
+        }
+    }
+}
+
 /// Halts the other processors. What still runs on them goes on on the first one,
 /// which this task is tied to.
 fn stop_processors() {
@@ -464,15 +494,16 @@ fn enable_acpi_mode(fadt: &Fadt) -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Puts the machine into ACPI sleep state S5. Returns the reason if that
-/// cannot be tried; returns `Ok` if it was tried and the machine is still on.
-fn acpi_power_off() -> Result<(), &'static str> {
+/// Puts the machine into ACPI sleep state S5 with what the tables of the firmware say is
+/// to be written for that, `sleep_type`. Returns the reason if that cannot be tried;
+/// returns `Ok` if it was tried and the machine is still on.
+fn acpi_power_off(sleep_type: Option<SleepType>) -> Result<(), &'static str> {
     let acpi = acpi::get().ok_or("there are no ACPI tables")?;
     let fadt = acpi.fadt.as_ref().ok_or("there is no FADT")?;
     if fadt.hardware_reduced {
         return Err("hardware-reduced ACPI has no PM1 registers");
     }
-    let SleepType { a, b } = acpi.soft_off.ok_or("the sleep type of state S5 is unknown")?;
+    let SleepType { a, b } = sleep_type.or(acpi.soft_off).ok_or("the sleep type of state S5 is unknown")?;
     enable_acpi_mode(fadt)?;
     let control_a = fadt.pm1a_control.as_ref().ok_or("the firmware describes no PM1 control register")?;
 
@@ -499,10 +530,10 @@ fn acpi_power_off() -> Result<(), &'static str> {
     Ok(())
 }
 
-/// Turns the computer off.
-fn power_off() -> ! {
+/// Turns the computer off. `sleep_type` is what [`prepare_firmware`] has found out.
+fn power_off(sleep_type: Option<SleepType>) -> ! {
     if !passed_over("ACPI power-off") {
-        match acpi_power_off() {
+        match acpi_power_off(sleep_type) {
             Ok(()) => log_fail!("ACPI power-off — the machine is still running"),
             Err(reason) => log_warn!("ACPI power-off — {reason}"),
         }

@@ -460,6 +460,16 @@ pub mod test {
         ask(test::WRITE_TEST_PROGRAM, path_at, path_len)
     }
 
+    /// Writes to the log what the devices with the name `name` in the tables of
+    /// the firmware use. Returns how many there are. The words `on` and `off`
+    /// before the name switch them on and off instead, and a name like `00:1f.2`
+    /// is a PCI device.
+    pub fn acpi_resources(name: &str) -> Result<u64, Error> {
+        let (name_at, name_len) = sys::span(name.as_bytes());
+        // The kernel only reads the name.
+        ask(test::ACPI_RESOURCES, name_at, name_len)
+    }
+
     /// Keeps every processor busy for `seconds` with tasks that start and end,
     /// memory and locks, and halts all but the first one `restarts` times in
     /// between and starts them again. Returns how often it was all done. A

@@ -9,6 +9,8 @@ description = "The DuffOS kernel: a single UEFI image that boots itself and runs
 # UEFI boot services bindings (GOP, memory map, configuration tables, ExitBootServices).
 uefi = { version = "0.41", default-features = false }
 duffos-abi = { path = "../crates/abi" }
+# Runs the programs in the ACPI tables.
+duffos-aml = { path = "../crates/aml" }
 duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.

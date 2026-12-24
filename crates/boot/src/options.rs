@@ -85,6 +85,9 @@ pub struct Options {
     pub choices: bool,
     /// The volume is checked even if it says that nothing is wrong with it.
     pub check: bool,
+    /// The programs in the ACPI tables of the firmware are not run (`acpi=off`), for
+    /// a computer that does not get through the start with them.
+    pub acpi_off: bool,
     /// This is the first start of a new version. If it does not get to the
     /// desktop, the computer goes back to the version that is named here.
     pub trial: Option<String>,
@@ -178,8 +181,8 @@ impl Options {
     }
 
     /// Reads the file a person has written: one line with one or more of the
-    /// words `safe`, `recovery`, `choices`, `check` and `root=...`. Large and
-    /// small letters are the same here. What only the boot manager can know is
+    /// words `safe`, `recovery`, `choices`, `check`, `acpi=off` and `root=...`.
+    /// Large and small letters are the same here. What only the boot manager can know is
     /// not taken from a file.
     pub fn from_file(bytes: &[u8]) -> Self {
         let mut options = Self::default();
@@ -201,6 +204,8 @@ impl Options {
             Wish { safe: self.safe, recovery: self.recovery, choices: self.choices } = wish;
         } else if word == "check" {
             self.check = true;
+        } else if word == "acpi=off" {
+            self.acpi_off = true;
         } else if let Some(guid) = word.strip_prefix("root=") {
             self.root = guid.parse().ok();
         } else {
@@ -218,6 +223,7 @@ impl Options {
             (self.recovery, "recovery"),
             (self.choices, "choices"),
             (self.check, "check"),
+            (self.acpi_off, "acpi=off"),
         ] {
             if is_set {
                 text.push(' ');
@@ -264,6 +270,7 @@ mod tests {
             recovery: true,
             choices: true,
             check: true,
+            acpi_off: true,
             trial: Some("0.7.0".into()),
             root: Some(Guid(core::array::from_fn(|index| index as u8 + 0xA0))),
             refused: Some("0.8.0-beta".into()),
@@ -275,7 +282,7 @@ mod tests {
         let full = full();
         assert_eq!(
             full.text(),
-            "duffos manager safe recovery choices check trial=0.7.0 root=A3A2A1A0-A5A4-A7A6-A8A9-AAABACADAEAF refused=0.8.0-beta"
+            "duffos manager safe recovery choices check acpi=off trial=0.7.0 root=A3A2A1A0-A5A4-A7A6-A8A9-AAABACADAEAF refused=0.8.0-beta"
         );
         for options in [
             Options::default(),
@@ -396,6 +403,7 @@ mod tests {
         assert_eq!(Options::from_file(b"\xFF\xFE").text(), "duffos");
         assert_eq!(Options::from_file(&[0; 600]).text(), "duffos");
         assert_eq!(Options::from_file(b"choices check").text(), "duffos choices check");
+        assert_eq!(Options::from_file(b"ACPI=Off acpi acpi=on").text(), "duffos acpi=off");
         assert_eq!(Options::from_file(b"Recovery").text(), "duffos safe recovery");
         let root = Options::from_file(b"root=ebd0a0a2-b9e5-4433-87c0-68b6b72699c7").root;
         assert_eq!(root, Some(Guid::BASIC_DATA));

@@ -45,6 +45,10 @@
 //!   before that too. Two disks are never held at once. A disk comes before the
 //!   controller that it shares with others (`nvme`). Whoever asks the firmware for
 //!   something (`firmware`) writes that to a file first.
+//! * The tables of the firmware (`acpi`) before everything their programs reach:
+//!   the configuration of the PCI devices (`pci-config`), the clock
+//!   (`cmos-ports`), the page tables. Whoever has it runs a program that nobody
+//!   here has seen, so nothing else is asked for meanwhile.
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
 //!   since a stick that is plugged in becomes one, and before a disk; a disk
 //!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
@@ -129,13 +133,15 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 13] = [
+const RULES: [&[&str]; 15] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],
     &["firmware", "root-volume"],
+    &["acpi", "pci-config"],
+    &["acpi", "cmos-ports"],
     &["usb-ports", "disks"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "usb-input", "input-queue", "scheduler"],
