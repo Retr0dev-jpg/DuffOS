@@ -328,6 +328,8 @@ mod tests {
             lid: PowerAction::ShutDown,
             volume: 0,
             muted: true,
+            battery_percentage: true,
+            brightness: Some(60),
             ..before
         };
         let mut values = BTreeMap::new();

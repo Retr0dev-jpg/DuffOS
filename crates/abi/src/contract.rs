@@ -35,10 +35,11 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo, NeighbourRecord,
-    NetInfo, PingReply, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord,
-    ThreadSpec, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard, disk, drag, ended, event, layout, level, log,
-    net, note, notify, power, random, sound, task, test, thread, window,
+    Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo,
+    NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
+    SystemState, TaskList, TaskRecord, ThreadSpec, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard, disk,
+    drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random, sound, task, test,
+    thread, window,
 };
 
 /// A system call.
@@ -313,7 +314,15 @@ pub const NUMBERS: &[Number] = numbers! {
     // The network.
     2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
     // Power.
-    2 => [window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR],
+    2 => [
+        window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
+        energy::HAS_BATTERY, energy::PLUGGED_IN, energy::HAS_LID, energy::LID_CLOSED, energy::HAS_BRIGHTNESS,
+        energy::CAN_SLEEP, energy::CAN_SLEEP_DEEP, energy::HAS_SPEED, energy::HAS_BUTTON,
+        energy::BATTERY_PRESENT, energy::BATTERY_CRITICAL,
+        energy::CHARGE_UNKNOWN, energy::CHARGE_DISCHARGING, energy::CHARGE_CHARGING, energy::CHARGE_FULL,
+        energy::CHARGE_HOLDING, energy::NOT_KNOWN, energy::NO_TEMPERATURE,
+        power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
+    ],
     // The desktop.
     2 => [window::SCALE, event::APPEARANCE, notify::INFO, notify::WARNING, notify::PROBLEM],
     // Sound.
@@ -409,5 +418,15 @@ pub const RECORDS: &[Record] = records! {
     2 => StreamState { played: u64, missed: u64, queued: u32, ahead: u32, level: u32, flags: u32 },
     2 => SoundRecord {
         kind: u32, flags: u32, program: u32, level: u32, name_len: u32, reserved: u32, name: [u8; 104],
+    },
+    // Power.
+    2 => PowerInfo {
+        flags: u32, batteries: u32, percent: u32, charge: u32, minutes: u32, rate_mw: u32, brightness: u32,
+        temperature: i32, critical: i32, speed: u32, sleeps: u32, slept_seconds: u32,
+    },
+    2 => BatteryInfo {
+        flags: u32, charge: u32, percent: u32, rate_mw: u32, remaining_mwh: u32, full_mwh: u32, design_mwh: u32,
+        voltage_mv: u32, cycles: u32, name_len: u32, model_len: u32, maker_len: u32, name: [u8; 8], model: [u8; 32],
+        maker: [u8; 32],
     },
 };

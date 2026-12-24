@@ -302,6 +302,12 @@ pub struct Settings {
     pub volume: u8,
     /// Nothing is heard, whatever the volume is.
     pub muted: bool,
+    /// How full the battery is stands in per cent beside its sign in the
+    /// taskbar.
+    pub battery_percentage: bool,
+    /// How bright the screen is to be, in per cent of the brightest; `None`
+    /// leaves it as the firmware has made it.
+    pub brightness: Option<u8>,
 }
 
 impl Settings {
@@ -327,6 +333,8 @@ impl Settings {
         lid: PowerAction::Nothing,
         volume: 60,
         muted: false,
+        battery_percentage: false,
+        brightness: None,
     };
 }
 
@@ -357,7 +365,7 @@ impl Default for Settings {
 }
 
 /// What the registry says where the system is to choose the size of the
-/// screen, or how large everything on it is drawn.
+/// screen, or how large everything on it is drawn, or how bright it is.
 pub const AUTOMATIC: &str = "automatic";
 
 #[cfg(test)]
@@ -401,6 +409,7 @@ mod tests {
         assert_eq!(defaults.processors, 0);
         assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
         assert_eq!((defaults.volume, defaults.muted), (60, false));
+        assert_eq!((defaults.battery_percentage, defaults.brightness), (false, None));
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }

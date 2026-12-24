@@ -1,0 +1,12 @@
+[package]
+name = "duffos-power"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What DuffOS says about the battery, the plug, the temperature and the brightness of the screen, and the words for it."
+
+[dependencies]
+# How it crosses the border to the programs.
+duffos-abi = { path = "../abi" }
+# The words of the sign in the taskbar, of the page in the settings and of the command.
+duffos-lang = { path = "../lang" }

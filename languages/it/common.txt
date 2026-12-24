@@ -361,6 +361,32 @@
 "connected" = "connesso"
 "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" = "DuffOS non ha un driver per il Wi-Fi; raggiunge una rete soltanto con un cavo"
 
+# --- The battery and the temperature ----------------------------------------------
+
+"Battery: {level}" = "Batteria: {level}"
+"no values" = "nessun dato"
+# What stands behind the per cent: "87 %, 3 h 20 min left".
+"{percent} %, {time} left" = "{percent} %, ancora {time}"
+"{percent} %, charging, {time} until full" = "{percent} %, in carica, piena tra {time}"
+"{percent} %, charging" = "{percent} %, in carica"
+"{percent} %, plugged in" = "{percent} %, alimentatore collegato"
+# What a battery holds, and what it held when it was new.
+"{full} Wh of {design} Wh when new" = "{full} Wh, da nuova {design} Wh"
+"{full} Wh" = "{full} Wh"
+"{design} Wh when new" = "{design} Wh da nuova"
+"{battery}, 1 charge" = "{battery}, 1 carica"
+"{battery}, {count} charges" = "{battery}, {count} cariche"
+# What it calls itself, and who made it.
+"of an unknown maker" = "di un produttore sconosciuto"
+"by {maker}" = "di {maker}"
+"{model} by {maker}" = "{model} di {maker}"
+"1 degree" = "1 grado"
+"{degrees} degrees" = "{degrees} gradi"
+
+"Battery" = "Batteria"
+"Brightness" = "Luminosità"
+"Temperature" = "Temperatura"
+
 # --- The layouts of the keyboard --------------------------------------------------
 
 "US" = "Stati Uniti"

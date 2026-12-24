@@ -658,15 +658,18 @@ pub const DISK_LOCK_INFO: u64 = 235;
 
 // Power.
 
-/// `(address of a record)`: what the computer runs on, how full its batteries
-/// are, how warm it is, and what it can do: sleep, change the brightness of
-/// the screen.
+/// `(*mut PowerInfo, its length)`: what the computer runs on, how full its
+/// batteries are, how warm it is, and what it can do: sleep, change the
+/// brightness of the screen. Writes as much of the record as there is room for
+/// and answers how long the whole is. Never waits: it is what was read last.
 pub const POWER_INFO: u64 = 240;
-/// `(battery, address of a record)`: one battery, counted from zero.
-/// [`super::Error::NotFound`] behind the last one.
+/// `(battery, *mut BatteryInfo, its length)`: one battery, counted from zero:
+/// as [`POWER_INFO`] does. [`super::Error::NotFound`] behind the last one.
 pub const BATTERY_INFO: u64 = 241;
 /// `(what, value)`: programs of the system only: changes the brightness of
-/// the screen, or has the batteries looked at now.
+/// the screen, or has the batteries looked at now ([`super::power_control`]).
+/// It is done when the call is over. [`super::Error::NotOffered`] on a computer
+/// that has nothing of the kind.
 pub const POWER_CONTROL: u64 = 242;
 
 // The network with addresses of both kinds, of four bytes and of sixteen. The

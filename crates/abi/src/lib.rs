@@ -70,6 +70,7 @@
 #![no_std]
 
 mod audio;
+mod battery;
 pub mod call;
 pub mod contract;
 mod desktop;
@@ -84,6 +85,7 @@ mod threads;
 mod time;
 
 pub use audio::*;
+pub use battery::*;
 pub use desktop::*;
 pub use disks::*;
 pub use error::*;
@@ -138,6 +140,8 @@ mod tests {
         assert_eq!(size_of::<ExitInfo>(), 4 * 4 + 160);
         assert_eq!(size_of::<WindowInfo>(), 4 * 4 + 8);
         assert_eq!(size_of::<WindowSpec>(), 8 + 6 * 4);
+        assert_eq!(size_of::<PowerInfo>(), 12 * 4);
+        assert_eq!(size_of::<BatteryInfo>(), 12 * 4 + 8 + 2 * 32);
         assert_eq!(size_of::<Appearance>(), 4 * 4 + 16);
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
         assert_eq!(size_of::<SystemState>(), 2 * 4);
