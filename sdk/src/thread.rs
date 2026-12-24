@@ -16,8 +16,10 @@
 //! doing; and when any of them panics or does what it may not do. None can be ended from
 //! outside: one that is to stop has to look whether it is.
 //!
-//! A window belongs to the thread that has opened it. The others tell that one what there is to
-//! show, through a [`channel`](crate::sync::channel) for instance; the compiler sees to it.
+//! A window belongs to the thread that has opened it; the compiler sees to it. The others tell
+//! that one what there is to show: through a [`channel`](crate::sync::channel) for instance, and
+//! that something is there with `Window::poster`, because a thread that waits for what happens to
+//! a window does not wait for a channel.
 //!
 //! The registers `fs` and `gs` are not the program's: the first one says for each thread where
 //! it finds what [`current`] knows.

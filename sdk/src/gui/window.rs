@@ -13,6 +13,38 @@
 //! shares no memory with anybody. A program whose window is very large and
 //! changes in small places can do without a picture of all of it
 //! ([`Window::draw_part`]).
+//!
+//! # Several windows
+//!
+//! That window is the main window of the program: it is there for as long as the
+//! program runs. The program can open more while it runs ([`Window::open_new`]),
+//! and closes each by letting go of it. A program whose note names no window can
+//! do so, too: the first one that it opens is its main window from then on.
+//!
+//! ```ignore
+//! let main = Window::open()?;
+//! let colours = Window::open_new(&Spec::new(tr("Colours"), (200, 320)).tool())?;
+//! loop {
+//!     match next_event(&[&main, &colours], None) {
+//!         // The system wants the program to end, whichever window hears of it first.
+//!         Some((_, WindowEvent::Close)) => return,
+//!         Some((window, event)) if window == colours.id() => { /* ... */ }
+//!         Some((_, event)) => { /* ... */ }
+//!         None => {}
+//!     }
+//! }
+//! ```
+//!
+//! Events are taken by one thread for all windows ([`next_event`]), or by each for
+//! its own ([`Window::next_event`]), but not both ways at once: what one has taken
+//! no other one gets. A dialog and the file picker look after the window that they
+//! are in, and nothing happens in the others until the user has answered. They
+//! keep what the user did there; the system does not take the program for one
+//! that has stopped working.
+//!
+//! A window belongs to the thread that has opened it. Any other thread can tell that
+//! one something, with a number that comes among the events of the window
+//! ([`Window::poster`]): that it is done with what it was doing, for instance.
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
@@ -20,17 +52,18 @@ use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use duffos_abi::{self as abi, Error, FOREVER, WindowInfo, call};
+use duffos_abi::{self as abi, Error, FOREVER, WindowInfo, WindowSpec, call};
 use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::{self, PixelLayout};
 use duffos_gfx::controls::{self, Clipboard};
 use duffos_gfx::font;
+use duffos_gfx::icons::Icon;
 use duffos_gfx::menu::{self, MenuItem};
 use duffos_gfx::painter::Painter;
 use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
 
-use crate::drag::Effect;
+use crate::drag::{Carried, Effect};
 use crate::{appearance, clipboard, fs, sys};
 
 /// A picture of a part of the client area that is larger than this many
@@ -78,9 +111,59 @@ impl Surface {
     }
 }
 
-/// The window of this program.
+/// What a window is to be like that a program opens while it runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spec<'a> {
+    title: &'a str,
+    size: (usize, usize),
+    min_size: (usize, usize),
+    tool: bool,
+}
+
+impl<'a> Spec<'a> {
+    /// A window with a client area of `size`, or as much of it as the screen has room for. An
+    /// empty title stands for the name of the program.
+    pub fn new(title: &'a str, size: (usize, usize)) -> Self {
+        Self { title, size, min_size: (0, 0), tool: false }
+    }
+
+    /// The user cannot make the client area smaller than this. The system has a limit of its
+    /// own if the program names none.
+    pub fn min_size(self, min_size: (usize, usize)) -> Self {
+        Self { min_size, ..self }
+    }
+
+    /// The window is a tool of the main window: it stays in front of that one, leaves the
+    /// screen with it and has no button of its own on the taskbar. It can only be opened when
+    /// the main window is there.
+    pub fn tool(self) -> Self {
+        Self { tool: true, ..self }
+    }
+
+    fn record(&self) -> WindowSpec {
+        let (title, title_len) = sys::span(self.title.as_bytes());
+        // What does not fit is larger than any screen, and the system says so.
+        let side = |side: usize| u32::try_from(side).unwrap_or(u32::MAX);
+        WindowSpec {
+            title,
+            title_len: side(title_len as usize),
+            flags: if self.tool { abi::window::OPEN_TOOL } else { 0 },
+            width: side(self.size.0),
+            height: side(self.size.1),
+            min_width: side(self.min_size.0),
+            min_height: side(self.min_size.1),
+        }
+    }
+}
+
+/// A window of this program.
 pub struct Window {
     id: u32,
+    /// What the calls about it name it by: its number, or zero for the one that the program
+    /// has from its start.
+    number: u32,
+    /// The program has opened it while it ran, and closes it with this value.
+    closes: bool,
     /// Colour of the client area where the program has not drawn yet.
     background: Cell<u32>,
     /// The change in how things are to look ([`appearance::changes`]) that
@@ -98,22 +181,97 @@ pub struct Window {
     cursor: Cell<Cursor>,
 }
 
-/// Asks the system about the window of this program.
-fn info() -> Result<WindowInfo, Error> {
+/// Asks the system about the window with this number, or about the main window by zero.
+fn info(number: u32) -> Result<WindowInfo, Error> {
     let mut info = WindowInfo::default();
     // SAFETY: the kernel writes one `WindowInfo` to the address, which is
     // that of a `WindowInfo` of this function.
-    unsafe { sys::ask(call::WINDOW_INFO, [(&raw mut info) as u64, 0, 0, 0, 0, 0]) }?;
+    unsafe { sys::ask(sys::about_window(call::WINDOW_INFO, number), [(&raw mut info) as u64, 0, 0, 0, 0, 0]) }?;
     Ok(info)
 }
 
-/// Makes a call that tells the system something about the window and has
-/// nothing to answer. An error means that the program is being ended, or
-/// has no window: there is nothing to do about either here.
-fn tell(number: u64, arguments: [u64; 6]) {
-    // SAFETY: the callers hand over numbers, or addresses of memory that
-    // is theirs and that the kernel only reads.
-    let _ = unsafe { sys::ask(number, arguments) };
+/// Makes a call that waits for an event, for up to `milliseconds`. Returns what the system
+/// answered and the event, if this program knows the kind.
+fn ask_event(number: u64, milliseconds: u64) -> Result<(u64, Option<WindowEvent>), Error> {
+    let mut record = [0u8; RECORD_BYTES];
+    let (at, _) = sys::span_mut(&mut record);
+    // SAFETY: the kernel writes one record to the address, which
+    // is that of `record`.
+    let answer = unsafe { sys::ask(number, [at, milliseconds, 0, 0, 0, 0]) }?;
+    Ok((answer, WindowEvent::from_bytes(&record)))
+}
+
+/// What the system is asked to wait for if a program wants to wait for `timeout_ms` at most.
+fn at_most(timeout_ms: u64) -> u64 {
+    timeout_ms.min(FOREVER - 1)
+}
+
+/// Waits for the next event of any of the windows of this program, `timeout_ms` milliseconds at
+/// most (without a limit, if that is `None`). Returns the number of the window it is about
+/// ([`Window::id`]). What has happened first comes first.
+///
+/// `windows` are those that the program knows of. If it has opened another one, or let go of one
+/// a moment ago, what happens to that comes as well, with its number.
+///
+/// [`WindowEvent::Close`] means that the program is to end, whichever window it comes for;
+/// [`WindowEvent::CloseRequest`] only that this one is to be closed.
+pub fn next_event(windows: &[&Window], timeout_ms: Option<u64>) -> Option<(u32, WindowEvent)> {
+    for window in windows {
+        if let Some(event) = window.put_back.borrow_mut().pop_front() {
+            return Some((window.id, event));
+        }
+    }
+    loop {
+        match ask_event(call::WINDOW_EVENT_ANY, timeout_ms.map_or(FOREVER, at_most)) {
+            Ok((number, Some(event))) => {
+                let number = number as u32;
+                return Some((number, heard(windows.iter().copied().find(|window| window.id == number), event)));
+            }
+            // An event of a kind this program does not know: the
+            // next one, then.
+            Ok((_, None)) => {}
+            Err(Error::TimedOut) => return None,
+            // No window any more, or the program is being ended.
+            Err(_) => return Some((windows.first().map_or(0, |window| window.id), WindowEvent::Close)),
+        }
+    }
+}
+
+/// An event as the program is told of it.
+fn heard(window: Option<&Window>, event: WindowEvent) -> WindowEvent {
+    if event != WindowEvent::Appearance {
+        return event;
+    }
+    // Things are to look otherwise. A program that hears of another size draws everything
+    // again, and that is all there is to do.
+    appearance::refresh();
+    if let Some(window) = window {
+        window.follow_look();
+        crate::test_line!(
+            "window",
+            "{} is told of change {} in how things are to look: {}",
+            window.id,
+            appearance::changes(),
+            appearance::look()
+        );
+    }
+    WindowEvent::Resized
+}
+
+/// The way to a window from any thread of the program.
+#[derive(Clone, Copy, Debug)]
+pub struct Poster {
+    number: u32,
+}
+
+impl Poster {
+    /// Puts a value among the events of the window, as [`WindowEvent::Posted`]. It means what the
+    /// program wants it to. None gets lost: [`Error::Busy`] says that as many wait there as
+    /// there can be ([`abi::window::MAX_POSTED`]), and [`Error::NoWindow`] that the window is
+    /// closed.
+    pub fn post(self, value: u64) -> Result<(), Error> {
+        sys::ask_plain(sys::about_window(call::WINDOW_POST, self.number), [value, 0, 0, 0, 0, 0]).map(|_| ())
+    }
 }
 
 /// Reads the font file of a height. The drawing asks for it when the first
@@ -137,7 +295,32 @@ impl Window {
         // Before anything about the window is asked: a program that does not
         // want to know how things are to look gets a light one.
         appearance::refresh();
-        let info = info().ok()?;
+        Self::with(0, false).ok()
+    }
+
+    /// Opens another window, in front of the others and with the keyboard. It is closed when
+    /// the program lets go of it, and with the program at the latest.
+    ///
+    /// For a program whose note names no window this is the way to its first one. That is its
+    /// main window then, which stays until the program ends.
+    ///
+    /// [`Error::TooManyWindows`]: the program has [`abi::window::MAX_WINDOWS`], or all programs
+    /// together have as many as the system lets them. A program should be able to go on without
+    /// the window that it does not get.
+    pub fn open_new(spec: &Spec<'_>) -> Result<Rc<Self>, Error> {
+        let record = spec.record();
+        let arguments = [(&raw const record) as u64, size_of::<WindowSpec>() as u64, 0, 0, 0, 0];
+        // SAFETY: the kernel only reads the record and the title that it names.
+        let number = unsafe { sys::ask(call::WINDOW_OPEN, arguments) }? as u32;
+        appearance::refresh();
+        let window = Self::with(number, true)?;
+        window.title.replace(String::from(spec.title));
+        Ok(window)
+    }
+
+    /// What this program knows of the window that the calls name `number`.
+    fn with(number: u32, closes: bool) -> Result<Rc<Self>, Error> {
+        let info = info(number)?;
         color::set_layout(PixelLayout::unpack(info.layout));
         font::on_missing(read_font);
         controls::use_clipboard(Clipboard {
@@ -146,8 +329,10 @@ impl Window {
             has_text: clipboard::has_text,
         });
         let (width, height) = (info.width as usize, info.height as usize);
-        Some(Rc::new(Self {
+        Ok(Rc::new(Self {
             id: info.id,
+            number,
+            closes,
             background: Cell::new(info.background),
             look: Cell::new(appearance::changes()),
             // The copy is made when the program first draws into it: a
@@ -168,9 +353,23 @@ impl Window {
         }))
     }
 
+    /// Makes a call that tells the system something about the window and has
+    /// nothing to answer. An error means that the program is being ended, or
+    /// has no window: there is nothing to do about either here.
+    fn tell(&self, number: u64, arguments: [u64; 6]) {
+        // SAFETY: the callers hand over numbers, or addresses of memory that
+        // is theirs and that the kernel only reads.
+        let _ = unsafe { sys::ask(sys::about_window(number, self.number), arguments) };
+    }
+
     /// The number of the window, as the log names it.
     pub fn id(&self) -> u32 {
         self.id
+    }
+
+    /// The way to this window for the other threads of the program.
+    pub fn poster(&self) -> Poster {
+        Poster { number: self.number }
     }
 
     /// Brings the window to the front, also back from where it was put
@@ -192,12 +391,12 @@ impl Window {
         }
         *self.title.borrow_mut() = String::from(title);
         let (at, length) = sys::span(title.as_bytes());
-        tell(call::WINDOW_SET_TITLE, [at, length, 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET_TITLE, [at, length, 0, 0, 0, 0]);
     }
 
     /// Width and height of the client area in pixels, as it is now.
     pub fn size(&self) -> (usize, usize) {
-        if let Ok(info) = info() {
+        if let Ok(info) = info(self.number) {
             self.size.set((info.width as usize, info.height as usize));
         }
         self.size.get()
@@ -207,7 +406,7 @@ impl Window {
     /// asks before it ends such a program.
     pub fn set_unsaved(&self, unsaved: bool) {
         if self.unsaved.replace(unsaved) != unsaved {
-            tell(call::WINDOW_SET, [abi::window::UNSAVED, unsaved as u64, 0, 0, 0, 0]);
+            self.tell(call::WINDOW_SET, [abi::window::UNSAVED, unsaved as u64, 0, 0, 0, 0]);
         }
     }
 
@@ -219,7 +418,7 @@ impl Window {
     /// Chooses the shape of the pointer over the client area.
     pub fn set_cursor(&self, cursor: Cursor) {
         if self.cursor.replace(cursor) != cursor {
-            tell(call::WINDOW_SET, [abi::window::CURSOR, cursor.number() as u64, 0, 0, 0, 0]);
+            self.tell(call::WINDOW_SET, [abi::window::CURSOR, cursor.number() as u64, 0, 0, 0, 0]);
         }
     }
 
@@ -228,7 +427,7 @@ impl Window {
     /// [`crate::drag`]. The answer of a window is [`Effect::Nothing`] each
     /// time the pointer comes over it, until the program says otherwise.
     pub fn answer_drop(&self, effect: Effect) {
-        tell(call::WINDOW_SET, [abi::window::DROP, crate::drag::effect_number(effect), 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET, [abi::window::DROP, crate::drag::effect_number(effect), 0, 0, 0, 0]);
     }
 
     /// Asks the system for another size of the client area. The system
@@ -237,7 +436,7 @@ impl Window {
     /// [`WindowEvent::Resized`], and [`Window::size`] says what it got.
     pub fn ask_size(&self, width: usize, height: usize) {
         let value = ((width as u64) << 32) | (height as u64 & 0xffff_ffff);
-        tell(call::WINDOW_SET, [abi::window::SIZE, value, 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET, [abi::window::SIZE, value, 0, 0, 0, 0]);
     }
 
     /// Has the background go with the colours the program draws with. A
@@ -248,7 +447,7 @@ impl Window {
     fn follow_look(&self) {
         let changes = appearance::changes();
         if self.look.replace(changes) != changes
-            && let Ok(info) = info()
+            && let Ok(info) = info(self.number)
         {
             self.background.set(info.background);
         }
@@ -273,7 +472,7 @@ impl Window {
             return;
         }
         let pixels = surface.pixels.as_ptr() as u64;
-        tell(
+        self.tell(
             call::WINDOW_DRAW,
             [pixels, surface.width as u64, changed.x as u64, changed.y as u64, changed.w as u64, changed.h as u64],
         );
@@ -301,7 +500,7 @@ impl Window {
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
             paint(&mut painter);
         }
-        tell(
+        self.tell(
             call::WINDOW_DRAW_PART,
             [pixels.as_ptr() as u64, rect.x as u64, rect.y as u64, rect.w as u64, rect.h as u64, 0],
         );
@@ -310,61 +509,51 @@ impl Window {
         }
     }
 
+    /// Begins to carry something from this window: see [`crate::drag::begin`].
+    pub fn begin_drag(&self, carried: &Carried, icon: Icon, label: &str) -> bool {
+        crate::drag::begin_from(self.number, carried, icon, label)
+    }
+
+    /// What is carried over this window, or was last let go on it: see
+    /// [`crate::drag::carried`].
+    pub fn carried(&self) -> Option<Carried> {
+        crate::drag::carried_over(self.number)
+    }
+
     /// Asks the desktop to show a menu with its top-left corner at `(x, y)`
     /// of the client area. The answer arrives as [`WindowEvent::Menu`].
     pub fn popup_menu(&self, x: i32, y: i32, items: Vec<MenuItem>) {
         let bytes = menu::encode(&items);
         let (at, length) = sys::span(&bytes);
-        tell(call::WINDOW_MENU, [x as i64 as u64, y as i64 as u64, at, length, 0, 0]);
+        self.tell(call::WINDOW_MENU, [x as i64 as u64, y as i64 as u64, at, length, 0, 0]);
     }
 
     /// Asks the program itself to close the window, the way the close
     /// button does: the request arrives as [`WindowEvent::CloseRequest`].
     pub fn request_close(&self) {
-        tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_REQUEST, 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_REQUEST, 0, 0, 0, 0]);
     }
 
     /// The program tells that it is asking the user what to do with unsaved
     /// work before it closes.
     pub fn close_prompting(&self) {
-        tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_PROMPTING, 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_PROMPTING, 0, 0, 0, 0]);
     }
 
     /// The program tells that the user decided to keep the window open.
     pub fn close_declined(&self) {
-        tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_DECLINED, 0, 0, 0, 0]);
+        self.tell(call::WINDOW_SET, [abi::window::CLOSE, abi::window::CLOSE_DECLINED, 0, 0, 0, 0]);
     }
 
     /// Asks the system for the next event and waits up to `milliseconds`
     /// for one.
-    fn ask_event(&self, milliseconds: u64) -> Option<WindowEvent> {
+    fn wait_event(&self, milliseconds: u64) -> Option<WindowEvent> {
         loop {
-            let mut record = [0u8; RECORD_BYTES];
-            let (at, _) = sys::span_mut(&mut record);
-            // SAFETY: the kernel writes one record to the address, which
-            // is that of `record`.
-            match unsafe { sys::ask(call::WINDOW_EVENT, [at, milliseconds, 0, 0, 0, 0]) } {
-                Ok(_) => match WindowEvent::from_bytes(&record) {
-                    // Things are to look otherwise. A program that hears
-                    // of another size draws everything again, and that is
-                    // all there is to do.
-                    Some(WindowEvent::Appearance) => {
-                        appearance::refresh();
-                        self.follow_look();
-                        crate::test_line!(
-                            "window",
-                            "{} is told of change {} in how things are to look: {}",
-                            self.id,
-                            appearance::changes(),
-                            appearance::look()
-                        );
-                        return Some(WindowEvent::Resized);
-                    }
-                    Some(event) => return Some(event),
-                    // An event of a kind this program does not know: the
-                    // next one, then.
-                    None => continue,
-                },
+            match ask_event(sys::about_window(call::WINDOW_EVENT, self.number), milliseconds) {
+                Ok((_, Some(event))) => return Some(heard(Some(self), event)),
+                // An event of a kind this program does not know: the
+                // next one, then.
+                Ok((_, None)) => {}
                 Err(Error::TimedOut) => return None,
                 // No window any more, or the program is being ended.
                 Err(_) => return Some(WindowEvent::Close),
@@ -377,7 +566,7 @@ impl Window {
         if let Some(event) = self.put_back.borrow_mut().pop_front() {
             return event;
         }
-        self.ask_event(FOREVER).unwrap_or(WindowEvent::Close)
+        self.wait_event(FOREVER).unwrap_or(WindowEvent::Close)
     }
 
     /// Waits for the next event like [`Self::next_event`], but not longer
@@ -386,7 +575,7 @@ impl Window {
         if let Some(event) = self.put_back.borrow_mut().pop_front() {
             return Some(event);
         }
-        self.ask_event(timeout_ms.min(FOREVER - 1))
+        self.wait_event(at_most(timeout_ms))
     }
 
     /// Takes the next event if one is queued already.
@@ -414,11 +603,11 @@ impl Window {
             .iter()
             .any(|event| matches!(event, WindowEvent::Close | WindowEvent::CloseRequest));
         // SAFETY: the call takes no address.
-        let queued = unsafe { sys::ask(call::WINDOW_INTERRUPT, [0; 6]) };
+        let queued = unsafe { sys::ask(sys::about_window(call::WINDOW_INTERRUPT, self.number), [0; 6]) };
         put_back || !matches!(queued, Ok(0))
     }
 
-    /// What the program was to open when it was started again while this
+    /// What the program was to open when it was started again while its main
     /// window was there: asked for after [`WindowEvent::Again`]. A program
     /// that may have several windows is never told; one with a single
     /// window (`single = yes` in its note) is brought to the front by the
@@ -438,6 +627,15 @@ impl Window {
                 return String::from_utf8(buffer).ok();
             }
             buffer.resize(length, 0);
+        }
+    }
+}
+
+impl Drop for Window {
+    fn drop(&mut self) {
+        if self.closes {
+            // The system keeps the main window, also of a program that has opened it itself.
+            self.tell(call::WINDOW_CLOSE, [0; 6]);
         }
     }
 }

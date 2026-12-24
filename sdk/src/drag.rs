@@ -32,6 +32,9 @@
 //!
 //! Only the program whose window the pointer is over, and after the button
 //! was let go the one that was given the things, can read what is carried.
+//!
+//! The functions here are about the main window of a program. One with several
+//! windows asks each of them (`Window::begin_drag`, `Window::carried`).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -140,6 +143,12 @@ pub(crate) fn fitted_label(label: &str) -> &str {
 /// not, everything is as it was.
 #[cfg(feature = "gui")]
 pub fn begin(carried: &Carried, icon: duffos_gfx::icons::Icon, label: &str) -> bool {
+    begin_from(0, carried, icon, label)
+}
+
+/// Begins to carry something from the window that the calls name `window`.
+#[cfg(feature = "gui")]
+pub(crate) fn begin_from(window: u32, carried: &Carried, icon: duffos_gfx::icons::Icon, label: &str) -> bool {
     let bytes = carried.bytes();
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
         return false;
@@ -148,14 +157,19 @@ pub fn begin(carried: &Carried, icon: duffos_gfx::icons::Icon, label: &str) -> b
     let (label_at, label_length) = sys::span(fitted_label(label).as_bytes());
     let arguments = [carried.kind(), at, length, u64::from(icon.number()), label_at, label_length];
     // SAFETY: the kernel only reads the bytes and the label.
-    unsafe { sys::ask(call::DRAG_BEGIN, arguments) }.is_ok()
+    unsafe { sys::ask(sys::about_window(call::DRAG_BEGIN, window), arguments) }.is_ok()
 }
 
 /// What is carried over the window of this program, or was last let go on
 /// it. `None` if that is nothing, as it is for every program whose window
 /// the pointer is not over.
 pub fn carried() -> Option<Carried> {
-    let what = sys::ask_plain(call::DRAG_KIND, [0; 6]).unwrap_or(kind::NONE);
+    carried_over(0)
+}
+
+/// What is carried over the window that the calls name `window`.
+pub(crate) fn carried_over(window: u32) -> Option<Carried> {
+    let what = sys::ask_plain(sys::about_window(call::DRAG_KIND, window), [0; 6]).unwrap_or(kind::NONE);
     if what == kind::NONE {
         return None;
     }
@@ -164,7 +178,7 @@ pub fn carried() -> Option<Carried> {
         let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
         // SAFETY: the kernel writes at most `buffer_len` bytes to the
         // buffer, which is this function's.
-        let length = unsafe { sys::ask(call::DRAG_READ, [buffer_at, buffer_len, 0, 0, 0, 0]) }.ok()? as usize;
+        let length = unsafe { sys::ask(sys::about_window(call::DRAG_READ, window), [buffer_at, buffer_len, 0, 0, 0, 0]) }.ok()? as usize;
         if length <= buffer.len() {
             buffer.truncate(length);
             return Carried::from_bytes(what, &buffer);

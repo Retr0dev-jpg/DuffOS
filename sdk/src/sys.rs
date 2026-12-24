@@ -56,6 +56,13 @@ pub fn ask_plain(number: u64, arguments: [u64; 6]) -> Result<u64, Error> {
     unsafe { ask(number, arguments) }
 }
 
+/// The number for a call that is about a window of the program: about the one with the number
+/// `window`, or about the main window by zero.
+#[inline]
+pub fn about_window(number: u64, window: u32) -> u64 {
+    number | u64::from(window) << 32
+}
+
 /// The two registers that pass a text or a row of bytes the kernel only
 /// reads.
 #[inline]
