@@ -335,8 +335,9 @@ impl fmt::Display for Refusal {
 }
 
 /// What an installation will do, once [`check`] has found that it can be
-/// done.
+/// done. Nobody else can make one, so nothing is installed that was not checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Plan {
     /// The folder the program will be in.
     pub folder: String,
