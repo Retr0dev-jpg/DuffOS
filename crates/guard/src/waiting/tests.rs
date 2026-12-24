@@ -1,12 +1,21 @@
 use std::format;
 use std::vec::Vec;
 
+use duffos_gfx::canvas::Rect;
 use duffos_gfx::icons::{Icon, PEOPLE};
+use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 use super::*;
 use crate::asks::Asks;
-use crate::panel::PanelUser;
+use crate::panel::{Panel, PanelUser, Step, Whose};
 use crate::testing::Chance;
+
+const ENTER: KeyEvent = KeyEvent {
+    key: Key::Enter,
+    pressed: true,
+    modifiers: Modifiers { shift: false, ctrl: false, alt: false },
+    character: None,
+};
 
 fn permission(program: &str) -> Question {
     Question::Permission {
@@ -129,6 +138,85 @@ fn who_is_gone_gets_and_says_nothing() {
     waiting.judge(gone, Verdict::Taken);
     assert_eq!(waiting.take_answer(gone), None);
     assert_eq!((waiting.take_answer(next), waiting.take_verdict(next)), (None, None));
+}
+
+fn wrong(waiting: &mut Waiting, number: u32, answer: Answer, until_ms: u64) {
+    waiting.answer(number, answer);
+    waiting.take_answer(number);
+    waiting.judge(number, Verdict::Wrong { until_ms });
+}
+
+fn password_of(user: u16) -> Answer {
+    // Somebody without a password answers with an empty one. Here it only matters who.
+    let person = PanelUser { number: user, name: "Anna".into(), picture: PEOPLE[0], has_password: false };
+    let mut panel = Panel::new(Question::Unlock { user: person }, Rect::new(0, 0, 800, 600), 0);
+    match panel.key(&ENTER, 1000) {
+        Step::Answered(answer) => answer,
+        step => panic!("{step:?}"),
+    }
+}
+
+#[test]
+fn who_has_to_wait_waits_on_when_the_question_comes_back_or_is_asked_anew() {
+    let mut waiting = Waiting::new();
+    let first = waiting.ask(unlock()).unwrap();
+    assert_eq!(waiting.waits(first), []);
+    wrong(&mut waiting, first, password_of(1), 5000);
+    wrong(&mut waiting, first, password_of(3), 7000);
+    wrong(&mut waiting, first, password_of(1), 9000);
+    assert_eq!(waiting.waits(first), [(3, 7000), (1, 9000)]);
+    // Called off, and asked again.
+    waiting.withdraw(first);
+    assert_eq!(waiting.waits(first), []);
+    let second = waiting.ask(unlock()).unwrap();
+    assert_eq!(waiting.waits(second), [(3, 7000), (1, 9000)]);
+    // Known from before the start of the computer.
+    waiting.wait(3, 100);
+    assert_eq!(waiting.waits(second), [(1, 9000), (3, 100)]);
+}
+
+#[test]
+fn a_wrong_present_password_is_a_matter_of_its_own_question() {
+    let mut waiting = Waiting::new();
+    waiting.wait(0, 4000);
+    let new = |name: &str| Question::NewPassword { whose: Whose::User(name.into()), old: true };
+    let number = waiting.ask(new("Anna")).unwrap();
+    // What the disk has to wait for is nothing to Anna.
+    assert_eq!(waiting.waits(number), [(0, 0)]);
+    wrong(&mut waiting, number, Answer::OtherUser, 6000);
+    assert_eq!(waiting.waits(number), [(0, 6000)]);
+    // And hers is nothing to the disk, nor to Eve.
+    let disk = waiting.ask(Question::Disk { label: "DuffOS".into() }).unwrap();
+    assert_eq!(waiting.waits(disk), [(0, 4000)]);
+    let other = waiting.ask(new("Eve")).unwrap();
+    assert_eq!(waiting.waits(other), [(0, 0)]);
+}
+
+#[test]
+fn unsaved_work_is_told_unless_there_is_something_else_to_tell() {
+    let mut waiting = Waiting::new();
+    waiting.say_unsaved("Notepad");
+    let question = waiting.ask(permission("knock")).unwrap();
+    let lock = waiting.ask(unlock()).unwrap();
+    let unsaved = Some(Verdict::Unsaved("Notepad".into()));
+    waiting.say_unsaved("Notepad");
+    assert_eq!(waiting.take_verdict(lock), unsaved);
+    // It is for the panel that is shown.
+    assert_eq!(waiting.take_verdict(question), None);
+
+    // Somebody looks at an answer: he goes on with it, and nobody can answer twice.
+    waiting.answer(lock, Answer::OtherUser);
+    waiting.say_unsaved("Notepad");
+    assert_eq!((waiting.take_verdict(lock), waiting.shown().unwrap().2), (None, true));
+    waiting.take_answer(lock);
+    waiting.say_unsaved("Notepad");
+    assert_eq!((waiting.take_verdict(lock), waiting.shown().unwrap().2), (None, true));
+    // The panel has not been told yet that it is to ask something else.
+    waiting.judge(lock, Verdict::Ask(Question::RecoveryKey));
+    waiting.say_unsaved("Notepad");
+    assert_eq!(waiting.take_verdict(lock), Some(Verdict::Ask(Question::RecoveryKey)));
+    waiting.say_unsaved("Notepad");
+    assert_eq!(waiting.take_verdict(lock), unsaved);
 }
 
 /// Whatever comes in whatever order: what is shown is the oldest that takes the whole

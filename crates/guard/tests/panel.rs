@@ -188,12 +188,34 @@ fn write(file: &Path, pixels: &[u32], width: i32) {
     fs::write(file, bytes).unwrap();
 }
 
+/// A panel that is there when the language changes looks as if it had come with the
+/// new one.
+fn change_language(tag: &str, use_it: &dyn Fn()) {
+    let screen = Rect::new(0, 0, 640, 480);
+    let questions = || {
+        [
+            Question::Unlock { user: users(1).remove(0) },
+            Question::NewPassword { whose: Whose::User("Anna".into()), old: true },
+            Question::Disk { label: "DuffOS".into() },
+            Question::RecoveryKey,
+        ]
+    };
+    duffos_lang::set(None, &ENGLISH);
+    let mut before = questions().map(|question| Panel::new(question, screen, 0));
+    use_it();
+    let with_it = questions().map(|question| Panel::new(question, screen, 0));
+    for (changed, new) in before.iter_mut().zip(&with_it) {
+        changed.fit(screen);
+        assert!(draw(changed, screen) == draw(new, screen), "{tag}: {} has something of the language before", new.state());
+    }
+}
+
 /// With `DUFFOS_PICTURES` set to a folder, every picture is written there.
 #[test]
 fn every_question_is_drawn_whole() {
     let pictures = std::env::var_os("DUFFOS_PICTURES").map(PathBuf::from);
     for (tag, texts, locale) in languages() {
-        duffos_lang::set(texts, locale);
+        change_language(&tag, &|| duffos_lang::set(texts, locale));
         for (width, height) in SCREENS {
             let screen = Rect::new(0, 0, width, height);
             for (name, mut panel) in panels(screen) {

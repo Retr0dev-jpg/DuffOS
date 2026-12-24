@@ -8,7 +8,13 @@
 //! Whoever asks gets a number, waits for the [`Answer`], and says what came of it
 //! ([`Verdict`]). It goes by the number until it has withdrawn the question. The
 //! kernel wakes the two sides; here is only what each of them finds.
+//!
+//! Who has to wait after wrong passwords is kept here and not with the question. A
+//! question can leave the screen and come back, because the computer was locked
+//! meanwhile, or be called off and asked anew: the wait goes on all the same.
 
+use alloc::string::String;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::panel::{Answer, Question, Verdict};
@@ -27,6 +33,11 @@ struct Asked {
     is_looked_at: bool,
     /// What came of it, until the panel has been told.
     verdict: Option<Verdict>,
+    /// Whose password the last answer was, if the panel had a number for him.
+    whose: Option<u16>,
+    /// Until when nobody can type a password whose owner has no number here: the
+    /// present one, when a new one is asked for.
+    until_ms: u64,
 }
 
 /// Everything that somebody asks.
@@ -36,11 +47,14 @@ pub struct Waiting {
     asked: Vec<Asked>,
     /// The number of the last one.
     last: u32,
+    /// Until when each user has to wait before the next password, by his number; 0 for
+    /// a disk.
+    waits: Vec<(u16, u64)>,
 }
 
 impl Waiting {
     pub const fn new() -> Self {
-        Self { asked: Vec::new(), last: 0 }
+        Self { asked: Vec::new(), last: 0, waits: Vec::new() }
     }
 
     /// Takes in a question. The answer is its number, which no other one has had,
@@ -51,8 +65,17 @@ impl Waiting {
             return None;
         }
         self.last = self.last.wrapping_add(1);
-        self.asked.push(Asked { number: self.last, question, answer: None, is_looked_at: false, verdict: None });
-        Some(self.last)
+        let number = self.last;
+        self.asked.push(Asked {
+            number,
+            question,
+            answer: None,
+            is_looked_at: false,
+            verdict: None,
+            whose: None,
+            until_ms: 0,
+        });
+        Some(number)
     }
 
     /// The question that is to be on the screen, with its number, and whether an
@@ -81,6 +104,10 @@ impl Waiting {
     /// The user has answered.
     pub fn answer(&mut self, number: u32, answer: Answer) {
         if let Some(asked) = self.find(number) {
+            asked.whose = match answer {
+                Answer::Password { user, .. } => Some(user),
+                _ => None,
+            };
             asked.answer = Some(answer);
         }
     }
@@ -95,12 +122,49 @@ impl Waiting {
 
     /// Says what came of the answer.
     pub fn judge(&mut self, number: u32, verdict: Verdict) {
-        if let Some(asked) = self.find(number) {
-            if let Verdict::Ask(question) = &verdict {
-                asked.question = question.clone();
-            }
-            asked.is_looked_at = false;
-            asked.verdict = Some(verdict);
+        let Some(asked) = self.find(number) else {
+            return;
+        };
+        let mut waits = None;
+        match (&verdict, asked.whose) {
+            (Verdict::Ask(question), _) => asked.question = question.clone(),
+            (Verdict::Wrong { until_ms }, Some(user)) => waits = Some((user, *until_ms)),
+            (Verdict::Wrong { until_ms }, None) => asked.until_ms = *until_ms,
+            _ => {}
+        }
+        asked.is_looked_at = false;
+        asked.verdict = Some(verdict);
+        if let Some((user, until_ms)) = waits {
+            self.wait(user, until_ms);
+        }
+    }
+
+    /// Says until when a user has to wait before he can type a password. 0 stands for
+    /// the disk. It holds for every question from now on.
+    pub fn wait(&mut self, user: u16, until_ms: u64) {
+        self.waits.retain(|(other, _)| *other != user);
+        self.waits.push((user, until_ms));
+    }
+
+    /// Who has to wait before he can type a password as an answer to this question, and
+    /// until when: for the panel that is about to show it ([`crate::panel::Panel::wait`]).
+    pub fn waits(&self, number: u32) -> Vec<(u16, u64)> {
+        match self.asked.iter().find(|asked| asked.number == number) {
+            Some(asked) if matches!(asked.question, Question::NewPassword { .. }) => vec![(0, asked.until_ms)],
+            Some(_) => self.waits.clone(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Tells whoever stands before the panel that something in `program` is not saved,
+    /// although he has not answered. If somebody looks at an answer this moment, or the
+    /// panel is about to be told something else, that goes first, and this is not said.
+    pub fn say_unsaved(&mut self, program: &str) {
+        let Some((number, _, false)) = self.shown() else {
+            return;
+        };
+        if let Some(asked) = self.find(number).filter(|asked| asked.verdict.is_none()) {
+            asked.verdict = Some(Verdict::Unsaved(String::from(program)));
         }
     }
 

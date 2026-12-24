@@ -353,12 +353,7 @@ impl Panel {
             Question::Permission { .. } | Question::Notice { .. } => 0,
             _ => usize::from(self.person().is_some_and(|user| user.has_password)),
         };
-        let hint = match self.question {
-            // Each has a line above it that says what it is for.
-            Question::NewPassword { .. } => "",
-            Question::RecoveryKey => tr("Recovery key"),
-            _ => tr("Password"),
-        };
+        let hint = self.hint();
         self.fields = (0..fields).map(|_| TextField::new(hint).masked(true)).collect();
         self.pressed = None;
         let first = if fields > 0 {
@@ -374,6 +369,16 @@ impl Panel {
         };
         self.arrange();
         self.set_focus(Some(first));
+    }
+
+    /// What stands in a field as long as nothing is typed.
+    fn hint(&self) -> &'static str {
+        match self.question {
+            // Each has a line above it that says what it is for.
+            Question::NewPassword { .. } => "",
+            Question::RecoveryKey => tr("Recovery key"),
+            _ => tr("Password"),
+        }
     }
 
     fn set_focus(&mut self, part: Option<Part>) {
@@ -395,9 +400,13 @@ impl Panel {
 
     // --- What the kernel says --------------------------------------------------
 
-    /// The screen has another size.
+    /// The screen has another size, or the language is another one.
     pub fn fit(&mut self, screen: Rect) -> Step {
         self.screen = screen;
+        let hint = self.hint();
+        for field in &mut self.fields {
+            field.set_hint(hint);
+        }
         self.redraw()
     }
 
