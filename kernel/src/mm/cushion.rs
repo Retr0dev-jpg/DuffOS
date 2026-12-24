@@ -18,7 +18,7 @@
 
 use core::alloc::Layout;
 use core::ptr::NonNull;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_kcore::heap::FreeList;
 
@@ -40,15 +40,19 @@ const REGION_BYTES: u64 = 1024 * 1024 * 1024;
 static CUSHION: SpinLock<FreeList> = SpinLock::new("heap-cushion", FreeList::new());
 /// How many bytes of the region have memory. Only [`fill`] changes it.
 static MAPPED: AtomicU64 = AtomicU64::new(0);
+/// A small request has found no place, although as much was free: what is free lies in pieces that
+/// are too small.
+static IN_PIECES: AtomicBool = AtomicBool::new(false);
 
 /// How many bytes are free in the cushion.
 pub fn free_bytes() -> usize {
     CUSHION.lock().free_bytes()
 }
 
-/// Whether so much was taken from the cushion that it has to be filled again.
+/// Whether so much was taken from the cushion that it has to be filled again, or what is left is of
+/// no use.
 pub fn is_low() -> bool {
-    free_bytes() < BYTES / 2
+    free_bytes() < BYTES / 2 || IN_PIECES.load(Ordering::Relaxed)
 }
 
 /// Adds what is missing in the cushion, but `most` pages at the most. Returns how many pages were
@@ -56,7 +60,9 @@ pub fn is_low() -> bool {
 /// keeper.
 pub fn fill(most: usize) -> usize {
     let mapped = MAPPED.load(Ordering::Relaxed);
-    let missing = BYTES.saturating_sub(free_bytes()).div_ceil(PAGE_SIZE as usize);
+    // One piece that has room for any request, if that is what was missing.
+    let at_least = if IN_PIECES.swap(false, Ordering::Relaxed) { 2 * MOST_BYTES } else { 0 };
+    let missing = BYTES.saturating_sub(free_bytes()).max(at_least).div_ceil(PAGE_SIZE as usize);
     let room = ((REGION_BYTES - mapped) / PAGE_SIZE) as usize;
     let pages = missing.min(most).min(room);
     let start = BASE + mapped;
@@ -86,7 +92,11 @@ pub(super) fn take(layout: Layout) -> Option<NonNull<u8>> {
     if cushion.free_bytes() < kept + layout.size() {
         return None;
     }
-    cushion.alloc(layout.size(), layout.align())
+    let block = cushion.alloc(layout.size(), layout.align());
+    if block.is_none() {
+        IN_PIECES.store(true, Ordering::Relaxed);
+    }
+    block
 }
 
 /// Takes back what [`take`] has handed out.
