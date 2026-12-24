@@ -398,8 +398,8 @@ impl Net {
         random::add_from_machine(&mac.0);
         config.random_seed = random::u64();
         let iface = Interface::new(config, &mut port, instant(micros()));
-        // Room for all there can be, so that the list never has to grow.
-        let mut sockets = SocketSet::new(room::list(sockets::MOST_SOCKETS).unwrap_or_default());
+        // Room for all there can be, so that the list need not grow.
+        let mut sockets = SocketSet::new(room::list(sockets::MOST_SOCKETS + sockets::OWN_SOCKETS).unwrap_or_default());
         let queries: Vec<Option<dns::DnsQuery>> = (0..NAME_QUERIES).map(|_| None).collect();
         let dns = sockets.add(dns::Socket::new(&[], queries));
         Net {

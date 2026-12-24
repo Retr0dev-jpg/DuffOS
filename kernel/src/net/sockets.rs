@@ -36,9 +36,12 @@ use crate::{random, room, task};
 /// How many sockets all programs together can have.
 const MAX_ALL: usize = 24;
 /// How many there can be with those that the programs have closed and that still have something
-/// to say, and the few that are the system's own. Each has its buffers, so a program that
-/// goes on opening and closing connections would otherwise have the memory of the kernel.
+/// to say. Each has its buffers, so a program that goes on opening and closing connections
+/// would otherwise have the memory of the kernel. A program that wants one more is refused it.
 pub(super) const MOST_SOCKETS: usize = 64;
+/// The system is not refused its own, which may come on top of those: to ask for names, for an
+/// address, for the time, and to give the address back.
+pub(super) const OWN_SOCKETS: usize = 4;
 /// Room of a connection for what came in and for what is to go out.
 const TCP_RECEIVE_BYTES: usize = 32 * 1024;
 const TCP_SEND_BYTES: usize = 16 * 1024;
