@@ -121,12 +121,14 @@ impl<'a> PrintPanel<'a> {
             field.set_text(&alloc::format!("{page}"));
             field
         };
+        let selected = printers.iter().position(|printer| printer.number == default).unwrap_or(0);
         Self {
             name: String::from(name),
             pages_on,
             folder: String::from(folder),
-            selected: printers.iter().position(|printer| printer.number == default).unwrap_or(0),
-            top: 0,
+            selected,
+            // Whoever prints without a look at the list sees at least where it goes.
+            top: (selected + 1).saturating_sub(PRINTERS_IN_VIEW),
             scrollbar: Scrollbar::new(true),
             printers,
             paper,
