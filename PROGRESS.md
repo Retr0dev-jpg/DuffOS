@@ -4434,7 +4434,7 @@ tagged.
 | 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
 | 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
 | 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS; crates for printing, sound files and PDF | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
-| 3, the rest. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts | written or being built (4.10 to 4.13, 1.7, 1.9, 2.11, 2.13, 9.26, 9.27); nothing of it is in the tree yet |
+| 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
 | 4 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
@@ -4473,6 +4473,15 @@ over an encrypted connection. When the kernel fails, the next start says so
 and has the report. **Nobody has run any of it on a real computer**, as
 before.
 
+The second part shows in two places. The Command Prompt has a language, that
+of `sh`, with files of commands and 21 new commands for files and text; and a
+computer on which something is wrong can be started with little more than what
+is needed to put it right, by holding F8 down. The rest is for programs that
+are still to be written: one can do several things at the same time and have
+several windows, and one of the system can write to a disk as such, which is
+what will install DuffOS. DuffFS, a file system that a power cut does not
+damage, is written, with its check and its repair, and nothing uses it yet.
+
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
 ## The order from here on (phase 7)
@@ -4496,7 +4505,7 @@ steps and their numbers are the same. The last wave, which that table calls
 
 | Wave | Steps | What is there after it |
 |---|---|---|
-| 3, the rest | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
+| 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4 | 4.14, 4.15, 5.13, 5.15; 1.10, 1.12, 1.13, 1.21; 3.5, 6.6 to 6.11; 8.7e, 9.13, 9.18, 9.20, 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; programs at random places and Meltdown closed; the power button and the battery; pictures, PDF, archives and the calculator; all programs in Italian |
 | 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.12, 2.23; 2.14 to 2.16; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; DuffFS as the root, by choice; sound and a player |
 | 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
@@ -5912,11 +5921,11 @@ begin.
   notice that a certificate was taken back. The list of whom Mozilla trusts
   gets older with the program. The licences of the crates in a program ask for
   their texts beside it, and **only that of the font is on the volume**.
-* **Twelve crates have no user.** Before Bluetooth meets an adapter, its
-  numbers have to be held against the specification: they were written from
-  memory, and so were those for the codecs of `audio` and some of the
-  descriptors in the tests of `hid`. No ACPI table of a real laptop was ever
-  read.
+* **Fifteen crates have no user**, as the table above has them. Before
+  Bluetooth meets an adapter, its numbers have to be held against the
+  specification: they were written from memory, and so were those for the
+  codecs of `audio` and some of the descriptors in the tests of `hid`. No ACPI
+  table of a real laptop was ever read.
 * **The packages of Clock hold more than before under the same version**
   (2.0.0 and 2.1.0). Those that are given to others want new numbers.
 * **What the workflows in `.github` need** is not in them, and the CI cannot
@@ -5928,3 +5937,309 @@ begin.
   memory wait for it.
 * The pictures of the README are still those of 0.6. The one of a panic lacks
   the lines about the report.
+
+## What was built (phase 7, wave 3, second part)
+
+The ten steps that the first part left: 102 commits in `DuffOS` and 20 in
+`DuffOS Apps`, without those of the documents. They were made on four branches,
+each step was reviewed, and what the reviews found is below.
+
+**Several things at the same time** (4.10, 4.11)
+
+* **A program can have 32 threads**, and all programs together 104. They share
+  its memory and run on as many processors as there are; each has a stack, the
+  registers for vectors, a level and the words about its last error of its own.
+  Whichever ends the program, by a fault too, ends it for all of them, and the
+  report says which it was.
+* **They wait for each other at a number in memory** (`FUTEX_WAIT`,
+  `FUTEX_WAKE`). On top of that the SDK has `thread` and `sync`: locks,
+  conditions, a value that is made once, channels. A program that starts no
+  thread makes no call more than before.
+* **Every call that is given an address was gone through**, since another
+  thread can take that memory away in the middle of it.
+* `threads.app`, in `/samples`, shows what they can do and whether it adds up.
+  No program of the system uses them yet.
+
+**Several windows** (4.12, 4.13)
+
+* **A program opens windows while it runs**, up to eight with its main window,
+  and all programs together 24 beside their main windows. One wait hears of all
+  of them, in the order in which things happened, and any thread can put a
+  number into a window (`Window::poster`).
+* **A tool** is a window that belongs to the main one: it stands in front of
+  it, goes away and comes back with it, and has no button in the taskbar. Other
+  windows are windows like all others, under the button of their program.
+* The pictures of the windows under a button of the taskbar stand in several
+  rows where one is too wide.
+* `hello.app --windows` shows it. No program of the system has a second window
+  yet.
+
+**Disks as such** (1.7)
+
+* **A program of the system can list the disks, read any sector, and write to a
+  part it has claimed.** Nobody can claim what belongs to a volume in use or to
+  the claim of somebody else, and a claim ends with its program, however that
+  ends. `duffos_sdk::disk` makes a disk of it that the partition tables and
+  FAT32 of `crates/fs` work on as they are.
+* **It can also ask how the system was started** (`BOOT_INFO`): from which
+  disk and partition, with Secure Boot or without, in safe mode or not. A
+  program that is not of the system gets nothing of all this, not even the
+  list.
+* A stick that has the image of the CD is known as the disk that the system was
+  started from, though the firmware calls it a CD.
+* What will use it is the program that installs DuffOS. So far it is `crash
+  disks`, in the builds for tests.
+
+**When something is wrong** (1.9)
+
+* **F8, held down while the computer starts, shows a list**: start DuffOS,
+  safe mode, the settings of the computer, turn off. It is in the language
+  that was chosen in Settings, on the console of the firmware
+  (`crates/bootui`). A file on the first partition, `\DUFFOS\OPTIONS.TXT`,
+  does the same without a key.
+* **Safe mode** leaves out what can be the reason: a screen no larger than
+  1024x768, the colours of a new system, one processor, no network, in the Menu
+  only the programs of the system. Nothing that was chosen is lost; the next
+  start has it again.
+
+**DuffFS** (2.11, 2.13; in `crates/fs`, **and nothing in the system uses it**)
+
+* **The format is described to the last byte** in `docs/DUFFFS.md`, with
+  examples whose numbers do not come from the driver. It has a journal: after a
+  power cut a change is there as a whole or not at all, and no check is needed.
+* **The driver does all that the one for FAT32 does**, and has owners and
+  rights of files for later. For a file of 1 KB that is written anew it asks
+  the disk twice to write, where FAT32 asks six times; for a new name once,
+  where it is twice.
+* **A check finds what is damaged, and a repair keeps everything that is
+  not**: folders and maps are made again from what the files say of
+  themselves, and what has lost its place goes into the folder `Recovered`. It
+  can be cut off at any moment and done again. The check of a volume of 1 TiB
+  with 40,000 files reads 55 MiB if everything is in order.
+* It has run in tests on the build machine, on disks in memory, and nowhere
+  else: never in the kernel, never on a real disk.
+
+**The Command Prompt** (9.26, 9.27)
+
+* **The language of `sh`**: variables, patterns such as `*.txt`, pipes, `if`,
+  `while`, `for`, `case`, functions, sums, what a command writes as a value.
+  What is not finished goes on in the next line.
+* **Files with commands in them**: `backup.sh`, or any file that begins with
+  `#!`. `/Home/.profile` runs when a prompt begins. `prompt.app <file>` runs
+  one in a window of its own.
+* **21 new commands**: `cp`, `mv`, `touch`, `find`, `grep`, `head`, `tail`,
+  `sort`, `uniq`, `wc`, `tee`, `basename`, `dirname`, `printf`, `seq`, `date`,
+  `sleep`, `which`, `type`, `zip` and `unzip`; the last two say that the
+  program that does it is not there (9.18). `rm -r` asks before it takes a
+  folder with something in it, and `help <command>` says all about one.
+* `docs/shell.txt` on the volume has all of it for the user.
+
+**The contract**: 103 calls are answered, 18 more than after the first part:
+`THREAD_START` to `THREAD_BASE` (144 to 148), `FUTEX_WAIT` and `FUTEX_WAKE`
+(150, 151), `WINDOW_OPEN`, `WINDOW_CLOSE`, `WINDOW_EVENT_ANY` and
+`WINDOW_POST` (192 to 195), `DISK_LIST` to `DISK_FLUSH` (208 to 213) and
+`BOOT_INFO` (216). A call about a window says in the upper half of its number
+which one it means, and nothing there is the main window, as programs of 0.6.0
+have it. New besides: the event `POSTED`, and safe mode as a state of the
+network. `ABI_VERSION` is still 1. **No new keys of the registry, and no
+outside crate. New on the volume**: `/samples/threads.app`; `/Home/.profile`
+and `\DUFFOS\OPTIONS.TXT` are for the user to write.
+
+**Scenarios**: 336, of which 25 are new; five older ones were changed. The new
+ones are about disks as such, the choices of a start and safe mode, threads,
+several windows, and the language and the commands of the prompt. No test
+feature of the kernel is new.
+
+## Decisions that depart from the plan (phase 7, wave 3, second part)
+
+* **The kernel looks for F8 for an eighth of a second**, where the plan has it
+  look once and go on. That missed the key in more than half of the starts,
+  because the firmware fetches keys only now and then and not while it reads
+  from a disk. A short press long before is still lost, so the advice is to
+  hold the key down.
+* **Recovery is not among the choices yet** (1.15), nor is what only a boot
+  manager can offer (1.10): the version before, another system.
+* **A wrong number of a window is no call at all** (`BadCall`), and not a wrong
+  argument, as the promise about old programs has it.
+* **What happened first comes first**, over all windows of a program, and not
+  one window after the other.
+* **A program that asks for no window in its note can open one all the same.**
+  It becomes its main window.
+* **The threads of a program take turns at long data**, so that a program with
+  31 of them has the kernel keep no more than one without.
+* **`join` hands out what a thread has found, and no error**: a thread that
+  panics takes the program with it.
+* **DuffFS empties its journal after a flush that failed**, before anything
+  else is changed, and writes the lost records once more; and emptying it
+  clears its first block. The plan had neither, and both close a way to lose
+  something (see below). Its repair goes through the journal like any other
+  change.
+* **A folder of DuffFS that is gone is made again as a folder**, in
+  `Recovered`, and not taken apart.
+* **The Command Prompt stays whole in the kernel**, where the plan has a small
+  one for the case that the volume has none: a second shell would be a second
+  behaviour to look after. The copy has no names of functions, and the shell is
+  built for size.
+* **A pipeline runs one command after the other, in memory.** A program can
+  only be its first part, and nothing runs in the background (9.28).
+* **The new commands go by the documents of GNU**, with a few differences that
+  `docs/shell.txt` names. `find` and patterns for files take large and small
+  letters for the same, as the volume does.
+* **How deep things can stand in one another is measured at the stack**, and
+  not counted, and how much memory a script holds is counted, and not left to
+  the system to refuse: a prompt that asks for more than it may have is ended.
+
+## Found on the way (phase 7, wave 3, second part)
+
+Faults that were there before:
+
+* **A program could stop the system with a picture** that ends behind the
+  highest address, with a menu at a point near the largest number there is, and
+  with a wait that is to last nearly for ever. The last one was as old as
+  programs are. None of the three needed a thread, and no program of ours asked
+  for it.
+* **A wake-up could get lost** where the kernel waits for the end of a thread:
+  its stack of 128 KiB stayed in use until something else came by.
+* **The search for the full stack made a place in a table of an address that a
+  program chooses**, without the barrier against guessing that the rule of wave
+  2 wants.
+* **Twelve windows of a program were too many for the pictures** under its
+  button on a screen of 640x480: some lay outside of it.
+* **A stick with the image of the CD was no disk that the system was started
+  from**, which is how most people will start it.
+* **`rm -r folder/..` removed the folder above**, for which the dots stand.
+
+Of the new code, found by its review or by the runs:
+
+* **One program could take all memory of the computer for good**, by writing
+  long files from 31 threads at once: the kernel keeps a copy of each, and its
+  heap does not shrink. After the end of that program none could start any
+  more.
+* **A shutdown gave up work that was not saved**, if a program showed a dialog
+  in one window while the work was in another: after ten seconds it counted as
+  hung, with the user sitting in front of the question. The window with the
+  question comes to the front now, and the shutdown waits.
+* **"Close all windows" asked the main window first**, and with that one went
+  all the others, asked or not.
+* **A window could stay on the screen for ever**, if a thread guessed its
+  number and closed it before the desktop had heard of it.
+* **A dialog swallowed what a thread had posted**, so the program waited for
+  ever for a "done" that had come.
+* **DuffFS could lose a file in a power cut after a flush that failed**: the
+  disk had dropped a record of the journal, and the next flush succeeded. The
+  runs of a minute had passed many times; the long one with a story made of
+  chance found it. **Records of a journal that was over could count again**,
+  so that old blocks were written over newer ones. That was in the format
+  itself.
+* **A repair destroyed a file and did not count it**, one in some 600 of the
+  volumes that were damaged at random. The test had an exception for just what
+  gave it away. **A repair that was cut off could come to another result the
+  second time**, in three ways, which damage by chance had never shown: it
+  damages bytes, and seldom makes two whole things quarrel.
+* **A script could end the prompt**: a file of 1 MiB with nothing but `:` takes
+  221 MiB once it is read. Memory is counted now, and a script that wants too
+  much is told so.
+* **A file let go on the window named another one** if its name had a `$` or a
+  `&` in it.
+* **`help` had become longer than the tests can read**, and that ended the
+  program: a line of the test channel has 4096 bytes.
+
+Found when the lines were put together:
+
+* **`curl` had become a program in one line and stayed a command in the
+  other.** The shell starts it when the command is over, like `zip` and
+  `unzip`, and the prompt still fetches by itself where the program is not
+  there. In safe mode both say why there is no network, and not that the
+  computer has no adapter.
+* **Safe mode did not have the default layout of the keyboard to change to**:
+  the layouts had come with another line. It has it now, and stores nothing
+  that is changed there.
+* **Settings and the Task Manager said "no adapter" in safe mode, and the
+  Installer that a program is in the Menu**, which it is only at the next
+  start.
+* **32 reasons for which a DuffFS volume is damaged had no Italian.**
+* **`cargo xtask words` did not know that what is shown before the desktop has
+  a file of its own**, `languages/<tag>/boot.txt`, which is built into the
+  kernel and cannot lean on the one that all programs have in common.
+
+## Final checks (phase 7, wave 3, second part)
+
+All on 24 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
+that did other work at the same time:
+
+| What | How it went |
+|---|---|
+| `cargo test` in `DuffOS` | @HOST@ |
+| `cargo xtask words` | @WORDS@ |
+
+The whole suite of 336 scenarios, with one processor in each machine and with
+four: @SUITE2@.
+
+Run along the way, on the parts, and not again on the merged source:
+
+* **DuffFS**: a power cut at each of 173,582 moments of repairs, 167,767 of
+  them of repairs of volumes damaged at random; 100 stories with a cut after
+  every write and every flush, and 500 volumes with 30 cuts each one after the
+  other; 20,000 volumes damaged at random and repaired, on which 909,210 files
+  and folders that were not hit were there unchanged; 200,000 more, none of
+  which ended the driver. A second reader, written by the review from the
+  document alone, found every byte of three volumes.
+* **The shell**: 322 scripts of the language, of which `dash` says the same as
+  ours; 517 of the commands, the same with the programs of GNU; 100,000 calls
+  made by chance against them, of which one differs, and there GNU finds the
+  end of a word in the middle of one; some 6,000 scripts made by chance
+  against `dash` and `bash`; and 40,000 calls of anything with anything.
+* **F8**: after the eighth of a second was there, 18 starts from a slow disk
+  (SATA, USB and NVMe) and 18 from a slow CD: found each time.
+* **Threads**: half a minute with eight of them that do everything at once, on
+  four processors, three times: 2046 to 2747 rounds.
+
+**The performance was not measured**, and will be at the end of the phase on
+the user's own computer. How large the files of the merged system are was not
+measured either. In its own branch the Command Prompt grew from 336,368 bytes
+to 509 KiB with the language and to 697 with the commands, and the copy of it
+in the kernel, which has no names of functions, has 585 KiB where it had 329.
+
+## Missing / open (phase 7, wave 3, second part)
+
+* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
+  nothing on a real computer. What only a real one can say, beside what was
+  open before: whether its firmware gives the kernel an F8 that is held down,
+  and does not keep the key for a list of its own; whether threads that really
+  run at the same time find something that four emulated processors did not;
+  and what a real disk does with writes to a part of it.
+* **Most of it has no user yet**: threads, further windows and the calls about
+  disks are met by programs for tests only, and DuffFS by nothing at all. The
+  kernel does not mount it, `cargo xtask` makes no image with it (2.14), and it
+  can neither grow nor shrink, which the format leaves out.
+* **DuffFS notices no damage in what is in a file**, only in what is around it.
+  A disk that cannot read a block of its maps is not repaired, and there is no
+  tool to copy such a disk first. How long a check takes on a real one, nobody
+  knows.
+* **A key that goes down less than half a second before the kernel looks can be
+  missed**, because a keyboard waits that long before it repeats one.
+* **In safe mode System+Space reaches the American layout only where no second
+  layout was chosen**; otherwise it goes to that one, and the American one is
+  in the list of the page Keyboard.
+* **There is no boot manager** (1.10), **no going back** (1.14) **and no
+  recovery** (1.15): safe mode is the one thing that is there for a system
+  that does not start. The word `recovery` is understood in the options and
+  does what safe mode does.
+* **A lock of a program does not lend its level**, as those of the kernel do. A
+  thread cannot be ended from outside, and nothing lists the threads of a
+  program.
+* **Sixteen programs that each write 16 MiB at the same moment still have the
+  kernel keep 256 MiB**, which it does not give back (4.14, 4.15).
+* **A program that opens and closes windows without a pause fills the log.**
+* **At the prompt nothing runs in the background, and a program can neither
+  read what another one writes nor be given a file** (9.28). `zip` and `unzip`
+  wait for their program (9.18), `mv` to another volume and `cp -p` for steps
+  of the areas 2 and 9. The prompt speaks English, the question of `rm -r`
+  included (8.7e).
+* **The Command Prompt is a program of the system, and so is what it runs.**
+  Whoever can write `/Home/.profile` has the prompt do what only programs of
+  the system may. That belongs to the rights of area 5.
+* **`m7-memory-51m`, `-52m`, `-53m` and `-73m` stand at an edge that moves
+  with the size of the kernel**, which has grown again. They are measured at
+  the end of the phase.
