@@ -36,6 +36,19 @@ const NO_DEVICE: u16 = 0xFFFF;
 static CONFIG_PORTS: SpinLock<()> = SpinLock::new("pci-config", ());
 static DEVICES: InitCell<Vec<Device>> = InitCell::new();
 
+/// A base address register that was measured.
+struct Measured {
+    location: Location,
+    index: u8,
+    /// What it held, and what the one after it did if that is its upper half. With
+    /// another address in it, it is measured anew.
+    value: (u32, u32),
+    bar: Option<Bar>,
+}
+
+/// All of them.
+static MEASURED: SpinLock<Vec<Measured>> = SpinLock::new("pci-bars", Vec::new());
+
 /// Bus address of one function.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
@@ -215,13 +228,33 @@ impl Device {
         layout::pulls_line(self.reader())
     }
 
-    /// Decodes base address register `index` (0 to 5), measuring its size.
+    /// Decodes base address register `index` (0 to 5) with its size. To measure that,
+    /// the device is made deaf for a moment, in which its driver or the firmware may
+    /// want something of it, so it is done once.
     pub fn bar(&self, index: u8) -> Option<Bar> {
         let slots = if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 };
         if index >= slots {
             return None;
         }
         let offset = reg::BAR0 + index * 4;
+        let location = self.location;
+        let has_next = index + 1 < slots;
+        let low = location.read32(offset);
+        let value = (low, if has_next && layout::bar_is_wide(low) { location.read32(offset + 4) } else { 0 });
+        let is_this = |known: &Measured| (known.location, known.index) == (location, index);
+        if let Some(known) = MEASURED.lock().iter().find(|known| is_this(known) && known.value == value) {
+            return known.bar;
+        }
+        let bar = self.measure_bar(offset, has_next);
+        let mut measured = MEASURED.lock();
+        measured.retain(|known| !is_this(known));
+        measured.push(Measured { location, index, value, bar });
+        bar
+    }
+
+    /// Decodes the base address register at `offset`, measuring its size. `has_next` is
+    /// whether another one follows, which can be its upper half.
+    fn measure_bar(&self, offset: u8, has_next: bool) -> Option<Bar> {
         let original_command = self.command();
         // While a BAR holds the all-ones pattern used for sizing, the device
         // must not respond to the addresses that pattern stands for.
@@ -238,7 +271,7 @@ impl Device {
             }
         };
         let (value, mask) = measure(offset);
-        let upper = (layout::bar_is_wide(value) && index + 1 < slots).then(|| measure(offset + 4));
+        let upper = (layout::bar_is_wide(value) && has_next).then(|| measure(offset + 4));
         // SAFETY: restores the command register to what it was.
         unsafe { self.location.write32(reg::COMMAND, original_command as u32) };
         layout::decode_bar(value, mask, upper)
