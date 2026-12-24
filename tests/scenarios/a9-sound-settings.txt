@@ -57,8 +57,8 @@ line "/System/Apps/settings.app sound"
 wait-serial "settings| Sound: 70 %, muted no, " 20
 wait-idle
 shot a9-sound-settings-4-dark
-mouse-to 400 325
-mouse-drag-to 660 325
+mouse-to 400 350
+mouse-drag-to 690 350
 wait-serial "settings| Sound: 100 %, " 20
 wait-log "system/sound/volume = 100;" 20
 shot a9-sound-settings-5-dark
