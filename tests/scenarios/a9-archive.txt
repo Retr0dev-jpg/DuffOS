@@ -148,12 +148,22 @@ key shift-tab
 key spc
 wait-idle
 shot a9-archive-08-for-all
+# The File Explorer does not wait for the answer.
+mouse-to 127 103
+mouse-click
+wait-serial "explorer| /Home: 4 items, selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 7 items" 10
+key alt-tab
+wait-serial "desktop| focus 8 " 10
 key tab
 key right
 key ret
 wait-serial "archive| answer: Skip, box (x)" 10
 wait-serial "archive| 0 files extracted into /Home/Work/photos. Skipped: 4, left out: 0" 10
-wait-aside "desktop| focus 5" 10
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 5" 10
 
 # What is chosen, into a folder that is not there yet.
 key esc

@@ -1,0 +1,109 @@
+# Archive while it works for longer: a small window shows how far it is, and
+# Escape and its button end it. Nothing of an archive that was not finished is
+# left behind, and one that is there stays as it was.
+option features test-mirror
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
+line "cd /Home/Work"
+wait-serial "shell? /Home/Work> " 20
+line "cat /samples/numbers.txt /samples/numbers.txt /samples/numbers.txt /samples/numbers.txt > /tmp/a"
+wait-serial "shell? /Home/Work> " 60
+line "cat /tmp/a /tmp/a /tmp/a /tmp/a > /tmp/b"
+wait-serial "shell? /Home/Work> " 60
+line "cat /tmp/b /tmp/b /tmp/b /tmp/b > small.txt"
+wait-serial "shell? /Home/Work> " 120
+line "cat small.txt small.txt small.txt small.txt > /tmp/d"
+wait-serial "shell? /Home/Work> " 300
+line "cat /tmp/d /tmp/d /tmp/d > large.txt"
+wait-serial "shell? /Home/Work> " 600
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 2, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+key end
+key ret
+wait-serial "explorer| /Home/Work: 2 items" 10
+key end
+wait-serial "selected small.txt," 10
+key shift-f10
+wait-serial "| Compress to ZIP | " 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "archive| Compressing to small.zip" 20
+wait-serial "archive| 1 file put into small.zip. Skipped: 0, left out: 0" 300
+wait-serial "explorer| /Home/Work: 3 items" 20
+
+# 42 MB are begun and ended with Escape.
+key home
+wait-serial "selected large.txt," 10
+key shift-f10
+wait-serial "| Compress to ZIP | " 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "archive| Compressing to large.zip" 20
+wait-serial "desktop| timing: window 4 showed its first picture " 10
+shot a9-cancel-01-bar
+key esc
+wait-serial "archive| cancelled" 60
+wait-serial "desktop| focus 2" 10
+
+# The same file into the archive that is there, and the button this time.
+key end
+wait-serial "selected small.zip," 10
+key ret
+wait-serial "archive| /Home/Work/small.zip, /: 1 item, selected nothing" 20
+key insert
+wait-serial "picker| " 10
+key ctrl-a
+type "/Home/Work/large.txt"
+mouse-to 645 368
+key ret
+wait-serial "Started archive (window 6, opening -c)" 10
+wait-serial "archive| Compressing to small.zip" 20
+mouse-click
+wait-serial "archive| cancelled" 60
+wait-aside "desktop| focus 5" 10
+wait-idle
+shot a9-cancel-02-as-before
+key alt-f4
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/Home/Work"
+host-missing "/Home/Work/large.zip"
+host-missing "/Home/Work/large.zip.part"
+host-missing "/Home/Work/small.zip.part"
+host-archive "/Home/Work/small.zip" "\n" "small.txt"
