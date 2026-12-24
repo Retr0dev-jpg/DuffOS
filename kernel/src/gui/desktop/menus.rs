@@ -63,6 +63,7 @@ fn keys_in_words(keys: &str) -> String {
             "Shift" => tr("Shift"),
             "Del" => tr("Del"),
             "Delete" => tr("Delete|key"),
+            "Left" => tr("Left|key"),
             other => other,
         })
         .collect();
