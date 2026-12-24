@@ -209,7 +209,7 @@ impl Computer for Firmware {
 
     fn starts_us_without_entry(&mut self) -> bool {
         // One that cannot be read is not ours: then somebody can still choose it.
-        matches!(self.read_file(WITHOUT_ENTRY, LARGEST_PROGRAM), Ok(Some(program)) if volume::names_duffos(&program))
+        matches!(self.read_file(WITHOUT_ENTRY, LARGEST_PROGRAM), Ok(Some(program)) if volume::is_of_duffos(&program))
     }
 
     fn is_key_pressed(&mut self) -> bool {

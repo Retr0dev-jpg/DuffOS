@@ -301,14 +301,27 @@ fn the_settings_for_the_start_are_one_sector_that_is_written_in_place() {
 fn whose_a_program_is_does_not_hang_on_who_has_signed_it() {
     const SIGNED: &[u8] = include_bytes!("../../../../tests/secure-boot/small-signed.efi");
     assert!(names_duffos(SIGNED), "it is in the certificate");
+    let parts = Parts::of(SIGNED).unwrap();
+    let small = parts.signatures.start as usize;
     let mut volume = empty();
     assert_eq!(without_entry(&mut volume), Ok(WithoutEntry::Nobody));
-    let mut ours = Vec::from(SIGNED);
-    // At the end of what is signed.
-    let end = crate::signature::Parts::of(SIGNED).unwrap().signatures.start as usize;
-    ours[end - 6..end].copy_from_slice(b"DuffOS");
-    for (program, whose) in [(SIGNED, WithoutEntry::Another), (&ours, WithoutEntry::DuffOs)] {
-        write_program(&mut volume, WITHOUT_ENTRY, program).unwrap();
-        assert_eq!(without_entry(&mut volume), Ok(whose));
+    // As it is, and with signatures that begin close to the end of the first piece that is
+    // read from a disk and in the second one.
+    for end in [small, PIECE - 1000, PIECE - 10, PIECE, PIECE + 8, 2 * PIECE + 8] {
+        let mut another = SIGNED[..small].to_vec();
+        another.resize(end, 0);
+        another[parts.entry..parts.entry + 4].copy_from_slice(&(end as u32).to_le_bytes());
+        another.extend(&SIGNED[small..]);
+        // The end of what is signed, and of the program.
+        let mut ours = another.clone();
+        ours[end - 6..end].copy_from_slice(b"DuffOS");
+        for (program, whose) in [(another, WithoutEntry::Another), (ours, WithoutEntry::DuffOs)] {
+            assert_eq!(is_of_duffos(&program), whose == WithoutEntry::DuffOs, "{end}");
+            write_program(&mut volume, WITHOUT_ENTRY, &program).unwrap();
+            assert_eq!(without_entry(&mut volume), Ok(whose), "{end}");
+        }
     }
+    // Headers that name a place behind the end of the file.
+    assert!(!is_of_duffos(&SIGNED[..small]));
+    assert!(is_of_duffos(b"MZ, DuffOS"));
 }

@@ -74,11 +74,26 @@ pub fn firmware_path(path: &str) -> String {
     path.replace('/', "\\")
 }
 
-/// Whether a program, or a part of it, says somewhere that it is of DuffOS. Every
-/// program that starts DuffOS does, as text or as the firmware writes text.
-pub fn names_duffos(contents: &[u8]) -> bool {
+/// Whether a part of a program says that it is of DuffOS. Every program that starts
+/// DuffOS does somewhere, as text or as the firmware writes text.
+fn names_duffos(contents: &[u8]) -> bool {
     const NAMES: [&[u8]; 2] = [b"DuffOS", b"D\0u\0f\0f\0O\0S\0"];
     NAMES.iter().any(|name| contents.windows(name.len()).any(|text| text == *name))
+}
+
+/// Where a program ends and its signatures begin, by its first bytes. `None` if nobody
+/// has signed it.
+///
+/// Who has signed a program is something else than whose it is: the owner of a computer
+/// can sign every system on it with one key, whatever that is called.
+fn signed_from(head: &[u8]) -> Option<u64> {
+    Parts::of(head).map(|parts| parts.signatures).filter(|signatures| !signatures.is_empty()).map(|signatures| signatures.start)
+}
+
+/// Whether a program is of DuffOS.
+pub fn is_of_duffos(program: &[u8]) -> bool {
+    let end = signed_from(program).and_then(|end| usize::try_from(end).ok()).unwrap_or(program.len());
+    names_duffos(&program[..end.min(program.len())])
 }
 
 /// Why there is no record.
@@ -190,12 +205,8 @@ pub fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsErro
     let mut end = MOST;
     while at < end {
         let read = volume.read_at(WITHOUT_ENTRY, at, &mut piece)?;
-        // Who has signed it is something else than whose it is: the owner of a computer can
-        // sign every system on it with one key, whatever that is called.
-        if at == 0
-            && let Some(parts) = Parts::of(&piece[..read]).filter(|parts| !parts.signatures.is_empty())
-        {
-            end = MOST.min(parts.signatures.start);
+        if at == 0 {
+            end = signed_from(&piece[..read]).map_or(MOST, |end| end.min(MOST));
         }
         let looked_at = read.min((end - at) as usize);
         if names_duffos(&piece[..looked_at]) {
