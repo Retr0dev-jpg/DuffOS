@@ -52,6 +52,9 @@ pub trait Files {
     fn create_dir(&mut self, path: &str) -> Result<(), FsError>;
     fn remove(&mut self, path: &str) -> Result<(), FsError>;
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+    /// Waits until every change made so far on the volume that `path` is on is on the disk
+    /// for good.
+    fn sync(&mut self, path: &str) -> Result<(), FsError>;
 
     /// As [`Self::rename`], but the file at `from` takes the place of one that
     /// has the name `to`, and there is no moment without either. For whoever
@@ -89,6 +92,11 @@ impl<T: FileSystem> Files for T {
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         FileSystem::rename(self, from, to)
+    }
+
+    /// There is one volume, and every path is on it.
+    fn sync(&mut self, _path: &str) -> Result<(), FsError> {
+        FileSystem::sync(self)
     }
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {

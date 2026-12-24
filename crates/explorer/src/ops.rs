@@ -9,7 +9,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_fs::{FsError, WriteMode, path};
+use duffos_fs::{FsError, WriteMode, path, words};
 
 use crate::{Files, inside, names};
 
@@ -18,6 +18,9 @@ use crate::{Files, inside, names};
 const PIECE: usize = 1024 * 1024;
 /// And in pieces of this many if there is no memory for those.
 const SMALL_PIECE: usize = 64 * 1024;
+
+/// The name of a copy that is not a whole one yet.
+pub const UNFINISHED: &str = ".copy";
 
 /// Why an operation did not finish.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,8 +127,40 @@ pub fn copy(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut()
     Ok(())
 }
 
-/// Removes a file, or a folder with everything in it.
+/// Moves a file, or a folder with everything in it, to `to` on another volume, where no
+/// name can be given to it. If there is a file at `to`, a file takes its place.
+///
+/// The thing is copied under another name beside `to`, gets its name when all of it is on
+/// the disk for good, and is only then removed where it was. So whatever comes in between,
+/// a power cut or a disk that is full, there is one whole in either of the two places. What
+/// is left of a copy that was not finished is taken away again, unless it was the power cut.
+pub fn move_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
+    let is_file = !files.metadata(from)?.is_dir;
+    let unfinished = free_path(files, &path::join(path::parent(to), UNFINISHED))?;
+    let copied = copy(files, from, &unfinished, go_on).and_then(|()| {
+        files.sync(&unfinished)?;
+        if is_file && exists(files, to) {
+            files.replace(&unfinished, to)?;
+        } else {
+            files.rename(&unfinished, to)?;
+        }
+        Ok(())
+    });
+    if let Err(halt) = copied {
+        let _ = remove(files, &unfinished, &mut || true);
+        return Err(halt);
+    }
+    files.sync(to)?;
+    // It is there twice now, and to stop here would leave it that way.
+    remove(files, from, &mut || true)
+}
+
+/// Removes a file, or a folder with everything in it. A volume is no folder for this: all
+/// that is on it would be gone before it turned out that it cannot be removed.
 pub fn remove(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut() -> bool) -> Result<(), Halt> {
+    if path::is_a_volume(target) {
+        return Err(Halt::Error(FsError::NotAllowed(words::FOLDER_OF_VOLUMES)));
+    }
     if !files.metadata(target)?.is_dir {
         return Ok(files.remove(target)?);
     }
@@ -217,7 +252,10 @@ pub fn paste(
                 if exists(files, &target) {
                     return Err(fail(Halt::Error(FsError::AlreadyExists)));
                 }
-                files.rename(source, &target).map_err(|error| fail(error.into()))?;
+                match files.rename(source, &target) {
+                    Err(FsError::OtherVolume) => move_across(files, source, &target, go_on).map_err(fail)?,
+                    moved => moved.map_err(|error| fail(error.into()))?,
+                }
             }
             pasted.push(String::from(name));
             continue;

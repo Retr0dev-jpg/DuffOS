@@ -380,6 +380,9 @@ fn a_short_name_of_a_folder_of_the_system_is_seen_through() {
         fn rename(&mut self, from: &str, _: &str) -> Result<(), FsError> {
             panic!("{from} is renamed")
         }
+        fn sync(&mut self, path: &str) -> Result<(), FsError> {
+            panic!("{path} is synced")
+        }
     }
     let mut disk = Other(disk());
     put(&mut disk.0, "/a~b/x.txt", b"x");
@@ -628,6 +631,9 @@ fn what_somebody_else_has_added_is_not_lost() {
         fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
             self.0.replace(from, to)
         }
+        fn sync(&mut self, path: &str) -> Result<(), FsError> {
+            self.0.sync(path)
+        }
     }
     let mut disk = Meddling(disk(), true);
     put(&mut disk.0, "/Home/ours.txt", b"ours");
@@ -777,6 +783,9 @@ impl<F: FnMut(&str, &str) -> Option<FsError>> Files for Failing<F> {
     }
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.ask("replace", from, |disk| disk.replace(from, to))
+    }
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.ask("sync", path, |disk| disk.sync(path))
     }
 }
 

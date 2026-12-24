@@ -1,0 +1,226 @@
+//! Moving things from one volume to another, where nothing can go by a new name: whatever
+//! comes in between, everything is whole in one of the two places.
+
+use duffos_explorer::Files;
+use duffos_explorer::ops::{self, Halt};
+use duffos_fs::block::{BlockError, MemoryDisk};
+use duffos_fs::duff::{self, Duff, Format};
+use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path, words};
+
+type Volume = Duff<MemoryDisk>;
+
+const STICK: &str = "/Volumes/STICK";
+
+fn volume(mib: u64) -> Volume {
+    let mut disk = MemoryDisk::new(mib * 2048);
+    let format = Format { label: "x", id: [1; 16], made: Timestamp::EPOCH, owner: 0 };
+    duff::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+    Duff::mount(disk, || Timestamp::EPOCH).unwrap()
+}
+
+/// The root and another volume, as the system hands them to its programs.
+struct Two {
+    root: Volume,
+    stick: Volume,
+    /// After so many more calls that change something every call fails, as if the power had
+    /// gone.
+    left: Option<u32>,
+}
+
+impl Two {
+    fn new(stick_mib: u64) -> Self {
+        Self { root: volume(16), stick: volume(stick_mib), left: None }
+    }
+
+    fn at<'a>(&mut self, path: &'a str) -> (&mut Volume, &'a str) {
+        match path.strip_prefix(STICK) {
+            Some("") => (&mut self.stick, "/"),
+            Some(inside) => (&mut self.stick, inside),
+            None => (&mut self.root, path),
+        }
+    }
+
+    fn changes(&mut self) -> Result<(), FsError> {
+        match &mut self.left {
+            Some(0) => Err(FsError::Disk(BlockError::Removed)),
+            Some(left) => {
+                *left -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn on_one(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        if from.starts_with(STICK) == to.starts_with(STICK) { self.changes() } else { Err(FsError::OtherVolume) }
+    }
+
+    fn contents(&mut self, path: &str) -> Result<Vec<u8>, FsError> {
+        let size = Files::metadata(self, path)?.size as usize;
+        let mut bytes = vec![0; size];
+        let count = self.read_at(path, 0, &mut bytes)?;
+        assert_eq!(count, size, "{path}");
+        Ok(bytes)
+    }
+}
+
+impl Files for Two {
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        let (volume, path) = self.at(path);
+        FileSystem::list(volume, path)
+    }
+
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        let (volume, path) = self.at(path);
+        FileSystem::metadata(volume, path)
+    }
+
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        let (volume, path) = self.at(path);
+        FileSystem::read_at(volume, path, offset, buffer)
+    }
+
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        self.changes()?;
+        let (volume, path) = self.at(path);
+        FileSystem::write(volume, path, data, mode)
+    }
+
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.changes()?;
+        let (volume, path) = self.at(path);
+        FileSystem::create_dir(volume, path)
+    }
+
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.changes()?;
+        let (volume, path) = self.at(path);
+        FileSystem::remove(volume, path)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.on_one(from, to)?;
+        let to = self.at(to).1;
+        let (volume, from) = self.at(from);
+        FileSystem::rename(volume, from, to)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.on_one(from, to)?;
+        let to = self.at(to).1;
+        let (volume, from) = self.at(from);
+        FileSystem::replace(volume, from, to)
+    }
+
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.changes()?;
+        FileSystem::sync(self.at(path).0)
+    }
+}
+
+/// What the tests move: a folder with a folder and files in it, one of several pieces.
+const FILES: [(&str, usize); 4] = [("a.txt", 10), ("b.bin", 3_000_000), ("Deep/c.txt", 5_000), ("Deep/Deeper/d.txt", 0)];
+
+fn bytes(name: &str, length: usize) -> Vec<u8> {
+    name.bytes().cycle().take(length).collect()
+}
+
+fn fill(files: &mut dyn Files, folder: &str) {
+    for name in ["", "/Deep", "/Deep/Deeper"] {
+        files.create_dir(&format!("{folder}{name}")).unwrap();
+    }
+    for (name, length) in FILES {
+        files.write(&format!("{folder}/{name}"), &bytes(name, length), WriteMode::Replace).unwrap();
+    }
+}
+
+/// Whether all of it is in this folder.
+fn is_whole(files: &mut Two, folder: &str) -> bool {
+    FILES.iter().all(|&(name, length)| files.contents(&format!("{folder}/{name}")) == Ok(bytes(name, length)))
+}
+
+fn always() -> impl FnMut() -> bool {
+    || true
+}
+
+#[test]
+fn a_folder_goes_to_another_volume_and_back() {
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let there = format!("{STICK}/Trip");
+    assert_eq!(ops::paste(&mut two, &["/Trip".into()], true, STICK, &mut always()).unwrap(), ["Trip"]);
+    assert!(is_whole(&mut two, &there));
+    assert!(!ops::exists(&mut two, "/Trip"));
+    assert_eq!(ops::paste(&mut two, &[there.clone()], true, "/", &mut always()).unwrap(), ["Trip"]);
+    assert!(is_whole(&mut two, "/Trip"));
+    assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
+}
+
+#[test]
+fn a_file_takes_the_place_of_another_one() {
+    let mut two = Two::new(16);
+    let there = format!("{STICK}/a.txt");
+    Files::write(&mut two, "/a.txt", b"new", WriteMode::Replace).unwrap();
+    Files::write(&mut two, &there, b"old one", WriteMode::Replace).unwrap();
+    ops::move_across(&mut two, "/a.txt", &there, &mut always()).unwrap();
+    assert_eq!(two.contents(&there).unwrap(), b"new");
+    assert!(!ops::exists(&mut two, "/a.txt"));
+    assert_eq!(Files::list(&mut two, STICK).unwrap().len(), 1);
+}
+
+/// Wherever it is cut off, what is moved is whole where it was or where it goes to, and
+/// what has the name there is never half of it.
+#[test]
+fn nothing_is_lost_when_it_is_cut_off() {
+    let there = format!("{STICK}/Trip");
+    let mut done = false;
+    let mut cuts = 0;
+    while !done {
+        let mut two = Two::new(16);
+        fill(&mut two, "/Trip");
+        two.left = Some(cuts);
+        done = ops::move_across(&mut two, "/Trip", &there, &mut always()).is_ok();
+        two.left = None;
+        let (before, after) = (is_whole(&mut two, "/Trip"), is_whole(&mut two, &there));
+        assert!(before || after, "cut off after {cuts} changes");
+        assert_eq!(ops::exists(&mut two, &there), after, "cut off after {cuts} changes");
+        cuts += 1;
+    }
+    assert!(cuts > 15, "{cuts}");
+}
+
+#[test]
+fn a_volume_that_is_full_or_a_stop_leaves_everything_where_it_was() {
+    let there = format!("{STICK}/Trip");
+    // Eight MiB, a part of which the volume needs for itself.
+    let mut two = Two::new(8);
+    fill(&mut two, "/Trip");
+    Files::write(&mut two, "/Trip/film.bin", &vec![1; 6_000_000], WriteMode::Replace).unwrap();
+    let moved = ops::move_across(&mut two, "/Trip", &there, &mut always());
+    assert_eq!(moved, Err(Halt::Error(FsError::NoSpace)));
+    assert!(is_whole(&mut two, "/Trip"));
+    assert_eq!(Files::list(&mut two, STICK).unwrap(), [], "nothing is left of the copy");
+
+    let mut two = Two::new(16);
+    fill(&mut two, "/Trip");
+    let mut asked = 0;
+    let mut twice = || {
+        asked += 1;
+        asked <= 2
+    };
+    assert_eq!(ops::move_across(&mut two, "/Trip", &there, &mut twice), Err(Halt::Stopped));
+    assert!(is_whole(&mut two, "/Trip"));
+    assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
+}
+
+/// All that is on it would be gone before it turned out that it is no folder.
+#[test]
+fn a_volume_is_not_removed_like_a_folder() {
+    let mut two = Two::new(16);
+    fill(&mut two, &format!("{STICK}/Trip"));
+    let refused = Err(Halt::Error(FsError::NotAllowed(words::FOLDER_OF_VOLUMES)));
+    for target in [STICK, "/Volumes", path::ROOT] {
+        assert_eq!(ops::remove(&mut two, target, &mut always()), refused, "{target}");
+    }
+    assert!(is_whole(&mut two, &format!("{STICK}/Trip")));
+}

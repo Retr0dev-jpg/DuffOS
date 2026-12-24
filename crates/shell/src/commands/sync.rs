@@ -1,26 +1,50 @@
 //! `sync`: waits until every change is on the disk.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 
+use duffos_fs::path;
 use duffos_lang::t;
 
-use super::{Command, no_arguments};
+use super::{Command, ended};
+use crate::Shell;
+use crate::options::{Options, Told, failed, unexpected};
 use crate::output::Output;
-use crate::{Outcome, Shell};
 
 pub(super) const SYNC: Command = Command {
     name: "sync",
-    arguments: "",
+    arguments: t!("[path]"),
     summary: t!("wait until all changes are safe on the disk"),
     more: &[],
-    run: sync,
+    run: |shell, arguments, output| ended(sync(shell, arguments, output)),
 };
 
-fn sync(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
-    if no_arguments(arguments, output)
-        && let Err(error) = output.env().sync()
-    {
+/// With a path only the volume that it is on, without one all that are open.
+fn sync(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
+    let mut options = Options::new(arguments, "");
+    while options.next(output)?.is_some() {}
+    match options.words[..] {
+        [] => {}
+        [shown] => {
+            let path = shell.resolve(shown).map_err(|error| failed(output, shown, &error))?;
+            return output.env().sync(&path).map_err(|error| failed(output, shown, &error));
+        }
+        [_, second, ..] => return Err(unexpected(output, second)),
+    }
+    if let Err(error) = output.env().sync(path::ROOT) {
         output.failure(&error);
     }
-    Outcome::Continue
+    // The folder is there if other volumes are open. To ask which volumes there are would have
+    // the system look at every disk.
+    let folder = path::join(path::ROOT, path::VOLUMES);
+    let others: Vec<String> = match output.env().list(&folder) {
+        Ok(entries) => entries.iter().map(|entry| path::join(&folder, &entry.name)).collect(),
+        Err(_) => return Ok(()),
+    };
+    for path in others {
+        if let Err(error) = output.env().sync(&path) {
+            output.error(&path, &error);
+        }
+    }
+    Ok(())
 }

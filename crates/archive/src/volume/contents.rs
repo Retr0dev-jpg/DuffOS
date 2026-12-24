@@ -300,6 +300,10 @@ impl Files for Inside {
     fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
         Err(ONLY_SHOWN)
     }
+
+    fn sync(&mut self, _: &str) -> Result<(), FsError> {
+        Err(ONLY_SHOWN)
+    }
 }
 
 /// The names at the top of what these entries are, each once, without regard to

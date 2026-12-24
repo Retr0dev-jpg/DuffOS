@@ -1,12 +1,16 @@
-//! `mv`: gives files and folders another name or another place.
+//! `mv`: gives files and folders another name or another place. To another volume nothing
+//! can go by a new name: there it is copied and then removed, one after the other of what
+//! was named.
 
 use alloc::format;
 use alloc::string::String;
+use core::cell::RefCell;
 
+use duffos_explorer::ops;
 use duffos_fs::{FsError, path};
 use duffos_lang::{Word, t};
 
-use super::cp::{Wish, may_replace, read_wish};
+use super::cp::{Through, Wish, may_replace, read_wish, tell};
 use super::rm::{RemoveError, has_no_name, must_stay};
 use super::{Command, More, ended};
 use crate::Shell;
@@ -21,6 +25,10 @@ pub(super) const MV: Command = Command {
         More::Text(t!(
             "If the last path is a folder, they go into it. A file that is there already is replaced; a folder \
              never is."
+        )),
+        More::Text(t!(
+            "To another volume they are copied, and removed once the copy is safe on its disk. That takes as long \
+             as a copy does."
         )),
         More::Option("-i", t!("ask before a file is replaced")),
         More::Option("-n", t!("replace none")),
@@ -66,12 +74,20 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
         Some(_) => output.env().replace(&way.from, &way.to),
         None => output.env().rename(&way.from, &way.to),
     };
-    moved.map_err(|error| {
-        // What is in the way is not what was to be moved, nor is it the name.
-        let there = way.there.is_some() || error == FsError::InvalidName;
-        let subject = if there { way.to_shown.as_str() } else { shown };
-        failed(output, subject, &error)
-    })?;
+    match moved {
+        Err(FsError::OtherVolume) => {
+            let shared = RefCell::new(&mut *output);
+            let go_on = &mut || !shared.borrow_mut().stopped();
+            let moved = ops::move_across(&mut Through(&shared), &way.from, &way.to, go_on);
+            moved.map_err(|halt| tell(shown, &way.to_shown, halt, output))?;
+        }
+        moved => moved.map_err(|error| {
+            // What is in the way is not what was to be moved, nor is it the name.
+            let there = way.there.is_some() || error == FsError::InvalidName;
+            let subject = if there { way.to_shown.as_str() } else { shown };
+            failed(output, subject, &error)
+        })?,
+    }
     wish.done(&way);
     if wish.verbose {
         output.text(&format!("{shown} -> {}\n", way.to_shown));

@@ -278,7 +278,7 @@ impl Env for TestEnv {
         self.volume.rename(from, to)
     }
 
-    fn sync(&mut self) -> Result<(), FsError> {
+    fn sync(&mut self, _path: &str) -> Result<(), FsError> {
         self.syncs += 1;
         match self.writes_left {
             Some(0) => Err(FsError::Disk(BlockError::DeviceError)),

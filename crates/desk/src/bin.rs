@@ -748,6 +748,10 @@ mod tests {
             self.step()?;
             FileSystem::rename(self.disk, from, to)
         }
+
+        fn sync(&mut self, _: &str) -> Result<(), FsError> {
+            FileSystem::sync(self.disk)
+        }
     }
 
     /// Runs `work` on a fresh volume that `ready` has prepared, once to
@@ -1261,6 +1265,10 @@ mod tests {
 
         fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
             FileSystem::rename(self.disk, from, to)
+        }
+
+        fn sync(&mut self, _: &str) -> Result<(), FsError> {
+            FileSystem::sync(self.disk)
         }
     }
 

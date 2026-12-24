@@ -5,7 +5,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{FsError, path};
+use duffos_fs::{FsError, path, words};
 use duffos_lang::{Say, Speaker, Word, say, t, tf};
 
 use super::{Command, More, LINES_PER_CHECK, ended, stored_path};
@@ -144,6 +144,10 @@ fn remove(shell: &Shell, output: &mut Output<'_>, shown: &str, way: &Way) -> Res
     if is_dir {
         if let Some(why) = must_stay(shell, &path) {
             return Err(fail(why));
+        }
+        // All that is on it would be gone before it turned out that a volume is no folder.
+        if way.recursive && path::is_a_volume(&path) {
+            return Err(fail(FsError::NotAllowed(words::FOLDER_OF_VOLUMES).into()));
         }
         if has_no_name(shown) {
             return Err(fail(RemoveError::NoName));

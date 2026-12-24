@@ -9,6 +9,8 @@ mod counting;
 mod files;
 #[path = "commands/tools.rs"]
 mod tools;
+#[path = "commands/volumes.rs"]
+mod volumes;
 
 use common::{Step, TestEnv, writes};
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode};
@@ -32,7 +34,7 @@ fn help_lists_every_command() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     let help = env.run(&mut shell, "help");
     for name in [
-        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig",
+        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig",
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
@@ -562,8 +564,10 @@ fn sync_waits_for_the_disk() {
     env.quiet(&mut shell, "sync");
     assert_eq!(env.syncs, 1);
     assert!(!env.volume.health().unsynced);
-    assert_eq!(env.run(&mut shell, "sync now"), "sync: unexpected argument \"now\" (usage: sync)\n");
-    assert_eq!(env.syncs, 1);
+    env.quiet(&mut shell, "sync a.txt");
+    assert_eq!(env.syncs, 2);
+    assert_eq!(env.run(&mut shell, "sync a.txt b.txt"), "sync: unexpected argument \"b.txt\" (usage: sync [path])\n");
+    assert_eq!(env.syncs, 2);
     env.writes_left = Some(0);
     assert_eq!(env.run(&mut shell, "sync"), "sync: disk error (device reported an error)\n");
     env.check();
@@ -799,8 +803,8 @@ impl Env for SlowToEnd<'_> {
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.0.rename(from, to)
     }
-    fn sync(&mut self) -> Result<(), FsError> {
-        self.0.sync()
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.0.sync(path)
     }
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
         self.0.start_program(path, arguments, folder)

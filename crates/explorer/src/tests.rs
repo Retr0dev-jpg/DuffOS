@@ -965,6 +965,10 @@ impl Files for Deep {
     fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
         Err(FsError::NotFound)
     }
+
+    fn sync(&mut self, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
 }
 
 #[test]

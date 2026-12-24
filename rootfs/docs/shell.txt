@@ -14,7 +14,13 @@ Commands:
                        at the prompt whether you mean it, unless there is
                        a -f. What is removed is gone for good: it does
                        not come to the Recycle Bin
-  sync                 wait until all changes are safe on the disk
+  sync [path]          wait until all changes are safe on the disk; with a
+                       path, on the disk that this one lies on
+  disks [-a] [-o <name>]
+                       list the volumes, or open one (see below)
+  eject <name>...      close a volume, so that its disk can be taken out
+  check [--repair] <name>
+                       look for damage on a volume
   echo [text]          print text
   notepad [file]       open Notepad, with the file if one is named
   clear                clear the window
@@ -81,6 +87,9 @@ For files and text:
 
   - cp and mv never replace a folder. A file that takes the place of
     another one does so in one step, when it is whole.
+  - mv to another volume copies each of the things that are named, waits
+    until the copy is safe on its disk, and removes the thing then. If it
+    is stopped, or if there is no room, everything is still there.
   - find compares names without regard to large and small letters, as the
     disk does, and lists them in the order of the alphabet.
   - grep takes a file from Windows for what it shows, without the sign
@@ -328,6 +337,34 @@ The network:
   a.txt.part.txt beside it says where the part comes from.
 
   More on the network is in network.txt.
+
+Disks and volumes:
+
+  Everything below "/" is on the volume that the system runs from. What
+  is on another disk, on a stick or in another partition is a volume of
+  its own. It stays closed until somebody opens it; then its files are in
+  /Volumes/<name>, for every command and every program.
+
+  disks                        the volumes there are, how large they are,
+                               and the folder that each of them has
+  disks -a                     and what is not for files, or in a format
+                               that DuffOS cannot read
+  disks -o STICK               open the one that is called STICK
+  cp -r /Home /Volumes/STICK   copy something to it
+  eject STICK                  close it; now the stick can be taken out
+
+  DuffOS opens volumes with FAT32, as most sticks have it, and its own.
+  A volume without a name is called after its disk: "Disk 1", or
+  "Disk 1 partition 2". If two have the same name, the second is STICK 2.
+  When the computer is turned off, every volume is closed by itself.
+
+  A stick that is pulled out without "eject" may miss what was written to
+  it in the last seconds; "sync /Volumes/STICK" waits until it has all.
+
+  "check STICK" reads the whole volume and says whether something on it
+  is damaged. "check --repair STICK" repairs it, if it is one of DuffOS:
+  that is written out, because what cannot be saved is lost. A volume
+  with FAT32 that is damaged can only be read.
 
 The registry:
 

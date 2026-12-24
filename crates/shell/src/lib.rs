@@ -47,6 +47,7 @@ mod script;
 mod stack;
 mod syntax;
 mod vars;
+mod volumes;
 mod walk;
 
 use alloc::collections::BTreeMap;
@@ -69,6 +70,7 @@ use run::{Function, Leave, Request, Run, State, Switches};
 use stack::Stack;
 pub use vars::typed_path;
 use vars::{Arguments, Variables};
+pub use volumes::Volume;
 
 /// What the shell needs from the system it runs on.
 ///
@@ -113,8 +115,37 @@ pub trait Env {
     /// Gives a file or a folder another name, another place, or both.
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
 
-    /// Waits until every change made so far is on the disk for good.
-    fn sync(&mut self) -> Result<(), FsError>;
+    /// Waits until every change made so far on the volume that `path` is on is on the disk
+    /// for good.
+    fn sync(&mut self, path: &str) -> Result<(), FsError>;
+
+    // The volumes. An environment that says nothing about them has none but the one its
+    // files are on.
+
+    /// The volumes there are, the one that the system runs from first.
+    fn volumes(&mut self) -> Result<Vec<Volume>, FsError> {
+        Ok(Vec::new())
+    }
+
+    /// Opens the volume with this number.
+    fn open_volume(&mut self, _id: u32) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    /// Closes it, and gets its disk ready to be taken out if nothing else on it is open.
+    fn eject_volume(&mut self, _id: u32) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    /// Begins to look for damage on it, and with `repair` to repair it.
+    fn check_volume(&mut self, _id: u32, _repair: bool) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    /// What the last check of it has found, in lines for the user.
+    fn volume_report(&mut self, _id: u32) -> Result<String, FsError> {
+        Err(FsError::NotFound)
+    }
 
     /// Opens Notepad in a window of its own: with the file at `path`, or
     /// empty. The error is a sentence that says why it could not be opened.

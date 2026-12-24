@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use duffos_explorer::names;
-use duffos_explorer::ops::{self, Halt};
+use duffos_explorer::ops::{self, Halt, UNFINISHED};
 use duffos_explorer::Files;
 use duffos_fs::{FsError, Metadata, WriteMode, path};
 use duffos_lang::{Plain, Word, said, t, tf};
@@ -39,9 +39,6 @@ pub(super) const CP: Command = Command {
     ],
     run: |shell, arguments, output| ended(cp(shell, arguments, output)),
 };
-
-/// The name of a copy that is not a whole one yet.
-const UNFINISHED: &str = ".copy";
 
 /// What becomes of a file that is in the way.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,7 +202,7 @@ pub(super) fn may_replace(replace: Replace, to: &str, output: &mut Output<'_>) -
 
 /// Says why something did not get to `to`. That it was stopped needs no
 /// words.
-fn tell(shown: &str, to: &str, halt: Halt, output: &mut Output<'_>) -> Told {
+pub(super) fn tell(shown: &str, to: &str, halt: Halt, output: &mut Output<'_>) -> Told {
     match halt {
         Halt::Error(FsError::InvalidName) => output.error(to, &FsError::InvalidName),
         Halt::Error(FsError::IntoItself) => output.error(shown, &Word(t!("a folder cannot be copied into itself"))),
@@ -217,7 +214,7 @@ fn tell(shown: &str, to: &str, halt: Halt, output: &mut Output<'_>) -> Told {
 
 /// The files of the system for what the File Explorer does with them. The
 /// second one is asked whether to go on.
-struct Through<'a, 'b, 'c>(&'a RefCell<&'b mut Output<'c>>);
+pub(super) struct Through<'a, 'b, 'c>(pub &'a RefCell<&'b mut Output<'c>>);
 
 impl Files for Through<'_, '_, '_> {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
@@ -246,6 +243,14 @@ impl Files for Through<'_, '_, '_> {
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.0.borrow_mut().env().rename(from, to)
+    }
+
+    fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.0.borrow_mut().env().sync(path)
+    }
+
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.0.borrow_mut().env().replace(from, to)
     }
 }
 

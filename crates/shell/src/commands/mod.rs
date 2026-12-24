@@ -116,6 +116,9 @@ COMMANDS {
     mkdir: MKDIR;
     rm: RM;
     sync: SYNC;
+    disks: DISKS;
+    eject: EJECT;
+    check: CHECK;
     echo: ECHO;
     notepad: NOTEPAD;
     clear: CLEAR;
