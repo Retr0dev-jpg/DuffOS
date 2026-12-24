@@ -6761,9 +6761,9 @@ each step was reviewed, and what the reviews found is below.
   disk, and only then gets its name. Whoever cancels, closes the window or has
   no room on the disk any more finds nothing of it, and the file that was there
   before as it was.
-* `crates/print` lays plain text out on pages now, and is the first of the
-  crates for printing that something uses. Its other languages and what it says
-  to a printer on the network still wait.
+* `crates/print` lays plain text out on pages now, and something uses it for the
+  first time. Its other languages and what it says to a printer on the network
+  still wait.
 
 **The PDF Viewer** (9.31)
 
@@ -6817,8 +6817,8 @@ PDF file that DuffOS has printed.
 sound; two structures are new, `StreamState` and `SoundRecord`, and no error.
 `ABI_VERSION` is still 1. **New keys of the registry**: the four named above.
 **No outside crate is new** in the tree, but those that draw PDF are in a
-program for the first time. The PDF Viewer has 34 in it, some of which others
-have as well, and shows their licences. **New on the volume**:
+program for the first time: 34 are in the PDF Viewer for their sake, beside the
+two that were taken over, and it shows their licences. **New on the volume**:
 `/samples/beep.app`, `/System/Apps/pdf.app` (5.3 MB) and `/docs/pdf.txt`. Seven
 crates wait for a user now; there were ten.
 
@@ -6828,7 +6828,7 @@ open), five for one more task in a list or folder in the registry, three to
 listen in the new way, two so that they stay what they are about with `--cpu`,
 two that had waited for the wrong thing, two for the new item in the menu of
 Notepad, one for threads that end alone, one for one program more in
-`/System/Apps`, and one that leaves a busy computer more time. New test
+`/System/Apps`, and one that is less strict about a busy computer. New test
 features of the kernel: `stand-in-guards` and `ask-alone`.
 
 ## Decisions that depart from the plan (phase 7, wave 4, second part)
@@ -7014,9 +7014,10 @@ Run along the way, on the parts, and not again on the merged source:
 * **The panel**: its nine scenarios with one processor and with four, and ten
   older ones with each: all passed.
 * **Printing and the PDF Viewer**: 33 scenarios with one processor and with
-  four, among them the eleven new ones; after the review these and two more,
-  with each. All passed. The three pages of a printed file were looked at with
-  another program (poppler).
+  four, among them the eleven new ones; after the review the eleven and two
+  more, with each. All passed. The three pages of a printed file were looked at
+  with another program (poppler). No scenario replaces a file that is there, and
+  none holds what is drawn on a page.
 
 What the way into the kernel costs, counted by QEMU in instructions and not in
 time (a call that does next to nothing, in a plain build; 2 ns stand for one
@@ -7071,13 +7072,17 @@ at the end of the phase, the latter on the user's own computer.
   switched off or reset by hand.** The power button shuts it down properly in
   that state, and the sentence does not know it yet.
 * **No printer can be reached**: 3.16 and 3.17 are open. Each printed page is a
-  picture of about 0.8 MB, without text to search in, and a long text does not
-  fit on a small volume. Nothing was printed on paper. The list of the panel
-  has room for three or four entries and no scroll bar yet.
-* **How fast the PDF Viewer is was not measured on DuffOS**: the computer of
-  the tests has no hardware virtualization and does other work. It has been
-  tried with ten documents made for it and nine that other programs wrote for
-  the tests, and with none from elsewhere.
+  picture without text to search in, of about 0.8 MB if it is text and of up to
+  26 if it is full of colours, and a long text does not fit on a small volume.
+  The PDF Viewer draws a page whole for that, which takes 35 MB; where they are
+  not there it takes fewer dots and does not say so. Nothing was printed on
+  paper. The list of the panel has room for three or four entries and no scroll
+  bar yet.
+* **How fast the PDF Viewer is was not measured on DuffOS**: the computer of the
+  tests has no hardware virtualization and does other work. It has been tried
+  with ten documents made for it and nine from the tests of its library, five of
+  which other programs have written, and with none from elsewhere. No picture in
+  `docs/` shows it, nor the panel to print.
 * **What the PDF Viewer does not do**: fill in forms, notes of one's own,
   signatures, films. It draws a page whole, 4096 dots on a side at most, so a
   plan at 400 % is not sharp. When it prints it does not say what could not be
