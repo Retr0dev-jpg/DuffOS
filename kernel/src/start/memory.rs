@@ -5,7 +5,7 @@ use crate::drivers::framebuffer;
 use crate::firmware;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::{self, heap, paging, phys};
+use crate::mm::{self, heap, large, paging, phys};
 use crate::util::Mib;
 
 /// Starts the memory manager: frame allocator, page tables and heap, and page tables
@@ -107,6 +107,17 @@ pub fn set_up_memory(handoff: &Handoff) {
         ),
         Err(reason) => {
             log_fail!("Kernel heap self-test — {reason}");
+            boot_halt("a working heap");
+        }
+    }
+    match large::self_test() {
+        Ok(()) => log_ok!(
+            "Verified large pieces of memory (pages of their own from {} KiB on at {:#x}, which come back)",
+            large::LEAST_BYTES / 1024,
+            paging::LARGE_BASE
+        ),
+        Err(reason) => {
+            log_fail!("Large pieces of memory — {reason}");
             boot_halt("a working heap");
         }
     }

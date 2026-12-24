@@ -1,0 +1,25 @@
+# Large pieces of the memory of the kernel have pages of their own, and those come
+# back when the piece is not used any more: the copy of a file that a program writes in one go,
+# and the pixels of windows. The computer has little memory, so what stayed would be
+# missed.
+option features test-mirror,crash-test,start-windows
+option memory 128
+wait-serial "[  OK  ] Verified large pieces of memory (pages of their own from 64 KiB on at 0xffffa00000000000, which come back)" 120
+wait-serial "shell? /> " 120
+
+# Eight megabytes at a time.
+line "crash memory back"
+wait-serial "shell| Free frames before: {n}, after: {n} (0 lost). The kernel's heap grew by 0 KiB." 60
+wait-serial "shell| The kernel has had 8 MiB at a time for a file." 20
+wait-serial "shell? /> " 20
+
+# Windows come and go, fifty times.
+line "crash programs 50 /samples/faults.app windows-leave"
+wait-serial "/samples/faults.app was started 50 times: 50 ended with code 0, 0 in another way, 0 did not start." 300
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+wait-serial "shell? /> " 20
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

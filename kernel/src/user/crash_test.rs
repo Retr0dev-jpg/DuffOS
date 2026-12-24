@@ -27,7 +27,7 @@ use crate::arch::fpu;
 use crate::gui::desktop::guard::trial;
 #[cfg(feature = "test-mirror")]
 use crate::gui::timing;
-use crate::mm::{heap, phys};
+use crate::mm::{heap, large, phys};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
 use crate::{acpi, crash, firmware, fs, klog, power, task};
@@ -83,10 +83,11 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         }
         test::MEMORY => {
             let (free_frames, _) = phys::frame_counts();
-            let (heap_bytes, _) = heap::usage();
+            // What the heap has grown by it keeps, and a large piece is only there while it is used.
+            let heap_bytes = heap::usage().0 as u64 + large::usage().1;
             let mut record = [0u8; 16];
             record[..8].copy_from_slice(&(free_frames as u64).to_le_bytes());
-            record[8..].copy_from_slice(&(heap_bytes as u64).to_le_bytes());
+            record[8..].copy_from_slice(&heap_bytes.to_le_bytes());
             copy_out(process, a, &record)?;
             Ok(0)
         }

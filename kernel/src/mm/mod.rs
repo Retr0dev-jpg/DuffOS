@@ -9,6 +9,7 @@
 //!   pages in it,
 //! * [`firmware`]: the address space of the firmware,
 //! * [`heap`]: the kernel heap behind `alloc`,
+//! * [`large`]: large pieces of the kernel's memory, with pages of their own,
 //! * [`stacks`]: guarded kernel stacks for tasks,
 //! * [`image`]: the layout of the kernel's own executable image,
 //! * [`mmio`]: access to memory-mapped device registers,
@@ -18,6 +19,7 @@ pub mod dma;
 pub mod firmware;
 pub mod heap;
 pub mod image;
+pub mod large;
 pub mod memmap;
 pub mod mmio;
 pub mod paging;

@@ -11,6 +11,8 @@
 //! 0x0000_8000_0000_0000  end of the part of a program
 //! 0xFFFF_8000_0000_0000  kernel heap, grows upwards on demand
 //! 0xFFFF_9000_0000_0000  kernel task stacks, each below an unmapped guard page
+//! 0xFFFF_A000_0000_0000  large pieces of the kernel's memory, each above another
+//!                        such page (see `mm/large.rs`)
 //! ```
 //!
 //! # One address space for each program
@@ -86,6 +88,8 @@ pub const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 pub const HEAP_BASE: u64 = 0xFFFF_8000_0000_0000;
 /// Start of the kernel stack region.
 pub const STACKS_BASE: u64 = 0xFFFF_9000_0000_0000;
+/// Start of the region for large pieces of the kernel's memory.
+pub const LARGE_BASE: u64 = 0xFFFF_A000_0000_0000;
 
 pub(super) const ENTRY_PRESENT: u64 = 1 << 0;
 pub(super) const ENTRY_WRITABLE: u64 = 1 << 1;

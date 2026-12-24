@@ -199,6 +199,25 @@ impl FreeList {
         unsafe { self.insert_hole(ptr.as_ptr() as usize, size) };
     }
 
+    /// Makes an allocation smaller, where it is. That never fails, because it takes
+    /// nothing.
+    ///
+    /// # Safety
+    ///
+    /// `ptr` must have been returned by [`Self::alloc`] on this allocator with
+    /// `size` and `align`. From now on the block has `new_size` bytes, which are not
+    /// more than `size`, and nothing behind them may be used.
+    pub unsafe fn shrink(&mut self, ptr: NonNull<u8>, size: usize, align: usize, new_size: usize) {
+        let (Some((size, _)), Some((new_size, _))) = (round_request(size, align), round_request(new_size, align)) else {
+            return;
+        };
+        if new_size < size {
+            // SAFETY: per the contract the end of the block is unused and owned by us, and
+            // both sizes are multiples of GRANULE.
+            unsafe { self.insert_hole(ptr.as_ptr() as usize + new_size, size - new_size) };
+        }
+    }
+
     /// Inserts a hole in address order and merges it with its neighbours.
     ///
     /// # Safety
@@ -412,6 +431,13 @@ mod tests {
                     unsafe { core::ptr::write_bytes(ptr.as_ptr(), fill, bytes) };
                     live.push((addr, bytes, align, fill));
                 }
+            } else if roll < 70 {
+                // Smaller, where it is: what it still has stays what it was.
+                let index = (xorshift(&mut seed) as usize) % live.len();
+                let (addr, bytes, align, _) = live[index];
+                let fewer = (xorshift(&mut seed) as usize) % bytes + 1;
+                unsafe { list.shrink(NonNull::new(addr as *mut u8).unwrap(), bytes, align, fewer) };
+                live[index].1 = fewer;
             } else {
                 let index = (xorshift(&mut seed) as usize) % live.len();
                 let (addr, bytes, align, fill) = live.swap_remove(index);

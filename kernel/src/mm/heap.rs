@@ -2,7 +2,9 @@
 //!
 //! The heap is a virtual region starting at [`paging::HEAP_BASE`]. It starts
 //! small and grows by mapping more pages whenever an allocation does not fit.
-//! Free space is tracked by the free-list allocator from `duffos-kcore`.
+//! Free space is tracked by the free-list allocator from `duffos-kcore`. What the
+//! heap has grown by it keeps, so large pieces are not taken from it but have pages
+//! of their own ([`super::large`]).
 //!
 //! To grow means to clear at least a megabyte, which takes long. So it is done
 //! without the lock of the heap: whoever finds no room lets go of it, sets
@@ -16,6 +18,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_kcore::heap::FreeList;
 
+use super::large;
 use super::memmap::PAGE_SIZE;
 use super::paging::{self, MapError};
 use crate::sync::SpinLock;
@@ -93,12 +96,17 @@ pub fn usage() -> (usize, usize) {
     (heap.total_bytes(), heap.free_bytes())
 }
 
-/// Exercises the heap: a small allocation, an allocation larger than the
-/// initial mapping (which forces the heap to grow) and the release of both.
-/// Returns the number of bytes mapped afterwards.
+/// Exercises the heap: takes more than the initial mapping, which forces the heap to
+/// grow, in pieces that are not large, and gives all of it back. Returns the number of
+/// bytes mapped afterwards.
 pub fn self_test() -> Result<usize, &'static str> {
     use alloc::boxed::Box;
     use alloc::vec::Vec;
+
+    /// Words in a piece.
+    const WORDS: usize = 4096;
+    const PIECES: usize = 2 * INITIAL_BYTES as usize / (8 * WORDS);
+    let word = |piece: usize, index: usize| ((piece * WORDS + index) as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
 
     let (mapped_before, free_before) = usage();
     {
@@ -106,18 +114,24 @@ pub fn self_test() -> Result<usize, &'static str> {
         if *small != 0x5AA5_C33C_0FF0_1234 {
             return Err("a boxed value read back wrong");
         }
-        let words = 2 * INITIAL_BYTES as usize / 8;
-        let mut large: Vec<u64> = Vec::new();
-        if large.try_reserve_exact(words).is_err() {
-            return Err("the heap could not grow");
+        let mut pieces: [Vec<u64>; PIECES] = [const { Vec::new() }; PIECES];
+        for (number, piece) in pieces.iter_mut().enumerate() {
+            if piece.try_reserve_exact(WORDS).is_err() {
+                return Err("the heap could not grow");
+            }
+            piece.extend((0..WORDS).map(|index| word(number, index)));
         }
-        large.extend((0..words as u64).map(|index| index.wrapping_mul(0x9E37_79B9_7F4A_7C15)));
-        let intact = large
+        let intact = pieces
             .iter()
             .enumerate()
-            .all(|(index, &word)| word == (index as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+            .all(|(number, piece)| piece.iter().enumerate().all(|(index, &found)| found == word(number, index)));
         if !intact {
-            return Err("a large allocation read back wrong");
+            return Err("an allocation read back wrong");
+        }
+        pieces[0].truncate(1);
+        pieces[0].shrink_to_fit();
+        if pieces[0].capacity() != 1 || pieces[0][0] != word(0, 0) {
+            return Err("an allocation did not become smaller");
         }
     }
     let (mapped_after, free_after) = usage();
@@ -131,37 +145,104 @@ pub fn self_test() -> Result<usize, &'static str> {
 
 struct KernelAllocator;
 
+/// Takes memory from the heap, which grows if it has to.
+fn take(layout: Layout) -> Option<NonNull<u8>> {
+    let take = |heap: &mut FreeList| heap.alloc(layout.size(), layout.align());
+    let block = take(&mut HEAP.lock());
+    if block.is_some() {
+        return block;
+    }
+    // Not enough contiguous space: grow, preferably by a generous step,
+    // otherwise by the bare minimum.
+    let needed = (layout.size() as u64).saturating_add(layout.align() as u64);
+    let region = Region::map(needed.max(GROW_BYTES)).or_else(|_| Region::map(needed));
+    let mut heap = HEAP.lock();
+    if let Ok(region) = region {
+        // Added and used in one hold of the lock, so that nobody comes in
+        // between: there is room now.
+        region.add_to(&mut heap);
+    }
+    // If there was no memory to grow with, it may be because somebody else
+    // has just grown the heap with the last of it.
+    take(&mut heap)
+}
+
+fn pointer(block: Option<NonNull<u8>>) -> *mut u8 {
+    block.map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
 // SAFETY: the free list returns non-overlapping blocks of at least the
 // requested size and alignment from memory owned by the heap, and all access
-// is serialized by the heap lock.
+// is serialized by the heap lock. A large piece has pages and addresses that nobody
+// else has.
 unsafe impl GlobalAlloc for KernelAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let take = |heap: &mut FreeList| heap.alloc(layout.size(), layout.align());
-        let pointer = |block: Option<NonNull<u8>>| block.map_or(core::ptr::null_mut(), NonNull::as_ptr);
-        let block = take(&mut HEAP.lock());
-        if block.is_some() {
-            return pointer(block);
+        pointer(large::allocate(layout).or_else(|| take(layout)))
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // A large piece holds nothing but zeros when it is new.
+        if let Some(piece) = large::allocate(layout) {
+            return piece.as_ptr();
         }
-        // Not enough contiguous space: grow, preferably by a generous step,
-        // otherwise by the bare minimum.
-        let needed = (layout.size() as u64).saturating_add(layout.align() as u64);
-        let region = Region::map(needed.max(GROW_BYTES)).or_else(|_| Region::map(needed));
-        let mut heap = HEAP.lock();
-        if let Ok(region) = region {
-            // Added and used in one hold of the lock, so that nobody comes in
-            // between: there is room now.
-            region.add_to(&mut heap);
+        let block = take(layout);
+        if let Some(block) = block {
+            // SAFETY: the block has just been taken, and has as many bytes.
+            unsafe { block.write_bytes(0, layout.size()) };
         }
-        // If there was no memory to grow with, it may be because somebody else
-        // has just grown the heap with the last of it.
-        pointer(take(&mut heap))
+        pointer(block)
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
-        if let Some(block) = NonNull::new(ptr) {
-            // SAFETY: `ptr` came from `alloc` with the same layout.
+        let Some(block) = NonNull::new(ptr) else {
+            return;
+        };
+        if large::is_large(ptr as usize) {
+            // SAFETY: `ptr` came from `large::allocate` with the same layout, since it is
+            // an address there, and is not used any more.
+            unsafe { large::free(block, layout.size()) };
+        } else {
+            // SAFETY: `ptr` came from `take` with the same layout.
             unsafe { HEAP.lock().dealloc(block, layout.size(), layout.align()) };
         }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        let is_large = large::is_large(ptr as usize);
+        let Some(block) = NonNull::new(ptr) else {
+            return ptr;
+        };
+        // Nobody who gives back a part of what he has expects that to fail, so it is done
+        // where the block is. Only a large piece that is not large any more moves, if there is
+        // room.
+        let shrinks = new_size <= layout.size();
+        if shrinks && !(is_large && new_size < large::LEAST_BYTES) {
+            // SAFETY: the caller has made sure that the block has this layout, and that nobody
+            // uses what is behind its new end.
+            unsafe {
+                if is_large {
+                    large::shrink(block, layout.size(), new_size);
+                } else {
+                    HEAP.lock().shrink(block, layout.size(), layout.align(), new_size);
+                }
+            }
+            return ptr;
+        }
+        // SAFETY: the caller has made sure that the new size is one a layout can have. The two
+        // blocks are not the same, and each has as many bytes as are copied.
+        unsafe {
+            let new = self.alloc(Layout::from_size_align_unchecked(new_size, layout.align()));
+            if !new.is_null() {
+                new.copy_from_nonoverlapping(ptr, layout.size().min(new_size));
+                self.dealloc(ptr, layout);
+                return new;
+            }
+            if shrinks {
+                large::shrink(block, layout.size(), new_size);
+                return ptr;
+            }
+        }
+        core::ptr::null_mut()
     }
 }
 
