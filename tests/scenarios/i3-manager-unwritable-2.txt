@@ -1,0 +1,26 @@
+# The sector of the boot record cannot be written. The computer starts all the same, but
+# not with the update that is waiting: if that did not get to the desktop, the next start
+# would not know, and would take it again and again. Nor can it be written that this start
+# was a good one.
+option media target
+option target-disk 600 setup
+option keep-image
+option keep-firmware
+option boot-files update
+option disk-fault write record
+option features test-mirror,start-windows
+wait-serial "The boot record cannot be written (" 60
+wait-serial "DuffOS {n:new} is not tried: the next start could not know of it" 20
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[ WARN ] Disk 0 — could not write 1 sector starting at sector " 40
+wait-serial "[ WARN ] Boot record — " 10
+line "shutdown"
+wait-exit 60
+expect-serial "; the next start does not know that this one was good"
+reject-serial "counts as good"
+reject-serial "did not get to the desktop"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 1"

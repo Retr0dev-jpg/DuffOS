@@ -1,0 +1,20 @@
+# Beside another system, part 3 of 3: the other system was chosen for one start. Nobody
+# presses a key this time, so after five seconds DuffOS starts, and the disk has everything
+# on it that the other one needs.
+option media target
+option target-disk 700 windows+setup
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "Showing the choices: they are shown at every start" 60
+wait-serial "Nobody has chosen anything" 20
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-same "Basic data partition"

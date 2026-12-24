@@ -1,0 +1,28 @@
+# An update whose kernel panics before the desktop. The report is shown and saved, the
+# computer restarts by itself, and the version before is used again. The user finds the
+# report.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=panic
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "*** DuffOS kernel panic ***" 90
+wait-serial "this start was told to fail with a panic" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 30
+wait-serial "This was the first start of version {n:new}. The computer restarts in 10 seconds and goes back to {n:old}." 10
+shot i3-trial-panics
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "[ WARN ] The last start ended with a fault of the system: this start was told to fail with a panic; the report is /System/Logs/failure.txt" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reboot"
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "The system is halted."
+host-on target
+host-file "/System/Logs/failure.txt" "this start was told to fail with a panic"

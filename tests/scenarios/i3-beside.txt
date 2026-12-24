@@ -1,0 +1,19 @@
+# DuffOS was installed beside another system, part 1 of 3. The firmware has no entries for
+# the two yet: they are made from the ISO image, as the setup of each system does it, and
+# one more, so that there are two others to choose from. (`crash firmware install` makes an
+# entry the first one, so that of DuffOS comes last.)
+option media iso
+option target-disk 700 windows+setup
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 180
+line "crash firmware install 57494E01-5C50-4D1F-8102-445546464F53 2048 204800 /EFI/Microsoft/Boot/bootmgfw.efi Windows Boot Manager"
+wait-serial ", and it is the first." 20
+line "crash firmware install 57494E01-5C50-4D1F-8102-445546464F53 2048 204800 /EFI/BOOT/BOOTX64.EFI Another one"
+wait-serial ", and it is the first." 20
+line "crash firmware install 57494E01-5C50-4D1F-8102-445546464F53 2048 204800 /EFI/DUFFOS/bootmgr.efi"
+wait-serial ", and it is the first." 20
+line "shutdown"
+wait-exit 60
+reject-serial "DuffOS boot manager"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

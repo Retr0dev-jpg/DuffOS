@@ -1,0 +1,20 @@
+# The kernel of the version that is used is gone, part 3 of 3. The boot manager says so and
+# offers the version before, which starts after ten seconds.
+option media target
+option target-disk 600 setup nvme 4096
+option keep-image
+option keep-firmware
+option boot-files no-kernel
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n:old}" 60
+wait-serial "Showing the choices: DuffOS {n:new} cannot be started" 60
+sleep 1500
+shot i3-trial-no-kernel
+wait-serial "Nobody has chosen anything" 60
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

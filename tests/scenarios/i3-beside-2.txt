@@ -1,0 +1,29 @@
+# Beside another system, part 2 of 3: the choices are shown for five seconds at every start.
+# Somebody chooses the other system, and the firmware starts it as if DuffOS were not there.
+option media target
+option target-disk 700 windows+setup
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Showing the choices: they are shown at every start" 20
+wait-serial " > Start DuffOS" 10
+key down
+wait-serial " > Safe mode" 10
+key down
+wait-serial " > Another system" 10
+expect-serial "Another one, Windows Boot Manager"
+shot i3-beside-choices
+key ret
+wait-serial "Chosen: another system" 10
+wait-serial " > Another one" 10
+key down
+wait-serial " > Windows Boot Manager" 10
+sleep 1000
+shot i3-beside-others
+key ret
+wait-serial "Chosen: Windows Boot Manager" 10
+wait-serial "Stand-in system started" 60
+wait-exit 60
+reject-serial "Starting DuffOS"
+reject-serial "kernel panic"

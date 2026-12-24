@@ -1,0 +1,11 @@
+# A start that is cut off, for the scenario after this one: the boot record says then that
+# one did not get to the desktop.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial " (x86_64) is starting" 60
+monitor "quit"
+wait-exit 30
+reject-serial "The boot record"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 1"

@@ -1,0 +1,28 @@
+# A disk that DuffOS was installed on, part 1 of 3: it starts with the boot manager. The
+# firmware does not know the disk yet, so it takes what every disk starts with. The boot
+# manager makes an entry of its own there and starts the kernel, which writes into the
+# boot record that the start was a good one.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "The firmware has an entry for DuffOS now (Boot{n})" 20
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "[ INFO ] Options of this start: duffos manager root=" 60
+wait-serial "[  OK  ] This start was told to use the volume on disk 0" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "Showing the choices"
+reject-serial "The boot record"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-table target "2 partitions"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 0"
+host-file "/EFI/DUFFOS/start.txt" "entry = done"

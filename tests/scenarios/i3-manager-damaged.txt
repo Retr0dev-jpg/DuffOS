@@ -1,0 +1,26 @@
+# A boot record that is damaged says nothing any more. The boot manager shows the choices
+# for ten seconds, in the language that was chosen in Settings, starts the version there
+# is, and makes a new record.
+option media target
+option target-disk 600 setup nvme
+option boot-files damaged-record
+option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option features test-mirror,start-windows
+wait-serial "The boot record cannot be used: " 60
+wait-serial "Showing the choices: the boot record does not say which version is used" 20
+wait-serial " > Avvia DuffOS" 20
+sleep 1000
+shot i3-manager-damaged
+wait-serial "Nobody has chosen anything" 30
+wait-serial "Starting DuffOS {n} (duffos manager" 20
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reboot"
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Starting DuffOS {n} (duffos manager" 20
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

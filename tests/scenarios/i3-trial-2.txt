@@ -1,0 +1,38 @@
+# The update is used, part 2 of 3. Somebody holds F8 down and starts the version before,
+# for once: that changes nothing.
+option media target
+option target-disk 600 setup nvme 4096
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n:old}" 60
+key f8
+sleep 100
+key f8
+sleep 100
+key f8
+wait-serial "Showing the choices: a key was pressed" 20
+wait-serial "DuffOS {n:new}" 20
+wait-serial " > Start DuffOS" 20
+wait-serial "Enter starts." 10
+sleep 1000
+shot i3-trial-choices
+key down
+wait-serial " > Safe mode" 10
+key down
+wait-serial " > Start the version before" 10
+key ret
+wait-serial "Chosen: the version before, {n:old}" 10
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-serial "[ INFO ] The boot record (disk 0, partition 1) stays as it is: this start says nothing about the usual one" 40
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "trial="
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

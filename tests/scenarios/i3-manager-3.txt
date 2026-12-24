@@ -1,0 +1,27 @@
+# The boot manager, part 3 of 3: two starts in a row that do not get to the desktop. The
+# third shows the choices without being asked to, and says why. Nobody is there, so after
+# 30 seconds DuffOS starts by itself, and that start is a good one: the computer is turned
+# off before the desktop has been there for ten seconds, but in an orderly way.
+option media target
+option target-disk 600 setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial " (x86_64) is starting" 60
+monitor "system_reset"
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial " (x86_64) is starting" 60
+monitor "system_reset"
+wait-serial "Showing the choices: the last 2 starts did not get to the desktop" 60
+wait-serial " > Safe mode" 20
+sleep 1000
+shot i3-manager-unfinished
+wait-serial "Nobody has chosen anything" 60
+wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "unfinished = 0"
