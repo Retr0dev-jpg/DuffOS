@@ -1,6 +1,7 @@
 //! Shutting the system down: turning the computer off or restarting it.
 //!
-//! A program asks for it with [`request`]. The kernel's own task, which has
+//! A program asks for it with [`request`], and so does the power button of the
+//! computer ([`crate::acpi::task`]). The kernel's own task, which has
 //! nothing else to do once the boot sequence is over, waits for that in
 //! [`wait_for_request`] and then runs [`shut_down`]. That undoes the boot
 //! sequence step by step, logging every step like the boot sequence does,
@@ -17,7 +18,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
-use crate::acpi::{self, interpreter, registers};
+use crate::acpi::{self, events, interpreter, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
@@ -186,6 +187,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     }
     stop_storage(action);
     stop_usb();
+    stop_events();
     // Once nobody uses a device any more, and as long as tasks can wait for something.
     let sleep_type = match action {
         Action::PowerOff => prepare_firmware(),
@@ -376,6 +378,19 @@ fn stop_usb() {
     }
 }
 
+/// Stops listening to the firmware. Late, so that whoever presses the button once more
+/// while the system stops finds that in the log.
+fn stop_events() {
+    let Some(events::Stopped { count, task_ended }) = events::stop() else {
+        return;
+    };
+    if task_ended {
+        log_ok!("Stopped ACPI events ({count} since boot)");
+    } else {
+        log_warn!("Stopping ACPI events — a method of the firmware is still running; it is left alone");
+    }
+}
+
 /// Tells the firmware that the computer is about to be switched off, for which it may
 /// have something to do first, and asks its tables how that is done. `None` if they do
 /// not say: then what was read out of them at the start has to do.
@@ -471,8 +486,9 @@ fn wait_for_effect() {
 }
 
 /// Makes sure the firmware has handed power management over to the
-/// operating system, which is the condition for the sleep registers to work.
-fn enable_acpi_mode(fadt: &Fadt) -> Result<(), &'static str> {
+/// operating system, which is the condition for the sleep registers to work, and
+/// for the events of ACPI to interrupt.
+pub(crate) fn enable_acpi_mode(fadt: &Fadt) -> Result<(), &'static str> {
     let control = fadt.pm1a_control.as_ref().ok_or("the firmware describes no PM1 control register")?;
     let enabled =
         || registers::read16(control).map(|value| value & PM1_SCI_ENABLE != 0);

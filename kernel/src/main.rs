@@ -104,11 +104,12 @@ fn kernel_main() -> ! {
     start::desktop::start_input();
     let desktop_task = start::desktop::start_desktop();
     if desktop_task.is_none() {
-        // A clean shutdown is asked for on the desktop. Without one the
-        // system keeps running, and the log says so instead of leaving the
-        // reader to wonder why nothing more happens.
+        // A clean shutdown is asked for on the desktop. Without one only the
+        // button of the computer is left for that, and the log says so instead of
+        // leaving the reader to wonder why nothing more happens.
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
+    start::acpi::start_events();
     serial::flush();
     look_after_the_system(desktop_task, &mut log_file)
 }

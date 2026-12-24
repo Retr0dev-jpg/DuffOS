@@ -219,9 +219,14 @@ impl Books {
         self.raised.remove(number);
     }
 
+    /// Whether it was raised and not dealt with yet.
+    pub fn is_at_work(&self, number: u16) -> bool {
+        self.at_work.contains(number)
+    }
+
     /// Whether the event is to be let through now.
     pub fn is_open(&self, number: u16) -> bool {
-        self.listened.contains(number) && !self.at_work.contains(number)
+        self.listened.contains(number) && !self.is_at_work(number)
     }
 
     /// The registers tell of an event. Whether that is news, and the interrupt was
@@ -426,10 +431,10 @@ mod tests {
         assert!(books.raise(0x1d) && books.raise(0xff) && books.raise(0x02));
         // It was switched off, and is there again: that is nothing new, before the
         // task has come to it and after.
-        assert!(!books.is_open(0x1d) && !books.raise(0x1d));
+        assert!(books.is_at_work(0x1d) && !books.is_open(0x1d) && !books.raise(0x1d));
         assert_eq!([(); 4].map(|()| books.next_raised()), [Some(0x02), Some(0x1d), Some(0xff), None]);
         assert!(!books.is_open(0x1d) && !books.raise(0x1d));
-        assert!(books.done(0x1d) && books.is_open(0x1d));
+        assert!(books.done(0x1d) && books.is_open(0x1d) && !books.is_at_work(0x1d));
         assert!(books.raise(0x1d));
         assert_eq!(books.next_raised(), Some(0x1d));
 

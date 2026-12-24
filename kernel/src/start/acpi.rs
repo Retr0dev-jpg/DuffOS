@@ -1,15 +1,22 @@
 //! The start of what the firmware says about the board with programs: the tables
-//! DSDT and SSDT are read, and the devices they describe are got ready.
+//! DSDT and SSDT are read, and the devices they describe are got ready
+//! ([`start_acpi`]). Much later, when there is somebody to do something about it, the
+//! system listens to what the firmware has to tell ([`start_events`]).
 //!
 //! Nothing here can end the start. What fails is in the log, and whoever would have
 //! asked the tables does what the kernel did before it could.
 
+use alloc::format;
 use alloc::string::String;
 use core::fmt::Write;
 
-use crate::acpi::{self, interpreter};
+use duffos_kcore::acpi_events::{PM1_POWER_BUTTON, PM1_SLEEP_BUTTON, pm1_buttons, pm1_number};
+
+use crate::acpi::events::{self, Registers};
+use crate::acpi::{self, interpreter, task};
+use crate::irq::Mode;
 use crate::klog::{log_info, log_ok, log_warn};
-use crate::time;
+use crate::{power, time};
 
 /// Reads the tables and starts the devices. After the PCI devices were found, which the
 /// tables read and write, and before anybody asks for the interrupt of one.
@@ -86,4 +93,63 @@ pub fn start_acpi() {
         if started.told == 1 { "_REG method" } else { "_REG methods" },
         elapsed_ms()
     );
+}
+
+/// Listens to the events of the firmware: the power button, and whatever its tables have
+/// a method for. After the desktop: what comes of a press is for its programs to
+/// answer, and memory that is short is better spent on it. A press before that is
+/// forgotten, as is the one that has switched the computer on.
+pub fn start_events() {
+    let Some(fadt) = acpi::get().and_then(|acpi| acpi.fadt.as_ref()) else {
+        log_info!("ACPI events: the firmware says of none; the power button is not listened to");
+        return;
+    };
+    let Some(registers) = Registers::find(fadt) else {
+        log_info!("ACPI events: this computer has no registers for them; the power button is not listened to");
+        return;
+    };
+    if let Err(reason) = power::enable_acpi_mode(fadt) {
+        log_warn!("ACPI events — {reason}; the power button is not listened to");
+        return;
+    }
+    let mut methods = task::methods();
+    let buttons = pm1_buttons(fadt);
+    let of_its_own = [PM1_POWER_BUTTON, PM1_SLEEP_BUTTON].into_iter().filter(|button| buttons & button != 0).map(pm1_number);
+    let listened = events::prepare(registers, of_its_own.chain(methods.listened.keys().copied()));
+    if listened.is_empty() {
+        events::stop();
+        log_info!("ACPI events: this computer has neither a button that is one of them nor a method for any");
+        return;
+    }
+    methods.listened.retain(|number, _| listened.contains(number));
+
+    let has = |button| listened.contains(&pm1_number(button));
+    let shown_buttons = match (has(PM1_POWER_BUTTON), has(PM1_SLEEP_BUTTON)) {
+        (true, true) => "the power button and the sleep button",
+        (true, false) => "the power button",
+        (false, true) => "the sleep button",
+        (false, false) => "no button that is one of them",
+    };
+    let count = methods.listened.len();
+    let mut shown_methods = match count {
+        1 => String::from("1 event of the firmware has a method"),
+        _ => format!("{count} events of the firmware have a method"),
+    };
+    if methods.waking > 0 {
+        let _ = write!(shown_methods, ", {} more only wake the computer", methods.waking);
+    }
+    let number = fadt.sci_interrupt;
+    let listened_to = methods.listened;
+    match events::listen(number, &listened, move |interrupts| task::run(interrupts, listened_to)) {
+        Err(error) => log_warn!("ACPI events — {error}; the power button is not listened to"),
+        Ok(Ok(Mode::Line(line))) => {
+            log_ok!("Started ACPI events (interrupt {number} on interrupt line {line}; {shown_buttons}; {shown_methods})");
+        }
+        Ok(mode) => {
+            if let Err(error) = mode {
+                log_warn!("ACPI events — interrupt {number}: {error}");
+            }
+            log_ok!("Started ACPI events (no interrupt, they are looked at twice a second; {shown_buttons}; {shown_methods})");
+        }
+    }
 }

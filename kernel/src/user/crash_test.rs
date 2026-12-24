@@ -122,6 +122,10 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 Error::Unknown
             })
         }
+        test::ACPI_EVENT => {
+            let number = u8::try_from(a).map_err(|_| Error::BadArgument)?;
+            if acpi::events::test_hooks::raise(number.into(), b) { Ok(0) } else { Err(Error::NotFound) }
+        }
         test::STRESS => {
             let small = |number: u64| u16::try_from(number).map(u64::from).map_err(|_| Error::BadArgument);
             stress_test::run(small(a)?, small(b)?)

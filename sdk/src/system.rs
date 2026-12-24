@@ -470,6 +470,12 @@ pub mod test {
         ask(test::ACPI_RESOURCES, name_at, name_len)
     }
 
+    /// The firmware reports the event with this number, so many times, each after the
+    /// one before has been dealt with.
+    pub fn acpi_event(number: u8, times: u32) -> Result<(), Error> {
+        ask(test::ACPI_EVENT, number.into(), times.into()).map(|_| ())
+    }
+
     /// Keeps every processor busy for `seconds` with tasks that start and end,
     /// memory and locks, and halts all but the first one `restarts` times in
     /// between and starts them again. Returns how often it was all done. A

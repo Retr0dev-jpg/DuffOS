@@ -283,8 +283,9 @@ pub mod test {
     /// locks. So many times in between, all but the first one are halted and
     /// started again. Answers how often it was all done.
     pub const STRESS: u64 = 9;
-    /// `(number)`: the kernel does what it does when the firmware reports the
-    /// event with this number.
+    /// `(number, times)`: the kernel does what it does when the firmware reports the
+    /// event with this number, so many times, one after the other. `NotFound` if it
+    /// does not listen to that event, or not any more.
     pub const ACPI_EVENT: u64 = 10;
     /// `(text name)`: writes to the log what the device with this name in the
     /// tables of the firmware uses: its addresses and interrupts.

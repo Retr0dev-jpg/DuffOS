@@ -11,14 +11,20 @@
 //! [`host`] is what they get at, and [`firmware`] is how a driver asks them. A start can
 //! do without ([`why_left_out`]), and then the kernel gets by with the first kind.
 //!
+//! When something happens that the firmware has to tell, a button is pressed for one,
+//! there is an interrupt ([`events`]), and a task that does what has to be done
+//! ([`task`]).
+//!
 //! This module finds the tables in physical memory, validates them and keeps
 //! the parsed results for the rest of the kernel. [`registers`] reads and
 //! writes the hardware registers the tables point to.
 
+pub mod events;
 pub mod firmware;
 mod host;
 pub mod interpreter;
 pub mod registers;
+pub mod task;
 
 use core::fmt;
 

@@ -18,7 +18,7 @@ use duffos_aml::{Error, Limits, Loaded, Machine, PciRoot, Started, Value};
 use duffos_kcore::acpi::SleepType;
 
 use super::host::KernelHost;
-use super::{Acpi, Table};
+use super::{Acpi, Table, events};
 use crate::klog::log_info;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::phys;
@@ -80,6 +80,10 @@ pub fn ask<T: Send + 'static>(work: impl FnOnce(&mut Firmware) -> T + Send + 'st
         let firmware = firmware.as_mut()?;
         let answer = work(firmware);
         log_remarks(&mut firmware.machine);
+        // Whatever is asked for can end with a table that says something.
+        if firmware.machine.has_notifications() {
+            events::tell_the_task();
+        }
         Some(answer)
     })?
 }

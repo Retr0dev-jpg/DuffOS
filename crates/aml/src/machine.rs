@@ -352,6 +352,11 @@ impl Machine {
         notifications
     }
 
+    /// Whether there is something to be taken with [`Machine::take_notifications`].
+    pub fn has_notifications(&self) -> bool {
+        !self.notifications.is_empty()
+    }
+
     /// Lines for the log about what was forgiven since the last call.
     pub fn take_remarks(&mut self) -> Vec<String> {
         core::mem::take(&mut self.remarks.lines)

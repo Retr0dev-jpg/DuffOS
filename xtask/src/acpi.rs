@@ -440,7 +440,7 @@ mod tests {
     fn a_scenario_can_only_have_a_table_that_is_there() {
         assert!(table("laptop").unwrap().ends_with("tests/acpi/laptop.aml"));
         let error = table("fridge").unwrap_err().to_string();
-        assert!(error.starts_with("there is no table \"fridge\" in tests/acpi, but controller, damaged, endless, i2c, laptop"), "{error}");
+        assert!(error.starts_with("there is no table \"fridge\" in tests/acpi, but controller, damaged, endless, events, i2c, laptop"), "{error}");
     }
 
     #[test]
