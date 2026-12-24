@@ -1,0 +1,244 @@
+# Pictures, with files that another program has made (tests/files/pictures): from
+# the File Explorer into the window, larger and smaller with the keys, the wheel
+# and the buttons, moved and turned, and on to the next one of the folder. Then
+# the files it cannot show, with a sentence for each; one that moves, which takes
+# the smaller part of a processor and rests when it is over; and what can be done
+# with a file: copied, opened in another program, looked up and thrown away.
+option features test-mirror
+option add-file tests/files/pictures/valley.jpg /Home/Pictures/Valley.jpg
+option add-file tests/files/pictures/tower.jpg /Home/Pictures/Tower.jpg
+option add-file tests/files/pictures/leaf.png /Home/Pictures/Leaf.png
+option add-file tests/files/pictures/clock.gif /Home/Pictures/Clock.gif
+option add-file tests/files/pictures/broken.png /Home/Pictures/Broken.png
+option add-file tests/files/pictures/huge.png /Home/Pictures/Huge.png
+option add-file tests/files/pictures/long.png /Home/Pictures/Long.png
+option add-file tests/files/pictures/web.jpg /Home/Pictures/Web.jpg
+option add-file tests/files/pictures/once.gif /Home/Documents/Once.gif
+option add-file tests/files/pictures/fast.gif /Home/Documents/Fast.gif
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+wait-log "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 1, opening /Home)" 10
+wait-serial "explorer| /Home: 3 items" 10
+key end
+key ret
+wait-serial "explorer| shows: Broken.png, Clock.gif, Huge.png, Leaf.png, Long.png, Sunrise.bmp, Tower.jpg, Valley.jpg, Web.jpg" 10
+key end
+key up
+wait-serial "selected Valley.jpg" 10
+key ret
+wait-aside "explorer| opened /Home/Pictures/Valley.jpg with /System/Apps/pictures.app" 20
+wait-serial "pictures| read in {n} ms; looked after the window {n} times, {n} ms apart at most" 60
+wait-serial "pictures| /Home/Pictures/Valley.jpg, 1200x900, Jpeg, fitted at 66 %, 8 of 9" 10
+wait-idle
+shot a9-pictures-01-valley
+
+# Larger and smaller with the keys, and moved, as far as there is something.
+type "+"
+wait-serial "Valley.jpg, 1200x900, Jpeg, shown at 67 %" 10
+type "0"
+wait-serial "Valley.jpg, 1200x900, Jpeg, shown at 100 % from 150,153 on, 8 of 9" 10
+key shift-right
+wait-serial "shown at 100 % from 262,153 on" 10
+key shift-right
+wait-serial "shown at 100 % from 300,153 on" 10
+key shift-down
+wait-serial "shown at 100 % from 300,227 on" 10
+mouse-to 700 500
+mouse-drag-to 820 330
+wait-serial "shown at 100 % from 180,304 on" 10
+wait-idle
+shot a9-pictures-02-moved
+
+# The wheel, at the place under the pointer: the sun stays where it is.
+key f
+wait-serial "fitted at 66 %, 8 of 9" 10
+mouse-to 680 345
+mouse-wheel 1
+wait-serial "shown at 67 %" 10
+mouse-wheel 1
+wait-serial "shown at 75 %" 10
+mouse-wheel 1
+wait-serial "shown at 100 % from 192,122 on" 10
+mouse-wheel 1
+mouse-wheel 1
+mouse-wheel 1
+wait-serial "shown at 200 % from {n} on" 10
+mouse-wheel 1
+wait-serial "shown at 300 % from {n} on" 10
+wait-idle
+shot a9-pictures-03-sun
+mouse-wheel -1
+wait-serial "shown at 200 %" 10
+
+# The buttons: under the pointer the bar says what one does.
+mouse-to 892 725
+mouse-click
+wait-serial "fitted at 66 %, 8 of 9" 10
+mouse-to 974 725
+mouse-click
+wait-serial "fitted at 50 %, turned by 90, 8 of 9" 10
+wait-idle
+shot a9-pictures-04-turned
+mouse-click
+mouse-click
+mouse-click
+wait-serial "turned by 270, 8 of 9" 10
+wait-serial "fitted at 66 %, 8 of 9" 10
+
+# The one before was held upright, and its file says so.
+mouse-to 774 725
+mouse-click
+wait-serial "pictures| /Home/Pictures/Tower.jpg, 600x900, Jpeg, fitted at 66 %, 7 of 9" 30
+wait-idle
+shot a9-pictures-05-tower
+key left
+wait-serial "pictures| /Home/Pictures/Sunrise.bmp, 160x120, Bmp, fitted at 100 %, 6 of 9" 30
+wait-pixel 473 345 b9d6e8 10
+wait-pixel 553 405 f6b43c 10
+wait-pixel 632 464 4e8c6a 10
+mouse-to 645 300
+wait-idle
+shot a9-pictures-06-sunrise
+
+# There is no memory for this one: a program may have a quarter of it.
+key left
+wait-serial "pictures| cannot show /Home/Pictures/Long.png: " 30
+wait-idle
+shot a9-pictures-07-long
+key left
+wait-serial "pictures| /Home/Pictures/Leaf.png, 480x480, Png, fitted at 100 %, 4 of 9" 30
+wait-pixel 553 405 def0b2 10
+wait-idle
+shot a9-pictures-08-leaf
+key left
+wait-serial "pictures| cannot show /Home/Pictures/Huge.png: " 30
+wait-idle
+shot a9-pictures-09-huge
+
+# A clock whose hand goes round and round, until it is stopped.
+key left
+wait-serial "pictures| /Home/Pictures/Clock.gif, 200x200, Gif, fitted at 100 %, 2 of 9" 30
+sleep 3000
+key spc
+wait-serial "pictures| stopped after {n} pictures in {n} ms; making them took {n:clock} % of the time" 10
+at-most clock 50 1 5
+wait-idle
+shot a9-pictures-10-clock
+key left
+wait-serial "pictures| cannot show /Home/Pictures/Broken.png: " 30
+wait-idle
+shot a9-pictures-11-broken
+# There is none before this one, so that nothing happens.
+key left
+key right
+wait-serial "pictures| /Home/Pictures/Clock.gif, 200x200, Gif, fitted at 100 %, 2 of 9" 30
+
+# The menu, with the right button and with F10: another program, which stays.
+mouse-to 600 300
+mouse-right-click
+wait-idle
+shot a9-pictures-12-menu
+key esc
+key f10
+key down
+key down
+key ret
+wait-serial "chooser| Open with: " 10
+wait-idle
+shot a9-pictures-13-open-with
+key esc
+wait-serial "chooser| chose nothing" 10
+
+# What is known about the file, and a copy of it for the File Explorer.
+key alt-ret
+wait-serial "dialog| Properties: Name: Clock.gif Kind: Picture" 10
+wait-idle
+shot a9-pictures-14-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key ctrl-c
+wait-serial "clipboard| copied /Home/Pictures/Clock.gif" 10
+wait-idle
+shot a9-pictures-15-copied
+
+# Thrown away, and the next one is shown.
+key delete
+wait-serial "pictures| binned /Home/Pictures/Clock.gif" 10
+wait-serial "pictures| cannot show /Home/Pictures/Huge.png: " 30
+wait-idle
+shot a9-pictures-16-deleted
+
+# A file of another folder: one that moves once, and rests at its last picture.
+# It can be had again.
+key ctrl-o
+wait-serial "picker| Open in /Home/Pictures: 8 items" 10
+wait-idle
+shot a9-pictures-17-open
+type "/Home/Documents/Once.gif"
+key ret
+wait-serial "pictures| /Home/Documents/Once.gif, 120x120, Gif, fitted at 100 %, 2 of 2" 30
+wait-serial "pictures| over after 5 pictures in {n} ms; making them took {n} % of the time" 20
+wait-idle
+shot a9-pictures-18-over
+key spc
+wait-serial "pictures| over after 5 pictures in {n} ms; making them took {n} % of the time" 20
+
+# Fifty large pictures in a second are more than an emulated computer can make:
+# half of a processor is left to others all the same, and the window answers.
+key left
+wait-serial "pictures| /Home/Documents/Fast.gif, 1600x1200, Gif, fitted at 50 %, 1 of 2" 30
+sleep 3000
+key spc
+wait-serial "pictures| stopped after {n} pictures in {n} ms; making them took {n:fast} % of the time" 10
+at-most fast 50 1 5
+type "0"
+wait-serial "pictures| /Home/Documents/Fast.gif, 1600x1200, Gif, shown at 100 % from 351,302 on, 1 of 2" 10
+
+# Dropped on the window from the File Explorer, for which there has to be room.
+mouse-to 500 91
+mouse-drag-to 880 191
+wait-serial "desktop| window 2 frame " 10
+mouse-to 325 168
+mouse-down
+wait-serial "selected Broken.png," 10
+mouse-to 325 198
+mouse-to 900 500
+wait-serial "desktop| carried over window 2: use" 10
+wait-idle
+shot a9-pictures-19-carried
+mouse-up
+wait-serial "pictures| let go here: /Home/Pictures/Broken.png" 10
+wait-serial "pictures| cannot show /Home/Pictures/Broken.png: " 30
+
+# One that says it is a JPEG, and is something else.
+mouse-to 325 350
+mouse-double-click
+wait-serial "Started pictures (window 3, opening /Home/Pictures/Web.jpg)" 20
+wait-serial "pictures| cannot show /Home/Pictures/Web.jpg: " 30
+wait-idle
+shot a9-pictures-20-web
+key alt-f4
+wait-serial "Stopped pictures (window 3)" 10
+wait-serial "desktop| focus 1" 10
+mouse-to 1000 400
+mouse-click
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "Stopped pictures (window 2)" 10
+wait-serial "desktop| focus 1" 10
+key alt-f4
+wait-serial "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+host-ls "/Home/Pictures"
+host-missing "/Home/Pictures/Clock.gif"

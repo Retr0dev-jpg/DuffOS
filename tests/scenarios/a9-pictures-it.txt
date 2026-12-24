@@ -1,0 +1,148 @@
+# Pictures in Italian on the smallest screen, 640x480, in the light and in the
+# dark: nothing open, pictures of every kind, the bar with little room, the menu,
+# the questions, and what is said about the files that cannot be shown. The
+# pictures are there to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option add-file tests/files/pictures/valley-steps.jpg /Home/Lavori/valle.jpg
+option add-file tests/files/pictures/tower.jpg /Home/Lavori/faro.jpg
+option add-file tests/files/pictures/leaf.png /Home/Lavori/foglia.png
+option add-file tests/files/pictures/clock.gif /Home/Lavori/orologio.gif
+option add-file tests/files/pictures/broken.png /Home/Lavori/rotta.png
+option add-file tests/files/pictures/huge.png /Home/Lavori/troppo.png
+option add-file tests/files/pictures/web.jpg /Home/Lavori/web.jpg
+option add-file rootfs/Home/Pictures/Sunrise.bmp /Home/Lavori/Alba.bmp
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/pictures.app"
+wait-serial "pictures| no picture" 20
+wait-idle
+shot a9-pictures-it-01-nothing
+key ctrl-o
+wait-serial "picker| Open in /Home/Pictures: 1 items" 10
+wait-idle
+shot a9-pictures-it-01b-open
+key esc
+wait-serial "picker| chose nothing" 10
+key alt-f4
+wait-serial "Stopped pictures (window 2)" 10
+wait-serial "shell? /> " 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "Started file explorer (window 3, opening /Home)" 10
+wait-serial "explorer| /Home: 4 items" 10
+type "lav"
+key ret
+key ret
+wait-serial "explorer| /Home/Lavori: 8 items" 10
+key end
+key up
+wait-serial "selected valle.jpg" 10
+key ret
+wait-serial "pictures| /Home/Lavori/valle.jpg, 600x450, Jpeg, fitted at " 60
+wait-idle
+shot a9-pictures-it-02-valle
+type "0"
+wait-serial "shown at 100 % from " 10
+key f10
+wait-idle
+shot a9-pictures-it-03-menu
+key down
+key down
+key ret
+wait-serial "chooser| Apri con: " 10
+wait-idle
+shot a9-pictures-it-04-apri-con
+key esc
+wait-serial "chooser| chose nothing" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: valle.jpg " 10
+wait-idle
+shot a9-pictures-it-05-properties
+key ret
+wait-serial "dialog| answer: OK" 10
+key ctrl-c
+wait-serial "clipboard| copied /Home/Lavori/valle.jpg" 10
+wait-idle
+shot a9-pictures-it-06-copied
+key right
+wait-serial "pictures| cannot show /Home/Lavori/web.jpg: " 30
+wait-idle
+shot a9-pictures-it-07-web
+key left
+wait-serial "pictures| /Home/Lavori/valle.jpg, 600x450, Jpeg, fitted at " 60
+key left
+wait-serial "pictures| cannot show /Home/Lavori/troppo.png: " 30
+wait-idle
+shot a9-pictures-it-08-troppo
+
+key alt-f4
+wait-serial "Stopped pictures (window 4)" 10
+wait-serial "desktop| focus 3" 10
+
+# The other half of them in the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key up
+wait-serial "selected troppo.png" 10
+key ret
+wait-serial "pictures| cannot show /Home/Lavori/troppo.png: " 30
+wait-idle
+shot a9-pictures-it-09-dark-troppo
+key left
+wait-serial "pictures| cannot show /Home/Lavori/rotta.png: " 30
+wait-idle
+shot a9-pictures-it-10-dark-rotta
+key left
+wait-serial "pictures| /Home/Lavori/orologio.gif, 200x200, Gif, fitted at 100 %, 4 of 8" 30
+key spc
+wait-serial "pictures| stopped after " 10
+wait-idle
+shot a9-pictures-it-11-dark-orologio
+key left
+wait-serial "pictures| /Home/Lavori/foglia.png, 480x480, Png, fitted at " 30
+wait-idle
+shot a9-pictures-it-12-dark-foglia
+type "+"
+wait-serial "/Home/Lavori/foglia.png, 480x480, Png, shown at " 10
+key f10
+wait-idle
+shot a9-pictures-it-13-dark-menu
+key esc
+
+# Over the whole screen.
+key meta_l-up
+wait-serial " maximized" 10
+key left
+wait-serial "pictures| /Home/Lavori/faro.jpg, 600x900, Jpeg, fitted at " 30
+wait-idle
+shot a9-pictures-it-14-dark-faro
+key delete
+wait-serial "pictures| binned /Home/Lavori/faro.jpg" 10
+wait-serial "pictures| /Home/Lavori/foglia.png, 480x480, Png, fitted at " 30
+wait-idle
+shot a9-pictures-it-15-dark-deleted
+key alt-f4
+wait-serial "Stopped pictures (window 5)" 10
+wait-serial "desktop| focus 3" 10
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

@@ -153,6 +153,14 @@ moving('clock.gif', list(clock(200, 12)), 100, loop=0)
 # This one is shown once, and then the last picture stays.
 moving('once.gif', list(clock(120, 5)), 100)
 
+# Fifty large pictures in a second, more than an emulated computer can make.
+fast = []
+for number in range(8):
+    picture = Image.new('RGB', (1600, 1200), (52, 72, 96))
+    ImageDraw.Draw(picture).rectangle([200 * number, 0, 200 * number + 199, 1199], fill=(245, 197, 82))
+    fast.append(picture)
+moving('fast.gif', fast, 20, loop=0)
+
 # Half of a picture.
 with open(path('leaf.png'), 'rb') as file:
     whole = file.read()
@@ -166,9 +174,9 @@ with open(path('web.jpg'), 'wb') as file:
 # A small file that says it is larger than any computer has memory for.
 with open(path('huge.png'), 'wb') as file:
     file.write(png(100_000, 80_000, zlib.compress(b'\0' * 1000)))
-# One that takes a while to be read: twenty million pixels, each of them worked out from
-# the three around it (Paeth), all of one grey.
-row = b'\4' + b'\0' * 5000
-first = b'\1' + b'\x9c' + b'\0' * 4999
+# One that takes a while to be read, on a fast computer too: eighty million pixels, each of
+# them worked out from the three around it (Paeth), all of one grey.
+row = b'\4' + b'\0' * 10_000
+first = b'\1' + b'\x9c' + b'\0' * 9999
 with open(path('long.png'), 'wb') as file:
-    file.write(png(5000, 4000, zlib.compress(first + row * 3999, 9)))
+    file.write(png(10_000, 8000, zlib.compress(first + row * 7999, 9)))

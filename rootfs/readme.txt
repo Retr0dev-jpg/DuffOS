@@ -27,6 +27,9 @@ An archive, as a file whose name ends with ".zip", is unpacked with the
 right mouse button in the File Explorer, which also makes one of what is
 selected there. A double click shows what is in it.
 
+A double click on a picture (".jpg", ".png", ".gif", ".bmp") shows it, and
+the arrow keys go to the others in its folder.
+
 With a network cable in an adapter that DuffOS knows, the computer
 gets an address by itself. The sign beside the clock says how the
 network stands, and the Command Prompt has ipconfig, ping and curl.
@@ -43,6 +46,7 @@ More to read, in the folder "docs":
   explorer.txt   the File Explorer
   shell.txt      the commands of the Command Prompt
   archive.txt    looking into archives, unpacking and making them
+  pictures.txt   looking at pictures
   calculator.txt the keys of the Calculator, and what it can work out
   programs.txt   installing a program, and taking it off again
   network.txt    the network: the address, the time, what to try

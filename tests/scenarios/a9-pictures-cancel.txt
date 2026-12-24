@@ -1,0 +1,38 @@
+# Pictures while a long one is read: eighty million pixels, for which this computer
+# has the memory, and which take a fast one a second and an emulated one half a
+# minute. The window says what it is doing and answers: to a key that wants the
+# next picture, and to being closed. There is room for one of its size only: the
+# second time shows that the memory of the first is free again.
+option features test-mirror,start-windows
+option memory 2048
+option add-file tests/files/pictures/leaf.png /Home/Pictures/Leaf.png
+option add-file tests/files/pictures/long.png /Home/Pictures/Long.png
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+wait-log "explorer| /Home: 3 items" 10
+line "/System/Apps/pictures.app"
+wait-serial "pictures| no picture" 20
+wait-idle
+shot a9-pictures-c-01-nothing
+
+# Enter opens one, as the button does.
+key ret
+wait-serial "picker| Open in /Home/Pictures: 3 items" 10
+type "Leaf.png"
+key ret
+wait-serial "pictures| /Home/Pictures/Leaf.png, 480x480, Png, fitted at 100 %, 1 of 3" 30
+key right
+wait-serial "pictures| reading /Home/Pictures/Long.png" 20
+shot a9-pictures-c-02-reading
+key right
+wait-serial "pictures| stopped reading /Home/Pictures/Long.png" 10
+wait-serial "pictures| /Home/Pictures/Sunrise.bmp, 160x120, Bmp, fitted at 100 %, 3 of 3" 30
+key left
+wait-serial "pictures| reading /Home/Pictures/Long.png" 20
+key alt-f4
+wait-serial "pictures| stopped reading /Home/Pictures/Long.png" 10
+wait-serial "Stopped pictures (window {n})" 10
+wait-serial "shell? /> " 20
+reject-serial "pictures| cannot show"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
