@@ -99,6 +99,7 @@ impl Original {
     /// was, with the same number, type, identifier, name and attributes, and every
     /// sector outside of the named ones and of the two copies of the partition
     /// table, whether it belongs to a partition or to nobody, holds the same bytes.
+    /// The first one, which protects the table, is not a part of it here.
     pub fn compare_outside(&self, disk: &Path, others: &[String]) -> Result<()> {
         if !self.file.is_file() {
             return Err(format!("nothing says how {} was made", disk.display()).into());
@@ -121,14 +122,17 @@ impl Original {
             left_out.push(partition.first_lba..partition.last_lba + 1);
         }
         left_out.sort_by_key(|run| run.start);
-        // Between the two copies of the table, but for those partitions.
+        // Before the first copy of the table, and between the two but for those
+        // partitions. A copy is a header, which is a sector of the disk, and the entries.
         let sectors = fs::metadata(disk)?.len() / SECTOR_SIZE as u64;
-        let (mut start, mut rest) = (TABLE_SECTORS, Vec::new());
+        let header = u64::from(then.sector_bytes) / SECTOR_SIZE as u64;
+        let (mut start, mut rest) = (2 * header + ENTRIES, Vec::new());
+        rest.push(0..header);
         for run in left_out {
             rest.push(start..run.start);
             start = run.end;
         }
-        rest.push(start..sectors - TABLE_SECTORS);
+        rest.push(start..sectors - ENTRIES - header);
         let bytes: Vec<_> = rest.iter().map(|run| run.start * SECTOR_SIZE as u64..run.end * SECTOR_SIZE as u64).collect();
         self.compare_bytes(disk, &format!("what lies outside of {}", others.join(", ")), &bytes)
     }
@@ -191,10 +195,9 @@ impl Original {
     }
 }
 
-/// The sectors that a copy of the partition table can take at either end of a disk,
-/// in units of 512 bytes: the protective one, the header and the entries on one with
-/// sectors of 4096 bytes, and fewer on others.
-const TABLE_SECTORS: u64 = 6 * 8;
+/// The entries of a partition table as everybody makes it, 128 of 128 bytes each, in
+/// units of 512 bytes.
+const ENTRIES: u64 = 32;
 
 /// The parts of a range of bytes that are looked at one after the other.
 fn pieces(bytes: Range<u64>) -> impl Iterator<Item = Range<u64>> {
@@ -288,9 +291,10 @@ mod tests {
         assert!(original.compare_outside(disk, std::slice::from_ref(&efi)).is_err());
         assert!(original.compare_outside(disk, std::slice::from_ref(&new)).is_err());
 
-        // A sector of the volume of the other system, and one between two partitions.
+        // A sector of the volume of the other system, and what belongs to nobody: the
+        // one before the table, and those next to its two copies.
         let both = [efi.clone(), new];
-        for sector in [239_616 + 77, 2047] {
+        for sector in [239_616 + 77, 0, 34, 2047, 700 * 2048 - 34] {
             write_at(disk, sector, b"DuffOS was here");
             let error = original.compare_outside(disk, &both).unwrap_err().to_string();
             assert!(error.ends_with(&format!("(sectors that differ: 1, the first is sector {sector} of the disk)")), "{error}");
