@@ -230,7 +230,8 @@ impl Device {
 
     /// Decodes base address register `index` (0 to 5) with its size. To measure that,
     /// the device is made deaf for a moment, in which its driver or the firmware may
-    /// want something of it, so it is done once.
+    /// want something of it, so it is done once. `None` if there is no such register, or
+    /// if the firmware has given it no address.
     pub fn bar(&self, index: u8) -> Option<Bar> {
         let slots = if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 };
         if index >= slots {
@@ -240,6 +241,9 @@ impl Device {
         let location = self.location;
         let has_next = index + 1 < slots;
         let low = location.read32(offset);
+        if low == 0 {
+            return None;
+        }
         let value = (low, if has_next && layout::bar_is_wide(low) { location.read32(offset + 4) } else { 0 });
         let is_this = |known: &Measured| (known.location, known.index) == (location, index);
         if let Some(known) = MEASURED.lock().iter().find(|known| is_this(known) && known.value == value) {
