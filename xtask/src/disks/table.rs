@@ -259,14 +259,14 @@ mod tests {
         // The first sector has a table of the older kind, for another type of
         // partition than the one that stands for the whole disk.
         windows::make(disk, 0, 150, b"").unwrap();
-        ImageFile::open_to_change(disk).unwrap().write(0, &super::super::mbr(150 * 1024 * 1024, 512)).unwrap();
+        ImageFile::open_to_change(disk).unwrap().write(0, &super::super::mbr(&[(7, 2048, 149 * 2048)], 512)).unwrap();
         assert_eq!(error_of(disk), "the first sector does not say that the disk has a GUID partition table");
     }
 
     #[test]
     fn a_table_can_count_in_larger_sectors() {
         let disk = Temporary::new("table-large-sectors");
-        make(&disk.0, 0, 64, Contents::Empty, MadeFor { sector_bytes: 4096, ..MadeFor::USUAL }, &NothingBuilt).unwrap();
+        make(&disk.0, 0, 64, &Contents::Empty, MadeFor { sector_bytes: 4096, ..MadeFor::USUAL }, &NothingBuilt).unwrap();
         let mut large = ImageFile::open_to_change(&disk.0).unwrap();
         large.sector_bytes = 4096;
         let mut table = Table::new(&large, Guid([1; 16])).unwrap();
@@ -292,7 +292,7 @@ mod tests {
     #[test]
     fn a_disk_without_a_table_has_none_to_describe() {
         let disk = Temporary::new("table-none");
-        make(&disk.0, 0, 3, Contents::Mbr, MadeFor::USUAL, &NothingBuilt).unwrap();
+        make(&disk.0, 0, 3, &Contents::Mbr, MadeFor::USUAL, &NothingBuilt).unwrap();
         assert_eq!(error_of(&disk.0), "no GUID partition table found");
         zero_sector(&disk.0, 0).unwrap();
         assert_eq!(error_of(&disk.0), "no GUID partition table found");

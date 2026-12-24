@@ -19,10 +19,13 @@ pub struct Disks {
     pub bus: Bus,
     /// Bytes in the sectors of that disk.
     pub sector_bytes: u32,
-    /// A sector of that disk that fails, to test how DuffOS copes with it.
+    /// A sector of a disk that fails, to test how DuffOS copes with it.
     pub fault: Option<DiskFault>,
-    /// Whether QEMU writes down what the disk with the system is told to write.
+    /// Whether QEMU writes down what a disk is told to write.
     pub is_recorded: bool,
+    /// The further disk that this is about; without one it is the medium the system has its
+    /// files on.
+    pub special: Option<Special>,
     /// The disks beside it, in the order of their numbers.
     pub targets: Vec<Target>,
 }
@@ -35,6 +38,7 @@ impl Default for Disks {
             sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
             is_recorded: false,
+            special: None,
             targets: Vec::new(),
         }
     }
@@ -129,8 +133,16 @@ impl Bus {
     }
 }
 
-/// One sector of the disk image that the virtual disk reports an error for
-/// whenever a request touches it.
+/// A further disk that something is done to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Special {
+    /// Its index in [`Disks::targets`].
+    pub index: usize,
+    /// The partition that is meant on it.
+    pub partition: String,
+}
+
+/// One sector of a disk that it reports an error for whenever a request touches it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiskFault {
     /// Whether writing fails; otherwise reading does.
@@ -143,8 +155,8 @@ pub struct DiskFault {
 pub enum FaultPlace {
     /// Counted from the start of the disk.
     Sector(u64),
-    /// Counted from where the free room of the system's volume begins, as it is
-    /// before the machine starts. What a scenario writes goes there one after
+    /// Counted from where the free room of the system's volume begins, or of the first
+    /// volume on a disk with files, as it is before the machine starts. What a scenario writes goes there one after
     /// the other, however much the system itself takes by now.
     Free(u64),
     /// The one with the boot record, on a disk that starts with the boot manager.
@@ -248,13 +260,13 @@ impl Disks {
         let Some(fault) = self.fault else {
             return Ok(());
         };
-        let disk = || match self.medium_of_the_system() {
+        let disk = || match self.special_medium() {
             Some(file) if file != CD => Ok(folder.join(file)),
             _ => Err("where something is on a volume is only known of a disk"),
         };
         let sector = match fault.place {
             FaultPlace::Sector(sector) => sector,
-            FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, SYSTEM_PARTITION)? + sectors,
+            FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, self.special_partition())? + sectors,
             FaultPlace::Record => disks::sector_of_record(&disk()?)?,
         };
         let kind = if fault.write { "write" } else { "read" };
@@ -275,13 +287,27 @@ impl Disks {
         matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some(CD)
     }
 
-    /// The file of the medium the system has its files on: a sector fails of that
-    /// one, and it is recorded what is written to it.
-    pub fn medium_of_the_system(&self) -> Option<String> {
+    /// The file of the medium that has a sector that fails, or that is recorded: the
+    /// further disk that was named, or the one the system has its files on.
+    pub fn special_medium(&self) -> Option<String> {
+        if let Some(special) = &self.special {
+            return self.targets.get(special.index).map(Target::file);
+        }
         match self.media {
             Media::Target => self.targets.first().map(Target::file),
             _ => self.first_disk().or(self.cd()).map(String::from),
         }
+    }
+
+    /// The partition of that one that is meant.
+    pub fn special_partition(&self) -> &str {
+        self.special.as_ref().map_or(SYSTEM_PARTITION, |special| &special.partition)
+    }
+
+    /// Bytes in the sectors of that one.
+    pub fn special_sector_bytes(&self) -> u32 {
+        let further = self.special.as_ref().and_then(|special| self.targets.get(special.index));
+        further.map_or(self.sector_bytes, |target| target.sector_bytes)
     }
 
     /// QEMU's options for the disks and the CD drive. `order_is_kept` says that
@@ -290,7 +316,7 @@ impl Disks {
     pub(super) fn arguments(&self, order_is_kept: bool) -> Result<Vec<String>> {
         let cd = self.cd();
         let first = self.first_disk();
-        let special = self.medium_of_the_system();
+        let special = self.special_medium();
         let contents = |file: &str| match &special {
             Some(special) if special == file && self.fault.is_some() => faulty_file(file),
             Some(special) if special == file && self.is_recorded => recorded_file(file),
@@ -552,6 +578,11 @@ mod tests {
             assert_eq!(behind.len(), 1, "{media:?}: {arguments:?}");
             assert!(behind[0].ends_with(&format!(",format=raw,file=blkdebug:blkdebug.conf:{faulty}")), "{behind:?}");
         }
+        // Or on a further one that is named.
+        let targets = vec![target(0, Bus::Sata), target(1, Bus::Sata)];
+        let arguments = arguments(&Disks { fault, special: Some(Special { index: 1, partition: "STICK".into() }), targets, ..Disks::default() });
+        let behind: Vec<&String> = arguments.iter().filter(|argument| argument.contains("blkdebug")).collect();
+        assert!(behind.len() == 1 && behind[0].ends_with(":target2.img"), "{behind:?}");
     }
 
     #[test]

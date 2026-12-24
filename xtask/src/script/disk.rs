@@ -38,7 +38,7 @@
 //! option repair-cut-off         have the volume of the system on the disk image say that
 //!                               a repair of it was begun and not finished. Needs `option
 //!                               file-system duff`
-//! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
+//! option disk-fault <kind> <n> [<disk>]  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
 //!                               else of the ISO image; sectors are counted in units of
@@ -46,15 +46,19 @@
 //!                               free+<n> from where the free room of the system's
 //!                               volume begins: what the script writes goes there, one
 //!                               file after the other. With record it is the sector of
-//!                               the boot record, on a disk with the boot manager
-//! option record-writes          have QEMU write down everything that the disk with the
-//!                               system is told to write, and when it is told to empty
-//!                               its cache, for `host-cuts`. Not with `disk-fault`, and
-//!                               not with the ISO image
+//!                               the boot record, on a disk with the boot manager.
+//!                               <disk> is a further disk that an `option target-disk`
+//!                               in front of this has given the machine: then it is
+//!                               about that one, and about the room of its first volume
+//! option record-writes [<disk>] have QEMU write down everything that the disk with the
+//!                               system is told to write, or that further one, and when
+//!                               it is told to empty its cache, for `host-cuts`. Not
+//!                               with `disk-fault`, and not with the ISO image
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
-//! option zero-sector <n>        fill sector <n> of the disk image with zeros before
+//! option zero-sector <n> [<disk>]  fill sector <n> of the disk image, or of a further
+//!                               disk that is named in front of this, with zeros before
 //!                               the machine starts, to damage what is stored there
 //! option add-file <host> <guest>  put a file of this computer on the volume of the
 //!                               system before the machine starts, as <guest>: a path
@@ -98,7 +102,19 @@
 //!                               least). The first start makes the entry in the firmware.
 //!                               With windows+setup it was installed beside the other
 //!                               system (700 MiB at least), which the firmware starts as
-//!                               long as it has no entry
+//!                               long as it has no entry.
+//!                               A disk with files, as somebody brings it along, is
+//!                               fat32:STICK, duff:STICK or fat32:STICK+duff:DATA: each
+//!                               volume with its name, in equal parts of the disk, with
+//!                               Hello from STICK. in hello.txt and a letter to Anna in
+//!                               /Letters. mbr/ in front of that gives it the partition
+//!                               table of older computers, whole/ none: there one volume
+//!                               begins with the first sector. FAT32 needs 36 MiB for
+//!                               each, or 264 with sectors of 4096 bytes. One that
+//!                               nobody should trust (strange, 80 MiB at least) has a
+//!                               volume that leads in circles and one that is larger than
+//!                               any disk; strange-table is the same with partitions
+//!                               that do not fit the disk
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
@@ -134,7 +150,9 @@
 //! host-on <disk> [<partition>]  which disk and which of its partitions the steps below
 //!                               look at from here on: image (the disk image) or the
 //!                               name of a further disk, and the name in the partition
-//!                               table, which is "DuffOS" if none is said. At the start
+//!                               table, or of the volume where the table has no names.
+//!                               If none is said, that is "DuffOS", or the first volume
+//!                               on a disk with files. At the start
 //!                               it is the volume of the disk image, or of the first
 //!                               further disk where there is no disk image
 //! host-ls "<dir>"               list a folder of the partition (after exit)
@@ -190,7 +208,7 @@ use crate::disks::{self, BootChange, Contents, Newer, Original, Sources, cuts, f
 use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
-use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
+use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Special, Target};
 use crate::scenarios::Built;
 use crate::{Output, Paths, Result, accounts, lab_printer};
 
@@ -263,12 +281,14 @@ pub struct DiskOptions {
 }
 
 /// How a further disk is made.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Further {
     mib: u32,
     contents: Contents,
     /// Bytes in the sectors that everything on it counts in.
     sector_bytes: u32,
+    /// Sectors to fill with zeros.
+    zero_sectors: Vec<u64>,
 }
 
 impl DiskOptions {
@@ -366,11 +386,26 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         },
     };
     options.config.disks.fault = Some(DiskFault { write, place });
-    Ok(())
+    name_special(options, words, 2)
 }
 
-fn record_writes(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+fn record_writes(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.config.disks.is_recorded = true;
+    name_special(options, words, 0)
+}
+
+/// Reads the further disk that an option is about, if it names one.
+fn further_disk(options: &ScriptOptions, words: &Words, at: usize) -> Result<Option<usize>> {
+    let Some(name) = words.words.get(at) else { return Ok(None) };
+    let index = options.config.disks.targets.iter().position(|target| target.name == *name);
+    index.map(Some).ok_or_else(|| format!("no option target-disk in front of this makes a disk {name:?}").into())
+}
+
+fn name_special(options: &mut ScriptOptions, words: &Words, at: usize) -> Result<()> {
+    if let Some(index) = further_disk(options, words, at)? {
+        let partition = options.disk.targets[index].contents.main_partition().into();
+        options.config.disks.special = Some(Special { index, partition });
+    }
     Ok(())
 }
 
@@ -380,7 +415,11 @@ fn disk_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 }
 
 fn zero_sector(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    options.disk.zero_sectors.push(words.number(0)?);
+    let sector = words.number(0)?;
+    match further_disk(options, words, 1)? {
+        Some(index) => options.disk.targets[index].zero_sectors.push(sector),
+        None => options.disk.zero_sectors.push(sector),
+    }
     Ok(())
 }
 
@@ -401,7 +440,7 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     if mib == 0 {
         return Err("a disk of 0 MiB is none".into());
     }
-    let mut further = Further { mib, contents: Contents::Empty, sector_bytes: USUAL_SECTOR_BYTES };
+    let mut further = Further { mib, contents: Contents::Empty, sector_bytes: USUAL_SECTOR_BYTES, zero_sectors: Vec::new() };
     let (mut bus, mut sector_bytes) = (Bus::Sata, USUAL_SECTOR_BYTES);
     for word in &words.words[1..] {
         if let Some(named) = Contents::parse(word) {
@@ -457,8 +496,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
-    if config.disks.is_recorded && (config.disks.fault.is_some() || !(media.has_disk_image() || media == Media::Target)) {
-        return Err("record-writes is about a disk with the system, and one without a disk-fault".into());
+    let is_a_disk = config.disks.special.is_some() || media.has_disk_image() || media == Media::Target;
+    if config.disks.is_recorded && (config.disks.fault.is_some() || !is_a_disk) {
+        return Err("record-writes is about a disk with a volume, and one without a disk-fault".into());
     }
     let is_changed = disk.newer.is_some() || disk.is_repair_cut_off;
     if is_changed && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
@@ -504,6 +544,13 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
 fn disks_of(options: &ScriptOptions) -> Vec<String> {
     let image = options.config.disks.media.has_disk_image().then(|| IMAGE.to_string());
     image.into_iter().chain(options.config.disks.targets.iter().map(|target| target.name.clone())).collect()
+}
+
+/// The partition that is meant on each of them if nobody says which one.
+fn main_partitions(options: &ScriptOptions) -> Vec<String> {
+    let image = options.config.disks.media.has_disk_image().then_some(SYSTEM_PARTITION);
+    let further = options.disk.targets.iter().map(|further| further.contents.main_partition());
+    image.into_iter().chain(further).map(String::from).collect()
 }
 
 /// Makes the disks and the ISO image of a machine in its folder, or keeps
@@ -556,8 +603,8 @@ pub(super) fn prepare(
         files.push(image);
     }
     let sources = FromTheBuild { built, features, added: &added };
-    for (index, (target, &further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
-        let Further { mib, contents, sector_bytes } = further;
+    for (index, (target, further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
+        let &Further { mib, ref contents, sector_bytes, ref zero_sectors } = further;
         let file = folder.join(target.file());
         let made_for = MadeFor { sector_bytes, file_system };
         let make = || disks::make(&file, index, mib, contents, made_for, &sources);
@@ -566,6 +613,9 @@ pub(super) fn prepare(
             let mut changed = told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text))?;
             for change in boot_changes.iter().filter(|_| contents.has_boot_manager()) {
                 changed.extend(change.apply(&file, |features| built.update(features))?);
+            }
+            for &sector in zero_sectors {
+                changed.push(disks::zero_sector(&file, sector)?);
             }
             Ok(changed)
         };
@@ -579,7 +629,7 @@ pub(super) fn prepare(
         built.iso_image(features, &added, boot_options, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
-    let recorded = match options.config.disks.medium_of_the_system().filter(|_| options.config.disks.is_recorded) {
+    let recorded = match options.config.disks.special_medium().filter(|_| options.config.disks.is_recorded) {
         Some(name) => {
             let file = folder.join(name);
             // The driver of QEMU wants to find its file, and nothing in it.
@@ -591,10 +641,12 @@ pub(super) fn prepare(
     };
     Ok(FromTheHost {
         recorded,
-        sector_bytes: options.config.disks.sector_bytes,
+        recorded_partition: options.config.disks.special_partition().into(),
+        sector_bytes: options.config.disks.special_sector_bytes(),
         disks: disks_of(options).into_iter().zip(files).collect(),
+        main_partitions: main_partitions(options),
         at: 0,
-        partition: SYSTEM_PARTITION.into(),
+        partition: None,
     })
 }
 
@@ -648,32 +700,35 @@ impl Sources for FromTheBuild<'_> {
 pub(super) struct FromTheHost {
     /// The disks by their names, and their files.
     disks: Vec<(String, PathBuf)>,
-    /// The file of the one that is recorded, and bytes in its sectors.
+    /// The partition that is meant on each of them if nobody says which one.
+    main_partitions: Vec<String>,
+    /// The file of the one that is recorded, its partition, and bytes in its sectors.
     recorded: Option<PathBuf>,
+    recorded_partition: String,
     sector_bytes: u32,
-    /// The index of the one that is looked at.
+    /// The index of the one that is looked at, and the partition if one was named.
     at: usize,
-    partition: String,
+    partition: Option<String>,
 }
 
 /// The file and the partition that a step looks at. The machine must have
 /// ended: until then its volume is not on the disk as a whole.
 pub(super) fn looked_at(runner: &mut Runner) -> Result<(&Path, &str)> {
-    let FromTheHost { disks, at, partition, .. } = &runner.disks;
-    let Some((_, file)) = disks.get(*at) else {
+    let FromTheHost { disks, main_partitions, at, partition, .. } = &runner.disks;
+    let (Some((_, file)), Some(main)) = (disks.get(*at), main_partitions.get(*at)) else {
         return Err("host-* commands look at a disk, which this machine does not have".into());
     };
     if !runner.vm.has_exited() {
         return Err("host-* commands need QEMU to have exited (use wait-exit or quit first)".into());
     }
-    Ok((file, partition))
+    Ok((file, partition.as_ref().unwrap_or(main)))
 }
 
 fn host_on(runner: &mut Runner, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     let at = runner.disks.disks.iter().position(|(disk, _)| disk == name);
     runner.disks.at = at.ok_or_else(|| format!("the machine has no disk {name:?}"))?;
-    runner.disks.partition = words.words.get(1).map_or(SYSTEM_PARTITION, String::as_str).into();
+    runner.disks.partition = words.words.get(1).cloned();
     Ok(())
 }
 
@@ -732,7 +787,7 @@ fn host_same(runner: &mut Runner, words: &Words) -> Result<()> {
 fn host_synced(runner: &mut Runner, words: &Words) -> Result<()> {
     let (path, text) = (words.text(0)?, words.text(1)?);
     let (before, recording) = recorded(runner)?;
-    if cuts::is_safe(before.file(), SYSTEM_PARTITION, &recording, path, text)? {
+    if cuts::is_safe(before.file(), &runner.disks.recorded_partition, &recording, path, text)? {
         Ok(())
     } else {
         Err(format!("{path}: {text:?} would be lost if the power went now").into())
@@ -752,24 +807,40 @@ fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
     looked_at(runner)?;
     let (before, recording) = recorded(runner)?;
     let sector_bytes = runner.disks.sector_bytes;
-    let outcome = cuts::look(before.file(), SYSTEM_PARTITION, &recording, sector_bytes, cuts)?;
+    let outcome = cuts::look(before.file(), &runner.disks.recorded_partition, &recording, sector_bytes, cuts)?;
     runner.say(&format!("  {outcome}"));
     Ok(())
 }
 
-/// Whether what a machine leaves on the disk it has started from is in order, however it
-/// ended, if the system is on DuffFS there. A scenario that damages the disk, or whose
-/// disk does, says itself what is left; so does one with a volume that this version
-/// does not write to.
+/// Whether what a machine leaves is in order, however it ended: the DuffFS volume of the
+/// system on the disk it has started from, and those on the disks with files. A scenario
+/// that damages a disk, or whose disk does, says itself what is left; so does one with a
+/// volume that this version does not write to.
 pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> Result<()> {
-    let DiskOptions { newer, zero_sectors, .. } = &options.disk;
-    let is_damaged = !zero_sectors.is_empty() || newer.is_some() || options.config.disks.fault.is_some();
-    if options.root_is_on() != VolumeKind::Duff || is_damaged {
+    if options.config.disks.fault.is_some() {
         return Ok(());
     }
-    let Some((name, file)) = runner.disks.disks.first() else { return Ok(()) };
-    cuts::is_in_order(file, SYSTEM_PARTITION)
-        .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}").into())
+    let look = |name: &str, file: &Path, partition: &str| {
+        cuts::is_in_order(file, partition)
+            .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}"))
+    };
+    let DiskOptions { newer, zero_sectors, .. } = &options.disk;
+    let is_damaged = !zero_sectors.is_empty() || newer.is_some();
+    if options.root_is_on() == VolumeKind::Duff
+        && !is_damaged
+        && let Some((name, file)) = runner.disks.disks.first()
+    {
+        look(name, file, SYSTEM_PARTITION)?;
+    }
+    for (target, further) in options.config.disks.targets.iter().zip(&options.disk.targets) {
+        let file = runner.disks.disks.iter().find(|(name, _)| *name == target.name);
+        if let (Some((name, file)), Contents::Volumes(volumes), true) =
+            (file, &further.contents, further.zero_sectors.is_empty())
+        {
+            volumes.with_duff().try_for_each(|partition| look(name, file, partition))?;
+        }
+    }
+    Ok(())
 }
 
 fn host_same_outside(runner: &mut Runner, words: &Words) -> Result<()> {
@@ -801,6 +872,7 @@ fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
 mod tests {
     use super::super::parse;
     use super::*;
+    use crate::disks::Volumes;
 
     fn options(script: &str) -> ScriptOptions {
         parse(script).unwrap_or_else(|error| panic!("{script:?}: {error}")).0
@@ -814,6 +886,8 @@ mod tests {
         assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::Sector(100_000) }));
         let fault = options("option disk-fault read free+4000\n").config.disks.fault;
         assert_eq!(fault, Some(DiskFault { write: false, place: FaultPlace::Free(4000) }));
+        let disks = options("option target-disk 40\noption target-disk 40 duff:DATA\noption disk-fault write free+1 target2\n").config.disks;
+        assert_eq!(disks.special, Some(Special { index: 1, partition: "DATA".into() }));
 
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
         let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };
@@ -829,6 +903,9 @@ mod tests {
             "option disk-fault read\n",
             "option disk-fault read free+\n",
             "option disk-fault read free+x\n",
+            // The disk comes first, and then what is wrong with it.
+            "option disk-fault read 5 target\noption target-disk 40\n",
+            "option zero-sector 5 target\n",
             "option add-file\n",
             "option add-file tests/old.app\n",
             "option add-file tests/old.app Old/old.app\n",
@@ -885,7 +962,7 @@ mod tests {
             options.config.disks.targets,
             [target("target", Bus::Sata), target("target2", Bus::Usb), target("target3", Bus::Sata)]
         );
-        let further = |mib: u32, contents: Contents| Further { mib, contents, sector_bytes: 512 };
+        let further = |mib: u32, contents: Contents| Further { mib, contents, sector_bytes: 512, zero_sectors: vec![] };
         assert_eq!(
             options.disk.targets,
             [further(160, Contents::System), further(48, Contents::Mbr), further(64, Contents::Empty)]
@@ -893,6 +970,9 @@ mod tests {
         let with_manager = self::options("option target-disk 600 setup\noption target-disk 700 windows+setup nvme\n").disk;
         assert_eq!(with_manager.targets, [further(600, Contents::Setup), further(700, Contents::WindowsAndSetup)]);
         assert!(with_manager.has_further_system() && with_manager.needs_stand_in());
+        let files = self::options("option target-disk 80 mbr/fat32:STICK+duff:Data usb\noption zero-sector 99 target\n");
+        assert_eq!(files.disk.targets[0].contents, Contents::Volumes(Volumes::parse("mbr/fat32:STICK+duff:Data").unwrap()));
+        assert_eq!((&files.disk.targets[0].zero_sectors[..], main_partitions(&files)), (&[99][..], vec!["DuffOS".into(), "STICK".into()]));
         for wrong in [
             "option target-disk\n",
             "option target-disk system\n",
