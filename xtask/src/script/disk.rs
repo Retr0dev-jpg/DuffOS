@@ -308,12 +308,6 @@ impl DiskOptions {
         self.targets.iter().any(|further| further.contents.is_duffos())
     }
 
-    /// Whether the first of them is one that DuffOS was installed on. The installation
-    /// makes volumes with FAT32.
-    pub fn is_first_one_installed(&self) -> bool {
-        self.targets.first().is_some_and(|further| further.contents.has_boot_manager())
-    }
-
     /// Whether one of them needs the program that plays another system.
     pub fn needs_stand_in(&self) -> bool {
         self.targets.iter().any(|further| further.contents.has_other_system())

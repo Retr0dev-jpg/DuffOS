@@ -34,7 +34,7 @@ use duffos_fs::VolumeKind;
 use crate::Result;
 use crate::acpi;
 use crate::lab;
-use crate::qemu::disk::{Bus, Media};
+use crate::qemu::disk::Bus;
 use crate::qemu::firmware::{self, SecureBoot};
 use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
@@ -101,14 +101,9 @@ impl Default for ScriptOptions {
 
 impl ScriptOptions {
     /// The file system of the volume that the machine has as `/`: a live medium brings
-    /// its own along, which is always FAT32, and so is what the installation makes.
+    /// its own along, which is always FAT32.
     pub fn root_is_on(&self) -> VolumeKind {
-        let media = self.config.disks.media;
-        if media.has_iso() || (media == Media::Target && self.disk.is_first_one_installed()) {
-            VolumeKind::Fat32
-        } else {
-            self.disk.system_is_on()
-        }
+        if self.config.disks.media.has_iso() { VolumeKind::Fat32 } else { self.disk.system_is_on() }
     }
 
     /// Who has signed the system: on a computer that asks for a signature somebody it
@@ -324,7 +319,7 @@ mod tests {
         assert_eq!(root("sleep 5\n"), VolumeKind::Duff);
         assert_eq!(root("option file-system fat32\n"), VolumeKind::Fat32);
         assert_eq!(root("option media target\noption target-disk 160 installed\n"), VolumeKind::Duff);
-        assert_eq!(root("option media target\noption target-disk 520 setup\n"), VolumeKind::Fat32);
+        assert_eq!(root("option media target\noption target-disk 520 setup\n"), VolumeKind::Duff);
         for media in ["iso", "iso+disk", "iso-as-disk"] {
             assert_eq!(root(&format!("option media {media}\n")), VolumeKind::Fat32, "{media}");
         }
