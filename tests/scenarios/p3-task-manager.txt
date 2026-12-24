@@ -58,7 +58,8 @@ key delete
 wait-serial "[ INFO ] Ending command prompt (window 2) at the request of the user; it does not answer, so it is not asked" 10
 wait-serial "[  OK  ] Stopped Command Prompt (program 8; it was ended from outside;" 10
 wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
-wait-serial "desktop| window 2 closed" 10
+# (The desktop and the Task Manager both speak now, and either may be first.)
+wait-aside "desktop| window 2 closed" 10
 wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Task Manager (window 3); keyboard on List" 10
 
 # A program with unsaved work is ended only after a question. It ends by

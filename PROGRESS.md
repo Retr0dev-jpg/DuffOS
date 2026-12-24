@@ -6045,7 +6045,9 @@ network. `ABI_VERSION` is still 1. **No new keys of the registry, and no
 outside crate. New on the volume**: `/samples/threads.app`; `/Home/.profile`
 and `\DUFFOS\OPTIONS.TXT` are for the user to write.
 
-**Scenarios**: 336, of which 25 are new; five older ones were changed. The new
+**Tests of the build machine**: 2859, of which 1862 are about what is in use (1636
+after the first part) and 997 about the fourteen crates that wait.
+**Scenarios**: 337, of which 26 are new; five older ones were changed. The new
 ones are about disks as such, the choices of a start and safe mode, threads,
 several windows, and the language and the commands of the prompt. No test
 feature of the kernel is new.
@@ -6140,6 +6142,12 @@ Of the new code, found by its review or by the runs:
 * **A script could end the prompt**: a file of 1 MiB with nothing but `:` takes
   221 MiB once it is read. Memory is counted now, and a script that wants too
   much is told so.
+* **`find` could remove more than it was told to**: `-exec` counted as a yes
+  whatever its command said and ran only at the end, so that `find . -exec grep
+  -q draft {} \; -delete` removed everything; and `find "$folder" -delete`, with
+  a variable that has no value, worked in the current folder. The command
+  behind `-exec` runs at once now and its end is the answer, and an empty name
+  is no folder.
 * **A file let go on the window named another one** if its name had a `$` or a
   `&` in it.
 * **`help` had become longer than the tests can read**, and that ended the
@@ -6171,11 +6179,30 @@ that did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in `DuffOS` | @HOST@ |
-| `cargo xtask words` | @WORDS@ |
+| `cargo test` in `DuffOS` | 2892 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 58 ignored: 9 examples in the documentation of the SDK, and 49 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 138 pass, all but 9 of them about PDF; 1 long one ignored |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| `cargo xtask words` | 1160 texts; Italian is complete |
 
-The whole suite of 336 scenarios, with one processor in each machine and with
-four: @SUITE2@.
+The whole suite of 337 scenarios:
+
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 327 | 8 | 2 |
+| four | 331 | 4 | 2 |
+
+Left out are `m4-whpx` and `m7-x2apic`, as in the first part.
+`m7-memory-51m`, `-52m` and `-53m` failed both times, and `-64m` and `-73m`
+with one processor, as before: they pin amounts of memory that hold for
+another build of the firmware. Of the others one was a fault, in the crash
+command of the test build, which passed an empty argument on where there was
+none (`i1-disks`). Two were scenarios: one expected another Italian name of a
+layout (`i3-safe`), and one two lines of two programs in an order that nothing
+promises (`p3-task-manager`). They were corrected and pass. `k-levels` measures
+how soon a click is on the screen while programs run that never rest; it was
+192 microseconds over its limit on a computer that was busy with other work,
+and passed when it was run again. Between the two runs the last changes to the
+commands for files came in.
 
 Run along the way, on the parts, and not again on the merged source:
 
@@ -6187,7 +6214,7 @@ Run along the way, on the parts, and not again on the merged source:
   which ended the driver. A second reader, written by the review from the
   document alone, found every byte of three volumes.
 * **The shell**: 322 scripts of the language, of which `dash` says the same as
-  ours; 517 of the commands, the same with the programs of GNU; 100,000 calls
+  ours; 537 of the commands, the same with the programs of GNU; 100,000 calls
   made by chance against them, of which one differs, and there GNU finds the
   end of a word in the middle of one; some 6,000 scripts made by chance
   against `dash` and `bash`; and 40,000 calls of anything with anything.

@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-2633 tests, 997 of them in fourteen crates that are written ahead for phases to
+2859 tests, 997 of them in fourteen crates that are written ahead for phases to
 come and that nothing uses yet. (Who adds up what `cargo test` prints finds
 33 more: a test of `duffos-secrets` runs those below `src/` of its crate and
 of `duffos-crypt` once more, with the code that runs in DuffOS.) The programs
@@ -21,8 +21,8 @@ themselves have nothing the build machine could run; the tool of their folder
 and the library that draws PDF have 138 tests of their own (`cargo test` in
 `DuffOS Apps`).
 
-46 more are named as ignored. Six are examples in the documentation of
-the SDK, which are written to be read and not run. The other 40 are run by
+58 more are named as ignored. Nine are examples in the documentation of
+the SDK, which are written to be read and not run. The other 49 are run by
 hand after a change in what they look at. Most take from half a minute to
 thirteen minutes each; four of `duffos-tls` talk to OpenSSL, which has to be
 installed; two of `duffos-setup` write disk images into a folder for somebody
@@ -177,7 +177,7 @@ a normal build:
 | `force-i210` | takes the 82576 of QEMU for an I210, for the same reason |
 | `sleeping-adapter` | sends the network adapter to sleep (D3) before its driver gets it, as a firmware or a system that ran before may leave it |
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (282 of the 336); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (284 of the 337); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -277,6 +277,7 @@ with the number of the area behind the letter:
 | `k-windows` | `hello.app --windows`: three windows of one program, of which one is a tool; what is done to each is told of that one; Alt+Tab, a half of the screen, the main window put away and brought back with its tool; the pictures under the button; eight windows and no more; the end with the main window; a shutdown with unsaved work in three windows, each of which is asked, the main one last |
 | `k-windows-640x480` | eight windows of a program on the smallest screen, in Italian, and as many as all programs together can have: the pictures under the button stand in several rows, and all of them are on the screen |
 | `k-windows-dialog`, `k-windows-shutdown` | a dialog in one of several windows: what threads post meanwhile comes afterwards, in its order; *Close all windows* asks the main window last. And a shutdown while such a dialog waits and another window has unsaved work: the window with the dialog comes to the front, and the shutdown waits for longer than the ten seconds after which a program counts as hung |
+| `k-windows-level` | with one processor: a program that computes beside four that never rest has nearly all of it while the user works in any of its windows, and no more than each of the four behind the window of somebody else |
 | `k-windows-faults` | windows that there cannot be, windows of somebody else and closed ones, on four processors; eight threads that open, use, guess and close windows at the same time; four programs that share the 24 there are; fifty programs that end in the middle of it, after which nothing is missing |
 | `k-guards`, `-haswell`, `-skylake`, `-epyc`, `-threads` | what the log says about processors that guess, on the processor QEMU makes up when nobody names one, on models of three real ones, and on one with two threads to a core: what is switched on and what stays open; a program that asks where the kernel has its tables (`faults.app tables`) is ended, and gets the answer only from an old processor. That any of it helps is not tested here: QEMU does not guess |
 | `m7-no-pit`, `m7-x2apic` | a machine without the legacy timer chip (the timer is then measured against the ACPI PM timer); the local APIC in x2APIC mode (skipped, with the reason, where the QEMU at hand has no such processor) |
@@ -627,7 +628,7 @@ and with four processors on a busy computer a time was too short (the three
 processor and with four. What the 311 of the first part of the third wave did
 is in `PROGRESS.md`.
 
-The 25 of the second part, with which there are 336, are there too.
+The 26 of the second part, with which there are 337, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each

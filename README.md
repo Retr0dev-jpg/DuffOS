@@ -4319,7 +4319,7 @@ and DuffFS, which waits as a library. What was decided in it:
 * **The shell speaks the language of `sh`**, and the commands have the letters
   they have elsewhere. It could have had a nicer language, which nobody would
   know; what others have written about `sh` holds here, and 322 scripts give
-  the same in `dash`, 517 calls the same as with the programs of GNU.
+  the same in `dash`, 537 calls the same as with the programs of GNU.
 * **A pipeline runs one command after the other, in memory**, until programs
   can read what others write. It says so where it is too much for that.
 * **`rm -r` asks**, at the prompt and nowhere else, because what it takes is
@@ -4724,7 +4724,7 @@ In short:
   the list of the choices, on a console made of letters; the disk a start came
   from, also a stick with the image of a CD; the language of the shell, with
   322 scripts that `dash` agrees with and 40,000 random texts, and its
-  commands for files and text, with 517 calls held against the programs of
+  commands for files and text, with 537 calls held against the programs of
   GNU, a disk that is full and memory that runs out; DuffFS, whose power is
   cut at every moment, whose disk fails at every request, and which is damaged
   in every kind of block and repaired, with a second reader written from the
@@ -4736,8 +4736,8 @@ In short:
   the same archives, pictures and terms, what the interpreter of ACPICA
   answers to 733 questions about ACPI tables, an installation whose power is
   cut at every write beside other systems, and all of them fed with damaged
-  data. (`cargo test` counts 2666, because 33 of them, for the ciphers, run
-  once more in the form that the kernel would use.) Another 40 take long, or
+  data. (`cargo test` counts 2892, because 33 of them, for the ciphers, run
+  once more in the form that the kernel would use.) Another 49 take long, or
   need a program that not everybody has, and are run by hand.
 * `cargo xtask test`: 337 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
