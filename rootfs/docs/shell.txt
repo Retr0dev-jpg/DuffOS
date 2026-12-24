@@ -342,8 +342,10 @@ Disks and volumes:
 
   Everything below "/" is on the volume that the system runs from. What
   is on another disk, on a stick or in another partition is a volume of
-  its own. It stays closed until somebody opens it; then its files are in
-  /Volumes/<name>, for every command and every program.
+  its own. Those that are there when the computer starts stay closed until
+  somebody opens them; a stick that is plugged in later is opened at once.
+  The files of an open volume are in /Volumes/<name>, for every command
+  and every program.
 
   disks                        the volumes there are, how large they are,
                                and the folder that each of them has
@@ -360,6 +362,11 @@ Disks and volumes:
 
   A stick that is pulled out without "eject" may miss what was written to
   it in the last seconds; "sync /Volumes/STICK" waits until it has all.
+
+  Nothing on a stick is ever started by itself. Whoever does not want it to
+  be opened either switches that off in Settings, "System", or here:
+
+  reg set system/storage/open removable disks = no
 
   "check STICK" reads the whole volume and says whether something on it
   is damaged. "check --repair STICK" repairs it, if it is one of DuffOS:

@@ -351,6 +351,9 @@ Settings
                           cent beside the sign of the battery; the
                           temperature. Each only where the computer has
                           it
+  System                  whether a stick is opened when it is plugged
+                          in; a click on what the system says then shows
+                          what is on it (see shell.txt)
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see

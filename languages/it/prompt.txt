@@ -228,7 +228,7 @@
 
 # disks, eject, check, sync. The columns of the list have 10 characters, the names as
 # many as they need.
-"The files of a volume that is open are in the folder that stands behind it. \"/\" is the one the system runs from; every other one stays closed until somebody opens it." = "I file di un volume aperto sono nella cartella scritta in fondo alla riga. \"/\" è quello da cui funziona il sistema; gli altri restano chiusi finché qualcuno non li apre."
+"The files of a volume that is open are in the folder that stands behind it. \"/\" is the one the system runs from. A stick that is plugged in is opened at once, if Settings says so; every other volume stays closed until somebody opens it." = "I file di un volume aperto sono nella cartella scritta in fondo alla riga. \"/\" è quello da cui funziona il sistema. Una chiavetta collegata a computer acceso si apre subito, se le Impostazioni lo prevedono; gli altri volumi restano chiusi finché qualcuno non li apre."
 "list also what is not for files, or in a format that DuffOS cannot read" = "elenca anche ciò che non è per i file o ha un formato che DuffOS non legge"
 "open the volume with this name" = "apre il volume con questo nome"
 "{name} is open: {path}" = "{name} è aperto: {path}"

@@ -20,7 +20,8 @@ pub(super) const DISKS: Command = Command {
     more: &[
         More::Text(t!(
             "The files of a volume that is open are in the folder that stands behind it. \"/\" is the one the \
-             system runs from; every other one stays closed until somebody opens it."
+             system runs from. A stick that is plugged in is opened at once, if Settings says so; every other \
+             volume stays closed until somebody opens it."
         )),
         More::Option("-a", t!("list also what is not for files, or in a format that DuffOS cannot read")),
         More::Option("-o", t!("open the volume with this name")),
