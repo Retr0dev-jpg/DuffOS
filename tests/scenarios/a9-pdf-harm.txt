@@ -1,11 +1,12 @@
 # Documents that would do harm to the PDF Viewer: a page that takes 2 GiB when it is
-# unpacked, one that is never finished, a file of which the end is missing, and one that only
-# begins like a document. The window goes on in every case and says what is wrong; it does
+# unpacked, one that is never finished, one with more letters than a book, a file of which the
+# end is missing, and one that only begins like a document. The window goes on in every case and says what is wrong; it does
 # not wait for the page that is never finished, not even to be closed. The computer has the
 # 512 MB of all scenarios, of which a program may use a quarter.
 option features test-mirror,start-windows
 option add-file tests/files/pdf/bomb.pdf /Home/Documents/Bomb.pdf
 option add-file tests/files/pdf/endless.pdf /Home/Documents/Endless.pdf
+option add-file tests/files/pdf/letters.pdf /Home/Documents/Letters.pdf
 option add-file tests/files/pdf/cut.pdf /Home/Documents/Cut.pdf
 option add-file tests/files/pdf/nothing.pdf /Home/Documents/Nothing.pdf
 option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
@@ -42,6 +43,16 @@ wait-idle
 shot a9-pdf-harm-02-not-printed
 key ret
 wait-idle
+# What these threads had is lost to the program, and more than half is gone. So the next document
+# gets another program, which has all there is.
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents" 10
+type "Guide.pdf"
+key ret
+wait-serial "pdf| /Home/Documents/Guide.pdf goes to a program of its own" 10
+wait-serial "pdf| opened 26 pages of /Home/Documents/Guide.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+wait-idle
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
 
@@ -64,12 +75,36 @@ sleep 1000
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
 
-# Left alone, the page is given up after a minute.
+# With both pages in view the one that has an end does not wait for the other: that one comes
+# behind it after ten seconds. Left alone, it is given up after a minute.
 line "/System/Apps/pdf.app /Home/Documents/Endless.pdf"
 wait-serial "pdf| opened 2 pages of /Home/Documents/Endless.pdf" 60
+type "-------"
+wait-serial "pdf| page 1 of 2, 33 %" 20
+wait-serial "pdf| drew page 2 with 262x371 pixels" 60
+wait-serial "pdf| page 2 has 12 characters" 30
+sleep 1000
+shot a9-pdf-harm-05-both
 wait-serial "pdf| page 1 was not drawn: it takes too long" 120
 wait-idle
 shot a9-pdf-harm-05-given-up
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+
+# 400,000 letters in one place. The page has some of them, and of a word that is everywhere
+# some places are found: neither the window nor the thread is short of memory.
+line "/System/Apps/pdf.app /Home/Documents/Letters.pdf"
+wait-serial "pdf| opened 2 pages of /Home/Documents/Letters.pdf" 60
+wait-serial "pdf| page 1 has 262144 characters" 120
+key ctrl-f
+type "a"
+wait-serial "pdf| found 10000 times" 120
+wait-idle
+shot a9-pdf-harm-05-letters
+key esc
+key ctrl-a
+key ctrl-c
+wait-serial "pdf| copied 262144 characters" 20
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
 

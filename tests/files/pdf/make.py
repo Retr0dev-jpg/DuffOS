@@ -14,6 +14,7 @@
 #   missing.pdf  a page with two pictures that are damaged
 #   bomb.pdf     three pages; the second one is 2 GiB when it is unpacked
 #   endless.pdf  two pages; the first one draws something ten thousand million times
+#   letters.pdf  a page with 400,000 letters in one place, and one that can be read
 #   plan.pdf     a drawing of one metre by three quarters
 import io, os, re, zlib
 
@@ -24,7 +25,9 @@ from reportlab.pdfgen import canvas
 
 here = os.path.dirname(os.path.abspath(__file__))
 docs = os.path.join(here, '..', '..', '..', 'rootfs', 'docs')
-# The same bytes each time.
+# The same bytes each time, as long as the texts in /System/Docs are the same. The guide in
+# the repository has those of the day it was made: the scenarios know where on its pages
+# something stands. locked.pdf has other bytes each time.
 rl_config.invariant = 1
 
 
@@ -286,6 +289,15 @@ def endless():
     return paper.finish()
 
 
+def letters():
+    paper = Paper()
+    paper.page(zlib.compress(words(['Here are more letters than anybody counts.']).encode()
+                             + b'BT /F 10 Tf 0 Tz 72 700 Td ' + (b'(' + b'a' * 200_000 + b') Tj ') * 2 + b'ET', 9),
+               entries='/Filter /FlateDecode')
+    paper.page(words(['And a page to be read.']))
+    return paper.finish()
+
+
 def plan():
     paper = Paper()
     width, height = 2835, 2126
@@ -312,4 +324,5 @@ write('nothing.pdf', b'%PDF-1.7\n' + bytes(range(256)) * 8)
 write('missing.pdf', missing())
 write('bomb.pdf', bomb())
 write('endless.pdf', endless())
+write('letters.pdf', letters())
 write('plan.pdf', plan())

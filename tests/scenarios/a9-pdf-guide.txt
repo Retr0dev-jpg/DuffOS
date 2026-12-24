@@ -130,6 +130,31 @@ key ctrl-a
 key ctrl-c
 wait-serial "pdf| copied 1{n} characters" 10
 
+# From the first page to the twelfth, of which nobody has seen those in between: their text is
+# read for this, and nothing of it is missing. Pages 2 to 11 have 20,349 characters.
+key ctrl-g
+type "1\n"
+wait-serial "pdf| page 1 of 26," 10
+wait-idle
+mouse-to 330 270
+mouse-click
+key ctrl-g
+type "12\n"
+wait-serial "pdf| page 12 of 26," 10
+wait-serial "pdf| page 12 has 1367 characters" 60
+wait-idle
+key-down shift
+mouse-to 500 400
+mouse-click
+key-up shift
+wait-idle
+shot a9-pdf-13-marked-pages
+key ctrl-c
+wait-serial "pdf| copied 20806 characters" 10
+key ctrl-g
+type "2\n"
+wait-serial "pdf| page 2 of 26," 10
+
 # The zooms, with the keys and out of the menu.
 key w
 wait-serial "pdf| page 2 of 26, 5" 10

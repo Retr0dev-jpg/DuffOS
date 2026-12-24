@@ -1,6 +1,6 @@
 # A document of 2,000 pages in the PDF Viewer, on a computer with 512 MB of memory: opened
 # at once, scrolled with the bar from one end to the other, a page far behind gone to, words
-# found that stand on one page only. Only the pages near the one in view are kept: the
+# found that stand on one page only, and pages marked. Only the pages near the one in view are kept: the
 # memory of the program stays under its quarter.
 option features test-mirror,start-windows
 option add-file tests/files/pdf/many.pdf /Home/Documents/Many.pdf
@@ -33,19 +33,53 @@ wait-serial "pdf| drew page 1500 with" 30
 wait-idle
 shot a9-pdf-long-03-page-1500
 
-# The word is on page 1234, before the one in view: the search goes round.
+# The word is on page 1234, before the one in view: the search goes round. Whether it is over
+# when the window tells of the place depends on how much else the computer has to do.
 key ctrl-f
 type "needle"
-wait-serial ", place 1 of 1 so far" 120
-wait-serial "pdf| page 1234 of 2000," 5
+wait-serial "pdf| page 1234 of 2000," 120
+wait-log ", place 1 of 1" 5
 wait-idle
 shot a9-pdf-long-04-needle
 wait-log "pdf| found 1 times" 120
 key esc
+
+# Marking goes over 64 pages at most. Whoever wants more is told, and what was marked stays.
+key ctrl-g
+type "1200\n"
+wait-serial "pdf| page 1200 of 2000," 10
+wait-log "pdf| page 1200 has 53 characters" 30
+wait-idle
+mouse-to 205 212
+mouse-click
+key ctrl-g
+type "1210\n"
+wait-serial "pdf| page 1210 of 2000," 10
+wait-log "pdf| page 1210 has 53 characters" 30
+wait-idle
+key-down shift
+mouse-to 900 278
+mouse-click
+key-up shift
+wait-idle
+key ctrl-c
+wait-serial "pdf| copied 593 characters" 10
+key ctrl-g
+type "1500\n"
+wait-serial "pdf| page 1500 of 2000," 10
+wait-idle
+key-down shift
+mouse-to 900 279
+mouse-click
+key-up shift
+wait-idle
+shot a9-pdf-long-05-too-many
+key ctrl-c
+wait-serial "pdf| copied 593 characters" 10
 key o
 wait-serial ", outline from line " 10
 wait-idle
-shot a9-pdf-long-05-outline
+shot a9-pdf-long-06-outline
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
 reject-serial "a thread has ended"
