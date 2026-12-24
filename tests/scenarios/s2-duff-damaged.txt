@@ -1,0 +1,47 @@
+# A DuffFS volume that is damaged at two places where that can be made good
+# without a loss: its first superblock (sector 83968 of the disk, where partition 2
+# starts) and the block with the names in /Home/Desktop (sector 91584) are filled
+# with zeros before the machine starts.
+#
+# The superblock is missed at once, and there is a second one. The folder is only
+# missed when somebody looks into it. From then on nothing is changed on the volume
+# any more, and the user is told. The next start repairs it: what is in a folder is
+# known from the things themselves as well.
+option file-system duff
+option features test-mirror,start-windows
+option zero-sector 83968
+option zero-sector 91584
+wait-serial "[ WARN ] Root file system — one of its two superblocks was damaged; it was written again from the other one" 120
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
+wait-log "[ WARN ] Root file system — it is damaged (folder): nothing can be changed on it until the next start, which repairs it" 20
+wait-log "notice: The disk is damaged. Nothing can be saved until DuffOS has repaired it. Restart the computer." 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "echo new > /tmp/new.txt"
+wait-serial "shell| echo: /tmp/new.txt: " 20
+wait-serial "shell? /> " 20
+shot s2-duff-damaged-1
+line "reboot"
+wait-serial "[ WARN ] Unmounted / — the volume stays marked for checking" 60
+
+# The next start.
+wait-serial "[ WARN ] Root file system — it is damaged (the volume needs a check); repairing it" 120
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 shortened, 0 lost, 0 moved to /Recovered, 0 renamed)" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-aside "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 120
+wait-serial "shell? /> " 120
+wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+line "echo new > /tmp/new.txt"
+wait-serial "shell? /> " 20
+shot s2-duff-damaged-2
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "not unmounted cleanly"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/tmp/new.txt" "new"
+host-file "/System/Logs/log.txt" "[  OK  ] Repaired root file system ("

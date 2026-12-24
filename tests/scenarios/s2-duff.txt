@@ -1,0 +1,42 @@
+# The system runs from a DuffFS volume, part 1 of 3: files, folders and a value
+# of the registry are written, and then the machine is switched off. What is done
+# with files here is what the tests of milestone 4 do on FAT32.
+option file-system duff
+option features test-mirror,start-windows
+wait-serial "[ INFO ] Disk 0 partition 2: DuffOS data partition \"DuffOS\", 86.0 MiB, first sector 83968" 120
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)" 20
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 20
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "mkdir \"/tmp/before the storm\""
+wait-serial "shell? /> " 20
+line "echo written before the power failed > \"/tmp/before the storm/note.txt\""
+wait-serial "shell? /> " 20
+# A name is found whichever way its letters are written.
+line "echo and a second line >> \"/TMP/Before the storm/NOTE.TXT\""
+wait-serial "shell? /> " 20
+line "mkdir \"/tmp/Before The Storm\""
+wait-serial "shell| mkdir: /tmp/Before The Storm: already exists" 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app replace"
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 60
+wait-serial "shell? /> " 20
+line "cat samples/hello.txt > /tmp/gone.txt"
+wait-serial "shell? /> " 20
+line "rm /tmp/gone.txt"
+wait-serial "shell? /> " 20
+# The registry waits until the disk has its file, and all that came before it.
+line "reg set apps/notes/title = kept"
+wait-serial "shell? /> " 10
+reject-serial "Checked root file system"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-file "/tmp/before the storm/note.txt" "written before the power failed"
+host-file "/tmp/before the storm/note.txt" "and a second line"
+host-missing "/tmp/faults-old.txt"
+host-missing "/tmp/gone.txt"
+host-file "/System/Registry/apps/notes.txt" "title = kept"

@@ -1,0 +1,17 @@
+# A DuffFS volume that a version of DuffOS to come has made, and that this one
+# cannot even read. The system comes up without it, as it does without any volume,
+# and says why. The volume stays as it is.
+option file-system duff
+option newer-volume unreadable
+option features test-mirror
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — unsupported volume (made by a newer version of DuffOS)" 120
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was made by a newer version of DuffOS. This version cannot read it. Start the newer one." 20
+line "ls"
+wait-serial "shell| ls: .: no file system is mounted" 20
+wait-serial "shell? /> " 20
+shot s2-duff-unreadable
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+host-same "DuffOS"

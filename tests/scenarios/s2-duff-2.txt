@@ -1,0 +1,26 @@
+# The system runs from a DuffFS volume, part 2 of 3: the start after the machine
+# was switched off. Nothing has to be checked: what was under way is completed
+# from the journal, and everything is there. The machine is switched off once more
+# this time, but not before the journal is empty.
+option keep-image
+option file-system duff
+option features test-mirror,start-windows
+wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} changes were completed from its journal" 120
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 1 value)" 60
+wait-serial "shell? /> " 120
+line "cat \"/tmp/before the storm/note.txt\""
+wait-serial "shell| written before the power failed" 10
+wait-serial "shell| and a second line" 10
+wait-serial "shell? /> " 10
+line "reg"
+wait-serial "shell| apps/notes/title = kept" 10
+wait-serial "shell? /> " 10
+line "echo one more > /tmp/more.txt"
+wait-serial "shell? /> " 10
+wait-serial "fs| / is marked as clean" 120
+reject-serial "Checked root file system"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

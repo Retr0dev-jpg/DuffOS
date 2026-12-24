@@ -1,0 +1,16 @@
+# Nobody does anything, and the disk is left alone, on DuffFS: what s2-idle looks at
+# on FAT32. "Clean" means here that the journal is empty.
+option file-system duff
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo the last one for a while > /tmp/last.txt"
+wait-serial "shell? /> " 20
+wait-serial "fs| / is marked as clean" 120
+expect-monitor "info blockstats" "disk0: rd_bytes={n} wr_bytes={n:bytes} rd_operations={n} wr_operations={n:writes} flush_operations={n:flushes} "
+sleep 60000
+expect-monitor "info blockstats" "disk0: rd_bytes={n} wr_bytes={n:bytes} rd_operations={n} wr_operations={n:writes} flush_operations={n:flushes} "
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

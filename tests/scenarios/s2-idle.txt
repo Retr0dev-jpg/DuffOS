@@ -1,0 +1,18 @@
+# Nobody does anything, and the disk is left alone: once everything is on it,
+# there is no write and no flush any more for as long as this looks, which is a
+# minute. The log goes to its file every five minutes, if there is anything new in
+# it, and that is written at the start. The same on DuffFS: s2-idle-duff.
+option file-system fat32
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo the last one for a while > /tmp/last.txt"
+wait-serial "shell? /> " 20
+wait-serial "fs| / is marked as clean" 120
+expect-monitor "info blockstats" "disk0: rd_bytes={n} wr_bytes={n:bytes} rd_operations={n} wr_operations={n:writes} flush_operations={n:flushes} "
+sleep 60000
+expect-monitor "info blockstats" "disk0: rd_bytes={n} wr_bytes={n:bytes} rd_operations={n} wr_operations={n:writes} flush_operations={n:flushes} "
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit

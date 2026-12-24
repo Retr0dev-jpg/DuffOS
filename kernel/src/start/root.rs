@@ -240,7 +240,7 @@ fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
     if volume.is_in_repair() {
         log_warn!("Root file system check — a repair of it was begun and not finished; what that has found is not named here once more");
     } else {
-        log_warn!("Root file system check — {why}; repairing it");
+        log_warn!("Root file system — it is damaged ({why}); repairing it");
     }
     let report = match volume.check(true, &mut |_| {}) {
         Ok(report) => report,
@@ -250,12 +250,12 @@ fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
         }
     };
     let (files, folders) = (report.files, report.folders);
-    let Some(damage) = report.damage else {
+    if report.damage.is_none() {
         log_ok!("Checked root file system ({files} files, {folders} folders; nothing is wrong with it)");
         return false;
-    };
+    }
     log_ok!(
-        "Repaired root file system ({damage}; {files} files, {folders} folders; {} shortened, {} lost, {} moved to /Recovered, {} renamed)",
+        "Repaired root file system ({files} files, {folders} folders; {} shortened, {} lost, {} moved to /Recovered, {} renamed)",
         report.shortened.count,
         report.lost.count,
         report.recovered.count,
