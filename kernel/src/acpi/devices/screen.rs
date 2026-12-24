@@ -9,7 +9,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_aml::{Brightness, Error, Machine, NodeId, Value};
 use duffos_registry::system::BRIGHTNESS;
-use duffos_registry::{Value as Setting, Who};
+use duffos_registry::Value as Setting;
 
 use super::KernelHost;
 use crate::acpi::interpreter::{Firmware, ask};
@@ -175,7 +175,7 @@ pub fn keep_brightness() {
         return;
     }
     // What cannot be written to the disk is in use all the same, and is in the log by then.
-    if let Err(error) = registry::write(BRIGHTNESS, Setting::Number(percent.into()), Who::System) {
+    if let Err(error) = registry::write(BRIGHTNESS, Setting::Number(percent.into())) {
         log_warn!("The brightness of the screen — it cannot be kept: {error}");
     }
 }

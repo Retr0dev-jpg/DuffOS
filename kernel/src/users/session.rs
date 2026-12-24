@@ -207,8 +207,10 @@ fn sign_out(number: u16, user: &User) {
     }
     clipboard::take();
     // Whoever was asked what to do with his work may have changed the layout of the keyboard to
-    // type the name of a file. That is his, and not to be a setting of the computer.
+    // type the name of a file, and made it softer. That is his, and not to be a setting of the
+    // computer.
     settings::keep_layout();
+    settings::keep_sound(true);
     desktop::keep_answer();
     desktop::forget_the_user();
     registry::unload_user();

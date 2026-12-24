@@ -285,5 +285,6 @@ pub fn refresh() {
     if changed {
         desktop::settings_changed();
         devices::settings_changed();
+        audio::settings_changed();
     }
 }

@@ -104,8 +104,18 @@ fn all() -> impl Iterator<Item = &'static Setting> {
 }
 
 /// What each user has for himself, below the branch: folders of keys, and keys.
-const PERSONAL: [&str; 8] =
-    ["appearance", "desktop", "keyboard", "language", "mouse", "notifications", "taskbar", "windows"];
+const PERSONAL: [&str; 10] = [
+    "appearance",
+    "desktop",
+    "keyboard",
+    "language",
+    "mouse",
+    "notifications",
+    "power/battery percentage",
+    "sound",
+    "taskbar",
+    "windows",
+];
 
 /// Where a user has his own value for what `key`, a normalized key of the branch
 /// `system`, says for all. `None` if there is one for the whole computer.
@@ -263,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
-        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS];
+        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, POWER_BUTTON, LID, BRIGHTNESS];
         for Setting { key, .. } in all() {
             let own = personal(key);
             assert_eq!(own.is_none(), for_all.contains(key), "{key}");

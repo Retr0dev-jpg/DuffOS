@@ -186,7 +186,7 @@ pub fn heard() -> u64 {
     HEARD.load(Ordering::Acquire)
 }
 
-/// Called after every change to the branch `system` of the registry.
+/// Called after every change to the settings.
 pub fn settings_changed() {
     SETTINGS_CHANGED.store(true, Ordering::Release);
     SIGNAL.raise();
