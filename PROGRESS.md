@@ -4436,7 +4436,7 @@ tagged.
 | 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS; crates for printing, sound files and PDF | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
 | 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
 | 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
-| 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
+| 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; printing into a PDF file and the PDF Viewer; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
 | 4, the rest | in work, with the first steps of 5; nothing of it is in this tree yet |
 | 5 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
@@ -4500,14 +4500,17 @@ for the installer: **nobody can get it without making a disk by hand**.
 
 The second part can be heard. Programs play sound, several at once, on a
 computer with Intel HD Audio, which nearly every PC has; there is one small
-program so far that does. The power button shuts the computer down as the Menu
-does, and the lid of a laptop does if the user wants it to. The rest is not to
-be seen. On the processors that are open to Meltdown a program does not have
-the kernel in its page tables any more, and each call of the system takes a
-little longer there. And the kernel can ask for a password where no program
-sees it, as soon as there is somebody to ask: users are the next thing that is
-built on it. **Nobody has heard it on a real computer**, and nothing else of it
-has run on one.
+program so far that does. PDF documents open with a double click, in a program
+that shows them with their outline and finds words in them, and Notepad and
+that program print, into a PDF file so far: **no printer can be reached yet**.
+The power button shuts the computer down as the Menu does, and the lid of a
+laptop does if the user wants it to. The rest is not to be seen. On the
+processors that are open to Meltdown a program does not have the kernel in its
+page tables any more, and each call of the system takes a little longer there.
+And the kernel can ask for a password where no program sees it, as soon as
+there is somebody to ask: users are the next thing that is built on it.
+**Nobody has heard it on a real computer**, and nothing else of it has run on
+one.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -4534,10 +4537,10 @@ steps and their numbers are the same. The last wave, which that table calls
 |---|---|---|
 | 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
-| 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; programs that are heard; the panel in which the system asks |
-| 4, the rest | 4.14, 4.15; 1.12, 1.13, 1.21; 6.9 to 6.11; 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; the battery; PDF |
+| 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; the rest of 3.15, 9.31; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; printing into a PDF file; the PDF Viewer; programs that are heard; the panel in which the system asks |
+| 4, the rest | 4.14, 4.15; 1.12, 1.13, 1.21; 6.9 to 6.11 | the installer, also beside another system; Secure Boot; the battery |
 | 5 | 5.6 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23; 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; the volume beside the clock and a player |
-| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
+| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printers; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
 | 9 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
@@ -6681,8 +6684,8 @@ user's own computer.
 
 ## What was built (phase 7, wave 4, second part)
 
-Seven steps, four of them from what was wave 5: 54 commits in `DuffOS` and 8 in
-`DuffOS Apps`, without those of the documents. They were made on four branches,
+Nine steps, four of them from what was wave 5: 70 commits in `DuffOS` and 18 in
+`DuffOS Apps`, without those of the documents. They were made on five branches,
 each step was reviewed, and what the reviews found is below.
 
 **The computer itself** (6.7, 6.8)
@@ -6745,6 +6748,53 @@ each step was reviewed, and what the reviews found is below.
 * `/samples/beep.app` plays tones, and shows what becomes of a program that
   does it badly.
 
+**Printing** (the rest of 3.15)
+
+* **Programs print through a panel that is the same in all of them**: on what,
+  on which paper (A4, A5, Letter, Legal), and which pages. The list of what one
+  can print on has one entry, *Save as PDF*; the printers are to join it with
+  3.16. Notepad prints its text, saved or not, 63 lines of 83 characters on a
+  page of A4, with the name and the number of the page above.
+* **A program draws a page as it draws a window** (`sdk::print`), in strips of
+  256 lines at 300 dots to an inch, in a thread of its own; the window shows
+  how far it is and goes on. The file is written beside its place, put on the
+  disk, and only then gets its name. Whoever cancels, closes the window or has
+  no room on the disk any more finds nothing of it, and the file that was there
+  before as it was.
+* `crates/print` lays plain text out on pages now, and is the first of the
+  crates for printing that something uses. Its other languages and what it says
+  to a printer on the network still wait.
+
+**The PDF Viewer** (9.31)
+
+* **A program of the system shows PDF documents**, the fourteenth in
+  `/System/Apps`: pages below each other at 10 to 400 %, the outline, links
+  inside the document, words that are found and marked, text that is marked
+  with the mouse and copied, documents with a password, and printing. It is not
+  in the Menu: a double click on a file ending in `.pdf` opens it, "Open
+  with..." names it, and a file can be let go on it. It speaks Italian.
+* **It is made for documents that mean harm.** The window never touches what is
+  in one. A thread opens it, draws, reads and searches, and if a page wants all
+  the memory, that thread ends alone: the page has a sentence in its place, and
+  the next thread leaves it out. A page has a minute, and after ten seconds all
+  else goes before it. A file that would need more than a program may have is
+  refused, with both numbers. What could not be shown of a page is counted and
+  said.
+* **It works on a computer with 160 MB**, where a large page is drawn with
+  fewer dots, and with 2,000 pages.
+* It is the first program of the system that always has a second thread, that
+  opens a second window (for the licences of what others have written in it)
+  and that calculates with the registers for floating-point numbers. Its
+  library, `pdf`, has learned the text of a page and where each letter is, the
+  outline, the links and the names they go by.
+
+**Threads that end alone.** `Builder::spawn_alone` starts a thread whose panic
+is its own end and not that of the program. It gets no more memory once only so
+much is left as the others are to have, its last words tell them, and what it
+had stays lost. `threads.app alone` tries it. The contract of the system calls
+has nothing new for it: it is all in the SDK. **A dialog can ask for a
+password**, with a dot for each character, and wipes it.
+
 **The panel in which the system asks** (5.5). The kernel draws it, in front of
 everything: for a sign-in, a lock, an administrator's yes, a permission, a new
 password and an encrypted disk. While it is there no key and no click reaches a
@@ -6760,20 +6810,26 @@ until the next start.
 **The runner** hears: `option sound` has a machine play into a file, and
 `host-sound` finds a tone there. It looks for a text in the memory of the
 machine (`reject-memory`), gives all machines another processor (`--cpu`), and
-takes a list that has grown for the same list (`{more}`).
+takes a list that has grown for the same list (`{more}`). `host-pages` reads a
+PDF file that DuffOS has printed.
 
 **The contract**: 109 calls are answered, six more than before, all of them for
 sound; two structures are new, `StreamState` and `SoundRecord`, and no error.
 `ABI_VERSION` is still 1. **New keys of the registry**: the four named above.
-**No outside crate is new.** **New on the volume**:
-`/samples/beep.app`. Eight crates wait for a user now; there were ten.
+**No outside crate is new** in the tree, but those that draw PDF are in a
+program for the first time. The PDF Viewer has 34 in it, some of which others
+have as well, and shows their licences. **New on the volume**:
+`/samples/beep.app`, `/System/Apps/pdf.app` (5.3 MB) and `/docs/pdf.txt`. Seven
+crates wait for a user now; there were ten.
 
-**Scenarios**: 441, of which 43 are new; 16 older ones were changed: four
+**Scenarios**: 452, of which 54 are new; 21 older ones were changed: four
 because the step asks for the opposite of what they held (that Meltdown is left
 open), five for one more task in a list or folder in the registry, three to
 listen in the new way, two so that they stay what they are about with `--cpu`,
-and two that had waited for the wrong thing. New test features of the kernel:
-`stand-in-guards` and `ask-alone`.
+two that had waited for the wrong thing, two for the new item in the menu of
+Notepad, one for threads that end alone, one for one program more in
+`/System/Apps`, and one that leaves a busy computer more time. New test
+features of the kernel: `stand-in-guards` and `ask-alone`.
 
 ## Decisions that depart from the plan (phase 7, wave 4, second part)
 
@@ -6814,6 +6870,19 @@ and two that had waited for the wrong thing. New test features of the kernel:
   password is told on the panel that is there. What is asked does not go
   through the commands of the desktop: it would wait behind a thousand of a
   program that opens windows.
+* **The panel to print asks for no copies and no two sides, and has no keys in
+  the registry** (`system/printers`): with a file they mean nothing. They come
+  with the first printer. Nor does it say that no printer can be reached.
+* **The PDF Viewer draws in one thread and prints in another**, which opens the
+  document once more: who prints can go on reading, and a document that ends
+  the one leaves the other alone. Its folder is called `pdf-viewer`, because
+  the program is called so and `pdf` is the library.
+* **A link to the web is shown and copied, not opened**: a browser rests for
+  now. **A file is refused when it is larger than half of what a program may
+  use**, and not than a quarter of the memory: as much again is needed for the
+  pages.
+* **Left and Right go to the page before and the next one**, and Page Up and
+  Page Down do with Ctrl; alone they move by a window.
 * **Behind a lock no computer is shut down that holds unsaved work**, whether
   by the panel, the button or a program. The question of the program would
   stand where nobody sees it, and whoever is in front of the screen is not the
@@ -6867,6 +6936,22 @@ Of the new code, found by its review or by the runs:
   wait by calling the question off and asking again. And the step that looks
   for a password in the memory would not have found the fault it was made for,
   because the keys do not lie side by side there.
+* **A document was said to be saved before the disk had it.** If putting it
+  there failed, the window said one thing and the log another. And two threads
+  that end alone could both find room for themselves, and together took what
+  they were to leave to the others.
+* **Text marked over pages that nobody had looked at was copied only in part,
+  and nothing said so**: 450 characters of 20,806. The text of all marked pages
+  is read now, and Copy says so if it is not there yet. With Shift any number
+  of pages could be marked, and a page with millions of letters could fill the
+  memory with places that were found.
+* **An entry that is missing in a PDF hid all links and names behind it.** The
+  table of names was read anew for every heading: 10.6 seconds for a document
+  with 20,000 names, 0.07 now. "file" was not found where the document writes
+  the f and the i as one sign.
+* **Half of a document showed its last pages white and did not say why**; a
+  page that draws the same thing without an end kept the page beside it waiting
+  for a minute, and went on for ever where its text was read.
 
 Found when the lines were put together:
 
@@ -6894,7 +6979,7 @@ that did other work at the same time:
 | `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST@ |
 | `cargo xtask words` | @WORDS@ |
 
-The whole suite of 441 scenarios:
+The whole suite of 452 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|
@@ -6928,6 +7013,10 @@ Run along the way, on the parts, and not again on the merged source:
   seconds, until the machine was switched off.
 * **The panel**: its nine scenarios with one processor and with four, and ten
   older ones with each: all passed.
+* **Printing and the PDF Viewer**: 33 scenarios with one processor and with
+  four, among them the eleven new ones; after the review these and two more,
+  with each. All passed. The three pages of a printed file were looked at with
+  another program (poppler).
 
 What the way into the kernel costs, counted by QEMU in instructions and not in
 time (a call that does next to nothing, in a plain build; 2 ns stand for one
@@ -6981,7 +7070,25 @@ at the end of the phase, the latter on the user's own computer.
 * **When the desktop does not start, the log says that the computer has to be
   switched off or reset by hand.** The power button shuts it down properly in
   that state, and the sentence does not know it yet.
+* **No printer can be reached**: 3.16 and 3.17 are open. Each printed page is a
+  picture of about 0.8 MB, without text to search in, and a long text does not
+  fit on a small volume. Nothing was printed on paper. The list of the panel
+  has room for three or four entries and no scroll bar yet.
+* **How fast the PDF Viewer is was not measured on DuffOS**: the computer of
+  the tests has no hardware virtualization and does other work. It has been
+  tried with ten documents made for it and nine that other programs wrote for
+  the tests, and with none from elsewhere.
+* **What the PDF Viewer does not do**: fill in forms, notes of one's own,
+  signatures, films. It draws a page whole, 4096 dots on a side at most, so a
+  plan at 400 % is not sharp. When it prints it does not say what could not be
+  shown. It forgets where one was in a document. A document from before PDF 2.0
+  whose password has letters beyond ASCII may stay locked. What a thread had
+  that ended over a page is lost until the program ends; a limit in the crate
+  that unpacks the data would make that rare.
+* **The licences of the other crates from outside are still not on the
+  volume**, but for the font: only the PDF Viewer shows its own.
 * **What the workflows in `.github` need** is still not in them (see the parts
-  before); new are the two test features in the call of Clippy for the kernel.
-  Wished is a run of some whole sessions with `--cpu Haswell`. The user decides
-  about those files.
+  before); new are the two test features in the call of Clippy for the kernel,
+  and the PDF Viewer in the call for programs with floating point. Wished is a
+  run of some whole sessions with `--cpu Haswell`. The user decides about those
+  files.
