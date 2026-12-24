@@ -144,7 +144,9 @@ fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, E
         push_record(&mut bytes, &info, false);
     }
     let length = hand_out(process, &bytes, buffer, buffer_len)?;
-    process.note_disks(known);
+    if length <= buffer_len {
+        process.note_disks(known);
+    }
     Ok(length)
 }
 

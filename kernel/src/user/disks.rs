@@ -153,7 +153,9 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         records.push(record);
     }
     let bytes = records_out(process, &records, buffer, buffer_len)?;
-    process.note_disks(known);
+    if bytes <= buffer_len {
+        process.note_disks(known);
+    }
     Ok(bytes)
 }
 

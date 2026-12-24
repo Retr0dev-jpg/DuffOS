@@ -311,9 +311,9 @@ impl Process {
     }
 
     /// The program has been told which disks there are, of the first `known` that there were
-    /// since the start.
+    /// since the start. Another thread of it may have been told of more by now.
     pub(super) fn note_disks(&self, known: u64) {
-        self.disks_known.store(known, Ordering::Relaxed);
+        self.disks_known.fetch_max(known, Ordering::Relaxed);
     }
 
     pub fn is_system(&self) -> bool {
