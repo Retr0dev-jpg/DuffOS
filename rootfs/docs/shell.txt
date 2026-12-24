@@ -242,6 +242,9 @@ Programs:
                                       starts in the folder of the prompt
   /samples/hello.app > out.txt        what it writes can go to a file
 
+  /System/Apps/archive.app -x /Home/photos.zip /Home/Pictures
+                                      unpack an archive; see archive.txt
+
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
 

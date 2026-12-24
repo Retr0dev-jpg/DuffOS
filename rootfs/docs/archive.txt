@@ -1,0 +1,76 @@
+Archive
+=======
+
+An archive is one file with many files and folders in it, mostly smaller
+than they are. Archive opens files whose names end with
+
+  .zip                  what most computers send each other
+  .tar, .tar.gz, .tgz   what programs for Linux come in
+  .gz                   a single file
+
+In the File Explorer the right mouse button does what is needed most:
+
+  Extract here          unpacks an archive where it lies. If it holds
+                        more than one thing, they get a folder with the
+                        name of the archive
+  Extract to "name"     unpacks it into a folder with its name
+  Compress to ZIP       makes an archive of what is selected, beside it
+
+A small window says how far it is, and has a button to cancel. You can go
+on working meanwhile. If a name is taken already, you are asked:
+
+  Replace               the new file takes the place of the old one
+  Skip                  the old one stays, the new one is left out
+  Keep both             the new one gets another name
+  Cancel                no more is done
+
+"For all that follow" gives the same answer to every name after it.
+
+The window of an archive
+
+  A double click on an archive shows what is in it, folder by folder, as
+  the File Explorer shows the disk. "Packed" is what a file takes up in
+  the archive.
+
+  Extract all...        unpacks everything; you say into which folder
+  Extract...            unpacks what is selected
+  Add...                puts a file into the folder that is shown. Files
+                        can be dropped on the window too, or pasted
+  New...                in the menu: an archive that is made when you add
+                        the first file. The end of its name says which
+                        kind it is
+
+  A double click on a file opens a copy of it. What you change there does
+  not go into the archive. A program has to be extracted before it is
+  started.
+
+  Enter                 open
+  Backspace, Alt+Up     the folder this one is in
+  Up, Down, Page Up, Page Down, Home, End, the space bar, Ctrl+A
+                        select, as in the File Explorer
+  Ctrl+E                Extract
+  Insert                Add
+  Ctrl+V                add the files that were copied
+  Ctrl+O, Ctrl+N        open another archive, make a new one
+  Tab                   the buttons
+  F10, Shift+F10        the menu
+
+In the Command Prompt
+
+  /System/Apps/archive.app -l photos.zip                what is in it
+  /System/Apps/archive.app -c photos.zip a.bmp b.bmp    make it, or add
+  /System/Apps/archive.app -x photos.zip Pictures       unpack it into a
+                                                        folder
+  /System/Apps/archive.app -x photos.zip Pictures a.bmp only this
+  /System/Apps/archive.app -e photos.zip                unpack it here
+
+  Nothing is asked there. A file that is there already stays as it is, and
+  is named.
+
+What is not done
+
+  Nothing is unpacked into /System or /Apps, and no name in an archive
+  leads out of the folder that you chose: such a file is left out, and
+  named. An archive with a password, or in several parts, can be looked
+  at and not unpacked. Links in a .tar are left out. A .gz has its one
+  file, and nothing is added to it.

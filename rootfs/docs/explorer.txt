@@ -44,6 +44,9 @@ Opening
   double-click a package        starts the Installer with it. A package
                                 is a file whose name ends with ".duff";
                                 see programs.txt
+  double-click an archive       shows what is in it. An archive is a file
+                                whose name ends with ".zip", ".tar",
+                                ".tar.gz", ".tgz" or ".gz"; see archive.txt
   double-click a shortcut       opens what it leads to. A shortcut is a
                                 file whose name ends with ".link"; its
                                 properties say where it leads, and
@@ -66,15 +69,21 @@ Doing things
 
   New                   a new folder or a new, empty text file
   right mouse button    on a file or a folder: Open, Open with (a file),
-                        Cut, Copy, Shortcut on the desktop, Rename,
-                        Delete, Properties; on the empty part of the
-                        list: New folder, New text file, Paste, Refresh,
+                        Cut, Copy, Shortcut on the desktop, Compress to
+                        ZIP, Rename, Delete, Properties; on an archive
+                        Extract here and Extract to a folder with its
+                        name as well; on the empty part of the list: New
+                        folder, New text file, Paste, Refresh,
                         Properties; on a heading: the order of the list
 
   Copy puts a copy where you paste it; Cut moves the thing there.
   "Shortcut on the desktop" puts an icon there that leads to the thing,
   which stays where it is. For a program the shortcut names the program
   and is called as the program is; see desktop.txt.
+  "Compress to ZIP" makes an archive beside the thing, and the thing
+  stays. "Extract here" gives the files a folder of their own if there is
+  more than one. Both are done in a small window of their own, and you can
+  go on meanwhile; see archive.txt.
   Delete sends a thing to the Recycle Bin, without a question. Shift and
   Delete delete it for good: they ask first.
 
@@ -89,11 +98,12 @@ Several at once
   Ctrl+A                everything in the folder
   Escape                nothing
 
-  Open, Cut, Copy, Delete and Properties work on everything that is
-  selected: Delete sends all of it to the Recycle Bin, Properties count
-  the things and what they hold together, and the menu of the right
-  button on one of them is for all of them. A name is given to one
-  thing at a time, and no more than eight things are opened at once.
+  Open, Cut, Copy, Compress to ZIP, Delete and Properties work on
+  everything that is selected: one archive is made of all of it, Delete
+  sends all of it to the Recycle Bin, Properties count the things and what
+  they hold together, and the menu of the right button on one of them is
+  for all of them. A name is given to one thing at a time, and no more
+  than eight things are opened at once.
 
 Dragging
 

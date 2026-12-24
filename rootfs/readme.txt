@@ -23,6 +23,10 @@ whose name ends with ".duff": open it, and the Installer does the rest.
 The program is in the Menu then, and has an icon on the desktop. Two
 packages of a clock are in the folder "samples".
 
+An archive, as a file whose name ends with ".zip", is unpacked with the
+right mouse button in the File Explorer, which also makes one of what is
+selected there. A double click shows what is in it.
+
 With a network cable in an adapter that DuffOS knows, the computer
 gets an address by itself. The sign beside the clock says how the
 network stands, and the Command Prompt has ipconfig, ping and curl.
@@ -38,6 +42,7 @@ More to read, in the folder "docs":
   notepad.txt    the text editor
   explorer.txt   the File Explorer
   shell.txt      the commands of the Command Prompt
+  archive.txt    looking into archives, unpacking and making them
   calculator.txt the keys of the Calculator, and what it can work out
   programs.txt   installing a program, and taking it off again
   network.txt    the network: the address, the time, what to try
