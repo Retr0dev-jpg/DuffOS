@@ -4437,8 +4437,8 @@ tagged.
 | 3, the second part. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts and with commands for files and text | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 3, second part)" |
 | 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
 | 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; printing into a PDF file and the PDF Viewer; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
-| 5, the first part, with what was left of 4 but for the installer. The battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
-| 5, the rest | in work: the installer, users, several volumes; and with them the first steps of 6, for printers and signed packages. Nothing of it is in this tree yet |
+| 5, the first part, with what was left of 4 but for Secure Boot, and with printers from wave 6. *Install DuffOS*, also beside another system; users with a sign-in, a lock and a home each; printers on the network, and USB devices for programs; the battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
+| 5, the rest | in work: the page of Settings for the users and the question for an administrator, Secure Boot, several volumes and the program for disks; and with them the next steps of 6, for printers on the USB and signed packages. Nothing of it is in this tree yet |
 | 6 to 9 | not begun otherwise, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
@@ -4495,17 +4495,17 @@ programs that the firmware brings along, and learns from them by which line a
 device interrupts that has no messages. A program is somewhere else each time
 it is started. DuffOS runs from a DuffFS volume, if one asks for it when the
 image is made, and the power was cut there after every single write. And there
-is a boot manager that goes back to the version before by itself, which waits
-for the installer: **nobody can get it without making a disk by hand**.
+is a boot manager that goes back to the version before by itself, which waited
+for the installer: **nobody could get it yet without making a disk by hand**.
 **Nothing of it has run on a real computer**, as before.
 
 The second part can be heard. Programs play sound, several at once, on a
 computer with Intel HD Audio, which nearly every PC has; there is one small
 program so far that does. PDF documents open with a double click, in a program
 that shows them with their outline and finds words in them, and Notepad and
-that program print, into a PDF file so far: **no printer can be reached yet**.
-The power button shuts the computer down as the Menu does, and the lid of a
-laptop does if the user wants it to. The rest is not to be seen. On the
+that program print, into a PDF file at first: **no printer could be reached
+yet**. The power button shuts the computer down as the Menu does, and the lid
+of a laptop does if the user wants it to. The rest is not to be seen. On the
 processors that are open to Meltdown a program does not have the kernel in its
 page tables any more, and each call of the system takes a little longer there.
 And the kernel can ask for a password where no program sees it, as soon as
@@ -4513,18 +4513,30 @@ there is somebody to ask: users are the next thing that is built on it.
 **Nobody has heard it on a real computer**, and nothing else of it has run on
 one.
 
-Of wave 5 the first part is for laptops, for ears and for the bad days. There
-is a sign of the battery beside the clock; at its end it shuts the computer down
-in time, and so does too much heat. The keys for the brightness and for the
-volume do something now, the loudspeaker has its sign beside the clock as well,
-and Player plays music. A new version of the system brings its own programs, and
-if it does not get to the desktop, the computer goes back to the one before,
-with the programs of that one, and says so. **Nobody can install or fetch one
-yet**: so far the scenarios put it on the disk. And when the memory of the
-kernel runs out, one program is ended and named, where the whole system stopped
-before. All of it speaks Italian. **Not one laptop has run it**: every battery,
-every fan and every screen that was dimmed so far is a table that was written
-for the tests.
+Of wave 5 the first part brings what makes a computer somebody's own. **DuffOS
+can be installed**: a program does it, from the ISO image, from a stick or from
+another disk, on a disk of its own or beside Windows or Linux in the free room,
+and nobody makes a disk by hand any more. It is the one step of the plan that
+can cost somebody his files, so most of the work in it is what keeps it from
+that. **A computer can have users**, who sign in, lock the screen and sign out,
+each with a home and with settings of his own; but the page of Settings in
+which they are made is the next step, so for now only a test build can make
+one. And **what a program prints comes out of a printer on the network**.
+
+The rest is for laptops, for ears and for the bad days. There is a sign of the
+battery beside the clock; at its end it shuts the computer down in time, and so
+does too much heat. The keys for the brightness and for the volume do something
+now, the loudspeaker has its sign beside the clock as well, and Player plays
+music. A new version of the system brings its own programs, and if it does not
+get to the desktop, the computer goes back to the one before, with the programs
+of that one, and says so. **Nobody can fetch one yet**: so far it comes with a
+newer medium and a repair from there, or a scenario puts it on the disk. And
+when the memory of the kernel runs out, one program is ended and named, where
+the whole system stopped before. All of it speaks Italian.
+
+**None of it has run on a real computer.** Every disk it was installed on,
+every Windows and every Linux beside it, every printer, every battery and every
+screen that was dimmed so far was made for the tests.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -4552,9 +4564,9 @@ steps and their numbers are the same. The last wave, which that table calls
 | 3, the rest (done on 24 December 2026) | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
 | 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; the rest of 3.15, 9.31; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; printing into a PDF file; the PDF Viewer; programs that are heard; the panel in which the system asks |
-| 5, the first part (done on 24 December 2026) | from wave 4: 4.14, 4.15; 1.13; 6.9 to 6.11; and 9.6, 9.15 | the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
-| 5, the rest | from wave 4: 1.12, 1.21; and 5.6 to 5.8; 1.14, 1.15, 2.10, 2.16, 2.23 | the installer, also beside another system; Secure Boot; users and a lock; recovery; volumes that are repaired |
-| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printers; sound over USB |
+| 5, the first part (done on 24 December 2026) | from wave 4: 1.12; 4.14, 4.15; 1.13; 6.9 to 6.11; and 5.6; 9.6, 9.15; from wave 6: 3.14, 3.16 | the installer, also beside another system; users, a sign-in and a lock; printers on the network; the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
+| 5, the rest | from wave 4: 1.21; and 5.7, 5.8; 1.14, 1.15, 2.10, 2.16, 2.23 | Secure Boot; users made in Settings, and an administrator who is asked; recovery; several volumes, and volumes that are repaired |
+| 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printers on a USB cable; sound over USB |
 | 7 | 1.16 to 1.20; 2.17 to 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; updates and a catalogue; disks that come and go; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
 | 9 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
@@ -7132,9 +7144,92 @@ at the end of the phase, the latter on the user's own computer.
 
 ## What was built (phase 7, wave 5, first part)
 
-Eight steps, six of them left over from wave 4: 66 commits in `DuffOS` and 18
-in `DuffOS Apps`, without those of the documents. They were made on four
-branches, each step was reviewed, and what the reviews found is below.
+Twelve steps, seven of them left over from wave 4 and two taken from wave 6:
+105 commits in `DuffOS` and 35 in `DuffOS Apps`, without those of the
+documents. They were made on six branches, each step was reviewed, and what the
+reviews found is below.
+
+**Install DuffOS** (1.12)
+
+* **A program puts the system that runs on a disk**: from the ISO image or a
+  stick, where it has an icon on the desktop, or from the disk of a computer on
+  another one. It is in the Menu of every system. It shows the disks with what
+  is on them, then what can be done with the one that was chosen, then the disk
+  as it will be with a sentence for everything that will be done, and only then
+  it begins.
+* **There are three ways**: DuffOS gets the whole disk; it goes beside what is
+  there, into free room of which a slider says how much; or a DuffOS that does
+  not start any more is put in order, with its files and settings where they
+  are. What is copied is compared afterwards, the firmware gets an entry, and
+  beside another system there are five seconds at every start to choose that
+  one.
+* **Until the last "yes" nothing is written, and after it only what the plan
+  says.** The program claims just the sectors that the plan writes, and the
+  kernel refuses it every other one. Nothing is chosen beforehand that takes
+  something from anybody, Enter alone goes no further than the plan, and two
+  quick clicks go one page further and not two. A whole disk is erased only
+  after a box, a button and a panel that names the disk, with the keyboard on
+  *Cancel*. If the disk is not any more what the plan was made for, nothing is
+  done.
+* **What is not offered says why**: the disk the system runs from, the medium
+  the computer was started from, a disk that Windows uses together with others,
+  and one that cannot be read. Beside another system nothing is done on a disk
+  with BitLocker, with a damaged partition table or with one of the older kind,
+  or without room; no partition is ever moved or made smaller.
+* **It can be stopped** until the files that start the computer are begun, and
+  it waits while it asks whether that is meant. After a power cut a disk with
+  another system on it is as it was before, or the installation is made again
+  over what is left; a disk that was to be erased has to be done again from the
+  medium.
+
+**Users** (5.6)
+
+* **A computer can have users, and has none until somebody makes the first
+  one.** Without them nobody is asked for anything, and every file is where it
+  always was. The first one gets what is there: `/Home` becomes `/Users/anna`
+  on the disk, and programs still see it as `/Home`. When the last one goes, it
+  all goes back.
+* **They sign in before the desktop**, in the panel that wave 4 built, and
+  before any program is started. A user who is alone and has no password is let
+  in without a question. Three wrong passwords are free; after that each one
+  takes longer, up to a minute, and a restart does not shorten it.
+* **The screen can be locked**, with System+L, from the Menu, or by itself
+  after ten minutes in which nobody has touched anything. **Signing out** ends
+  every program, with the question about unsaved work, and leaves nothing for
+  the next one: no window, no clipboard, no setting.
+* **Each has a home, a Recycle Bin and settings of his own**: the colours and
+  the background, the desktop and the taskbar, the keyboard, the mouse and the
+  language, the sound, which program opens which files, and what the programs
+  keep for themselves.
+* **Who may do what is asked in one place** for every call that reaches a file
+  or a key of the registry, or that changes something for everybody
+  (`kernel/src/rights.rs`, with the rules of `crates/guard`). On a computer
+  with users such a change needs an administrator, who says so with his
+  password. Programs that are not of the system cannot read the keys of other
+  programs any more, nor the files of the registry, with users or without.
+* **A password is worked through** with Argon2id and 19 MiB of memory in a task
+  of its own; what it took is wiped and given back. A computer whose memory is
+  full can be unlocked all the same.
+* **The page of Settings for all this is step 5.7, and the question for an
+  administrator from the other programs is 5.8.** Until then the command `crash
+  users` of a test build makes the users.
+
+**Printers, and USB devices for programs** (3.16, 3.14)
+
+* **A printer on the network is added by its address** on a new page of
+  Settings, *Printers*. It is asked what it is and what it can do, and Notepad
+  and the PDF Viewer offer it from then on, with copies, both sides and colour
+  where it has them. *Save as PDF* stays, and stays first.
+* **`print.app` brings the document there**, so the program that has printed
+  can be closed. It speaks IPP, with encryption too, and port 9100 for a
+  printer that only takes what comes; and it sends PDF, PWG raster, URF, PCL 5
+  or PostScript, whichever the printer reads. Its window stays until the paper
+  is out, and says what is wrong meanwhile: no paper, a jam, an open cover.
+* **A program of the system can use a USB device** for which the system has no
+  driver: seven calls for the list, for taking an interface and giving it back,
+  and for moving bytes. Whatever has a driver, and every keyboard, disk, hub,
+  sound device, network adapter and Bluetooth adapter, is not given out.
+  Nothing of the system uses it yet; the printers on a USB cable (3.17) will.
 
 **The battery, the heat and the screen** (6.9 to 6.11)
 
@@ -7234,37 +7329,98 @@ branches, each step was reviewed, and what the reviews found is below.
 * **A program can ask how the memory of the computer stands**
   (`duffos_sdk::system::memory`).
 
-**The runner** puts a whole version on a disk as an update does (`option
-boot-files update`, `version`, `update-without-programs`), types numbers it has
-seen before (`{n:<name>}`), hears on which side a tone was
-(`host-sound ... left`), and presses the keys for the brightness on a keyboard
-of the USB lab. **Test builds** have the commands `crash memory back`, `end`,
-`refuse` and `trial`, `crash update <version>`, and `crash event ... in
-<seconds>`; `faults.app` has a mode more, `hold`, and so 43.
+**The runner** gives a computer its users (`option users`) and a disk with
+Linux, BitLocker, a dynamic disk or a damaged table (`option target-disk`), and
+compares a disk with what it was before, sector by sector (`host-same-outside`)
+and file by file (`host-same-files`). Its network has printers, good ones and
+bad ones (`lab printer paper`, `lab-pages`, `lab-printed`), and its USB a
+device that sends back what it gets (`option usb-lab echo`). It puts a whole
+version on a disk as an update does (`option boot-files update`, `version`,
+`update-without-programs`), types numbers it has seen before (`{n:<name>}`),
+hears on which side a tone was (`host-sound ... left`), and presses the keys
+for the brightness on a keyboard of the USB lab. **Test builds** have the
+commands `crash users` and `crash usb`, `crash memory back`, `end`, `refuse`
+and `trial`, `crash update <version>`, and `crash event ... in <seconds>`;
+`faults.app` has three modes more, `hold`, `memory-kept` and `usb`, and so 45,
+and `reach <file>`, which tries fifteen ways to a file that is not its to use.
 
-**The contract**: 112 calls are answered, three more than before, for the
-battery and the brightness; two records are new, `PowerInfo` and `BatteryInfo`,
-and two have grown at their ends, `BootInfo` and `SystemState`. The event for
-the keys of music is there, whose number was reserved. The version of the
-contract, `ABI_VERSION`, is still 1. **New keys of the registry**:
-`system/power/brightness` and `battery percentage`, `system/sound/volume
-headphones` and `output`, `apps/player/volume` and `repeat`. **New crates**:
-`crates/power` and `crates/player`, which make 35; none from outside. Six are
-left of those written ahead for which there is no use yet. **New on the
-volume**: `/System/Apps/player.app`, `/docs/player.txt`, and the three
-`version.txt` on a system that was installed.
+**The contract**: 126 calls are answered, 17 more than before: three for the
+battery and the brightness, seven for USB devices, six for users, and one that
+waits until the other side of a connection has everything. Four records are
+new, `PowerInfo`, `BatteryInfo`, `UsbRecord` and `UserInfo`, and two have grown
+at their ends, `BootInfo` and `SystemState`; four errors are new, for USB
+devices. The event for the keys of music is there, whose number was reserved.
+The version of the contract, `ABI_VERSION`, is still 1.
 
-**Scenarios**: 477, of which 25 are new. 42 older ones were changed: most of
-them because Player is one line more in the Menu and one file more in
-`/System/Apps`; three because Settings has two pages more; four because an
-update brings its programs now; two because the system may have tasks of its
-own; two because the registry and the list of the commands are longer; and four
-that had waited for the wrong thing or measured too closely.
+**New keys of the registry**: `system/power/brightness` and `battery
+percentage`, `system/sound/volume headphones` and `output`,
+`apps/player/volume` and `repeat`, `system/printers/default`, `paper` and six
+for each printer, `system/security/last user`; and two new branches, `user/`
+for the settings of the user, with `user/security/lock after`, and `secret/`,
+which nothing uses yet.
+
+**New crates**: `crates/power` and `crates/player`, which make 35; none from
+outside. With users the kernel uses `crates/secrets`, and *Install DuffOS* uses
+`crates/setup`, so four are left of those written ahead for which there is no
+use yet: `backup`, `bluetooth`, `catalogue` and `crypt`.
+
+**New on the volume**: `player.app`, `print.app` and `setup.app` in
+`/System/Apps`, `/docs/player.txt`, the three `version.txt` on a system that
+was installed, and `/Users` and `/System/Users` once there is a user.
+
+**Scenarios**: 528, of which 76 are new: 28 for the installation, 12 for users,
+seven for printers, four for USB devices and 25 for the rest. 45 older ones
+were changed: most of them because Player and *Install DuffOS* are two lines
+more in the Menu and two files more in `/System/Apps`, and `print.app` a third;
+a few because Settings has three pages more; four because an update brings its
+programs now; two because the system may have tasks of its own; three because
+the registry and the list of the commands are longer; and five that had waited
+for the wrong thing or measured too closely.
 
 ## Decisions that depart from the plan (phase 7, wave 5, first part)
 
-* **Wave 5 began before wave 4 was whole.** The installer needs more time than
-  the rest, and what hangs on nothing else came first.
+* **Wave 5 began before wave 4 was whole**, and printers came from wave 6. The
+  installer needed more time than the rest, and what hangs on nothing else came
+  first.
+* **The medium the computer was started from cannot be chosen**, where the plan
+  only lists it last: if the installation went wrong, nothing would be left
+  that starts. **A disk that Windows uses together with others is refused for
+  erasing as well**, and beside BitLocker nothing is installed, where the plan
+  has a warning: another order of starting can lock somebody out who does not
+  have the key.
+* **The new system takes files and settings along only if one asks for it**
+  when DuffOS runs from a medium, and unless one says no when it runs from a
+  disk. The language, the keyboard and the time zone go along in any case, and
+  where Windows is on some disk of the computer, the clock is read as local
+  time from the beginning.
+* **The volume of the system is still FAT32**, and no partition is made for
+  memory: the plan in the window would promise something that is not there
+  before 4.16.
+* **Who may write a key is decided in `crates/guard` and nowhere else**;
+  `crates/registry` had an opinion of its own until now. The calls that make,
+  change and remove users ask for the administrator by themselves, so no
+  program can forget it.
+* **What the last user has set for himself becomes what holds for the
+  computer** when he goes. Otherwise a value that nobody can see would hide
+  what Settings writes.
+* **Nobody removes himself while there are others**, and the screen does not
+  lock by itself for somebody without a password: the door would open to
+  everybody.
+* **The volume and the per cent beside the battery are the user's own**, like
+  the colours; the brightness of the screen, the button and the lid are the
+  computer's. That was decided when the lines were put together: neither line
+  knew of the other.
+* **The kernel writes no value of a user into its log**, only which key has
+  changed: the log is one for all, and every program may read it.
+* **The page Printers does not speak to a printer itself.** It starts
+  `print.app` and reads what that one has found out, so no answer of a stranger
+  is taken apart in the program that changes the system. Printers are not found
+  by themselves, which the plan leaves to a later step, and a printer is told
+  that the user is called "DuffOS".
+* **The SDK has a function that asks a USB device for something and another
+  that tells it something**, where the plan has one for both; and a transfer
+  that has moved some bytes before its time was over says how many, and is no
+  error: nobody could go on otherwise.
 * **What the battery, the plug and the heat mean is a crate**, `crates/power`,
   and not a part of the kernel: the sign, the page, the prompt and the kernel
   say the same words about the same numbers. How long the battery lasts is not
@@ -7326,14 +7482,47 @@ Faults that were there before:
 * **A program that opened and closed connections without an end could have had
   all of the kernel's memory**: 64 at a time are the most now, those included
   that still have something to say.
+* **Any program could read every key of the registry** and the files it is kept
+  in, with what other programs have put there. It cannot any more.
+* **A connection was given up after 30 seconds in which the other side said
+  nothing**, which a printer without paper does. One that stands has 130
+  seconds now; and the encrypted connection took a first pause of five seconds
+  for its end.
 * **`m7-disk-full` left 3 MB to spare**, and a system that is 3 MB larger would
-  have failed at another place than the one it is about; **`e-events-shutdown`
-  held only as long as a shutdown was quicker than ten seconds**;
-  **`p3-task-manager` typed before the window had the keyboard**. They were
-  corrected.
+  have failed at another place than the one it is about: with three programs
+  more it has counted its room anew, and does so with a log on the disk.
+  **`e-events-shutdown` held only as long as a shutdown was quicker than ten
+  seconds**; **`p3-task-manager` typed before the window had the keyboard**;
+  **`s5-guard-questions` wanted two lines behind each other** between which the
+  desktop may say something. They were corrected.
 
 Of the new code, found by its review or by the runs:
 
+* **Two quick clicks on *Next* began an installation** beside another system
+  whose plan nobody had read. And whoever changed his mind right after the last
+  "yes" was told that everything on the disk was gone, while nothing had been
+  written yet; the installation went on behind that question.
+* **A disk that Windows uses together with others was offered for erasing**, if
+  it had a partition table of the older kind and its only partition was the
+  active one.
+* **The runner did not look at every sector it was said to compare**: the first
+  one of the disk and some beside the partition table were left out.
+* **Signing out or locking the screen while the last user is being removed led
+  to a panel that nobody could leave** without a restart: it asked for somebody
+  who was not there any more. Two programs that change the users at the same
+  moment could have cost a user her files while she was signed in.
+* **What a program wrote after its user had gone went to the next one**, and a
+  layout of the keyboard that was changed in that moment became the computer's.
+  A program whose file was read for a long time could have started in the
+  session of the next user.
+* **Printing without paper lost the document after a minute**, over an
+  encrypted connection after five seconds; and *Sent* was said while its end
+  was still in this computer. A printer that answered a question with "busy"
+  got the document twice. The printers of the lab had hidden the first: they
+  gave a sign of life every five seconds, which no real one does. They say
+  nothing by themselves any more.
+* **Network adapters of the kind that telephones play were given out to
+  programs** as USB devices nobody has a driver for.
 * **A battery that never answered kept the computer from being shut down**, and
   with a second one beside it that one went to nothing without a word. At 1 % a
   restart that waited for an answer was carried out as a restart. Without the
@@ -7366,10 +7555,16 @@ Of the new code, found by its review or by the runs:
 Found when the lines were put together:
 
 * **Lists that name everything were too short on every branch**: the pages of
-  Settings (two came, on two branches), the pictures (91 now), the tasks of the
-  system (`power` and `memory`), the programs of the Menu in the scenarios of
-  the others. `{more}`, made for that on one of the branches, was used by
-  another one before they met.
+  Settings (three came, on three branches), the pictures (94 now), the rules
+  for the locks, the tasks of the system (`power` and `memory`), the programs
+  of the Menu in the scenarios of the others. `{more}`, made for that on one of
+  the branches, was used by another one before they met.
+* **Signing out lost the last change of the volume**, and it would have become
+  the computer's: the line that made the users had no volume yet, and the one
+  that made the volume no users. It is written before the user goes, like the
+  layout of the keyboard.
+* **The scenario of the page Printers waited for two lines in one order**,
+  which are said by two threads of a program in the same moment.
 * **Some texts stood in two files of the Italian list**, because programs of two
   branches say the same; `cargo xtask words` found them.
 * **What the notes of the memory keeper say about unsaved work is not quite what
@@ -7389,7 +7584,7 @@ that did other work at the same time:
 | `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST5@ |
 | `cargo xtask words` | @WORDS5@ |
 
-The whole suite of 477 scenarios:
+The whole suite of 528 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|
@@ -7427,22 +7622,72 @@ Run along the way, on the parts, and not again on the merged source:
   ones, in 34 sessions: 21 passed, 12 stopped at something that was refused and
   said so, and one was a panic, in a test that takes memory without asking.
   Three in ten, for ten minutes, with every program opened: no panic.
+* **Install DuffOS**: its 28 scenarios with one processor and with four, all
+  passed, after the review; before it 45 older ones about the Menu and the
+  disks with four, all passed, and with one all but `i1-disks` and `i3-safe`,
+  which failed before. On the build machine a power cut after every single
+  write of an installation, disks that fail at every write, and odd disks; and
+  on images of whole disks `sgdisk -v` and `fsck.vfat` find nothing wrong.
+* **Users**: their 12 scenarios with one processor and with four, all passed,
+  after the review, and with four 34 more about the panel, the registry, the
+  layouts and the shutdown; before it all of `p2-`, `p3-`, `p4-` and `p5-` with
+  both. On the build machine a power cut after every write with which the first
+  user comes and the last one goes. `s5-users-moving` failed before the
+  correction that it shows.
+* **Printers and USB devices for programs**: their 11 scenarios and those about
+  printing and the network with one processor and with four, all passed; one
+  failed once with four, for the order of two lines, and was corrected.
 * **Every picture of the new scenarios was looked at**, in both languages, both
-  themes, at 1280x800 and at 640x480.
+  themes, at 1280x800 and at 640x480. Not looked at were the panel to print and
+  the window of `print.app` in the dark at 1280x800, and a part of the pictures
+  of the older scenarios that were run again.
 
-**The size of the plain kernel and the performance were not measured**, and will
-be at the end of the phase, the latter on the user's own computer. The kernels
-of the test builds say at their start that they are 4.4 MiB.
+**The size of the plain kernel and the performance were not measured**, and
+will be at the end of the phase, the latter on the user's own computer. The
+kernels of the test builds said at their start that they are 4.4 MiB, before
+the users came. A password takes 160 to 370 ms in QEMU, where everything is
+emulated.
 
 ## Missing / open (phase 7, wave 5, first part)
 
 * **Nothing of this phase has run under Windows, in the CI or in VMware**, and
   nothing on a real computer. What only a real one can say, beside what was
-  open before: whether a battery, a fan and a sensor say what the specification
-  has them say; whether the screen gets darker, and by one level at a press;
-  whether the keys for the volume of a laptop come through its keyboard at all;
-  whether a plug that is pulled moves the music; in which order a disk writes
-  when its power goes in the middle of an update.
+  open before: whether its firmware takes the entry for DuffOS; whether Windows
+  and Linux start as before beside it, and what Windows says that was only put
+  to sleep; whether a printer takes what it is sent; whether a battery, a fan
+  and a sensor say what the specification has them say; whether the screen gets
+  darker, and by one level at a press; whether the keys for the volume of a
+  laptop come through its keyboard at all; whether a plug that is pulled moves
+  the music; in which order a disk writes when its power goes in the middle of
+  an update.
+* **Whoever installs DuffOS on a real computer uses a disk that may be lost at
+  first**: first a repair and a *Cancel*, then a whole disk, then beside
+  something of which there is a copy (`TESTING.md`, section 6).
+* **No partition is made smaller**: without free room the other system has to
+  make some. The volume is FAT32, nothing is encrypted, and there is no
+  partition for memory. A program that was started from the Command Prompt ends
+  with it, and *Install DuffOS* would, too; from the Menu and the desktop it
+  does not.
+* **A normal build has no way to make a user** (5.7). And with users nobody can
+  change what is everybody's from Settings, the Installer, the File Explorer,
+  the Registry Editor, *Install DuffOS* or the prompt: "only an administrator
+  may do this", also to an administrator, until 5.8 asks for him.
+* **Users do not hide anything on a disk that is not encrypted** (5.14):
+  whoever takes it out, or starts another system, reads all of it, the secrets
+  of the registry too. A volume that cannot be mounted at all is a computer
+  without files, and so without users: its prompt reaches the bare disk. The
+  log is one for all.
+* **A program that is not of the system may do what it always could**: use the
+  network, and the files in the home of whoever is signed in. Permissions are
+  5.9. Until then such a program can also have `print.app` connect to an
+  address of its choice.
+* **Printers are not found by themselves**, cannot be renamed, and have to be
+  on the network: USB is 3.17. A printer that wants encryption and has signed
+  its own certificate, as most have, is refused in words. **Nothing was ever
+  printed on paper**; the likeliest trouble is which side of a sheet is turned,
+  and a printer that wants a job made before its document comes (`Create-Job`).
+* **Two programs that print a document of the same name in the same moment**
+  can choose the same file in `/tmp/print`.
 * **The brightness goes only the one way that the tables describe** (`_BCM`).
   Laptops with none, or whose firmware only pretends, have no brightness here.
   The darkest level can be black, and it is there again after the next start.
@@ -7451,11 +7696,11 @@ of the test builds say at their start that they are 4.4 MiB.
 * **While a program of the firmware hangs, nobody looks at the battery**, for
   ten seconds at most. Whoever calls the shutdown off at 3 % is not asked again
   before 1 %.
-* **Nothing installs, fetches or offers a new version**: the installer is 1.12,
-  the updates are 1.17 and 1.18. A full EFI partition was tried on the build
-  machine only. A firmware that always starts `BOOTX64.EFI` keeps the old boot
-  manager there. When the disk refuses the note about a good start, the next
-  start says that the version did not get to the desktop, although it did.
+* **Nothing fetches or offers a new version**: the updates are 1.17 and 1.18. A
+  full EFI partition was tried on the build machine only. A firmware that
+  always starts `BOOTX64.EFI` keeps the old boot manager there. When the disk
+  refuses the note about a good start, the next start says that the version did
+  not get to the desktop, although it did.
 * **One cannot go back** to a version from before 0.7.0 on a DuffFS volume, nor
   to more than one version, nor undo what a newer one has written into the
   registry.
@@ -7478,9 +7723,11 @@ of the test builds say at their start that they are 4.4 MiB.
   have on small computers. They do not fit the kernel of today nor the firmware
   of this QEMU, so nobody has seen that the megabyte of the cushion costs
   programs nothing; it is taken out of what was kept back before.
-* **No picture in `docs/` shows any of it**: not Player, not the two signs, not
-  the new pages of Settings.
+* **No picture in `docs/` shows any of it**: not *Install DuffOS*, not the
+  panel in which one signs in, not Player, not the two signs, not the new pages
+  of Settings.
 * **What the workflows in `.github` need** is still not in them (see the parts
   before); new are the boot manager with `next-version` in the calls of Clippy,
-  and Player in the one for programs with floating point. The user decides about
-  those files.
+  Player in the one for programs with floating point, and `crates/setup` and
+  `crates/boot` among what the release of DuffOS Apps is built with. The user
+  decides about those files.
