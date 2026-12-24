@@ -187,6 +187,15 @@ pub enum Icon {
     BatteryLow,
     /// The same, struck through: how full it is, it does not say.
     BatteryNone,
+    /// A loudspeaker as loud as can be, with three waves.
+    Sound,
+    /// The same with two waves, with one, and with none: quieter, and quite
+    /// silent.
+    SoundMiddle,
+    SoundLow,
+    SoundNone,
+    /// The same with a cross in place of the waves: it is switched off.
+    SoundMuted,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -257,7 +266,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 79] = [
+const ALL: [Icon; 84] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -337,6 +346,11 @@ const ALL: [Icon; 79] = [
     Icon::BatteryCharging,
     Icon::BatteryLow,
     Icon::BatteryNone,
+    Icon::Sound,
+    Icon::SoundMiddle,
+    Icon::SoundLow,
+    Icon::SoundNone,
+    Icon::SoundMuted,
 ];
 
 /// The names of the icons, in the same order.
@@ -420,6 +434,11 @@ const NAMES: [&str; ALL.len()] = [
     "battery-charging",
     "battery-low",
     "battery-none",
+    "sound",
+    "sound-middle",
+    "sound-low",
+    "sound-none",
+    "sound-muted",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -605,6 +624,23 @@ impl At {
         self.ring(cx, 21, head, LINE)
             || (self.ring(cx, 56, shoulders, LINE) && self.y <= 56 * FINE)
             || self.line(cx - shoulders, 56, cx + shoulders, 56, LINE)
+    }
+
+    /// A loudspeaker that looks to the right.
+    fn loudspeaker(self) -> bool {
+        self.line(6, 24, 15, 24, 5)
+            || self.line(15, 24, 28, 12, 5)
+            || self.line(28, 12, 28, 52, 5)
+            || self.line(28, 52, 15, 40, 5)
+            || self.line(15, 40, 6, 40, 5)
+            || self.line(6, 40, 6, 24, 5)
+    }
+
+    /// The part of a circle around the mouth of the loudspeaker that lies
+    /// before it.
+    fn wave(self, radius: i64) -> bool {
+        let (ahead, aside) = (self.x - 28 * FINE, (self.y - 32 * FINE).abs());
+        self.ring(28, 32, radius, 5) && ahead > 0 && aside <= ahead
     }
 
     /// A shield, made smaller by `inset` on every side: straight above, and
@@ -1048,6 +1084,13 @@ impl Icon {
                     || at.line(7, 32, 23, 15, 5)
                     || at.line(31, 25, 45, 39, 5)
                     || at.line(45, 25, 31, 39, 5)
+            }
+            (Icon::Sound, _) => at.loudspeaker() || at.wave(11) || at.wave(21) || at.wave(31),
+            (Icon::SoundMiddle, _) => at.loudspeaker() || at.wave(11) || at.wave(21),
+            (Icon::SoundLow, _) => at.loudspeaker() || at.wave(11),
+            (Icon::SoundNone, _) => at.loudspeaker(),
+            (Icon::SoundMuted, _) => {
+                at.loudspeaker() || at.line(40, 24, 56, 40, 5) || at.line(56, 24, 40, 40, 5)
             }
             // A ring that is open on the left, where it ends with an arrow, and
             // two hands.

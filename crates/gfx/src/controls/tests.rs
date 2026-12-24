@@ -353,3 +353,77 @@ fn keys_on_the_screen_write_into_a_field() {
     secret.replace(0..1, "x");
     assert_eq!((secret.secret(), secret.selected()), (Some("abc"), 0..0));
 }
+
+#[test]
+fn a_slider_goes_with_the_pointer_that_holds_it() {
+    let mut slider = Slider::new();
+    assert!(!slider.contains(5, 5));
+    // The knob is 16 wide, so its middle goes from 18 to 118.
+    slider.set(Rect::new(10, 40, 116, Slider::HEIGHT), 60, 100);
+    assert!(slider.contains(10, 40) && !slider.contains(9, 40));
+    // On the knob, a little beside its middle: it is held there and stays.
+    assert_eq!((slider.press(81), slider.value(), slider.is_held()), (None, 60, true));
+    assert_eq!((slider.drag(81), slider.drag(82), slider.drag(71)), (None, Some(61), Some(50)));
+    // What is set meanwhile does not take it out of the hand.
+    slider.set(Rect::new(10, 40, 116, Slider::HEIGHT), 10, 100);
+    assert_eq!((slider.value(), slider.drag(-5000), slider.drag(5000)), (50, Some(0), Some(100)));
+    assert!(slider.release() && !slider.release());
+    assert_eq!((slider.drag(30), slider.value()), (None, 100));
+    slider.set(Rect::new(10, 40, 116, Slider::HEIGHT), 10, 100);
+    // Beside the knob: it comes to the pointer.
+    assert_eq!((slider.press(98), slider.drag(99)), (Some(80), Some(81)));
+}
+
+#[test]
+fn a_slider_for_much_or_for_nothing() {
+    let mut slider = Slider::new();
+    let rect = Rect::new(0, 0, 516, Slider::HEIGHT);
+    for max in [1, 3, 500, 10_000_000_000, u64::MAX] {
+        slider.set(rect, 0, max);
+        assert_eq!((slider.press(508), slider.value()), (Some(max), max));
+        slider.release();
+        assert_eq!((slider.press(8), slider.value()), (Some(0), 0));
+        slider.release();
+    }
+    // A value there cannot be, a slider without room, and one that stands for nothing.
+    slider.set(rect, 7, 5);
+    assert_eq!(slider.value(), 5);
+    slider.set(Rect::default(), 7, 50);
+    assert_eq!((slider.contains(0, 0), slider.press(1000)), (false, Some(50)));
+    slider.release();
+    slider.set(rect, 7, 0);
+    assert_eq!((slider.contains(8, 8), slider.press(300), slider.value()), (false, None, 0));
+}
+
+#[test]
+fn the_keys_of_a_slider_go_in_steps() {
+    assert_eq!([1, 2, 30].map(|steps| stepped(63, 100, 5, steps)), [65, 70, 100]);
+    assert_eq!([-1, -2, -30].map(|steps| stepped(63, 100, 5, steps)), [60, 55, 0]);
+    assert_eq!([-1, 0, 1].map(|steps| stepped(65, 100, 5, steps)), [60, 65, 70]);
+    assert_eq!((stepped(98, 98, 5, 1), stepped(1, 9, 0, 1), stepped(u64::MAX, u64::MAX, 5, i64::MAX)), (98, 2, u64::MAX));
+    let mut slider = Slider::new();
+    slider.set(Rect::new(0, 0, 100, Slider::HEIGHT), 63, 100);
+    let keys = [Key::Right, Key::Up, Key::Left, Key::Down, Key::PageUp, Key::PageDown, Key::Home, Key::End, Key::Enter];
+    let values = keys.map(|pressed| slider.key(&key(pressed, PLAIN), 5));
+    assert_eq!(values, [Some(65), Some(65), Some(60), Some(60), Some(80), Some(45), Some(0), Some(100), None]);
+}
+
+#[test]
+fn a_slider_shows_how_far_it_is() {
+    let rect = Rect::new(20, 20, 116, Slider::HEIGHT);
+    let shown = |value, touch| {
+        let mut slider = Slider::new();
+        slider.set(rect, value, 100);
+        drawn(|painter| slider.paint(painter, touch))
+    };
+    let half = shown(50, Touch::default());
+    // The line up to the knob, the knob, and the line behind it.
+    assert_eq!(at(&half, 40, 31), theme::ACCENT.to_native());
+    assert_eq!(at(&half, 78, 31), theme::KNOB.to_native());
+    assert_eq!(at(&half, 120, 31), theme::BORDER.to_native());
+    let touches = [Touch::default(), Touch::new(true, false), Touch::default().focused(true), Touch::default().disabled(true)];
+    let faces = touches.map(|touch| shown(50, touch));
+    for (index, face) in faces.iter().enumerate() {
+        assert!(!faces[..index].contains(face), "{:?}", touches[index]);
+    }
+}

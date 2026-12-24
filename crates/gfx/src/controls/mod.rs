@@ -1,5 +1,5 @@
 //! The parts windows and panels are built from: buttons, switches, boxes to
-//! tick, rings to choose by, scroll bars and text fields.
+//! tick, rings to choose by, scroll bars, sliders and text fields.
 //!
 //! They are drawn here and nowhere else, for a program in its window and
 //! for the kernel in a panel of its own. Nothing here waits for anything: a
@@ -21,6 +21,7 @@ mod edit;
 mod field;
 mod scrollbar;
 mod secret;
+mod slider;
 
 pub use edit::{
     Clipboard, Edited, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, cells_of, edit_key, edit_menu,
@@ -29,6 +30,7 @@ pub use edit::{
 pub use field::TextField;
 pub use scrollbar::Scrollbar;
 pub use secret::MAX_SECRET_BYTES;
+pub use slider::{Slider, stepped};
 
 // --- Buttons -----------------------------------------------------------------
 
