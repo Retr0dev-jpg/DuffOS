@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::{FsError, VolumeKind};
-use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, is_sector_size, units_in};
+use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::u16_at;
 use crate::fat32::bpb::{self, Geometry};
 use crate::memory::zeros;
@@ -73,10 +73,12 @@ impl fmt::Display for Content {
     }
 }
 
-/// How much of the beginning is looked at. Every mark known here lies in the
-/// first 5 KiB; the rest is for telling an empty place from one that is not
-/// (some file systems leave the first 64 KiB alone).
-const HEAD_BYTES: usize = 128 * 1024;
+/// How much of the beginning is looked at where no mark is found, to tell an empty
+/// place from one that is not (some file systems leave the first 64 KiB alone).
+const HEAD_SECTORS: u64 = 128 * 1024 / SECTOR_SIZE as u64;
+/// How much of it is read at once: so little that nobody has to ask whether there is
+/// memory for it. Every mark known here lies in the first of these pieces.
+const PIECE_SECTORS: u64 = 4096 / SECTOR_SIZE as u64;
 /// Where the superblock of DuffFS has its mark, in both of its copies: the
 /// first and the last block of the volume.
 const DUFF_MARK: &[u8] = b"DUFFFS01";
@@ -103,14 +105,13 @@ const FAT32_COPY: u64 = 6;
 /// first sector back in its place has to look at more than the copy.
 pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     let sectors = device.sector_count();
-    let mut head = vec![0u8; sectors.min((HEAD_BYTES / SECTOR_SIZE) as u64) as usize * SECTOR_SIZE];
-    device.read(0, &mut head)?;
-    if let Some(content) = by_mark(&head, sectors) {
+    let mut head = Head::read(device)?;
+    if let Some(content) = by_mark(head.piece(), sectors) {
         return Ok(content);
     }
 
-    // The second copies. That of FAT32 is part of what was read.
-    if copy_of_fat32(&head, sectors).is_some() {
+    // The second copies.
+    if copy_of_fat32(device)?.is_some() {
         return Ok(Content::Fat32);
     }
     let mut sector = [0u8; SECTOR_SIZE];
@@ -126,8 +127,43 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
             return Ok(Content::Duff);
         }
     }
-    let empty = head.iter().chain(&sector).all(|&byte| byte == 0);
-    Ok(if empty { Content::Empty } else { Content::Unknown })
+    let mut is_empty = sector.iter().all(|&byte| byte == 0);
+    while is_empty && !head.piece().is_empty() {
+        is_empty = head.piece().iter().all(|&byte| byte == 0);
+        head.go_on(device)?;
+    }
+    Ok(if is_empty { Content::Empty } else { Content::Unknown })
+}
+
+/// The beginning of a device, piece by piece.
+struct Head {
+    at: u64,
+    bytes: Vec<u8>,
+}
+
+impl Head {
+    /// Reads the first piece.
+    fn read<D: BlockDevice>(device: &mut D) -> Result<Self, BlockError> {
+        let mut head = Self { at: 0, bytes: vec![0; PIECE_SECTORS as usize * SECTOR_SIZE] };
+        head.fill(device)?;
+        Ok(head)
+    }
+
+    /// The piece that was read last; nothing behind the last one.
+    fn piece(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    fn go_on<D: BlockDevice>(&mut self, device: &mut D) -> Result<(), BlockError> {
+        self.at += PIECE_SECTORS;
+        self.fill(device)
+    }
+
+    fn fill<D: BlockDevice>(&mut self, device: &mut D) -> Result<(), BlockError> {
+        let end = device.sector_count().min(HEAD_SECTORS);
+        self.bytes.truncate(end.saturating_sub(self.at).min(PIECE_SECTORS) as usize * SECTOR_SIZE);
+        if self.bytes.is_empty() { Ok(()) } else { device.read(self.at, &mut self.bytes) }
+    }
 }
 
 /// Whether the first sector alone says that a volume begins there. If it does not, what
@@ -195,7 +231,7 @@ fn by_mark(head: &[u8], sectors: u64) -> Option<Content> {
     }
     // A volume that cannot be mounted, because its numbers do not fit
     // together, is one of FAT32 all the same.
-    if matches!(sector_at(head, 0).map(|boot| bpb::parse(boot, sectors)), Some(Ok(_) | Err(FsError::Corrupt(_)))) {
+    if matches!(head.first_chunk().map(|boot| bpb::parse(boot, sectors)), Some(Ok(_) | Err(FsError::Corrupt(_)))) {
         return Some(Content::Fat32);
     }
     if is_fat16(head) {
@@ -212,9 +248,15 @@ fn by_mark(head: &[u8], sectors: u64) -> Option<Content> {
     None
 }
 
-/// One of the sectors that were read.
-fn sector_at(head: &[u8], index: u64) -> Option<&[u8; SECTOR_SIZE]> {
-    head.get(index as usize * SECTOR_SIZE..)?.first_chunk()
+/// Reads one of the first sectors; `None` if there is no such sector, or it is further
+/// back than anything is looked for.
+fn sector_at<D: BlockDevice>(device: &mut D, index: u64) -> Result<Option<[u8; SECTOR_SIZE]>, BlockError> {
+    if index >= device.sector_count().min(HEAD_SECTORS) {
+        return Ok(None);
+    }
+    let mut sector = [0; SECTOR_SIZE];
+    device.read(index, &mut sector)?;
+    Ok(Some(sector))
 }
 
 /// Reads the copy that a FAT32 volume keeps of its boot sector: the whole
@@ -225,31 +267,34 @@ fn sector_at(head: &[u8], index: u64) -> Option<&[u8; SECTOR_SIZE]> {
 /// For whoever opens a volume whose boot sector is damaged. That the copy
 /// belongs to the volume that is there now has to be seen from more than this.
 pub(crate) fn read_copy_of_fat32<D: BlockDevice>(device: &mut D) -> Result<Option<(Vec<u8>, Geometry)>, FsError> {
-    let sectors = device.sector_count();
-    let end = (FAT32_COPY + 1) * units_in(LARGEST_SECTOR);
-    let mut head = zeros(sectors.min(end) as usize * SECTOR_SIZE)?;
-    device.read(0, &mut head)?;
-    if by_mark(&head, sectors).is_some_and(|content| content != Content::Fat32) {
+    let head = Head::read(device)?;
+    if by_mark(head.piece(), device.sector_count()).is_some_and(|content| content != Content::Fat32) {
         return Ok(None);
     }
-    Ok(copy_of_fat32(&head, sectors).map(|geometry| {
-        let sector = geometry.sector_bytes as usize;
-        (head[FAT32_COPY as usize * sector..][..sector].to_vec(), geometry)
-    }))
+    let Some(geometry) = copy_of_fat32(device)? else {
+        return Ok(None);
+    };
+    let mut sector = zeros(geometry.sector_bytes as usize)?;
+    device.read(FAT32_COPY * units_in(geometry.sector_bytes), &mut sector)?;
+    Ok(Some((sector, geometry)))
 }
 
 /// What the copy of the boot sector of a FAT32 volume says, whatever sectors
 /// the volume has. It only counts if the sector behind the first one is still
 /// that of such a volume: what makes something else out of a partition writes
 /// over that one too.
-fn copy_of_fat32(head: &[u8], sectors: u64) -> Option<Geometry> {
-    [512, 1024, 2048, 4096].into_iter().find_map(|sector_bytes| {
-        let copy = sector_at(head, FAT32_COPY * units_in(sector_bytes))?;
-        let geometry = bpb::parse(copy, sectors).ok().filter(|geometry| geometry.sector_bytes == sector_bytes)?;
-        let info = sector_at(head, geometry.fs_info_sector?)?;
-        bpb::parse_fs_info(info, &geometry)?;
-        Some(geometry)
-    })
+fn copy_of_fat32<D: BlockDevice>(device: &mut D) -> Result<Option<Geometry>, BlockError> {
+    let sectors = device.sector_count();
+    for sector_bytes in [512, 1024, 2048, 4096] {
+        let copy = sector_at(device, FAT32_COPY * units_in(sector_bytes))?;
+        let geometry = copy.and_then(|copy| bpb::parse(&copy, sectors).ok());
+        let Some(geometry) = geometry.filter(|geometry| geometry.sector_bytes == sector_bytes) else { continue };
+        let Some(info) = geometry.fs_info_sector else { continue };
+        if sector_at(device, info)?.is_some_and(|info| bpb::parse_fs_info(&info, &geometry).is_some()) {
+            return Ok(Some(geometry));
+        }
+    }
+    Ok(None)
 }
 
 /// Whether the first sector is the boot sector of a FAT12 or FAT16 volume.
