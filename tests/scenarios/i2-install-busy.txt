@@ -1,8 +1,8 @@
 # Another program has claimed a few sectors of the room that DuffOS is to go to. The page with
 # the plan says that before anybody has agreed to anything, and there is nothing to press.
-# When the other one has ended it can be done. Whoever clicks twice on "Next" gets no further
-# than the plan, although the button that begins is in the same place there: that takes a
-# click of its own.
+# When the other one has ended it can be done. Whoever clicks twice on "Next" goes one page
+# further, although the next one has another button in the same place: "Back" on the second
+# page, and with the plan the one that begins, which takes a click of its own.
 option media iso
 option target-disk 900 windows
 option features test-mirror,crash-test,start-windows
@@ -13,14 +13,17 @@ wait-serial "shell? /> " 20
 # Detached, so that it does not end together with the prompt.
 line "crash detached /System/Apps/setup.app"
 wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
-key ret
+# Two quick clicks on the first "Next": "Back" is in its place on the next page.
+mouse-to 558 487
+mouse-double-click
 wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+wait-idle
 key ret
 wait-serial "setup| plan: refused, it is in use" 20
 wait-serial "setup| after: " 10
 wait-idle
 shot i2-install-busy-01-in-use
-mouse-to 466 487
+mouse-to 440 487
 mouse-click
 wait-idle
 key backspace
@@ -31,6 +34,7 @@ key alt-f4
 wait-serial "has given back sectors 400000 to 400007 of disk 1 (0 KiB written)" 20
 wait-serial "desktop| focus {n} Install DuffOS" 10
 wait-idle
+mouse-to 490 487
 mouse-double-click
 wait-serial "setup| after: " 20
 wait-idle
