@@ -119,7 +119,7 @@ use crate::arch::percpu::{self, PerCpu};
 use crate::mm::tlb;
 use crate::panic;
 use crate::task;
-use crate::time::{self, Deadline};
+use crate::time::{self, Patience};
 
 pub use selftest::self_test;
 pub use signal::Signal;
@@ -275,7 +275,7 @@ fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &W
         // The patience is with this holder. When another one was faster in
         // taking the lock, it begins anew: where many want it, somebody may
         // stand in line for long without anything being wrong.
-        let patience = Deadline::after_ms(PATIENCE_MS);
+        let mut patience = Patience::of_ms(PATIENCE_MS);
         loop {
             // The one who holds the lock may want something of this processor.
             tlb::serve();
@@ -283,7 +283,7 @@ fn wait_for_spin_lock(name: &'static str, holder: &AtomicU32, me: u32, watch: &W
             if holder.load(Ordering::Relaxed) != other {
                 break;
             }
-            if patience.expired() {
+            if patience.is_over() {
                 panic!(
                     "deadlock: lock '{name}' has been held by processor {} for {} seconds",
                     other - 1,

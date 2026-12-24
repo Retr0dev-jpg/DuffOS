@@ -12,7 +12,7 @@ use crate::arch::percpu::{self, PerCpu};
 use crate::arch::speculation;
 use crate::mm::tlb::{self, SpaceId};
 use crate::sync;
-use crate::time::Deadline;
+use crate::time::Patience;
 
 /// How long the stack of a task may still be in use after the task was found
 /// ready to run. It takes the processor that leaves it a few instructions.
@@ -254,9 +254,9 @@ pub fn set_base(base: u64) {
 /// Waits until the processor that is on the stack of a task has left it.
 #[cold]
 fn wait_until_left(context: &Context) {
-    let patience = Deadline::after_ms(PATIENCE_MS);
+    let mut patience = Patience::of_ms(PATIENCE_MS);
     while context.is_on_cpu() {
-        assert!(!patience.expired(), "a processor does not leave the stack of a task that is not its own any more");
+        assert!(!patience.is_over(), "a processor does not leave the stack of a task that is not its own any more");
         // That one may be waiting for this one in turn.
         tlb::serve();
         cpu::pause();

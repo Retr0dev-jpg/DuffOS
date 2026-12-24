@@ -52,7 +52,7 @@ use crate::mm::stacks::{self, KernelStack};
 use crate::mm::tlb;
 use crate::sync::{InitCell, Mutex};
 use crate::task;
-use crate::time::{self, Deadline};
+use crate::time::{self, Deadline, Patience};
 
 pub use selftest::self_test;
 
@@ -375,9 +375,9 @@ pub fn on_each(f: fn()) {
             apic::send(cpu.apic_id.load(Ordering::Relaxed), CALL_VECTOR);
         }
     }
-    let patience = Deadline::after_ms(CALL_TIMEOUT_MS);
+    let mut patience = Patience::of_ms(CALL_TIMEOUT_MS);
     while TO_CALL.load(Ordering::Acquire) != 0 {
-        assert!(!patience.expired(), "processors {:#x} do not do what all were told to", TO_CALL.load(Ordering::Relaxed));
+        assert!(!patience.is_over(), "processors {:#x} do not do what all were told to", TO_CALL.load(Ordering::Relaxed));
         cpu::pause();
     }
 }

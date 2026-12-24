@@ -16,7 +16,7 @@ use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
-use duffos_kcore::deadline::Span;
+use duffos_kcore::deadline::{self, Span};
 use duffos_kcore::ticks::Ticks;
 
 use crate::acpi::registers;
@@ -282,6 +282,15 @@ pub fn ms_of(ticks: u64) -> u64 {
     ticks.saturating_mul(MS_PER_TICK)
 }
 
+/// How fast the time-stamp counter is. Before it was measured nothing is known of it;
+/// a fast one is assumed, so that waits are too long rather than too short.
+fn hz_or_a_fast_one() -> u64 {
+    match TSC_HZ.load(Ordering::Acquire) {
+        0 => 5_000_000_000,
+        hz => hz,
+    }
+}
+
 /// A point in the future, measured with the time-stamp counter. Works with
 /// interrupts masked, which makes it suitable for hardware timeouts.
 #[derive(Clone, Copy)]
@@ -290,13 +299,7 @@ pub struct Deadline(Span);
 impl Deadline {
     /// A deadline `microseconds` from now.
     pub fn after_us(microseconds: u64) -> Self {
-        // Before calibration nothing is known about the TSC; assume a fast
-        // one so that waits are too long rather than too short.
-        let hz = match TSC_HZ.load(Ordering::Acquire) {
-            0 => 5_000_000_000,
-            hz => hz,
-        };
-        Self(Span::new(stamp(), microseconds, hz))
+        Self(Span::new(stamp(), microseconds, hz_or_a_fast_one()))
     }
 
     /// A deadline `milliseconds` from now.
@@ -306,6 +309,23 @@ impl Deadline {
 
     /// Whether the deadline has passed.
     pub fn expired(&self) -> bool {
+        self.0.is_over(stamp())
+    }
+}
+
+/// How long this processor waits for another one before it takes that one for lost.
+/// Time in which the whole computer stood still is not counted (see
+/// [`deadline::Patience`]).
+pub struct Patience(deadline::Patience);
+
+impl Patience {
+    /// `milliseconds` from now on.
+    pub fn of_ms(milliseconds: u64) -> Self {
+        Self(deadline::Patience::new(stamp(), milliseconds.saturating_mul(1000), hz_or_a_fast_one()))
+    }
+
+    /// Whether it has come to its end. To be asked in every round of the wait.
+    pub fn is_over(&mut self) -> bool {
         self.0.is_over(stamp())
     }
 }

@@ -51,7 +51,7 @@ use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::interrupts::{self, FLUSH_VECTOR, InterruptFrame};
 use crate::arch::percpu;
 use crate::sync::{self, SpinLock};
-use crate::time::Deadline;
+use crate::time::{Deadline, Patience};
 
 /// Most pages a processor is made to forget one by one. For more of them it is
 /// cheaper to have it forget everything.
@@ -274,10 +274,10 @@ fn ask(work: Work, concerned: impl Fn() -> u64) {
     let others = concerned() & !own;
     if others != 0 {
         post(work, others);
-        let patience = Deadline::after_ms(PATIENCE_MS);
+        let mut patience = Patience::of_ms(PATIENCE_MS);
         while REQUEST.waiting.load(Ordering::Acquire) != 0 {
             assert!(
-                !patience.expired(),
+                !patience.is_over(),
                 "processors {:#x} do not answer the request to forget pages",
                 REQUEST.waiting.load(Ordering::Relaxed)
             );
