@@ -29,7 +29,7 @@ use duffos_abi::Error;
 use duffos_desk::notices::{KEPT, Kind, Limit, Notice, Notices, Welcome, Words};
 use duffos_gfx::controls::wrap;
 use duffos_guard::panel::STRIP;
-use duffos_lang::{Moment, shown, tf, tr};
+use duffos_lang::{Moment, tr};
 use duffos_registry::Value;
 use duffos_registry::system::SHOW_NOTICES;
 
