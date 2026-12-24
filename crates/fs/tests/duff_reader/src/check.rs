@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use crate::blocks::{Blocks, Images};
-use crate::findings::{Notes, Place};
+use crate::findings::{FREE_NODES, Notes, Place};
 use crate::journal::Journal;
 use crate::nodes::{self, ATTIC, Entry, Found, Kind, NODE, Node, ROOT};
 use crate::source::Source;
@@ -116,7 +116,9 @@ impl Check<'_> {
                         return notes.fault("8, 1", Place::Block(block), format!("of the node table, cannot be read ({error})"));
                     }
                 };
-                let numbers = (block - table.start) * 8..nodes.min((block - table.start + 1) * 8);
+                // There can be as many as 32 bits can number.
+                let number = (block - table.start) * 8;
+                let numbers = number..nodes.min(number.saturating_add(8));
                 for (number, bytes) in numbers.zip(bytes.as_chunks::<NODE>().0) {
                     let place = Place::Node(number);
                     let in_use = in_use(number);
@@ -142,7 +144,7 @@ impl Check<'_> {
                             notes.fault("8, 2", place, format!("is of the unknown kind {kind}"));
                         }
                         (Found::Unknown(kind), _) => {
-                            notes.fault("8, 9", place, format!("is free, but whole and of the unknown kind {kind}"));
+                            notes.fault(FREE_NODES, place, format!("is free, but whole and of the unknown kind {kind}"));
                         }
                         // The two that are always there need no map.
                         (Found::Used(kind), Some(false)) if number != ROOT && number != ATTIC => {
@@ -202,7 +204,7 @@ impl Check<'_> {
         }
         for (number, (kind, _)) in std::mem::take(&mut self.not_in_map) {
             let what = format!("is free, and no folder leads to it, but it is whole and a {kind:?}").to_lowercase();
-            self.notes.fault("8, 9", Place::Node(number), what);
+            self.notes.fault(FREE_NODES, Place::Node(number), what);
         }
         if let Some(attic) = self.nodes.get(&ATTIC) {
             if attic.extents.is_empty() {

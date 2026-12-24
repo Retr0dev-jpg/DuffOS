@@ -161,16 +161,10 @@ fn difference(one: &Tree, other: &Tree) -> Option<String> {
     (!words.is_empty()).then(|| words.join(", "))
 }
 
-/// Whether anything is wrong that a check has to find: it need not look at the
-/// nodes that are free.
-fn is_wrong(volume: &Volume) -> bool {
-    volume.faults.list.iter().any(|fault| fault.section != "8, 9")
-}
-
 /// Reads a volume that has to be in order.
 fn read_whole(source: &mut dyn Source) -> Volume {
     let volume = reader::read(source).unwrap();
-    assert!(!is_wrong(&volume), "faults:\n{}{:?}", volume.faults, volume.journal);
+    assert!(!volume.faults.must_be_found(), "faults:\n{}{:?}", volume.faults, volume.journal);
     volume
 }
 

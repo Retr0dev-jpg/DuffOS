@@ -61,7 +61,8 @@ pub struct Volume {
     /// How many blocks are used by nothing.
     pub free_blocks: u32,
     /// What is not as the document has it, or could not be read: nothing, after
-    /// any change and after a power cut at any moment.
+    /// any change and after a power cut at any moment. Whoever holds it against
+    /// what the driver says asks [`Findings::must_be_found`].
     pub faults: Findings,
     /// What does no harm, but is not written as the document asks for: bytes
     /// that should be zero, above all.

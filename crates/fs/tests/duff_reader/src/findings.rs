@@ -47,6 +47,9 @@ impl fmt::Display for Finding {
     }
 }
 
+/// The point of the document that a check need not look at.
+pub const FREE_NODES: &str = "8, 9";
+
 /// How many findings are kept word for word. A volume whose folders are gone
 /// has something wrong with each of its files, and nobody reads that far.
 const KEPT: usize = 1000;
@@ -57,10 +60,13 @@ pub struct Findings {
     pub list: Vec<Finding>,
     /// How many more there were than the list has.
     pub more: u64,
+    /// How many of all of them are about nodes that are free.
+    free_nodes: u64,
 }
 
 impl Findings {
     fn add(&mut self, section: &'static str, place: Place, what: impl Into<String>) {
+        self.free_nodes += u64::from(section == FREE_NODES);
         if self.list.len() < KEPT {
             self.list.push(Finding { place, what: what.into(), section });
         } else {
@@ -70,6 +76,13 @@ impl Findings {
 
     pub fn is_empty(&self) -> bool {
         self.list.is_empty()
+    }
+
+    /// Whether there is anything among them that every check has to find. What
+    /// a free node says of itself is not: whoever holds this reader against
+    /// another one has to leave that out.
+    pub fn must_be_found(&self) -> bool {
+        self.list.len() as u64 + self.more > self.free_nodes
     }
 }
 
@@ -109,5 +122,27 @@ impl fmt::Display for Findings {
             writeln!(f, "and {} more", self.more)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A folder and the map of the nodes that are left from long ago make free
+    /// nodes of very many files. What else is wrong counts, also if the list was
+    /// full by then.
+    #[test]
+    fn what_no_longer_fits_into_the_list_is_not_forgotten() {
+        let mut notes = Notes::default();
+        for node in 0..KEPT as u32 + 5 {
+            notes.fault(FREE_NODES, Place::Node(node), "is free, but whole and a file");
+        }
+        assert!(!notes.faults.is_empty() && !notes.faults.must_be_found());
+        assert_eq!((notes.faults.list.len(), notes.faults.more), (KEPT, 5));
+        notes.fault("8, 4", Place::Block(400), "used by nothing, but in use in the block map");
+        assert!(notes.faults.must_be_found());
+        assert!(notes.faults.to_string().ends_with("and 6 more\n"));
+        assert!(!Findings::default().must_be_found());
     }
 }

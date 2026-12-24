@@ -198,9 +198,9 @@ A node is a file or a folder. Node `n` has 512 bytes and is in block `node table
   has remembered a node can tell that it is something else now. Nothing on the volume refers to it,
   but a repair takes a higher one for a later one (section 8.1). So a writer takes the low 32 bits
   of `epoch * 4096 + sequence % 4096`, of the record that is the next when the change begins
-  (section 7.2). The nodes 1 and 2 have 0.
+  (section 7.2). On a new volume the nodes 1 and 2 have 0.
 * The time of the last change of a folder is that of its making. Entering something does not change
-  it.
+  it. That of a file is not moved by bytes that are changed in place (section 7.5, rule 5).
 * Behind the name there are zeros, and behind the extents that there are as well, also if there were
   more before.
 
@@ -308,8 +308,10 @@ and size always fitting together, and the last one the node.
 
 To read something takes the right to read it and every folder on the way to it. To change a file
 takes the right to write to it; to make, remove or rename something, the right to write to the
-folder. The system may do everything. Something new gets the mode of the folder it is made in. What
-stands in the place of another file afterwards keeps owner, mode and time of making of that one.
+folder. The system may do everything. Something new gets the mode of the folder it is made in, and
+belongs to whoever makes it. (The driver is not told who that is yet, and takes the owner of the
+folder.) What stands in the place of another file afterwards keeps owner, mode, time of making and
+the spelling of the name of that one.
 
 What the numbers of the owners mean is not on the volume.
 
@@ -338,11 +340,12 @@ One block, twice: in the blocks 1 and 2. The one with epoch `e` is written to bl
 | 20 | `u32` | zero |
 | 24 | `i64` | when the volume was checked last, 0 if never |
 
-The flags are added up. Flag 1: something on the volume was found to be damaged. It must not be
-changed until it was repaired. Whoever finds that empties the log twice, so that both headers say
-so. Flag 2: a repair is under way, of which only a part is done. What it writes goes through the log
-like any other change, so the volume is no more damaged than it was; but it must not be changed
-until the repair was done again from the beginning (section 8.1).
+The flags are added up; the other bits are zero, and a reader does not look at them. Flag 1:
+something on the volume was found to be damaged. It must not be changed until it was repaired.
+Whoever finds that empties the log twice, so that both headers say so. Flag 2: a repair is under
+way, of which only a part is done. What it writes goes through the log like any other change, so the
+volume is no more damaged than it was; but it must not be changed until the repair was done again
+from the beginning (section 8.1).
 
 ### 7.2 Record
 
@@ -399,7 +402,10 @@ A part that the disk *cannot read* is something else than one that is damaged: i
 next time, and what it has may have been synced. If that is a header, a block of the log or contents
 a record has the sum of, the volume can be opened with what could be read, but nothing must be
 written to it. (If neither header is whole and one of them cannot be read, the driver does not open
-the volume.) A home that cannot be read does not matter if the log has an image of it.
+the volume.) A home that cannot be read does not matter if the log has an image of it. Nor does a
+block of the log that only the search for the epoch comes across: but it may have a record of the
+epoch whose header is damaged, which is at most one more than that of the other header. So a writer
+leaves that one out, and empties the log twice before its first record.
 
 4. If there was a record that counts, or a header was damaged, or anything with the mark of a record
    is in the first block of the log, a writer now does what section 7.5 says about emptying the log:
@@ -472,8 +478,8 @@ On a volume whose log is empty, or with the images of the log in their places, a
 after every change:
 
 1. All sums and marks are right: both superblocks, which are otherwise the same; the journal header
-   that counts, which has no flags; every block of the maps, with its index and its map; every node
-   in use; every folder block and extent block that a node leads to.
+   that counts, which has neither of the two flags; every block of the maps, with its index and its
+   map; every node in use; every folder block and extent block that a node leads to.
 2. Each node in use has its own number, kind 1 or 2, none but the four bits of section 6 in its
    mode, and a valid name. The nodes 1 and 2 are in use, are folders, have no name and are their own
    parents.

@@ -9,6 +9,7 @@ use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
 use duffos_fs::duff::{Duff, Format, format};
 use duffos_fs::{Access, FileSystem, FsError, WriteMode};
 
+use crate::by_hand::{ByHand, Shape};
 use crate::common::{GlitchDisk, driver_operation};
 use crate::cut::Rng;
 use crate::cut::model::{self, Node, driver_tree, read_all};
@@ -324,6 +325,60 @@ fn a_request_that_fails_leaves_a_volume_that_was_there() {
     }
     println!("{refused} changes failed, {made_good} times it was made good");
     assert!(refused > 20 && made_good > 20);
+}
+
+/// What the document says of the times, owners, rights and generations of things,
+/// and the driver does not tell, or tells only in part.
+#[test]
+fn what_is_written_down_beside_the_contents() {
+    let mut by_hand = ByHand::new(Shape::usual(2048), "", &mut Rng::new(1), 0);
+    // Its lowest 20 bits go into a generation.
+    by_hand.epoch = 0x3_1234_5678;
+    by_hand.write_header(by_hand.epoch - 1, 0);
+    by_hand.settle();
+    let disk = Shared(Rc::new(RefCell::new(MemoryDisk::from_vec(by_hand.image))));
+    let mut volume = Duff::mount(disk.clone(), clock).unwrap();
+    let look = || read_whole(&mut disk.0.borrow().as_slice());
+    // The number of the record that is written next.
+    let next = |volume: &Volume| (volume.journal.epoch * 4096 + volume.journal.records.len() as u64 % 4096) as u32;
+
+    volume.create_dir("/folder").unwrap();
+    volume.set_access("/folder", Access { owner: 77, mode: 5 }).unwrap();
+    let before = look();
+    let folder = before.find("/folder").unwrap().clone();
+    assert_eq!((folder.owner, folder.mode, folder.changed), (77, 5, folder.made));
+    volume.write("/folder/File", b"one", WriteMode::Replace).unwrap();
+    let after = look();
+    let file = after.find("/folder/file").unwrap().clone();
+    assert_eq!((file.owner, file.mode, file.parent), (77, 5, folder.number));
+    assert!(file.made > folder.made && file.changed >= file.made);
+    assert_eq!(file.generation, next(&before));
+    assert_eq!(after.find("/folder").unwrap().changed, folder.changed);
+
+    // More contents, and others in their place.
+    volume.write("/folder/file", b" and two", WriteMode::Append).unwrap();
+    let longer = look().find("/folder/file").unwrap().clone();
+    assert_eq!((longer.made, longer.generation), (file.made, file.generation));
+    assert!(longer.changed > file.changed);
+    volume.overwrite("/folder/file", 0, b"ONE").unwrap();
+    assert_eq!(look().find("/folder/file"), Some(&longer));
+
+    // Something else gets the name, and with it all that is not contents.
+    volume.write("/other", b"three", WriteMode::Replace).unwrap();
+    let other = look().find("/other").unwrap().clone();
+    assert_eq!((other.owner, other.mode), (1000, 15));
+    volume.replace("/other", "/FOLDER/FILE").unwrap();
+    let last = look();
+    let now = last.find("/folder/file").unwrap();
+    assert_eq!((now.number, now.generation, now.changed), (other.number, other.generation, other.changed));
+    assert_eq!((now.owner, now.mode, now.made, &now.name), (file.owner, file.mode, file.made, &file.name));
+
+    // The node is taken once more, by something else.
+    let before = look();
+    volume.create_dir("/again").unwrap();
+    let again = look().find("/again").unwrap().clone();
+    assert_eq!((again.number, again.generation), (file.number, next(&before)));
+    assert!(again.generation != file.generation);
 }
 
 impl Source for SparseDisk {

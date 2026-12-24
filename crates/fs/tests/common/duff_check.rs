@@ -319,11 +319,7 @@ impl second::Source for Blocks<'_> {
 fn second_opinion(read: &dyn Fn(u32) -> Block, checked: &Checked) -> Result<(), String> {
     let blocks = u32_at(&read(0), 24);
     let volume = second::read(&mut Blocks { read, blocks }).map_err(|error| format!("second reader: {error}"))?;
-    // What a free node says of itself need not be found.
-    let is_wrong = |fault: &&second::Finding| fault.section != "8, 9";
-    if let Some(fault) = volume.faults.list.iter().find(is_wrong) {
-        return Err(format!("second reader: {fault}"));
-    }
+    demand!(!volume.faults.must_be_found(), "second reader: {}", volume.faults);
     demand!(volume.journal.records.is_empty(), "second reader: the log is not empty");
     demand!(volume.nodes.keys().eq(checked.nodes.keys()), "second reader: other nodes are in use");
     let folders = volume.nodes.values().filter(|node| node.kind == second::Kind::Folder).count() - 2;

@@ -9,7 +9,7 @@ use duffos_fs::{FileSystem, FsError};
 
 use crate::by_hand::{self, ATTIC, ByHand, ROOT, Shape, put32, put64, seal};
 use crate::cut::Rng;
-use crate::{assert_tidy, clock, image_of, is_wrong, mount, read_by_both, read_whole};
+use crate::{assert_tidy, clock, image_of, mount, read_by_both, read_whole};
 
 /// A volume that something is going to be done to.
 #[derive(Clone)]
@@ -404,6 +404,9 @@ fn hurt(it: &mut Patient, dice: &mut Rng) {
     }
     meta.extend([1, 2, volume.block_map, volume.node_map]);
     let block = *dice.pick(&meta);
+    if block > 2 && dice.chance(25) {
+        return put_edge(it, block, dice);
+    }
     let values = [0, 1, 2, 3, 0x2F, 0xFF, dice.below(256) as u8];
     let value = *dice.pick(&values);
     if dice.chance(5) {
@@ -422,6 +425,25 @@ fn hurt(it: &mut Patient, dice: &mut Rng) {
     } else {
         let at = if dice.chance(80) { 4 + dice.below(40) } else { dice.below(BLOCK) };
         it.change(block, |bytes| bytes[at] = value);
+    }
+}
+
+/// Puts a number at the edge of what it can be, or one that means something
+/// else, into the place of a number of 32 or 64 bits.
+fn put_edge(it: &mut Patient, block: u32, dice: &mut Rng) {
+    let volume = &it.before.superblock;
+    let (blocks, table, data, nodes) = (volume.blocks, volume.node_table, volume.data, volume.nodes);
+    let numbers: Vec<u32> = it.before.nodes.keys().copied().collect();
+    let edges = [0, 14, 509, 510, 4096, data - 1, data, blocks - 2, blocks - 1, blocks, nodes - 1, nodes, 1 << 31, u32::MAX];
+    let edge = if dice.chance(20) { *dice.pick(&numbers) } else { *dice.pick(&edges) };
+    if (table..data).contains(&block) {
+        // Any of the numbers of a node: up to its first two extents, and the
+        // last one.
+        let at = if dice.chance(90) { 4 + 4 * dice.below(19) } else { 168 + 4 * dice.below(2) };
+        it.change_node(*dice.pick(&numbers), |bytes| put32(bytes, at, edge));
+    } else {
+        let at = if dice.chance(80) { 4 + 4 * dice.below(12) } else { 4 * (1 + dice.below(1023)) };
+        it.change(block, |bytes| put32(bytes, at, edge));
     }
 }
 
@@ -446,7 +468,7 @@ fn agree(seeds: std::ops::Range<u64>) {
             hurt(&mut it, &mut dice);
         }
         let reader = reader::read(&mut &it.image[..]);
-        let is_wrong = reader.as_ref().map_or(true, is_wrong);
+        let is_wrong = reader.as_ref().map_or(true, |volume| volume.faults.must_be_found());
         // What a check may find, and need not.
         let is_odd = reader.as_ref().is_ok_and(|volume| !volume.faults.is_empty()) && !is_wrong;
         let faults = reader.map_or_else(|error| error, |volume| volume.faults.to_string());
