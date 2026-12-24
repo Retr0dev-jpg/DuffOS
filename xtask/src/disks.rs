@@ -21,6 +21,7 @@ mod boot;
 pub mod cuts;
 pub mod files;
 mod newer;
+mod linux;
 mod original;
 pub mod overlay;
 pub mod recording;
@@ -55,6 +56,11 @@ pub enum Contents {
     /// Another system, in the way Windows divides a disk, and free room
     /// behind it (see `windows.rs`).
     Windows,
+    /// The same with something that keeps DuffOS from going beside it.
+    WindowsBut(windows::State),
+    /// Another system, in the way Linux divides a disk, with free room before
+    /// and behind its last partition (see `linux.rs`).
+    Linux,
     /// DuffOS as its own installation puts it on an empty disk: it starts with
     /// the boot manager (see `setup.rs`).
     Setup,
@@ -71,6 +77,10 @@ impl Contents {
             "system" => Some(Contents::System),
             "installed" => Some(Contents::Installed),
             "windows" => Some(Contents::Windows),
+            "bitlocker" => Some(Contents::WindowsBut(windows::State::Encrypted)),
+            "dynamic" => Some(Contents::WindowsBut(windows::State::Dynamic)),
+            "damaged" => Some(Contents::WindowsBut(windows::State::Damaged)),
+            "linux" => Some(Contents::Linux),
             "setup" => Some(Contents::Setup),
             "windows+setup" => Some(Contents::WindowsAndSetup),
             _ => None,
@@ -87,9 +97,9 @@ impl Contents {
         matches!(self, Contents::Setup | Contents::WindowsAndSetup)
     }
 
-    /// Whether another system is on it.
-    pub fn has_windows(self) -> bool {
-        matches!(self, Contents::Windows | Contents::WindowsAndSetup)
+    /// Whether another system is on it, which a program plays.
+    pub fn has_other_system(self) -> bool {
+        matches!(self, Contents::Windows | Contents::WindowsBut(_) | Contents::Linux | Contents::WindowsAndSetup)
     }
 }
 
@@ -128,13 +138,14 @@ pub fn make(
             grow(file, u64::from(mib))?;
             identify(file, index)
         }
-        Contents::Windows | Contents::WindowsAndSetup if sector_bytes != USUAL_SECTOR_BYTES => {
+        _ if contents.has_other_system() && sector_bytes != USUAL_SECTOR_BYTES => {
             Err(format!("a disk with another system is not made for sectors of {sector_bytes} bytes").into())
         }
         Contents::Windows => windows::make(file, index, mib, &sources.stand_in()?),
-        Contents::Setup | Contents::WindowsAndSetup => {
-            setup::make(file, index, mib, sector_bytes, contents.has_windows(), sources)
-        }
+        Contents::WindowsBut(state) => windows::make_with(state, file, index, mib, &sources.stand_in()?),
+        Contents::Linux => linux::make(file, index, mib, &sources.stand_in()?),
+        Contents::Setup => setup::make(file, index, mib, sector_bytes, false, sources),
+        Contents::WindowsAndSetup => setup::make(file, index, mib, sector_bytes, true, sources),
     }
 }
 
@@ -144,6 +155,37 @@ fn new_file(file: &Path, mib: u32) -> Result<File> {
     let disk = File::create(file)?;
     disk.set_len(u64::from(mib) * MIB)?;
     Ok(disk)
+}
+
+/// A partition of a disk that another system has divided.
+struct Part {
+    type_guid: Guid,
+    /// As it is on the first further disk (see [`own_guid`]).
+    unique_guid: Guid,
+    mib: u64,
+    /// Without a name it is room that belongs to nobody.
+    name: &'static str,
+}
+
+/// Makes the file of a disk of `mib` MiB, the further disk with this index, and
+/// divides it: the parts lie one behind the other from the first MiB on.
+fn divide(file: &Path, index: usize, mib: u32, disk_guid: Guid, parts: &[Part]) -> Result<(ImageFile, Table)> {
+    const MIB_SECTORS: u64 = MIB / SECTOR_SIZE as u64;
+    new_file(file, mib)?;
+    let mut disk = ImageFile::open_to_change(file)?;
+    let mut table = Table::new(&disk, own_guid(disk_guid, index)).map_err(|e| e.to_string())?;
+    let mut first_lba = MIB_SECTORS;
+    for &Part { type_guid, unique_guid, mib, name } in parts {
+        let last_lba = first_lba + mib * MIB_SECTORS - 1;
+        if !name.is_empty() {
+            let unique_guid = own_guid(unique_guid, index);
+            let partition = GptPartition { number: 0, type_guid, unique_guid, first_lba, last_lba, name: name.into() };
+            table.add(&partition).map_err(|e| format!("there is no room for {name:?} on {mib} MiB: {e}"))?;
+        }
+        first_lba = last_lba + 1;
+    }
+    table.write(&mut disk).map_err(|e| e.to_string())?;
+    Ok((disk, table))
 }
 
 /// Gives a disk that holds a copy of the disk image identifiers of its own, and

@@ -85,6 +85,13 @@
 //!                               that plays Windows, see tests/stand-in), "Microsoft
 //!                               reserved partition" (16 MiB) and "Basic data
 //!                               partition" (32 MiB, known bytes in place of NTFS).
+//!                               The same is bitlocker with that volume encrypted,
+//!                               dynamic as a dynamic disk, and damaged with both
+//!                               copies of its partition table damaged. With linux
+//!                               (138 MiB) it is divided as Linux does it: "EFI System
+//!                               Partition" (64 MiB), "root" (48 MiB) and "home" (24
+//!                               MiB, known bytes in place of ext4), and free room
+//!                               before and behind "home", three parts to two.
 //!                               With setup the system is on it as its own installation
 //!                               puts it there: it starts with the boot manager, and the
 //!                               volume is as large as the disk allows (512 MiB at
@@ -155,6 +162,15 @@
 //!                               some of its sectors. Fail unless the volume is in order
 //!                               without a repair, and as it was after one of the changes
 //!                               since the last flush
+//! host-same-outside "<partition>" ...  fail unless everything on the disk that is
+//!                               looked at but these partitions is what it was when it
+//!                               was made: the partitions that were there, by their
+//!                               entries in the table and byte for byte, and what
+//!                               belongs to nobody. Only the table itself can have
+//!                               more entries now
+//! host-same-files "<partition>"  fail unless every file that was on that partition,
+//!                               a FAT volume, when the disk was made is still there
+//!                               and holds the same; there can be more
 //! host-table <disk> ["<text>" ...]  check the partition table of a disk, both copies
 //!                               of it and where its partitions lie, and fail unless
 //!                               each <text> is in what it says, as "3 partitions". All
@@ -208,6 +224,8 @@ pub(super) const AREA: Area = Area {
         ("host-same", host_same),
         ("host-synced", host_synced),
         ("host-cuts", host_cuts),
+        ("host-same-outside", host_same_outside),
+        ("host-same-files", host_same_files),
         ("host-table", host_table),
     ],
     check_options,
@@ -273,7 +291,7 @@ impl DiskOptions {
 
     /// Whether one of them needs the program that plays another system.
     pub fn needs_stand_in(&self) -> bool {
-        self.targets.iter().any(|further| further.contents.has_windows())
+        self.targets.iter().any(|further| further.contents.has_other_system())
     }
 
     /// The features of the kernel of a later version that is put on a disk.
@@ -450,8 +468,8 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("file-system is about the disk image or a further disk that holds the system".into());
     }
     let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
-    if disk.targets.iter().any(|further| further.contents.has_windows() && is_large(further)) {
-        return Err("a disk with another system (windows) is made for sectors of 512 bytes".into());
+    if disk.targets.iter().any(|further| further.contents.has_other_system() && is_large(further)) {
+        return Err("a disk with another system (windows, linux) is made for sectors of 512 bytes".into());
     }
     let is_about_boot_files =
         !disk.boot_changes.is_empty() || config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::Record);
@@ -754,6 +772,20 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
         .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}").into())
 }
 
+fn host_same_outside(runner: &mut Runner, words: &Words) -> Result<()> {
+    words.text(0)?;
+    let (disk, _) = looked_at(runner)?;
+    Original::of(disk).compare_outside(disk, &words.words)
+}
+
+fn host_same_files(runner: &mut Runner, words: &Words) -> Result<()> {
+    let partition = words.text(0)?;
+    let (disk, _) = looked_at(runner)?;
+    let files = Original::of(disk).compare_files(disk, partition)?;
+    runner.say(&format!("  files that are as they were: {files}"));
+    Ok(())
+}
+
 fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     if !runner.vm.has_exited() {
@@ -919,6 +951,7 @@ mod tests {
             "option sector-size 4096\n",
             "option target-disk 600 installed 4096\n",
             "option target-disk 600 windows nvme 4096\n",
+            "option target-disk 600 linux 4096\n",
             "option target-disk 900 windows+setup nvme 4096\n",
             "option target-disk 600 usb 4096-on-\n",
             "option target-disk 600 usb 4096-on-1024\n",

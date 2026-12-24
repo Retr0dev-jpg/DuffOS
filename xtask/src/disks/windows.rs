@@ -9,15 +9,12 @@
 
 use std::path::Path;
 
-use duffos_fs::block::SECTOR_SIZE;
-use duffos_fs::gpt::{GptPartition, Guid, Table};
+use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+use duffos_fs::gpt::{GptPartition, Guid};
 
 use crate::{Result, image};
 
-use super::{ImageFile, MIB, files, new_file, own_guid};
-
-/// Sectors in a mebibyte.
-const MIB_SECTORS: u64 = MIB / SECTOR_SIZE as u64;
+use super::{Part, divide, files};
 
 /// The disk and its partitions as they are called on the first further disk;
 /// each disk has others (see [`own_guid`]).
@@ -29,6 +26,9 @@ const VOLUME: Guid = Guid::from_fields(0x57494E03, 0x5C50, 0x4D1F, [0x80, 0x04, 
 /// The type of the partition that Windows keeps for itself on every disk.
 const MICROSOFT_RESERVED: Guid =
     Guid::from_fields(0xE3C9E316, 0x0B5C, 0x4DB8, [0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE]);
+/// The type of the partition with the volumes of a dynamic disk.
+const DYNAMIC_DATA: Guid =
+    Guid::from_fields(0xAF9B60A0, 0x1431, 0x4F62, [0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD]);
 
 /// What the EFI partition is called.
 pub const EFI_NAME: &str = "EFI system partition";
@@ -45,30 +45,46 @@ const PARTITIONS: [(Guid, Guid, u64, &str); 3] = [
 /// the one a firmware looks in that has no entry.
 const BOOT_PROGRAM: [&str; 2] = ["EFI/Microsoft/Boot/bootmgfw.efi", "EFI/BOOT/BOOTX64.EFI"];
 
+/// What is special about such a disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    Usual,
+    /// Its volume is encrypted with BitLocker.
+    Encrypted,
+    /// It is a dynamic disk, whose volumes can be on several.
+    Dynamic,
+    /// Both copies of its partition table are damaged: the sums say so.
+    Damaged,
+}
+
 /// Makes the file of such a disk of `mib` MiB, the further disk with this
 /// index. `stand_in` is the boot program.
 pub fn make(file: &Path, index: usize, mib: u32, stand_in: &[u8]) -> Result<()> {
-    new_file(file, mib)?;
-    let mut disk = ImageFile::open_to_change(file)?;
-    let mut table = Table::new(&disk, own_guid(DISK, index)).map_err(|e| e.to_string())?;
-    let mut first_lba = MIB_SECTORS;
-    for (type_guid, unique_guid, mib, name) in PARTITIONS {
-        let partition = GptPartition {
-            number: 0,
-            type_guid,
-            unique_guid: own_guid(unique_guid, index),
-            first_lba,
-            last_lba: first_lba + mib * MIB_SECTORS - 1,
-            name: name.into(),
-        };
-        table.add(&partition).map_err(|e| format!("there is no room for {name:?} on {mib} MiB: {e}"))?;
-        first_lba = partition.last_lba + 1;
-    }
-    table.write(&mut disk).map_err(|e| e.to_string())?;
+    make_with(State::Usual, file, index, mib, stand_in)
+}
+
+/// The same with something special about it.
+pub fn make_with(state: State, file: &Path, index: usize, mib: u32, stand_in: &[u8]) -> Result<()> {
+    let kind = |type_guid| match state {
+        State::Dynamic if type_guid == Guid::BASIC_DATA => DYNAMIC_DATA,
+        _ => type_guid,
+    };
+    let parts = PARTITIONS.map(|(type_guid, unique_guid, mib, name)| Part { type_guid: kind(type_guid), unique_guid, mib, name });
+    let (mut disk, table) = divide(file, index, mib, DISK, &parts)?;
 
     let (efi, volume) = (&table.partitions()[0], &table.partitions()[2]);
     disk.write_changes(efi.first_lba, &boot_volume(efi.sectors(), stand_in)?)?;
-    disk.write_changes(volume.first_lba, &known_volume(volume)).map(drop)
+    disk.write_changes(volume.first_lba, &known_volume(volume, state == State::Encrypted))?;
+    if state == State::Damaged {
+        // The number of entries, in the header at the start and in the one at the end.
+        for header in [1, disk.sectors - 1] {
+            let mut sector = [0; SECTOR_SIZE];
+            disk.read(header, &mut sector).map_err(|e| e.to_string())?;
+            sector[80] ^= 0xFF;
+            disk.write_changes(header, &sector)?;
+        }
+    }
+    Ok(())
 }
 
 /// The EFI partition: FAT32, with the boot program in both of its places.
@@ -79,15 +95,18 @@ fn boot_volume(sectors: u64, stand_in: &[u8]) -> Result<Vec<u8>> {
 }
 
 /// The volume: every sector says which one it is, but for the first and the
-/// last, which are those of NTFS.
-fn known_volume(partition: &GptPartition) -> Vec<u8> {
+/// last, which are those of NTFS, or of a volume that BitLocker has encrypted.
+fn known_volume(partition: &GptPartition, is_encrypted: bool) -> Vec<u8> {
     let sectors = partition.sectors();
     let mut volume = Vec::with_capacity(sectors as usize * SECTOR_SIZE);
     for sector in 0..sectors {
         let text = format!("Sector {sector} of what plays the volume of Windows. ");
         volume.extend(text.bytes().cycle().take(SECTOR_SIZE));
     }
-    let boot_sector = ntfs_boot_sector(partition);
+    let mut boot_sector = ntfs_boot_sector(partition);
+    if is_encrypted {
+        boot_sector[3..11].copy_from_slice(b"-FVE-FS-");
+    }
     volume[..SECTOR_SIZE].copy_from_slice(&boot_sector);
     let last = volume.len() - SECTOR_SIZE;
     volume[last..].copy_from_slice(&boot_sector);
@@ -123,9 +142,11 @@ fn ntfs_boot_sector(partition: &GptPartition) -> [u8; SECTOR_SIZE] {
 #[cfg(test)]
 mod tests {
     use duffos_fs::block::MemoryDisk;
+    use duffos_fs::Timestamp;
     use duffos_fs::probe::{self, Content};
+    use duffos_setup::{Closed, FatVolumes};
 
-    use super::super::{describe, partition_named, read_guest_file, tests::Temporary};
+    use super::super::{ImageFile, describe, partition_named, read_guest_file, tests::Temporary};
     use super::*;
 
     #[test]
@@ -146,6 +167,22 @@ mod tests {
         let bytes = ImageFile::open(&disk.0).unwrap().contents(&volume).unwrap();
         assert!(bytes[5 * SECTOR_SIZE..].starts_with(b"Sector 5 of what plays the volume of Windows. Sector 5 of"));
         assert_eq!(probe::look(&mut MemoryDisk::from_vec(bytes)).unwrap(), Content::Ntfs);
+    }
+
+    #[test]
+    fn what_is_special_about_a_disk_is_what_the_installation_sees() {
+        let disk = Temporary::new("windows-special");
+        for (state, closed, has_bitlocker) in [
+            (State::Usual, None, false),
+            (State::Encrypted, None, true),
+            (State::Dynamic, Some(Closed::Spread), false),
+            (State::Damaged, Some(Closed::Damaged), false),
+        ] {
+            make_with(state, &disk.0, 0, 200, &[]).unwrap();
+            let mut volumes = FatVolumes { clock: || Timestamp::EPOCH };
+            let view = duffos_setup::look(&mut ImageFile::open(&disk.0).unwrap(), &mut volumes).unwrap();
+            assert_eq!((view.closed, view.has_bitlocker()), (closed, has_bitlocker), "{state:?}");
+        }
     }
 
     #[test]

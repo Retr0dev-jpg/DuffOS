@@ -190,10 +190,10 @@ mod tests {
             let (record, kernels) = boot_files(image);
             let record = record.unwrap();
             assert_eq!((record.current(), record.is_entry_wanted()), (Some("0.0.1"), true));
-            assert_eq!((kernels, record.wait() > 0), (vec!["0.0.1".into()], contents.has_windows()));
+            assert_eq!((kernels, record.wait() > 0), (vec!["0.0.1".into()], contents.has_other_system()));
             // What the firmware starts without an entry is still that of the other system.
             let without_entry = read_guest_file(image, partition, "/EFI/BOOT/BOOTX64.EFI").unwrap();
-            assert_eq!(without_entry == b"plays another system", contents.has_windows());
+            assert_eq!(without_entry == b"plays another system", contents.has_other_system());
             // The record is where it says.
             let mut sector = [0; SECTOR_SIZE];
             let mut file = ImageFile::open(image).unwrap();

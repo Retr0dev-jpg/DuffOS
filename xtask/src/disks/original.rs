@@ -8,10 +8,11 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use duffos_fs::block::SECTOR_SIZE;
+use duffos_fs::gpt::{self, Gpt};
 
 use crate::Result;
 
-use super::{MIB, partition_named};
+use super::{ImageFile, MIB, has_guest_path, list_guest_dir, partition_named, read_guest_file};
 
 /// The copy of a disk that shows how it was made.
 pub struct Original {
@@ -89,13 +90,86 @@ impl Original {
             }
             None => 0..fs::metadata(&self.file)?.len(),
         };
+        let what = partition.map_or("the disk".into(), |name| format!("partition {name:?}"));
+        self.compare_bytes(disk, &what, &[bytes])
+    }
+
+    /// Fails unless everything on `disk` but the partitions named in `others` is what
+    /// it was when the disk was made: every partition that was there is where it
+    /// was, with the same number, type, identifier, name and attributes, and every
+    /// sector outside of the named ones and of the two copies of the partition
+    /// table, whether it belongs to a partition or to nobody, holds the same bytes.
+    pub fn compare_outside(&self, disk: &Path, others: &[String]) -> Result<()> {
+        if !self.file.is_file() {
+            return Err(format!("nothing says how {} was made", disk.display()).into());
+        }
+        let table = |image: &Path| -> Result<Gpt> {
+            Ok(gpt::read(&mut ImageFile::open(image)?).map_err(|e| format!("{}: {e}", image.display()))?)
+        };
+        let (now, then) = (table(disk)?, table(&self.file)?);
+        if now.disk_guid != then.disk_guid {
+            return Err(format!("the disk was {} and is {}", then.disk_guid, now.disk_guid).into());
+        }
+        for old in &then.partitions {
+            if !now.partitions.contains(old) {
+                return Err(format!("the partition table had {old:?}, and has {:?}", now.partitions).into());
+            }
+        }
+        let mut left_out = Vec::new();
+        for name in others {
+            let partition = partition_named(disk, name)?;
+            left_out.push(partition.first_lba..partition.last_lba + 1);
+        }
+        left_out.sort_by_key(|run| run.start);
+        // Between the two copies of the table, but for those partitions.
+        let sectors = fs::metadata(disk)?.len() / SECTOR_SIZE as u64;
+        let (mut start, mut rest) = (TABLE_SECTORS, Vec::new());
+        for run in left_out {
+            rest.push(start..run.start);
+            start = run.end;
+        }
+        rest.push(start..sectors - TABLE_SECTORS);
+        let bytes: Vec<_> = rest.iter().map(|run| run.start * SECTOR_SIZE as u64..run.end * SECTOR_SIZE as u64).collect();
+        self.compare_bytes(disk, &format!("what lies outside of {}", others.join(", ")), &bytes)
+    }
+
+    /// Fails unless every file and every folder that the FAT volume in the partition
+    /// with the name `partition` had when the disk was made is still there and holds
+    /// the same. There can be others now. Returns how many files that were.
+    pub fn compare_files(&self, disk: &Path, partition: &str) -> Result<usize> {
+        if !self.file.is_file() {
+            return Err(format!("nothing says how {} was made", disk.display()).into());
+        }
+        let (mut folders, mut files) = (vec![String::new()], 0);
+        while let Some(folder) = folders.pop() {
+            for (name, is_dir, _) in list_guest_dir(&self.file, partition, &folder)? {
+                let path = format!("{folder}/{name}");
+                if !has_guest_path(disk, partition, &path)? {
+                    return Err(format!("{path} was on {partition:?} when the disk was made, and is gone").into());
+                }
+                if is_dir {
+                    folders.push(path);
+                } else {
+                    if read_guest_file(disk, partition, &path)? != read_guest_file(&self.file, partition, &path)? {
+                        return Err(format!("{path} on {partition:?} is not what it was when the disk was made").into());
+                    }
+                    files += 1;
+                }
+            }
+        }
+        Ok(files)
+    }
+
+    /// Fails unless `disk` holds the same as the copy at these places. `what` says
+    /// what they are.
+    fn compare_bytes(&self, disk: &Path, what: &str, places: &[Range<u64>]) -> Result<()> {
         let (mut now, mut then) = (File::open(disk)?, File::open(&self.file)?);
         let sizes = (now.metadata()?.len(), then.metadata()?.len());
         if sizes.0 != sizes.1 {
             return Err(format!("the disk had {} bytes and has {}", sizes.1, sizes.0).into());
         }
         let (mut first, mut count) = (None, 0);
-        for piece in pieces(bytes) {
+        for piece in places.iter().cloned().flat_map(pieces) {
             let (now, then) = (read_at(&mut now, &piece)?, read_at(&mut then, &piece)?);
             if now == then {
                 continue;
@@ -110,13 +184,17 @@ impl Original {
         match first {
             None => Ok(()),
             Some(sector) => {
-                let what = partition.map_or("the disk".into(), |name| format!("partition {name:?}"));
                 let differ = format!("sectors that differ: {count}, the first is sector {sector} of the disk");
                 Err(format!("{what} is not what it was when the disk was made ({differ})").into())
             }
         }
     }
 }
+
+/// The sectors that a copy of the partition table can take at either end of a disk,
+/// in units of 512 bytes: the protective one, the header and the entries on one with
+/// sectors of 4096 bytes, and fewer on others.
+const TABLE_SECTORS: u64 = 6 * 8;
 
 /// The parts of a range of bytes that are looked at one after the other.
 fn pieces(bytes: Range<u64>) -> impl Iterator<Item = Range<u64>> {
@@ -133,8 +211,10 @@ fn read_at(file: &mut File, bytes: &Range<u64>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{NothingBuilt, Small, Temporary};
+    use super::super::windows;
+    use super::super::{Contents, change_efi_partition, files, grow, make, setup, zero_sector};
     use crate::image::MadeFor;
-    use super::super::{Contents, grow, make, tests::NothingBuilt, tests::Temporary, windows, zero_sector};
     use super::*;
 
     fn write_at(disk: &Path, sector: u64, bytes: &[u8]) {
@@ -191,6 +271,48 @@ mod tests {
         grow(disk, 4).unwrap();
         let error = original.compare(disk, None).unwrap_err().to_string();
         assert_eq!(error, "the disk had 3145728 bytes and has 4194304");
+    }
+
+    #[test]
+    fn what_is_outside_of_the_partitions_that_are_named() {
+        let disk = Temporary::new("original-outside");
+        let (disk, original) = (&disk.0, Original::of(&disk.0));
+        let (efi, new) = ("EFI system partition".to_string(), "DuffOS".to_string());
+        windows::make(disk, 0, 700, b"plays another system").unwrap();
+        original.take(disk).unwrap();
+        // The same disk with DuffOS beside what was there.
+        setup::make(disk, 0, 700, 512, true, &Small).unwrap();
+        original.compare_outside(disk, &[efi.clone(), new.clone()]).unwrap();
+        assert_eq!(original.compare_files(disk, &efi).unwrap(), 2);
+        // The boot files are on the EFI partition, and the volume is new.
+        assert!(original.compare_outside(disk, std::slice::from_ref(&efi)).is_err());
+        assert!(original.compare_outside(disk, std::slice::from_ref(&new)).is_err());
+
+        // A sector of the volume of the other system, and one between two partitions.
+        let both = [efi.clone(), new];
+        for sector in [239_616 + 77, 2047] {
+            write_at(disk, sector, b"DuffOS was here");
+            let error = original.compare_outside(disk, &both).unwrap_err().to_string();
+            assert!(error.ends_with(&format!("(sectors that differ: 1, the first is sector {sector} of the disk)")), "{error}");
+            original.follow(disk, sector * 512..(sector + 1) * 512).unwrap();
+        }
+        original.compare_outside(disk, &both).unwrap();
+        let change = |path: &str| {
+            change_efi_partition(disk, |mut volume| {
+                files::change(&mut volume, |volume| volume.put(path, b"another one"))?;
+                Ok(volume)
+            })
+            .unwrap();
+        };
+        change("EFI/new.efi");
+        assert_eq!(original.compare_files(disk, &efi).unwrap(), 2);
+        change("EFI/BOOT/BOOTX64.EFI");
+        let error = original.compare_files(disk, &efi).unwrap_err().to_string();
+        assert!(error.starts_with("/EFI/BOOT/BOOTX64.EFI on "), "{error}");
+
+        // A disk that was divided anew is another one.
+        setup::make(disk, 0, 700, 512, false, &Small).unwrap();
+        assert!(original.compare_outside(disk, &both).unwrap_err().to_string().starts_with("the disk was 57494E00-"));
     }
 
     #[test]
