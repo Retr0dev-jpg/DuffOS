@@ -244,10 +244,10 @@ fn into_the_record(volume: &mut dyn FileSystem, once: Option<Once>) -> Result<Re
             return Ok(Err(Failure::Not(WhyNot::NoVersion)));
         }
     }
-    if record.once() != once {
-        record.ask_once(once);
-        volume::write_record(volume, &record)?;
-    }
+    // Also if it says so already, from a start before: a disk that does not take it now will
+    // not let the boot manager take it out either, and then it is not done.
+    record.ask_once(once);
+    volume::write_record(volume, &record)?;
     Ok(Ok(()))
 }
 
