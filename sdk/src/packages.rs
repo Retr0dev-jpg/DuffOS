@@ -23,12 +23,13 @@ use alloc::vec::Vec;
 
 use duffos_abi::Error;
 use duffos_lang::{Catalogue, Plain, Said, said, t};
+use duffos_pack::Sha256;
 use duffos_pack::install::{self, Entry, Room, System};
 #[cfg(feature = "signatures")]
 use duffos_pack::keys;
 pub use duffos_pack::install::{APPS, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
 #[cfg(feature = "signatures")]
-pub use duffos_pack::keys::{Keyring, MAX_MAKER_NAME, check_maker_name};
+pub use duffos_pack::keys::{Keyring, check_maker_name};
 pub use duffos_pack::sign::{Key, fingerprint};
 pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, has_signature};
 
@@ -225,7 +226,8 @@ const MAX_TEXTS_BYTES: u64 = 256 * 1024;
 /// in use: the package brings the texts of the program, which nobody else
 /// knows before it is installed. As it stands in the package if it has no such
 /// text, and in English: also where the user has chosen a language that the
-/// system does not have. `head` is what [`check_file`] returned.
+/// system does not have. `head` is what [`check_file`] returned, and the text is
+/// held against it: the file may be another one by now.
 pub fn about_program(path: &str, head: &Head) -> String {
     let about = &head.description.about;
     let translated = || {
@@ -234,7 +236,10 @@ pub fn about_program(path: &str, head: &Head) -> String {
         }
         let file = head.texts(look().language.tag()).filter(|file| file.size <= MAX_TEXTS_BYTES)?;
         let mut bytes = alloc::vec![0; file.size as usize];
-        let text = read_whole(path, file.offset, &mut bytes).then(|| core::str::from_utf8(&bytes).ok()).flatten()?;
+        if !read_whole(path, file.offset, &mut bytes) || Sha256::of(&bytes) != file.sum {
+            return None;
+        }
+        let text = core::str::from_utf8(&bytes).ok()?;
         Catalogue::new(duffos_lang::parse(text).0).get(about).map(String::from)
     };
     translated().unwrap_or_else(|| about.clone())
