@@ -8,7 +8,7 @@
 //! something has happened; the system asks what, and gets a number.
 //!
 //! A [`Transaction`] knows what has to be done one after the other. It does
-//! nothing itself: whoever has the registers carries out each [`Step`] and
+//! nothing itself: an [`Asker`] carries out each [`Step`] with the [`Registers`] and
 //! tells it what came of it. [`pause`] says how to wait for the controller, which
 //! takes its time, and [`Silence`] when to stop asking one that does not answer.
 
@@ -214,6 +214,95 @@ impl Silence {
     }
 }
 
+/// The two registers of a controller and the time that goes by: what an [`Asker`]
+/// needs of whoever has them.
+pub trait Registers {
+    /// What is read where the commands are written.
+    fn status(&mut self) -> u8;
+    fn write_command(&mut self, command: u8);
+    fn read_data(&mut self) -> u8;
+    fn write_data(&mut self, byte: u8);
+    /// The time since some moment.
+    fn now_us(&mut self) -> u64;
+    fn wait(&mut self, pause: Pause);
+}
+
+/// The controller did not answer in time, or was given up before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoAnswer {
+    /// This was the time after which it is given up, so that it can be said once.
+    pub given_up_now: bool,
+}
+
+/// Asks a controller, one thing after the other, until it is given up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Asker {
+    silence: Silence,
+}
+
+impl Asker {
+    pub const fn new() -> Self {
+        Self { silence: Silence::new() }
+    }
+
+    /// Whether it is not asked any more.
+    pub const fn has_given_up(&self) -> bool {
+        self.silence.is_given_up()
+    }
+
+    /// Carries out a transaction: what was read, or 0 after a write. After the
+    /// controller was given up that is over at once, and its registers are left alone.
+    pub fn carry_out(&mut self, registers: &mut impl Registers, transaction: Transaction) -> Result<u8, NoAnswer> {
+        if self.has_given_up() {
+            return Err(NoAnswer { given_up_now: false });
+        }
+        let answer = carry_out(registers, transaction);
+        match answer {
+            Some(byte) => {
+                self.silence.answered();
+                Ok(byte)
+            }
+            None => Err(self.no_answer()),
+        }
+    }
+
+    /// The controller could not even be asked, because the firmware talks to it without
+    /// an end. That counts as if it had not answered.
+    pub fn no_answer(&mut self) -> NoAnswer {
+        NoAnswer { given_up_now: self.silence.did_not_answer() }
+    }
+
+    /// Whether the controller says that something has happened. Then a
+    /// [`Transaction::query`] is due, and after it this has to be asked again.
+    pub fn has_news(&self, registers: &mut impl Registers) -> bool {
+        !self.has_given_up() && registers.status() & status::EVENT != 0
+    }
+}
+
+/// Does one step after the other. `None` if the controller does not answer.
+fn carry_out(registers: &mut impl Registers, mut transaction: Transaction) -> Option<u8> {
+    let began = registers.now_us();
+    let mut answer = None;
+    loop {
+        match transaction.next(answer.take()) {
+            Step::Done(byte) => return Some(byte),
+            Step::WriteCommand(command) => registers.write_command(command),
+            Step::WriteData(byte) => registers.write_data(byte),
+            Step::ReadData => answer = Some(registers.read_data()),
+            Step::ReadStatusUntil { set, clear } => {
+                answer = loop {
+                    let status = registers.status();
+                    if status & set == set && status & clear == 0 {
+                        break Some(status);
+                    }
+                    let since = registers.now_us().saturating_sub(began);
+                    registers.wait(pause(since)?);
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,7 +415,7 @@ mod tests {
             self.taken.clear();
         }
 
-        fn write(&mut self, byte: u8, is_command: bool) {
+        fn take(&mut self, byte: u8, is_command: bool) {
             assert_eq!(self.status & status::INPUT_FULL, 0, "it has not taken the last one yet");
             if is_command {
                 self.taken.clear();
@@ -336,39 +425,44 @@ mod tests {
             self.begin(Work::Taking);
         }
 
-        fn read(&mut self) -> u8 {
+        /// Asks it once. `None`: no answer.
+        fn run(&mut self, transaction: Transaction) -> Option<u8> {
+            Asker::new().carry_out(self, transaction).ok()
+        }
+    }
+
+    impl Registers for Controller {
+        fn status(&mut self) -> u8 {
+            self.go_on();
+            self.looks += 1;
+            self.status
+        }
+
+        fn write_command(&mut self, command: u8) {
+            self.take(command, true);
+        }
+
+        fn read_data(&mut self) -> u8 {
             self.status &= !status::OUTPUT_FULL;
             self.output
         }
 
-        /// Carries out a transaction, as the kernel does. `None`: no answer.
-        fn run(&mut self, mut transaction: Transaction) -> Option<u8> {
-            let began = self.now_us;
-            let mut answer = None;
-            loop {
-                let step = transaction.next(answer.take());
-                match step {
-                    Step::Done(value) => return Some(value),
-                    Step::WriteCommand(command) => self.write(command, true),
-                    Step::WriteData(byte) => self.write(byte, false),
-                    Step::ReadData => answer = Some(self.read()),
-                    Step::ReadStatusUntil { set, clear } => loop {
-                        self.go_on();
-                        self.looks += 1;
-                        if self.status & set == set && self.status & clear == 0 {
-                            answer = Some(self.status);
-                            break;
-                        }
-                        self.now_us += match pause(self.now_us - began)? {
-                            Pause::StallUs(us) => u64::from(us),
-                            Pause::SleepMs(ms) => {
-                                self.sleeps += 1;
-                                1000 * u64::from(ms)
-                            }
-                        };
-                    },
+        fn write_data(&mut self, byte: u8) {
+            self.take(byte, false);
+        }
+
+        fn now_us(&mut self) -> u64 {
+            self.now_us
+        }
+
+        fn wait(&mut self, pause: Pause) {
+            self.now_us += match pause {
+                Pause::StallUs(us) => u64::from(us),
+                Pause::SleepMs(ms) => {
+                    self.sleeps += 1;
+                    1000 * u64::from(ms)
                 }
-            }
+            };
         }
     }
 
@@ -446,18 +540,44 @@ mod tests {
         // Nobody drives the lines, so all bits are 1.
         let mut nobody = Controller::new(1);
         (nobody.status, nobody.works_for) = (0xff, 0);
-        let mut silence = Silence::new();
-        for (count, given_up) in [(1, false), (2, false), (3, true)] {
-            assert!(!silence.is_given_up());
-            assert_eq!(nobody.run(Transaction::read(1)), None);
-            assert_eq!(silence.did_not_answer(), given_up, "{count}");
+        let mut asker = Asker::new();
+        // All of its bits are 1, and that is news, too.
+        assert!(asker.has_news(&mut nobody));
+        for given_up_now in [false, false, true] {
+            assert!(!asker.has_given_up());
+            assert_eq!(asker.carry_out(&mut nobody, Transaction::read(1)), Err(NoAnswer { given_up_now }));
         }
-        assert!(silence.is_given_up());
+        assert!(asker.has_given_up() && !asker.has_news(&mut nobody));
         assert_eq!(nobody.now_us / 1000, 3 * LONGEST_US / 1000);
-        // That is said once, and nothing changes it.
-        assert!(!silence.did_not_answer());
+        // From here on it takes no time any more, and is not said again.
+        let looks = nobody.looks;
+        for _ in 0..1000 {
+            assert_eq!(asker.carry_out(&mut nobody, Transaction::write(1, 2)), Err(NoAnswer { given_up_now: false }));
+        }
+        assert_eq!((nobody.now_us / 1000, nobody.looks), (3 * LONGEST_US / 1000, looks));
+        // Not even an answer would change it.
+        (nobody.status, nobody.works_for) = (0, u32::MAX);
+        assert!(asker.carry_out(&mut nobody, Transaction::read(1)).is_err());
+        let mut silence = asker.silence;
         silence.answered();
         assert!(silence.is_given_up());
+    }
+
+    #[test]
+    fn one_that_answers_now_and_then_is_kept() {
+        let mut controller = Controller::new(20);
+        let mut asker = Asker::new();
+        for _ in 0..50 {
+            controller.works_for = 0;
+            assert_eq!(asker.carry_out(&mut controller, Transaction::read(9)), Err(NoAnswer { given_up_now: false }));
+            assert!(asker.carry_out(&mut controller, Transaction::read(9)).is_err());
+            controller.works_for = u32::MAX;
+            assert_eq!(asker.carry_out(&mut controller, Transaction::read(9)), Ok(in_memory(9)));
+        }
+        assert!(!asker.has_given_up());
+        // It is not to be had for whatever reason.
+        assert!(!asker.no_answer().given_up_now && !asker.no_answer().given_up_now && asker.no_answer().given_up_now);
+        assert!(asker.has_given_up());
     }
 
     #[test]
@@ -476,9 +596,10 @@ mod tests {
         controller.in_the_middle = Some(0x1d);
         assert_eq!(controller.run(Transaction::read(0x40)), Some(in_memory(0x40)));
         controller.happens(0x2a);
+        let mut asker = Asker::new();
         let mut events = Vec::new();
-        while controller.status & status::EVENT != 0 {
-            events.push(controller.run(Transaction::query()).unwrap());
+        while asker.has_news(&mut controller) {
+            events.push(asker.carry_out(&mut controller, Transaction::query()).unwrap());
         }
         assert_eq!(events, [0x1d, 0x2a]);
         // Whoever asks although nothing has happened hears so.

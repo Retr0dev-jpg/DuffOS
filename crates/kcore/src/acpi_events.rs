@@ -290,7 +290,7 @@ impl Flood {
 /// Why nobody listens to an event any more.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Annoyance {
-    /// It came [`Patience::MOST`] times within [`Patience::WITHIN_MS`].
+    /// It came [`Patience::MOST`] times or more within [`Patience::WITHIN_MS`].
     TooOften,
     /// The method for it was cut off, [`Patience::CUT_OFF`] times in a row.
     NeverEnds,
@@ -313,11 +313,24 @@ impl Default for Patience {
 
 impl Patience {
     pub const MOST: u32 = 100;
+    /// The same for the event of an embedded controller, which stands for many: each
+    /// key of the keyboard for the brightness and the sound is one of them, thirty
+    /// times a second for as long as it is held, and each can interrupt more than once.
+    pub const MOST_OF_CONTROLLER: u32 = 1_000;
     pub const WITHIN_MS: u64 = 10_000;
     pub const CUT_OFF: u8 = 3;
 
     pub const fn new() -> Self {
-        Self { flood: Flood::new(Self::MOST, Self::WITHIN_MS), cut_off: 0 }
+        Self::with(Self::MOST)
+    }
+
+    /// That with an embedded controller.
+    pub const fn with_controller() -> Self {
+        Self::with(Self::MOST_OF_CONTROLLER)
+    }
+
+    const fn with(most: u32) -> Self {
+        Self { flood: Flood::new(most, Self::WITHIN_MS), cut_off: 0 }
     }
 
     /// It has come again, at `now_ms`.
@@ -418,6 +431,11 @@ mod tests {
         assert_eq!((1..=100).map(|now| patience.came(now)).filter(Option::is_some).count(), 1);
         assert_eq!(patience.came(200), Some(Annoyance::TooOften));
         assert_eq!(patience.came(20_000), None);
+        // Thirty times a second, three interrupts each: somebody makes it brighter.
+        let mut patience = Patience::with_controller();
+        assert!((0..60_000).step_by(11).all(|now| patience.came(now).is_none()));
+        let mut patience = Patience::with_controller();
+        assert_eq!((0..5_000).find(|&now| patience.came(now).is_some()), Some(999));
     }
 
     #[test]
