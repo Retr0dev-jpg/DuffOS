@@ -4,7 +4,8 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::{Description, build, head};
+use crate::sign::{key_text, public_key, sign_package};
+use crate::{Description, SIGNED_FORMAT, build, head, read_head};
 
 // --- A system in memory -----------------------------------------------------------
 
@@ -338,6 +339,33 @@ fn clock_2() -> Vec<u8> {
     )
 }
 
+/// Makers, by their secret keys.
+const ANNA: [u8; 32] = [7; 32];
+const BRUNO: [u8; 32] = [8; 32];
+const EVE: [u8; 32] = [9; 32];
+
+/// The package signed by these, one after the other.
+fn signed(package: Vec<u8>, by: &[&[u8; 32]]) -> Vec<u8> {
+    by.iter().fold(package, |package, secret| sign_package(&package, secret).unwrap())
+}
+
+/// The keys that count: the user trusts Anna.
+fn keys() -> Keyring {
+    let mut keys = Keyring::of_the_system(false);
+    let anna = public_key(&ANNA);
+    keys.add(&crate::keys::file_name(&anna), &crate::keys::file_text("Anna's programs", &anna)).unwrap();
+    keys
+}
+
+/// What [`super::check`] says with those keys.
+fn check(
+    system: &mut impl System,
+    len: u64,
+    read: impl FnMut(u64, &mut [u8]) -> bool,
+) -> Result<(Head, Plan), Refusal> {
+    super::check(system, &keys(), len, read)
+}
+
 fn reader(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
     move |offset, into| {
         let start = offset as usize;
@@ -398,6 +426,7 @@ fn a_package_is_installed_whole() {
             version: "1.0.0".into(),
             folder: "/Apps/Clock".into(),
             program: "/Apps/Clock/clock.app".into(),
+            key: None,
         }]
     );
     assert_eq!(recover(&mut fake), Ok(Recovered::Nothing));
@@ -645,6 +674,15 @@ fn an_update_that_is_cut_off_leaves_the_old_version_whole() {
     let before = with_clock_1();
     let (undone, done) = cut_at_every_step(&before, &clock_2());
     assert!(undone > 30 && done >= 2, "{undone} undone, {done} done");
+    // The same when one of them, or both, are signed: the key goes and comes back
+    // with the version.
+    let clock_2 = signed(clock_2(), &[&ANNA]);
+    let (undone, done) = cut_at_every_step(&before, &clock_2);
+    assert!(undone > 30 && done >= 2, "{undone} undone, {done} done");
+    let mut signed_before = Fake::new();
+    put_on(&mut signed_before, &signed(clock_1(), &[&ANNA])).unwrap();
+    let (undone, done) = cut_at_every_step(&signed_before, &clock_2);
+    assert!(undone > 30 && done >= 2, "{undone} undone, {done} done");
     // The same when the program moves to a folder of another name.
     let (undone, done) = cut_at_every_step(&before, &package("clock", "Clock Pro", "2.0.0", &[("notes.txt", b"new")]));
     assert!(undone > 20 && done >= 2, "{undone} undone, {done} done");
@@ -652,7 +690,11 @@ fn an_update_that_is_cut_off_leaves_the_old_version_whole() {
 
 #[test]
 fn putting_right_can_be_cut_off_too() {
-    for (before, package) in [(Fake::new(), clock_1()), (with_clock_1(), clock_2())] {
+    for (before, package) in [
+        (Fake::new(), signed(clock_1(), &[&EVE])),
+        (with_clock_1(), clock_2()),
+        (with_clock_1(), signed(clock_2(), &[&ANNA])),
+    ] {
         let mut after = before.clone();
         put_on(&mut after, &package).unwrap();
         let steps = after.steps - before.steps;
@@ -860,6 +902,7 @@ fn the_journal_is_read_as_it_was_written() {
             version: "1.0.0".into(),
             folder: "/Apps/Clock".into(),
             program: "/Apps/Clock/clock.app".into(),
+            key: None,
         }),
     };
     assert_eq!(Journal::parse(&update.text()), Some(update.clone()));
@@ -869,9 +912,19 @@ fn the_journal_is_read_as_it_was_written() {
             program: String::new(),
             ..old
         }),
-        ..update
+        ..update.clone()
     };
     assert_eq!(Journal::parse(&unlisted.text()), Some(unlisted));
+    // It was not signed, so there is no line a system from before would stumble over.
+    assert!(!update.text().contains("key"));
+    let was_signed = Journal {
+        old: update.old.clone().map(|old| Installed {
+            key: Some(key_text(&public_key(&ANNA))),
+            ..old
+        }),
+        ..update
+    };
+    assert_eq!(Journal::parse(&was_signed.text()), Some(was_signed));
 }
 
 #[test]
@@ -938,4 +991,197 @@ fn the_room_a_package_needs_counts_whole_pieces() {
     let many = build(&description("clock", "Clock", "1.0.0"), &files).unwrap();
     let entries = 2 + 2 + 40 * 4;
     assert_eq!(needs_bytes(&head_of(&many), 512), 41 * 512 + (entries * 32u64).div_ceil(512) * 512 + RESERVE_BYTES);
+}
+
+// --- Whose a program is -----------------------------------------------------------
+
+/// The registry's word for who has signed the Clock.
+fn key_of_the_clock(fake: &Fake) -> Option<String> {
+    fake.key("system/installed/clock/key").map(String::from)
+}
+
+#[test]
+fn the_registry_remembers_who_has_signed() {
+    let key = |secret| Some(key_text(&public_key(secret)));
+    let mut fake = Fake::new();
+    let package = signed(clock_1(), &[&ANNA]);
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    assert_eq!(plan.maker.to_string(), "Anna's programs (fe81 2c12 f3ab 4ce6)");
+    assert_eq!(plan.needs_bytes, needs_bytes(&read_head(clock_1().len() as u64, reader(&clock_1())).unwrap(), 512));
+    install(&mut fake, &head, &plan, reader(&package), |_, _| {}).unwrap();
+    assert_eq!(key_of_the_clock(&fake), key(&ANNA));
+    assert_eq!(installed(&mut fake)[0].key, key(&ANNA));
+    assert_eq!(fake.registry.len(), 5);
+    // The next version, also with somebody else's name beside it: it stays hers.
+    for package in [signed(clock_2(), &[&ANNA]), signed(clock_2(), &[&EVE, &ANNA]), signed(clock_1(), &[&ANNA, &EVE])] {
+        let plan = put_on(&mut fake, &package).unwrap();
+        assert_eq!(plan.maker.key(), Some(&public_key(&ANNA)));
+        assert_eq!(key_of_the_clock(&fake), key(&ANNA));
+    }
+    // With the program goes what was known of it, and somebody else may come.
+    assert_eq!(uninstall(&mut fake, "clock").unwrap().program.key, key(&ANNA));
+    assert!(fake.registry.is_empty());
+    put_on(&mut fake, &signed(clock_2(), &[&EVE])).unwrap();
+    assert_eq!(key_of_the_clock(&fake), key(&EVE));
+
+    // What nobody has signed becomes the first one's who does.
+    let mut fake = with_clock_1();
+    assert_eq!(key_of_the_clock(&fake), None);
+    put_on(&mut fake, &clock_2()).unwrap();
+    assert_eq!(key_of_the_clock(&fake), None);
+    put_on(&mut fake, &signed(clock_2(), &[&EVE])).unwrap();
+    assert_eq!(key_of_the_clock(&fake), key(&EVE));
+}
+
+#[test]
+fn a_program_is_not_replaced_by_that_of_another_maker() {
+    let of = |by: &[&[u8; 32]]| {
+        let mut fake = Fake::new();
+        put_on(&mut fake, &signed(clock_1(), by)).unwrap();
+        fake
+    };
+    let is_other = |refusal: &Refusal| matches!(refusal, Refusal::OtherMaker { .. });
+    let (anna, eve) = (of(&[&ANNA]), of(&[&EVE]));
+    let said = refused(&anna, &clock_2(), is_other);
+    assert_eq!(
+        said,
+        "Clock was signed by Anna's programs (fe81 2c12 f3ab 4ce6), and this package is not. Uninstall Clock first if you want this one"
+    );
+    refused(&anna, &signed(clock_2(), &[&EVE]), is_other);
+    // However well known: Eve's program is not Anna's to replace.
+    let said = refused(&eve, &signed(clock_2(), &[&ANNA]), is_other);
+    assert!(said.starts_with("Clock was signed by somebody unknown ("), "{said}");
+    refused(&eve, &signed(clock_2(), &[&ANNA, &BRUNO]), is_other);
+    // Whoever signs beside the maker has not become the maker.
+    let both = of(&[&ANNA, &EVE]);
+    refused(&both, &signed(clock_2(), &[&EVE]), is_other);
+    // Another name for the program changes nothing: it goes by its id.
+    refused(&anna, &package("clock", "Clock Pro", "2.0.0", &[]), is_other);
+}
+
+#[test]
+fn a_key_in_the_registry_that_is_none_opens_nothing() {
+    let ours = signed(clock_2(), &[&ANNA]);
+    for held in ["", "ed25519", "anna", "ed25519 0000", "#17", "#"] {
+        let mut fake = with_clock_1();
+        fake.set("system/installed/clock/Key", held).unwrap();
+        for package in [&clock_2(), &ours] {
+            let said = refused(&fake, package, |refusal| {
+                *refusal == Refusal::OtherMaker { name: "Clock".into(), maker: None }
+            });
+            assert_eq!(
+                said,
+                "Clock was signed, and by whom cannot be read any more. Uninstall Clock first if you want this one"
+            );
+        }
+        // Taking it off is the way out.
+        uninstall(&mut fake, "clock").unwrap();
+        assert!(fake.registry.is_empty());
+        put_on(&mut fake, &ours).unwrap();
+    }
+}
+
+#[test]
+fn a_wrong_signature_is_worse_than_none() {
+    let fake = Fake::new();
+    let good = signed(clock_1(), &[&ANNA, &EVE]);
+    let head = read_head(good.len() as u64, reader(&good)).unwrap();
+    let files = good.len() - head.bytes as usize;
+    // The last byte of either signature, and a key that is another one's.
+    for at in [files - 1, files - 96 - 1, files - 96, files - 2 * 96] {
+        let mut wrong = good.clone();
+        wrong[at] ^= 1;
+        let said = refused(&fake, &wrong, |refusal| *refusal == Refusal::WrongSignature);
+        assert_eq!(said, "its signature is wrong: it was changed after it was signed, or it is damaged");
+    }
+    // Whoever changes the program and puts all the sums right has no signature
+    // for it.
+    let other = package("clock", "Clock", "1.0.0", &[("docs/notes.txt", b"Something else.\n")]);
+    let theirs = signed(other, &[&EVE]);
+    let mut forged = theirs.clone();
+    let head = read_head(theirs.len() as u64, reader(&theirs)).unwrap();
+    let place = theirs.len() - head.bytes as usize - 96;
+    let hers = read_head(good.len() as u64, reader(&good)).unwrap().signatures[0];
+    forged[place..place + 32].copy_from_slice(&hers.key);
+    forged[place + 32..place + 96].copy_from_slice(&hers.bytes);
+    refused(&fake, &forged, |refusal| *refusal == Refusal::WrongSignature);
+}
+
+/// Whatever is changed in a signed package, it is not taken for the package its
+/// maker has signed.
+#[test]
+fn no_byte_of_a_signed_package_can_be_another() {
+    let good = signed(package("clock", "Clock", "1.0.0", &[("a.txt", b"some words")]), &[&ANNA]);
+    let mut fake = Fake::new();
+    let taken = |fake: &mut Fake, package: &[u8]| check(fake, package.len() as u64, reader(package)).is_ok();
+    assert!(taken(&mut fake, &good));
+    for at in 0..good.len() {
+        for change in [0x01, 0x80, 0xff] {
+            let mut changed = good.clone();
+            changed[at] ^= change;
+            assert!(!taken(&mut fake, &changed), "byte {at} changed by {change:#x}");
+        }
+        assert!(!taken(&mut fake, &good[..at]), "cut after {at} bytes");
+    }
+    assert!(!taken(&mut fake, &[&good[..], b"!"].concat()));
+}
+
+/// The head is the only thing that is signed, so it has to be held against
+/// everything else: a head that was signed and lies.
+#[test]
+fn a_signed_head_that_says_something_else_than_its_files_is_refused() {
+    let fake = Fake::new();
+    let program = program("clock", "Clock", "1.0.0", true);
+    let text = crate::description_text(&description("clock", "Clock", "1.0.0"));
+    let lying = |files: &[(&str, u64, crate::Sum)], bytes: &[u8]| {
+        let mut head = head(&text, files);
+        head.truncate(head.len() - 32);
+        head[8..12].copy_from_slice(&SIGNED_FORMAT.to_le_bytes());
+        let sum = Sha256::of(&head);
+        let signature = crate::sign::sign(&ANNA, crate::Kind::Package, &sum);
+        [&head, &sum[..], &crate::sign::block(&[signature]), bytes].concat()
+    };
+    let size = program.len() as u64;
+    let honest = lying(&[("clock.app", size, Sha256::of(&program))], &program);
+    assert!(check(&mut fake.clone(), honest.len() as u64, reader(&honest)).is_ok());
+    let wrong_sum = lying(&[("clock.app", size, [0; 32])], &program);
+    refused(&fake, &wrong_sum, |refusal| matches!(refusal, Refusal::Package(PackError::FileSum { .. })));
+    let wrong_size = lying(&[("clock.app", size - 1, Sha256::of(&program))], &program);
+    refused(&fake, &wrong_size, |refusal| matches!(refusal, Refusal::Package(PackError::Length { .. })));
+    let wrong_place = lying(&[("clock.app", size, Sha256::of(&program)), ("../x", 0, Sha256::of(b""))], &program);
+    refused(&fake, &wrong_place, |refusal| matches!(refusal, Refusal::Package(PackError::Name { .. })));
+}
+
+/// The user looks at the question for as long as they like. If somebody else has
+/// changed what is installed by then, nobody has asked whose it is.
+#[test]
+fn what_is_installed_is_looked_at_once_more_before_it_is_replaced() {
+    let package = signed(clock_2(), &[&EVE]);
+    let mut fake = Fake::new();
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    put_on(&mut fake, &signed(clock_1(), &[&ANNA])).unwrap();
+    let before = fake.clone();
+    let error = install(&mut fake, &head, &plan, reader(&package), |_, _| {}).unwrap_err();
+    assert_eq!(error.to_string(), "Another program was installed or taken off meanwhile. Nothing was changed");
+    assert_eq!(fake.state(), before.state());
+    // The same the other way round: it was hers when it was asked, and it is gone.
+    let package = signed(clock_2(), &[&ANNA]);
+    let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
+    uninstall(&mut fake, "clock").unwrap();
+    assert!(matches!(install(&mut fake, &head, &plan, reader(&package), |_, _| {}), Err(InstallError::Undone(_))));
+    assert!(fake.registry.is_empty());
+}
+
+/// The package is read twice: when it is checked, and when it is installed. The
+/// second time it is held against the head from the first.
+#[test]
+fn another_package_in_the_place_of_the_one_that_was_checked_is_not_installed() {
+    let good = signed(clock_1(), &[&ANNA]);
+    let other = signed(package("clock", "Clock", "1.0.0", &[("docs/notes.txt", b"The first Version.\n"), ("only-in-1.txt", b"old")]), &[&EVE]);
+    assert_eq!(good.len(), other.len());
+    let mut fake = Fake::new();
+    let (head, plan) = check(&mut fake, good.len() as u64, reader(&good)).unwrap();
+    let error = install(&mut fake, &head, &plan, reader(&other), |_, _| {}).unwrap_err();
+    assert_eq!(error.to_string(), "The package changed while it was read (docs/notes.txt). Nothing was changed");
+    assert!(fake.registry.is_empty());
 }

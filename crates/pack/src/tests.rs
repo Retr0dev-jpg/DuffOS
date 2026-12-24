@@ -143,9 +143,11 @@ fn what_is_no_package_is_told_apart() {
     assert!(!has_signature(b"DUFFPKG"));
     assert!(!has_signature(b"duffpkg\n and more"));
     // Another version of the format.
-    let mut package = package();
-    package[8] = 2;
-    assert_eq!(read(&package), Err(PackError::Format(2)));
+    for format in [0, 3] {
+        let mut package = package();
+        package[8] = format;
+        assert_eq!(read(&package), Err(PackError::Format(format.into())));
+    }
     // A file that cannot be read.
     assert_eq!(read_head(100, |_, _| false), Err(PackError::Unreadable));
 }

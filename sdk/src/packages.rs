@@ -7,9 +7,13 @@
 //! and the keys that tell of them are the system's, and any other program
 //! is refused at the first change.
 //!
+//! A program that installs others needs the feature `signatures`: nothing is
+//! installed without a look at who has signed it.
+//!
 //! ```ignore
 //! let mut here = packages::Here;
-//! let (head, plan) = packages::check_file(&mut here, "/Home/clock-1.0.0.duff")?;
+//! let (keys, _) = packages::known_makers();
+//! let (head, plan) = packages::check_file(&mut here, "/Home/clock-1.0.0.duff", &keys)?;
 //! packages::install_file(&mut here, "/Home/clock-1.0.0.duff", &head, &plan, |_, _| {})?;
 //! ```
 
@@ -19,9 +23,14 @@ use alloc::vec::Vec;
 
 use duffos_abi::Error;
 use duffos_lang::{Catalogue, Plain, Said, said, t};
-use duffos_pack::install::{self, Entry, Failure, Room, System};
-pub use duffos_pack::install::{APPS, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
-pub use duffos_pack::{Description, ENDING, Head, PackError, has_signature};
+use duffos_pack::install::{self, Entry, Room, System};
+#[cfg(feature = "signatures")]
+use duffos_pack::keys;
+pub use duffos_pack::install::{APPS, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
+#[cfg(feature = "signatures")]
+pub use duffos_pack::keys::{Keyring, MAX_MAKER_NAME, check_maker_name};
+pub use duffos_pack::sign::{Key, fingerprint};
+pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, has_signature};
 
 use crate::appearance::look;
 use crate::registry::{self, Value};
@@ -143,13 +152,70 @@ fn read_whole(path: &str, offset: u64, into: &mut [u8]) -> bool {
 }
 
 /// Reads the package in the file at `path` and says whether it can be
-/// installed, and what installing it will do. Nothing is changed.
-pub fn check_file(here: &mut Here, path: &str) -> Result<(Head, Plan), Refusal> {
+/// installed, and what installing it will do. Nothing is changed. `keys` are those
+/// that count here ([`known_makers`]).
+#[cfg(feature = "signatures")]
+pub fn check_file(here: &mut Here, path: &str, keys: &Keyring) -> Result<(Head, Plan), Refusal> {
     let found = fs::metadata(path).map_err(|error| Refusal::System(failed(t!("{path} cannot be read: {error}"), path, error)))?;
     if found.is_folder {
         return Err(Refusal::Package(PackError::NotAPackage(t!("it is a folder"))));
     }
-    install::check(here, found.size, |offset, into| read_whole(path, offset, into))
+    install::check(here, keys, found.size, |offset, into| read_whole(path, offset, into))
+}
+
+/// The most files that are read in the folder with the keys of makers.
+#[cfg(feature = "signatures")]
+const MAX_KEY_FILES: usize = 100;
+
+/// The makers this computer has a name for: those that the system comes with, and
+/// those that a user has said to trust ([`trust`]). A file with a key that is not
+/// what it has to be is not believed; it is in the list, with the reason, for the
+/// log.
+#[cfg(feature = "signatures")]
+pub fn known_makers() -> (Keyring, Vec<(String, &'static str)>) {
+    let mut known = Keyring::of_the_system(crate::env::is_test());
+    let mut left_out = Vec::new();
+    let files = match fs::list(keys::FOLDER) {
+        Ok(files) => files,
+        Err(error) => {
+            // The folder is there from the first maker on.
+            if error != Error::NotFound {
+                left_out.push((String::from(keys::FOLDER), "the folder cannot be read"));
+            }
+            return (known, left_out);
+        }
+    };
+    for (index, file) in files.into_iter().filter(|entry| !entry.is_folder).enumerate() {
+        let path = format!("{}/{}", keys::FOLDER, file.name);
+        let mut read = || {
+            if index >= MAX_KEY_FILES {
+                return Err("there are too many files in this folder");
+            }
+            if file.size > keys::MAX_FILE_BYTES as u64 {
+                return Err("it is too long");
+            }
+            let bytes = fs::read(&path).map_err(|_| "it cannot be read")?;
+            let text = core::str::from_utf8(&bytes).map_err(|_| "it is not text")?;
+            known.add(&file.name, text)
+        };
+        if let Err(why) = read() {
+            left_out.push((path, why));
+        }
+    }
+    (known, left_out)
+}
+
+/// From now on the holder of `key` is known on this computer, under this name
+/// ([`check_maker_name`]): their packages are no longer those of somebody unknown.
+/// It is what a user has said, and an administrator.
+#[cfg(feature = "signatures")]
+pub fn trust(name: &str, key: &Key) -> Result<(), Failure> {
+    let here = &mut Here;
+    if here.find(keys::FOLDER)?.is_none() {
+        here.create_dir(keys::FOLDER)?;
+    }
+    here.write(&format!("{}/{}", keys::FOLDER, keys::file_name(key)), keys::file_text(name, key).as_bytes(), false)?;
+    here.sync()
 }
 
 /// The longest file of texts that is read out of a package.

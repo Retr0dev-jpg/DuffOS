@@ -16,6 +16,8 @@ gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot", 
 float = ["dep:libm"]
 # For a program that fetches something from the web, encrypted or not.
 web = ["dep:duffos-fetch", "dep:duffos-tls"]
+# For a program that installs others: checking who has signed a package.
+signatures = ["duffos-pack/signatures"]
 
 [dependencies]
 duffos-abi = { path = "../crates/abi" }

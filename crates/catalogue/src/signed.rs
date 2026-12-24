@@ -1,11 +1,13 @@
 //! The proof that a catalogue is from somebody who may make one.
 
-use duffos_pack::{Sha256, Sum};
+use duffos_pack::keys::Keyring;
+use duffos_pack::sign::read_block;
+use duffos_pack::{Kind, Maker, Sha256, Sum};
 
 use crate::read::{MAX_BYTES, Refused};
 
-/// The keys that count for a catalogue, and how a signature is checked. The
-/// calculation is that of the packages and is not repeated here.
+/// The keys that count for a catalogue, and how a signature is checked: those of
+/// this computer ([`Keyring`]), with the calculation of the packages.
 pub trait Keys {
     /// Whether `block`, which is the file `catalogue.sig` as it came, has a good
     /// signature for the catalogue with this sum, made with a key that may sign
@@ -13,6 +15,16 @@ pub trait Keys {
     /// not count. The block comes from the network as everything does, and can be
     /// of any length and hold anything.
     fn vouch(&self, sum: &Sum, block: &[u8]) -> bool;
+}
+
+/// Every signature of the block has to be right, and one of them has to be of a key
+/// that this computer knows and that may sign catalogues. The keys a user has
+/// added may not.
+impl Keys for Keyring {
+    fn vouch(&self, sum: &Sum, block: &[u8]) -> bool {
+        read_block(block)
+            .is_ok_and(|signatures| matches!(self.maker(Kind::Catalogue, sum, &signatures), Ok(Maker::Known { .. })))
+    }
 }
 
 /// The text of a catalogue whose signature was found good.

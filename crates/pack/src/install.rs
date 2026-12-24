@@ -9,11 +9,21 @@
 //! system/installed/clock/name = Clock
 //! system/installed/clock/version = 1.0.0
 //! system/installed/clock/folder = /Apps/Clock
+//! system/installed/clock/key = ed25519 9c1f...
 //! ```
 //!
 //! The first key is what puts the program into the Menu
-//! ([`duffos_registry::programs`]); the other three are what the system
-//! needs to take the program off again.
+//! ([`duffos_registry::programs`]); the next three are what the system
+//! needs to take the program off again. The last one is there if the package
+//! was signed, and says with which key.
+//!
+//! # A program stays its maker's
+//!
+//! Whoever has a program of one maker, with everything it keeps, is not to get
+//! that of another one in its place. So once a package was signed, only a package
+//! that the same maker has signed replaces it: not one of somebody else, however
+//! well known, and not one that nobody has signed. [`check`] is the one place
+//! where that is decided, whoever asks it to install something.
 //!
 //! # Nothing is written before everything was checked
 //!
@@ -52,11 +62,13 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::fmt;
 
-use duffos_exe::NoteError;
-use duffos_lang::{Plain, Said, Say, Speaker, said, say};
+use duffos_lang::{Name, Plain, Said, Say, Speaker, said, say};
 use duffos_registry::programs;
 
-use crate::{Head, PackError, Sha256, check_program_name, check_sum, compare_versions, is_id, read_head};
+#[cfg(any(test, feature = "signatures"))]
+use crate::keys::Keyring;
+use crate::sign::{self, Maker};
+use crate::{Head, PackError, Sha256, check_program_name, is_id};
 
 /// The folder the programs are installed in, each in a folder of its own.
 pub const APPS: &str = "/Apps";
@@ -151,6 +163,9 @@ pub struct Installed {
     pub folder: String,
     /// The file the Menu starts; empty if the registry names none.
     pub program: String,
+    /// The key its package was signed with, as the registry has it
+    /// ([`sign::read_key`]); nothing if it was not signed.
+    pub key: Option<String>,
 }
 
 fn installed_key(id: &str, what: &str) -> String {
@@ -184,6 +199,11 @@ fn below<'a>(key: &'a str, branch: &str) -> Option<&'a str> {
     start.eq_ignore_ascii_case(branch).then(|| &key[branch.len()..])?.strip_prefix('/')
 }
 
+/// Whether `key` is the one called `name` right below `branch`.
+fn is_named(key: &str, branch: &str, name: &str) -> bool {
+    below(key, branch).is_some_and(|rest| rest.eq_ignore_ascii_case(name))
+}
+
 /// The programs that are installed, in the order of their names. A program
 /// of which the registry does not say everything is not among them.
 pub fn installed(system: &mut impl System) -> Vec<Installed> {
@@ -207,12 +227,19 @@ pub fn installed(system: &mut impl System) -> Vec<Installed> {
             "name" => found[index].name = value,
             "version" => found[index].version = value,
             "folder" => found[index].folder = value,
+            "key" => found[index].key = Some(value),
             _ => {}
         }
     }
     found.retain(|program| !program.name.is_empty() && !program.version.is_empty() && is_program_folder(&program.folder));
     for program in &mut found {
         program.program = system.value(&programs::key_of(&program.id)).unwrap_or_default();
+        // A value that is no text says all the same that the program was signed. It is
+        // the key of nobody, so nobody replaces the program.
+        if program.key.is_none() {
+            let own = format!("{INSTALLED}/{}", program.id);
+            program.key = system.keys(&own).iter().any(|key| is_named(key, &own, "key")).then(String::new);
+        }
     }
     found.sort_by_key(|program| program.name.to_lowercase());
     found
@@ -231,12 +258,18 @@ pub fn installed_one(system: &mut impl System, id: &str) -> Option<Installed> {
 pub enum Refusal {
     /// The file is no package, or a damaged one.
     Package(PackError),
+    /// It is signed, and a signature is not one of what is in it.
+    WrongSignature,
     /// The program in it is none, or not the one the package describes.
     Program(Said),
     /// Its id is the one of a program of the system.
     OfTheSystem(String),
     /// The registry names a file for its id, and no package put it there.
     Registered { id: String, file: String },
+    /// The program `name` that is installed was signed by `maker`, and this
+    /// package was not. It is not known who it was if the registry has no key
+    /// that can be read.
+    OtherMaker { name: String, maker: Option<Maker> },
     /// The folder it would be installed in is something else's.
     FolderTaken(String),
     /// The volume has not enough room.
@@ -256,6 +289,9 @@ impl Say for Refusal {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
             Refusal::Package(error) => error.say(to),
+            Refusal::WrongSignature => {
+                say!(to, "its signature is wrong: it was changed after it was signed, or it is damaged")
+            }
             Refusal::Program(why) => say!(to, "the program in it cannot be used: {why}", why = why),
             Refusal::OfTheSystem(id) => {
                 say!(to, "its program calls itself \"{id}\", which is a program of the system", id = Plain(id))
@@ -265,6 +301,17 @@ impl Say for Refusal {
                 "the system knows a program \"{id}\" already that no package installed ({file}); it has to be taken out of the registry first",
                 id = Plain(id),
                 file = Plain(file)
+            ),
+            Refusal::OtherMaker { name, maker: None } => say!(
+                to,
+                "{name} was signed, and by whom cannot be read any more. Uninstall {name} first if you want this one",
+                name = Name(name)
+            ),
+            Refusal::OtherMaker { name, maker: Some(maker) } => say!(
+                to,
+                "{name} was signed by {maker}, and this package is not. Uninstall {name} first if you want this one",
+                name = Name(name),
+                maker = maker
             ),
             Refusal::FolderTaken(folder) => {
                 say!(to, "{folder} is there already and belongs to something else", folder = Plain(folder))
@@ -302,6 +349,8 @@ pub struct Plan {
     pub order: Ordering,
     /// The bytes the installation needs on the volume.
     pub needs_bytes: u64,
+    /// Who has signed the package. The registry remembers the key.
+    pub maker: Maker,
 }
 
 /// The bytes a package takes on a volume whose pieces are `cluster_bytes`
@@ -348,7 +397,10 @@ pub fn needs_bytes(head: &Head, cluster_bytes: u32) -> u64 {
 }
 
 /// Holds the program of a package against what the package says of it.
+#[cfg(any(test, feature = "signatures"))]
 fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> Result<(), Refusal> {
+    use duffos_exe::NoteError;
+
     let file = head.program();
     let (offset, size) = (file.offset, file.size);
     // Reads inside the file of the program, and nowhere else.
@@ -401,16 +453,21 @@ fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> 
 /// Reads a package and says whether it can be installed, without changing
 /// anything. `len` is the length of the file; `read` fills the slice it is
 /// given with the bytes of the file from an offset on, and returns `false`
-/// if it could not.
+/// if it could not. `keys` are those that count on this computer.
 ///
 /// What comes back is the head of the package and what [`install`] will
 /// do with it. A refusal says why in words for the user.
+#[cfg(any(test, feature = "signatures"))]
 pub fn check(
     system: &mut impl System,
+    keys: &Keyring,
     len: u64,
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
 ) -> Result<(Head, Plan), Refusal> {
+    use crate::{Kind, check_sum, compare_versions, read_head};
+
     let head = read_head(len, &mut read).map_err(Refusal::Package)?;
+    let mut maker = keys.maker(Kind::Package, &head.sum, &head.signatures).map_err(|_| Refusal::WrongSignature)?;
     let mut room = alloc::vec![0u8; PIECE_BYTES];
     for file in &head.files {
         check_sum(file, &mut read, &mut room).map_err(Refusal::Package)?;
@@ -433,6 +490,15 @@ pub fn check(
             id: description.id.clone(),
             file,
         });
+    }
+    // Once it was signed, only the same maker replaces it.
+    if let Some(Installed { name, key: Some(old), .. }) = &replaces {
+        let old = sign::read_key(old);
+        let same = old.and_then(|old| keys.same_maker(Kind::Package, &old, &head.signatures));
+        maker = same.ok_or_else(|| Refusal::OtherMaker {
+            name: name.clone(),
+            maker: old.map(|old| keys.holder(Kind::Package, &old)),
+        })?;
     }
     // The folder is free, or it is the one of the version that is replaced.
     let own = replaces.as_ref().is_some_and(|old| old.folder.eq_ignore_ascii_case(&folder));
@@ -457,6 +523,7 @@ pub fn check(
         replaces,
         order,
         needs_bytes: needs,
+        maker,
     };
     Ok((head, plan))
 }
@@ -483,6 +550,11 @@ impl Journal {
                 "old-name = {}\nold-version = {}\nold-folder = {}\nold-program = {}\n",
                 old.name, old.version, old.folder, old.program
             ));
+            // Only where there is one: a DuffOS from before the signatures can be
+            // started again, and puts nothing right after a line it does not know.
+            if let Some(key) = &old.key {
+                text.push_str(&format!("old-key = {key}\n"));
+            }
         }
         // What shows that the file was written to its end.
         text.push_str("end\n");
@@ -511,6 +583,7 @@ impl Journal {
                 "old-version" => old.version = value,
                 "old-folder" => old.folder = value,
                 "old-program" => old.program = value,
+                "old-key" => old.key = Some(value),
                 _ => return None,
             }
         }
@@ -604,11 +677,16 @@ impl fmt::Display for InstallError {
     }
 }
 
-/// Writes the registry as it is with a program installed.
-fn register(system: &mut impl System, id: &str, name: &str, version: &str, folder: &str, program: &str) -> Result<(), Failure> {
+/// Writes the registry as it is with this program installed.
+fn register(system: &mut impl System, installed: &Installed) -> Result<(), Failure> {
+    let Installed { id, name, version, folder, program, key } = installed;
     system.set(&installed_key(id, "name"), name)?;
     system.set(&installed_key(id, "version"), version)?;
     system.set(&installed_key(id, "folder"), folder)?;
+    match key {
+        Some(key) => system.set(&installed_key(id, "key"), key)?,
+        None => system.unset(&installed_key(id, "key"))?,
+    }
     // The Menu is told last, and anew: the file under this key may be
     // another one than before though it has the same path.
     system.unset(&programs::key_of(id))?;
@@ -676,14 +754,15 @@ fn run(
         }
     }
     system.rename(&staging, &plan.folder)?;
-    register(
-        system,
-        &description.id,
-        &description.name,
-        &description.version,
-        &plan.folder,
-        &plan.program,
-    )?;
+    let installed = Installed {
+        id: description.id.clone(),
+        name: description.name.clone(),
+        version: description.version.clone(),
+        folder: plan.folder.clone(),
+        program: plan.program.clone(),
+        key: plan.maker.key().map(sign::key_text),
+    };
+    register(system, &installed)?;
     system.sync()?;
     system.remove(JOURNAL)
 }
@@ -708,6 +787,11 @@ pub fn install(
     // nothing: it goes, so that whatever is there later is this
     // installation's.
     let prepared = (|| {
+        // The user may have taken long to answer. What is installed now is what the
+        // package was held against, or nobody has asked whose it is.
+        if installed_one(system, &head.description.id) != plan.replaces {
+            return Err(said!("Another program was installed or taken off meanwhile"));
+        }
         for folder in [APPS, WORK, NEW, OLD] {
             ensure_folder(system, folder)?;
         }
@@ -829,12 +913,12 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
                         remove_tree(system, &journal.folder, 0)?;
                         system.rename(&aside, &old.folder)?;
                     }
-                    register(system, &journal.id, &old.name, &old.version, &old.folder, &old.program)?;
+                    register(system, old)?;
                 }
                 None => {
                     remove_tree(system, &journal.folder, 0)?;
                     system.unset(&programs::key_of(&journal.id))?;
-                    for what in ["name", "version", "folder"] {
+                    for what in ["name", "version", "folder", "key"] {
                         system.unset(&installed_key(&journal.id, what))?;
                     }
                 }
@@ -914,18 +998,14 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
     if system.find(JOURNAL).map_err(failed)?.is_some() {
         return Err(UninstallError::Busy);
     }
-    let said = |what: &str| {
-        held.iter()
-            .find(|(key, _)| below(key, &own).is_some_and(|name| name.eq_ignore_ascii_case(what)))
-            .map(|(_, value)| value.clone())
-            .unwrap_or_default()
-    };
+    let said = |what: &str| held.iter().find(|(key, _)| is_named(key, &own, what)).map(|(_, value)| value.clone());
     let program = Installed {
         id: String::from(id),
-        name: said("name"),
-        version: said("version"),
-        folder: said("folder"),
+        name: said("name").unwrap_or_default(),
+        version: said("version").unwrap_or_default(),
+        folder: said("folder").unwrap_or_default(),
         program: system.value(&programs::key_of(id)).unwrap_or_default(),
+        key: said("key"),
     };
     // Out of the Menu first: from here on nobody starts it.
     system.unset(&programs::key_of(id)).map_err(failed)?;

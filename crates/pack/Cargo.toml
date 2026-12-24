@@ -9,6 +9,11 @@ description = "The package of a DuffOS program (.duff): its format, the reader t
 # For the tools on the build machine: making a package from the file of a
 # program and the files beside it (`host`).
 std = []
+# For whoever has to know who made something: the Installer, updates of the
+# system, the catalogue. The kernel goes without; it only undoes installations.
+signatures = ["dep:ed25519-dalek"]
+# For the tools on the build machine: making signatures.
+sign = ["signatures"]
 
 [dependencies]
 # The words of the errors.
@@ -18,3 +23,11 @@ duffos-exe = { path = "../exe" }
 # The ids of the programs of the system, and the key that puts a program
 # into the Menu.
 duffos-registry = { path = "../registry" }
+# Ed25519 (RFC 8032): the check of a signature, and on the build machine the
+# making of one. Made by others and read by many, because a mistake in it shows
+# nowhere; the crates of encrypted connections bring the same version. Pinned, and
+# without default features, which would bring tables that make it larger and faster.
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"], optional = true }
+
+[dev-dependencies]
+ed25519-dalek = { version = "=3.0.0", default-features = false, features = ["zeroize"] }

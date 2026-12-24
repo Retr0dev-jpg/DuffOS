@@ -7,9 +7,13 @@ description = "The catalogue of the programs that can be had for DuffOS: reading
 
 [dependencies]
 # What an id, a name and a version are, which of two versions is the later one,
-# and the sum of a file.
-duffos-pack = { path = "../pack" }
+# the sum of a file, and who has signed something.
+duffos-pack = { path = "../pack", features = ["signatures"] }
 # The date of a catalogue.
 duffos-net = { path = "../net" }
 # The words of the errors.
 duffos-lang = { path = "../lang" }
+
+[dev-dependencies]
+# Signs the catalogues of the tests.
+duffos-pack = { path = "../pack", features = ["sign"] }

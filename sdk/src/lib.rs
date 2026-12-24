@@ -74,6 +74,7 @@ pub mod process;
 pub mod programs;
 pub mod random;
 pub mod registry;
+pub mod rights;
 #[cfg(any(target_os = "none", all(feature = "float", target_env = "musl")))]
 pub mod rt;
 pub mod sound;

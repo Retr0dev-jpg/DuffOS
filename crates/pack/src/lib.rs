@@ -4,7 +4,7 @@
 //! ```text
 //! bytes  what
 //! 8      the signature: "DUFFPKG" and a line feed
-//! 4      the version of this format (1)
+//! 4      the version of this format: 1, or 2 if the package is signed
 //! 4      the length of the description in bytes
 //! 4      the number of files
 //! ...    the description: text, a line `key = value` for each of
@@ -12,6 +12,7 @@
 //! ...    for each file: the length of its name (2 bytes), its name, its
 //!        length (8 bytes), the SHA-256 sum of its bytes (32 bytes)
 //! 32     the SHA-256 sum of everything in front of it: the head
+//! ...    in version 2 only: who has signed that sum, see [`sign`]
 //! ...    the bytes of the files, one after the other, in the same order
 //! ```
 //!
@@ -27,6 +28,12 @@
 //! says where each file's bytes are; [`check_sum`] holds them against the
 //! sum the head names. After both, a package is what its maker packed.
 //!
+//! Who that was, only a signature can say. A package that is not signed is
+//! written in version 1, as it always was, and a DuffOS from before the
+//! signatures refuses one that is by its version. [`read_head`] hands out the
+//! signatures as they are written; whether they are right, and whose keys this
+//! computer knows, is the business of `keys`.
+//!
 //! [`build`] makes a package in memory, for the tools on the build machine
 //! and for tests; [`head`] writes just a head, with whatever it is given,
 //! which is how the tests of the system make packages that are wrong.
@@ -38,7 +45,10 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 pub mod host;
 pub mod install;
+#[cfg(any(test, feature = "signatures"))]
+pub mod keys;
 mod sha256;
+pub mod sign;
 mod sums;
 #[cfg(test)]
 mod tests;
@@ -52,12 +62,15 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, files, say, t};
 pub use sha256::{SUM_BYTES, Sha256, Sum};
+pub use sign::{Kind, Maker, Signature};
 pub use sums::{SUMS_FILE, Sums};
 
 /// What a package starts with.
 pub const SIGNATURE: &[u8; 8] = b"DUFFPKG\n";
-/// The version of the format that is read and written here.
+/// The version of the format of a package that is not signed.
 pub const FORMAT: u32 = 1;
+/// The version of the format of one that is.
+pub const SIGNED_FORMAT: u32 = 2;
 /// The ending of the name of a package, without the dot.
 pub const ENDING: &str = "duff";
 /// The ending the name of a program's file has, with the dot.
@@ -121,6 +134,11 @@ pub struct Head {
     pub files: Vec<File>,
     /// The bytes of all the files together.
     pub bytes: u64,
+    /// The sum behind the head: what a signature is about.
+    pub sum: Sum,
+    /// The signatures as they are written, none of them checked. None at all
+    /// for a package that is not signed.
+    pub signatures: Vec<Signature>,
 }
 
 impl Head {
@@ -165,6 +183,8 @@ pub enum PackError {
     Files(u32),
     /// The bytes of a file are not the ones that were packed.
     FileSum { name: String },
+    /// Its signatures cannot be used; the words say why.
+    Signatures(&'static str),
 }
 
 impl Say for PackError {
@@ -176,7 +196,7 @@ impl Say for PackError {
                 to,
                 "it is a package in version {found} of the format, and this system reads version {reads}",
                 found = Plain(found),
-                reads = Plain(FORMAT)
+                reads = Plain(SIGNED_FORMAT)
             ),
             PackError::Length { said, is } => say!(
                 to,
@@ -204,6 +224,7 @@ impl Say for PackError {
                 "it is damaged: the file {name} in it does not have the sum that the package names for it",
                 name = Plain(printable(name))
             ),
+            PackError::Signatures(why) => say!(to, "its signatures cannot be read: {why}", why = Word(why)),
         }
     }
 }
@@ -428,7 +449,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
     }
     let number = |at: usize| u32::from_le_bytes([fixed[at], fixed[at + 1], fixed[at + 2], fixed[at + 3]]);
     let (format, description_bytes, count) = (number(8), number(12) as usize, number(16));
-    if format != FORMAT {
+    if format != FORMAT && format != SIGNED_FORMAT {
         return Err(PackError::Format(format));
     }
     if description_bytes > MAX_DESCRIPTION_BYTES {
@@ -500,6 +521,15 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
     if written != summed {
         return Err(PackError::HeadSum);
     }
+    let mut signatures = Vec::new();
+    if format == SIGNED_FORMAT {
+        let mut start = [0u8; sign::BLOCK_HEAD_BYTES];
+        fetch(&mut unused, &mut at, &mut start)?;
+        let count = sign::count_in(&start).map_err(PackError::Signatures)?;
+        let mut entries = alloc::vec![0u8; count * sign::ENTRY_BYTES];
+        fetch(&mut unused, &mut at, &mut entries)?;
+        signatures = sign::entries(&entries).map_err(PackError::Signatures)?;
+    }
     // From here on the head is what its maker wrote; whether that is
     // something to install is the next question.
     let said = at.checked_add(bytes).ok_or(PackError::Length { said: u64::MAX, is: len })?;
@@ -539,6 +569,8 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         description,
         files,
         bytes,
+        sum: summed,
+        signatures,
     })
 }
 
@@ -599,17 +631,21 @@ pub fn build(description: &Description, files: &[(&str, &[u8])]) -> Result<Vec<u
     for (_, bytes) in files {
         package.extend_from_slice(bytes);
     }
-    let whole = &package;
-    let read = |offset: u64, into: &mut [u8]| {
+    read_head(package.len() as u64, from_memory(&package))?;
+    Ok(package)
+}
+
+/// Reads a package that is in memory, as [`read_head`] and [`check_sum`] want to
+/// have it read.
+pub fn from_memory(package: &[u8]) -> impl FnMut(u64, &mut [u8]) -> bool + '_ {
+    |offset, into| {
         let start = usize::try_from(offset).unwrap_or(usize::MAX);
-        match start.checked_add(into.len()).and_then(|end| whole.get(start..end)) {
+        match start.checked_add(into.len()).and_then(|end| package.get(start..end)) {
             Some(bytes) => {
                 into.copy_from_slice(bytes);
                 true
             }
             None => false,
         }
-    };
-    read_head(package.len() as u64, read)?;
-    Ok(package)
+    }
 }

@@ -7,7 +7,9 @@ use duffos_catalogue::{
     Catalogue, Item, Keys, MAX_BYTES, MAX_NEEDS, MAX_PROGRAMS, Need, Refused, SYSTEM, Signed, Trouble, date_text, read_date,
     resolve, update_all,
 };
-use duffos_pack::{Sha256, Sum, compare_versions};
+use duffos_pack::keys::{Keyring, file_name, file_text};
+use duffos_pack::sign::{block as block_of, public_key, sign};
+use duffos_pack::{Kind, Sha256, Sum, compare_versions};
 
 /// Stands for the signatures of the packages: a block is good if it is the sum of
 /// the text behind a word that only the maker knows.
@@ -111,6 +113,43 @@ fn only_what_the_maker_has_signed_is_read() {
     assert_eq!(Signed::check(&vec![b'#'; MAX_BYTES + 1], b"", &Nobody).unwrap_err(), Refused::TooLarge);
     let longest = vec![b'#'; MAX_BYTES];
     assert!(Signed::check(&longest, &block(&longest), &Maker).is_ok());
+}
+
+/// The keys of the packages: they count for a catalogue if they are for one.
+#[test]
+fn a_catalogue_is_vouched_for_by_the_keys_of_the_system() {
+    let (anna, bruno) = ([7; 32], [8; 32]);
+    let mut keys = Keyring::of_the_system(true);
+    let key = public_key(&anna);
+    keys.add(&file_name(&key), &file_text("Anna's programs", &key)).unwrap();
+    let test_maker = include_str!("../../../tests/keys/test-maker.key");
+    let digits = test_maker.lines().find_map(|line| line.strip_prefix("secret = ")).unwrap();
+    let test_maker: [u8; 32] = std::array::from_fn(|at| u8::from_str_radix(&digits[2 * at..][..2], 16).unwrap());
+
+    let text = example();
+    let sum = Sha256::of(text.as_bytes());
+    let signed = |by: &[&[u8; 32]], kind| {
+        let block = block_of(&by.iter().map(|secret| sign(secret, kind, &sum)).collect::<Vec<_>>());
+        Signed::check(text.as_bytes(), &block, &keys).is_ok()
+    };
+    assert!(signed(&[&test_maker], Kind::Catalogue));
+    assert!(signed(&[&bruno, &test_maker], Kind::Catalogue));
+    // Somebody else, also one whose packages the user trusts.
+    assert!(!signed(&[&bruno], Kind::Catalogue));
+    assert!(!signed(&[&anna], Kind::Catalogue));
+    // The right key, and it was for something else.
+    assert!(!signed(&[&test_maker], Kind::Package));
+    assert!(!signed(&[&test_maker], Kind::System));
+    // A right one and a wrong one, and what is no block.
+    let mut both = [sign(&test_maker, Kind::Catalogue, &sum), sign(&bruno, Kind::Catalogue, &sum)];
+    both[1].bytes[0] ^= 1;
+    for wrong in [block_of(&both), block_of(&[]), Vec::new(), [block_of(&both[..1]), vec![0]].concat()] {
+        assert_eq!(Signed::check(text.as_bytes(), &wrong, &keys).unwrap_err(), Refused::NotSigned);
+    }
+    // An ordinary system does not know the maker of the tests.
+    let block = block_of(&both[..1]);
+    assert!(Signed::check(text.as_bytes(), &block, &Keyring::of_the_system(true)).is_ok());
+    assert!(Signed::check(text.as_bytes(), &block, &Keyring::of_the_system(false)).is_err());
 }
 
 #[test]

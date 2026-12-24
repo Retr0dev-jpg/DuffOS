@@ -713,11 +713,28 @@
 "an installation has not ended yet" = "un'installazione non è ancora finita"
 "no program \"{id}\" was installed from a package" = "nessun programma \"{id}\" è stato installato da un pacchetto"
 
+"its signatures cannot be read: {why}" = "le sue firme non si possono leggere: {why}"
+"they do not begin as signatures do" = "non cominciano come delle firme"
+"there are none, or more than there may be" = "non ce ne sono, o sono più di quante possono essere"
+"the same key has signed twice" = "la stessa chiave ha firmato due volte"
+"one of them is wrong" = "una è sbagliata"
+"its signature is wrong: it was changed after it was signed, or it is damaged" = "la sua firma è sbagliata: è stato modificato dopo la firma, oppure è danneggiato"
+"{name} was signed by {maker}, and this package is not. Uninstall {name} first if you want this one" = "{name} è firmato da {maker}, e questo pacchetto no. Per avere questo, prima disinstalla {name}"
+"{name} was signed, and by whom cannot be read any more. Uninstall {name} first if you want this one" = "{name} è firmato, ma non si può più leggere da chi. Per avere questo, prima disinstalla {name}"
+"nobody" = "nessuno"
+"somebody unknown ({fingerprint})" = "uno sconosciuto ({fingerprint})"
+
+"A maker needs a name." = "Serve un nome per l'autore."
+"A name cannot begin or end with a blank." = "Un nome non può cominciare o finire con uno spazio."
+"This name has a character that cannot be used here." = "Questo nome ha un carattere che qui non si può usare."
+"This name would pass for that of the system." = "Questo nome sembrerebbe quello del sistema."
+
 # --- Installing, step by step -----------------------------------------------------
 
 "{why}. Nothing was changed" = "{why}. Non è stato modificato nulla"
 "{why}. What had been done could not be undone ({undoing}); the system undoes it when it starts next" = "{why}. Quanto era già stato fatto non si è potuto annullare ({undoing}): il sistema lo annullerà al prossimo avvio"
 "The package could not be read to its end" = "Il pacchetto non si è potuto leggere fino in fondo"
+"Another program was installed or taken off meanwhile" = "Nel frattempo è stato installato o tolto un altro programma"
 "The package changed while it was read ({file})" = "Il pacchetto è cambiato durante la lettura ({file})"
 "{path} lies too deep in folders to be removed" = "{path} è dentro troppe cartelle per essere rimosso"
 "{folder} is a file, and the installer needs a folder there" = "{folder} è un file, e per l'installazione lì serve una cartella"
