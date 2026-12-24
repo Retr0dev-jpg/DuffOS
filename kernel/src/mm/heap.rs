@@ -144,6 +144,21 @@ pub fn self_test() -> Result<usize, &'static str> {
         if pieces[0].capacity() != 1 || pieces[0][0] != word(0, 0) {
             return Err("an allocation did not become smaller");
         }
+        // There is room now for what is left of a large one.
+        let mut large = Vec::new();
+        if large.try_reserve_exact(large::LEAST_BYTES).is_err() {
+            return Err("there is no memory for a large allocation");
+        }
+        large.extend((0..large::LEAST_BYTES).map(|index| index as u8));
+        let was_large = large::is_large(large.as_ptr() as usize);
+        large.truncate(WORDS);
+        large.shrink_to_fit();
+        if !was_large || large::is_large(large.as_ptr() as usize) {
+            return Err("an allocation is not where its size says");
+        }
+        if large.iter().enumerate().any(|(index, &byte)| byte != index as u8) {
+            return Err("an allocation that moved read back wrong");
+        }
     }
     let (mapped_after, free_after) = usage();
     // Everything allocated above has been dropped, so all memory the heap
@@ -253,14 +268,24 @@ unsafe impl GlobalAlloc for KernelAllocator {
         let Some(block) = NonNull::new(ptr) else {
             return ptr;
         };
-        // Nobody who gives back a part of what he has expects that to fail, so it is done
-        // where the block is. Only a large piece that is not large any more moves, if there is
-        // room.
-        let shrinks = new_size <= layout.size();
-        if shrinks && !(is_large && new_size < large::LEAST_BYTES) {
+        if new_size <= layout.size() {
+            // Whoever gives back a part of what he has expects neither that this fails nor that
+            // others have to make room for it. So it is done where the block is. A large piece
+            // that is not large any more moves if there is a place for it in the heap as that is.
+            let place = if is_large && new_size < large::LEAST_BYTES {
+                HEAP.lock().alloc(new_size, layout.align())
+            } else {
+                None
+            };
             // SAFETY: the caller has made sure that the block has this layout, and that nobody
-            // uses what is behind its new end.
+            // uses what is behind its new end. The place was just taken, and has as many bytes
+            // as are copied.
             unsafe {
+                if let Some(place) = place {
+                    place.copy_from_nonoverlapping(block, new_size);
+                    large::free(block, layout.size());
+                    return place.as_ptr();
+                }
                 if is_large {
                     large::shrink(block, layout.size(), new_size);
                 } else if cushion::is_in(ptr as usize) {
@@ -272,20 +297,15 @@ unsafe impl GlobalAlloc for KernelAllocator {
             return ptr;
         }
         // SAFETY: the caller has made sure that the new size is one a layout can have. The two
-        // blocks are not the same, and each has as many bytes as are copied.
+        // blocks are not the same, and the new one has more bytes than are copied.
         unsafe {
             let new = self.alloc(Layout::from_size_align_unchecked(new_size, layout.align()));
             if !new.is_null() {
-                new.copy_from_nonoverlapping(ptr, layout.size().min(new_size));
+                new.copy_from_nonoverlapping(ptr, layout.size());
                 self.dealloc(ptr, layout);
-                return new;
             }
-            if shrinks {
-                large::shrink(block, layout.size(), new_size);
-                return ptr;
-            }
+            new
         }
-        core::ptr::null_mut()
     }
 }
 
