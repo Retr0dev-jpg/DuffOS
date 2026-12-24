@@ -29,10 +29,10 @@ A window that holds work you have not saved asks before it closes.
 
 The taskbar
 
-  Menu                    Notepad, File Explorer, Command Prompt and
-                          the programs that were installed (see
-                          programs.txt); Settings, Task Manager,
-                          Registry Editor; Restart, Shut down
+  Menu                    Notepad, File Explorer, Command Prompt,
+                          Calculator and the programs that were
+                          installed (see programs.txt); Settings, Task
+                          Manager, Registry Editor; Restart, Shut down
   a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away

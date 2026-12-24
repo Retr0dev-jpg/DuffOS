@@ -13,7 +13,7 @@ line "ping -n 9 10.0.2.2"
 wait-serial "shell| Reply from 10.0.2.2" 20
 line "reg set system/appearance/theme = dark"
 key ctrl-esc
-wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 472: Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key down
 key down
 wait-idle
@@ -35,7 +35,7 @@ line "ping -n 9 10.0.2.2"
 wait-serial "shell| Reply from 10.0.2.2" 20
 line "reg set system/taskbar/date = no"
 key ctrl-esc
-wait-serial "desktop| menu at 8 498: " 10
+wait-serial "desktop| menu at 8 472: " 10
 wait-serial "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 30
 wait-idle
 key down
@@ -52,10 +52,10 @@ wait-serial "shell| Reply from 10.0.2.2" 20
 line "reg set system/programs/peek = /samples/peek.app"
 key ctrl-esc
 wait-serial "desktop| menu at " 10
-wait-serial "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Peek)" 30
+wait-serial "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Settings, Task Manager, Registry Editor, Peek)" 30
 wait-serial "desktop| menu closed" 10
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Peek | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Peek | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key esc
 wait-serial "desktop| menu closed" 10
 
@@ -78,7 +78,7 @@ wait-serial "desktop| menu at " 10
 wait-serial "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
 wait-serial "desktop| menu closed" 10
 key ctrl-esc
-wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Peek | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Peek | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
 key esc
 wait-serial "desktop| menu closed" 10
 

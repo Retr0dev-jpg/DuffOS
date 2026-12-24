@@ -20,7 +20,7 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 # would keep it waiting.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 498: Notepad | File Explorer | Command Prompt | Settings" 10
+wait-serial "desktop| menu at 8 472: Notepad | File Explorer | Command Prompt | Calculator | Settings" 10
 mouse-to 90 610
 mouse-click
 wait-serial "Started settings (window 3)" 10

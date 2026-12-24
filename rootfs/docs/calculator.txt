@@ -1,0 +1,52 @@
+Calculator
+==========
+
+Type a term, or put it together with the keys of the window. Below it
+stands what it comes to so far; Enter works it out, and what was wrong
+with it stands in the same place. The button at the upper left changes
+between three calculators:
+
+  Standard       Alt+1   the four operations, brackets, percent,
+                         squares and square roots
+  Scientific     Alt+2   functions as well: sin, cos, tan, asin, acos,
+                         atan, ln, log, exp, sqrt, cbrt, root, and the
+                         numbers pi and e
+  Programmer     Alt+3   whole numbers of 64 bits, shown in four bases
+                         at once, with and, or, xor, not, << and >>
+
+Numbers are decimal and exact to 34 digits: 0.1 + 0.2 is 0.3. A point
+and a comma are both the decimal sign, so the two values of a function
+have a semicolon between them: root(27; 3) is 3. "ans" is the last
+result, and "mem" what the memory holds. 200 + 10% is 220.
+
+Keys
+
+  Enter, =            work the term out; an operator then goes on with
+                      the result, a digit begins a new term
+  Escape              take the term away
+  Up, Down            the terms before, and back
+  Ctrl+H              the list of the terms before, at the right
+  Ctrl+C              copy the result, or what is chosen of the term
+  Ctrl+V              paste a number or a term; 1,234.50 and 1.234,50
+                      are read as the same number
+  F3, F4              angles in degrees, in radians
+  F5, F6, F7, F8      hexadecimal, decimal, octal, binary
+  F9                  turn the sign of the last value
+
+  Ctrl+M              store the value in the memory (MS)
+  Ctrl+R              put what the memory holds into the term (MR)
+  Ctrl+P, Ctrl+Q      add to the memory (M+), take away from it (M-)
+  Ctrl+L              empty the memory (MC)
+
+  F10                 the menu with the calculators and the angles or
+                      bases
+  Shift+F10           the menu of the term, as the right mouse button
+                      opens it
+
+The other keys are those of every text field: Home, End, the arrows,
+Ctrl+Z to undo.
+
+In the Programmer a digit is one of the base that is chosen, whose name
+is in colour. Numbers of other bases can be typed with 0x, 0o and 0b in
+front of them. The value in every base stands below the term; a click on
+one goes on in that base.

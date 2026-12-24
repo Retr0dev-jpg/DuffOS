@@ -1,0 +1,231 @@
+# The Calculator: a term that is typed, one put together with the keys of the
+# window, what goes on with a result, the memory, the clipboard, the terms
+# before, an error in the place of the result, functions of angles, and whole
+# numbers in four bases. The kind of calculator is there again when the program
+# is started again.
+option features test-mirror
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+
+# From the Menu, behind the Command Prompt. The pointer is out of the way: it
+# would choose from the Menu.
+mouse-to 1100 300
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Settings | " 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Calculator" 10
+wait-serial "Started calculator (window 1)" 10
+wait-serial "calc| Standard: \"\" nothing below it" 20
+wait-serial "desktop| window 1 frame 72 48 374 534" 10
+wait-idle
+shot a9-calc-01-standard
+
+# Typed. The result is there before Enter is pressed, and Enter makes it one.
+type "0.1+0.2"
+wait-serial "calc| Standard: \"0.1+0.2\" would be 0.3\n" 10
+wait-idle
+shot a9-calc-02-typed
+key ret
+wait-serial "calc| Standard: \"0.1+0.2\" = 0.3\n" 10
+# An operator goes on with it, and a digit begins a new term.
+type "*3="
+wait-serial "calc| Standard: \"0.3*3\" = 0.9\n" 10
+type "200+10%"
+key ret
+wait-serial "calc| Standard: \"200+10%\" = 220\n" 10
+
+# With the mouse: 7 x 8, its root, and the last character taken away.
+key esc
+wait-serial "calc| Standard: \"\" nothing below it" 10
+mouse-to 125 367
+mouse-click
+wait-serial "calc| Standard: \"7\" would be 7\n" 10
+mouse-to 392 367
+mouse-click
+wait-serial "calc| Standard: \"7×\" nothing below it" 10
+mouse-to 214 367
+mouse-click
+wait-serial "calc| Standard: \"7×8\" would be 56\n" 10
+mouse-to 392 543
+mouse-click
+wait-serial "calc| Standard: \"7×8\" = 56\n" 10
+mouse-to 303 309
+mouse-click
+wait-serial "calc| Standard: \"sqrt(56)\" would be 7.483314773547882771167497464633099\n" 10
+wait-idle
+shot a9-calc-03-root
+mouse-to 392 250
+mouse-click
+wait-serial "calc| Standard: \"sqrt(56\" would be 7.483314773547882771167497464633099\n" 10
+key ret
+wait-serial "calc| Standard: \"sqrt(56)\" = 7.483314773547882771167497464633099\n" 10
+# What is not shown is not lost.
+type "^2"
+key ret
+wait-serial "calc| Standard: \"ans^2\" = 56\n" 10
+
+# The sign, with F9 and with its key.
+type "12-5"
+key f9
+wait-serial "calc| Standard: \"12--5\" would be 17\n" 10
+mouse-to 125 543
+mouse-click
+wait-serial "calc| Standard: \"12-5\" would be 7\n" 10
+
+# The memory: 7 in it, 3 more, then used.
+key ctrl-m
+wait-serial "calc| Standard: \"12-5\" would be 7; memory 7\n" 10
+key esc
+type "3"
+key ctrl-p
+wait-serial "calc| Standard: \"3\" would be 3; memory 10\n" 10
+type "*"
+key ctrl-r
+key ret
+wait-serial "calc| Standard: \"3*10\" = 30; memory 10\n" 10
+wait-idle
+shot a9-calc-04-memory
+key ctrl-l
+wait-serial "calc| Standard: \"3*10\" = 30\n" 10
+
+# The clipboard: the result goes on it, and a number with groups of digits
+# comes from it as one.
+key ctrl-c
+key esc
+type "1+"
+key ctrl-v
+wait-serial "calc| Standard: \"1+30\" would be 31\n" 10
+
+# An error stands where the result would, and the caret goes to its place.
+key esc
+type "5/(2-2)"
+key ret
+wait-serial "calc| Standard: \"5/(2-2)\" wrong at 1: Division by zero\n" 10
+wait-idle
+shot a9-calc-05-error
+key delete
+type "*"
+wait-serial "calc| Standard: \"5*(2-2)\" would be 0\n" 10
+
+# The terms before, with the keys and in the list at the right.
+key up
+wait-serial "calc| Standard: \"3*10\" = 30\n" 10
+key up
+wait-serial "calc| Standard: \"ans^2\" = 56\n" 10
+key down
+key down
+wait-serial "calc| Standard: \"5*(2-2)\" would be 0\n" 10
+key ctrl-h
+wait-serial "desktop| window 1 frame 72 48 610 534" 10
+wait-serial "calc| Standard: \"5*(2-2)\" would be 0; 7 terms from 0 on\n" 10
+wait-idle
+shot a9-calc-06-list
+# The third from the top: 7 x 8.
+mouse-to 560 240
+wait-idle
+shot a9-calc-07-over-a-term
+mouse-click
+wait-serial "calc| Standard: \"sqrt(56)\" = 7.483314773547882771167497464633099; 7 terms from 0 on\n" 10
+mouse-right-click
+wait-serial "desktop| menu at 560 240: Bring back | Copy the result" 10
+key esc
+wait-serial "desktop| menu closed" 10
+
+# The scientific one, with the menu at the upper left.
+mouse-to 110 100
+mouse-click
+wait-serial ": Standard | Scientific | Programmer | Degrees | Radians | History" 10
+wait-idle
+shot a9-calc-08-menu
+key down
+key down
+key ret
+wait-serial "calc| Scientific in Degrees: \"sqrt(56)\" = 7.48" 10
+key esc
+type "sin(30)"
+key ret
+wait-serial "calc| Scientific in Degrees: \"sin(30)\" = 0.5; 8 terms from 0 on\n" 10
+key f4
+wait-serial "calc| Scientific in Radians: \"sin(30)\" would be -0.9880316240928617899877489072944582; 8 terms from 0 on\n" 10
+key ret
+wait-serial "; 9 terms from 0 on\n" 10
+wait-idle
+shot a9-calc-09-scientific
+# The key for the third root, behind what it is taken of.
+key esc
+type "27"
+mouse-to 348 296
+mouse-click
+wait-serial "calc| Scientific in Radians: \"cbrt(27)\" would be 3; 9 terms from 0 on\n" 10
+key ctrl-h
+wait-serial "desktop| window 1 frame 72 48 374 534" 10
+
+# Whole numbers, in four bases at once.
+key alt-3
+wait-serial "calc| Programmer in Decimal: \"3\" = 3\n" 10
+key esc
+type "255 and 0x3C"
+wait-serial "calc| Programmer in Decimal: \"255 and 0x3C\" would be 60\n" 10
+wait-idle
+shot a9-calc-10-programmer
+key f5
+wait-serial "calc| Programmer in Hexadecimal: \"FF and 0x3C\" would be 3C\n" 10
+key ret
+type " << 4"
+key ret
+wait-serial "calc| Programmer in Hexadecimal: \"3C << 4\" = 3C0\n" 10
+key esc
+type "not f"
+key f8
+wait-serial "calc| Programmer in Binary: \"not 1111\" would be 1111111111111111111111111111111111111111111111111111111111110000\n" 10
+wait-idle
+shot a9-calc-11-binary
+# A click on the number in another base goes on in that one.
+mouse-to 200 220
+mouse-click
+wait-serial "calc| Programmer in Decimal: \"not 15\" would be -16\n" 10
+key alt-f4
+wait-serial "Stopped calculator (window 1)" 10
+wait-serial "desktop| focus desktop" 10
+
+# Again, twice: each window has a term of its own, and the one for programmers
+# is there because it was the last.
+mouse-to 1100 300
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started calculator (window 2)" 10
+wait-serial "calc| Programmer in Decimal: \"\" nothing below it" 20
+type "7"
+wait-serial "calc| Programmer in Decimal: \"7\" would be 7\n" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started calculator (window 3)" 10
+wait-serial "calc| Programmer in Decimal: \"\" nothing below it" 20
+wait-idle
+shot a9-calc-12-two
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "desktop| menu chose Shut down" 10
+wait-serial "[  OK  ] Stopped calculator (window 3)" 30
+wait-serial "[  OK  ] Stopped desktop" 30
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"

@@ -121,6 +121,7 @@ key down
 key down
 key down
 key down
+key down
 key ret
 wait-serial "Started settings (window 8)" 10
 wait-serial "settings| Display" 10

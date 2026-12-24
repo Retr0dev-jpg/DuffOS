@@ -215,6 +215,7 @@ key down
 key down
 key down
 key down
+key down
 key ret
 wait-serial "desktop| menu chose Settings" 10
 wait-serial "Started settings (window 4)" 10

@@ -42,7 +42,7 @@ wait-serial "shell? /> " 20
 
 # The Menu, and the menu of a window.
 key ctrl-esc
-wait-serial "desktop| menu at 8 498: Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-serial "desktop| menu at 8 472: Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
 key down
 key down
 wait-idle
@@ -160,7 +160,7 @@ line "/more/hello.app"
 wait-serial "shell| Hello from outside the kernel!" 30
 wait-serial "shell? /> " 20
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 key esc
 wait-serial "desktop| menu closed" 10
 line "echo questa riga non dice nulla >> /System/Languages/it/system.txt"

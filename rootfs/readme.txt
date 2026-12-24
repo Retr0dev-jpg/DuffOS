@@ -2,18 +2,19 @@ DuffOS
 ======
 
 DuffOS is a minimal x86_64 operating system written in Rust.
-It boots, shows its boot log, and starts a desktop with six programs:
+It boots, shows its boot log, and starts a desktop with seven programs:
 
   Notepad          write and change text files
   File Explorer    look at folders and files, and tidy them
   Command Prompt   a small shell (type "help" for the list of commands)
+  Calculator       for everyday, for science and for programmers
   Settings         the screen, the desktop, the taskbar, the network
   Task Manager     what is running, and a way to end it
   Registry Editor  every setting as the registry keeps it, to change
 
 The desktop comes up with no window open. "Menu" at the left end of the
 taskbar opens the programs, and a double click on an icon of the desktop
-opens what the icon stands for. The first three programs get a window of
+opens what the icon stands for. The first four programs get a window of
 their own every time, as often as you like. The same list restarts the
 computer and shuts it down.
 
@@ -37,5 +38,6 @@ More to read, in the folder "docs":
   notepad.txt    the text editor
   explorer.txt   the File Explorer
   shell.txt      the commands of the Command Prompt
+  calculator.txt the keys of the Calculator, and what it can work out
   programs.txt   installing a program, and taking it off again
   network.txt    the network: the address, the time, what to try

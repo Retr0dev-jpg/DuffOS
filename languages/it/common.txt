@@ -6,6 +6,7 @@
 "Notepad" = "Blocco note"
 "File Explorer" = "Esplora file"
 "Command Prompt" = "Prompt dei comandi"
+"Calculator" = "Calcolatrice"
 "Settings" = "Impostazioni"
 "Task Manager" = "Gestione attività"
 "Registry Editor" = "Editor del Registro"

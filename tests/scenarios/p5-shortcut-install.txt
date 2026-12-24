@@ -72,7 +72,7 @@ wait-idle
 shot p5-shortcut-install-04-replace
 key ret
 wait-serial "installer| answer: Replace" 10
-wait-aside "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Settings, Task Manager, Registry Editor, Clock)" 30
+wait-aside "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Settings, Task Manager, Registry Editor, Clock)" 30
 wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 30
 wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu now. [Close]" 10
 key ret
@@ -93,7 +93,8 @@ wait-serial "desktop| focus 1" 10
 
 # Settings takes the program off, and says that its icon goes too.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+key down
 key down
 key down
 key down

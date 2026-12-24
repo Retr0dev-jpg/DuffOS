@@ -1,0 +1,91 @@
+# The Calculator in Italian, in the dark, and on the smallest screen, 640x480:
+# the decimal sign is a comma, on its key too, and what is wrong is said in
+# Italian. The pictures are there to be looked at: no text may be cut off, and
+# all the keys are to be in the window.
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+
+key ctrl-esc
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Impostazioni | " 10
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Calcolatrice" 10
+wait-serial "Started calculator (window 2)" 10
+wait-serial "calc| Standard: \"\" nothing below it" 20
+type "1,5+2.25"
+wait-serial "calc| Standard: \"1,5+2.25\" would be 3.75\n" 10
+wait-idle
+shot a9-calc-it-01-standard
+key ret
+type "*2"
+key ret
+wait-serial "calc| Standard: \"3,75*2\" = 7.5\n" 10
+type "1+"
+key ret
+wait-serial "wrong at 2: A number is missing\n" 10
+wait-idle
+shot a9-calc-it-02-error
+key f10
+wait-serial ": Standard | Scientifica | Programmatore | Gradi | Radianti | Cronologia" 10
+wait-idle
+shot a9-calc-it-03-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key esc
+key alt-2
+wait-serial "calc| Scientific in Degrees: \"\" nothing below it" 10
+type "1/3"
+key ret
+key ctrl-m
+wait-serial "calc| Scientific in Degrees: \"1/3\" = 0.3333333333333333333333333333333333; memory 0.3333333333333333333333333333333333\n" 10
+wait-idle
+shot a9-calc-it-04-scientific
+key ctrl-h
+wait-serial "; 3 terms from 0 on\n" 10
+wait-idle
+shot a9-calc-it-05-list
+key ctrl-h
+key alt-3
+type "123456789"
+wait-serial "calc| Programmer in Decimal: \"123456789\" would be 123456789; memory 0\n" 10
+wait-idle
+shot a9-calc-it-06-programmer
+
+# In the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+wait-idle
+shot a9-calc-it-07-dark-programmer
+key alt-1
+wait-serial "calc| Standard: \"123456789\" = 123456789; " 10
+key ctrl-h
+wait-serial "; 3 terms from 0 on\n" 10
+mouse-to 120 330
+wait-idle
+shot a9-calc-it-08-dark-standard
+key alt-f4
+wait-serial "Stopped calculator (window 2)" 10
+wait-serial "desktop| focus 1" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
