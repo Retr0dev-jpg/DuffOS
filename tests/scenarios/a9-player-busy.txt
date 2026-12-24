@@ -1,0 +1,36 @@
+# Player while another program calculates without a pause: the music has no gaps, and the
+# window answers. Of the songs one is an MP3 and one an Ogg Vorbis, which take the most to
+# read. On a computer with one processor the two programs have to share it.
+option sound hda
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/sounds/evening.mp3 /Home/Music/1-Evening.mp3
+option add-file tests/files/sounds/night.ogg /Home/Music/2-Night.ogg
+option add-file tests/files/sounds/walk.flac /Home/Music/3-Walk.flac
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 4 items" 20
+wait-log "Started desktop (" 20
+line "crash detached /samples/faults.app loop"
+wait-serial "shell? /> " 20
+line "/System/Apps/player.app /Home/Music/1-Evening.mp3"
+wait-serial "player| playing /Home/Music/1-Evening.mp3, " 60
+wait-serial "player| file 1 of 3" 20
+# The window is moved about, and the mark in the list with it.
+mouse-to 300 64
+mouse-drag-to 420 120
+mouse-drag-to 300 64
+key down
+key down
+key up
+key home
+wait-serial "player| playing /Home/Music/2-Night.ogg, " 30
+wait-serial "player| playing /Home/Music/3-Walk.flac, " 30
+sleep 3000
+key alt-f4
+wait-serial "shell? /> " 30
+line "shutdown"
+wait-exit 90
+host-sound 660 3500 alone
+host-sound 880 3500 alone
+host-sound 330 2500 alone
+reject-serial "player| cannot play"
+reject-serial "kernel panic"

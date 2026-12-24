@@ -1,0 +1,192 @@
+# Player, with a sound device that writes down what it plays: from the File Explorer into the
+# window, one file of the folder after the other, stopped and gone on, back and forth in the
+# list and in a song with the keys, the mouse and the keys for music, played again, and
+# softer than the rest. The four short songs are of the four kinds it plays, and each is one
+# tone of its own (tests/files/sounds), so what is heard at the end says which one it was.
+option sound hda
+option features test-mirror
+option add-file tests/files/sounds/morning.wav /Home/Music/1-Morning.wav
+option add-file tests/files/sounds/noon.flac /Home/Music/2-Noon.flac
+option add-file tests/files/sounds/evening.mp3 /Home/Music/3-Evening.mp3
+option add-file tests/files/sounds/night.ogg /Home/Music/4-Night.ogg
+option add-file tests/files/sounds/walk.flac /Home/Music/5-Walk.flac
+option add-file tests/files/hello-it.txt /Home/Music/Words.txt
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "explorer| /Home: 4 items" 20
+type "mus"
+key ret
+key ret
+wait-serial "explorer| /Home/Music: 6 items" 20
+key home
+wait-serial "explorer| kind of 1-Morning.wav: Sound file, picture music" 10
+wait-idle
+shot a9-player-01-folder
+
+# One song goes over into the next, and the mark of the list goes with it.
+key ret
+wait-aside "explorer| opened /Home/Music/1-Morning.wav with /System/Apps/player.app" 20
+wait-serial "player| volume 100 %, repeat off" 30
+wait-serial "player| playing /Home/Music/1-Morning.wav, WAV, 22050 Hz, 1 channels, 0:04" 30
+wait-serial "player| file 1 of 5" 10
+wait-serial "player| playing /Home/Music/2-Noon.flac, FLAC, 44100 Hz, 2 channels, 0:04" 30
+wait-serial "player| file 2 of 5" 10
+sleep 1000
+shot a9-player-02-noon
+
+# Stopped and gone on, to the next one and to the one before.
+key spc
+wait-serial "player| paused /Home/Music/2-Noon.flac at 0:0" 10
+key ctrl-right
+wait-serial "player| playing /Home/Music/3-Evening.mp3, MP3, 44100 Hz, 2 channels, 0:04" 20
+sleep 1500
+shot a9-player-03-evening
+key ctrl-right
+wait-serial "player| playing /Home/Music/4-Night.ogg, Ogg Vorbis, 44100 Hz, 1 channels, 0:04" 20
+sleep 1500
+key ctrl-left
+wait-serial "player| playing /Home/Music/3-Evening.mp3, " 20
+wait-serial "player| file 3 of 5" 10
+
+# A song that is long enough to go about in: chosen in the list, five seconds forward and
+# back, and with the mouse to another place, where it goes on.
+key end
+key ret
+wait-serial "player| playing /Home/Music/5-Walk.flac, FLAC, 8000 Hz, 1 channels, 1:30" 20
+wait-serial "player| file 5 of 5" 10
+sleep 2000
+key spc
+wait-serial "player| paused /Home/Music/5-Walk.flac at 0:0" 10
+key right
+key right
+wait-serial "player| paused /Home/Music/5-Walk.flac at 0:1" 10
+key left
+wait-serial "player| paused /Home/Music/5-Walk.flac at 0:0" 10
+wait-idle
+shot a9-player-04-walk
+key f10
+wait-serial "desktop| menu at {n} {n}: Play this file | Open... | Play | Previous | Next | Repeat all of them" 10
+shot a9-player-05-menu
+key esc
+wait-serial "desktop| menu closed" 10
+mouse-to 383 226
+mouse-click
+wait-serial "player| paused /Home/Music/5-Walk.flac at 0:4" 10
+mouse-drag-to 480 226
+wait-serial "player| paused /Home/Music/5-Walk.flac at 1:0" 10
+key spc
+wait-serial "player| playing /Home/Music/5-Walk.flac, " 10
+
+# Softer with the wheel, with the key and with the slider. Behind the last song comes the
+# first one if all are to be played again; and one song plays again and again if that is
+# wanted.
+mouse-to 191 503
+mouse-wheel -1
+wait-serial "player| volume 95 %, repeat off" 10
+type "-"
+wait-serial "player| volume 90 %, repeat off" 10
+mouse-click
+wait-serial "player| volume 50 %, repeat off" 10
+type "+++"
+wait-serial "player| volume 65 %, repeat off" 10
+mouse-to 498 503
+mouse-click
+wait-serial "player| volume 65 %, repeat all" 10
+mouse-to 632 503
+mouse-click
+wait-serial "player| playing /Home/Music/1-Morning.wav, " 20
+wait-serial "player| file 1 of 5" 10
+key r
+wait-serial "player| volume 65 %, repeat one" 10
+sleep 1000
+shot a9-player-06-again
+sleep 6000
+
+# A double click in the list, and the keys for music that keyboards have: they work while
+# another window is in front.
+mouse-to 300 284
+mouse-click
+mouse-click
+wait-serial "player| playing /Home/Music/2-Noon.flac, " 20
+mouse-to 740 450
+mouse-click
+wait-serial "desktop| focus 1 " 10
+key audioplay
+wait-serial "desktop| key for the computer: PlayPause" 10
+wait-serial "desktop| window 2 is told: PlayPause" 10
+wait-serial "player| paused /Home/Music/2-Noon.flac at 0:0" 10
+key audioplay
+wait-serial "player| playing /Home/Music/2-Noon.flac, " 10
+key audionext
+wait-serial "player| playing /Home/Music/3-Evening.mp3, " 20
+sleep 700
+key audioprev
+wait-serial "player| playing /Home/Music/2-Noon.flac, " 20
+key audiostop
+wait-serial "desktop| window 2 is told: Stop" 10
+wait-serial "player| stopped, /Home/Music/2-Noon.flac" 10
+key alt-tab
+wait-serial "desktop| focus 2 " 10
+wait-idle
+shot a9-player-07-stopped
+key alt-f4
+wait-serial "Stopped player (window 2)" 10
+
+# It is in the Menu as well, with nothing to play yet, as loud as it was.
+key ctrl-esc
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | " 10
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "Started player (window 3)" 10
+wait-serial "player| stopped, nothing" 10
+wait-serial "player| volume 65 %, repeat one" 10
+wait-idle
+shot a9-player-08-nothing
+key ctrl-o
+wait-serial "picker| Open in /Home/Music: " 10
+wait-idle
+shot a9-player-09-open
+type "4-Night.ogg"
+key ret
+wait-serial "player| playing /Home/Music/4-Night.ogg, " 20
+sleep 1500
+
+# What is let go over the window is played in the place of all that.
+key meta_l-right
+mouse-to 300 270
+mouse-drag-to 900 400
+wait-serial "player| let go here: /Home/Music/5-Walk.flac" 10
+wait-serial "player| playing /Home/Music/5-Walk.flac, " 20
+wait-serial "player| file 1 of 1" 10
+sleep 1500
+shot a9-player-10-dropped
+
+# The music ends with the computer.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "[  OK  ] Stopped sound (" 60
+wait-exit 60
+host-sound 440 3500 alone
+host-sound 550 1000 alone
+host-sound 660 1000 alone
+host-sound 880 1000 alone
+host-sound 660 100 alone
+host-sound 330 1500 alone
+host-sound 330 1000 alone
+host-sound 440 6000 alone
+host-sound 550 300 alone
+host-sound 660 300 alone
+host-sound 880 1000 alone
+host-sound 330 1000 alone
+reject-serial "player| cannot play"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

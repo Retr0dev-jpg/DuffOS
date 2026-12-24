@@ -1,0 +1,67 @@
+# Player and what cannot be played: a letter that is called like a song, a WAV and a FLAC with
+# no sound in them, a kind of file it does not read, one that is not there, a folder with
+# nothing in it. Each has its sentence, and a sign in the list; in the middle of others it is
+# passed over. What was cut off, is damaged or says that it is 4 GB long is played as far as
+# it goes. This computer has nothing to play on: the time goes on, and Player says so.
+option features test-mirror,start-windows
+option add-file tests/files/sounds/damaged.mp3 /Home/Music/1-Damaged.mp3
+option add-file tests/files/sounds/letter.mp3 /Home/Music/2-Letter.mp3
+option add-file tests/files/sounds/silent.wav /Home/Music/3-Silent.wav
+option add-file tests/files/sounds/film.mp3 /Home/Music/4-Film.mp3
+option add-file tests/files/sounds/cut.flac /Home/Music/5-Cut.flac
+option add-file tests/files/sounds/lying.wav /Home/Music/6-Lying.wav
+option add-file tests/files/sounds/hollow.flac /Home/Music/7-Hollow.flac
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 4 items" 20
+wait-log "Started desktop (" 20
+
+# One after the other: three in the middle are passed over, and the signs stay.
+line "/System/Apps/player.app /Home/Music/1-Damaged.mp3"
+wait-serial "player| playing /Home/Music/1-Damaged.mp3, MP3, 44100 Hz, 2 channels, 0:0" 30
+wait-serial "player| volume 100 %, repeat off, not heard" 20
+sleep 500
+shot a9-player-broken-1-damaged
+wait-serial "player| playing /Home/Music/5-Cut.flac, FLAC, 44100 Hz, 2 channels, 0:0" 30
+sleep 500
+shot a9-player-broken-2-cut
+wait-serial "player| playing /Home/Music/6-Lying.wav, WAV, 22050 Hz, 1 channels, 0:0" 30
+wait-serial "player| cannot play /Home/Music/7-Hollow.flac: there is no sound in it" 30
+wait-serial "player| stopped, /Home/Music/6-Lying.wav" 30
+wait-idle
+shot a9-player-broken-3-end
+
+# Each of them asked for by itself says what is wrong with it.
+key up
+key up
+key up
+key up
+key ret
+wait-serial "player| cannot play /Home/Music/2-Letter.mp3: it is not a sound" 20
+wait-idle
+shot a9-player-broken-4-letter
+key down
+key ret
+wait-serial "player| cannot play /Home/Music/3-Silent.wav: there is no sound in it" 20
+key down
+key ret
+wait-serial "player| cannot play /Home/Music/4-Film.mp3: this kind of file is not read here (MPEG-4)" 20
+wait-idle
+shot a9-player-broken-5-film
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/player.app /Home/Music/8-Gone.ogg"
+wait-serial "player| cannot play /Home/Music/8-Gone.ogg: " 20
+wait-idle
+shot a9-player-broken-6-gone
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/player.app /Home/Documents"
+wait-serial "player| nothing to play in Documents" 20
+wait-idle
+shot a9-player-broken-7-folder
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

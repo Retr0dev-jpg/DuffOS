@@ -1,0 +1,90 @@
+# Player in Italian on the smallest screen, 640x480, in the light and in the dark: nothing
+# open, a song with a cover, more files than the list has room for, the menu, what the
+# buttons say, and the sentences about files that cannot be played. The pictures are there to
+# be looked at: no text may be cut off.
+option sound hda-ich9
+option features test-mirror,small-screen
+option add-file tests/files/sounds/noon.flac /Home/Musica/01-Mezzogiorno.flac
+option add-file tests/files/sounds/walk.flac /Home/Musica/02-Passeggiata.flac
+option add-file tests/files/sounds/film.mp3 /Home/Musica/03-Film.mp3
+option add-file tests/files/sounds/letter.mp3 /Home/Musica/04-Lettera.mp3
+option add-file tests/files/sounds/silent.wav /Home/Musica/05-Silenzio.wav
+option add-file tests/files/sounds/morning.wav /Home/Musica/06-Mattina.wav
+option add-file tests/files/sounds/evening.mp3 /Home/Musica/07-Sera.mp3
+option add-file tests/files/sounds/night.ogg /Home/Musica/08-Notte.ogg
+option add-file tests/files/sounds/morning.wav /Home/Musica/09-Mattina.wav
+option add-file tests/files/sounds/night.ogg /Home/Musica/10-Notte.ogg
+option add-file tests/files/sounds/evening.mp3 "/Home/Musica/11-Una sera che non finisce mai, e con un nome che non trova posto in una riga.mp3"
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+mouse-to 600 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/player.app"
+wait-serial "player| stopped, nothing" 20
+wait-idle
+shot a9-player-it-1-nothing
+key alt-f4
+wait-serial "shell? /> " 20
+
+line "/System/Apps/player.app /Home/Musica/01-Mezzogiorno.flac"
+wait-serial "player| playing /Home/Musica/01-Mezzogiorno.flac, FLAC, 44100 Hz, 2 channels, 0:04" 30
+sleep 1000
+shot a9-player-it-2-noon
+wait-serial "player| playing /Home/Musica/02-Passeggiata.flac, " 30
+key spc
+wait-serial "player| paused /Home/Musica/02-Passeggiata.flac" 20
+key f10
+wait-serial "desktop| menu at" 10
+wait-idle
+shot a9-player-it-3-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key down
+key ret
+wait-serial "player| cannot play /Home/Musica/03-Film.mp3: " 20
+wait-idle
+shot a9-player-it-4-film
+key alt-f4
+wait-serial "shell? /> " 20
+
+# In the dark, with what the buttons say.
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/player.app \"/Home/Musica/11-Una sera che non finisce mai, e con un nome che non trova posto in una riga.mp3\""
+wait-serial "player| file 11 of 11" 30
+sleep 500
+key spc
+wait-serial "player| paused /Home/Musica/11-" 20
+wait-idle
+shot a9-player-it-5-dark
+mouse-to 513 399
+sleep 200
+shot a9-player-it-6-previous
+mouse-to 100 399
+sleep 200
+shot a9-player-it-7-volume
+mouse-to 466 399
+mouse-click
+wait-serial "player| volume 100 %, repeat all" 10
+sleep 200
+shot a9-player-it-8-repeat
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+host-sound 550 3500 alone
+host-sound 330 50 alone
+host-sound 660 300 alone
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
