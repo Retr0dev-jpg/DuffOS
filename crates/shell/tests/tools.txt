@@ -1,0 +1,3183 @@
+# What the commands for files and text do. Behind "%%" stands a script,
+# behind "%=" the number it ends with, and in the lines after that what it
+# writes. All of it is what the programs of GNU do, as Debian has them, under
+# "dash": tests/commands/tools.rs holds this file against them where they are
+# installed, and the shell of DuffOS against this file.
+#
+# Every script begins in a folder with the files that tests/commands/tools.rs makes.
+# What DuffOS does in another way on purpose is not here but there.
+
+# head and tail
+%%
+head words.txt
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+apple
+fig
+Pear
+orange
+%%
+head -n 3 words.txt
+%= 0
+pear
+apple
+banana
+%%
+head -n3 words.txt; echo --; head -3 words.txt
+%= 0
+pear
+apple
+banana
+--
+pear
+apple
+banana
+%%
+head -n 0 words.txt
+%= 0
+%%
+head -n 100 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+head -c 7 words.txt; echo
+%= 0
+pear
+ap
+%%
+head -c 0 words.txt
+%= 0
+%%
+head empty.txt
+%= 0
+%%
+head -n 2 words.txt noend.txt empty.txt
+%= 0
+==> words.txt <==
+pear
+apple
+
+==> noend.txt <==
+first line
+an end
+
+==> empty.txt <==
+%%
+head -q -n 1 words.txt noend.txt
+%= 0
+pear
+first line
+%%
+head -v -n 1 words.txt
+%= 0
+==> words.txt <==
+pear
+%%
+head -n -10 words.txt
+%= 0
+pear
+apple
+banana
+Apple
+%%
+head -n -100 words.txt
+%= 0
+%%
+head -n -0 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+head -c -90 words.txt
+%= 0
+%%
+cat words.txt | head -n -12
+%= 0
+pear
+apple
+%%
+cat words.txt | head -n 2
+%= 0
+pear
+apple
+%%
+head -n 2 < words.txt
+%= 0
+pear
+apple
+%%
+{ head -n 2; echo --; head -n 1; } < words.txt
+%= 0
+pear
+apple
+--
+banana
+%%
+printf 'a\nb' | head -n 5; echo
+%= 0
+a
+b
+%%
+printf 'a\nb' | head -n -1
+%= 0
+a
+%%
+head -n 1 - < words.txt
+%= 0
+pear
+%%
+head -c 1k big.txt | wc -c
+%= 0
+1024
+%%
+head -c 2K big.txt | tail -c 10; echo
+%= 0
+137 line 9
+%%
+head -n 1 none.txt; echo $?
+%= 0
+1
+%%
+head -n 1 none.txt words.txt 2> /dev/null; echo $?
+%= 0
+==> words.txt <==
+pear
+1
+%%
+tail words.txt
+%= 0
+cherry
+apple
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+tail -n 3 words.txt
+%= 0
+an
+banana
+APPLE
+%%
+tail -4 words.txt; echo --; tail -n4 words.txt
+%= 0
+mango
+an
+banana
+APPLE
+--
+mango
+an
+banana
+APPLE
+%%
+tail -n 0 words.txt
+%= 0
+%%
+tail -n 1 noend.txt; echo
+%= 0
+no end
+%%
+tail -n 100 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+tail -n +12 words.txt
+%= 0
+an
+banana
+APPLE
+%%
+tail -n +1 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+tail -n +0 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+tail -n +100 words.txt
+%= 0
+%%
+tail -c 5 words.txt
+%= 0
+PPLE
+%%
+tail -c +80 words.txt
+%= 0
+E
+%%
+tail -c +1 noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+tail empty.txt
+%= 0
+%%
+tail -n 2 words.txt noend.txt; echo
+%= 0
+==> words.txt <==
+banana
+APPLE
+
+==> noend.txt <==
+an end
+no end
+%%
+tail -q -n 1 words.txt noend.txt; echo
+%= 0
+APPLE
+no end
+%%
+tail -v -n 1 words.txt
+%= 0
+==> words.txt <==
+APPLE
+%%
+cat words.txt | tail -n 2
+%= 0
+banana
+APPLE
+%%
+cat words.txt | tail -c 4
+%= 0
+PLE
+%%
+cat words.txt | tail -n +13
+%= 0
+banana
+APPLE
+%%
+cat big.txt | tail -n 3
+%= 0
+09997 line 243
+09998 line 162
+09999 line 81
+%%
+cat big.txt | tail -n 5000 | head -n 1
+%= 0
+05000 line 0
+%%
+tail -n 5000 big.txt | head -n 1
+%= 0
+05000 line 0
+%%
+tail -n 20000 big.txt | head -n 1
+%= 0
+00000 line 0
+%%
+cat big.txt big.txt | tail -n 15000 | wc
+%= 0
+  15000   45000  223350
+%%
+printf '\n\n\n' | tail -n 2
+%= 0
+
+
+%%
+printf '\n\n\n' > x; tail -n 2 x
+%= 0
+
+
+%%
+printf 'a\n\n' > x; tail -n 1 x; echo --; tail -n 2 x
+%= 0
+
+--
+a
+
+%%
+tail -n 2 long.txt | wc -c
+%= 0
+150001
+%%
+head -n 1 long.txt | wc -c
+%= 0
+100001
+
+# wc
+%%
+wc words.txt
+%= 0
+14 14 81 words.txt
+%%
+wc noend.txt
+%= 0
+ 2  6 24 noend.txt
+%%
+wc empty.txt
+%= 0
+0 0 0 empty.txt
+%%
+wc -l words.txt
+%= 0
+14 words.txt
+%%
+wc -w words.txt
+%= 0
+14 words.txt
+%%
+wc -c words.txt
+%= 0
+81 words.txt
+%%
+wc -m words.txt
+%= 0
+81 words.txt
+%%
+wc -lw words.txt
+%= 0
+14 14 words.txt
+%%
+wc -wl words.txt
+%= 0
+14 14 words.txt
+%%
+wc -cml words.txt
+%= 0
+14 81 81 words.txt
+%%
+wc words.txt noend.txt empty.txt
+%= 0
+ 14  14  81 words.txt
+  2   6  24 noend.txt
+  0   0   0 empty.txt
+ 16  20 105 total
+%%
+wc -l words.txt noend.txt
+%= 0
+ 14 words.txt
+  2 noend.txt
+ 16 total
+%%
+wc -c words.txt noend.txt
+%= 0
+ 81 words.txt
+ 24 noend.txt
+105 total
+%%
+cat words.txt | wc
+%= 0
+     14      14      81
+%%
+cat words.txt | wc -l
+%= 0
+14
+%%
+wc < words.txt
+%= 0
+14 14 81
+%%
+wc -l < words.txt
+%= 0
+14
+%%
+wc -lcm latin.txt
+%= 0
+ 4 23 27 latin.txt
+%%
+wc -m latin.txt utf8.txt
+%= 0
+23 latin.txt
+24 utf8.txt
+47 total
+%%
+wc utf8.txt
+%= 0
+ 4  5 33 utf8.txt
+%%
+cat big.txt | wc -m
+%= 0
+148900
+%%
+wc big.txt long.txt win.txt
+%= 0
+ 10000  30000 148900 big.txt
+     1      2 150001 long.txt
+     2      2     10 win.txt
+ 10003  30004 298911 total
+%%
+printf 'a  b\tc\n\n d' | wc -w
+%= 0
+4
+%%
+printf '  ' | wc
+%= 0
+      0       0       2
+%%
+wc words.txt none.txt; echo $?
+%= 0
+14 14 81 words.txt
+14 14 81 total
+1
+%%
+wc - words.txt < noend.txt
+%= 0
+  2   6  24 -
+ 14  14  81 words.txt
+ 16  20 105 total
+%%
+cat words.txt | wc -c - noend.txt
+%= 0
+     81 -
+     24 noend.txt
+    105 total
+
+# sort
+%%
+sort words.txt
+%= 0
+APPLE
+Apple
+Pear
+an
+apple
+apple
+apple
+banana
+banana
+cherry
+fig
+mango
+orange
+pear
+%%
+sort -r words.txt
+%= 0
+pear
+orange
+mango
+fig
+cherry
+banana
+banana
+apple
+apple
+apple
+an
+Pear
+Apple
+APPLE
+%%
+sort -u words.txt
+%= 0
+APPLE
+Apple
+Pear
+an
+apple
+banana
+cherry
+fig
+mango
+orange
+pear
+%%
+sort -f words.txt
+%= 0
+an
+APPLE
+Apple
+apple
+apple
+apple
+banana
+banana
+cherry
+fig
+mango
+orange
+Pear
+pear
+%%
+sort -fu words.txt
+%= 0
+an
+apple
+banana
+cherry
+fig
+mango
+orange
+pear
+%%
+sort -fr words.txt
+%= 0
+pear
+Pear
+orange
+mango
+fig
+cherry
+banana
+banana
+apple
+apple
+apple
+Apple
+APPLE
+an
+%%
+sort -s -f words.txt
+%= 0
+an
+apple
+Apple
+apple
+apple
+APPLE
+banana
+banana
+cherry
+fig
+mango
+orange
+pear
+Pear
+%%
+sort numbers.txt
+%= 0
+-5
+-50
+0
+007
+10
+10
+1000
+2
+2.25
+2.5
+33
+9
+%%
+sort -n numbers.txt
+%= 0
+-50
+-5
+0
+2
+2.25
+2.5
+007
+9
+10
+10
+33
+1000
+%%
+sort -nr numbers.txt
+%= 0
+1000
+33
+10
+10
+9
+007
+2.5
+2.25
+2
+0
+-5
+-50
+%%
+sort -rn -u numbers.txt
+%= 0
+1000
+33
+10
+9
+007
+2.5
+2.25
+2
+0
+-5
+-50
+%%
+sort -n -s numbers.txt
+%= 0
+-50
+-5
+0
+2
+2.25
+2.5
+007
+9
+10
+10
+33
+1000
+%%
+sort noend.txt
+%= 0
+an end
+first line
+no end
+%%
+sort empty.txt
+%= 0
+%%
+sort noend.txt words.txt
+%= 0
+APPLE
+Apple
+Pear
+an
+an end
+apple
+apple
+apple
+banana
+banana
+cherry
+fig
+first line
+mango
+no end
+orange
+pear
+%%
+sort latin.txt | wc -c
+%= 0
+27
+%%
+sort -b blanks.txt
+%= 0
+
+
+   a
+a
+  b
+b
+	 c
+ d
+%%
+sort blanks.txt
+%= 0
+
+
+	 c
+   a
+  b
+ d
+a
+b
+%%
+sort -k 2 table.txt
+%= 0
+bob   red 10
+cid  red 10
+eve blue 33
+ann blue 9
+dan green 100
+ann red 2
+%%
+sort -k2,2 table.txt
+%= 0
+bob   red 10
+cid  red 10
+ann blue 9
+eve blue 33
+dan green 100
+ann red 2
+%%
+sort -k 2,2 -k 1,1 table.txt
+%= 0
+bob   red 10
+cid  red 10
+ann blue 9
+eve blue 33
+dan green 100
+ann red 2
+%%
+sort -k3n table.txt
+%= 0
+ann red 2
+ann blue 9
+bob   red 10
+cid  red 10
+eve blue 33
+dan green 100
+%%
+sort -k3,3nr -k1 table.txt
+%= 0
+dan green 100
+eve blue 33
+bob   red 10
+cid  red 10
+ann blue 9
+ann red 2
+%%
+sort -k 3,3n -k 2,2r table.txt
+%= 0
+ann red 2
+ann blue 9
+cid  red 10
+bob   red 10
+eve blue 33
+dan green 100
+%%
+sort -n -k 3 table.txt
+%= 0
+ann red 2
+ann blue 9
+bob   red 10
+cid  red 10
+eve blue 33
+dan green 100
+%%
+sort -k1.2 table.txt
+%= 0
+dan green 100
+cid  red 10
+ann blue 9
+ann red 2
+bob   red 10
+eve blue 33
+%%
+sort -k1.2,1.3 table.txt
+%= 0
+dan green 100
+cid  red 10
+ann blue 9
+ann red 2
+bob   red 10
+eve blue 33
+%%
+sort -k 2.2,2.4 -s table.txt
+%= 0
+bob   red 10
+cid  red 10
+ann blue 9
+eve blue 33
+dan green 100
+ann red 2
+%%
+sort -k 2b,2 table.txt
+%= 0
+ann blue 9
+eve blue 33
+dan green 100
+ann red 2
+bob   red 10
+cid  red 10
+%%
+sort -b -k 2.2,2.3 table.txt
+%= 0
+ann red 2
+bob   red 10
+cid  red 10
+ann blue 9
+eve blue 33
+dan green 100
+%%
+sort -t: -k2 colons.txt
+%= 0
+ann:X:20:
+ann:a:100:Ann
+root:x:0:Root
+bob:x:100:Bob B
+zoe:y:3:Zoe
+%%
+sort -t : -k 3n colons.txt
+%= 0
+root:x:0:Root
+zoe:y:3:Zoe
+ann:X:20:
+ann:a:100:Ann
+bob:x:100:Bob B
+%%
+sort -t : -k 3,3n -k 1,1r colons.txt
+%= 0
+root:x:0:Root
+zoe:y:3:Zoe
+ann:X:20:
+bob:x:100:Bob B
+ann:a:100:Ann
+%%
+sort -t : -k 2,2 -u colons.txt
+%= 0
+ann:X:20:
+ann:a:100:Ann
+root:x:0:Root
+zoe:y:3:Zoe
+%%
+sort -t : -k 4 colons.txt
+%= 0
+ann:X:20:
+ann:a:100:Ann
+bob:x:100:Bob B
+root:x:0:Root
+zoe:y:3:Zoe
+%%
+sort -t: -k1,1 -s colons.txt
+%= 0
+ann:X:20:
+ann:a:100:Ann
+bob:x:100:Bob B
+root:x:0:Root
+zoe:y:3:Zoe
+%%
+sort -t: -k2,2f -k3nr colons.txt
+%= 0
+ann:a:100:Ann
+bob:x:100:Bob B
+ann:X:20:
+root:x:0:Root
+zoe:y:3:Zoe
+%%
+sort -u -k 2,2 table.txt
+%= 0
+bob   red 10
+cid  red 10
+ann blue 9
+dan green 100
+ann red 2
+%%
+sort -u -n numbers.txt
+%= 0
+-50
+-5
+0
+2
+2.25
+2.5
+007
+9
+10
+33
+1000
+%%
+sort -c words.txt 2> /dev/null; echo $?
+%= 0
+1
+%%
+sort words.txt | sort -c; echo $?
+%= 0
+0
+%%
+printf '1\n2\n2\n10\n' | sort -nc; echo $?
+%= 0
+0
+%%
+printf 'a\na\n' | sort -c -u 2> /dev/null; echo $?
+%= 0
+1
+%%
+printf 'b\na\n' > x; sort -o x x; cat x
+%= 0
+a
+b
+%%
+sort words.txt -o y -r; head -n 2 y
+%= 0
+pear
+orange
+%%
+sort big.txt | tail -n 2
+%= 0
+09998 line 162
+09999 line 81
+%%
+sort -rn big.txt | head -n 3
+%= 0
+09999 line 81
+09998 line 162
+09997 line 243
+%%
+sort -k 2,2 -s big.txt | head -n 3
+%= 0
+00000 line 0
+00001 line 919
+00002 line 838
+%%
+cat words.txt | sort
+%= 0
+APPLE
+Apple
+Pear
+an
+apple
+apple
+apple
+banana
+banana
+cherry
+fig
+mango
+orange
+pear
+%%
+sort - noend.txt < numbers.txt
+%= 0
+-5
+-50
+0
+007
+10
+10
+1000
+2
+2.25
+2.5
+33
+9
+an end
+first line
+no end
+%%
+sort none.txt || echo wrong
+%= 0
+wrong
+%%
+printf 'x\0y\na\0b\n' | sort | wc -c
+%= 0
+8
+%%
+printf '10\n9\n-1\n-10\n0\n-0\n.5\n0.50\n-.5\n007\n1.5.2\nabc\n\n' | sort -n
+%= 0
+-10
+-1
+-.5
+
+-0
+0
+abc
+.5
+0.50
+1.5.2
+007
+9
+10
+%%
+printf '123456789012345678901234567890\n99999999999999999999\n2\n' | sort -n
+%= 0
+2
+99999999999999999999
+123456789012345678901234567890
+%%
+printf 'b\nB\na\nA\n_\n' | sort -f
+%= 0
+A
+a
+B
+b
+_
+%%
+printf 'x 3\nx 10\nx 2\n' | sort -k2n
+%= 0
+x 2
+x 3
+x 10
+%%
+printf 'x 3\nx 10\nx 2\n' | sort -k2
+%= 0
+x 10
+x 2
+x 3
+
+# uniq
+%%
+uniq words.txt
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+sort words.txt | uniq
+%= 0
+APPLE
+Apple
+Pear
+an
+apple
+banana
+cherry
+fig
+mango
+orange
+pear
+%%
+sort words.txt | uniq -c
+%= 0
+      1 APPLE
+      1 Apple
+      1 Pear
+      1 an
+      3 apple
+      2 banana
+      1 cherry
+      1 fig
+      1 mango
+      1 orange
+      1 pear
+%%
+sort words.txt | uniq -d
+%= 0
+apple
+banana
+%%
+sort words.txt | uniq -u
+%= 0
+APPLE
+Apple
+Pear
+an
+cherry
+fig
+mango
+orange
+pear
+%%
+sort words.txt | uniq -cd
+%= 0
+      3 apple
+      2 banana
+%%
+sort -f words.txt | uniq -i
+%= 0
+an
+APPLE
+banana
+cherry
+fig
+mango
+orange
+Pear
+%%
+sort -f words.txt | uniq -ci
+%= 0
+      1 an
+      5 APPLE
+      2 banana
+      1 cherry
+      1 fig
+      1 mango
+      1 orange
+      2 Pear
+%%
+sort -f words.txt | uniq -id
+%= 0
+APPLE
+banana
+Pear
+%%
+sort -k2 table.txt | uniq -f 1
+%= 0
+bob   red 10
+cid  red 10
+eve blue 33
+ann blue 9
+dan green 100
+ann red 2
+%%
+sort -k2 table.txt | uniq -c -f 1 -w 3
+%= 0
+      1 bob   red 10
+      1 cid  red 10
+      2 eve blue 33
+      1 dan green 100
+      1 ann red 2
+%%
+uniq -s 1 table.txt
+%= 0
+bob   red 10
+ann blue 9
+cid  red 10
+dan green 100
+ann red 2
+eve blue 33
+%%
+uniq -w 1 words.txt
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+uniq -c -w 0 words.txt
+%= 0
+     14 pear
+%%
+uniq empty.txt
+%= 0
+%%
+uniq noend.txt
+%= 0
+first line
+an end
+no end
+%%
+printf 'a\na' | uniq -c
+%= 0
+      2 a
+%%
+printf 'a\na\nb' | uniq -u
+%= 0
+b
+%%
+printf '\n\n\na\n\n' | uniq -c
+%= 0
+      3 
+      1 a
+      1 
+%%
+uniq words.txt z; cat z
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+uniq -d words.txt - | wc -l
+%= 0
+1
+%%
+sort big.txt | uniq | wc -l
+%= 0
+10000
+%%
+printf 'x a\ny a\n  z a\n' | uniq -f1
+%= 0
+x a
+%%
+printf 'one two\none  two\n' | uniq -f 1
+%= 0
+one two
+one  two
+
+# grep
+%%
+grep an words.txt
+%= 0
+banana
+orange
+mango
+an
+banana
+%%
+grep -i APPLE words.txt
+%= 0
+apple
+Apple
+apple
+apple
+APPLE
+%%
+grep -v a words.txt
+%= 0
+Apple
+cherry
+fig
+APPLE
+%%
+grep -n a words.txt
+%= 0
+1:pear
+2:apple
+3:banana
+6:apple
+7:apple
+9:Pear
+10:orange
+11:mango
+12:an
+13:banana
+%%
+grep -c a words.txt
+%= 0
+10
+%%
+grep -vc a words.txt
+%= 0
+4
+%%
+grep nothing words.txt; echo $?
+%= 0
+1
+%%
+grep -q an words.txt; echo $?
+%= 0
+0
+%%
+grep -q nothing words.txt; echo $?
+%= 0
+1
+%%
+grep a none.txt; echo $?
+%= 0
+2
+%%
+grep a none.txt words.txt 2> /dev/null; echo $?
+%= 0
+words.txt:pear
+words.txt:apple
+words.txt:banana
+words.txt:apple
+words.txt:apple
+words.txt:Pear
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+2
+%%
+grep -s a none.txt words.txt; echo $?
+%= 0
+words.txt:pear
+words.txt:apple
+words.txt:banana
+words.txt:apple
+words.txt:apple
+words.txt:Pear
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+2
+%%
+grep -q an words.txt none.txt; echo $?
+%= 0
+0
+%%
+grep an words.txt noend.txt utf8.txt
+%= 0
+words.txt:banana
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+noend.txt:an end
+%%
+grep -h an words.txt noend.txt
+%= 0
+banana
+orange
+mango
+an
+banana
+an end
+%%
+grep -H an words.txt
+%= 0
+words.txt:banana
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+%%
+grep -Hn an words.txt
+%= 0
+words.txt:3:banana
+words.txt:10:orange
+words.txt:11:mango
+words.txt:12:an
+words.txt:13:banana
+%%
+grep -l an words.txt noend.txt empty.txt; echo $?
+%= 0
+words.txt
+noend.txt
+0
+%%
+grep -L an words.txt noend.txt empty.txt; echo $?
+%= 0
+empty.txt
+0
+%%
+grep -c an words.txt noend.txt empty.txt
+%= 0
+words.txt:5
+noend.txt:1
+empty.txt:0
+%%
+grep end noend.txt
+%= 0
+an end
+no end
+%%
+cat words.txt | grep an
+%= 0
+banana
+orange
+mango
+an
+banana
+%%
+cat words.txt | grep -H an
+%= 0
+(standard input):banana
+(standard input):orange
+(standard input):mango
+(standard input):an
+(standard input):banana
+%%
+grep an - words.txt < noend.txt
+%= 0
+(standard input):an end
+words.txt:banana
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+%%
+grep -m 2 a words.txt
+%= 0
+pear
+apple
+%%
+grep -m 0 a words.txt; echo $?
+%= 0
+1
+%%
+grep -mc1 a words.txt; echo $?
+%= 0
+2
+%%
+grep -m1 -c a words.txt
+%= 0
+1
+%%
+grep -o an words.txt
+%= 0
+an
+an
+an
+an
+an
+an
+an
+%%
+grep -on 'a[a-z]' words.txt
+%= 0
+1:ar
+2:ap
+3:an
+3:an
+6:ap
+7:ap
+9:ar
+10:an
+11:an
+12:an
+13:an
+13:an
+%%
+grep -o '[0-9]*' numbers.txt
+%= 0
+10
+9
+2
+33
+5
+2
+5
+2
+25
+0
+007
+10
+1000
+50
+%%
+grep -w an words.txt noend.txt
+%= 0
+words.txt:an
+noend.txt:an end
+%%
+grep -w end noend.txt
+%= 0
+an end
+no end
+%%
+grep -x apple words.txt
+%= 0
+apple
+apple
+apple
+%%
+grep -xi apple words.txt
+%= 0
+apple
+Apple
+apple
+apple
+APPLE
+%%
+grep -F . numbers.txt
+%= 0
+2.5
+2.25
+%%
+grep -F 'a.b' dots.txt
+%= 0
+a.b
+%%
+grep 'a.b' dots.txt
+%= 0
+a.b
+axb
+%%
+grep 'a\.b' dots.txt
+%= 0
+a.b
+%%
+grep '^a' words.txt
+%= 0
+apple
+apple
+apple
+an
+%%
+grep 'e$' words.txt
+%= 0
+apple
+Apple
+apple
+apple
+orange
+%%
+grep '^$' blanks.txt | wc -l
+%= 0
+2
+%%
+grep -v '^$' blanks.txt
+%= 0
+  b
+a
+	 c
+ d
+b
+   a
+%%
+grep -e apple -e pear words.txt
+%= 0
+pear
+apple
+apple
+apple
+%%
+grep 'apple
+pear' words.txt
+%= 0
+pear
+apple
+apple
+apple
+%%
+grep -e '' empty.txt; echo $?
+%= 0
+1
+%%
+grep '' noend.txt
+%= 0
+first line
+an end
+no end
+%%
+grep -E 'apple|pear' words.txt
+%= 0
+pear
+apple
+apple
+apple
+%%
+grep 'apple\|pear' words.txt
+%= 0
+pear
+apple
+apple
+apple
+%%
+grep -E '^(an?|b).*[aeiou]$' words.txt
+%= 0
+apple
+banana
+apple
+apple
+banana
+%%
+grep -E 'p{2}' words.txt
+%= 0
+apple
+Apple
+apple
+apple
+%%
+grep 'p\{2\}' words.txt
+%= 0
+apple
+Apple
+apple
+apple
+%%
+grep -E 'r{2,}|p{2,3}' words.txt
+%= 0
+apple
+Apple
+cherry
+apple
+apple
+%%
+grep -E '(an){2}' words.txt
+%= 0
+banana
+banana
+%%
+grep -o -E '(an)+' words.txt
+%= 0
+anan
+an
+an
+an
+anan
+%%
+grep -E 'an+a?' words.txt
+%= 0
+banana
+orange
+mango
+an
+banana
+%%
+grep 'an\+a\?' words.txt
+%= 0
+banana
+orange
+mango
+an
+banana
+%%
+grep -c 'a*' words.txt
+%= 0
+14
+%%
+grep '[[:upper:]]' words.txt
+%= 0
+Apple
+Pear
+APPLE
+%%
+grep '[^[:lower:]]' words.txt
+%= 0
+Apple
+Pear
+APPLE
+%%
+grep '[0-9][0-9]' numbers.txt
+%= 0
+10
+33
+2.25
+007
+10
+1000
+-50
+%%
+grep '[]]' brackets.txt
+%= 0
+]
+[a]
+%%
+grep '[^]a]' brackets.txt
+%= 0
+[a]
+a{
+*a
+^
+a^b
+a$b
+\
+a(
+a{x}
+*
+%%
+grep '\[' brackets.txt
+%= 0
+[a]
+%%
+grep '[a\]' brackets.txt
+%= 0
+a
+[a]
+a{
+*a
+a^b
+a$b
+\
+a(
+a{x}
+%%
+grep 'a\{' brackets.txt; echo $?
+%= 0
+2
+%%
+grep -E 'a{' brackets.txt; echo $?
+%= 0
+a{
+a{x}
+0
+%%
+grep -E 'a{x}' brackets.txt; echo $?
+%= 0
+a{x}
+0
+%%
+grep -E 'a(' brackets.txt; echo $?
+%= 0
+2
+%%
+grep 'a(' brackets.txt; echo $?
+%= 0
+a(
+0
+%%
+grep 'a\(' brackets.txt; echo $?
+%= 0
+2
+%%
+grep '[a' brackets.txt; echo $?
+%= 0
+2
+%%
+printf 'a)\na\n' | grep -E 'a)'
+%= 0
+a)
+%%
+printf '{2}a\n2a\n' | grep '\{2\}a'
+%= 0
+{2}a
+%%
+grep -A 0 an words.txt noend.txt
+%= 0
+words.txt:banana
+--
+words.txt:orange
+words.txt:mango
+words.txt:an
+words.txt:banana
+--
+noend.txt:an end
+%%
+grep -oA 1 '^a' words.txt
+%= 0
+a
+--
+a
+a
+--
+a
+%%
+grep '*a' brackets.txt; echo $?
+%= 0
+*a
+0
+%%
+grep -E '*a' brackets.txt | wc -l
+%= 0
+8
+%%
+grep '^*' brackets.txt
+%= 0
+*a
+*
+%%
+grep 'a^b' brackets.txt
+%= 0
+a^b
+%%
+grep 'a$b' brackets.txt
+%= 0
+a$b
+%%
+grep -E 'a^b' brackets.txt; echo $?
+%= 0
+1
+%%
+grep '\bcat\b' text.txt
+%= 0
+the cat sat
+cat
+%%
+grep '\<cat' text.txt
+%= 0
+the cat sat
+cat
+my cats  too
+%%
+grep 'cat\>' text.txt
+%= 0
+the cat sat
+cat
+tomcat
+%%
+grep '\Bcat' text.txt
+%= 0
+concatenate
+tomcat
+%%
+grep -w cat text.txt
+%= 0
+the cat sat
+cat
+%%
+grep -o '\w*cat\w*' text.txt
+%= 0
+cat
+concatenate
+cat
+cats
+tomcat
+%%
+grep -o '\W' text.txt | wc -l
+%= 0
+9
+%%
+grep '\s\s' text.txt
+%= 0
+my cats  too
+%%
+grep -E '\S+@\S+' text.txt
+%= 0
+mail bob@example.org now
+%%
+grep -A 1 cherry words.txt
+%= 0
+cherry
+apple
+%%
+grep -B 1 cherry words.txt
+%= 0
+Apple
+cherry
+%%
+grep -C 1 cherry words.txt
+%= 0
+Apple
+cherry
+apple
+%%
+grep -1 cherry words.txt
+%= 0
+Apple
+cherry
+apple
+%%
+grep -n -A 1 -B 2 pear words.txt
+%= 0
+1:pear
+2-apple
+%%
+grep -A 1 a words.txt
+%= 0
+pear
+apple
+banana
+Apple
+--
+apple
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+grep -c -A 1 a words.txt
+%= 0
+10
+%%
+grep -A 2 -m 1 a words.txt
+%= 0
+pear
+apple
+banana
+%%
+grep -r one sub | sort
+%= 0
+sub/a.txt:one
+sub/deep/b.txt:one
+%%
+grep -rl one sub | sort
+%= 0
+sub/a.txt
+sub/deep/b.txt
+%%
+grep -rh one sub | sort
+%= 0
+one
+one
+%%
+grep -rn one . | grep sub | sort
+%= 0
+./sub/a.txt:1:one
+./sub/deep/b.txt:2:one
+%%
+grep -r three . | sort
+%= 0
+./sub/deep/b.txt:three
+%%
+grep -r one sub/a.txt
+%= 0
+one
+%%
+grep -c one sub/a.txt sub/deep/b.txt
+%= 0
+sub/a.txt:1
+sub/deep/b.txt:1
+%%
+grep $(printf '\303\274') utf8.txt
+%= 0
+grün
+%%
+grep -i $(printf '\303\234') utf8.txt
+%= 0
+grün
+GRÜN
+%%
+grep 'gr.n' utf8.txt
+%= 0
+grün
+%%
+grep -o 'gr.' utf8.txt
+%= 0
+grü
+%%
+grep -c . big.txt
+%= 0
+10000
+%%
+grep 0000 big.txt | wc -l
+%= 0
+10
+%%
+grep -c '9$' big.txt
+%= 0
+1000
+%%
+grep -vc '9$' big.txt
+%= 0
+9000
+%%
+grep -E '(1|2)(3|4) ' big.txt | tail -n 1
+%= 0
+09924 line 156
+%%
+grep -- -x dashes.txt
+%= 0
+-x
+%%
+grep -e -x dashes.txt
+%= 0
+-x
+%%
+grep -c '^x*$' long.txt
+%= 0
+1
+%%
+printf 'a\0b\n' | grep -c a
+%= 0
+1
+%%
+find sub | grep -c txt
+%= 0
+3
+%%
+echo abc | grep -E 'a|'
+%= 0
+abc
+%%
+echo abc | grep -E '()'
+%= 0
+abc
+%%
+echo aab | grep -Eo 'a*?'
+%= 0
+aa
+%%
+echo abab | grep -o 'ab*'
+%= 0
+ab
+ab
+%%
+echo foobar | grep -oE 'foo|foobar|foob'
+%= 0
+foobar
+%%
+echo abcabc | grep -oi 'B.'
+%= 0
+bc
+bc
+%%
+echo 'a.b.c' | grep -o '[^.]*'
+%= 0
+a
+b
+c
+
+# find
+%%
+find sub | sort
+%= 0
+sub
+sub/a.txt
+sub/deep
+sub/deep/a.txt
+sub/deep/b.txt
+sub/deep/empty
+sub/nothing
+%%
+find . -name '*.txt' | sort
+%= 0
+./big.txt
+./blanks.txt
+./brackets.txt
+./colons.txt
+./dashes.txt
+./dots.txt
+./empty.txt
+./latin.txt
+./long.txt
+./noend.txt
+./numbers.txt
+./sub/a.txt
+./sub/deep/a.txt
+./sub/deep/b.txt
+./table.txt
+./text.txt
+./utf8.txt
+./win.txt
+./words.txt
+%%
+find sub -type f | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+sub/deep/b.txt
+sub/nothing
+%%
+find sub -type d | sort
+%= 0
+sub
+sub/deep
+sub/deep/empty
+%%
+find sub -name b.txt
+%= 0
+sub/deep/b.txt
+%%
+find sub -name '?.txt' | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+sub/deep/b.txt
+%%
+find sub -maxdepth 1 | sort
+%= 0
+sub
+sub/a.txt
+sub/deep
+sub/nothing
+%%
+find sub -maxdepth 0
+%= 0
+sub
+%%
+find sub -mindepth 2 | sort
+%= 0
+sub/deep/a.txt
+sub/deep/b.txt
+sub/deep/empty
+%%
+find sub -empty | sort
+%= 0
+sub/deep/empty
+sub/nothing
+%%
+find sub -type f -empty
+%= 0
+sub/nothing
+%%
+find . -size +10k -type f | sort
+%= 0
+./big.txt
+./long.txt
+%%
+find . -type f -size -2k -name 'n*' | sort
+%= 0
+./noend.txt
+./numbers.txt
+./sub/nothing
+%%
+find . -type f -size 0 | sort
+%= 0
+./empty.txt
+./sub/nothing
+%%
+find . -type f -size +100c -size -200c | sort
+%= 0
+%%
+find sub -path '*deep*' | sort
+%= 0
+sub/deep
+sub/deep/a.txt
+sub/deep/b.txt
+sub/deep/empty
+%%
+find sub ! -name '*.txt' | sort
+%= 0
+sub
+sub/deep
+sub/deep/empty
+sub/nothing
+%%
+find sub -not -type d -not -name a.txt | sort
+%= 0
+sub/deep/b.txt
+sub/nothing
+%%
+find sub -name a.txt -o -name b.txt | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+sub/deep/b.txt
+%%
+find sub -name a.txt -print -o -name b.txt | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+%%
+find sub '(' -name a.txt -o -name b.txt ')' -print | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+sub/deep/b.txt
+%%
+find sub -name deep -prune -o -print | sort
+%= 0
+sub
+sub/a.txt
+sub/nothing
+%%
+find sub/ -name a.txt | sort
+%= 0
+sub/a.txt
+sub/deep/a.txt
+%%
+find ./sub -name a.txt | sort
+%= 0
+./sub/a.txt
+./sub/deep/a.txt
+%%
+find $PWD/sub -name a.txt | grep -o '/sub.*' | sort
+%= 0
+/sub/a.txt
+/sub/deep/a.txt
+%%
+find none; echo $?
+%= 0
+1
+%%
+find sub none 2> /dev/null | wc -l
+%= 0
+7
+%%
+find sub empty.txt | sort
+%= 0
+empty.txt
+sub
+sub/a.txt
+sub/deep
+sub/deep/a.txt
+sub/deep/b.txt
+sub/deep/empty
+sub/nothing
+%%
+find sub -name '*.txt' -exec cat {} ';' | sort
+%= 0
+one
+one
+other
+three
+two
+%%
+find sub -name '*.txt' -exec cat {} + | sort
+%= 0
+one
+one
+other
+three
+two
+%%
+find sub -type f -exec basename {} .txt ';' | sort
+%= 0
+a
+a
+b
+nothing
+%%
+find sub -name a.txt -exec echo found {} is {} ';' | sort
+%= 0
+found sub/a.txt is sub/a.txt
+found sub/deep/a.txt is sub/deep/a.txt
+%%
+find sub -name nothing -exec echo {} ';'; echo $?
+%= 0
+sub/nothing
+0
+%%
+cp -r sub more; find more -name b.txt -delete; find more | sort
+%= 0
+more
+more/a.txt
+more/deep
+more/deep/a.txt
+more/deep/empty
+more/nothing
+%%
+cp -r sub more; find more -delete; [ -e more ]; echo $?
+%= 0
+1
+%%
+find sub -bad || echo wrong
+%= 0
+wrong
+%%
+find sub -name || echo wrong
+%= 0
+wrong
+%%
+find sub -name a.txt | wc -l
+%= 0
+2
+%%
+find sub -depth | wc -l
+%= 0
+7
+%%
+touch x; find x -mmin -5; find x -mtime 0; find x -mtime +1; find x -mmin +5
+%= 0
+x
+x
+
+# cp, mv, touch and rm
+%%
+cp words.txt x; cat x
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+cp words.txt sub; ls sub | wc -l
+%= 0
+4
+%%
+cp words.txt noend.txt sub; cat sub/noend.txt; echo; ls sub | grep -c .
+%= 0
+first line
+an end
+no end
+5
+%%
+cp noend.txt words.txt; cat words.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+cp sub/a.txt .; cat a.txt
+%= 0
+one
+two
+%%
+cp empty.txt x; wc -c x
+%= 0
+0 x
+%%
+cp big.txt x; sort big.txt x | uniq -u | wc -l
+%= 0
+0
+%%
+cp sub x; echo $?
+%= 0
+1
+%%
+cp -r sub x; find x | sort
+%= 0
+x
+x/a.txt
+x/deep
+x/deep/a.txt
+x/deep/b.txt
+x/deep/empty
+x/nothing
+%%
+mkdir x; cp -r sub x; find x | sort
+%= 0
+x
+x/sub
+x/sub/a.txt
+x/sub/deep
+x/sub/deep/a.txt
+x/sub/deep/b.txt
+x/sub/deep/empty
+x/sub/nothing
+%%
+mkdir x; cp -r sub/. x; find x | sort
+%= 0
+x
+x/a.txt
+x/deep
+x/deep/a.txt
+x/deep/b.txt
+x/deep/empty
+x/nothing
+%%
+cp -r sub x; echo new > sub/new.txt; echo changed > sub/a.txt; mkdir y; cp -r x/a.txt y; cp -r sub/. x; find x | sort; cat x/a.txt
+%= 0
+x
+x/a.txt
+x/deep
+x/deep/a.txt
+x/deep/b.txt
+x/deep/empty
+x/new.txt
+x/nothing
+changed
+%%
+mkdir x; cp -r sub words.txt x; find x | sort
+%= 0
+x
+x/sub
+x/sub/a.txt
+x/sub/deep
+x/sub/deep/a.txt
+x/sub/deep/b.txt
+x/sub/deep/empty
+x/sub/nothing
+x/words.txt
+%%
+cp none.txt x; echo $?
+%= 0
+1
+%%
+cp words.txt none/x; echo $?
+%= 0
+1
+%%
+cp words.txt noend.txt empty.txt; echo $?
+%= 0
+1
+%%
+cp words.txt words.txt; echo $?; wc -l words.txt
+%= 0
+1
+14 words.txt
+%%
+cp words.txt ./words.txt; echo $?
+%= 0
+1
+%%
+cp words.txt none/; echo $?
+%= 0
+1
+%%
+cp -r sub sub/x; echo $?
+%= 0
+1
+%%
+cp -n words.txt noend.txt; cat noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+cp -f words.txt noend.txt; cat noend.txt
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+%%
+cp -r sub words.txt; echo $?
+%= 0
+1
+%%
+mkdir -p x/words.txt 2> /dev/null || mkdir x x/words.txt; cp words.txt x; echo $?
+%= 0
+1
+%%
+mkdir x; cp sub/a.txt sub/deep/a.txt x 2> /dev/null; echo $?; cat x/a.txt
+%= 0
+1
+one
+two
+%%
+cp words.txt x none.txt sub; echo $?; ls sub | wc -l
+%= 0
+1
+4
+%%
+mv words.txt x; cat x; [ -e words.txt ]; echo $?
+%= 0
+pear
+apple
+banana
+Apple
+cherry
+apple
+apple
+fig
+Pear
+orange
+mango
+an
+banana
+APPLE
+1
+%%
+mv words.txt sub; [ -e sub/words.txt ]; echo $?
+%= 0
+0
+%%
+mv words.txt noend.txt sub; ls sub | grep -c .; [ -e noend.txt ]; echo $?
+%= 0
+5
+1
+%%
+mv noend.txt words.txt; cat words.txt; [ -e noend.txt ]; echo $?
+%= 0
+first line
+an end
+no end1
+%%
+mv sub x; find x | sort
+%= 0
+x
+x/a.txt
+x/deep
+x/deep/a.txt
+x/deep/b.txt
+x/deep/empty
+x/nothing
+%%
+mkdir x; mv sub x; find x | sort
+%= 0
+x
+x/sub
+x/sub/a.txt
+x/sub/deep
+x/sub/deep/a.txt
+x/sub/deep/b.txt
+x/sub/deep/empty
+x/sub/nothing
+%%
+mkdir x; mv sub words.txt x; find x | sort
+%= 0
+x
+x/sub
+x/sub/a.txt
+x/sub/deep
+x/sub/deep/a.txt
+x/sub/deep/b.txt
+x/sub/deep/empty
+x/sub/nothing
+x/words.txt
+%%
+mv none.txt x; echo $?
+%= 0
+1
+%%
+mv sub sub/deep; echo $?
+%= 0
+1
+%%
+mv sub sub; echo $?
+%= 0
+1
+%%
+mv words.txt words.txt; echo $?
+%= 0
+1
+%%
+mv -n words.txt noend.txt; cat noend.txt; echo
+%= 0
+first line
+an end
+no end
+%%
+mv words.txt noend.txt empty.txt; echo $?
+%= 0
+1
+%%
+mv words.txt none/x; echo $?
+%= 0
+1
+%%
+mv sub words.txt; echo $?
+%= 0
+1
+%%
+mkdir x x/words.txt; mv words.txt x; echo $?
+%= 0
+1
+%%
+mkdir x; mv sub/a.txt sub/deep/a.txt x 2> /dev/null; echo $?; cat x/a.txt; [ -e sub/deep/a.txt ]; echo $?
+%= 0
+1
+one
+two
+0
+%%
+touch x; wc -c x
+%= 0
+0 x
+%%
+touch words.txt; wc -l words.txt
+%= 0
+14 words.txt
+%%
+touch x y z; ls x > /dev/null && ls y > /dev/null; echo $?
+%= 0
+0
+%%
+touch -c x; [ -e x ]; echo $?
+%= 0
+1
+%%
+touch none/x; echo $?
+%= 0
+1
+%%
+rm words.txt noend.txt; [ -e words.txt ]; echo $?
+%= 0
+1
+%%
+rm none.txt; echo $?
+%= 0
+1
+%%
+rm -f none.txt; echo $?
+%= 0
+0
+%%
+rm -f none.txt words.txt; [ -e words.txt ]; echo $?
+%= 0
+1
+%%
+rm sub; echo $?
+%= 0
+1
+%%
+rm -r sub; [ -e sub ]; echo $?
+%= 0
+1
+%%
+rm -rf sub none; echo $?; [ -e sub ]; echo $?
+%= 0
+0
+1
+%%
+rm -fr sub words.txt; [ -e words.txt ]; echo $?
+%= 0
+1
+
+# tee
+%%
+echo a | tee x; cat x
+%= 0
+a
+a
+%%
+echo a | tee x y > z; cat x y z
+%= 0
+a
+a
+a
+%%
+echo a > x; echo b | tee -a x; cat x
+%= 0
+b
+a
+b
+%%
+cat big.txt | tee x | wc -c; wc -c x
+%= 0
+148900
+148900 x
+%%
+printf 'no end' | tee x > /dev/null; cat x; echo
+%= 0
+no end
+%%
+echo a | tee; echo $?
+%= 0
+a
+0
+%%
+echo a | tee none/x; echo $?
+%= 0
+a
+1
+%%
+sort words.txt | tee x | head -n 1; wc -l x
+%= 0
+APPLE
+14 x
+
+# basename and dirname
+%%
+basename /a/b/c.txt
+%= 0
+c.txt
+%%
+basename /a/b/c.txt .txt
+%= 0
+c
+%%
+basename /a/b/
+%= 0
+b
+%%
+basename a
+%= 0
+a
+%%
+basename /
+%= 0
+/
+%%
+basename //
+%= 0
+/
+%%
+basename a.txt a.txt
+%= 0
+a.txt
+%%
+basename '' ; basename ' x '
+%= 0
+
+ x 
+%%
+basename a/b.c .d
+%= 0
+b.c
+%%
+basename -a /a/b /c/d
+%= 0
+b
+d
+%%
+basename -s .txt a.txt b/c.txt
+%= 0
+a
+c
+%%
+basename || echo wrong
+%= 0
+wrong
+%%
+basename a b c || echo wrong
+%= 0
+wrong
+%%
+dirname /a/b/c.txt
+%= 0
+/a/b
+%%
+dirname /a/b/
+%= 0
+/a
+%%
+dirname a
+%= 0
+.
+%%
+dirname /a
+%= 0
+/
+%%
+dirname /
+%= 0
+/
+%%
+dirname a/b//c
+%= 0
+a/b
+%%
+dirname a//b//
+%= 0
+a
+%%
+dirname ''
+%= 0
+.
+%%
+dirname a/b c/d /e
+%= 0
+a
+c
+/
+%%
+dirname .; dirname ..; dirname ./a
+%= 0
+.
+.
+.
+
+# seq
+%%
+seq 5
+%= 0
+1
+2
+3
+4
+5
+%%
+seq 2 5
+%= 0
+2
+3
+4
+5
+%%
+seq 1 2 9
+%= 0
+1
+3
+5
+7
+9
+%%
+seq 10 -3 1
+%= 0
+10
+7
+4
+1
+%%
+seq 5 1; echo $?
+%= 0
+0
+%%
+seq 0
+%= 0
+%%
+seq 1 0.5 3
+%= 0
+1.0
+1.5
+2.0
+2.5
+3.0
+%%
+seq 0.1 0.1 0.5
+%= 0
+0.1
+0.2
+0.3
+0.4
+0.5
+%%
+seq 1 .25 2
+%= 0
+1.00
+1.25
+1.50
+1.75
+2.00
+%%
+seq -2 2
+%= 0
+-2
+-1
+0
+1
+2
+%%
+seq -w 8 11
+%= 0
+08
+09
+10
+11
+%%
+seq -w 1 50 101
+%= 0
+001
+051
+101
+%%
+seq -w -2 2
+%= 0
+-2
+-1
+00
+01
+02
+%%
+seq -w 0.5 0.5 10 | head -n 1
+%= 0
+00.5
+%%
+seq -s , 5
+%= 0
+1,2,3,4,5
+%%
+seq -s ' ' 1 3
+%= 0
+1 2 3
+%%
+seq -s, 1
+%= 0
+1
+%%
+seq 3 | wc -l
+%= 0
+3
+%%
+seq 100000 | tail -n 1
+%= 0
+100000
+%%
+seq 1.0 3
+%= 0
+1.0
+2.0
+3.0
+%%
+seq 1 3.5
+%= 0
+1
+2
+3
+%%
+seq 5 0 6 2> /dev/null || echo wrong
+%= 0
+wrong
+%%
+seq x 2> /dev/null || echo wrong
+%= 0
+wrong
+%%
+seq 2> /dev/null || echo wrong
+%= 0
+wrong
+%%
+seq 1 -1 -1
+%= 0
+1
+0
+-1
+%%
+seq 1000000 1000003
+%= 0
+1000000
+1000001
+1000002
+1000003
+%%
+seq -5 -3
+%= 0
+-5
+-4
+-3
+
+# printf
+%%
+printf 'a b\n'
+%= 0
+a b
+%%
+printf '%s\n' a b c
+%= 0
+a
+b
+c
+%%
+printf '%s-%s\n' a b c
+%= 0
+a-b
+c-
+%%
+printf '%s\n' | wc -c
+%= 0
+1
+%%
+printf 'x\n' a b
+%= 0
+x
+%%
+printf '%d %i\n' 5 -3
+%= 0
+5 -3
+%%
+printf '%d\n' 0x1f 010 +5
+%= 0
+31
+8
+5
+%%
+printf '%d\n' "'A"
+%= 0
+65
+%%
+printf '%5d|%-5d|%05d\n' 42 42 42
+%= 0
+   42|42   |00042
+%%
+printf '%+d % d\n' 5 5
+%= 0
++5  5
+%%
+printf '%x %X %o %#x %#o\n' 255 255 8 255 8
+%= 0
+ff FF 10 0xff 010
+%%
+printf '%u\n' 5
+%= 0
+5
+%%
+printf '%5s|%-5s|%.2s|%5.1s|\n' ab ab abc abc
+%= 0
+   ab|ab   |ab|    a|
+%%
+printf '%*d|%-*d|\n' 5 42 5 42
+%= 0
+   42|42   |
+%%
+printf '%*s|\n' -5 ab
+%= 0
+ab   |
+%%
+printf '%.*s|\n' 2 abcdef
+%= 0
+ab|
+%%
+printf '%c%c\n' hello world
+%= 0
+hw
+%%
+printf '%%\n'
+%= 0
+%
+%%
+printf '%b\n' 'a\tb\nc'
+%= 0
+a	b
+c
+%%
+printf '%s\n' 'a\tb'
+%= 0
+a\tb
+%%
+printf 'a\tb\\c\n'
+%= 0
+a	b\c
+%%
+printf '\101\102\n'
+%= 0
+AB
+%%
+printf '%b' '\0101\n'
+%= 0
+A
+%%
+printf '%b\n' 'a\cb' c; echo
+%= 0
+a
+%%
+printf '%.3d\n' 5
+%= 0
+005
+%%
+printf '%8.3d|\n' 5
+%= 0
+     005|
+%%
+printf '%08.3d|\n' 5
+%= 0
+     005|
+%%
+printf '%.0f\n' 2.5 3.5 2.4
+%= 0
+2
+4
+2
+%%
+printf '%.2f\n' 3.14159 2 -1.5 0
+%= 0
+3.14
+2.00
+-1.50
+0.00
+%%
+printf '%f\n' 1.5
+%= 0
+1.500000
+%%
+printf '%8.2f|%-8.2f|%08.2f\n' 3.14159 3.14159 -3.14159
+%= 0
+    3.14|3.14    |-0003.14
+%%
+printf '%+.1f\n' 2.25
+%= 0
++2.2
+%%
+printf '%.0f %.0f\n' 0.5 1.5
+%= 0
+0 2
+%%
+printf '%d\n' abc 2> /dev/null; echo $?
+%= 0
+0
+1
+%%
+printf '%d\n' 5x 2> /dev/null; echo $?
+%= 0
+5
+1
+%%
+printf '%s %d\n' a 1 b 2
+%= 0
+a 1
+b 2
+%%
+printf '%s\n' "a b" 'c  d'
+%= 0
+a b
+c  d
+%%
+printf 'no end'; echo
+%= 0
+no end
+%%
+printf -- '-x %s\n' y
+%= 0
+-x y
+%%
+printf '%d %d\n' 1
+%= 0
+1 0
+%%
+printf '%s %s|\n' 1
+%= 0
+1 |
+%%
+printf '%d\n' -9223372036854775808
+%= 0
+-9223372036854775808
+%%
+printf '%x\n' -1
+%= 0
+ffffffffffffffff
+%%
+printf 2> /dev/null; echo $?
+%= 0
+2
+%%
+printf '%10.4s|\n' abcdefgh
+%= 0
+      abcd|
+%%
+for i in 1 2 3; do printf '%03d.txt\n' $i; done
+%= 0
+001.txt
+002.txt
+003.txt
+%%
+name=$(printf '%s_%d' file 7); echo $name
+%= 0
+file_7
+
+# date, as far as it does not depend on the moment
+%%
+date +%% ; date +x%ny
+%= 0
+%
+x
+y
+%%
+date '+a b'
+%= 0
+a b
+%%
+date +%Q
+%= 0
+%Q
+%%
+[ $(date +%Y) -ge 2026 ]; echo $?
+%= 0
+0
+%%
+[ $(date +%Y%m%d%H%M%S | wc -c) = 15 ]; echo $?
+%= 0
+0
+%%
+date +%F | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+%= 0
+1
+%%
+date -u +%Z%z
+%= 0
+UTC+0000
+%%
+date x 2> /dev/null || echo wrong
+%= 0
+wrong
+%%
+date -r none.txt 2> /dev/null; echo $?
+%= 0
+1
+%%
+[ $(($(date +%s) - $(date -r words.txt +%s))) -lt 1000 ]; echo $?
+%= 0
+0
+
+# sleep
+%%
+sleep 0; echo $?
+%= 0
+0
+%%
+sleep 0.01 0.01s; echo $?
+%= 0
+0
+%%
+sleep x 2> /dev/null || echo wrong
+%= 0
+wrong
+%%
+sleep 2> /dev/null || echo wrong
+%= 0
+wrong
+
+# Together
+%%
+sort words.txt | uniq -c | sort -rn | head -n 3
+%= 0
+      3 apple
+      2 banana
+      1 pear
+%%
+grep -c . words.txt noend.txt | sort -t : -k 2n
+%= 0
+noend.txt:3
+words.txt:14
+%%
+find . -type f -name '*.txt' -maxdepth 1 2> /dev/null | wc -l
+%= 0
+16
+%%
+for f in $(find sub -type f | sort); do echo "$(basename $f): $(wc -l < $f)"; done
+%= 0
+a.txt: 2
+a.txt: 1
+b.txt: 2
+nothing: 0
+%%
+seq 1 10 | grep -v 5 | tail -n 4 | tee x | wc -l; cat x
+%= 0
+4
+7
+8
+9
+10
+%%
+seq 20 | sort -r | head -n 3 | while read n; do printf '%d ' $((n * n)); done; echo
+%= 0
+81 64 49 
+%%
+total=0; for n in $(seq 1 100); do total=$((total + n)); done; echo $total
+%= 0
+5050
+%%
+head -n 1 table.txt | { read a b c; echo "$c $b $a"; }
+%= 0
+10 red bob
+%%
+grep -q apple words.txt && echo there || echo not
+%= 0
+there
+%%
+mkdir x && cp *.txt x && ls x | grep -c txt; rm -r x
+%= 0
+16
+%%
+date +%Y-%m-%d > x; grep -c - x
+%= 0
+1

@@ -1,0 +1,175 @@
+//! What stands behind the name of a command: its options, and the words
+//! that are none.
+//!
+//! An option is a `-` with a letter, as on other systems. Several can share
+//! one `-`, what belongs to one stands right behind it or in the next word,
+//! and options may stand behind the words too: `sort -rn a`, `sort a -k2`.
+//! Behind `--` everything is a word. `--help` shows what `help` knows about
+//! the command.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::fmt;
+use core::slice::Iter;
+
+use crate::output::Output;
+
+/// A command goes no further, and it has been told why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Told;
+
+/// Says that the command was called the wrong way.
+pub(crate) fn wrong(output: &mut Output<'_>, problem: impl fmt::Display) -> Told {
+    output.usage_error(problem);
+    Told
+}
+
+/// Says that something did not work with one of the things it was called with.
+pub(crate) fn failed(output: &mut Output<'_>, subject: &str, reason: impl fmt::Display) -> Told {
+    output.error(subject, reason);
+    Told
+}
+
+/// What a `-` with a number behind it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Numbers {
+    /// An option there is not, like any other.
+    Unknown,
+    /// An option by itself: `head -5`. It is handed out as [`COUNT`].
+    Count,
+    /// A word, because the command works with numbers.
+    Words,
+}
+
+/// The letter that an option which is only a number is handed out with.
+pub(crate) const COUNT: char = '#';
+
+pub(crate) struct Options<'a> {
+    /// The letters that are known. One with a `:` behind it is followed by
+    /// something that belongs to it.
+    known: &'static str,
+    numbers: Numbers,
+    rest: Iter<'a, String>,
+    /// The letters that share a `-` with the last one.
+    open: &'a str,
+    /// There was a `--`.
+    only_words: bool,
+    /// What is no option, in the order it stands there. All of it is there
+    /// when the options are over.
+    pub words: Vec<&'a str>,
+}
+
+impl<'a> Options<'a> {
+    pub fn new(arguments: &'a [String], known: &'static str) -> Self {
+        Self::with_numbers(arguments, known, Numbers::Unknown)
+    }
+
+    pub fn with_numbers(arguments: &'a [String], known: &'static str, numbers: Numbers) -> Self {
+        Self {
+            known,
+            numbers,
+            rest: arguments.iter(),
+            open: "",
+            only_words: false,
+            words: Vec::new(),
+        }
+    }
+
+    /// The next option with what belongs to it.
+    pub fn next(&mut self, output: &mut Output<'_>) -> Result<Option<(char, &'a str)>, Told> {
+        while self.open.is_empty() {
+            let Some(argument) = self.rest.next() else {
+                return Ok(None);
+            };
+            let argument = argument.as_str();
+            let behind = argument.strip_prefix('-').unwrap_or_default();
+            let is_number = behind.starts_with(|first: char| first.is_ascii_digit() || first == '.');
+            if self.only_words || behind.is_empty() || is_number && self.numbers == Numbers::Words {
+                self.words.push(argument);
+            } else if behind == "-" {
+                self.only_words = true;
+            } else if behind == "-help" {
+                output.help();
+                return Err(Told);
+            } else if behind.starts_with('-') {
+                return Err(wrong(output, format_args!("unknown option {argument}")));
+            } else if is_number && self.numbers == Numbers::Count {
+                return Ok(Some((COUNT, behind)));
+            } else {
+                self.open = behind;
+            }
+        }
+        let mut letters = self.open.chars();
+        let letter = letters.next().unwrap_or(COUNT);
+        let behind = letters.as_str();
+        let known = self.known.split_once(letter).filter(|_| letter != ':');
+        let Some((_, after)) = known else {
+            return Err(wrong(output, format_args!("unknown option -{letter}")));
+        };
+        if !after.starts_with(':') {
+            self.open = behind;
+            return Ok(Some((letter, "")));
+        }
+        self.open = "";
+        if !behind.is_empty() {
+            return Ok(Some((letter, behind)));
+        }
+        match self.rest.next() {
+            Some(value) => Ok(Some((letter, value))),
+            None => Err(wrong(output, format_args!("something has to stand behind -{letter}"))),
+        }
+    }
+}
+
+/// Reads a number of things, or of bytes: `20`, `4k`, `1M`.
+pub(crate) fn count(text: &str) -> Option<u64> {
+    let (digits, unit) = match text.strip_suffix(['k', 'K', 'm', 'M', 'g', 'G']) {
+        Some(digits) => (digits, text.as_bytes()[digits.len()].to_ascii_lowercase()),
+        None => (text, b' '),
+    };
+    let shift = match unit {
+        b'k' => 10,
+        b'm' => 20,
+        b'g' => 30,
+        _ => 0,
+    };
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    digits.parse::<u64>().ok()?.checked_mul(1 << shift)
+}
+
+/// The same for what stands behind an option.
+pub(crate) fn count_of(letter: char, text: &str, output: &mut Output<'_>) -> Result<u64, Told> {
+    count(text).ok_or_else(|| match letter {
+        COUNT => wrong(output, format_args!("unknown option -{text}")),
+        letter => wrong(output, format_args!("-{letter}: \"{text}\" is no count")),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn counts_are_read() {
+        for (text, number) in [
+            ("0", Some(0)),
+            ("20", Some(20)),
+            ("4k", Some(4096)),
+            ("2M", Some(2 << 20)),
+            ("1G", Some(1 << 30)),
+            ("18446744073709551615", Some(u64::MAX)),
+            ("18446744073709551616", None),
+            ("99999999999999999G", None),
+            ("", None),
+            ("k", None),
+            ("+5", None),
+            ("-5", None),
+            ("5 ", None),
+            ("5x", None),
+        ] {
+            assert_eq!(count(text), number, "{text}");
+        }
+    }
+}

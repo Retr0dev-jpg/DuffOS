@@ -1,12 +1,13 @@
 //! The language of the shell, held against what other shells do, and what
 //! becomes of texts that are wrong, deep, long or without an end.
 
+#[path = "common/cases.rs"]
+mod cases;
 mod common;
 #[path = "common/counting.rs"]
 mod counting;
 
-use std::process::{Command, Stdio};
-
+use cases::{answer_of, cases, hold_against_dash};
 use common::{Step, TestEnv, writes};
 use counting::most_during;
 use duffos_shell::{Outcome, ProgramEnd, Shell, typed_path};
@@ -15,47 +16,25 @@ use duffos_shell::{Outcome, ProgramEnd, Shell, typed_path};
 const CASES: &str = include_str!("language.txt");
 
 /// What stands in the folder every script begins in.
-const FILES: [(&str, &str); 5] = [
-    ("a.txt", "one\ntwo words\nthree\n"),
-    ("b.txt", "no end"),
-    ("c d.txt", "blank\n"),
-    ("sub/x.log", "x\n"),
-    ("sub/y.log", "y\n"),
+const FILES: [(&str, &[u8]); 5] = [
+    ("a.txt", b"one\ntwo words\nthree\n"),
+    ("b.txt", b"no end"),
+    ("c d.txt", b"blank\n"),
+    ("sub/x.log", b"x\n"),
+    ("sub/y.log", b"y\n"),
 ];
-
-struct Case {
-    script: String,
-    status: i32,
-    output: String,
-}
-
-fn cases() -> Vec<Case> {
-    let mut cases = Vec::new();
-    for block in CASES.trim_end().split("\n%%\n").skip(1) {
-        let (script, rest) = block.split_once("\n%= ").unwrap();
-        let (status, rest) = rest.split_once('\n').unwrap_or((rest, ""));
-        // A title stands behind an empty line.
-        let output = rest.split_once("\n\n# ").map_or(rest, |(output, _)| output);
-        let output = if output.is_empty() || output.starts_with("\n# ") { String::new() } else { format!("{output}\n") };
-        cases.push(Case {
-            script: format!("{script}\n"),
-            status: status.parse().unwrap(),
-            output,
-        });
-    }
-    assert!(cases.len() >= 300, "{} cases", cases.len());
-    cases
-}
 
 #[test]
 fn the_language_is_that_of_other_shells() {
     let mut wrong = 0;
     let mut env = TestEnv::new();
-    for case in cases() {
+    let cases = cases(CASES);
+    assert!(cases.len() >= 300, "{} cases", cases.len());
+    for case in cases {
         let mut shell = Shell::new();
         env.quiet(&mut shell, "mkdir w w/sub");
         for (name, text) in FILES {
-            env.put(&format!("/w/{name}"), text.as_bytes());
+            env.put(&format!("/w/{name}"), text);
         }
         env.put("/case.sh", case.script.as_bytes());
         env.quiet(&mut shell, "cd w");
@@ -73,7 +52,7 @@ fn the_language_is_that_of_other_shells() {
                 String::from_utf8_lossy(&env.get("/errors"))
             );
         }
-        env.quiet(&mut Shell::new(), "rm -r w");
+        env.quiet(&mut Shell::new(), "rm -rf w");
     }
     assert_eq!(wrong, 0);
     env.check();
@@ -83,26 +62,13 @@ fn the_language_is_that_of_other_shells() {
 /// `dash`, that has been seen elsewhere.
 #[test]
 fn the_other_shell_agrees() {
-    let silent = |command: &mut Command| {
-        command.stdin(Stdio::null()).stderr(Stdio::null()).output()
-    };
-    if silent(Command::new("dash").args(["-c", ":"])).is_err() {
+    if answer_of("dash", "-c").is_none() {
         println!("there is no dash here");
         return;
     }
     let folder = std::env::temp_dir().join(format!("duffos-shell-{}", std::process::id()));
-    for case in cases() {
-        std::fs::create_dir_all(folder.join("w/sub")).unwrap();
-        for (name, text) in FILES {
-            std::fs::write(folder.join("w").join(name), text).unwrap();
-        }
-        std::fs::write(folder.join("case.sh"), &case.script).unwrap();
-        let mut dash = Command::new("dash");
-        dash.arg("../case.sh").current_dir(folder.join("w")).env("LC_ALL", "C.UTF-8");
-        let answer = silent(&mut dash).unwrap();
-        assert_eq!(String::from_utf8_lossy(&answer.stdout), case.output, "{}", case.script);
-        assert_eq!(answer.status.code(), Some(case.status), "{}", case.script);
-        std::fs::remove_dir_all(&folder).unwrap();
+    for case in cases(CASES) {
+        hold_against_dash(&case, &FILES, &folder);
     }
 }
 

@@ -5,15 +5,17 @@
 //! to a file, or to the next command.
 
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::RefCell;
 use core::fmt;
 
 use duffos_fs::FsError;
 
 use crate::Env;
 use crate::commands::Command;
-use crate::io::{Io, Lost};
+use crate::io::{Io, Lost, Source, Target};
 use crate::run::State;
 
 /// How a command ended that did not do all it was asked for, and one that
@@ -142,12 +144,19 @@ impl<'a> Output<'a> {
         self.io.input.is_some()
     }
 
+    /// What the command was given to read.
+    pub fn input(&self) -> Option<Rc<RefCell<Source>>> {
+        self.io.input.clone()
+    }
+
     /// Reads what the command was given. Zero says that there is no more,
     /// or that the rest could not be read, which has been told then.
     pub fn read(&mut self, buffer: &mut [u8]) -> usize {
-        let Some(input) = self.io.input.clone() else {
-            return 0;
-        };
+        self.io.input.clone().map_or(0, |input| self.read_from(&input, buffer))
+    }
+
+    /// The same with any input.
+    pub fn read_from(&mut self, input: &RefCell<Source>, buffer: &mut [u8]) -> usize {
         let read = input.borrow_mut().read(buffer, self.env);
         read.unwrap_or_else(|lost| self.unreadable(lost))
     }
@@ -169,8 +178,38 @@ impl<'a> Output<'a> {
                 }
             };
         };
+        self.read_line_from(&input, most)
+    }
+
+    /// The same with any input.
+    pub fn read_line_from(&mut self, input: &RefCell<Source>, most: usize) -> Vec<u8> {
         let read = input.borrow_mut().read_line(most, self.env);
         read.unwrap_or_else(|lost| self.unreadable(lost))
+    }
+
+    /// Whether somebody is there who can answer a question: what runs was
+    /// typed at the prompt, and stands in no script.
+    pub fn can_ask(&self) -> bool {
+        self.state.typed && self.state.file.is_none()
+    }
+
+    /// Asks the user, and takes the answer from what is typed even if the
+    /// command was given something else to read. Everything but a yes is a no.
+    pub fn ask(&mut self, question: impl fmt::Display) -> bool {
+        let name = self.name().unwrap_or_default();
+        let question = format!("{name}: {question} (y/n) ");
+        if !self.state.at_line_start {
+            self.terminal("\n");
+        }
+        self.terminal(&question);
+        self.state.at_line_start = true;
+        match self.env.read_line() {
+            Some(answer) => matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"),
+            None => {
+                self.state.interrupted = true;
+                false
+            }
+        }
     }
 
     fn unreadable<T: Default>(&mut self, (shown, error): (String, FsError)) -> T {
@@ -224,6 +263,20 @@ impl<'a> Output<'a> {
         }
     }
 
+    /// Sends the rest of the output to a file.
+    pub fn send_to(&mut self, target: Target) {
+        self.io.out = target;
+    }
+
+    /// Writes bytes to a file beside the output, or writes what was collected
+    /// for it if there are none.
+    pub fn write_to(&mut self, target: &Target, data: &[u8]) {
+        let written = if data.is_empty() { target.flush(self.env) } else { target.write(data, self.env) };
+        if let Err(lost) = written {
+            self.lost(lost);
+        }
+    }
+
     /// Says that output did not get where it was to go.
     fn lost(&mut self, lost: Lost) {
         match lost {
@@ -265,13 +318,16 @@ impl<'a> Output<'a> {
         let Some(command) = self.command else {
             return;
         };
-        let name = command.name;
-        let message = match command.arguments {
-            "" => format!("{name}: {problem} (usage: {name})\n"),
-            arguments => format!("{name}: {problem} (usage: {name} {arguments})\n"),
-        };
+        let message = format!("{}: {problem} (usage: {})\n", command.name, command.call());
         self.message(&message);
         self.status = WRONG_CALL;
+    }
+
+    /// Shows what the command can do.
+    pub fn help(&mut self) {
+        if let Some(command) = self.command {
+            self.text(&command.help());
+        }
     }
 
     /// Shows an error message. In a script the file and the line stand in

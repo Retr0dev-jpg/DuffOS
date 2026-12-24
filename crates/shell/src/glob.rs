@@ -53,7 +53,7 @@ pub(crate) enum Letters {
 
 /// The small letter of a letter that has one. A few have two characters in
 /// its place; they stand for themselves here.
-fn small(ch: char) -> char {
+pub(crate) fn small(ch: char) -> char {
     let mut small = ch.to_lowercase();
     match (small.next(), small.next()) {
         (Some(small), None) => small,

@@ -14,10 +14,10 @@ use core::cell::RefCell;
 use core::fmt;
 use core::mem;
 
-use duffos_fs::{FsError, WriteMode};
+use duffos_fs::FsError;
 
 use crate::commands::{self, Command};
-use crate::io::{Io, MAX_KEPT, Source, Target};
+use crate::io::{self, Io, MAX_KEPT, NOWHERE, Source, Target};
 use crate::lex::Word;
 use crate::memory::{Memory, NO_MEMORY, Room};
 use crate::output::{FAILED, Output, WRONG_CALL};
@@ -39,15 +39,15 @@ const INTERRUPTED: i32 = 130;
 const KILLED: i32 = 137;
 const FAULTED: i32 = 139;
 
-/// Where output goes that is to go nowhere.
-const NOWHERE: &str = "/dev/null";
-
 /// What everything that runs for one line of the prompt has in common.
 pub(crate) struct State {
     /// Whether the last thing shown in the terminal ended a line.
     pub at_line_start: bool,
     /// Ctrl+C was pressed while something ran.
     pub interrupted: bool,
+    /// What runs was typed at the prompt, by somebody who is there to answer
+    /// a question.
+    pub typed: bool,
     /// The script that runs, as it was named. `None` at the prompt.
     pub file: Option<Rc<str>>,
     /// The line of it, or of what was typed, that runs.
@@ -66,6 +66,7 @@ impl State {
         Self {
             at_line_start: true,
             interrupted: false,
+            typed: false,
             file: None,
             line: 1,
             stack,
@@ -107,6 +108,8 @@ pub(crate) enum Request {
     /// Runs the commands in a file in this very shell: the path of the file,
     /// and how it was named.
     File { path: String, shown: String },
+    /// Runs these commands, whose words are known already.
+    Calls { calls: Vec<Vec<String>>, _room: Room },
 }
 
 /// A function, with the script it stands in.
@@ -519,7 +522,7 @@ impl Run<'_> {
             let (shown, error) = match to {
                 Move::From(file) => {
                     let shown = self.text(file, io)?;
-                    match self.open_input(&shown) {
+                    match io::open_input(self.shell, &shown, self.env) {
                         Ok(source) => {
                             new.input = Some(Rc::new(RefCell::new(source)));
                             new.fed = true;
@@ -539,7 +542,7 @@ impl Run<'_> {
                 }
                 Move::To { stream, file, append } => {
                     let shown = self.text(file, io)?;
-                    match self.open_output(&shown, *append) {
+                    match io::open_output(self.shell, &shown, *append, self.env) {
                         Ok(target) if *stream == 1 => {
                             new.out = target;
                             continue;
@@ -553,7 +556,7 @@ impl Run<'_> {
                 }
                 Move::BothTo(file) => {
                     let shown = self.text(file, io)?;
-                    match self.open_output(&shown, false) {
+                    match io::open_output(self.shell, &shown, false, self.env) {
                         Ok(target) => {
                             new.out = target.clone();
                             new.err = target;
@@ -578,30 +581,6 @@ impl Run<'_> {
             return Ok(None);
         }
         Ok(Some(new))
-    }
-
-    fn open_input(&mut self, shown: &str) -> Result<Source, FsError> {
-        if shown == NOWHERE {
-            return Ok(Source::empty());
-        }
-        let path = self.shell.resolve(shown)?;
-        let entry = self.env.metadata(&path)?;
-        if entry.is_dir {
-            return Err(FsError::IsAFolder);
-        }
-        Ok(Source::file(path, shown.into(), entry.size))
-    }
-
-    /// The file is created or emptied first; the output is then added to it
-    /// piece by piece.
-    fn open_output(&mut self, shown: &str, append: bool) -> Result<Target, FsError> {
-        if shown == NOWHERE {
-            return Ok(Target::Nowhere);
-        }
-        let path = self.shell.resolve(shown)?;
-        let mode = if append { WriteMode::Append } else { WriteMode::Replace };
-        self.env.write(&path, &[], mode)?;
-        Ok(Target::file(path, shown.into()))
     }
 
     /// Where the message about a command goes that does not exist. The file
@@ -687,7 +666,7 @@ impl Run<'_> {
         if let Some(function) = self.shell.functions.get(name) {
             return Ok(Found::Function(function.clone()));
         }
-        if let Some(command) = commands::find(name) {
+        if let Some(command) = commands::by_name(name) {
             return Ok(Found::Command(command));
         }
         if !names_a_program(name) {
@@ -754,6 +733,8 @@ impl Run<'_> {
     fn command(&mut self, command: &'static Command, arguments: &[String], io: &Io) -> Result<(), Leave> {
         let mut output = Output::new(self.env, self.state, io.clone(), Some(command));
         let outcome = (command.run)(self.shell, arguments, &mut output);
+        // What was shown last can be a character that has no end.
+        output.end_of_bytes();
         self.shell.status = output.status();
         match outcome {
             Outcome::Continue => Ok(()),
@@ -775,6 +756,19 @@ impl Run<'_> {
                 let result = self.commands_in(&text, 1, io, tested);
                 self.state.file = file;
                 if result == Err(Leave::Return) { Ok(()) } else { result }
+            }
+            Request::Calls { calls, _room } => {
+                let mut status = self.shell.status;
+                for words in calls {
+                    self.look_up()?;
+                    self.deeper(io, |run| run.call(&words, &[], io, tested))?;
+                    // The first one that does not end well is what counts.
+                    if status == 0 {
+                        status = self.shell.status;
+                    }
+                }
+                self.shell.status = status;
+                Ok(())
             }
         }
     }

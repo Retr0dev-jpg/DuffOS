@@ -1,6 +1,14 @@
 //! The built-in commands, run against a FAT32 volume in memory.
 
+#[path = "common/cases.rs"]
+mod cases;
 mod common;
+#[path = "common/counting.rs"]
+mod counting;
+#[path = "commands/files.rs"]
+mod files;
+#[path = "commands/tools.rs"]
+mod tools;
 
 use common::{Step, TestEnv, writes};
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode};
@@ -26,7 +34,9 @@ fn help_lists_every_command() {
     for name in [
         "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig",
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
-        "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap",
+        "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
+        "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
+        "seq", "date", "sleep", "which", "type", "zip", "unzip",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),
@@ -37,15 +47,35 @@ fn help_lists_every_command() {
     let (_, last) = help.split_once("\nCommands:\n").unwrap();
     assert!(last.starts_with("  help ") && last.ends_with("  shutdown             turn the computer off\n"));
     assert!(last.lines().count() <= 30, "{last}");
-    assert!(help.contains("  rm [-r] <path>...    remove files"));
-    assert!(help.contains("  help                 list the commands\n"));
+    assert!(help.contains("  rm [-rf] <path>...   remove files"));
+    assert!(help.contains("  help [command]       list the commands"));
     // A call that is too long for its column stands on a line of its own.
     assert!(help.contains(
         "  curl [-I] [-C] [-o <file>] <address>\n                       fetch what an address on the web names (-o: into a file)\n"
     ));
     assert!(help.contains("  nslookup <name>      ask the name servers for the addresses of a name\n"));
     assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
-    assert_eq!(env.run(&mut shell, "help me"), "help: unexpected argument \"me\" (usage: help)\n");
+    assert_eq!(env.run(&mut shell, "help me now"), "help: unexpected argument \"now\" (usage: help [command])\n");
+    assert_eq!(env.run(&mut shell, "help me"), "help: me: there is no such command\n");
+}
+
+#[test]
+fn help_says_more_about_a_command() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    assert_eq!(env.run(&mut shell, "help pwd"), "pwd\nprint the current folder\n");
+    let sort = env.run(&mut shell, "help sort");
+    assert!(sort.starts_with("sort [-nrufb] [-k <word>] [file]...\nprint the lines"), "{sort}");
+    // What every one of the new ones knows, no matter what else is there.
+    for name in [
+        "cp", "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
+        "seq", "date", "sleep", "which", "type", "zip", "unzip", "rm",
+    ] {
+        let help = env.run(&mut shell, &format!("help {name}"));
+        assert_eq!(env.run(&mut shell, &format!("{name} --help")), help, "{name}");
+        assert_eq!(env.run(&mut shell, "echo $?"), "0\n", "{name}");
+        assert!(help.starts_with(name) && help.lines().count() >= 2, "{help}");
+        assert!(help.lines().all(|line| line.len() < 80), "a line is too long for the window:\n{help}");
+    }
 }
 
 #[test]
@@ -380,9 +410,9 @@ fn rm_removes_files_and_empty_folders() {
     env.quiet(&mut shell, "rm C.TXT");
     assert!(!env.exists("/c.txt"));
 
-    assert_eq!(env.run(&mut shell, "rm"), "rm: missing path (usage: rm [-r] <path>...)\n");
-    assert_eq!(env.run(&mut shell, "rm -r"), "rm: missing path (usage: rm [-r] <path>...)\n");
-    assert_eq!(env.run(&mut shell, "rm -f full"), "rm: unknown option -f (usage: rm [-r] <path>...)\n");
+    assert_eq!(env.run(&mut shell, "rm"), "rm: missing path (usage: rm [-rf] <path>...)\n");
+    assert_eq!(env.run(&mut shell, "rm -r"), "rm: missing path (usage: rm [-rf] <path>...)\n");
+    assert_eq!(env.run(&mut shell, "rm -x full"), "rm: unknown option -x (usage: rm [-rf] <path>...)\n");
     assert!(env.exists("/full"));
     assert_eq!(env.run(&mut shell, "rm /"), "rm: /: not possible for the root folder\n");
     assert_eq!(env.run(&mut shell, "rm -r /"), "rm: /: not possible for the root folder\n");
@@ -412,12 +442,12 @@ fn rm_r_removes_whole_trees() {
         empty.volume.info().unwrap().free_bytes
     };
 
-    env.quiet(&mut shell, "rm -r tree");
+    env.quiet(&mut shell, "rm -rf tree");
     assert!(!env.exists("/tree"));
     assert_eq!(env.run(&mut shell, "ls"), "     <DIR>  other\n         4  treehouse.txt\n");
     // The option may come after the path; a file can be removed with it too.
     env.quiet(&mut shell, "rm treehouse.txt -r");
-    env.quiet(&mut shell, "rm -r other");
+    env.quiet(&mut shell, "rm -rf other");
     assert!(env.volume.list("/").unwrap().is_empty());
     assert_eq!(env.volume.info().unwrap().free_bytes, free_before, "all space is free again");
     env.check();
@@ -436,13 +466,13 @@ fn rm_keeps_the_current_folder() {
     assert_eq!(env.run(&mut shell, "rm /Top"), "rm: /Top: contains the current folder\n");
     assert!(env.exists("/Top/Middle/Here/below"));
     // A folder whose name merely starts like an outer folder is not affected.
-    env.quiet(&mut shell, "rm -r /Topping");
+    env.quiet(&mut shell, "rm -rf /Topping");
     assert!(!env.exists("/Topping"));
     // What is inside the current folder can go.
-    env.quiet(&mut shell, "rm -r below");
+    env.quiet(&mut shell, "rm -rf below");
     assert!(!env.exists("/Top/Middle/Here/below"));
     env.quiet(&mut shell, "cd /");
-    env.quiet(&mut shell, "rm -r Top");
+    env.quiet(&mut shell, "rm -rf Top");
     assert!(env.volume.list("/").unwrap().is_empty());
     env.check();
 }
@@ -455,7 +485,7 @@ fn rm_r_gives_up_on_bottomless_trees() {
         path.push_str("/d");
         env.volume.create_dir(&path).unwrap();
     }
-    let shown = env.run(&mut shell, "rm -r d");
+    let shown = env.run(&mut shell, "rm -rf d");
     assert!(shown.starts_with("rm: /d/d/"), "{shown}");
     assert!(shown.ends_with("/d: folders are nested too deeply\n"), "{shown}");
     assert!(env.exists(&path), "nothing was removed");
@@ -490,9 +520,9 @@ fn ctrl_c_stops_long_commands() {
         env.put(&format!("/tree/c/{index}"), b"x");
     }
     env.interrupt_after = Some(4);
-    assert_eq!(env.run(&mut shell, "rm -r tree"), "^C\n");
+    assert_eq!(env.run(&mut shell, "rm -rf tree"), "^C\n");
     assert!(env.exists("/tree"));
-    env.quiet(&mut shell, "rm -r tree");
+    env.quiet(&mut shell, "rm -rf tree");
     assert!(!env.exists("/tree"));
 
     env.log = (0..500).map(|index| format!("[  OK  ] Step {index}\n")).collect();
@@ -764,6 +794,9 @@ impl Env for SlowToEnd<'_> {
     }
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.0.replace(from, to)
+    }
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.0.rename(from, to)
     }
     fn sync(&mut self) -> Result<(), FsError> {
         self.0.sync()

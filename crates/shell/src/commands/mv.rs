@@ -1,0 +1,69 @@
+//! `mv`: gives files and folders another name or another place.
+
+use alloc::format;
+use alloc::string::String;
+
+use duffos_fs::{FsError, path};
+
+use super::cp::{Wish, may_replace, read_wish};
+use super::rm::must_stay;
+use super::{Command, ended};
+use crate::Shell;
+use crate::options::{Told, failed};
+use crate::output::Output;
+
+pub(super) const MV: Command = Command {
+    name: "mv",
+    arguments: "[-inv] <path>... <to>",
+    summary: "give files and folders another name or another place
+  If the last path is a folder, they go into it. A file that is there
+  already is replaced; a folder never is.
+  -i  ask before a file is replaced        -n  replace none
+  -v  print what is moved",
+    run: |shell, arguments, output| ended(mv(shell, arguments, output)),
+};
+
+fn mv(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
+    let mut wish = read_wish(shell, arguments, "infv", output)?;
+    for shown in core::mem::take(&mut wish.sources) {
+        if output.stopped() {
+            break;
+        }
+        // What is wrong with one is no reason to leave out the others.
+        let _ = move_one(shell, shown, &mut wish, output);
+    }
+    Ok(())
+}
+
+fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output<'_>) -> Result<(), Told> {
+    let way = wish.to.way(shell, shown, output)?;
+    if let Some(why) = must_stay(shell, &way.from).filter(|_| way.is_folder) {
+        return Err(failed(output, shown, why));
+    }
+    let moved = match &way.there {
+        // The same name with other letters large and small is another one,
+        // and there is nothing in its way.
+        Some(entry) if way.is_the_same => {
+            if path::file_name(&way.to) == Some(&entry.name) {
+                return Err(failed(output, shown, "is there already"));
+            }
+            output.env().rename(&way.from, &way.to)
+        }
+        Some(entry) if entry.is_dir && way.is_folder => Err(FsError::AlreadyExists),
+        Some(entry) if entry.is_dir => Err(FsError::IsAFolder),
+        Some(_) if way.is_folder => Err(FsError::NotAFolder),
+        Some(_) if !may_replace(wish.replace, &way.to_shown, output) => return Ok(()),
+        Some(_) => output.env().replace(&way.from, &way.to),
+        None => output.env().rename(&way.from, &way.to),
+    };
+    moved.map_err(|error| {
+        // What is in the way is not what was to be moved, nor is it the name.
+        let there = way.there.is_some() || error == FsError::InvalidName;
+        let subject = if there { way.to_shown.as_str() } else { shown };
+        failed(output, subject, error)
+    })?;
+    if wish.verbose {
+        output.text(&format!("{shown} -> {}\n", way.to_shown));
+    }
+    Ok(())
+}

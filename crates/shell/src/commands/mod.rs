@@ -5,12 +5,16 @@
 //! `help` is made. The file has the command as a [`Command`]: its name, the
 //! two things `help` says about it, and the function that runs it, which
 //! looks the same for all of them ([`Run`]). The commands for the network
-//! share what is in [`crate::net`].
+//! share what is in [`crate::net`]; those with options, and those that read
+//! files or what comes out of a `|`, have [`crate::options`] and
+//! [`crate::input`].
 
+use alloc::format;
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
 
+use crate::options::Told;
 use crate::output::Output;
 use crate::{Env, Outcome, Shell};
 
@@ -27,9 +31,28 @@ pub(crate) struct Command {
     pub name: &'static str,
     /// The arguments, the way `help` and usage messages show them.
     pub arguments: &'static str,
-    /// One line for `help`.
+    /// One line for `help`. What stands in further lines, such as what the
+    /// options mean, is for whoever asks about this very command.
     pub summary: &'static str,
     pub run: Run,
+}
+
+impl Command {
+    /// How the command is called.
+    pub fn call(&self) -> String {
+        let blank = if self.arguments.is_empty() { "" } else { " " };
+        format!("{}{blank}{}", self.name, self.arguments)
+    }
+
+    /// All there is to say about it.
+    pub fn help(&self) -> String {
+        format!("{}\n{}\n", self.call(), self.summary)
+    }
+}
+
+/// The end of a command that leaves with [`Told`] when it goes no further.
+fn ended(_: Result<(), Told>) -> Outcome {
+    Outcome::Continue
 }
 
 /// Takes the files of the commands into the crate and makes tables of them,
@@ -68,6 +91,28 @@ COMMANDS {
     curl: CURL;
     shutdown: REBOOT, SHUTDOWN;
 }
+/// The commands for files, and for the text that is in them or comes out of
+/// other commands. Most people come to know them on other systems.
+TOOLS {
+    cp: CP;
+    mv: MV;
+    touch: TOUCH;
+    find: FIND;
+    grep: GREP;
+    head: HEAD;
+    tail: TAIL;
+    sort: SORT;
+    uniq: UNIQ;
+    wc: WC;
+    tee: TEE;
+    basename: BASENAME, DIRNAME;
+    printf: PRINTF;
+    seq: SEQ;
+    date: DATE;
+    sleep: SLEEP;
+    which: WHICH, TYPE;
+    zip: ZIP, UNZIP;
+}
 /// The commands that belong to the language: they are for scripts, and for
 /// lines with more than one command.
 LANGUAGE {
@@ -84,17 +129,17 @@ LANGUAGE {
 
 /// All commands.
 fn all() -> impl Iterator<Item = &'static Command> {
-    COMMANDS.iter().chain(LANGUAGE)
+    COMMANDS.iter().chain(TOOLS).chain(LANGUAGE)
 }
 
 /// Looks a command up by its name. Like file names, command names are
 /// matched without regard to case.
-pub(crate) fn find(name: &str) -> Option<&'static Command> {
+pub(crate) fn by_name(name: &str) -> Option<&'static Command> {
     all().find(|command| command.name.eq_ignore_ascii_case(name))
 }
 
 /// Long listings look for Ctrl+C every this many lines.
-const LINES_PER_CHECK: usize = 32;
+pub(crate) const LINES_PER_CHECK: usize = 32;
 
 /// For commands that take no arguments: complains if there are any.
 fn no_arguments(arguments: &[String], output: &mut Output<'_>) -> bool {
@@ -134,9 +179,9 @@ mod tests {
             // The first of two commands with one name would hide the other.
             let namesakes = all().filter(|other| other.name.eq_ignore_ascii_case(command.name));
             assert_eq!(namesakes.count(), 1, "{}", command.name);
-            let found = find(&command.name.to_ascii_uppercase());
+            let found = by_name(&command.name.to_ascii_uppercase());
             assert_eq!(found.map(|found| found.name), Some(command.name));
         }
-        assert!(find("").is_none() && find("hel").is_none() && find("help ").is_none());
+        assert!(by_name("").is_none() && by_name("hel").is_none() && by_name("help ").is_none());
     }
 }

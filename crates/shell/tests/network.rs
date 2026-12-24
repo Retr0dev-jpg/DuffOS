@@ -203,6 +203,14 @@ impl Env for Lab {
         Ok(())
     }
 
+    fn replace(&mut self, _: &str, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
+    fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
+        Err(FsError::NotFound)
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         Ok(())
     }

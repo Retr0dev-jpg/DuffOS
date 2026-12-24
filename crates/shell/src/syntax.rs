@@ -246,6 +246,13 @@ pub(crate) struct Parser<'a> {
 
 /// The words that end a list of commands where a command could begin.
 const CLOSING: [&str; 8] = ["then", "do", "done", "fi", "elif", "else", "esac", "}"];
+/// The words that begin something other than a simple command.
+const OPENING: [&str; 7] = ["!", "{", "if", "while", "until", "for", "case"];
+
+/// Whether a word belongs to the language where a command could begin.
+pub(crate) fn is_reserved(word: &str) -> bool {
+    OPENING.contains(&word) || CLOSING.contains(&word)
+}
 
 impl<'a> Parser<'a> {
     pub fn new(text: &'a str, line: u32, stack: Stack, room: Room) -> Self {

@@ -9,11 +9,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::mem;
+use core::ops::Range;
 
 use duffos_fs::{FsError, WriteMode};
 
-use crate::Env;
 use crate::memory::{Memory, Room};
+use crate::{Env, Shell};
 
 /// The most that stands in memory between commands, in bytes.
 pub(crate) const MAX_KEPT: usize = 16 * 1024 * 1024;
@@ -21,7 +22,10 @@ pub(crate) const MAX_KEPT: usize = 16 * 1024 * 1024;
 /// that a command never keeps a whole file in memory.
 const FLUSH_BYTES: usize = 16 * 1024;
 /// Input from a file is read in pieces of this size.
-const READ_BYTES: usize = 4096;
+const READ_BYTES: usize = 32 * 1024;
+/// Where output goes that is to go nowhere, and where nothing comes from.
+/// People know the name from other systems. There is no such file here.
+pub(crate) const NOWHERE: &str = "/dev/null";
 
 /// Where one of the two outputs of a command goes.
 #[derive(Clone)]
@@ -30,8 +34,7 @@ pub(crate) enum Target {
     Screen,
     File(Rc<RefCell<FileTarget>>),
     Kept(Rc<RefCell<Kept>>),
-    /// `/dev/null`, the name that people know from other systems for
-    /// throwing output away. There is no such file here.
+    /// [`NOWHERE`].
     Nowhere,
 }
 
@@ -215,15 +218,26 @@ impl Source {
 
     /// The file at a normalized absolute path, up to the size it has now.
     pub fn file(path: String, shown: String, size: u64) -> Self {
+        Self::part_of_a_file(path, shown, 0..size)
+    }
+
+    /// The bytes in this range of a file.
+    pub fn part_of_a_file(path: String, shown: String, bytes: Range<u64>) -> Self {
         Self {
             file: Some(FileSource {
                 path,
                 shown,
-                offset: 0,
-                size,
+                offset: bytes.start,
+                size: bytes.end,
             }),
             ..Self::empty()
         }
+    }
+
+    /// How many bytes there are still to come, if the input is a file.
+    pub fn left_in_the_file(&self) -> Option<u64> {
+        let file = self.file.as_ref()?;
+        Some(file.size - file.offset + (self.buffer.len() - self.at) as u64)
     }
 
     /// Hands out bytes. Zero says that there are no more. The error comes
@@ -299,4 +313,29 @@ impl Io {
             fed: false,
         }
     }
+}
+
+/// Opens the file that somebody has named, to be read.
+pub(crate) fn open_input(shell: &Shell, shown: &str, env: &mut dyn Env) -> Result<Source, FsError> {
+    if shown == NOWHERE {
+        return Ok(Source::empty());
+    }
+    let path = shell.resolve(shown)?;
+    let entry = env.metadata(&path)?;
+    if entry.is_dir {
+        return Err(FsError::IsAFolder);
+    }
+    Ok(Source::file(path, shown.into(), entry.size))
+}
+
+/// Opens the file that somebody has named, to be written. It is created or
+/// emptied first; the output is then added to it piece by piece.
+pub(crate) fn open_output(shell: &Shell, shown: &str, append: bool, env: &mut dyn Env) -> Result<Target, FsError> {
+    if shown == NOWHERE {
+        return Ok(Target::Nowhere);
+    }
+    let path = shell.resolve(shown)?;
+    let mode = if append { WriteMode::Append } else { WriteMode::Replace };
+    env.write(&path, &[], mode)?;
+    Ok(Target::file(path, shown.into()))
 }

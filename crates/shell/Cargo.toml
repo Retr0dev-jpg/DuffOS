@@ -5,6 +5,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# How files and folders are copied.
+duffos-explorer = { path = "../explorer" }
 duffos-fs = { path = "../fs" }
 duffos-kcore = { path = "../kcore" }
 # The command curl, where its program is not there.

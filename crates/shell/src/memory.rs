@@ -66,6 +66,11 @@ impl Memory {
         self.0.held.get() > self.0.most.get()
     }
 
+    /// How much there is room for.
+    pub fn left(&self) -> usize {
+        self.0.most.get().saturating_sub(self.0.held.get())
+    }
+
     /// Whether something of this size may be kept when the command that
     /// makes it is over.
     pub fn can_keep(&self, bytes: usize) -> bool {

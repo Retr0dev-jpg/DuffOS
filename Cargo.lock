@@ -673,6 +673,7 @@ dependencies = [
 name = "duffos-shell"
 version = "0.6.0"
 dependencies = [
+ "duffos-explorer",
  "duffos-fetch",
  "duffos-fs",
  "duffos-kcore",

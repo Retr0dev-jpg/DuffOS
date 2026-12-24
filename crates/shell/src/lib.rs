@@ -11,6 +11,9 @@
 //! * `io` and `output` are what a command has around it while it runs,
 //!   `stack` says how much deeper it can go, and `memory` how much more it
 //!   can hold,
+//! * `options` and `input` are how a command finds out what it is asked for
+//!   and gets what it reads; `regex` (the patterns of `grep`), `decimal` and
+//!   `chars` are what some of them work with,
 //! * [`editor`] is the line editor with its history,
 //! * [`net`] holds what the commands for the network share,
 //! * [`Shell`] is all of that for whoever has a line to be run.
@@ -24,21 +27,27 @@
 extern crate alloc;
 
 mod arith;
+mod chars;
 mod commands;
+mod decimal;
 pub mod editor;
 mod expand;
 mod glob;
+mod input;
 mod io;
 mod lex;
 mod memory;
 pub mod net;
+mod options;
 mod output;
+mod regex;
 mod run;
 pub mod screen;
 mod script;
 mod stack;
 mod syntax;
 mod vars;
+mod walk;
 
 use alloc::collections::BTreeMap;
 use alloc::format;
@@ -47,7 +56,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 
-use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
 
@@ -99,6 +108,9 @@ pub trait Env {
     /// one, in one step.
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError>;
 
+    /// Gives a file or a folder another name, another place, or both.
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError>;
+
     /// Waits until every change made so far is on the disk for good.
     fn sync(&mut self) -> Result<(), FsError>;
 
@@ -136,6 +148,17 @@ pub trait Env {
     /// Lets the user type a line and returns it without its end. `None` if
     /// Ctrl+C was pressed instead, or nobody can type anything here.
     fn read_line(&mut self) -> Option<String> {
+        None
+    }
+
+    /// The date and the time that the clock of the computer shows. `None` if
+    /// it cannot be read.
+    fn clock(&mut self) -> Option<Timestamp> {
+        None
+    }
+
+    /// The seconds since the start of 1970, in universal time.
+    fn utc(&mut self) -> Option<u64> {
         None
     }
 
@@ -414,10 +437,13 @@ impl Shell {
             }
             tree => tree,
         };
-        self.run(env, |run, io| match tree {
-            Ok(Some(tree)) => run.node(&tree.node, io, false),
-            Ok(None) => Ok(()),
-            Err(error) => Err(run.syntax_error(&error, io)),
+        self.run(env, |run, io| {
+            run.state.typed = true;
+            match tree {
+                Ok(Some(tree)) => run.node(&tree.node, io, false),
+                Ok(None) => Ok(()),
+                Err(error) => Err(run.syntax_error(&error, io)),
+            }
         })
     }
 

@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
+use duffos_net::time::Date;
 use duffos_registry::{Registry, Value};
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
 
@@ -76,6 +77,26 @@ pub struct TestEnv {
     pub typed: Vec<String>,
     /// The most memory the program with the shell in it may have.
     pub memory: usize,
+    /// What the clock of the computer shows at the beginning.
+    pub clock: Option<Timestamp>,
+    /// How many milliseconds commands have waited.
+    pub waited: u64,
+    /// What somebody else writes to a file while a command waits, one after
+    /// the other, the last one first.
+    pub later: Vec<(String, Vec<u8>, WriteMode)>,
+}
+
+/// The seconds from 1970 to this time.
+pub fn seconds(time: Timestamp) -> u64 {
+    let date = Date {
+        year: time.year,
+        month: time.month,
+        day: time.day,
+        hour: time.hour,
+        minute: time.minute,
+        second: time.second,
+    };
+    date.to_seconds().unwrap() as u64
 }
 
 /// One answer of a program that the tests make up.
@@ -117,6 +138,9 @@ impl TestEnv {
             syncs: 0,
             typed: Vec::new(),
             memory: usize::MAX,
+            clock: Some(clock()),
+            waited: 0,
+            later: Vec::new(),
         }
     }
 
@@ -229,6 +253,14 @@ impl Env for TestEnv {
         self.volume.remove(path)
     }
 
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.volume.replace(from, to)
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.volume.rename(from, to)
+    }
+
     fn sync(&mut self) -> Result<(), FsError> {
         self.syncs += 1;
         match self.writes_left {
@@ -296,6 +328,31 @@ impl Env for TestEnv {
 
     fn read_line(&mut self) -> Option<String> {
         self.typed.pop()
+    }
+
+    fn clock(&mut self) -> Option<Timestamp> {
+        // Time only goes by for a command that waits.
+        let date = Date::from_seconds((seconds(self.clock?) + self.waited / 1000) as i64)?;
+        Some(Timestamp {
+            year: date.year,
+            month: date.month,
+            day: date.day,
+            hour: date.hour,
+            minute: date.minute,
+            second: date.second,
+        })
+    }
+
+    fn utc(&mut self) -> Option<u64> {
+        // The clock is that of a place an hour ahead.
+        self.clock().map(|time| seconds(time) - 60 * 60)
+    }
+
+    fn wait_ms(&mut self, milliseconds: u64) {
+        self.waited += milliseconds;
+        if let Some((path, text, mode)) = self.later.pop() {
+            self.volume.write(&path, &text, mode).unwrap();
+        }
     }
 
     fn registry_list(&mut self, key: &str) -> Result<Vec<(String, String)>, String> {

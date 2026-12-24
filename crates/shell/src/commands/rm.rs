@@ -7,24 +7,25 @@ use core::fmt;
 
 use duffos_fs::{FsError, path};
 
-use super::{Command, LINES_PER_CHECK, stored_path};
+use super::{Command, LINES_PER_CHECK, ended, stored_path};
+use crate::Shell;
+use crate::options::{Options, Told, wrong};
 use crate::output::Output;
-use crate::{Outcome, Shell};
-
-/// `rm -r` gives up on folders nested deeper than this many levels. Sound
-/// volumes never get there; a damaged one whose folders form a circle would
-/// otherwise keep the command busy forever.
-const MAX_DEPTH: usize = 64;
+use crate::walk::{MAX_DEPTH, TOO_DEEP};
 
 pub(super) const RM: Command = Command {
     name: "rm",
-    arguments: "[-r] <path>...",
-    summary: "remove files and empty folders (-r: also non-empty ones)",
-    run: rm,
+    arguments: "[-rf] <path>...",
+    summary: "remove files and empty folders (-r: also non-empty ones)
+  -r  remove folders with everything in them; at the prompt you are asked
+      whether you mean it
+  -f  do not ask, and say nothing about what is not there
+  What is removed is gone: it does not come to the Recycle Bin.",
+    run: |shell, arguments, output| ended(rm(shell, arguments, output)),
 };
 
-/// Why `rm` did not remove something.
-enum RemoveError {
+/// Why something was not removed.
+pub(super) enum RemoveError {
     Fs(FsError),
     CurrentFolder,
     ContainsCurrentFolder,
@@ -37,7 +38,7 @@ impl fmt::Display for RemoveError {
             RemoveError::Fs(error) => error.fmt(f),
             RemoveError::CurrentFolder => f.write_str("is the current folder"),
             RemoveError::ContainsCurrentFolder => f.write_str("contains the current folder"),
-            RemoveError::TooDeep => f.write_str("folders are nested too deeply"),
+            RemoveError::TooDeep => f.write_str(TOO_DEEP),
         }
     }
 }
@@ -92,54 +93,76 @@ fn remove_tree(output: &mut Output<'_>, root: &str) -> Result<(), RemoveFailure>
     Ok(())
 }
 
+/// Why a folder has to stay, if that is so: every relative path depends on
+/// the current one.
+pub(super) fn must_stay(shell: &Shell, path: &str) -> Option<RemoveError> {
+    let rest = shell.cwd.strip_prefix(path)?;
+    if path == path::ROOT {
+        Some(FsError::RootFolder.into())
+    } else if rest.is_empty() {
+        Some(RemoveError::CurrentFolder)
+    } else {
+        rest.starts_with(path::SEPARATOR).then_some(RemoveError::ContainsCurrentFolder)
+    }
+}
+
+/// How things are removed.
+struct Way {
+    recursive: bool,
+    /// Without a question.
+    force: bool,
+}
+
 /// Removes what the argument `shown` names.
-fn remove(shell: &Shell, output: &mut Output<'_>, shown: &str, recursive: bool) -> Result<(), RemoveFailure> {
+fn remove(shell: &Shell, output: &mut Output<'_>, shown: &str, way: &Way) -> Result<(), RemoveFailure> {
     let fail = |error: RemoveError| (String::from(shown), error);
     let path = shell.resolve(shown).map_err(|error| fail(error.into()))?;
     if path == path::ROOT {
         return Err(fail(FsError::RootFolder.into()));
     }
-    let (path, is_dir) = stored_path(output.env(), &path).map_err(|error| fail(error.into()))?;
+    let (path, is_dir) = match stored_path(output.env(), &path) {
+        Err(FsError::NotFound) if way.force => return Ok(()),
+        found => found.map_err(|error| fail(error.into()))?,
+    };
     if is_dir {
-        // The current folder must stay: every relative path depends on it.
-        if shell.cwd == path {
-            return Err(fail(RemoveError::CurrentFolder));
+        if let Some(why) = must_stay(shell, &path) {
+            return Err(fail(why));
         }
-        if shell.cwd.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with(path::SEPARATOR)) {
-            return Err(fail(RemoveError::ContainsCurrentFolder));
-        }
-        if recursive {
+        if way.recursive {
+            let asks = !way.force && output.can_ask();
+            let is_empty = asks && output.env().list(&path).is_ok_and(|entries| entries.is_empty());
+            if asks && !is_empty && !output.ask(format_args!("remove \"{shown}\" with everything in it?")) {
+                return Ok(());
+            }
             return remove_tree(output, &path);
         }
     }
     output.env().remove(&path).map_err(|error| fail(error.into()))
 }
 
-fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
-    let mut recursive = false;
-    let mut targets = Vec::new();
-    for argument in arguments {
-        match argument.as_str() {
-            "-r" => recursive = true,
-            // A name that starts with "-" can be given as "./-name".
-            option if option.len() > 1 && option.starts_with('-') => {
-                output.usage_error(format_args!("unknown option {option}"));
-                return Outcome::Continue;
-            }
-            _ => targets.push(argument.as_str()),
+fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
+    // A name that begins with "-" can be given as "./-name".
+    let mut options = Options::new(arguments, "rRf");
+    let mut way = Way {
+        recursive: false,
+        force: false,
+    };
+    while let Some((letter, _)) = options.next(output)? {
+        match letter {
+            'f' => way.force = true,
+            _ => way.recursive = true,
         }
     }
-    if targets.is_empty() {
-        output.usage_error("missing path");
-        return Outcome::Continue;
+    if options.words.is_empty() {
+        return Err(wrong(output, "missing path"));
     }
-    for target in targets {
+    for target in options.words {
         if output.stopped() {
             break;
         }
-        if let Err((subject, error)) = remove(shell, output, target, recursive) {
+        if let Err((subject, error)) = remove(shell, output, target, &way) {
             output.error(&subject, error);
         }
     }
-    Outcome::Continue
+    Ok(())
 }
