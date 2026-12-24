@@ -678,3 +678,43 @@
 "in quotes, a backslash can only stand before \", \\, n or t" = "tra virgolette, \\ può stare solo prima di \", \\, n o t"
 "something follows the end of the value" = "dopo la fine del valore c'è altro"
 "an item of the list is empty, or needs quotes" = "una voce dell'elenco è vuota, o vuole le virgolette"
+
+# --- What a program may do, behind "... wants to" -------------------------------
+
+"read and change all your files" = "leggere e modificare tutti i tuoi file"
+"read all your files" = "leggere tutti i tuoi file"
+"read and change your documents" = "leggere e modificare i tuoi documenti"
+"read and change your pictures" = "leggere e modificare le tue immagini"
+"use the network" = "usare la rete"
+"accept connections from the network" = "accettare connessioni dalla rete"
+"start other programs" = "avviare altri programmi"
+"print" = "stampare"
+"use the camera" = "usare la fotocamera"
+
+# --- Why something is not allowed, behind a colon ---------------------------------
+
+"it has no permission to change this file" = "non ha il permesso di modificare questo file"
+"it has no permission to read this file" = "non ha il permesso di leggere questo file"
+"it has no permission to use the network" = "non ha il permesso di usare la rete"
+"it has no permission to accept connections" = "non ha il permesso di accettare connessioni"
+"it has no permission to start other programs" = "non ha il permesso di avviare altri programmi"
+"it has no permission to print" = "non ha il permesso di stampare"
+"it has no permission to use the camera" = "non ha il permesso di usare la fotocamera"
+"only programs of the system may do this" = "possono farlo solo i programmi del sistema"
+"only programs of the system may read this folder" = "solo i programmi del sistema possono leggere questa cartella"
+"only an administrator may do this" = "può farlo solo un amministratore"
+"it belongs to another user" = "appartiene a un altro utente"
+"a program can only use the keys of its own" = "un programma può usare solo le proprie chiavi"
+"it may not read a file it names" = "non può leggere un file che indica"
+
+# --- Users -------------------------------------------------------------------------
+
+"Files of {name}" = "File di {name}"
+"a user needs a name" = "un utente deve avere un nome"
+"the name has something in it that is no character" = "nel nome c'è qualcosa che non è un carattere"
+"there is a user with this name already" = "c'è già un utente con questo nome"
+"there are as many users as a computer can have" = "ci sono già tutti gli utenti che un computer può avere"
+"there is no such user" = "questo utente non esiste"
+"this is the only administrator" = "è l'unico amministratore"
+"the files of a user are still being moved; restart the computer first" = "i file di un utente si stanno ancora spostando: riavvia prima il computer"
+"this password cannot be kept" = "questa password non si può conservare"

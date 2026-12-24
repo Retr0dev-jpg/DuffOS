@@ -21,6 +21,8 @@ duffos-hid = { path = "../crates/hid" }
 duffos-lang = { path = "../crates/lang" }
 duffos-fs = { path = "../crates/fs" }
 duffos-gfx = { path = "../crates/gfx" }
+# The panel that asks for passwords and permissions.
+duffos-guard = { path = "../crates/guard" }
 duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # What the kernel was started from, and which volume is the root.
@@ -106,6 +108,9 @@ fails-at-start = []
 # desktop shows, as DuffOS did up to 0.4, for the test scenarios that were
 # written while it did. A system for a user starts with no window open.
 start-windows = []
+# Test builds only: asks for the password of a disk before the desktop starts, as
+# an encrypted one will.
+ask-alone = []
 # Test builds only: copies what the command prompt and the file explorer show
 # to the serial port, so that the test scenarios can follow it.
 test-mirror = []

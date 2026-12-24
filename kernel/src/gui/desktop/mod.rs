@@ -53,6 +53,7 @@
 //! * `history`: the list of what the user was told, above the clock,
 //! * `keys` and `mouse`: what the keyboard and the mouse do, carrying
 //!   included,
+//! * `guard`: the panel in which the system asks for passwords, over all of it,
 //! * `paint`: the drawing.
 //!
 //! Here are what the rest of the system calls, the state, and the loop that
@@ -75,6 +76,7 @@ macro_rules! mirror {
 
 // The modules stand below the macro because they use it.
 mod geometry;
+pub mod guard;
 mod history;
 mod keys;
 mod menus;
@@ -98,6 +100,7 @@ use duffos_kcore::keyboard::{Modifiers, SystemKey};
 use duffos_kcore::mouse::{Buttons, Travel};
 
 use self::geometry::Hit;
+use self::guard::Guard;
 use self::history::History;
 use self::menus::MenuOwner;
 use self::mouse::{Click, Drag, Shown};
@@ -432,6 +435,10 @@ pub struct Desktop {
     sign_rest: Option<u64>,
     /// What a sign says, while it says it.
     hint: Option<Hint>,
+    /// The panel in which the system asks for something.
+    guard: Guard,
+    /// The desktop is there for that panel alone: the real one has not started yet.
+    is_alone: bool,
 }
 
 impl Desktop {
@@ -487,6 +494,8 @@ impl Desktop {
             signs: tray::signs(),
             sign_rest: None,
             hint: None,
+            guard: Guard::default(),
+            is_alone: false,
         })
     }
 
@@ -504,6 +513,11 @@ impl Desktop {
                     if let Some(index) = self.index_of(window) {
                         #[cfg(feature = "test-mirror")]
                         self.windows[index].window.timing.answered();
+                        if self.guard.is_open() {
+                            // Nothing was chosen in it.
+                            self.windows[index].window.send(WindowEvent::Menu(None));
+                            continue;
+                        }
                         let client = self.windows[index].client();
                         self.open_menu(MenuOwner::Window(window), items, client.x + x, client.y + y, false);
                     }
@@ -514,6 +528,7 @@ impl Desktop {
                     mirror!("notice {number}: taken back");
                     self.update_notices();
                 }
+                Command::History if self.guard.is_open() => {}
                 Command::History => self.toggle_history(false),
                 Command::Carry(id) => self.begin_carry(id),
             }
@@ -641,6 +656,7 @@ impl Desktop {
         if let Some((true, rect)) = refreshed {
             self.add_damage(rect);
         }
+        self.tick_guard();
         // Windows that the pointer brought up go a moment after the pointer
         // has left them and their button.
         if let Some(program) = self.preview.as_ref().filter(|preview| !preview.pinned).map(|preview| preview.program.clone()) {
@@ -693,6 +709,7 @@ impl Desktop {
             self.hover = Hit::Background;
         }
         self.add_damage(self.screen());
+        self.refit_guard();
         self.update_notices();
         // Programs draw themselves: each is told if things are to look
         // otherwise. The one that draws the background shows two settings
@@ -723,7 +740,10 @@ impl Desktop {
         }
 
         while !STOP.load(Ordering::Acquire) {
-            self.run_commands();
+            if !self.is_alone {
+                self.run_commands();
+            }
+            self.follow_guard();
             // The keys that wait in the queue are for the window that is in
             // front now, also when it has only just been put there.
             self.update_focus();
@@ -745,7 +765,8 @@ impl Desktop {
             }
             #[cfg(feature = "test-mirror")]
             let on_the_way = super::timing::on_the_way();
-            if REDRAW.swap(false, Ordering::AcqRel) {
+            // Behind a full panel nobody looks at the windows until it has gone.
+            if !self.guard.is_full() && REDRAW.swap(false, Ordering::AcqRel) {
                 self.collect_window_damage();
             }
             if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
@@ -766,6 +787,7 @@ impl Desktop {
             #[cfg(feature = "test-mirror")]
             let frame = (!self.damage.is_empty()).then(super::timing::now);
             self.update_screen();
+            self.guard.is_shown();
             #[cfg(feature = "test-mirror")]
             if let Some(began) = frame {
                 super::timing::FRAMES.add(super::timing::now().wrapping_sub(began));
@@ -801,6 +823,12 @@ impl Desktop {
         input::set_consumer(None);
         SHOWING.store(false, Ordering::Release);
         DESKTOP_TASK.store(0, Ordering::Release);
+        self.wipe_guard();
+        if self.is_alone {
+            // What was asked of the desktop is for the one that comes.
+            return;
+        }
+        guard::end();
         // Commands that came too late are dropped with their windows.
         COMMANDS.lock().clear();
         carry::set_holder(None);

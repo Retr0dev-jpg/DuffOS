@@ -422,6 +422,14 @@ pub mod test {
         ask(test::WAYS_TO_THE_SCREEN, 0, 0).map(|_| ())
     }
 
+    /// Has the system ask the user the question with the number `which`, in the panel in
+    /// which it asks for passwords and permissions. Returns whether the answer was yes, or the
+    /// right password. The caller waits for it, but not for that of a lock: the computer is
+    /// locked when this returns.
+    pub fn ask_the_user(which: u64) -> Result<bool, Error> {
+        ask(test::GUARD_QUESTIONS, which, 0).map(|answer| answer != 0)
+    }
+
     /// The kernel writes to memory that is not there.
     pub fn fault() -> Result<(), Error> {
         ask(test::FAULT, 0, 0).map(|_| ())

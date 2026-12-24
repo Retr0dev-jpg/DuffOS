@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 
+use duffos_guard::panel::Press;
 use duffos_kcore::drag::{Effect, Over, Rested, Step, Steps};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket, pixel_at};
@@ -193,6 +194,7 @@ impl Desktop {
         }
 
         let shape = match (self.drag, hit) {
+            _ if self.guard.is_open() => self.guard.pointer(self.pointer).unwrap_or(Pointer::Arrow),
             (Drag::Resize { edges, .. }, _) | (Drag::None, Hit::Edge(_, edges)) => Pointer::for_edges(edges),
             (Drag::Client(id), _) | (Drag::None, Hit::Client(id)) => {
                 match self.index_of(id).map(|index| self.windows[index].window.cursor()) {
@@ -232,6 +234,11 @@ impl Desktop {
         self.add_damage(self.pointer_rect());
         self.pointer = (x, y);
         self.add_damage(self.pointer_rect());
+        if self.guard.is_open() {
+            self.guard_mouse(Press::Move);
+            self.refresh_hover();
+            return;
+        }
 
         match self.drag {
             Drag::Move { id, grab, from, back, moved } => {
@@ -301,7 +308,7 @@ impl Desktop {
     }
 
     /// Counts the presses that follow each other quickly on the same thing.
-    fn count_click(&mut self, hit: Hit) -> u8 {
+    pub(super) fn count_click(&mut self, hit: Hit) -> u8 {
         let (x, y) = self.pointer;
         let now = time::ticks();
         let count = match &self.last_click {
@@ -639,6 +646,12 @@ impl Desktop {
     /// Does what the buttons and the wheel are for, where the pointer is.
     fn apply_buttons(&mut self, buttons: Buttons, wheel: i8) {
         let before = core::mem::replace(&mut self.buttons, buttons);
+        if self.guard.is_open() {
+            if before.left != buttons.left {
+                self.guard_button(buttons.left);
+            }
+            return;
+        }
         let changes = [
             (MouseButton::Left, before.left, buttons.left),
             (MouseButton::Right, before.right, buttons.right),
@@ -747,7 +760,7 @@ impl Desktop {
         // If something else has the mouse by now, nothing is carried.
         let held = match self.drag {
             Drag::Client(holder) if holder == id && self.buttons.left => true,
-            Drag::None => false,
+            Drag::None if !self.guard.is_open() => false,
             _ => {
                 carry::forget();
                 self.send_to(id, WindowEvent::DragEnd { taken: false });
@@ -781,7 +794,7 @@ impl Desktop {
     }
 
     /// Sends a window an event, if the window is still there.
-    fn send_to(&self, id: u32, event: WindowEvent) {
+    pub(super) fn send_to(&self, id: u32, event: WindowEvent) {
         if let Some(index) = self.index_of(id) {
             self.windows[index].window.send(event);
         }

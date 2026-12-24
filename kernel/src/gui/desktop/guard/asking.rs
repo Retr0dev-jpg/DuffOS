@@ -1,0 +1,185 @@
+//! Whoever has something to ask the user in the panel of the system.
+//!
+//! [`ask`] is for a question over what is on the screen, [`lock`] for the panel that
+//! hides it, and [`run_alone`] for a question before there is a desktop. All of them
+//! wait for an answer and hand it to `judge`, which looks at it (the password may be a
+//! wrong one) and says what comes of it ([`Verdict`]): the question is over, or it is
+//! asked again. `judge` runs in the task that asks, which may take its time: the panel
+//! says "Checking..." meanwhile and takes no key.
+
+use duffos_guard::panel::{Answer, Question, Verdict};
+
+use super::super::desktop_task;
+use super::{ASKED, ASKERS, WAITING, news};
+use crate::task;
+
+#[cfg(feature = "crash-test")]
+pub use over_the_desktop::{ask, lock};
+#[cfg(feature = "ask-alone")]
+pub use before_the_desktop::run_alone;
+
+/// A question that is asked. It goes when this does, however the one who asks comes
+/// away from it.
+struct Asking(u32);
+
+impl Asking {
+    /// Has the question asked. `None` if too many wait already.
+    fn begin(question: Question) -> Option<Self> {
+        let number = WAITING.lock().ask(question)?;
+        ASKED.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+        news();
+        Some(Self(number))
+    }
+
+    /// Waits for the next answer. `None` if there will be none: the question was taken
+    /// back, the desktop has ended, or `stop` says so.
+    fn answer(&self, stop: &dyn Fn() -> bool) -> Option<Answer> {
+        loop {
+            ASKERS.enter();
+            let (is_asked, answer) = {
+                let mut waiting = WAITING.lock();
+                (waiting.is_asked(self.0), waiting.take_answer(self.0))
+            };
+            let is_over = !is_asked || desktop_task().is_none() || stop();
+            if answer.is_some() || is_over {
+                ASKERS.leave();
+                return answer;
+            }
+            task::wait();
+        }
+    }
+
+    /// Goes on until an answer is taken, and returns that one. It is no if the question
+    /// ends without one.
+    fn converse(&self, stop: &dyn Fn() -> bool, mut judge: impl FnMut(&Answer) -> Verdict) -> Answer {
+        while let Some(answer) = self.answer(stop) {
+            match judge(&answer) {
+                Verdict::Taken => return answer,
+                verdict => WAITING.lock().judge(self.0, verdict),
+            }
+            news();
+        }
+        Answer::No
+    }
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        WAITING.lock().withdraw(self.0);
+        news();
+    }
+}
+
+#[cfg(feature = "crash-test")]
+mod over_the_desktop {
+    use super::super::is_locked;
+    use super::{Answer, Asking, Question, Verdict, desktop_task};
+    use crate::power;
+    use crate::sync::Mutex;
+    use crate::task::{self, Level, TaskId};
+    use duffos_guard::panel::PanelUser;
+
+    /// How long the task that kept the last lock has for being over. It has nothing left to
+    /// do.
+    const KEEPER_TIMEOUT_MS: u64 = 1000;
+    /// The task that waits for the password of a lock, or that did so the last time.
+    static KEEPER: Mutex<Option<TaskId>> = Mutex::new("lock-keeper", None);
+
+    /// Asks the user something, and blocks the calling task until it is answered.
+    ///
+    /// The answer is no if nobody can be asked: too many questions wait, the system is
+    /// shutting down, there is no desktop. It is no as well as soon as `stop` says so, and
+    /// the question goes: a program that is ended does not leave its question behind.
+    ///
+    /// Not for the desktop's own task, which shows the panel and would wait for itself.
+    pub fn ask(question: Question, stop: &dyn Fn() -> bool, judge: impl FnMut(&Answer) -> Verdict) -> Answer {
+        let desktop = desktop_task();
+        assert!(desktop != Some(task::current()), "the desktop cannot wait for an answer that it brings itself");
+        if desktop.is_none() || power::is_requested() {
+            return Answer::No;
+        }
+        match Asking::begin(question) {
+            Some(asking) => asking.converse(stop, judge),
+            None => Answer::No,
+        }
+    }
+
+    /// Locks the computer: nobody sees what is on the screen until `judge` has taken an answer.
+    /// It is locked when this returns, for which nobody has to wait. Any task may call it,
+    /// that of the desktop as well.
+    ///
+    /// Returns whether it is locked. It is not if there is no memory or no place for the task
+    /// that would open it again: nobody is to stand before a computer that can only be switched off.
+    pub fn lock(user: PanelUser, judge: impl FnMut(&Answer) -> Verdict + Send + 'static) -> bool {
+        let mut keeper = KEEPER.lock();
+        if is_locked() {
+            return true;
+        }
+        let Some(asking) = desktop_task().and_then(|_| Asking::begin(Question::Unlock { user })) else {
+            return false;
+        };
+        if let Some(before) = keeper.take() {
+            task::join(before, KEEPER_TIMEOUT_MS);
+        }
+        // Looking at a password is work for the processor. The user waits for it, so it goes
+        // before all programs, and the panel goes before it.
+        let task = task::spawn_at("lock", Level::Front, move || {
+            asking.converse(&|| false, judge);
+        });
+        *keeper = task.ok();
+        keeper.is_some()
+    }
+}
+
+#[cfg(feature = "ask-alone")]
+mod before_the_desktop {
+    use super::super::super::{Desktop, STOP, is_showing, request_stop};
+    use super::{Answer, Asking, Question, Verdict};
+    use crate::drivers::framebuffer::FramebufferInfo;
+    use crate::gui::console;
+    use crate::klog::log_fail;
+    use crate::task::{self, Level};
+    use crate::time::{self, Deadline};
+    use core::sync::atomic::Ordering;
+
+    /// How long the panel may take to come, and to go.
+    const TIMEOUT_MS: u64 = 3000;
+
+    /// Asks a question before there is a desktop, on a screen that shows nothing else, and
+    /// gives the screen back to the log. The input must have been started.
+    ///
+    /// A desktop without windows shows the panel. Restarting and shutting down are answers
+    /// here: nothing runs yet that would do it. The answer is no if nothing can be shown.
+    pub fn run_alone(fb: FramebufferInfo, question: Question, judge: impl FnMut(&Answer) -> Verdict) -> Answer {
+        let Some(mut desktop) = Desktop::new(fb) else {
+            log_fail!("Guard — not enough memory for a copy of the screen");
+            return Answer::No;
+        };
+        desktop.is_alone = true;
+        // Before the desktop is there, so that its first picture is that of the panel.
+        let Some(asking) = Asking::begin(question) else {
+            return Answer::No;
+        };
+        console::release_screen();
+        let answer = match task::spawn_at("desktop", Level::System, move || desktop.run()) {
+            Ok(task) => {
+                let deadline = Deadline::after_ms(TIMEOUT_MS);
+                while !is_showing() && !deadline.expired() {
+                    task::sleep_ms(time::MS_PER_TICK);
+                }
+                let answer = asking.converse(&|| false, judge);
+                // The panel is the last thing it shows: it ends before the question goes.
+                request_stop();
+                task::join(task, TIMEOUT_MS);
+                STOP.store(false, Ordering::Release);
+                answer
+            }
+            Err(error) => {
+                log_fail!("Guard — {error}");
+                Answer::No
+            }
+        };
+        console::take_screen();
+        answer
+    }
+}

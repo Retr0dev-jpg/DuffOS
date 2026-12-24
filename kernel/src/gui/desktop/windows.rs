@@ -175,6 +175,8 @@ impl Desktop {
             .max_by_key(|managed| managed.used)
             .map(Managed::id);
         let focus = match (front, self.backdrop()) {
+            // The system asks something: no window has the keyboard.
+            _ if self.guard.is_open() => None,
             (Some(front), _) if !self.desk_focus => Some(front),
             (_, Some(backdrop)) => Some(backdrop),
             (front, None) => front,

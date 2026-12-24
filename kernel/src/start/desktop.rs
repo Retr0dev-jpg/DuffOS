@@ -160,6 +160,8 @@ pub fn start_desktop() -> Option<TaskId> {
     };
     // Before anything is made that has words in it.
     lang::start();
+    #[cfg(feature = "ask-alone")]
+    desktop::guard::trial::ask_alone(fb);
     super::root::tell_the_user();
     crash::tell_of_the_report();
     let Some(desktop) = Desktop::new(fb) else {
@@ -279,6 +281,7 @@ pub fn start_desktop() -> Option<TaskId> {
                     }
                 );
                 desktop::log_start();
+                desktop::guard::log_start();
                 // The icons on the background are the work of a program of
                 // the system, the Desktop. It is a file on the volume like
                 // the others; what goes wrong with it is in the log.

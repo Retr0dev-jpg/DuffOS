@@ -151,6 +151,10 @@ impl Desktop {
 
     /// Finds out what a point of the screen belongs to.
     pub(super) fn hit(&self, x: i32, y: i32) -> Hit {
+        // Nothing of the desktop can be reached behind the panel of the system.
+        if self.guard.is_open() {
+            return Hit::Background;
+        }
         if let Some((_, menu)) = &self.menu {
             // The menu of an item lies over the edge of the menu the item
             // is in.

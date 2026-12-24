@@ -207,6 +207,12 @@ fn the_keyboard_reaches_everything() {
     // In the field a blank is a letter of the password.
     let mut panel = sign_in();
     assert_eq!(enter(&mut panel, " "), password(1, " "));
+    // Of several fields one comes after the other, and the layout behind them.
+    let mut panel = Panel::new(Question::NewPassword { whose: Whose::Disk, old: true }, SCREEN, 0);
+    for expected in [Part::Field(1), Part::Field(2), Part::Layout, Part::Button(Button::Ok)] {
+        press(&mut panel, Key::Tab);
+        assert_eq!(panel.focus, Some(expected));
+    }
 }
 
 #[test]
@@ -435,7 +441,6 @@ fn a_new_password_is_typed_twice() {
     // Whoever has none has nothing to type there.
     let mut panel = new_password(Whose::User("Bruno".into()), false);
     type_in(&mut panel, "a");
-    press(&mut panel, Key::Tab);
     press(&mut panel, Key::Tab);
     assert_eq!(enter(&mut panel, "a"), answer(None, "a"));
 }

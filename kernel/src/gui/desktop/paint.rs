@@ -310,6 +310,41 @@ impl Desktop {
         self.paint_tray(painter);
     }
 
+    /// Paints the windows and the taskbar as far as they lie in `rect`, a rectangle of the
+    /// screen, with everything that has come up over them.
+    fn paint_windows(&self, painter: &mut Painter<'_, '_>, rect: Rect) {
+        for managed in self.windows.iter().filter(|managed| !managed.minimized) {
+            self.paint_outline(painter, managed.id());
+            if managed.outer().intersect(&rect).is_empty() {
+                continue;
+            }
+            if managed.backdrop {
+                self.paint_backdrop(painter, managed, rect);
+            } else {
+                self.paint_window(painter, managed, self.focus == Some(managed.id()));
+            }
+        }
+        if !self.taskbar().intersect(&rect).is_empty() {
+            self.paint_taskbar(painter);
+        }
+        self.paint_notices(painter);
+        if let Some(history) = &self.history {
+            self.paint_history(painter, history);
+        }
+        if let Some(hint) = &self.hint {
+            self.paint_hint(painter, hint);
+        }
+        if let Some(preview) = &self.preview {
+            preview.paint(painter);
+        }
+        if let Some((_, menu)) = &self.menu {
+            menu.paint(painter);
+        }
+        if let Some(shown) = &self.carried {
+            self.paint_carried(painter, shown);
+        }
+    }
+
     /// Paints one damaged rectangle into the back buffer.
     fn paint(&mut self, rect: Rect) {
         let (width, height) = (self.fb.width, self.fb.height);
@@ -323,35 +358,15 @@ impl Desktop {
             // Everything is drawn in the coordinates of the screen.
             let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
 
-            for managed in self.windows.iter().filter(|managed| !managed.minimized) {
-                self.paint_outline(&mut painter, managed.id());
-                if managed.outer().intersect(&rect).is_empty() {
-                    continue;
-                }
-                if managed.backdrop {
-                    self.paint_backdrop(&mut painter, managed, rect);
-                } else {
-                    self.paint_window(&mut painter, managed, self.focus == Some(managed.id()));
-                }
+            // Of what is behind a full panel nothing is painted, not even for a moment.
+            if !self.guard.is_full() {
+                self.paint_windows(&mut painter, rect);
             }
-            if !self.taskbar().intersect(&rect).is_empty() {
-                self.paint_taskbar(&mut painter);
+            if let Some(panel) = self.guard.panel() {
+                panel.paint(&mut painter, theme::backdrop(self.settings.backdrop));
             }
-            self.paint_notices(&mut painter);
-            if let Some(history) = &self.history {
-                self.paint_history(&mut painter, history);
-            }
-            if let Some(hint) = &self.hint {
-                self.paint_hint(&mut painter, hint);
-            }
-            if let Some(preview) = &self.preview {
-                preview.paint(&mut painter);
-            }
-            if let Some((_, menu)) = &self.menu {
-                menu.paint(&mut painter);
-            }
-            if let Some(shown) = &self.carried {
-                self.paint_carried(&mut painter, shown);
+            if self.guard.is_full() {
+                self.paint_notices(&mut painter);
             }
 
             let (px, py) = self.pointer;

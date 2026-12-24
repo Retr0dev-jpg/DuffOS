@@ -9,6 +9,11 @@
 //! by, and does what a click means. The list of everything that was told, which
 //! a click on the clock opens, is in `history`.
 //!
+//! While the computer is locked, or nobody has signed in, a notice shows its title
+//! and the program it is from, and not what it says: whoever comes by reads that much
+//! and no more. It stands beside the panel of the system or not at all, and cannot be
+//! clicked. All of them are in full again when that panel has gone.
+//!
 //! A notice of the system looks different from one of a program: that one has
 //! the name and the picture of the program it is from, so that no program can
 //! speak for the system.
@@ -23,7 +28,8 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use duffos_abi::Error;
 use duffos_desk::notices::{KEPT, Kind, Limit, Notice, Notices, Welcome, Words};
 use duffos_gfx::controls::wrap;
-use duffos_lang::{Moment, shown, tf};
+use duffos_guard::panel::STRIP;
+use duffos_lang::{Moment, shown, tf, tr};
 use duffos_registry::{Value, Who};
 use duffos_registry::system::SHOW_NOTICES;
 
@@ -64,6 +70,11 @@ const SIGN_ROOM: i32 = 8 + icons::SMALL as i32;
 /// windows can use, and from each other.
 const MARGIN: i32 = 16;
 const GAP: i32 = 10;
+/// While the computer is locked: distance from the buttons at the lower edge of the
+/// screen, and the least there is to be between a notice and the panel. On the smallest
+/// screen one notice finds room there.
+const LOCKED_MARGIN: i32 = 6;
+const LOCKED_GAP: i32 = 4;
 /// What the system is called where the list names who tells something. The same
 /// in every language.
 pub(super) const SYSTEM: &str = "DuffOS";
@@ -274,10 +285,18 @@ pub(super) struct Toast {
 }
 
 impl Toast {
-    /// The notice as it is drawn, with its size and not in its place yet.
-    fn new(notice: &Notice<Source>) -> Self {
-        let bare = notice.words.title.is_empty();
-        let body = Body::new(notice, COLUMNS, if bare { BARE_LINES } else { TEXT_LINES });
+    /// The notice as it is drawn, with its size and not in its place yet. On a computer
+    /// that is locked it does not show what it says. One that has no title then says only
+    /// that there is something.
+    fn new(notice: &Notice<Source>, is_locked: bool) -> Self {
+        let bare = notice.words.title.is_empty() && !is_locked;
+        let mut body = Body::new(notice, COLUMNS, if bare { BARE_LINES } else { TEXT_LINES });
+        if is_locked {
+            body.text.clear();
+            if body.title.is_empty() {
+                body.title.push(tr("1 new notification").to_string());
+            }
+        }
         let rows = body.from.is_some() as usize + body.title.len() + body.text.len();
         // A sentence of the system has a panel of its own width. All others are
         // equally wide: they look like a pile when there are several.
@@ -320,7 +339,13 @@ impl Desktop {
     /// Something was told, or taken back, or a notice has left the screen:
     /// brings everything up to date that shows notices.
     pub(super) fn update_notices(&mut self) {
+        // The desktop that is there for a question alone leaves them to the real one.
+        if self.is_alone {
+            return;
+        }
         let work = self.work();
+        let is_locked = self.guard.is_full();
+        let panel = self.guard.panel().filter(|_| is_locked).map(|panel| panel.area());
         let welcome = match (&self.history, self.settings.show_notices) {
             (Some(_), _) => Welcome::Seen,
             (None, true) => Welcome::Show,
@@ -330,7 +355,8 @@ impl Desktop {
         let toasts = {
             let notices = &mut TOLD.lock().notices;
             let room = work.h - 2 * MARGIN + GAP;
-            let taken = notices.take_in(now(), welcome, self.notices_held, room, |notice| Toast::new(notice).rect.h + GAP);
+            let height = |notice: &Notice<Source>| Toast::new(notice, is_locked).rect.h + GAP;
+            let taken = notices.take_in(now(), welcome, self.notices_held, room, height);
             if cfg!(feature = "test-mirror") {
                 lines.extend(taken.iter().filter_map(|&number| notices.get(number)).map(|notice| {
                     let from = match &notice.about.sender {
@@ -347,13 +373,24 @@ impl Desktop {
             }
             // The oldest stands where a single one does, and the others above
             // it: a new one moves none of those that the user is reading.
-            let mut bottom = work.bottom() - MARGIN;
-            let mut toasts: Vec<Toast> = notices.on_screen().map(Toast::new).collect();
+            let mut bottom = match is_locked {
+                true => self.screen().bottom() - STRIP - LOCKED_MARGIN,
+                false => work.bottom() - MARGIN,
+            };
+            let mut toasts: Vec<Toast> = notices.on_screen().map(|notice| Toast::new(notice, is_locked)).collect();
             for toast in &mut toasts {
                 toast.rect.x = work.right() - MARGIN - toast.rect.w;
                 toast.rect.y = bottom - toast.rect.h;
                 bottom = toast.rect.y - GAP;
             }
+            // One that would lie on the panel is not shown. Neither is one that came
+            // while the computer was locked and has no room with all of its text: it
+            // waits until another one goes. Its time goes by, and then it counts as missed.
+            let top = self.screen().y;
+            toasts.retain(|toast| {
+                let is_beside = |panel| toast.rect.inset(-LOCKED_GAP).intersect(&panel).is_empty();
+                toast.rect.y >= top && panel.is_none_or(is_beside)
+            });
             toasts
         };
         for line in lines {
@@ -398,7 +435,8 @@ impl Desktop {
 
     /// Lets the time go on for the notices on the screen.
     pub(super) fn notices_pass(&mut self) {
-        if self.toasts.is_empty() {
+        // While the computer is locked some may be there that had no room.
+        if self.toasts.is_empty() && !self.guard.is_full() {
             return;
         }
         let (gone, waiting) = {

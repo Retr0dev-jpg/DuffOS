@@ -21,6 +21,10 @@ impl Desktop {
 
     pub(super) fn on_key(&mut self, event: KeyEvent) {
         let before = core::mem::replace(&mut self.modifiers, event.modifiers);
+        if self.guard.keeps(&event) {
+            self.guard_key(event);
+            return;
+        }
         // Letting go of Alt ends a round of Alt+Tab.
         if !event.modifiers.alt {
             self.switching = None;

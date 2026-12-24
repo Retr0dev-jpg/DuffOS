@@ -293,8 +293,9 @@ pub mod test {
     /// `(which)`: which way back the next deep sleep names to the firmware:
     /// the usual one, or the one that begins with 32 bits.
     pub const WAKE_VECTOR: u64 = 12;
-    /// `(which)`: shows one of the questions of the panel in which the system
-    /// asks for passwords and rights.
+    /// `(which)`: asks the user one of the questions of the panel in which the system
+    /// asks for passwords and rights, counted from 0. The answer is 1 for a yes and for a
+    /// password that is right, and 0 for a no.
     pub const GUARD_QUESTIONS: u64 = 13;
     /// `()`: the kernel leaves other numbers in the vector registers, the way
     /// firmware does that it calls, before it comes back.

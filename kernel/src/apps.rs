@@ -1047,6 +1047,16 @@ pub fn close_unsaved() -> bool {
         .flat_map(|program| program.windows().map(|window| (program.identity.clone(), window)))
         .filter(|(_, window)| window.has_unsaved())
         .collect();
+    // Behind a lock nobody can be asked, and nobody but the one who has locked the computer is
+    // to decide about the work.
+    if let Some((program, window)) = unsaved.first()
+        && desktop::guard::is_locked()
+    {
+        let (title, id) = (program.title.as_str(), window.id());
+        log_info!("Shutdown cancelled: the computer is locked, and {title} (window {id}) holds unsaved work");
+        desktop::guard::say_unsaved(program.shown_title());
+        return false;
+    }
     for (program, window) in unsaved {
         let (name, title) = (program.name.as_str(), program.title.as_str());
         let id = window.id();
@@ -1103,6 +1113,15 @@ pub fn close_unsaved() -> bool {
         }
     }
     true
+}
+
+/// What a program is called, for the user, that holds work which is not saved. `None` if none
+/// does.
+#[cfg(any(feature = "crash-test", feature = "ask-alone"))]
+pub fn with_unsaved_work() -> Option<String> {
+    let programs = PROGRAMS.lock();
+    let program = programs.iter().find(|program| program.windows().any(|window| window.has_unsaved()))?;
+    Some(String::from(program.identity.shown_title()))
 }
 
 /// Second part of a shutdown: ends all programs, the one that was started

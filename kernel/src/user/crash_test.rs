@@ -10,7 +10,8 @@
 //! it in ring 3; so the kernel does it to itself, when asked. Two of them do
 //! no harm and are there to show that: the kernel uses the vector registers of
 //! the program that asks, and it keeps all processors busy with each other
-//! (`stress_test.rs`).
+//! (`stress_test.rs`). One more asks the user what the system asks about passwords and
+//! permissions, which nothing else in the system does yet (`gui/desktop/guard/trial.rs`).
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -23,6 +24,7 @@ use super::access::{copy_out, path_in, text_in};
 use super::syscall::failed;
 use super::{Process, stress_test};
 use crate::arch::fpu;
+use crate::gui::desktop::guard::trial;
 #[cfg(feature = "test-mirror")]
 use crate::gui::timing;
 use crate::mm::{heap, phys};
@@ -92,6 +94,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             fpu::lend(fpu::spoil);
             Ok(0)
         }
+        test::GUARD_QUESTIONS => trial::show(process, a),
         #[cfg(feature = "test-mirror")]
         test::WAYS_TO_THE_SCREEN => {
             timing::report_ways();

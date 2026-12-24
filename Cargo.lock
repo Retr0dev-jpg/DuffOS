@@ -565,6 +565,7 @@ dependencies = [
  "duffos-exe",
  "duffos-fs",
  "duffos-gfx",
+ "duffos-guard",
  "duffos-hid",
  "duffos-kcore",
  "duffos-lang",

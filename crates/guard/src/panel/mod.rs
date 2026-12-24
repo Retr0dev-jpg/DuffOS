@@ -515,10 +515,20 @@ impl Panel {
     }
 
     /// The parts that can have the keyboard, in their order. Of the users that
-    /// is only the one who is chosen: the arrows go from one to the next.
+    /// is only the one who is chosen: the arrows go from one to the next. The layout
+    /// comes behind all fields, although it stands beside the first: whoever types a
+    /// password twice goes from the one field to the other.
     fn stops(&self) -> Vec<Part> {
         let parts = self.items.iter().filter_map(|item| item.part);
-        parts.filter(|part| !matches!(part, Part::Person(index) if *index != self.chosen)).collect()
+        let mut parts: Vec<Part> =
+            parts.filter(|part| !matches!(part, Part::Person(index) if *index != self.chosen)).collect();
+        parts.sort_by_key(|part| match part {
+            Part::Person(_) => 0,
+            Part::Field(_) => 1,
+            Part::Layout => 2,
+            Part::Button(_) => 3,
+        });
+        parts
     }
 
     /// Hands the keyboard to the next part, or to the one before.
