@@ -36,6 +36,11 @@ line "disks"
 wait-serial "/Volumes/STICK" 20
 wait-serial "/Volumes/Data" 20
 wait-serial "shell? /> " 20
+# The list of the programs is made by the task that also starts the shutdown. It does not go
+# to such a disk for one of them.
+line "reg set system/programs/far = /Volumes/STICK/far.app"
+wait-log "[ WARN ] Program far (/Volumes/STICK/far.app) — it is on another volume; it is not in the Menu" 10
+wait-serial "shell? /> " 20
 # One dies when it is about to be closed, with a mark on it that says that it was changed.
 # The others are closed at the same time, and the root after them.
 line "echo last > /Volumes/LAST/last.txt"

@@ -39,7 +39,7 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_abi::EXIT_PANIC;
 use duffos_desk::notices::Kind;
-use duffos_fs::Timestamp;
+use duffos_fs::{FsError, Timestamp};
 use duffos_lang::{Plain, Say, Speaker, say, shown, tf, tr, tr_name};
 use duffos_registry::programs;
 
@@ -57,6 +57,7 @@ use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::user::loader::{self, About};
 use crate::user::{self, Ended, Process, StartError, shortage};
+use crate::volumes::{self, At};
 
 /// Windows that can be open at the same time.
 pub const MAX_WINDOWS: usize = 12;
@@ -429,6 +430,14 @@ pub fn registry_changed() {
     task::wake_soon(TaskId::KERNEL);
 }
 
+/// Whether [`refresh`] may read a file. On another volume than the root it may not: the
+/// disk of that one may take its time for an answer, or not give any, and the kernel's own
+/// task has more to do than to wait for it. Such a program would not stay in the Menu
+/// anyway, for the next start opens no other volume.
+fn is_at_hand(file: &str) -> Result<(), StartError> {
+    if let At::Volume(..) = volumes::find(file) { Err(StartError::File(FsError::OtherVolume)) } else { Ok(()) }
+}
+
 /// Makes the list of the programs again if the registry may name other
 /// programs than it has: those of the system, and those a key names, each
 /// as the note of its file describes it. For the kernel's own task, which
@@ -451,7 +460,8 @@ pub fn refresh() {
         .into_iter()
         .filter(|known| programs::of_the_system(&known.id).map_or(!boot::safe_mode(), |own| own.menu))
         .map(|known| {
-            let stamp = users::on_disk(&known.file, fs::metadata).ok().map(|found| (found.size, found.modified));
+            let found = is_at_hand(&known.file).ok().and_then(|()| users::on_disk(&known.file, fs::metadata).ok());
+            let stamp = found.map(|found| (found.size, found.modified));
             (known, stamp)
         })
         .collect();
@@ -472,7 +482,8 @@ pub fn refresh() {
     // The files are read with the list let go of: the Menu opens meanwhile.
     let mut listed = Vec::new();
     for (known, _) in &named {
-        let program = match (Identity::read(&known.file), programs::of_the_system(&known.id)) {
+        let identity = is_at_hand(&known.file).and_then(|()| Identity::read(&known.file));
+        let program = match (identity, programs::of_the_system(&known.id)) {
             (Ok(identity), _) => identity,
             // A program of the system is listed whatever became of its
             // file; starting it says what is wrong with the file.
