@@ -37,7 +37,8 @@ language of that moment, "Welcome - copia.txt", and stays called so.
 Opening
 
   double-click a file           opens it in the program for files of its
-                                kind: a text file in Notepad
+                                kind: a text file in Notepad, a PDF
+                                document in the PDF Viewer
   double-click a program        starts it. A program is a file whose name
                                 ends with ".app"; it has the picture that
                                 the program asks for

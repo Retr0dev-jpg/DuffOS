@@ -136,6 +136,8 @@ const PICTURES: [&str; 5] = ["bmp", "png", "jpg", "jpeg", "gif"];
 /// `gz`, like every file that is packed with gzip.
 const ARCHIVES: [(&str, &str); 4] =
     [("zip", t!("ZIP archive")), ("tar", t!("TAR archive")), ("gz", t!("GZ archive")), ("tgz", t!("TGZ archive"))];
+/// The ending of documents that look the same everywhere.
+const PDF: &str = "pdf";
 /// The program that opens text files if nothing else is set.
 const TEXT_PROGRAM: &str = "notepad";
 /// The program that opens packages if nothing else is set.
@@ -177,6 +179,8 @@ fn known(ending: &str) -> Kind {
         (Name::Known(t!("Picture")), "pictures", Content::Any, Some(PICTURE_PROGRAM))
     } else if let Some((_, name)) = ARCHIVES.iter().find(|(known, _)| *known == ending) {
         (Name::Known(name), "archive", Content::Any, Some(ARCHIVE_PROGRAM))
+    } else if ending == PDF {
+        (Name::Ending(String::from(ending)), "pdf-file", Content::Any, Some(crate::programs::PDF))
     } else if ending.is_empty() {
         (Name::Known(t!("File")), "file", Content::Any, None)
     } else {

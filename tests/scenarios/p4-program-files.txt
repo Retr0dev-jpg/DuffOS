@@ -25,8 +25,8 @@ type "apps"
 key ret
 key ret
 wait-serial "explorer| /System/Apps: {n} items" 10
-wait-log "explorer| shows: archive.app, calc.app, curl.app, desktop.app, explorer.app, installer.app, message.app, notepad.app, pictures.app, prompt.app, regedit.app, settings.app" 10
-# The log says the first twelve; there is one more.
+wait-log "explorer| shows: archive.app, calc.app, curl.app, desktop.app, explorer.app, installer.app, message.app, notepad.app, pdf.app, pictures.app, prompt.app, regedit.app" 10
+# The log says the first twelve; there are two more.
 key home
 wait-serial "explorer| kind of archive.app: Program, picture archive" 10
 key down
@@ -43,6 +43,8 @@ key down
 wait-serial "explorer| kind of message.app: Program, picture info" 10
 key down
 wait-serial "explorer| kind of notepad.app: Program, picture notepad" 10
+key down
+wait-serial "explorer| kind of pdf.app: Program, picture pdf-file" 10
 key down
 wait-serial "explorer| kind of pictures.app: Program, picture a drawing of its own" 10
 key down

@@ -1,0 +1,54 @@
+PDF Viewer
+==========
+
+PDF Viewer shows documents whose names end with .pdf: books, letters,
+forms, plans. Open one in the File Explorer, or let one go on the window
+of the program. The pages stand below each other. The bar at the top has
+the outline of the document, the number of the page, which can be typed,
+the size, and at the right the buttons to open, to find and to print.
+
+Keys
+
+  Up, Down            a few lines
+  PageUp, PageDown    nearly a window; Space does the same
+  Left, Right         the page before, the next page. A page that is
+                      wider than the window is moved to the side instead,
+                      and Ctrl+PageUp and Ctrl+PageDown change the page
+  Home, End           the beginning, the end
+  Ctrl+G              type the number of a page
+  Alt+Left            back to where you were before a link, or the outline
+
+  +, -                larger, smaller
+  0                   the actual size
+  F                   as wide as the window
+  W                   the whole page
+
+  O                   the outline: the arrow keys choose, Enter goes there
+  Ctrl+F              find words. F3 goes on to the next place, Shift+F3
+                      back to the one before, Escape puts the bar away
+  Ctrl+A, Ctrl+C      mark the page, copy what is marked
+  Ctrl+O              open another document
+  Ctrl+P              print it, or some of its pages
+  F10                 the menu, as the right mouse button opens it
+
+With the mouse, text is marked by drawing over it, a word with a
+double-click, a line with a third click. Beside the text the page itself
+is held and moved. A click on a link goes to where it leads. If that is
+the web, the address is shown, and can be copied.
+
+A document with a password asks for it. It is not kept: it is asked for
+again the next time.
+
+A document can be damaged, or can be made to do harm. What can be read is
+shown, and the line at the bottom says how many things on the page are
+missing. A page that needs more memory than there is, or takes longer than
+a minute, is left out, and the others can be read. Everything a program
+like this may use is a quarter of the memory of the computer. Very large
+pages are drawn with fewer dots if there is too little of it, and the line
+at the bottom says that as well.
+
+Forms can be read, and not filled in. Films and sound in a document, and
+programs that some documents carry with them, are left out.
+
+"Licences..." in the menu shows the licences of the parts of the program
+that others have written.

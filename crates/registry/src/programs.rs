@@ -12,8 +12,8 @@
 //! a key, in the order of the Menu, and no key puts another file in the
 //! place of one of them: whatever the registry holds, the system can
 //! start its own programs. Some of them are not in the Menu: the
-//! Installer, Archive and Pictures, which are started by opening a file; the
-//! Desktop, which the system starts itself and which draws the icons on the
+//! Installer, Archive, Pictures and the PDF Viewer, which are started by opening
+//! a file; the Desktop, which the system starts itself and which draws the icons on the
 //! background; and Message, which other programs start when they have
 //! something to ask. Every key adds a program behind them, and such a
 //! program is in the Menu. What a program is called and which picture stands
@@ -47,6 +47,7 @@ pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
 pub const ARCHIVE: &str = "archive";
 pub const PICTURES: &str = "pictures";
+pub const PDF: &str = "pdf";
 
 /// A program of the system itself. What its file says about it is repeated
 /// here, for when the file cannot be read; the tool that builds the system
@@ -72,7 +73,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 12] = [
+pub const SYSTEM: [OfTheSystem; 13] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -177,6 +178,15 @@ pub const SYSTEM: [OfTheSystem; 12] = [
         file: "/System/Apps/pictures.app",
         name: "Pictures",
         icon: "#2C7DA0 block 4 8 56 48 7; #F5C552 disc 44 21 6; #FFFFFF line 12 47 26 31 6, line 26 31 36 43 6, line 36 43 42 37 6, line 42 37 52 47 6",
+        single: false,
+        tool: false,
+        menu: false,
+    },
+    OfTheSystem {
+        id: PDF,
+        file: "/System/Apps/pdf.app",
+        name: "PDF Viewer",
+        icon: "pdf-file",
         single: false,
         tool: false,
         menu: false,
@@ -300,7 +310,8 @@ mod tests {
                 "desktop",
                 "message",
                 "archive",
-                "pictures"
+                "pictures",
+                "pdf"
             ]
         );
         assert!(
@@ -353,12 +364,13 @@ mod tests {
                 "message",
                 "archive",
                 "pictures",
+                "pdf",
                 "clock",
                 "peek"
             ]
         );
-        assert_eq!(known[12].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[13].file, "/samples/peek.app");
+        assert_eq!(known[13].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[14].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -386,7 +398,8 @@ mod tests {
                 "desktop",
                 "message",
                 "archive",
-                "pictures"
+                "pictures",
+                "pdf"
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -423,10 +436,11 @@ mod tests {
                 "message",
                 "archive",
                 "pictures",
+                "pdf",
                 "fine"
             ]
         );
-        assert_eq!(known[12].file, "/a.app");
+        assert_eq!(known[13].file, "/a.app");
         let told: Vec<String> = unusable
             .iter()
             .map(|unusable| unusable.key.clone())
