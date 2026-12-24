@@ -137,6 +137,9 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
     let password = new_password(process, name, None)?;
 
     let _change = CHANGE.lock();
+    // Without accounts nobody had to allow this. Another program may have made the first user
+    // since then.
+    rights::administrator(process)?;
     let (mut users, _) = all();
     if session() == Session::NoUsers {
         if !users.is_empty() {
@@ -257,17 +260,24 @@ pub fn set_password(process: &Process, number: u16) -> Result<(), Error> {
     Ok(())
 }
 
+/// Whether this user is the only one there is. Fails if he may not go: whoever is signed in
+/// stays, unless he is the only one.
+fn may_go(process: &Process, users: &Users, signed_in: Option<u16>, number: u16) -> Result<bool, Error> {
+    let is_only = users.len() == 1;
+    if signed_in == Some(number) && !is_only {
+        process.set_detail(format_args!("{}", tr("somebody who is signed in cannot be removed")));
+        return Err(Error::NotAllowed);
+    }
+    Ok(is_only)
+}
+
 /// Removes a user. With `keep`, the administrator who has allowed it gets the files. Whoever
 /// is signed in cannot go himself, unless he is the only one: then the computer is used
 /// without accounts again, and everything of his stays.
 pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     let (mut users, signed_in) = all();
     let name = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?.name.clone();
-    let is_only = users.len() == 1;
-    if signed_in == Some(number) && !is_only {
-        process.set_detail(format_args!("{}", tr("somebody who is signed in cannot be removed")));
-        return Err(Error::NotAllowed);
-    }
+    may_go(process, &users, signed_in, number)?;
     let files = |by: Option<u16>| match by.filter(|_| keep) {
         Some(by) => Files::KeepFor(by),
         None => Files::Delete,
@@ -276,8 +286,10 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     rights::elevate(process, &Wish::Remove(&name))?;
 
     let _change = CHANGE.lock();
-    let (mut users, _) = all();
-    if is_only {
+    // While the administrator was asked, others may have come. The files of somebody who is
+    // signed in and not the only one any more are not to go.
+    let (mut users, signed_in) = all();
+    if may_go(process, &users, signed_in, number)? {
         return remove_last(process, &mut users, number, &name);
     }
     // Without anybody who gets them they are not deleted because of it.

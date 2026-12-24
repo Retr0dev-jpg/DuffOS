@@ -1,0 +1,83 @@
+# Phase 7, step 5.6: two programs want to change the users at the same moment. The second one
+# has to wait until the first question is answered, and by then things are different: what it
+# asked for is looked at again. Whoever was the only user is not any more, and his files stay;
+# and where there was nobody to be asked for leave there is an administrator now.
+option features test-mirror,crash-test
+wait-serial "[  OK  ] Loaded users (none: this computer is used without accounts)" 120
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo a letter of Anna > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+wait-idle
+
+# The other prompt asks for the first user, and this one a while later for one more. Without
+# accounts nobody has to allow either.
+line "sleep 20; echo the second one asks"
+line "crash users create standard Bruno"
+key alt-tab
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+wait-serial "shell| the second one asks" 60
+sleep 3000
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-aside "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+sleep 1500
+key ret
+key ret
+wait-serial "only an administrator may do this" 30
+reject-serial "Created the user Bruno"
+
+# The same the other way round: while the only user is asked whether she wants to go, she gets
+# company.
+key alt-tab
+line "crash users allow 1 administrator"
+wait-serial "guard| administrator: Command Prompt (Change the user Anna), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Changed what Anna may do (an administrator now)" 30
+wait-idle
+key alt-tab
+line "sleep 20; echo the second one asks again"
+line "crash users remove 1 delete"
+key alt-tab
+line "crash users create administrator Bruno"
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+wait-serial "shell| the second one asks again" 60
+sleep 3000
+key ret
+key ret
+wait-aside "[  OK  ] Created the user Bruno (administrator)" 60
+wait-serial "guard| administrator: Command Prompt (Remove the user Anna), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "shell| crash users: somebody who is signed in cannot be removed" 60
+wait-idle
+line "cat /Home/Documents/letter.txt"
+wait-serial "shell| a letter of Anna" 20
+wait-idle
+shot s5-users-at-once
+line "shutdown"
+wait-serial "[  OK  ] Stopped users (2 users)" 60
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/anna/Documents/letter.txt" "a letter of Anna"
