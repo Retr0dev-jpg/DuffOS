@@ -88,6 +88,28 @@ fn every_kind_of_descriptor_is_read() {
 }
 
 #[test]
+fn the_log_names_every_kind() {
+    let named: Vec<String> = read(EVERYTHING).iter().map(ToString::to_string).collect();
+    for expected in [
+        "interrupt 3 (level, active low)",
+        "interrupt 1 (edge, active high)",
+        "DMA channel 4 for request 24",
+        "ports 0x3f8 to 0x3ff",
+        "memory 0xfe000000 to 0xfe000fff",
+        "PCI buses 16 to 63",
+        "pin 27 of \\_SB.GPI0 as interrupt (level, active low)",
+        "address 0x15 on the I2C bus of \\_SB.I2C1 (400 kHz)",
+        "line 1 on the SPI bus of \\_SB.I2C1 (8000 kHz)",
+        "the serial port of \\_SB.I2C1 (115200 baud)",
+    ] {
+        assert!(named.iter().any(|name| name == expected), "{expected}: {named:#?}");
+    }
+    // The end of all addresses is not one too many.
+    let last = Resource::Memory { base: u64::MAX, length: 1, writable: true };
+    assert_eq!(last.to_string(), "memory 0xffffffffffffffff to 0xffffffffffffffff");
+}
+
+#[test]
 fn what_is_not_known_is_passed_over() {
     // Choices, and what only the maker understands.
     let choices = "31 04 22 10 00 30 22 08 00 38 73 01 02 03 84 02 00 04 05 22 00 02 79 00";

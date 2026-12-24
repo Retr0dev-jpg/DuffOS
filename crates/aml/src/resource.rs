@@ -6,6 +6,7 @@
 //! passed over; one that is longer than what is left ends the list.
 
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::error::{Error, Why};
 use crate::host::Host;
@@ -50,6 +51,41 @@ pub enum Resource {
     /// mode of an SPI device.
     Spi { selection: u16, speed_hz: u32, word_bits: u8, idle_high: bool, second_edge: bool, controller: Path },
     Uart { baud: u32, word_bits: u8, controller: Path },
+}
+
+/// As the log names it, behind "uses".
+impl fmt::Display for Resource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let when = |level, active| match (level, active) {
+            (true, Active::Low) => "level, active low",
+            (true, _) => "level, active high",
+            (false, Active::Low) => "edge, active low",
+            (false, Active::High) => "edge, active high",
+            (false, Active::Both) => "both edges",
+        };
+        match self {
+            &Resource::Irq { gsi, level, active_low, .. } => {
+                write!(f, "interrupt {gsi} ({})", when(level, if active_low { Active::Low } else { Active::High }))
+            }
+            Resource::Dma { channel, request: None } => write!(f, "DMA channel {channel}"),
+            Resource::Dma { channel, request: Some(request) } => write!(f, "DMA channel {channel} for request {request}"),
+            &Resource::Io { base, length } => write!(f, "ports {base:#x} to {:#x}", u32::from(base) + length.max(1) - 1),
+            &Resource::Memory { base, length, .. } => write!(f, "memory {base:#x} to {:#x}", base + (length.max(1) - 1)),
+            &Resource::Window { kind, base, length, translation } => {
+                let kind = if kind == WindowKind::Io { "ports" } else { "memory" };
+                let first = base.wrapping_add(translation);
+                write!(f, "{kind} {first:#x} to {:#x} for what is behind it", first.wrapping_add(length.max(1) - 1))
+            }
+            &Resource::Bus { first, count } => write!(f, "PCI buses {first} to {}", u32::from(first) + u32::from(count.max(1)) - 1),
+            Resource::I2c { address, speed_hz, controller, .. } => write!(f, "address {address:#x} on the I2C bus of {controller} ({} kHz)", speed_hz / 1000),
+            Resource::Gpio { pin, interrupt: Some(interrupt), controller, .. } => {
+                write!(f, "pin {pin} of {controller} as interrupt ({})", when(interrupt.level, interrupt.active))
+            }
+            Resource::Gpio { pin, interrupt: None, controller, .. } => write!(f, "pin {pin} of {controller}"),
+            Resource::Spi { selection, speed_hz, controller, .. } => write!(f, "line {selection} on the SPI bus of {controller} ({} kHz)", speed_hz / 1000),
+            Resource::Uart { baud, controller, .. } => write!(f, "the serial port of {controller} ({baud} baud)"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

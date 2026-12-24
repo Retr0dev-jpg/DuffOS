@@ -175,8 +175,14 @@ impl Machine {
 
     /// The memory that the tables hold: the tree, and the tables that are not
     /// lying in memory anyway.
-    pub(crate) fn held_bytes(&self) -> usize {
+    pub fn held_bytes(&self) -> usize {
         self.tree.bytes() + self.copied_tables
+    }
+
+    /// Gives every evaluation from here on so much time, and says how much each
+    /// had before ([`Limits::time_ms`]). For whoever cannot wait as long as others.
+    pub fn limit_time(&mut self, time_ms: u64) -> u64 {
+        core::mem::replace(&mut self.limits.time_ms, time_ms)
     }
 
     /// Reads a table: everything it describes is added to the tree. `name` is
