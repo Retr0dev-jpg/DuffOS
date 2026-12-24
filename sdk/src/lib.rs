@@ -84,6 +84,8 @@ pub mod sys;
 pub mod system;
 pub mod thread;
 pub mod time;
+#[cfg(feature = "gui")]
+pub mod update;
 #[cfg(feature = "web")]
 pub mod web;
 

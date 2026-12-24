@@ -31,8 +31,9 @@ use crate::{fs, registry};
 /// few lines.
 const MAX_READ_BYTES: usize = 4096;
 
-/// The volume and the registry as the kernel reaches them.
-struct Kernel;
+/// The volume and the registry as the kernel reaches them. What the versions of the
+/// system are moved with (`crate::versions`) as well, before there is a registry.
+pub(crate) struct Kernel;
 
 /// What could not be done with the file or the key `what`. Only the log is
 /// told of it.

@@ -44,6 +44,7 @@ mod task;
 mod time;
 mod user;
 mod util;
+mod versions;
 
 use crate::drivers::{serial, usb};
 use crate::klog::log_warn;
@@ -94,6 +95,8 @@ fn kernel_main() -> ! {
     // After the log on the disk and the place for the report of a panic, so that what
     // is wrong with a new version can be read when it has been left again.
     proof::start();
+    versions::start();
+    // With its programs in their place, which the version before has to take out again.
     #[cfg(feature = "fails-at-start")]
     start::failure::fail_before_the_desktop();
     firmware::start();

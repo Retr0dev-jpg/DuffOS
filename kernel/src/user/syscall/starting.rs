@@ -13,6 +13,7 @@ use super::Outcome;
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::firmware::{self, Failure};
+use crate::proof;
 use crate::user::access::{bytes_in, copy_out, record_out, text_in, unused};
 use crate::user::{Process, disks};
 
@@ -59,7 +60,13 @@ fn boot_info(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Err
                 info.flags |= flag;
             }
         }
-        info.set_refused(options.refused.as_deref().unwrap_or_default());
+        // What did not get to the desktop is known from the beginning if that was the
+        // start before this one.
+        let refused = options.refused.as_deref().unwrap_or_default();
+        let others = proof::others();
+        let before = others.and_then(|others| others.before.as_deref()).unwrap_or_default();
+        let failed = others.and_then(|others| others.failed.as_deref()).unwrap_or(refused);
+        info.set_versions(refused, before, failed);
         info.secure_boot = match start.secure_boot {
             SecureBoot::NotOffered => boot::SECURE_BOOT_NOT_OFFERED,
             SecureBoot::Off => boot::SECURE_BOOT_OFF,

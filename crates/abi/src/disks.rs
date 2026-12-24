@@ -144,6 +144,13 @@ pub struct BootInfo {
     /// With [`boot::WENT_BACK`]: the version whose first start has failed, filled up
     /// with zeros.
     pub refused: [u8; 24],
+    /// The version one can go back to, filled up with zeros. Only what the boot manager
+    /// has started knows of one, and not before this start has turned out to be good: some
+    /// ten seconds after the desktop was there.
+    pub before: [u8; 24],
+    /// The last new version whose first start has failed, this time or earlier, until
+    /// another one is tried.
+    pub failed: [u8; 24],
 }
 
 // SAFETY: as above.
@@ -164,19 +171,38 @@ impl BootInfo {
             root_partition: 0,
             root_guid: [0; 16],
             refused: [0; 24],
+            before: [0; 24],
+            failed: [0; 24],
         }
     }
 
     /// The version whose first start has failed, as text. Empty for none.
     pub fn refused(&self) -> &str {
-        let len = self.refused.iter().position(|&byte| byte == 0).unwrap_or(self.refused.len());
-        text(&self.refused, len as u32)
+        version(&self.refused)
     }
 
-    /// Puts that version into the record, cut where the field ends.
-    pub fn set_refused(&mut self, version: &str) {
-        SystemInfo::put_text(&mut self.refused, version);
+    /// The version one can go back to, as text. Empty for none.
+    pub fn before(&self) -> &str {
+        version(&self.before)
     }
+
+    /// The last version whose first start has failed, as text. Empty for none.
+    pub fn failed(&self) -> &str {
+        version(&self.failed)
+    }
+
+    /// Puts the versions into the record, each cut where its field ends: those of
+    /// [`Self::refused`], [`Self::before`] and [`Self::failed`].
+    pub fn set_versions(&mut self, refused: &str, before: &str, failed: &str) {
+        SystemInfo::put_text(&mut self.refused, refused);
+        SystemInfo::put_text(&mut self.before, before);
+        SystemInfo::put_text(&mut self.failed, failed);
+    }
+}
+
+fn version(field: &[u8; 24]) -> &str {
+    let len = field.iter().position(|&byte| byte == 0).unwrap_or(field.len());
+    text(field, len as u32)
 }
 
 fn text(field: &[u8], len: u32) -> &str {

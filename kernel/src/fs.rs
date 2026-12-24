@@ -126,6 +126,11 @@ pub fn is_mounted() -> bool {
     ROOT.lock().is_some()
 }
 
+/// Which file system the root volume has.
+pub fn kind() -> Option<VolumeKind> {
+    ROOT.lock().as_ref().map(|root| root.volume.kind())
+}
+
 /// A number that changes whenever the contents of the volume may have
 /// changed. Lets a view of a folder notice that it is out of date.
 pub fn generation() -> u64 {

@@ -16,6 +16,7 @@ use duffos_boot::origin::HardDrive;
 use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, gpt};
+use duffos_lang::{Say, Speaker, say};
 
 use crate::boot::origin;
 use crate::drivers::disk;
@@ -44,13 +45,20 @@ pub enum NoEsp {
     Volume(FsError),
 }
 
+impl Say for NoEsp {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            NoEsp::NotFound => say!(to, "the partition the system was started from is on none of the disks"),
+            NoEsp::InUse => say!(to, "a program is using the partition"),
+            NoEsp::Volume(error) => error.say(to),
+        }
+    }
+}
+
+/// For the log.
 impl fmt::Display for NoEsp {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            NoEsp::NotFound => "the partition the system was started from is on none of the disks",
-            NoEsp::InUse => "a program is using the partition",
-            NoEsp::Volume(error) => return error.fmt(f),
-        })
+        self.say(&mut Speaker::english(f))
     }
 }
 

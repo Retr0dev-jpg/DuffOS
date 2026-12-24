@@ -17,15 +17,20 @@
 //!   what is wrong may be that no task gets on. It ends the trial with a panic: then the
 //!   report has what the kernel was doing.
 //!
+//! A good start that cannot be noted, because the disk takes no more writes for one, is
+//! as good as none to the boot manager. It is tried once more at the shutdown, and if it
+//! was that of a new version, the user is told that the next start leaves it again.
+//!
 //! What dies without a panic resets the computer, or somebody does who sees that nothing
 //! happens. That comes to the same: before the first line of a kernel is run the record
 //! says that its trial has begun.
 
+use alloc::string::String;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_boot::options;
 use duffos_boot::proof::{Proof, TRIAL_MS, Verdict};
-use duffos_boot::volume;
+use duffos_boot::record::Record;
+use duffos_boot::{options, update, volume};
 use duffos_fs::{FileSystem, FsError};
 
 use crate::boot::origin;
@@ -34,7 +39,7 @@ use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
 use crate::util::FixedString;
-use crate::{VERSION, boot, time};
+use crate::{VERSION, boot, fs, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -45,11 +50,32 @@ const AGAIN_MS: u64 = 5_000;
 /// How far the start has got. `None` before there is anything to watch, and after
 /// everything has been said.
 static PROOF: SpinLock<Option<Proof>> = SpinLock::new("proof", None);
+/// The start was a good one, but the disk did not take that. Only the shutdown tries it
+/// once more.
+static UNSAID: AtomicBool = AtomicBool::new(false);
 
 /// The version the computer goes back to if this trial fails.
 static VERSION_BEFORE: InitCell<FixedString<32>> = InitCell::new();
 /// Whether this is a trial that is not over yet.
 static IS_TRIAL: AtomicBool = AtomicBool::new(false);
+
+/// What the boot record says about other versions than the one that runs.
+#[derive(Default)]
+pub struct Others {
+    /// The one that one can go back to.
+    pub before: Option<String>,
+    /// The last new one that did not get to the desktop.
+    pub failed: Option<String>,
+}
+
+/// As of the moment this start was found good.
+static OTHERS: InitCell<Others> = InitCell::new();
+
+/// What the boot record says about other versions. `None` as long as it was not read, and
+/// where there is none.
+pub fn others() -> Option<&'static Others> {
+    OTHERS.get()
+}
 
 /// Finds out whether this start is a trial, from what the kernel was started with.
 /// Takes no heap: from here on a panic leads back to the version before.
@@ -125,18 +151,32 @@ pub fn end_failed_trial() {
 /// Called by the kernel's own task; the result is in how many milliseconds it is to
 /// come again, if at all.
 pub fn tick() -> Option<u64> {
+    if UNSAID.load(Ordering::Relaxed) {
+        return None;
+    }
     // The lock is let go of before the disk is asked for anything.
     let verdict = look(PROOF.lock().as_mut()?);
     if verdict != Verdict::Good {
         return Some(LOOK_MS);
     }
     match esp::with_esp(note) {
-        Ok(()) => {}
-        Err(NoEsp::InUse) => return Some(AGAIN_MS),
-        Err(error) => log_failure(&error),
+        Ok(record) => {
+            *PROOF.lock() = None;
+            if let Some(record) = record {
+                versions::put_in_order(&record);
+            }
+            None
+        }
+        Err(NoEsp::InUse) => Some(AGAIN_MS),
+        Err(error) => {
+            UNSAID.store(true, Ordering::Relaxed);
+            log_failure(&error);
+            if let Some(before) = goes_back_to() {
+                versions::tell_that_nobody_knows(&error, before);
+            }
+            None
+        }
     }
-    *PROOF.lock() = None;
-    None
 }
 
 /// The system is shut down in an orderly way, which makes a good start of one that has
@@ -154,31 +194,46 @@ fn log_failure(error: &NoEsp) {
     log_warn!("Boot record — {error}; the next start does not know that this one was good");
 }
 
-/// Writes into the boot record that this start was a good one.
-fn note(volume: &mut dyn FileSystem, place: Place) -> Result<(), FsError> {
+/// Writes into the boot record that this start was a good one. The result is the record,
+/// if this version is the one that is used every day.
+fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsError> {
     let mut record = match volume::read_record(volume) {
         Ok(record) => record,
         // The next start asks what is to be done, and makes a new one.
         Err(error) => {
             log_warn!("Boot record ({place}) — {error}; it is left as it is");
-            return Ok(());
+            return Ok(None);
         }
     };
     let is_safe = boot::safe_mode();
+    let mut is_changed = record.started_well(VERSION, is_safe);
     let is_usual = !is_safe && record.current().is_some_and(|current| current.eq_ignore_ascii_case(VERSION));
-    if !record.started_well(VERSION, is_safe) {
-        if is_usual {
-            log_ok!("This start counts as good (nothing to write into the boot record on {place})");
-        } else {
-            log_info!("The boot record ({place}) stays as it is: this start says nothing about the usual one");
-        }
-        return Ok(());
+    if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, VERSION)) {
+        // A record that was lost does not know it any more, so it is said every time.
+        is_changed |= record.root_needs(oldest);
     }
-    volume::write_record(volume, &record)?;
-    log_ok!("This start counts as good (boot record on {place})");
-    if let Some(before) = goes_back_to() {
+    if is_changed {
+        #[cfg(feature = "fails-at-start")]
+        crate::start::failure::answer_to_the_note()?;
+        volume::write_record(volume, &record)?;
+        log_ok!("This start counts as good (boot record on {place})");
+    } else if is_usual {
+        log_ok!("This start counts as good (nothing to write into the boot record on {place})");
+    } else {
+        log_info!("The boot record ({place}) stays as it is: this start says nothing about the usual one");
+    }
+    // Nothing but what is said about it depends on the folder.
+    let kernels = volume::kernels(volume).unwrap_or_default();
+    let others = Others {
+        before: record.version_before(&kernels).map(String::from),
+        failed: record.failed().map(String::from),
+    };
+    // At the shutdown it may have been said already.
+    let _ = OTHERS.set(others);
+    if is_usual && let Some(before) = goes_back_to() {
         IS_TRIAL.store(false, Ordering::Release);
         log_ok!("DuffOS {VERSION} has proved itself and is used from now on; {before} stays for going back");
+        versions::tell_of_the_update(before);
     }
-    Ok(())
+    Ok(is_usual.then_some(record))
 }

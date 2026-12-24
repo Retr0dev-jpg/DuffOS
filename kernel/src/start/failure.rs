@@ -1,10 +1,12 @@
 //! Test builds only: a new version that does not get to the desktop, in one of the ways
-//! there are. Which one it is the file with the options says (`boot-options` in a
-//! scenario): `fails=die`, `fails=stall`, `fails=early`, `fails=panic` or `fails=hang`.
+//! there are, or that gets there and cannot say so. Which one it is the file with the
+//! options says (`boot-options` in a scenario): `fails=die`, `fails=stall`, `fails=early`,
+//! `fails=panic`, `fails=hang` or `fails=note`.
 //!
 //! The version before is not such a build, and passes over the word.
 
 use duffos_bootui::files;
+use duffos_fs::block::BlockError;
 use uefi::boot;
 
 use crate::arch::{cpu, percpu};
@@ -28,14 +30,17 @@ enum How {
     Panic,
     /// The start does not go on from there.
     Hang,
+    /// The desktop comes, but the disk refuses to write that into the boot record.
+    Note,
 }
 
-const WAYS: [(&str, How); 5] = [
+const WAYS: [(&str, How); 6] = [
     ("fails=die", How::Die),
     ("fails=stall", How::Stall),
     ("fails=early", How::Early),
     ("fails=panic", How::Panic),
     ("fails=hang", How::Hang),
+    ("fails=note", How::Note),
 ];
 
 static HOW: InitCell<How> = InitCell::new();
@@ -64,7 +69,7 @@ pub fn fail_before_the_first_line() {
         How::Stall => loop {
             boot::stall(core::time::Duration::from_secs(1));
         },
-        How::Early | How::Panic | How::Hang => {}
+        How::Early | How::Panic | How::Hang | How::Note => {}
     }
 }
 
@@ -92,4 +97,9 @@ pub fn fail_before_the_desktop() {
         }
         _ => {}
     }
+}
+
+/// What the disk says when a good start is to be written into the boot record.
+pub fn answer_to_the_note() -> Result<(), BlockError> {
+    if HOW.get() == Some(&How::Note) { Err(BlockError::DeviceError) } else { Ok(()) }
 }

@@ -156,7 +156,7 @@ mod tests {
         assert_eq!(size_of::<DiskRecord>(), 8 + 6 * 4 + 64 + 32);
         assert_eq!(size_of::<StreamState>(), 2 * 8 + 4 * 4);
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
-        assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 24);
+        assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24);
     }
 
     #[test]
@@ -166,11 +166,11 @@ mod tests {
         disk.set_texts("QEMU HARDDISK", &"0123456789".repeat(4));
         assert_eq!((disk.name(), disk.serial()), ("QEMU HARDDISK", "01234567890123456789012345678901"));
         let mut info = BootInfo::empty();
-        assert_eq!(info.refused(), "");
+        assert_eq!((info.refused(), info.before(), info.failed()), ("", "", ""));
         // As long as a version can be, and longer.
         for (version, kept) in [("0.8.0-beta", 10), ("123456789012345678901234", 24), ("1234567890123456789012345", 24)] {
-            info.set_refused(version);
-            assert_eq!(info.refused(), &version[..kept]);
+            info.set_versions(version, "0.7.0", "");
+            assert_eq!((info.refused(), info.before(), info.failed()), (&version[..kept], "0.7.0", ""));
         }
     }
 

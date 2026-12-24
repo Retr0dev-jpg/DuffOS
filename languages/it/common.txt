@@ -795,3 +795,19 @@
 "another size of paper" = "un altro formato di carta"
 "something else than a picture for each page" = "qualcosa di diverso da un'immagine per pagina"
 "too many lists within each other" = "troppi elenchi uno dentro l'altro"
+
+# --- A new version of the system ---------------------------------------------------
+# From here on most stand behind a colon.
+
+"DuffOS {version} did not get to the desktop" = "DuffOS {version} non è arrivato al desktop"
+"the partition the system was started from is on none of the disks" = "la partizione da cui è partito il sistema non è su nessuno dei dischi"
+"the partition the computer starts from is on none of the disks" = "la partizione da cui si avvia il computer non è su nessuno dei dischi"
+"another program is using the partition the computer starts from" = "un altro programma sta usando la partizione da cui si avvia il computer"
+"this system runs from an image and is replaced as a whole; install it on a disk to be able to update it" = "questo sistema funziona da un'immagine e si sostituisce per intero; per poterlo aggiornare va installato su un disco"
+"the boot record cannot be read; the next start asks what is to be done" = "il registro di avvio non si può leggere; al prossimo avvio verrà chiesto che cosa fare"
+"it is the version that is used already" = "è la versione già in uso"
+"it cannot read the volume of the system any more" = "non è più in grado di leggere il volume del sistema"
+"the name of the version cannot be used" = "il nome della versione non è utilizzabile"
+"the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
+"the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
+"{path} is damaged" = "{path} è danneggiato"

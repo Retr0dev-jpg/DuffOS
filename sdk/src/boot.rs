@@ -44,6 +44,12 @@ pub struct Info {
     pub trial: bool,
     /// The version whose first start has failed, which is why this one runs.
     pub refused: Option<String>,
+    /// The version one can go back to. Not known before this start has turned out to be a
+    /// good one, some ten seconds after the desktop was there.
+    pub before: Option<String>,
+    /// The last new version whose first start has failed, this time or earlier. `None`
+    /// again once another one is tried.
+    pub failed: Option<String>,
     /// The volume of the system is in memory: it was started from a live medium.
     pub live: bool,
     /// Whether the firmware only starts what is signed.
@@ -82,6 +88,7 @@ pub struct Root {
 impl From<BootInfo> for Info {
     fn from(record: BootInfo) -> Self {
         let has = |flag: u32| record.flags & flag != 0;
+        let version = |text: &str| (!text.is_empty()).then(|| text.into());
         let number = |disk: u32| (disk != disk::NONE).then_some(disk);
         Self {
             manager: has(abi::MANAGER),
@@ -89,6 +96,8 @@ impl From<BootInfo> for Info {
             recovery: has(abi::RECOVERY),
             trial: has(abi::TRIAL),
             refused: has(abi::WENT_BACK).then(|| record.refused().into()),
+            before: version(record.before()),
+            failed: version(record.failed()),
             live: has(abi::LIVE),
             secure_boot: match record.secure_boot {
                 abi::SECURE_BOOT_OFF => SecureBoot::Off,
@@ -277,12 +286,13 @@ mod tests {
         let mut record = BootInfo::empty();
         let nothing = Info::from(record);
         assert_eq!((nothing.disk, nothing.partition, nothing.root, nothing.refused), (None, None, None, None));
+        assert_eq!((nothing.before, nothing.failed), (None, None));
         assert!(!nothing.safe && !nothing.manager && !nothing.live);
         assert_eq!(nothing.secure_boot, SecureBoot::NotOffered);
 
         record.flags = abi::MANAGER | abi::SAFE | abi::WENT_BACK;
         record.secure_boot = abi::SECURE_BOOT_SETUP;
-        record.set_refused("0.8.0");
+        record.set_versions("0.8.0", "0.6.0", "0.8.0");
         record.boot_disk = 1;
         // A stick with a table of the older kind.
         (record.boot_partition, record.boot_first, record.boot_sectors) = (1, 2048, 4096);
@@ -290,6 +300,7 @@ mod tests {
         let info = Info::from(record);
         assert!(info.manager && info.safe && !info.recovery && !info.trial && !info.live);
         assert_eq!(info.refused.as_deref(), Some("0.8.0"));
+        assert_eq!((info.before.as_deref(), info.failed.as_deref()), (Some("0.6.0"), Some("0.8.0")));
         assert_eq!(info.secure_boot, SecureBoot::SetupMode);
         assert_eq!(info.disk, Some(1));
         assert_eq!(info.partition, Some(BootPartition { number: 1, first: 2048, sectors: 4096, guid: None }));

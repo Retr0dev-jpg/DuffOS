@@ -411,6 +411,7 @@ pub const RECORDS: &[Record] = records! {
     2 => BootInfo {
         flags: u32, secure_boot: u32, boot_disk: u32, boot_partition: u32, boot_first: u64, boot_sectors: u64,
         boot_guid: [u8; 16], root_disk: u32, root_partition: u32, root_guid: [u8; 16], refused: [u8; 24],
+        before: [u8; 24], failed: [u8; 24],
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
