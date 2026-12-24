@@ -26,6 +26,8 @@
 //!   ([`forget_failed_transfer`]).
 //! * An interface can be put into another of its settings, with other endpoints
 //!   ([`set_interface`]).
+//! * A program that drives a device itself says how long it waits, can be ended
+//!   meanwhile, and wants to know how far a transfer came ([`limited`]).
 //! * What USB 3 calls the streams of a bulk endpoint is not used.
 //!
 //! Everything the controller and the driver share lies in [`DmaBuffer`]s,
@@ -63,8 +65,10 @@ use crate::time::{self, Deadline};
 
 use super::topology::Place;
 
+use self::limited::Limit;
 use self::stream::Queue;
 
+pub mod limited;
 pub mod stream;
 
 // --- Operational registers ----------------------------------------------------
@@ -226,6 +230,8 @@ pub enum UsbError {
     Transfer(u8),
     /// The device did not answer in time.
     Timeout,
+    /// Whoever wanted the transfer does not want it any more.
+    CalledOff,
     /// The controller refused a command; its completion code says why.
     Command(u8),
     /// What an endpoint wants in every one of its periods does not fit onto the
@@ -247,6 +253,7 @@ impl fmt::Display for UsbError {
             UsbError::Stall => f.write_str("device refused the request (stall)"),
             UsbError::Transfer(code) => write!(f, "transfer failed ({})", completion::name(*code)),
             UsbError::Timeout => f.write_str("device did not answer in time"),
+            UsbError::CalledOff => f.write_str("it was called off"),
             UsbError::Command(code) => write!(f, "controller refused the command ({})", completion::name(*code)),
             UsbError::Bandwidth => f.write_str("bus has no room for it"),
             UsbError::Controller => f.write_str("host controller does not work any more"),
@@ -446,6 +453,16 @@ impl Transfer {
             }
         }
     }
+
+    /// How many bytes it had moved, if the controller says that it has stopped at the
+    /// TRB at `pointer`.
+    fn moved_when_stopped(&self, code: u8, length: u32, pointer: u64) -> Option<usize> {
+        let Transfer::Data { chain, trbs } = self else {
+            return None;
+        };
+        let index = trbs[..chain.count()].iter().position(|&trb| trb == pointer)?;
+        Some(chain.moved_when_stopped(index, code, length))
+    }
 }
 
 /// What is done with a report of an interrupt endpoint: the device, the index
@@ -491,6 +508,13 @@ struct Endpoint {
     report: Option<ReportBuffer>,
     /// Its packets, if it has many of them under way at a time.
     stream: Option<Box<Queue>>,
+    /// Where the bytes of a program are while they are on their way
+    /// ([`limited`]). It belongs to the endpoint because the controller may still
+    /// write to it when the program is gone already.
+    room: Option<DmaBuffer>,
+    /// How many bytes its transfer had moved when the controller was told to stop,
+    /// until somebody asks.
+    stopped_after: Option<usize>,
     /// Set when the endpoint could not be stopped after a failure: the
     /// controller may still be using its ring and the buffer of its last
     /// transfer.
@@ -513,6 +537,8 @@ impl Endpoint {
             over: Arc::new(Signal::new()),
             report: None,
             stream: None,
+            room: None,
+            stopped_after: None,
             broken: false,
         })
     }
@@ -573,6 +599,9 @@ impl Endpoint {
         }
         if let Some(stream) = self.stream.as_mut() {
             stream.abandon();
+        }
+        if let Some(room) = self.room.as_mut() {
+            room.abandon();
         }
     }
 }
@@ -745,6 +774,21 @@ impl EndpointSpec {
             report_bytes: bytes.clamp(1, MAX_REPORT_BYTES),
             ..self
         }
+    }
+
+    /// The address of the endpoint, as its descriptor gives it.
+    pub fn address(&self) -> u8 {
+        self.address
+    }
+
+    /// Whether [`limited::send`] or [`limited::receive`] is for it.
+    pub fn is_for_transfers(&self) -> bool {
+        !matches!(self.kind, EndpointKind::Control) && !self.kind.is_isochronous()
+    }
+
+    /// The largest packet of the endpoint, in bytes.
+    pub fn packet_bytes(&self) -> usize {
+        self.max_packet.max(1).into()
     }
 
     /// The index of the endpoint in the device context, which is also how
@@ -1152,6 +1196,7 @@ impl Host {
         }
         let chain = Chain::new(buffer, length, endpoint.max_packet).ok_or(UsbError::Misuse)?;
         endpoint.outcome = None;
+        endpoint.stopped_after = None;
         endpoint.queue(chain, version);
         let over = endpoint.over.clone();
         self.ring_doorbell(id.slot, index);
@@ -1293,15 +1338,20 @@ impl Host {
     }
 
     fn transfer_event(&mut self, slot_number: u8, index: u8, code: u8, residual: u32, pointer: u64) -> bool {
-        // An endpoint that was stopped reports the transfer it was stopped
-        // in; the driver has given that one up already.
-        if matches!(code, completion::STOPPED | completion::STOPPED_LENGTH_INVALID | completion::STOPPED_SHORT_PACKET) {
-            return false;
-        }
         let version = self.capabilities.version;
         let Some(slot) = self.slots.get_mut(slot_number as usize).and_then(Option::as_mut) else {
             return false;
         };
+        // An endpoint that was stopped reports the transfer it was stopped in. The
+        // driver has given that one up, but may want to know how far it came.
+        if matches!(code, completion::STOPPED | completion::STOPPED_LENGTH_INVALID | completion::STOPPED_SHORT_PACKET) {
+            if let Some(endpoint) = slot.endpoints.iter_mut().find(|endpoint| endpoint.index == index)
+                && let Some(transfer) = &endpoint.transfer
+            {
+                endpoint.stopped_after = transfer.moved_when_stopped(code, residual, pointer);
+            }
+            return false;
+        }
         let id = DeviceId {
             host: self.index,
             slot: slot_number,
@@ -1484,19 +1534,20 @@ fn command_if(host: u8, trb: Trb, may_go: impl FnOnce(&mut Host) -> Result<(), U
 
 /// Waits for the transfer on an endpoint to finish and returns the number
 /// of bytes it moved. `over` is the signal of the endpoint.
-fn wait_for_transfer(id: DeviceId, index: u8, over: &Signal, timeout_ms: u64) -> Result<usize, UsbError> {
-    let deadline = Deadline::after_ms(timeout_ms);
+fn wait_for_transfer(id: DeviceId, index: u8, over: &Signal, limit: &Limit) -> Result<usize, UsbError> {
     loop {
         // The clock first, as for a command.
-        let late = deadline.expired();
+        let given_up = limit.is_over();
         let (outcome, interrupts) = with_host(id.host, |host| Ok((host.take_outcome(id, index)?, host.interrupts())))?;
         if let Some(bytes) = outcome {
             return Ok(bytes);
         }
-        if late {
-            return Err(UsbError::Timeout);
+        if let Some(why) = given_up {
+            return Err(why);
         }
-        rest(over, interrupts);
+        // What a program waits for can take minutes. The tick looks at a controller
+        // that does not interrupt, and that is soon enough then.
+        rest(over, interrupts || limit.is_for_a_program());
     }
 }
 
@@ -1633,10 +1684,15 @@ fn make_room(id: DeviceId, length: usize) -> Result<(), UsbError> {
 /// data stage. Data for the device is taken from `out`, data from the
 /// device is put into `input`.
 pub fn control(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
+    control_within(id, setup, out, input, &Limit::of_ms(CONTROL_TIMEOUT_MS))
+}
+
+/// The same for whoever does not want to wait as long as a device may take for it.
+pub fn control_within(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8], limit: &Limit) -> Result<usize, UsbError> {
     let turn = with_host(id.host, |host| Ok(host.slot(id)?.control_turn.clone()))?;
     let result = {
         let _one_at_a_time = turn.lock();
-        control_in_turn(id, setup, out, input)
+        control_in_turn(id, setup, out, input, limit)
     };
     after_control(id, result)
 }
@@ -1651,13 +1707,13 @@ fn after_control(id: DeviceId, result: Result<usize, UsbError>) -> Result<usize,
     result
 }
 
-/// Does the work of [`control`] for whoever has the turn.
-fn control_in_turn(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> Result<usize, UsbError> {
+/// Does the work of [`control_within`] for whoever has the turn.
+fn control_in_turn(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8], limit: &Limit) -> Result<usize, UsbError> {
     if setup.length as usize > CONTROL_DATA_BYTES {
         make_room(id, setup.length as usize)?;
     }
     let over = with_host(id.host, |host| host.start_control(id, &setup, out))?;
-    match wait_for_transfer(id, CONTROL_ENDPOINT, &over, CONTROL_TIMEOUT_MS) {
+    match wait_for_transfer(id, CONTROL_ENDPOINT, &over, limit) {
         Ok(bytes) => {
             let bytes = bytes.min(setup.length as usize);
             if setup.is_in() {
@@ -1690,15 +1746,23 @@ fn control_in_turn(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8]) -> 
 /// not, and the controller may still write to the buffer.
 pub fn transfer(id: DeviceId, index: u8, buffer: u64, length: usize, timeout_ms: u64) -> Result<usize, UsbError> {
     let over = with_host(id.host, |host| host.start_transfer(id, index, buffer, length))?;
-    match wait_for_transfer(id, index, &over, timeout_ms) {
+    match wait_for_transfer(id, index, &over, &Limit::of_ms(timeout_ms)) {
         Ok(bytes) => Ok(bytes.min(length)),
-        Err(error @ (UsbError::Removed | UsbError::Controller)) => Err(error),
-        Err(error) => match restore_endpoint(id, index) {
-            Err(fatal @ (UsbError::Endpoint | UsbError::Removed | UsbError::Controller)) => Err(fatal),
-            // If the device did not take the end of the halt, the next
-            // transfer fails and says so.
-            _ => Err(error),
-        },
+        Err(error) => Err(after_failure(id, index, error)),
+    }
+}
+
+/// Puts a bulk or interrupt endpoint back into use after a transfer on it has failed
+/// with `error`. Returns that error, or what is worse than it.
+fn after_failure(id: DeviceId, index: u8, error: UsbError) -> UsbError {
+    if matches!(error, UsbError::Removed | UsbError::Controller) {
+        return error;
+    }
+    match restore_endpoint(id, index) {
+        Err(fatal @ (UsbError::Endpoint | UsbError::Removed | UsbError::Controller)) => fatal,
+        // If the device did not take the end of the halt, the next
+        // transfer fails and says so.
+        _ => error,
     }
 }
 
@@ -1890,7 +1954,7 @@ pub fn set_hub(id: DeviceId, setup: HubSetup) -> Result<(), UsbError> {
 /// Adds endpoints to a device. The device has to be given the matching
 /// configuration by the caller.
 pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbError> {
-    change_endpoints(id, None, specs)
+    exchange_endpoints(id, None, specs)
 }
 
 /// Puts an interface of a device into the setting with this number, in which it
@@ -1901,6 +1965,17 @@ pub fn add_endpoints(id: DeviceId, specs: &[EndpointSpec]) -> Result<(), UsbErro
 /// result is [`UsbError::Bandwidth`], and everything is as it was. If the device
 /// refuses, the interface has no endpoints until it is put into a setting again.
 pub fn set_interface(id: DeviceId, interface: u8, setting: u8, specs: &[EndpointSpec]) -> Result<(), UsbError> {
+    set_interface_within(id, interface, setting, specs, &Limit::of_ms(CONTROL_TIMEOUT_MS))
+}
+
+/// The same for whoever does not want to wait as long as a device may take for it.
+pub fn set_interface_within(
+    id: DeviceId,
+    interface: u8,
+    setting: u8,
+    specs: &[EndpointSpec],
+    limit: &Limit,
+) -> Result<(), UsbError> {
     if specs.iter().any(|spec| spec.interface != interface) {
         return Err(UsbError::Misuse);
     }
@@ -1909,19 +1984,27 @@ pub fn set_interface(id: DeviceId, interface: u8, setting: u8, specs: &[Endpoint
         // Two drivers may each have an interface of the device, and there is one
         // input context for both.
         let _one_at_a_time = turn.lock();
-        change_endpoints(id, Some(interface), specs)?;
-        let asked = control_in_turn(id, Setup::set_interface(interface, setting), &[], &mut []);
+        exchange_endpoints(id, Some(interface), specs)?;
+        let asked = control_in_turn(id, Setup::set_interface(interface, setting), &[], &mut [], limit);
         if asked.is_err() {
-            let _ = change_endpoints(id, Some(interface), &[]);
+            let _ = exchange_endpoints(id, Some(interface), &[]);
         }
         asked
     };
     after_control(id, asked).map(drop)
 }
 
+/// Tells the controller that an interface of a device has these endpoints, and none of those
+/// it had before. The device is not told anything. Nothing may be under way on the old ones.
+pub fn change_endpoints(id: DeviceId, interface: u8, specs: &[EndpointSpec]) -> Result<(), UsbError> {
+    let turn = with_host(id.host, |host| Ok(host.slot(id)?.control_turn.clone()))?;
+    let _one_at_a_time = turn.lock();
+    exchange_endpoints(id, Some(interface), specs)
+}
+
 /// Tells the controller that a device has these endpoints as well, and does not have
 /// those of `interface` any more, if one is given.
-fn change_endpoints(id: DeviceId, interface: Option<u8>, specs: &[EndpointSpec]) -> Result<(), UsbError> {
+fn exchange_endpoints(id: DeviceId, interface: Option<u8>, specs: &[EndpointSpec]) -> Result<(), UsbError> {
     // A device has no more than thirty, each at an address of its own. That is
     // looked at before any memory is taken for them.
     let add = layout::contexts_to_add(specs.iter().map(EndpointSpec::index)).ok_or(UsbError::Misuse)?;

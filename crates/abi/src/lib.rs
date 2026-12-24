@@ -74,6 +74,7 @@ mod battery;
 pub mod call;
 pub mod contract;
 mod desktop;
+mod devices;
 mod disks;
 mod error;
 mod files;
@@ -87,6 +88,7 @@ mod time;
 pub use audio::*;
 pub use battery::*;
 pub use desktop::*;
+pub use devices::*;
 pub use disks::*;
 pub use error::*;
 pub use files::*;
@@ -157,6 +159,7 @@ mod tests {
         assert_eq!(size_of::<StreamState>(), 2 * 8 + 4 * 4);
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24);
+        assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
     }
 
     #[test]
@@ -165,6 +168,10 @@ mod tests {
         assert_eq!((disk.name(), disk.serial()), ("", ""));
         disk.set_texts("QEMU HARDDISK", &"0123456789".repeat(4));
         assert_eq!((disk.name(), disk.serial()), ("QEMU HARDDISK", "01234567890123456789012345678901"));
+        let mut device = UsbRecord::empty();
+        assert_eq!((device.place(), device.name(), device.driver()), ("", "", ""));
+        device.set_texts("5-2", "Lab Echo", "a program with a long name");
+        assert_eq!((device.place(), device.name(), device.driver()), ("5-2", "Lab Echo", "a program with a"));
         let mut info = BootInfo::empty();
         assert_eq!((info.refused(), info.before(), info.failed()), ("", "", ""));
         // As long as a version can be, and longer.

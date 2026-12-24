@@ -37,9 +37,9 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo,
     NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, ThreadSpec, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard, disk,
-    drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random, sound, task, test,
-    thread, window,
+    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard,
+    disk, drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random, sound, task,
+    test, thread, usb, window,
 };
 
 /// A system call.
@@ -332,6 +332,10 @@ pub const NUMBERS: &[Number] = numbers! {
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
         sound::OUTPUT, sound::INPUT, sound::STREAM,
     ],
+    // Buses and devices.
+    2 => [
+        usb::FREE, usb::SYSTEM, usb::PROGRAM, usb::SPEED_LOW, usb::SPEED_FULL, usb::SPEED_HIGH, usb::SPEED_SUPER,
+    ],
 };
 
 /// Every limit: how much of something a program can count on. One may be
@@ -358,6 +362,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [notify::MAX_BYTES],
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
+    // Buses and devices.
+    2 => [usb::MAX_BYTES, usb::MAX_OPEN],
 };
 
 /// Every structure that crosses the border ([`crate::Plain`]).
@@ -432,5 +438,10 @@ pub const RECORDS: &[Record] = records! {
         flags: u32, charge: u32, percent: u32, rate_mw: u32, remaining_mwh: u32, full_mwh: u32, design_mwh: u32,
         voltage_mv: u32, cycles: u32, name_len: u32, model_len: u32, maker_len: u32, name: [u8; 8], model: [u8; 32],
         maker: [u8; 32],
+    },
+    // Buses and devices.
+    2 => UsbRecord {
+        device: u32, vendor: u16, product: u16, interface: u8, class: u8, subclass: u8, protocol: u8, speed: u8,
+        state: u8, reserved: [u8; 2], place: [u8; 24], name: [u8; 56], driver: [u8; 16],
     },
 };

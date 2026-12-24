@@ -86,6 +86,7 @@ pub mod thread;
 pub mod time;
 #[cfg(feature = "gui")]
 pub mod update;
+pub mod usb;
 #[cfg(feature = "web")]
 pub mod web;
 

@@ -4,12 +4,14 @@
 //! device, and the descriptors a device answers with: what it is, and which
 //! interfaces and endpoints it has ([`configuration`]). Where a device is
 //! connected is a [`path::Path`], and what the hubs on the way there do and
-//! say is in [`hub`]. Everything follows the USB 2.0 specification, chapter 9,
+//! say is in [`hub`]. What a program may do with a device is in [`programs`].
+//! Everything follows the USB 2.0 specification, chapter 9,
 //! and the USB 3.0 additions to it.
 
 pub mod configuration;
 pub mod hub;
 pub mod path;
+pub mod programs;
 
 use core::fmt;
 
@@ -30,9 +32,17 @@ pub mod descriptor {
 
 /// Class codes of devices and interfaces.
 pub mod class {
+    pub const AUDIO: u8 = 0x01;
+    /// Network adapters, modems, serial ports.
+    pub const COMMUNICATION: u8 = 0x02;
     pub const HID: u8 = 0x03;
+    pub const PRINTER: u8 = 0x07;
     pub const MASS_STORAGE: u8 = 0x08;
     pub const HUB: u8 = 0x09;
+    /// The other half of what is [`COMMUNICATION`].
+    pub const COMMUNICATION_DATA: u8 = 0x0A;
+    /// Bluetooth, and some network adapters.
+    pub const WIRELESS: u8 = 0xE0;
 }
 
 /// Length of a device descriptor.
@@ -178,6 +188,17 @@ impl Setup {
     /// host.
     pub const fn is_in(&self) -> bool {
         self.request_type & DIRECTION_IN != 0
+    }
+
+    /// The request whose packet is this number, as [`Setup::to_u64`] makes it.
+    pub const fn from_u64(packet: u64) -> Self {
+        Self {
+            request_type: packet as u8,
+            request: (packet >> 8) as u8,
+            value: (packet >> 16) as u16,
+            index: (packet >> 32) as u16,
+            length: (packet >> 48) as u16,
+        }
     }
 
     /// The packet as it goes over the wire, in one little-endian number.
@@ -409,15 +430,15 @@ impl ClassCode {
             (Kind::Mouse, _) => "mouse",
             (Kind::Storage, _) => "mass storage",
             (Kind::Hub, _) => "hub",
-            (Kind::Other, 0x01) => "audio",
-            (Kind::Other, 0x02 | 0x0A) => "communication",
+            (Kind::Other, class::AUDIO) => "audio",
+            (Kind::Other, class::COMMUNICATION | class::COMMUNICATION_DATA) => "communication",
             (Kind::Input, _) => "input device",
             (Kind::Other, 0x06) => "camera or scanner",
-            (Kind::Other, 0x07) => "printer",
+            (Kind::Other, class::PRINTER) => "printer",
             (Kind::Other, class::MASS_STORAGE) => "mass storage of an unsupported kind",
             (Kind::Other, 0x0B) => "smart card reader",
             (Kind::Other, 0x0E) => "video",
-            (Kind::Other, 0xE0) => "wireless controller",
+            (Kind::Other, class::WIRELESS) => "wireless controller",
             (Kind::Other, 0xFF) => "vendor-specific function",
             (Kind::Other, _) => "function without a driver",
         }
@@ -513,6 +534,8 @@ mod tests {
         assert_eq!(setup.to_u64().to_le_bytes(), [0x21, 0x0B, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00]);
         let setup = Setup::class_interface(true, 0xFE, 0, 0, 1);
         assert_eq!(setup.to_u64().to_le_bytes(), [0xA1, 0xFE, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00]);
+        assert_eq!(Setup::from_u64(setup.to_u64()), setup);
+        assert_eq!(Setup::from_u64(0x0807_0605_0403_0201).to_u64(), 0x0807_0605_0403_0201);
     }
 
     #[test]

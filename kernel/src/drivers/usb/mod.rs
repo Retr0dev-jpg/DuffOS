@@ -7,6 +7,8 @@
 //! * [`hub`]: hubs, and the ports they add,
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
+//! * [`programs`]: interfaces that no driver has taken, for the programs that know what to do
+//!   with them,
 //! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
 //!
 //! This module holds them together: it starts and stops them all, and has the
@@ -22,6 +24,7 @@
 mod class;
 mod hid;
 mod hub;
+pub mod programs;
 mod storage;
 mod stream_test;
 mod topology;

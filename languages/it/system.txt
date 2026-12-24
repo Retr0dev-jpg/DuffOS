@@ -89,6 +89,10 @@
 "1 new notification" = "1 nuova notifica"
 "{count} new notifications" = "{count} nuove notifiche"
 
+# --- What a device on the USB has done --------------------------------------------
+
+"the transfer failed ({reason})" = "il trasferimento non è riuscito ({reason})"
+
 # --- Why a program was not started ------------------------------------------------
 
 "the system is shutting down" = "il sistema si sta spegnendo"

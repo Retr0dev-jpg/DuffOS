@@ -1,6 +1,6 @@
 //! Long transfers: a chain of TRBs that describe one buffer together.
 
-use super::{BcdVersion, Trb};
+use super::{BcdVersion, Trb, completion};
 
 /// The most that one TRB describes, and the boundary that its part of the buffer
 /// must not cross (section 6.4.1).
@@ -81,6 +81,19 @@ impl Chain {
         let (start, end) = (self.start_of(index), self.end_of(index));
         (end.saturating_sub(residual)).max(start) as usize
     }
+
+    /// How many bytes were moved, if the controller was told to stop and was in the
+    /// TRB with the number `index` then. `code` and `length` are what its event says
+    /// (section 4.6.9): what is left of that TRB, or all that was moved since the
+    /// beginning of the transfer, or nothing that counts, because it had only just
+    /// come to that TRB.
+    pub fn moved_when_stopped(&self, index: usize, code: u8, length: u32) -> usize {
+        match code {
+            completion::STOPPED => self.moved(index, length),
+            completion::STOPPED_SHORT_PACKET => length.min(self.length) as usize,
+            _ => self.start_of(index) as usize,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -148,6 +161,18 @@ mod tests {
         assert_eq!(Chain::new(0x10_0000, 65536 + 48, 48), None);
         assert_eq!(Chain::new(0x10_0000, MAX_TRANSFER_BYTES + 1, 1024), None);
         assert_eq!(Chain::new(0x10_0000, 10, 0).map(|chain| chain.count()), Some(1));
+    }
+
+    #[test]
+    fn a_transfer_that_was_stopped_says_how_far_it_came() {
+        let chain = Chain::new(0x10_0000, 3 * 65536, 512).unwrap();
+        assert_eq!(chain.moved_when_stopped(1, completion::STOPPED, 65536 - 1024), 65536 + 1024);
+        assert_eq!(chain.moved_when_stopped(0, completion::STOPPED, 65536), 0);
+        assert_eq!(chain.moved_when_stopped(1, completion::STOPPED_LENGTH_INVALID, 77), 65536);
+        assert_eq!(chain.moved_when_stopped(1, completion::STOPPED_SHORT_PACKET, 70_000), 70_000);
+        // More than there was cannot be.
+        assert_eq!(chain.moved_when_stopped(2, completion::STOPPED_SHORT_PACKET, u32::MAX), 3 * 65536);
+        assert_eq!(chain.moved_when_stopped(2, completion::STOPPED, u32::MAX), 2 * 65536);
     }
 
     #[test]

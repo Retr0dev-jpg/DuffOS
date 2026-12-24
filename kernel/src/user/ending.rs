@@ -11,7 +11,7 @@ use duffos_kcore::tasks::TaskSet;
 
 use super::fault::Fault;
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage};
+use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -125,6 +125,7 @@ fn wind_up(process: &Process, ended: Ended) {
     }
     // The parts of disks it could write to are free for others.
     disks::closed(process);
+    usb::closed(process);
     ENDED.fetch_add(1, Ordering::Relaxed);
     *process.ended.lock() = Some(ended);
 }

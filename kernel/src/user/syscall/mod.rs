@@ -59,6 +59,7 @@ mod sound;
 mod starting;
 mod system;
 mod threads;
+mod usb;
 mod volumes;
 mod window;
 
@@ -168,7 +169,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 272: sound.
         17 => sound::call(process, number, a),
         // 288: devices on the USB, Bluetooth.
-        18 => not_built(),
+        18 => usb::call(process, number, a),
         _ => Err(Error::BadCall).into(),
     }
 }

@@ -14,6 +14,8 @@
 
 use alloc::boxed::Box;
 use alloc::string::String;
+use alloc::sync::Arc;
+use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt::{self, Write};
 use core::sync::atomic::Ordering;
@@ -34,6 +36,7 @@ use crate::time::{self, Deadline};
 
 use super::class::{self, DeviceInfo, Function, Stage};
 use super::hub::{self, Hub, News};
+use super::programs;
 use super::xhci::{self, Connection, DeviceId, EndpointSpec, UsbError};
 use super::{CONTROLLERS, poll};
 
@@ -286,8 +289,10 @@ fn read_configuration(id: DeviceId, index: u8) -> Result<(u8, Vec<u8>), AttachEr
 
 /// A device that has an address and has said what it is.
 struct Attached {
-    info: DeviceInfo,
+    info: Arc<DeviceInfo>,
     functions: Vec<Box<dyn Function>>,
+    /// The interfaces that the functions have, and what each of those is.
+    taken: Vec<(u8, &'static str)>,
     /// What the interfaces are that have no driver.
     others: Vec<ClassCode>,
 }
@@ -317,6 +322,11 @@ impl Attached {
         !self.functions.is_empty()
     }
 
+    /// Whether it is kept ready, because DuffOS or a program can do something with it.
+    fn stays(&self) -> bool {
+        self.is_of_use() || programs::have_a_use_for(&self.info, &self.taken)
+    }
+
     /// Says in the log what was found.
     fn announce(&self) {
         let (label, speed, place) = (self.info.label(), self.info.speed.name(), self.info.place);
@@ -335,10 +345,17 @@ impl Attached {
         }
     }
 
-    /// Says in the log that the device is gone, and has its functions end.
+    /// Says in the log that the device is gone, and has its functions end. One that is not of
+    /// use is worth a line only if a program thinks otherwise.
     fn say_removed(&mut self) {
         let place = self.info.place;
-        log_info!("USB device on port {place} was removed: {}, {}", self.info.label(), self.functions_text());
+        let programs = programs::remove(place);
+        if self.is_of_use() {
+            log_info!("USB device on port {place} was removed: {}, {}", self.info.label(), self.functions_text());
+        }
+        if let Some(programs) = programs {
+            log_info!("USB device on port {place} was removed while in use: {}, {programs}", self.info.label());
+        }
         for function in &mut self.functions {
             function.removed(&self.info);
         }
@@ -363,7 +380,14 @@ impl Attached {
 /// Takes devices that are gone out of use, all at once: a hub, and everything
 /// that was behind it.
 fn detach(records: impl Iterator<Item = Record>) {
-    let mut devices: Vec<Attached> = records.filter_map(|record| record.device).collect();
+    let mut devices: Vec<Attached> = records
+        .filter_map(|Record { place, device }| {
+            if device.is_none() {
+                programs::remove(place);
+            }
+            device
+        })
+        .collect();
     // In the order of their ports: a hub, and right after it what was behind it.
     devices.sort_by(|one, other| one.info.place.path.ports().cmp(other.info.place.path.ports()));
     devices.iter_mut().for_each(Attached::say_removed);
@@ -442,14 +466,19 @@ fn describe(id: DeviceId, connection: &Connection, came_late: bool) -> Result<At
         }
     }
 
+    let taken = claims
+        .iter()
+        .flat_map(|claim| claim.interfaces.iter().map(|&number| (number, claim.function.description())))
+        .collect();
     if !claims.is_empty() {
         let endpoints: Vec<EndpointSpec> = claims.iter().flat_map(|claim| claim.endpoints.iter().copied()).collect();
         xhci::add_endpoints(id, &endpoints).map_err(AttachError::Endpoints)?;
         xhci::control(id, Setup::set_configuration(value), &[], &mut []).map_err(AttachError::Configuration)?;
     }
     Ok(Attached {
-        info,
+        info: Arc::new(info),
         functions: claims.into_iter().map(|claim| claim.function).collect(),
+        taken,
         others,
     })
 }
@@ -485,8 +514,8 @@ fn attach(place: Place, came_late: bool) -> Result<Attached, AttachError> {
 /// What is known about a place with something on it.
 pub struct Record {
     place: Place,
-    /// The device, if it is in use. `None` for one that is not, which is
-    /// left alone until it is unplugged.
+    /// The device, if it is in use or a program can use it. `None` for any other, which
+    /// is left alone until it is unplugged.
     device: Option<Attached>,
 }
 
@@ -517,7 +546,8 @@ fn running_hosts() -> Vec<(u8, u8)> {
 /// in use.
 pub fn count(records: &[Record]) -> (usize, usize, usize) {
     let ports = running_hosts().iter().map(|&(_, ports)| ports as usize).sum();
-    (ports, records.len(), records.iter().filter(|record| record.device.is_some()).count())
+    let is_of_use = |record: &&Record| record.device.as_ref().is_some_and(Attached::is_of_use);
+    (ports, records.len(), records.iter().filter(is_of_use).count())
 }
 
 /// Looks at every port of every controller, and at those of the hubs that have
@@ -573,7 +603,8 @@ fn take_in(place: Place, result: Result<Attached, AttachError>, records: &mut Ve
     let device = match result {
         Ok(mut device) => {
             device.announce();
-            if !device.is_of_use() {
+            programs::add(&device.info, &device.taken);
+            if !device.stays() {
                 // Nothing to drive: the slot goes back to the controller.
                 let _ = xhci::close_device(device.info.id);
                 None
@@ -625,7 +656,7 @@ fn scan_hub(place: Place, records: &mut Vec<Record>, starting: bool) {
                 };
                 match set_up(&connection, !starting) {
                     Ok(device) => {
-                        if device.is_of_use() {
+                        if device.stays() {
                             hub.set_up_done(port);
                         } else {
                             hub.leave_alone(port);

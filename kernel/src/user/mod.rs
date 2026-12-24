@@ -65,6 +65,7 @@ mod start;
 pub mod syscall;
 mod tasks;
 mod thread;
+mod usb;
 mod windows;
 
 use alloc::string::String;

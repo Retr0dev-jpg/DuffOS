@@ -745,27 +745,46 @@ pub const SOUND_CLOSE: u64 = 279;
 
 // Devices on the USB, such as printers and cameras, and Bluetooth. The two
 // lists and what Bluetooth is doing are for everyone, the rest is for programs
-// of the system only. What a program has open is closed when it ends.
+// of the system only. What a program has open is closed when it ends. If the
+// device is unplugged, every call about it answers [`super::Error::DeviceGone`],
+// those that wait as well; only giving it back goes on to work.
 
-/// `(bytes buffer)`: the interfaces of the devices on the USB, a record for
-/// each. Answers how many there are.
+/// `(bytes buffer)`: the interfaces of the devices on the USB, a
+/// [`super::UsbRecord`] for each. Answers how many bytes they take; if that is more
+/// than the buffer holds, nothing was written.
 pub const USB_LIST: u64 = 288;
-/// `(device, interface)`: takes an interface for this program. Answers its
-/// handle; [`super::Error::InUse`] if the system or another program has it.
+/// `(device, interface)`: takes an interface for this program, in its first setting.
+/// Answers its handle; [`super::Error::InUse`] if the system or another program has it,
+/// [`super::Error::NoSuchDevice`] if there never was such a device or it has no such
+/// interface, [`super::Error::TooManyOpen`] if the program has
+/// [`super::usb::MAX_OPEN`] already.
 pub const USB_OPEN: u64 = 289;
-/// `(handle)`: gives an interface back.
+/// `(handle)`: gives an interface back, in its first setting. Calls about it that other
+/// threads of the program are in the middle of end before that.
 pub const USB_CLOSE: u64 = 290;
-/// `(handle, bytes buffer)`: how the device describes itself, as it sends it.
-/// Answers how many bytes that is.
+/// `(handle, bytes buffer)`: how the device describes itself, as it sends it: its
+/// configuration. Answers how many bytes that is; if that is more than the buffer
+/// holds, nothing was written.
 pub const USB_DESCRIPTORS: u64 = 291;
-/// `(handle, setting)`: chooses one of the settings the interface has.
+/// `(handle, setting)`: chooses one of the settings the interface has. Also for the
+/// one it is in already: all its endpoints begin anew.
 pub const USB_SETTING: u64 = 292;
-/// `(handle, setup, bytes buffer, milliseconds)`: a request to the interface;
-/// the eight bytes it begins with are in the register itself. Answers how many
-/// bytes were moved.
+/// `(handle, setup, bytes buffer, milliseconds)`: a request to the interface or
+/// one of its endpoints, or for a descriptor of the device; the eight bytes it begins
+/// with are in the register itself, the first in the lowest. The buffer has room for as
+/// many bytes as they say. Answers how many were moved. No device gets more than the
+/// five seconds that USB allows it. [`super::Error::DeviceRefused`] if the device does
+/// not do it, [`super::Error::NotAllowed`] if the request is about something else.
 pub const USB_CONTROL: u64 = 293;
 /// `(handle, endpoint, bytes buffer, milliseconds)`: moves bytes to or from
-/// the device, a megabyte at most. Answers how many.
+/// the device, over a bulk or interrupt endpoint, [`super::usb::MAX_BYTES`] at most.
+/// Bit 7 of the address of the endpoint says which way. What is read is asked for in
+/// whole packets, and ends with the first that is not full.
+///
+/// Answers how many bytes were moved. That can be fewer than were to be sent, if the
+/// time was over: then the rest was not, and the program goes on from there.
+/// [`super::Error::TimedOut`] if none were. After [`super::Error::DeviceRefused`] the
+/// endpoint can be used again at once.
 pub const USB_TRANSFER: u64 = 294;
 /// `(handle, endpoint, bytes buffer, milliseconds)`: takes what a device sends
 /// at a steady pace, such as the picture of a camera; the first call has it

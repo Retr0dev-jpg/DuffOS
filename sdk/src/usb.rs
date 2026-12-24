@@ -1,0 +1,282 @@
+//! Devices on the USB that a program drives itself: a printer, a camera, something of one's
+//! own.
+//!
+//! [`list`] tells what is connected. A device has interfaces, and each is a thing of its own; a
+//! program takes one of them, has it for itself, and gives it back when the [`Interface`] is
+//! dropped, or when the program ends. The system keeps what it looks after itself: keyboards,
+//! mice, disks, hubs, network adapters, sound. Only programs of the system can take one so
+//! far; everybody can ask for the list.
+//!
+//! ```ignore
+//! let device = usb::list()?.into_iter().find(|device| device.class.class == 7 && device.is_free());
+//! let printer = usb::Interface::open(&device.ok_or(Error::NoSuchDevice)?)?;
+//! let to_it = printer.endpoint(TransferType::Bulk, false).ok_or(Error::Unsupported)?;
+//! let mut sent = 0;
+//! while sent < page.len() {
+//!     sent += printer.write(to_it.address, &page[sent..], 30_000)?;
+//! }
+//! ```
+//!
+//! A device is not to be trusted to answer. So everything that waits for it has a time, and
+//! ends with [`Error::Interrupted`] if the user wants the program to stop, and with
+//! [`Error::DeviceGone`] if the device is unplugged.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_abi::usb as abi;
+pub use duffos_abi::usb::{MAX_BYTES, MAX_OPEN};
+use duffos_abi::{Error, UsbRecord, call, from_bytes};
+pub use duffos_kcore::usb::{ClassCode, Endpoint, Setup, Speed, TransferType, configuration};
+
+use crate::sys;
+
+/// Who has an interface of a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Holder {
+    /// Nobody: a program can take it.
+    Nobody,
+    /// The system, and what it does with it. Empty if it is of a kind that the system keeps for
+    /// itself without knowing how to drive it.
+    System(String),
+    /// A program, with this name.
+    Program(String),
+}
+
+/// An interface of a device that is connected.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// The number of the device. No other one ever gets it, not even the same one when it
+    /// is plugged in again.
+    pub device: u32,
+    pub vendor: u16,
+    pub product: u16,
+    /// The number of the interface.
+    pub interface: u8,
+    /// What the interface is.
+    pub class: ClassCode,
+    pub speed: Speed,
+    pub holder: Holder,
+    /// The port, and those of the hubs on the way there: `5-2`.
+    pub place: String,
+    /// What the device calls itself. Empty if it does not say.
+    pub name: String,
+}
+
+impl Device {
+    /// Whether a program can take it.
+    pub fn is_free(&self) -> bool {
+        self.holder == Holder::Nobody
+    }
+}
+
+impl From<UsbRecord> for Device {
+    fn from(record: UsbRecord) -> Self {
+        Self {
+            device: record.device,
+            vendor: record.vendor,
+            product: record.product,
+            interface: record.interface,
+            class: ClassCode { class: record.class, subclass: record.subclass, protocol: record.protocol },
+            speed: match record.speed {
+                abi::SPEED_LOW => Speed::Low,
+                abi::SPEED_FULL => Speed::Full,
+                abi::SPEED_HIGH => Speed::High,
+                _ => Speed::Super,
+            },
+            holder: match record.state {
+                abi::FREE => Holder::Nobody,
+                abi::PROGRAM => Holder::Program(record.driver().into()),
+                _ => Holder::System(record.driver().into()),
+            },
+            place: record.place().into(),
+            name: record.name().into(),
+        }
+    }
+}
+
+/// Every interface of every device that is connected, in the order in which they were plugged
+/// in.
+pub fn list() -> Result<Vec<Device>, Error> {
+    const RECORD: usize = core::mem::size_of::<UsbRecord>();
+    let mut buffer = alloc::vec![0u8; 16 * RECORD];
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is
+        // this function's.
+        let needed = unsafe { sys::ask(call::USB_LIST, [buffer_at, buffer_len, 0, 0, 0, 0]) }? as usize;
+        if needed <= buffer.len() {
+            let records = buffer[..needed].as_chunks::<RECORD>().0;
+            return Ok(records.iter().filter_map(|record| from_bytes::<UsbRecord>(record)).map(Device::from).collect());
+        }
+        buffer.resize(needed, 0);
+    }
+}
+
+/// An interface that this program has for itself. It goes back when this is dropped.
+///
+/// Several threads can use it, each another endpoint: a second call about an endpoint that is
+/// in use is [`Error::InUse`].
+#[derive(Debug)]
+pub struct Interface {
+    handle: u64,
+    number: u8,
+    setting: u8,
+    /// How the device describes itself.
+    descriptors: Vec<u8>,
+}
+
+impl Interface {
+    /// Takes the interface, which is in its first setting then. [`Error::InUse`] if the system
+    /// or another program has it; [`Error::TooManyOpen`] if this program has [`MAX_OPEN`] already.
+    pub fn open(device: &Device) -> Result<Self, Error> {
+        let handle = sys::ask_plain(call::USB_OPEN, [device.device as u64, device.interface as u64, 0, 0, 0, 0])?;
+        let mut taken = Self { handle, number: device.interface, setting: 0, descriptors: Vec::new() };
+        taken.descriptors = taken.read_descriptors()?;
+        Ok(taken)
+    }
+
+    fn read_descriptors(&self) -> Result<Vec<u8>, Error> {
+        let mut buffer = alloc::vec![0u8; 512];
+        loop {
+            let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+            // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is
+            // this function's.
+            let needed = unsafe { sys::ask(call::USB_DESCRIPTORS, [self.handle, buffer_at, buffer_len, 0, 0, 0]) }? as usize;
+            let is_enough = needed <= buffer.len();
+            buffer.resize(needed, 0);
+            if is_enough {
+                return Ok(buffer);
+            }
+        }
+    }
+
+    /// How the device describes itself: its configuration, as it sent it. What is in it is
+    /// found with [`configuration`].
+    pub fn descriptors(&self) -> &[u8] {
+        &self.descriptors
+    }
+
+    /// The settings that the interface has.
+    pub fn settings(&self) -> impl Iterator<Item = configuration::Setting<'_>> {
+        configuration::settings(&self.descriptors).filter(|setting| setting.header.number == self.number)
+    }
+
+    /// The first endpoint of this kind in the setting the interface is in: one that sends to
+    /// this program, with `to_here`, or one that receives from it.
+    pub fn endpoint(&self, kind: TransferType, to_here: bool) -> Option<Endpoint> {
+        self.settings().find(|setting| setting.header.setting == self.setting)?.find_endpoint(kind, to_here)
+    }
+
+    /// Puts the interface into one of its settings. All its endpoints begin anew.
+    pub fn choose(&mut self, setting: u8) -> Result<(), Error> {
+        sys::ask_plain(call::USB_SETTING, [self.handle, setting as u64, 0, 0, 0, 0])?;
+        self.setting = setting;
+        Ok(())
+    }
+
+    /// Sends a request to the interface that comes without bytes or with these, of which the
+    /// request says how many they are. A device gets five seconds at most.
+    pub fn control(&self, setup: Setup, data: &[u8], milliseconds: u64) -> Result<usize, Error> {
+        if setup.is_in() {
+            return Err(Error::BadArgument);
+        }
+        let (data_at, data_len) = sys::span(data);
+        // SAFETY: the request sends something, so the kernel only reads the data.
+        unsafe { sys::ask(call::USB_CONTROL, [self.handle, setup.to_u64(), data_at, data_len, milliseconds, 0]) }
+            .map(|bytes| bytes as usize)
+    }
+
+    /// Asks the interface for something, or for a descriptor of the device. Returns how many
+    /// bytes have come; `buffer` has room for as many as the request says.
+    pub fn ask(&self, setup: Setup, buffer: &mut [u8], milliseconds: u64) -> Result<usize, Error> {
+        if !setup.is_in() {
+            return Err(Error::BadArgument);
+        }
+        let (buffer_at, buffer_len) = sys::span_mut(buffer);
+        // SAFETY: the kernel writes no more than `buffer_len` bytes to the buffer, which is
+        // borrowed for this.
+        unsafe { sys::ask(call::USB_CONTROL, [self.handle, setup.to_u64(), buffer_at, buffer_len, milliseconds, 0]) }
+            .map(|bytes| bytes as usize)
+    }
+
+    /// Reads from the endpoint with this address: [`MAX_BYTES`] at most, and whole packets.
+    /// Returns how many bytes have come. It is over when a packet was not full, and when the
+    /// time is ([`Error::TimedOut`] if nothing has come by then).
+    pub fn read(&self, endpoint: u8, buffer: &mut [u8], milliseconds: u64) -> Result<usize, Error> {
+        if endpoint & 0x80 == 0 {
+            return Err(Error::BadArgument);
+        }
+        let (buffer_at, buffer_len) = sys::span_mut(buffer);
+        // SAFETY: the kernel writes no more than `buffer_len` bytes to the buffer, which is
+        // borrowed for this.
+        unsafe { sys::ask(call::USB_TRANSFER, [self.handle, endpoint as u64, buffer_at, buffer_len, milliseconds, 0]) }
+            .map(|bytes| bytes as usize)
+    }
+
+    /// Writes to the endpoint with this address, [`MAX_BYTES`] at most. Returns how many bytes the
+    /// device has taken in that time, which can be fewer than there are: it goes on from
+    /// there. [`Error::TimedOut`] if it has taken none.
+    pub fn write(&self, endpoint: u8, data: &[u8], milliseconds: u64) -> Result<usize, Error> {
+        if endpoint & 0x80 != 0 {
+            return Err(Error::BadArgument);
+        }
+        let data = &data[..data.len().min(MAX_BYTES)];
+        let (data_at, data_len) = sys::span(data);
+        // SAFETY: the endpoint is one that receives, so the kernel only reads the data.
+        unsafe { sys::ask(call::USB_TRANSFER, [self.handle, endpoint as u64, data_at, data_len, milliseconds, 0]) }
+            .map(|bytes| bytes as usize)
+    }
+}
+
+impl Drop for Interface {
+    fn drop(&mut self) {
+        let _ = sys::ask_plain(call::USB_CLOSE, [self.handle, 0, 0, 0, 0, 0]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interface_as_the_system_tells_of_it() {
+        let mut record = UsbRecord { device: 7, vendor: 0x1209, product: 4, interface: 1, class: 7, subclass: 1, protocol: 2, speed: abi::SPEED_HIGH, ..UsbRecord::empty() };
+        record.set_texts("5-2", "Lab Printer", "");
+        let device = Device::from(record);
+        assert_eq!((device.device, device.vendor, device.product, device.interface), (7, 0x1209, 4, 1));
+        assert_eq!((device.place.as_str(), device.name.as_str(), device.speed), ("5-2", "Lab Printer", Speed::High));
+        assert_eq!(device.class, ClassCode { class: 7, subclass: 1, protocol: 2 });
+        assert!(device.is_free());
+        record.set_texts("5-2", "Lab Printer", "Print");
+        record.state = abi::PROGRAM;
+        assert_eq!(Device::from(record).holder, Holder::Program("Print".into()));
+        // What this program does not know belongs to the system.
+        for state in [abi::SYSTEM, 77] {
+            record.state = state;
+            assert_eq!(Device::from(record).holder, Holder::System("Print".into()));
+            assert!(!Device::from(record).is_free());
+        }
+    }
+
+    #[test]
+    fn endpoints_are_those_of_the_setting() {
+        let mut interface = Interface {
+            handle: 0,
+            number: 1,
+            setting: 0,
+            descriptors: alloc::vec![
+                9, 2, 9 + 9 + 7 + 9 + 7 + 9 + 7, 0, 2, 1, 0, 0x80, 50, // configuration
+                9, 4, 0, 0, 1, 0xFF, 0, 0, 0, 7, 5, 0x81, 2, 64, 0, 0, // interface 0
+                9, 4, 1, 0, 1, 0xFF, 0, 0, 0, 7, 5, 0x82, 2, 64, 0, 0, // interface 1
+                9, 4, 1, 1, 1, 0xFF, 0, 0, 0, 7, 5, 0x83, 2, 32, 0, 0, // the same in another setting
+            ],
+        };
+        let address = |interface: &Interface| interface.endpoint(TransferType::Bulk, true).map(|endpoint| endpoint.address);
+        assert_eq!((interface.settings().count(), address(&interface)), (2, Some(0x82)));
+        interface.setting = 1;
+        assert_eq!((address(&interface), interface.endpoint(TransferType::Bulk, false)), (Some(0x83), None));
+        // There is nothing to give back.
+        core::mem::forget(interface);
+    }
+}
