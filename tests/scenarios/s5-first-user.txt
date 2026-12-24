@@ -31,7 +31,8 @@ type "Quark-7-Zebra"
 key ret
 wait-serial "[  OK  ] Moved the home folder to its user (/Home to /Users/anna)" 60
 wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in): this computer has accounts from now on" 20
-wait-serial "shell| Anna is user 1.\nshell? /Home/Documents> " 20
+wait-serial "shell| Anna is user 1." 20
+wait-serial "shell? /Home/Documents> " 20
 reject-memory "Quark-7-"
 
 # The files are where they were, for whoever looks: for the prompt and the Explorer.

@@ -101,8 +101,34 @@ sleep 1500
 line "Quark-7-Zebra"
 wait-serial "guard| closed" 20
 wait-idle
-line "shutdown"
-wait-serial "[  OK  ] Signed out Anna (the system is shutting down)" 60
+
+# Somebody else wants to use the computer. What Anna had open ends, a program too that never
+# asks the system for anything.
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (" 20
+key meta_l-l
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+key tab
+key tab
+key tab
+key ret
+wait-serial "[  OK  ] Signed out Anna (3 programs ended)" 60
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-lock-3-change-user
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-lock-4-bruno
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (the system is shutting down)" 60
 wait-serial "[  OK  ] Stopped users (2 users)" 20
 wait-exit 60
 reject-serial "Quark"

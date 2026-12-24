@@ -20,7 +20,8 @@ wait-idle
 shot s5-guard-questions-01-allow
 key esc
 wait-serial "guard| the answer is no" 10
-wait-serial "shell| The answer was no.\nshell? /> " 20
+wait-serial "shell| The answer was no." 20
+wait-serial "shell? /> " 20
 wait-log "guard| closed" 10
 wait-idle
 
@@ -57,7 +58,8 @@ wait-serial "Anna, field filled\n" 20
 key ret
 wait-serial "Anna, field filled, busy\n" 10
 wait-serial "guard| the answer is yes" 20
-wait-serial "shell| The answer was yes.\nshell? /> " 20
+wait-serial "shell| The answer was yes." 20
+wait-serial "shell? /> " 20
 reject-memory "Wrong-1-"
 reject-memory "Quark-7-"
 wait-idle
