@@ -1,7 +1,8 @@
 # Phase 7, step 6.9: two batteries, one of which counts in ampere-hours. Together they are
 # as full as what is in both is of what goes into both. The first one gives something that
-# cannot be used for a while, and the second is exchanged. The screen says that its
-# brightness can be changed and does not do it: nobody is offered that a second time.
+# cannot be used for a while, and the second is exchanged. The brightness goes by the keys
+# that the firmware answers itself. Then the screen says that its brightness can be changed
+# and does not do it: nobody is offered that a second time.
 option features test-mirror,start-windows,crash-test
 option acpi-table batteries
 wait-serial "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new; at 100 %)" 120
@@ -41,6 +42,23 @@ line "crash event 12"
 wait-aside "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new; at 50 %)" 20
 wait-serial "shell? /> " 20
 
+# One level darker, two brighter, and the key that goes on to the next one: from the
+# brightest to the darkest.
+monitor "o /b 0xe0 0x92"
+line "crash event 15"
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 50; saved to" 20
+wait-serial "shell? /> " 20
+expect-monitor "i /b 0xe3" "= 0x32"
+line "crash event 14 2"
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 100; saved to" 20
+wait-serial "shell? /> " 20
+expect-monitor "i /b 0xe3" "= 0x64"
+line "crash event 16"
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 0; saved to" 20
+wait-serial "shell? /> " 20
+expect-monitor "i /b 0xe3" "= 0x00"
+
+monitor "o /b 0xe0 0x12"
 line "power /brightness 25"
 wait-aside "[ WARN ] The brightness of the screen — it was told to be at level 25 and is at 75; it is not offered any more" 20
 wait-serial "shell| power: this computer does not offer it" 10
