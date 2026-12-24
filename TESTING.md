@@ -13,7 +13,7 @@ tested on the build machine:
 cargo test
 ```
 
-2859 tests, 997 of them in ten crates that are written ahead for phases to
+3046 tests, 660 of them in ten crates that are written ahead for phases to
 come and that nothing uses yet. (Who adds up what `cargo test` prints finds
 33 more: a test of `duffos-secrets` runs those below `src/` of its crate and
 of `duffos-crypt` once more, with the code that runs in DuffOS.) The programs
@@ -21,8 +21,8 @@ themselves have nothing the build machine could run; the tool of their folder
 and the library that draws PDF have 138 tests of their own (`cargo test` in
 `DuffOS Apps`).
 
-58 more are named as ignored. Nine are examples in the documentation of
-the SDK, which are written to be read and not run. The other 49 are run by
+62 more are named as ignored. Nine are examples in the documentation of
+the SDK, which are written to be read and not run. The other 53 are run by
 hand after a change in what they look at. Most take from half a minute to
 thirteen minutes each; four of `duffos-tls` talk to OpenSSL, which has to be
 installed; two of `duffos-setup` write disk images into a folder for somebody

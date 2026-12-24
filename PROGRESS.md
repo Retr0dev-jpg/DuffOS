@@ -6531,15 +6531,32 @@ that did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST@ |
-| `cargo xtask words` | @WORDS@ |
+| `cargo test` in `DuffOS` | 3079 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 62 ignored: 9 examples in the documentation of the SDK, and 53 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 138 pass, all but 9 of them about PDF; 1 long one ignored |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: with `mcopy`, `xorriso` and `fsck.vfat` in the place of the mounts | all checks passed |
+| `cargo xtask words` | 1773 texts; Italian is complete |
 
 The whole suite of 398 scenarios:
 
-| Processors in each machine | How it went |
-|---|---|
-| one | @SUITE1@ |
-| four | @SUITE4@ |
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 392 | 4 | 2 |
+| four | 385 | 11 | 2 |
+
+Left out are `m4-whpx` and `m7-x2apic`, as before. `m7-memory-51m`, `-52m` and
+`-53m` failed both times, and `-73m` with one processor, as before: they pin
+amounts of memory that hold for another build of the firmware. The other eight
+that failed with four processors were no fault of the system, and all of them
+passed when they had been corrected. Four waited for the lines of two programs
+in an order that nothing promises, or for three clicks to be three turns of a
+picture where a busy computer makes two of them (`a9-archive`,
+`a9-pictures-cancel`, `a9-pictures`, `p5-desktop-icons`); one expected the
+first of four programs to get as many windows as it may, and it can be any of
+them (`k-windows-faults`); two knew sentences that are others now
+(`k-log-order`, `d8-prompt-it`); and in one QEMU itself had crashed
+(`b-usb-hub-deep`), which it did now and then with several processors. The
+whole run with one processor was made after these corrections.
 
 Run along the way, on the parts, and not again on the merged source:
 

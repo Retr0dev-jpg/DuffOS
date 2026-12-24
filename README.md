@@ -5019,7 +5019,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 1633 tests of the hardware-independent crates, of the SDK
+* `cargo test`: 2386 tests of the hardware-independent crates, of the SDK
   and of the build tool on the build machine (and 9 of the tool in `DuffOS
   Apps`), among them the FAT32 driver against an independent implementation,
   with power loss and disk failures at every single write (renaming
@@ -5093,11 +5093,11 @@ In short:
   address, and one that wants an address where it has no data; the boot manager
   over the whole life of a computer that is updated, switched off at every write
   and broken in turn; and every message of the shell, in Italian. The ten crates
-  that are written ahead have 997 tests more: the examples of the standards for
+  that are written ahead have 660 tests more: the examples of the standards for
   the ciphers, an installation whose power is cut at every write beside other
-  systems, and all of them fed with damaged data. (`cargo test` counts 2892,
+  systems, and all of them fed with damaged data. (`cargo test` counts 3079,
   because 33 of them, for the ciphers, run once more in the form that the
-  kernel would use.) Another 49 take long, or need a program that not everybody
+  kernel would use.) Another 53 take long, or need a program that not everybody
   has, and are run by hand.
 * `cargo xtask test`: 398 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
