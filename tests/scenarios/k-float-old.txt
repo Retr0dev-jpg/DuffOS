@@ -7,7 +7,7 @@ wait-serial "[  OK  ] Enabled the floating-point and vector registers for progra
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "reg set system/programs/curves = /samples/curves.app"
-wait-log "Settings, Task Manager, Registry Editor, Curves)" 10
+wait-log "Settings, Task Manager, Registry Editor, Install DuffOS, Curves)" 10
 wait-serial "shell? /> " 10
 key ctrl-esc
 wait-serial "desktop| menu at" 10
