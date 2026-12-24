@@ -35,14 +35,15 @@ fn next_key() -> Option<text::Key> {
     system::with_stdin(|keys| keys.read_key().ok().flatten())
 }
 
-/// Whether F8 is pressed, or was since the firmware began to read what it has started.
-/// All other keys are forgotten.
+/// Whether F8 is held down, or was pressed since the firmware began to read what it has
+/// started. All other keys are forgotten.
 ///
-/// This takes [`LOOKS`] times [`POLL`], an eighth of a second, if it is not. The firmware
+/// If it is not, this takes [`LOOKS`] times [`POLL`], an eighth of a second. The firmware
 /// fetches keys from the keyboard now and then, and does not come to it while it reads
-/// from a disk: what was pressed meanwhile arrives up to 35 ms after that. And a keyboard
-/// that somebody holds a key down on says so again and again, the slowest ones 11 times a
-/// second. So a key that is held down is always found, however fast the disk is.
+/// from a disk: what was pressed meanwhile arrives up to 35 ms after that. And of a key
+/// that is held down a keyboard says so again and again: half a second after it went down
+/// for the first time, and then 11 times a second if it is one of the slowest. So one that
+/// was down for that long is found however fast the disk is.
 pub fn is_asked_for() -> bool {
     is_there() && is_among(next_key, || boot::stall(POLL), text::Key::Special(ScanCode::FUNCTION_8))
 }
