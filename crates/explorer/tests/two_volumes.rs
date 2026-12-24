@@ -151,7 +151,7 @@ fn a_folder_goes_to_another_volume_and_back() {
     assert_eq!(ops::paste(&mut two, &["/Trip".into()], true, STICK, &mut always()).unwrap(), ["Trip"]);
     assert!(is_whole(&mut two, &there));
     assert!(!ops::exists(&mut two, "/Trip"));
-    assert_eq!(ops::paste(&mut two, &[there.clone()], true, "/", &mut always()).unwrap(), ["Trip"]);
+    assert_eq!(ops::paste(&mut two, std::slice::from_ref(&there), true, "/", &mut always()).unwrap(), ["Trip"]);
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
 }
