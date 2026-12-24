@@ -14,6 +14,8 @@ wait-serial "shell| faults: wrote ./outside.app (" 20
 wait-serial "shell| faults: wrote ./both.app (" 20
 wait-serial "shell| faults: wrote ./nonote.app (" 20
 wait-serial "shell| faults: wrote ./newer.app (" 20
+wait-serial "shell| faults: wrote ./address.app (" 20
+wait-serial "shell| faults: wrote ./library.app (" 20
 wait-serial "shell? /tmp> " 20
 
 line "cut.app"
@@ -25,7 +27,7 @@ wait-serial "shell| outside.app: it is not a DuffOS program: a part of it is to 
 wait-serial "shell? /tmp> " 20
 expect-serial "[ WARN ] Starting /tmp/outside.app — it is not a DuffOS program: a part of it is to be loaded at 0xffff800000000000, outside the memory of a program"
 line "both.app"
-wait-serial "shell| both.app: it is not a DuffOS program: the part at 0x4000004" 20
+wait-serial "shell| both.app: it is not a DuffOS program: the part at 0x" 20
 wait-serial " is writable and executable at once" 20
 wait-serial "shell? /tmp> " 20
 line "nonote.app"
@@ -39,6 +41,17 @@ line "newer.app"
 wait-serial "shell| newer.app: it was made for a newer DuffOS (system calls of version 9; this system has " 20
 wait-serial "shell? /tmp> " 20
 expect-serial "[ WARN ] Starting /tmp/newer.app — it was made for a newer DuffOS (system calls of version 9; this system has "
+# A program is somewhere else each time, and the addresses in its data are put right for
+# that. One of these would be written into its code, which is refused before anything of it
+# is loaded; and nothing is loaded together with a library.
+line "address.app"
+wait-serial "shell| address.app: it is not a DuffOS program: it wants an address written at 0x" 20
+wait-serial ", where it has no data" 20
+wait-serial "shell? /tmp> " 20
+expect-serial "[ WARN ] Starting /tmp/address.app — it is not a DuffOS program: it wants an address written at 0x"
+line "library.app"
+wait-serial "shell| library.app: it is not a DuffOS program: it needs libraries that are linked while it starts, which DuffOS does not have" 20
+wait-serial "shell? /tmp> " 20
 
 # A text file with the ending of a program is none either, and the sound
 # program beside all of them still is one.
