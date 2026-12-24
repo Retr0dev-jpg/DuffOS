@@ -11,7 +11,7 @@ mod sparse;
 use duffos_fs::fat32::{Fat32, Format, Repair, format};
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
 
-use counting::{Aside, MIB, in_use, measure};
+use counting::{Aside, LIMIT, MIB, in_use, measure};
 use sparse::SparseDisk;
 
 const GIB: u64 = 1024 * 1024 * 1024;
@@ -234,4 +234,82 @@ fn a_chain_takes_no_more_than_what_it_is_for() {
     // A check needs a bit for each cluster, and finds the damage.
     let (most, _) = measure("a check", || assert!(volume.check().unwrap().damage.is_some()));
     assert!(most < 15 * 1024, "{most} KiB");
+}
+
+/// A volume with a folder that is full to the last: as many files as fit into it, each with
+/// a cluster of its own. The last one is longer than that.
+fn volume_with_a_full_folder() -> Aside {
+    const CLUSTER: usize = 32 * 1024;
+    const SLOTS: usize = 65_536;
+    let mut disk = new_volume(4 * GIB, CLUSTER as u32, 1, 0);
+    let (fats, data, last) = places(&disk);
+    let mut root = vec![0; CLUSTER];
+    disk.disk.get(data, &mut root);
+    let entry = root.chunks(32).find(|slot| &slot[..11] == b"0          ").unwrap();
+    let folder = u16::from_le_bytes([entry[26], entry[27]]) as u32;
+    // The folder has the last clusters behind its first one, and the files have those in
+    // front of these.
+    let parts = (SLOTS * 32 / CLUSTER) as u32;
+    let clusters: Vec<u32> = [folder].into_iter().chain(last + 2 - parts..=last).collect();
+    let mut links: Vec<(u32, u32)> = clusters.windows(2).map(|pair| (pair[0], pair[1])).collect();
+    links.push((last, 0x0FFF_FFFF));
+    let mut raw = vec![0; SLOTS * 32];
+    disk.disk.get(data + (folder as u64 - 2) * CLUSTER as u64, &mut raw[..64]);
+    for (number, slot) in raw.chunks_mut(32).enumerate().skip(2) {
+        let cluster = last + 1 - parts - number as u32;
+        links.push((cluster, 0x0FFF_FFFF));
+        slot[..11].copy_from_slice(format!("{number:08}TXT").as_bytes());
+        slot[11] = 0x20;
+        slot[20..22].copy_from_slice(&((cluster >> 16) as u16).to_le_bytes());
+        slot[26..28].copy_from_slice(&(cluster as u16).to_le_bytes());
+        let size = if number + 1 < SLOTS { 5 } else { CLUSTER as u32 + 5 };
+        slot[28..].copy_from_slice(&size.to_le_bytes());
+    }
+    for (part, &cluster) in raw.chunks(CLUSTER).zip(&clusters) {
+        disk.disk.put(data + (cluster as u64 - 2) * CLUSTER as u64, part);
+    }
+    for (cluster, link) in links {
+        fats.iter().for_each(|fat| disk.disk.put(fat + cluster as u64 * 4, &u32::to_le_bytes(link)));
+    }
+    mark(&mut disk);
+    disk.writes = 0;
+    disk
+}
+
+/// Tries something with more and more memory until it is enough, and returns how much that
+/// is, in MiB. If something is asked for that there is not, and nobody has looked whether
+/// there is, the test program ends.
+fn until_it_is_enough(mut action: impl FnMut() -> Result<(), FsError>) -> usize {
+    for mib in 2..200 {
+        LIMIT.set(in_use() + (mib * MIB) as isize);
+        let result = action();
+        LIMIT.set(isize::MAX);
+        match result {
+            Err(FsError::NoMemory) => {}
+            result => {
+                result.unwrap();
+                return mib;
+            }
+        }
+    }
+    panic!("it is never enough");
+}
+
+#[test]
+fn a_folder_for_which_there_is_no_memory_is_an_error() {
+    let mut disk = Some(volume_with_a_full_folder());
+    let enough = until_it_is_enough(|| {
+        let mut volume = Fat32::mount(disk.take().unwrap(), clock)?;
+        let result = volume.repair("it is damaged", &report_text, &mut |_| {});
+        if result.is_err() {
+            assert!(volume.health().read_only.is_some());
+        }
+        let device = volume.into_device();
+        assert_eq!(device.writes == 0, result.is_err());
+        disk = Some(device);
+        assert_eq!(result?.shortened.first, ["/0/00065535.TXT"]);
+        Ok(())
+    });
+    assert!(enough > 20, "{enough} MiB are enough");
+    println!("a repair of a full folder: {enough} MiB");
 }

@@ -4,6 +4,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::ptr;
 
 use duffos_fs::block::{BlockDevice, BlockError};
 
@@ -17,6 +18,8 @@ thread_local! {
     static NOW: Cell<isize> = const { Cell::new(0) };
     static MOST: Cell<isize> = const { Cell::new(0) };
     static COUNTS: Cell<bool> = const { Cell::new(true) };
+    /// It gets no more than this.
+    pub static LIMIT: Cell<isize> = const { Cell::new(isize::MAX) };
 }
 
 /// The allocator of the system, with a count.
@@ -33,6 +36,9 @@ fn count(bytes: isize) {
 // Counting does not allocate: the cells are constants that need no destructor.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if COUNTS.get() && NOW.get() + layout.size() as isize > LIMIT.get() {
+            return ptr::null_mut();
+        }
         count(layout.size() as isize);
         // SAFETY: The caller keeps the rules of `GlobalAlloc::alloc`.
         unsafe { System.alloc(layout) }
