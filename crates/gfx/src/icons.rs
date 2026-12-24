@@ -178,6 +178,15 @@ pub enum Icon {
     PdfFile,
     /// The headings of a document, some below others.
     Outline,
+    /// The battery of the computer, empty: how full it is is drawn into it
+    /// ([`BATTERY_FILLING`]).
+    Battery,
+    /// The same with a bolt over it: the computer is plugged in.
+    BatteryCharging,
+    /// The same with an exclamation mark in it: it is nearly empty.
+    BatteryLow,
+    /// The same, struck through: how full it is, it does not say.
+    BatteryNone,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -248,7 +257,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 75] = [
+const ALL: [Icon; 79] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -324,6 +333,10 @@ const ALL: [Icon; 75] = [
     Icon::Printer,
     Icon::PdfFile,
     Icon::Outline,
+    Icon::Battery,
+    Icon::BatteryCharging,
+    Icon::BatteryLow,
+    Icon::BatteryNone,
 ];
 
 /// The names of the icons, in the same order.
@@ -403,12 +416,20 @@ const NAMES: [&str; ALL.len()] = [
     "printer",
     "pdf-file",
     "outline",
+    "battery",
+    "battery-charging",
+    "battery-low",
+    "battery-none",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
 pub const SMALL: usize = 16;
 /// Side of a large icon: the taskbar and the headings of dialogs.
 pub const LARGE: usize = 20;
+/// Where the filling of a [`Icon::Battery`] of the size [`LARGE`] goes, and as
+/// much of it as a full one has: the pixels before it and above it, its width
+/// and its height.
+pub const BATTERY_FILLING: [i32; 4] = [4, 8, 10, 4];
 /// Side of the icons that stand on the desktop. A picture of this size is
 /// made when it is first drawn: only the program that draws the desktop
 /// needs them.
@@ -568,6 +589,16 @@ impl At {
         self.line(51, 32, 51, 42, 5) || self.block(39, 42, 22, 17, 4)
     }
 
+    /// A battery that lies: its case, and the knob at its right.
+    fn battery(self) -> bool {
+        self.outline(3, 16, 51, 32, 7, 5) || self.block(54, 26, 6, 12, 2)
+    }
+
+    /// A bolt, `width` wide.
+    fn bolt(self, width: i64) -> bool {
+        self.line(35, 9, 23, 33, width) || self.line(23, 33, 36, 31, width) || self.line(36, 31, 24, 55, width)
+    }
+
     /// Somebody in lines, with the middle at `cx`: a head, and shoulders
     /// that are cut off straight.
     fn person_outline(self, cx: i64, head: i64, shoulders: i64) -> bool {
@@ -616,6 +647,7 @@ impl Icon {
             Icon::Desktop => &[Fixed(SLATE), Fixed(GLASS), Fixed(PAPER)],
             Icon::NetworkNoCable => &[Tint, Fixed(RED)],
             Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
+            Icon::BatteryCharging => &[Tint, Fixed(WARNING)],
             Icon::Shield => &[Fixed(BLUE), Fixed(GLASS)],
             Icon::Archive => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(SLATE)],
             Icon::Calculator => &[Fixed(BLUE), Fixed(GLASS), Fixed(PAPER)],
@@ -993,7 +1025,6 @@ impl Icon {
                     || at.line(32, 6, 32, 11, 5)
                     || at.line(27, 57, 37, 57, 5)
             }
-            // The body, what it shows, and nine keys.
             (Icon::Archive, 0) => at.folder_back(),
             (Icon::Archive, 1) => at.folder_front(),
             // The teeth of the zip, by turns at its two sides, and what it is
@@ -1002,6 +1033,7 @@ impl Icon {
                 [(28, 16), (32, 21), (28, 26), (32, 31)].into_iter().any(|(x, y)| at.block(x, y, 6, 5, 0))
                     || at.outline(26, 36, 14, 14, 3, 4)
             }
+            // The body, what it shows, and nine keys.
             (Icon::Calculator, 0) => at.block(10, 4, 44, 56, 7),
             (Icon::Calculator, 1) => at.block(17, 11, 30, 11, 2),
             (Icon::Calculator, _) => {
@@ -1026,6 +1058,14 @@ impl Icon {
                     || at.line(35, 20, 35, 33, 5)
                     || at.line(35, 33, 44, 39, 5)
             }
+
+            (Icon::Battery, _) => at.battery(),
+            // The case is open where the bolt goes over it.
+            (Icon::BatteryCharging, 0) => at.battery() && !at.bolt(14),
+            (Icon::BatteryCharging, _) => at.bolt(6),
+            (Icon::BatteryLow, _) => at.battery() || at.line(31, 24, 31, 32, 5) || at.disc(31, 40, 3),
+            (Icon::BatteryNone, _) => (at.battery() && !at.line(8, 58, 56, 6, 15)) || at.line(8, 58, 56, 6, 5),
+
             (Icon::Info, _) => {
                 at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE)
             }

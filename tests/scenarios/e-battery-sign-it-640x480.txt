@@ -1,0 +1,37 @@
+# Phase 7, step 6.10: the battery in the taskbar in Italian and on the smallest screen,
+# dark, with the per cent beside it; and what a click on it does.
+option features test-mirror,start-windows,crash-test,small-screen
+option acpi-table batteries
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+wait-log "[  OK  ] Started ACPI events (" 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set \"system/power/battery percentage\" = yes"
+wait-serial "shell? /> " 20
+monitor "o /b 0xe1 30"
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "desktop| battery sign: Batteria: 50 %" 20
+wait-serial "shell? /> " 20
+mouse-to 420 459
+wait-serial "desktop| battery sign says: Batteria: 50 %" 10
+wait-idle
+shot e-battery-sign-it-1-dark
+line "reg set system/appearance/theme = light"
+wait-serial "shell? /> " 20
+wait-idle
+shot e-battery-sign-it-2-light
+
+# One is taken out, and the other one says nothing that can be used.
+monitor "o /b 0xe0 0x17"
+line "crash event 13"
+wait-serial "shell? /> " 20
+line "crash event 12"
+wait-aside "desktop| battery sign: Batteria: nessun dato" 40
+wait-serial "shell? /> " 20
+wait-idle
+shot e-battery-sign-it-3-none
+quit

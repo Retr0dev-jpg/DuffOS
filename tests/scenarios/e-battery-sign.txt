@@ -1,0 +1,67 @@
+# Phase 7, step 6.10: the battery in the taskbar, between the network and the bell. Its
+# picture is as full as the battery, has a bolt while the computer is plugged in, and is
+# in the colour of danger at 10 per cent and below. It says how long the battery lasts,
+# which nobody knows in the first minute. On request the per cent stand beside it. While
+# no battery is in the computer there is no sign.
+option features test-mirror,start-windows,crash-test
+option acpi-table laptop
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-log "Started desktop (" 20
+reject-serial "battery sign"
+mouse-to 1067 779
+wait-serial "desktop| battery sign says: Battery: 100 %, plugged in" 10
+wait-idle
+shot e-battery-sign-1-full
+
+monitor "o /b 0xe1 40"
+monitor "o /b 0xe0 0x20"
+line "crash event 12"
+wait-aside "desktop| battery sign: Battery: 40 %, charging\n" 20
+wait-aside "desktop| battery sign says: Battery: 40 %, charging\n" 10
+wait-serial "shell? /> " 20
+monitor "o /b 0xe1 87"
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "desktop| battery sign says: Battery: 87 %\n" 20
+wait-aside "desktop| battery sign says: Battery: 87 %, 2 h 5{n} min left" 100
+wait-idle
+shot e-battery-sign-2-left
+
+# The per cent beside it: everything at its left makes room.
+line "reg set \"system/power/battery percentage\" = yes"
+wait-aside "[  OK  ] Changed registry (system/power/battery percentage = yes; saved to" 20
+wait-serial "shell? /> " 20
+mouse-to 600 400
+wait-idle
+shot e-battery-sign-3-percent
+monitor "o /b 0xe1 9"
+line "crash event 12"
+wait-aside "desktop| battery sign: Battery: 9 %" 20
+wait-aside "desktop| notice: The battery is at 9 %. Plug the computer in." 20
+wait-idle
+shot e-battery-sign-4-low
+
+# Dark, with the plug in again.
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+wait-idle
+shot e-battery-sign-5-dark-low
+monitor "o /b 0xe1 64"
+monitor "o /b 0xe0 0x20"
+line "crash event 12"
+wait-aside "desktop| battery sign: Battery: 64 %, charging" 20
+wait-serial "shell? /> " 20
+mouse-to 1040 779
+wait-serial "desktop| battery sign says: Battery: 64 %, charging" 10
+wait-idle
+shot e-battery-sign-6-dark-charging
+
+monitor "o /b 0xe0 4"
+line "crash event 12"
+wait-aside "desktop| battery sign: gone" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot e-battery-sign-7-out
+quit

@@ -3,6 +3,7 @@
 //! rests on them.
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -15,6 +16,7 @@ use duffos_registry::system::layout_title;
 
 use super::geometry::Hit;
 use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post, signs_changed};
+use crate::acpi::devices;
 use crate::apps;
 use crate::boot;
 use crate::drivers::framebuffer::Color;
@@ -27,12 +29,17 @@ use crate::settings;
 
 /// Width of a sign in the taskbar: its picture and the room around it.
 const SIGN_WIDTH: i32 = 34;
+/// Where the text begins that stands beside the picture of a sign, and the room
+/// that is left behind it.
+const BESIDE: (i32, i32) = (31, 7);
 /// Height of the panel in which a sign says how things stand.
 const HINT_HEIGHT: i32 = 30;
 /// What stands beside the clock in safe mode.
 const SAFE_MODE: &str = t!("Safe mode");
-/// What Settings is started with to show its page on the network.
+/// What Settings is started with to show its page on the network, and the one on
+/// the battery.
 const NETWORK_PAGE: &str = "network";
+const POWER_PAGE: &str = "power";
 
 /// What a sign looks like.
 pub(super) enum Face {
@@ -40,6 +47,25 @@ pub(super) enum Face {
     Picture(Icon, Color),
     /// Two or three letters.
     Letters(&'static str),
+    /// A battery: its picture and the colour of its lines, how full it is and
+    /// the colour of that, and the text at its right.
+    Battery {
+        picture: Icon,
+        lines: Color,
+        percent: u8,
+        filling: Color,
+        beside: String,
+    },
+}
+
+impl Face {
+    /// The room that it takes in the taskbar.
+    fn width(&self) -> i32 {
+        match self {
+            Face::Battery { beside, .. } if !beside.is_empty() => BESIDE.0 + font::text_width(beside) + BESIDE.1,
+            _ => SIGN_WIDTH,
+        }
+    }
 }
 
 /// A sign in the taskbar, at the left of the clock: a picture of how
@@ -76,6 +102,7 @@ pub(super) trait TraySign: Send {
 pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
     vec![
         Box::new(NetworkSign::now()),
+        Box::new(BatterySign::now()),
         Box::new(BellSign { missed: notices::missed() }),
         Box::new(LayoutSign { layouts: settings::layouts() }),
     ]
@@ -125,13 +152,88 @@ impl TraySign for NetworkSign {
         self.words.clone()
     }
 
-    /// Settings, on its page for the network. Settings that is open already
-    /// comes to the front and is told which page was asked for.
     fn click(&self) {
         mirror!("network sign: opens Settings on its page Network");
-        if let Err(error) = apps::launch_own(programs::SETTINGS, Some(String::from(NETWORK_PAGE))) {
-            notice(&tf!("Settings cannot be opened: {error}.", error = shown(&error)));
+        open_settings(NETWORK_PAGE);
+    }
+}
+
+/// Settings, on one of its pages. If it is open already, it comes to the front
+/// and is told which page was asked for.
+fn open_settings(page: &str) {
+    if let Err(error) = apps::launch_own(programs::SETTINGS, Some(String::from(page))) {
+        notice(&tf!("Settings cannot be opened: {error}.", error = shown(&error)));
+    }
+}
+
+/// The sign of the battery, on a computer that has one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BatterySign {
+    is_there: bool,
+    is_plugged_in: bool,
+    is_low: bool,
+    percent: Option<u8>,
+    /// The per cent stand beside it.
+    shows_percent: bool,
+    words: String,
+}
+
+impl BatterySign {
+    /// The sign for the battery as it stands now.
+    fn now() -> Self {
+        let status = devices::status();
+        Self {
+            is_there: status.has_battery,
+            is_plugged_in: status.is_plugged_in,
+            is_low: status.is_low(),
+            percent: status.percent,
+            shows_percent: settings::get().battery_percentage,
+            words: status.hint(),
         }
+    }
+}
+
+impl TraySign for BatterySign {
+    fn name(&self) -> &'static str {
+        "Battery"
+    }
+
+    fn read(&mut self) -> bool {
+        let sign = Self::now();
+        let changed = sign != *self;
+        *self = sign;
+        changed
+    }
+
+    fn face(&self) -> Face {
+        let Some(percent) = self.percent else {
+            return Face::Picture(Icon::BatteryNone, theme::TEXT_FAINT);
+        };
+        let (picture, lines) = match (self.is_plugged_in, self.is_low) {
+            (true, _) => (Icon::BatteryCharging, theme::TEXT),
+            (false, true) => (Icon::BatteryLow, theme::DANGER),
+            (false, false) => (Icon::Battery, theme::TEXT),
+        };
+        Face::Battery {
+            picture,
+            lines,
+            percent,
+            filling: if self.is_low { theme::DANGER } else { theme::TEXT },
+            beside: if self.shows_percent { format!("{percent}%") } else { String::new() },
+        }
+    }
+
+    fn hint(&self) -> String {
+        self.words.clone()
+    }
+
+    fn click(&self) {
+        mirror!("battery sign: opens Settings on its page Power");
+        open_settings(POWER_PAGE);
+    }
+
+    fn is_there(&self) -> bool {
+        self.is_there
     }
 }
 
@@ -251,11 +353,14 @@ impl Desktop {
     /// The sign that is number `sign` from the clock to the left. One that is
     /// not there takes no room.
     pub(super) fn sign_rect(&self, sign: usize) -> Rect {
-        let launcher = self.launcher();
-        let before = self.signs[..sign].iter().filter(|sign| sign.is_there()).count();
-        let right = self.mark_rect().x - before as i32 * SIGN_WIDTH;
-        let width = if self.signs[sign].is_there() { SIGN_WIDTH } else { 0 };
-        Rect::new(right - width, launcher.y, width, TASK_BUTTON_HEIGHT)
+        let right = self.mark_rect().x - self.width_of_signs(sign);
+        let width = self.width_of_signs(sign + 1) - self.width_of_signs(sign);
+        Rect::new(right - width, self.launcher().y, width, TASK_BUTTON_HEIGHT)
+    }
+
+    /// The room that the first `count` signs take, counted from the clock, or from what stands beside it.
+    fn width_of_signs(&self, count: usize) -> i32 {
+        self.signs[..count].iter().filter(|sign| sign.is_there()).map(|sign| sign.face().width()).sum()
     }
 
     /// The sign a point of the screen belongs to.
@@ -266,8 +371,7 @@ impl Desktop {
     /// The right end of the taskbar: the signs and the clock.
     pub(super) fn tray_rect(&self) -> Rect {
         let bar = self.taskbar();
-        let signs = self.signs.iter().filter(|sign| sign.is_there()).count();
-        let x = self.mark_rect().x - signs as i32 * SIGN_WIDTH;
+        let x = self.mark_rect().x - self.width_of_signs(self.signs.len());
         Rect::new(x, bar.y + 1, bar.right() - x, TASKBAR_HEIGHT - 1)
     }
 
@@ -295,6 +399,7 @@ impl Desktop {
     pub(super) fn read_signs(&mut self) {
         for sign in 0..self.signs.len() {
             let was_there = self.signs[sign].is_there();
+            let width = self.sign_rect(sign).w;
             if !self.signs[sign].read() {
                 continue;
             }
@@ -309,7 +414,7 @@ impl Desktop {
                 mirror!("{name} sign: gone");
             }
             let speaks = self.hint.as_ref().is_some_and(|hint| hint.sign == sign);
-            if is_there != was_there {
+            if self.sign_rect(sign).w != width {
                 // The buttons of the windows and the signs beside it move, and there
                 // may be room for more buttons or for fewer.
                 self.damage_taskbar();
@@ -317,9 +422,9 @@ impl Desktop {
                 self.drop_hint();
             } else {
                 self.add_damage(self.sign_rect(sign));
-                if speaks {
-                    self.show_hint(sign);
-                }
+            }
+            if speaks && is_there {
+                self.show_hint(sign);
             }
         }
     }
@@ -343,6 +448,18 @@ impl Desktop {
                 Face::Letters(letters) => {
                     let x = area.x + (area.w - font::text_width(letters)) / 2;
                     painter.bold(x, text_y(area), letters, theme::TEXT);
+                }
+                Face::Battery { picture, lines, percent, filling, beside } => {
+                    let place = Rect::new(area.x, area.y, SIGN_WIDTH, area.h);
+                    let [left, top, full, height] = icons::BATTERY_FILLING;
+                    // One that is not quite empty does not look empty.
+                    let width = (i32::from(percent) * full + 50) / 100;
+                    let width = if percent > 0 { width.max(1) } else { 0 };
+                    let size = icons::LARGE as i32;
+                    let (x, y) = (place.x + (place.w - size) / 2, place.y + (place.h - size) / 2);
+                    painter.fill(Rect::new(x + left, y + top, width, height), filling);
+                    painter.icon_centred(picture, icons::LARGE, place, lines);
+                    painter.text(area.x + BESIDE.0, text_y(area), &beside, theme::TEXT);
                 }
             }
         }
