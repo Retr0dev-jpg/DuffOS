@@ -116,7 +116,13 @@ pub fn change_layout() -> bool {
 
 /// Writes the layouts down after a change with a key. For the kernel's own task,
 /// which may wait for the disk.
+///
+/// In safe mode it does nothing: there is a layout to change to that the user has not
+/// chosen, and it is not to be in the registry afterwards.
 pub fn keep_layout() {
+    if boot::safe_mode() {
+        return;
+    }
     // Another change may come while this one is written.
     while let Some(choice) = { CURRENT.lock().layouts } {
         let values = [
@@ -158,6 +164,10 @@ pub fn refresh() {
         let other_layout = current.settings.keyboard.layout != layout;
         if look_of(&current.settings, 0) != look_of(&settings, 0) {
             current.looks = current.looks.wrapping_add(1);
+        }
+        if boot::safe_mode() && current.settings.keyboard != settings.keyboard {
+            // What was changed with a key is not in the registry, and another choice counts now.
+            current.layouts = None;
         }
         current.settings = settings;
         if current.layouts.is_none() {

@@ -257,6 +257,17 @@ impl Choice {
         Some(Self { layout: next, others: Others(others) })
     }
 
+    /// The choice with the default layout to change to as well, if it is not among them.
+    /// Where there is no room for it, the last one gives way.
+    pub fn with_default(self) -> Self {
+        let default = Self::DEFAULT.layout;
+        if self.all().any(|layout| layout == default) {
+            return self;
+        }
+        let others = self.all().skip(1).take(MOST_OTHERS - 1).chain([default]);
+        Others::new(others).map_or(self, |others| Self { others, ..self })
+    }
+
     /// All of them as one list: the one in use first, and each of them once.
     pub fn all(self) -> impl Iterator<Item = &'static Layout> {
         let Self { layout, others } = self;

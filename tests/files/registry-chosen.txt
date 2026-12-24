@@ -7,5 +7,6 @@ desktop/colour = Slate
 display/screen size = 1920x1080
 language = it
 processors/use = 2
+keyboard/layout = it
 programs/peek = /samples/peek.app
 taskbar/date = no

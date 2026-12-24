@@ -296,14 +296,17 @@ impl Settings {
     /// The settings that count in safe mode: how things look is as if nothing had ever
     /// been chosen, because that may be what makes the screen unreadable. The language
     /// stays, and so does what the user is used to in the taskbar and with the windows.
-    /// The registry is not changed by it.
-    pub const fn in_safe_mode(self) -> Settings {
+    /// The keyboards have the layout that was chosen, and can change to the default one:
+    /// it may be the wrong layout that brought somebody here. The registry is not changed
+    /// by it.
+    pub fn in_safe_mode(self) -> Settings {
         Settings {
             screen: Self::DEFAULT.screen,
             scale: Self::DEFAULT.scale,
             backdrop: Self::DEFAULT.backdrop,
             theme: Self::DEFAULT.theme,
             accent: Self::DEFAULT.accent,
+            keyboard: self.keyboard.with_default(),
             ..self
         }
     }
@@ -322,6 +325,7 @@ pub const AUTOMATIC: &str = "automatic";
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::keyboard::layout::by_id;
 
     #[test]
     fn safe_mode_looks_as_if_nothing_had_been_chosen() {
@@ -339,6 +343,9 @@ mod tests {
         let safe = chosen.in_safe_mode();
         assert_eq!(safe, Settings { language: chosen.language, show_date: false, snap_windows: false, ..Settings::DEFAULT });
         assert_eq!(Settings::DEFAULT.in_safe_mode(), Settings::DEFAULT);
+        let italian = Settings { keyboard: Choice::of(by_id("it")).unwrap(), ..Settings::DEFAULT };
+        let keyboard = italian.in_safe_mode().keyboard;
+        assert_eq!((keyboard.layout.id, keyboard.next().map(|next| next.id)), ("it", Some("us")));
     }
 
     #[test]

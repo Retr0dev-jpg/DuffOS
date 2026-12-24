@@ -24,6 +24,8 @@ key esc
 line "shutdown"
 wait-exit 60
 reject-serial "safe mode"
+# One layout was chosen, and the other one of safe mode is not there any more.
+reject-serial "layout sign"
 reject-serial "Options of this start"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
