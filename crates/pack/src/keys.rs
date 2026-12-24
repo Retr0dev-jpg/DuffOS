@@ -23,9 +23,14 @@
 //! [`OF_DUFFOS`] is empty until the owner of the project has made them, on a
 //! computer of their own, with `cargo xtask keygen`, which prints the line that
 //! belongs here. There are to be two, with the same name: the main one and a spare
-//! that is kept elsewhere. If the main one is lost or stolen, an update that is
-//! signed with the spare brings a new list. Until then no update of the system and
-//! no catalogue is taken by any but a test build.
+//! that is kept elsewhere. Until then no update of the system and no catalogue is
+//! taken by any but a test build.
+//!
+//! If the main one is lost or stolen, an update that is signed with the spare brings a
+//! new list. The old key stays in it, for nothing (`kinds: &[]`). What it signs counts
+//! for no more than what somebody unknown signs, and the programs that were installed
+//! with it are not orphans: the registry names it as theirs, and only through its name
+//! here can the other keys of the same maker replace them.
 
 use alloc::format;
 use alloc::string::String;
@@ -54,7 +59,7 @@ pub struct Trusted {
     /// Whose it is. Two keys with the same name are the same maker's.
     pub name: &'static str,
     pub key: Key,
-    /// What it may sign.
+    /// What it may sign. Nothing, if it is no longer used.
     pub kinds: &'static [Kind],
 }
 
@@ -170,20 +175,24 @@ impl Keyring {
     /// Whether something that is signed like this comes from the holder of `old`,
     /// and if so, who that is: the key itself has signed, or another one that the
     /// system has for the same maker, as the spare key of DuffOS is. The names a
-    /// user has given make no two keys the same.
+    /// user has given make no two keys the same. A key of the system that is not for
+    /// this has its name, and what it signs itself opens nothing: it may be one that was
+    /// stolen.
     ///
     /// The signatures have been found right before ([`Self::maker`]).
     pub(crate) fn same_maker(&self, kind: Kind, old: &Key, signatures: &[Signature]) -> Option<Maker> {
-        if signatures.iter().any(|signature| signature.key == *old) {
+        let known = self.known.iter().find(|known| known.key == *old);
+        let counts = known.is_none_or(|known| known.kinds.contains(&kind));
+        if counts && signatures.iter().any(|signature| signature.key == *old) {
             return Some(self.holder(kind, old));
         }
-        let Maker::Known { name: wanted, added: false, .. } = self.holder(kind, old) else {
+        let Known { name: wanted, added: false, .. } = known? else {
             return None;
         };
         signatures
             .iter()
             .map(|signature| self.holder(kind, &signature.key))
-            .find(|maker| matches!(maker, Maker::Known { name, added: false, .. } if *name == wanted))
+            .find(|maker| matches!(maker, Maker::Known { name, added: false, .. } if name == wanted))
     }
 }
 

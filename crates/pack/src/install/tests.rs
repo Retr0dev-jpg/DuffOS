@@ -1018,6 +1018,12 @@ fn the_registry_remembers_who_has_signed() {
         assert_eq!(plan.maker.key(), Some(&public_key(&ANNA)));
         assert_eq!(key_of_the_clock(&fake), key(&ANNA));
     }
+    // Also where it is somebody with a name who signs beside a maker nobody knows.
+    let mut hers = Fake::new();
+    put_on(&mut hers, &signed(clock_1(), &[&EVE])).unwrap();
+    let plan = put_on(&mut hers, &signed(clock_2(), &[&ANNA, &EVE])).unwrap();
+    assert_eq!(plan.maker.key(), Some(&public_key(&EVE)));
+    assert_eq!(key_of_the_clock(&hers), key(&EVE));
     // With the program goes what was known of it, and somebody else may come.
     assert_eq!(uninstall(&mut fake, "clock").unwrap().program.key, key(&ANNA));
     assert!(fake.registry.is_empty());
@@ -1211,6 +1217,22 @@ fn what_is_read_of_a_program_belongs_to_the_file_with_its_sum() {
                 reader(now)(offset, into)
             };
             assert!(check(&mut fake.clone(), package.len() as u64, read).is_err(), "the good one from {from} to {last}");
+        }
+    }
+}
+
+#[test]
+fn each_byte_that_was_read_twice_is_compared() {
+    let parts = [(10, b"abc".to_vec()), (11, b"bcde".to_vec())];
+    let file = *b"..........abcde...";
+    for at in 0..=file.len() {
+        let mut now = file;
+        if let Some(byte) = now.get_mut(at) {
+            *byte = b'!';
+        }
+        for length in 1..=file.len() {
+            let is_same = now.chunks(length).enumerate().all(|(index, piece)| agrees(&parts, (index * length) as u64, piece));
+            assert_eq!(is_same, !(10..15).contains(&at), "byte {at}, read in pieces of {length}");
         }
     }
 }

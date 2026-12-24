@@ -123,11 +123,35 @@ fn the_same_maker_is_the_same_key_or_the_spare_one_of_the_system() {
     for (old, by) in [(&MAIN, &[&ANNA, &EVE][..]), (&ANNA, &[&MAIN]), (&EVE, &[&ANNA]), (&MAIN, &[]), (&EVE, &[])] {
         assert_eq!(same(old, by), None);
     }
-    // Two keys that the user has given the same name are two makers.
-    let mut keys = keyring();
-    let eve = public_key(&EVE);
-    keys.add(&file_name(&eve), &file_text("Anna's programs", &eve)).unwrap();
-    assert_eq!(keys.same_maker(Kind::Package, &public_key(&ANNA), &signed(Kind::Package, &[&EVE])), None);
+    // Two keys that the user has given the same name are two makers, and so are one of
+    // the system and one that the user calls the same.
+    for (name, other) in [("Anna's programs", &ANNA), ("The system", &MAIN)] {
+        let mut keys = keyring();
+        let eve = public_key(&EVE);
+        keys.add(&file_name(&eve), &file_text(name, &eve)).unwrap();
+        for (old, by) in [(other, &EVE), (&EVE, other)] {
+            assert_eq!(keys.same_maker(Kind::Package, &public_key(old), &signed(Kind::Package, &[by])), None, "{name}");
+        }
+    }
+}
+
+/// The main key was stolen, and an update that the spare one has signed says that it is
+/// for nothing any more.
+#[test]
+fn what_a_key_from_before_has_signed_goes_on_with_the_others_of_its_maker() {
+    let old = Trusted { name: "The system", key: public_key(&MAIN), kinds: &[] };
+    let spare = Trusted { name: "The system", key: public_key(&SPARE), kinds: &[Kind::Package] };
+    let mut keys = Keyring::of([old, spare].iter());
+    let main = public_key(&MAIN);
+    let same = |by: &[&[u8; 32]]| keys.same_maker(Kind::Package, &main, &signed(Kind::Package, by));
+    assert_eq!(same(&[&SPARE]), Some(known(&SPARE, "The system", false)));
+    // The thief is nobody, also for the programs that the key has signed itself.
+    assert_eq!(keys.maker(Kind::Package, &sum(), &signed(Kind::Package, &[&MAIN])), Ok(unknown(&MAIN)));
+    assert_eq!(same(&[&MAIN]), None);
+    assert_eq!(same(&[&EVE]), None);
+    assert_eq!(same(&[&MAIN, &SPARE]), Some(known(&SPARE, "The system", false)));
+    // And no user is talked into trusting it.
+    assert!(keys.add(&file_name(&main), &file_text("Anna's programs", &main)).is_err());
 }
 
 #[test]
