@@ -66,14 +66,14 @@ use duffos_fs::name::names_equal;
 use duffos_fs::parts::{self, Part};
 use duffos_fs::path::{self, SEPARATOR};
 use duffos_fs::{FsError, words};
-use duffos_lang::{tf, tr};
+use duffos_lang::{shown, tf, tr};
 
 pub use check::{check, report};
 pub use duffos_fs::path::VOLUMES as FOLDER;
 pub use volume::{Info, Volume};
 
 use crate::boot::origin;
-use crate::drivers::disk::{self, DiskRef};
+use crate::drivers::disk::{self, DiskRef, StopError};
 use crate::fs;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -93,8 +93,9 @@ const REMEMBERED: usize = 8;
 struct Table {
     /// By disk, and on each by place.
     volumes: Vec<Arc<Volume>>,
-    /// The disks that were looked at, by their serial numbers.
-    looked_at: Vec<u64>,
+    /// The disks that were looked at, by their serial numbers, with why it is not known what
+    /// is on one if it did not say so.
+    looked_at: Vec<(u64, Result<(), BlockError>)>,
     /// The volumes that were open when their disks were pulled out, the last ones, and none
     /// whose name has another one by now.
     pulled_out: Vec<PulledOut>,
@@ -140,6 +141,16 @@ impl Table {
     /// Whether the volume is still one of those that there are.
     fn has(&self, volume: &Arc<Volume>) -> bool {
         self.volumes.iter().any(|known| Arc::ptr_eq(known, volume))
+    }
+
+    /// What came of looking at a disk, if somebody has.
+    fn seen(&self, disk: &DiskRef) -> Option<Result<(), BlockError>> {
+        self.looked_at.iter().find(|(serial, _)| *serial == disk.serial()).map(|(_, result)| *result)
+    }
+
+    /// Nobody has looked at the disk from here on.
+    fn forget(&mut self, disk: &DiskRef) {
+        self.looked_at.retain(|(serial, _)| *serial != disk.serial());
     }
 }
 
@@ -212,7 +223,7 @@ fn by_id(id: u32) -> Result<Arc<Volume>, FsError> {
         let is_pulled_out = table.pulled_out.iter().any(|gone| gone.id == id);
         return Err(if is_pulled_out { PULLED_OUT } else { FsError::NotFound });
     };
-    if !volume.is_held() && !table.looked_at.contains(&volume.disk.serial()) {
+    if !volume.is_held() && table.seen(&volume.disk).is_none() {
         return Err(FsError::NotFound);
     }
     Ok(volume.clone())
@@ -221,7 +232,13 @@ fn by_id(id: u32) -> Result<Arc<Volume>, FsError> {
 /// Forgets what is known about this disk, or about all of them, but for the volumes that are
 /// open: a program has divided it anew, or put a volume on it.
 pub fn disk_has_changed(disk: Option<&DiskRef>) {
-    TABLE.lock().looked_at.retain(|known| disk.is_some_and(|disk| disk.serial() != *known));
+    {
+        let mut table = TABLE.lock();
+        match disk {
+            Some(disk) => table.forget(disk),
+            None => table.looked_at.clear(),
+        }
+    }
     fs::note_change();
 }
 
@@ -234,27 +251,35 @@ fn is_any_busy() -> bool {
 fn look() {
     let _turn = LOOKING.lock();
     for disk in (0..disk::count()).filter_map(disk::open) {
-        look_at(&disk);
+        // Whoever wants to know what is there does not hear of one that says nothing. Why
+        // is in the log.
+        let _ = look_at(&disk);
     }
 }
 
-/// Finds out what is on a disk, if nobody has yet. Whoever calls this has [`LOOKING`].
-fn look_at(disk: &DiskRef) {
+/// Finds out what is on a disk, if nobody has yet. Whoever calls this has [`LOOKING`]. Fails
+/// if the disk did not say which volumes it has, whoever has asked it.
+fn look_at(disk: &DiskRef) -> Result<(), BlockError> {
     let number = disk.number();
     {
         let table = TABLE.lock();
-        if disk.is_gone() || table.is_over || table.looked_at.contains(&disk.serial()) {
-            return;
+        if disk.is_gone() || table.is_over {
+            return Ok(());
+        }
+        if let Some(result) = table.seen(disk) {
+            return result;
         }
     }
-    let mut found = parts::find(&mut disk.clone()).unwrap_or_else(|error| {
-        // Whoever wants to know what is there will not hear of this disk, and why
-        // stands here. That one was pulled out meanwhile is there already.
-        if !disk.is_gone() {
-            log_warn!("Disk {number} — nobody can tell which volumes it has: {error}");
+    let (mut found, result) = match parts::find(&mut disk.clone()) {
+        Ok(found) => (found, Ok(())),
+        Err(error) => {
+            // That one was pulled out meanwhile is there already.
+            if !disk.is_gone() {
+                log_warn!("Disk {number} — nobody can tell which volumes it has: {error}");
+            }
+            (Vec::new(), Err(error))
         }
-        Vec::new()
-    });
+    };
     let root = origin::root().filter(|root| root.disk == number);
     found.retain(|part| root.is_none_or(|root| root.partition != part.partition));
     // The partition that the system was started from is not for files, whatever type it
@@ -265,11 +290,12 @@ fn look_at(disk: &DiskRef) {
     {
         part.is_system = true;
     }
-    add(disk, found);
+    add(disk, found, result);
+    result
 }
 
 /// Puts what was found on a disk into the table, in the place of what was known before.
-fn add(disk: &DiskRef, found: Vec<Part>) {
+fn add(disk: &DiskRef, found: Vec<Part>, result: Result<(), BlockError>) {
     let number = disk.number();
     // Whoever calls a volume by its name is not to get the root in its place.
     let root_label = &fs::info().map(|info| info.label).unwrap_or_default();
@@ -290,7 +316,7 @@ fn add(disk: &DiskRef, found: Vec<Part>) {
         table.volumes.push(Arc::new(Volume::new(disk.clone(), part, name)));
     }
     table.volumes.sort_by_key(|volume| (volume.disk.number(), volume.part.first));
-    table.looked_at.push(disk.serial());
+    table.looked_at.push((disk.serial(), result));
 }
 
 /// The volumes that are on a disk, as far as anybody has looked.
@@ -302,10 +328,10 @@ fn on(disk: &DiskRef) -> Vec<Arc<Volume>> {
 /// that are for files, and tells the user. For the task that has set the disk up, which may
 /// have to wait for it.
 pub fn disk_came(disk: &DiskRef) {
-    {
+    let seen = {
         let _turn = LOOKING.lock();
-        look_at(disk);
-    }
+        look_at(disk)
+    };
     fs::note_change();
     if !settings::get().open_removable_disks {
         log_info!("The user does not want disk {} to be opened by itself", disk.number());
@@ -326,8 +352,26 @@ pub fn disk_came(disk: &DiskRef) {
         }
         is_told = true;
     }
-    if !is_told && !disk.is_gone() && !TABLE.lock().is_over {
-        tell_that_nothing_can_be_opened(disk, &volumes);
+    if is_told || disk.is_gone() || TABLE.lock().is_over {
+        return;
+    }
+    match seen {
+        Ok(()) => tell_that_nothing_can_be_opened(disk, &volumes),
+        // There may be something on it all the same.
+        Err(error) => desktop::notice(&tf!(
+            "{name} cannot be opened: {error}.",
+            name = what_it_is(disk),
+            error = shown(&FsError::Disk(error))
+        )),
+    }
+}
+
+/// What the user is told that a disk is called on which no volume with a name was found. Not
+/// every one says what it is.
+fn what_it_is(disk: &DiskRef) -> String {
+    match disk.about().model.trim() {
+        "" => parts::name_of("", disk.number(), 0, |_| false),
+        model => model.into(),
     }
 }
 
@@ -339,11 +383,11 @@ fn tell_that_nothing_can_be_opened(disk: &DiskRef, volumes: &[Arc<Volume>]) {
         Some(volume) => {
             let format = volume.part.content;
             log_info!("Disk {number}: nothing on it can be opened ({format})");
-            (volume.name.as_str(), tf!("Its format is {format}, which DuffOS cannot read.", format = format))
+            (volume.name.clone(), tf!("Its format is {format}, which DuffOS cannot read.", format = format))
         }
         None => {
             log_info!("Disk {number}: nothing on it can be opened");
-            (disk.about().model.as_str(), tr("There is nothing on it that DuffOS can open.").into())
+            (what_it_is(disk), tr("There is nothing on it that DuffOS can open.").into())
         }
     };
     desktop::notify(Notification {
@@ -359,7 +403,7 @@ fn tell_that_nothing_can_be_opened(disk: &DiskRef, volumes: &[Arc<Volume>]) {
 pub fn disk_went(disk: &DiskRef) {
     let (volumes, is_any_open) = {
         let mut table = TABLE.lock();
-        table.looked_at.retain(|known| *known != disk.serial());
+        table.forget(disk);
         // The shutdown closes what is open, whatever the disk does.
         if table.is_over {
             return;
@@ -426,6 +470,9 @@ fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
                 return Err(error);
             }
         }
+        // Before anybody can reach the volume: if its disk is pulled out right after that,
+        // there has to be somebody who closes it.
+        start_task();
         let (is_over, is_there) = {
             let mut table = TABLE.lock();
             let is_there = table.has(volume);
@@ -448,19 +495,27 @@ fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
         }
     }
     fs::note_change();
-    start_task();
     Ok(())
 }
 
 /// Closes a volume: everything is written out, and it is marked as clean. If it is on a disk
 /// that is meant to be taken out, and nobody has anything on that disk any more, the disk is
-/// stopped as well, and can be taken out.
+/// stopped as well, and can be taken out. Fails if it was pulled out before everything was
+/// written.
 pub fn eject(id: u32) -> Result<(), FsError> {
     let volume = by_id(id)?;
     if files::open_on(id).is_some() {
         return Err(FsError::InUse);
     }
-    volume.close(&mut *volume.take()?, false)?;
+    {
+        let mut mounted = volume.take()?;
+        if mounted.is_none() {
+            // It is closed already. If somebody has done that while this waited for it, that
+            // may have been because its disk was pulled out.
+            by_id(id)?;
+        }
+        volume.close(&mut mounted, false)?;
+    }
     // What a check has found says nothing about the volume when it is opened the next time.
     *volume.report.lock() = None;
     fs::note_change();
@@ -482,19 +537,26 @@ fn stop_disk(disk: &DiskRef) -> Result<bool, FsError> {
     let Some(_whole) = disk.set_in_use(0, disk.sector_count()) else {
         return Ok(false);
     };
-    match disk.take_out(CLOSE_TIMEOUT_MS) {
-        Ok(done) => log_ok!("Disk {number} can be taken out ({done})"),
+    let stopped = disk.take_out(CLOSE_TIMEOUT_MS);
+    // Whatever the disk has made of it, it is not used any more, and nor is what is on it.
+    if disk.is_gone() {
+        let _on_it: Vec<_> = {
+            let mut table = TABLE.lock();
+            table.forget(disk);
+            table.volumes.extract_if(.., |volume| volume.disk.number() == number).collect()
+        };
+    }
+    match stopped {
+        Ok(done) => {
+            log_ok!("Disk {number} can be taken out ({done})");
+            Ok(true)
+        }
         Err(error) => {
             log_warn!("Disk {number} — it was not stopped before it is taken out: {error}");
-            return Err(FsError::Disk(BlockError::DeviceError));
+            // Everything was on it by then, so it does not matter that it was too quick.
+            if error == StopError::Disk(BlockError::Removed) { Ok(false) } else { Err(FsError::Disk(BlockError::DeviceError)) }
         }
     }
-    let _on_it: Vec<_> = {
-        let mut table = TABLE.lock();
-        table.looked_at.retain(|known| *known != disk.serial());
-        table.volumes.extract_if(.., |volume| volume.disk.number() == number).collect()
-    };
-    Ok(true)
 }
 
 /// Begins the task that looks after the volumes, or tells it that there is another one.
@@ -543,8 +605,11 @@ fn look_after() {
         };
         // Nobody else is kept from asking for something meanwhile.
         let errands = mem::take(&mut *ERRANDS.lock());
+        // Whatever an errand waits for may use up that this task was woken for something else
+        // meanwhile. So it looks once more after one.
+        let again = (!errands.is_empty()).then_some(0);
         errands.into_iter().for_each(|work| work());
-        let next = volumes.iter().filter_map(|volume| volume.tick()).min();
+        let next = volumes.iter().filter_map(|volume| volume.tick()).chain(again).min();
         // While this waits nobody is to have a volume because of it, or a disk that was taken
         // out keeps its number for as long.
         drop(volumes);

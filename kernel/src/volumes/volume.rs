@@ -150,6 +150,11 @@ impl Volume {
             (volume, "DuffFS", "blocks")
         } else {
             let opened = opening::open_fat32(device, called)?;
+            // A check that got no answer any more is no reason not to open a volume, but for
+            // this one.
+            if self.disk.is_gone() {
+                return Err(PULLED_OUT);
+            }
             self.has_damage.store(!opened.is_sound, Ordering::Relaxed);
             (opened.volume, opened.name, opened.units)
         };
@@ -173,14 +178,17 @@ impl Volume {
 
     /// Writes everything out and closes it. If the disk does not take what there is to be
     /// written, the volume stays open: what is lost with it might still be saved. A disk that
-    /// is gone takes nothing any more, and in the end there is nobody left to save anything
-    /// (`is_the_end`).
+    /// is gone takes nothing any more: then it is closed, and it is an error all the same, for
+    /// whoever has asked for this is not to think that everything is on it. In the end
+    /// (`is_the_end`) there is nobody left who asks, or could save anything.
     pub(super) fn close(&self, mounted: &mut Option<Mounted>, is_the_end: bool) -> Result<(), FsError> {
         let Some(open) = mounted.as_mut() else {
             return Ok(());
         };
         let path = self.path();
-        match open.volume.unmount() {
+        // As in `with`: if the disk has gone in the middle of it, that is why it fails.
+        let result = open.volume.unmount().map_err(|error| if self.disk.is_gone() { PULLED_OUT } else { error });
+        match result {
             Ok(()) => {
                 let health = open.volume.health();
                 if health.marked {
@@ -189,6 +197,10 @@ impl Volume {
                     let changed = health.read_only.is_none();
                     log_ok!("Closed {path} ({})", if changed { "volume marked clean" } else { "nothing was changed on it" });
                 }
+            }
+            Err(FsError::Disk(BlockError::Removed)) if !is_the_end => {
+                self.close_pulled_out(mounted);
+                return Err(PULLED_OUT);
             }
             Err(FsError::Disk(BlockError::Removed)) => {
                 log_warn!("Closed {path}, whose disk was removed; what was changed last may not be on it");
@@ -322,7 +334,9 @@ impl Volume {
         if wake {
             wake_task();
         }
-        result
+        // If the disk goes in the middle of it that is why it fails, whatever the file system
+        // took it for: what it cannot read may look like damage to it.
+        result.map_err(|error| if self.disk.is_gone() { PULLED_OUT } else { error })
     }
 
     /// Keeps what can be told about the volume while somebody else uses it.
@@ -374,7 +388,10 @@ impl Volume {
             let mounted = mounted.as_mut()?;
             (mounted.look_after(), mounted.take_bad_news())
         };
-        if let Some(damage) = news {
+        // What a disk that is gone could not say any more is no damage.
+        if let Some(damage) = news
+            && !self.disk.is_gone()
+        {
             self.tell_of_damage(damage);
         }
         match done {

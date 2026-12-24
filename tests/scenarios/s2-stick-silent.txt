@@ -1,0 +1,40 @@
+# A stick that says what it is and then does not get on: 1024 bytes in a second, so that
+# its table is not there in the time that a request has. The user hears that it cannot be
+# read, and not that there is nothing on it. Plugged in again it works, under the name that
+# another one has as well, and a click on the notice shows its files and not those of the
+# other one.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+option target-disk 48 duff:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "echo first > /Volumes/STICK/first.txt; sync /Volumes/STICK"
+wait-serial "shell? /> " 20
+
+usb-plug target2
+monitor "block_set_io_throttle target2 1024 0 0 0 0 0"
+wait-serial "[  OK  ] Detected USB disk on port {n} as disk 2 (" 20
+wait-serial "[ WARN ] Disk 2 — nobody can tell which volumes it has: device did not respond" 120
+wait-serial "desktop| notice: QEMU QEMU HARDDISK cannot be opened: disk error (device did not respond)." 10
+usb-unplug target2
+wait-serial "[ WARN ] Disk 2 — its USB device was removed; what was not written to it yet is lost" 20
+usb-plug target2
+wait-serial "[  OK  ] Opened DuffFS volume \"STICK\" as /Volumes/STICK 2 (disk 2, partition 1; " 30
+wait-serial "desktop| notice: STICK 2 was opened. " 10
+wait-idle
+shot s2-stick-silent
+mouse-to 1000 628
+mouse-click
+wait-serial "answered; /Volumes/STICK 2 is shown" 10
+wait-serial "explorer| /Volumes/STICK 2: {n} items" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "There is nothing on it"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

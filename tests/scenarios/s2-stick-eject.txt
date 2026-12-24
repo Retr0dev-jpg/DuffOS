@@ -1,0 +1,86 @@
+# A stick is pulled out while it is being ejected, before everything is on it: a sector
+# takes four seconds. Nobody hears that it can be taken out. Whoever has asked for the eject
+# is told that the stick is gone, and the user that something may be missing. When it is back
+# it can be used and ejected as it should be. The same with a volume of DuffFS, with one
+# write in a second, and when the eject still waits for somebody else who writes to it.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK+duff:Data usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 30
+monitor "block_set_io_throttle target 0 0 128 0 0 0"
+line "echo one > /Volumes/STICK/one.txt; echo written; eject STICK"
+wait-serial "shell| written" 120
+sleep 1000
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
+wait-aside "[ WARN ] Volume STICK went with disk 1 while it was being changed; it will be checked when it comes back" 10
+wait-aside "[ INFO ] Volume Data went with disk 1; everything on it was written" 10
+wait-aside "desktop| notice: STICK was taken out while it was being changed. What was saved on it last may be missing. It is checked when it is connected again." 10
+wait-serial "shell| eject: STICK: disk error (device is no longer connected)" 10
+wait-serial "shell? /> " 20
+reject-serial "can be taken out"
+
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 30
+monitor "block_set_io_throttle target 0 0 0 0 0 1"
+line "clear; echo two > /Volumes/Data/two.txt; echo written; eject Data"
+wait-serial "shell| written" 60
+sleep 1000
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
+wait-aside " Volume Data went with disk 1" 10
+wait-serial "shell| eject: Data: disk error (device is no longer connected)" 10
+wait-serial "shell? /> " 20
+reject-serial "can be taken out"
+
+# Two prompts: one copies, and the other one ejects meanwhile.
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| focus 3" 10
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+line "cp -r /samples /Volumes/STICK"
+sleep 2500
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "clear; eject STICK"
+sleep 300
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
+wait-aside "shell| eject: STICK: disk error (device is no longer connected)" 10
+wait-aside "[ WARN ] Volume STICK went with disk 1 while it was being changed; it will be checked when it comes back" 10
+wait-serial "shell? /> " 20
+reject-serial "can be taken out"
+
+# There is no room on the screen for more notices by now.
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 30
+line "clear; echo three > /Volumes/STICK/three.txt; echo three > /Volumes/Data/three.txt; eject STICK Data"
+wait-serial "shell| STICK is closed." 20
+wait-serial "[  OK  ] Disk 1 can be taken out (write cache flushed, stopped)" 20
+wait-serial "shell| Data can be taken out now." 20
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "is damaged"
+reject-serial "device did not respond"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/three.txt" "three"
+host-on target Data
+host-file "/three.txt" "three"
