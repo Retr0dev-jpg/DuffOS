@@ -1,0 +1,33 @@
+# The sign of the sound, its panel and the page of Settings on the smallest screen there is, in
+# Italian and in the dark theme: the texts of that language are the longer ones, and none may
+# be cut off.
+option sound hda-line hda-micro
+option features test-mirror,crash-test,start-windows,small-screen
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 20
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+mouse-to 422 459
+wait-serial "desktop| sound sign says: Uscita di linea: 60 %" 20
+wait-idle
+shot a9-sound-it-1-hint
+mouse-click
+wait-serial "desktop| sound panel at {n} {n} 320 {n}: Uscita di linea (Intel HD Audio) | Altoparlante (Intel HD Audio)" 20
+wait-idle
+shot a9-sound-it-2-panel
+key m
+wait-serial "desktop| sound sign: Uscita di linea: audio disattivato" 20
+# From the panel to the page of Settings.
+key shift-tab
+key ret
+wait-serial "desktop| sound panel: opens Settings on its page Sound" 20
+wait-serial "settings| Sound: 60 %, muted yes, output automatic of Automatica (sceglie il sistema) | Uscita di linea (Intel HD Audio) (in uso) | Altoparlante (Intel HD Audio) (), on 0, keyboard on Pages" 60
+wait-idle
+shot a9-sound-it-3-settings
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

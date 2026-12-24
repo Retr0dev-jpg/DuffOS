@@ -13,12 +13,14 @@
 //!                               loudspeaker can be plugged in later, or be on a port
 //!                               that `option usb` names
 //!
-//! host-sound <Hz> <ms> [alone]  fail unless the machine has played this tone (after
+//! host-sound <Hz> <ms> [alone] [left | right]
+//!                               fail unless the machine has played this tone (after
 //!                               exit) for at least so long, on both sides; of ten
 //!                               pieces of 50 ms one may be without it, because the
 //!                               machine is an emulated one. 440+1000 are two tones at
 //!                               once. With `alone` nothing else may be heard with
-//!                               them. Each looks behind the place that the one before
+//!                               them, and with a side they are heard there and not on
+//!                               the other. Each looks behind the place that the one before
 //!                               it has found, so several of them say in which order
 //!                               something was heard. It says where the tone was, and
 //!                               what was played instead if it was not
@@ -35,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 use crate::Result;
 use crate::qemu::{sound, usb};
-use crate::sound::{Recording, Wanted};
+use crate::sound::{Recording, Side, Wanted};
 
 use super::{Area, Runner, ScriptOptions, Words};
 
@@ -91,12 +93,16 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
 
 /// The tone a step looks for.
 fn wanted(words: &Words) -> Result<Wanted> {
-    let alone = match words.words.get(2).map(String::as_str) {
-        None => false,
-        Some("alone") => true,
-        Some(other) => return Err(format!("host-sound takes `alone` behind the time, not {other:?}").into()),
-    };
-    Wanted::parse(words.text(0)?, words.number(1)?, alone)
+    let mut wanted = Wanted::parse(words.text(0)?, words.number(1)?)?;
+    for word in &words.words[2..] {
+        match word.as_str() {
+            "alone" => wanted.alone = true,
+            "left" => wanted.side = Some(Side::Left),
+            "right" => wanted.side = Some(Side::Right),
+            other => return Err(format!("host-sound takes `alone`, `left` or `right` behind the time, not {other:?}").into()),
+        }
+    }
+    Ok(wanted)
 }
 
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {

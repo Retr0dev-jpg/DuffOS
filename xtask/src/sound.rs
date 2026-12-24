@@ -53,11 +53,20 @@ pub struct Wanted {
     pub ms: u32,
     /// Whether nothing else may be heard with them.
     pub alone: bool,
+    /// Where they are to be heard, if not on both sides.
+    pub side: Option<Side>,
+}
+
+/// One of the two sides, by its place in a frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Left = 0,
+    Right = 1,
 }
 
 impl Wanted {
     /// Reads `440`, or `440+1000` for two at once.
-    pub fn parse(tones: &str, ms: u32, alone: bool) -> Result<Self> {
+    pub fn parse(tones: &str, ms: u32) -> Result<Self> {
         let read = |text: &str| text.parse().ok().filter(|tone| TONES.contains(tone));
         let read: Option<Vec<u32>> = tones.split('+').map(read).collect();
         let tones = read.ok_or_else(|| {
@@ -70,7 +79,7 @@ impl Wanted {
         if ms == 0 {
             return Err("a tone lasts longer than nothing".into());
         }
-        Ok(Self { tones, ms, alone })
+        Ok(Self { tones, ms, alone: false, side: None })
     }
 
     fn pieces(&self) -> usize {
@@ -80,7 +89,12 @@ impl Wanted {
     /// The words for it: "440 Hz and 1000 Hz".
     fn name(&self) -> String {
         let tones: Vec<String> = self.tones.iter().map(|tone| format!("{tone} Hz")).collect();
-        tones.join(" and ")
+        let side = match self.side {
+            None => "",
+            Some(Side::Left) => " at the left alone",
+            Some(Side::Right) => " at the right alone",
+        };
+        tones.join(" and ") + side
     }
 }
 
@@ -237,7 +251,8 @@ impl Recording {
     }
 
     /// Looks for the tones from the piece `from` on: the first place where they are
-    /// heard on both sides for as long as wanted, but for a gap here and there.
+    /// heard on both sides, or on the one that is wanted and not on the other, for as long
+    /// as wanted, but for a gap here and there.
     pub fn find(&self, wanted: &Wanted, from: usize) -> Result<Found> {
         let swings: Vec<[Swing; 3]> =
             wanted.tones.iter().map(|&tone| [tone, tone - NEIGHBOUR, tone + NEIGHBOUR].map(Swing::new)).collect();
@@ -254,7 +269,14 @@ impl Recording {
             }
             !wanted.alone || everything(channel, &fades).saturating_sub(together) * STRONGER <= together
         };
-        let heard: Vec<bool> = (from..self.pieces()).map(|piece| self.channels(piece).iter().all(is_heard)).collect();
+        let is_right = |piece: usize| {
+            let heard = self.channels(piece).each_ref().map(is_heard);
+            match wanted.side {
+                None => heard == [true; 2],
+                Some(side) => heard[side as usize] && !heard[1 - side as usize],
+            }
+        };
+        let heard: Vec<bool> = (from..self.pieces()).map(is_right).collect();
         let long = wanted.pieces();
         let count = |pieces: &[bool]| pieces.iter().filter(|heard| **heard).count();
         let begins = |at: &usize| heard[*at] && count(&heard[*at..][..long]) >= long - long / GAPS;
@@ -332,7 +354,7 @@ mod tests {
     }
 
     fn found(recording: &Recording, tones: &str, ms: u32, alone: bool) -> Option<Range<usize>> {
-        let wanted = Wanted::parse(tones, ms, alone).unwrap();
+        let wanted = Wanted { alone, ..Wanted::parse(tones, ms).unwrap() };
         recording.find(&wanted, 0).ok().map(|found| found.pieces)
     }
 
@@ -346,7 +368,7 @@ mod tests {
         for other in ["400", "480", "880", "1000", "220"] {
             assert_eq!(found(&sound, other, 50, false), None, "{other}");
         }
-        let wanted = Wanted::parse("440", 1900, false).unwrap();
+        let wanted = Wanted::parse("440", 1900).unwrap();
         let place = sound.find(&wanted, 0).unwrap();
         assert_eq!(place.describe(&wanted), "440 Hz from 0.35 s on, in 38 of 38 pieces of 50 ms");
         // Behind it there is none.
@@ -356,6 +378,22 @@ mod tests {
             "440 Hz is not heard for 1900 ms behind 2.25 s, only in 1 pieces of 50 ms in all. This was played: nothing from \
              0.00 s on, about 440 Hz from 0.30 s on, nothing from 2.35 s on, the end at 2.80 s"
         );
+    }
+
+    #[test]
+    fn a_tone_on_one_side_is_told_from_one_on_both() {
+        let left = played(&[(440.0, 8000.0)], 1000).iter().map(|frame| [frame[0], 0]).collect::<Vec<_>>();
+        let right = played(&[(550.0, 8000.0)], 1000).iter().map(|frame| [0, frame[0]]).collect::<Vec<_>>();
+        let sound = recording(&[left, right, played(&[(700.0, 8000.0)], 1000)].concat());
+        let found = |tone: &str, side| {
+            let wanted = Wanted { side, alone: true, ..Wanted::parse(tone, 900).unwrap() };
+            sound.find(&wanted, 0).map(|found| (found.pieces.start, found.describe(&wanted))).ok()
+        };
+        let is_at = |tone, side| found(tone, side).map(|(start, _)| start);
+        assert_eq!([None, Some(Side::Left), Some(Side::Right)].map(|side| is_at("440", side)), [None, Some(0), None]);
+        assert_eq!([None, Some(Side::Left), Some(Side::Right)].map(|side| is_at("550", side)), [None, None, Some(20)]);
+        assert_eq!([None, Some(Side::Left), Some(Side::Right)].map(|side| is_at("700", side)), [Some(40), None, None]);
+        assert!(found("550", Some(Side::Right)).unwrap().1.starts_with("550 Hz at the right alone from 1.00 s on"));
     }
 
     #[test]
@@ -388,7 +426,7 @@ mod tests {
         assert_eq!(found(&sound, "440", 1500, true), None);
         assert_eq!(found(&sound, "1000", 1000, true), Some(40..60));
         // One after the other in the order they were played, and not the other way.
-        let [first, second] = ["440", "1000"].map(|tone| Wanted::parse(tone, 1000, true).unwrap());
+        let [first, second] = ["440", "1000"].map(|tone| Wanted { alone: true, ..Wanted::parse(tone, 1000).unwrap() });
         let place = sound.find(&first, 0).unwrap();
         assert_eq!(sound.find(&second, place.pieces.end).unwrap().pieces, 40..60);
         assert!(sound.find(&first, 60).is_err());
@@ -403,7 +441,7 @@ mod tests {
             }
             recording(&frames)
         };
-        assert_eq!(with_gaps(12).find(&Wanted::parse("440", 2000, false).unwrap(), 0).unwrap().heard, 36);
+        assert_eq!(with_gaps(12).find(&Wanted::parse("440", 2000).unwrap(), 0).unwrap().heard, 36);
         assert_eq!(found(&with_gaps(6), "440", 2000, false), None);
     }
 
@@ -485,12 +523,12 @@ mod tests {
 
     #[test]
     fn what_can_be_looked_for() {
-        assert_eq!(Wanted::parse("440+1000", 2000, true).unwrap().tones, [440, 1000]);
+        assert_eq!(Wanted::parse("440+1000", 2000).unwrap().tones, [440, 1000]);
         for wrong in ["", "440+", "+440", "four", "99", "20000", "440+500", "440+440", "440 1000", "-440"] {
-            assert!(Wanted::parse(wrong, 1000, false).is_err(), "{wrong:?}");
+            assert!(Wanted::parse(wrong, 1000).is_err(), "{wrong:?}");
         }
-        assert!(Wanted::parse("440", 0, false).is_err());
-        assert_eq!(Wanted::parse("440", 1, false).unwrap().pieces(), 1);
-        assert_eq!(Wanted::parse("440", 2000, false).unwrap().pieces(), 40);
+        assert!(Wanted::parse("440", 0).is_err());
+        assert_eq!(Wanted::parse("440", 1).unwrap().pieces(), 1);
+        assert_eq!(Wanted::parse("440", 2000).unwrap().pieces(), 40);
     }
 }

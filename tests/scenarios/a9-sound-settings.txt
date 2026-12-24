@@ -1,0 +1,74 @@
+# The page "Sound" of Settings, on a computer with two outputs, in the light theme and in the
+# dark one: another output, the slider with the keys and with the mouse, silence, and the test,
+# which is heard first at the left and then at the right. What is changed elsewhere shows here.
+option sound hda-line hda-micro
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app sound"
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Sound: 60 %, muted no, output automatic of Automatic (the system chooses) | Line output of Intel HD Audio (in use) | Speaker of Intel HD Audio (), on 0, keyboard on Pages" 20
+wait-idle
+shot a9-sound-settings-1
+
+# With the keyboard: the second device, then louder.
+key tab
+key down
+key down
+key ret
+wait-serial "[ INFO ] Sound goes to Speaker of Intel HD Audio now" 20
+wait-serial "settings| Sound: 60 %, muted no, output Speaker of Intel HD Audio of Automatic (the system chooses) | Line output of Intel HD Audio () | Speaker of Intel HD Audio (in use), on 2, keyboard on Outputs" 20
+wait-log "[  OK  ] Changed registry (system/sound/output = Speaker of Intel HD Audio;" 20
+key tab
+key right
+wait-serial "settings| Sound: 65 %, " 20
+wait-log "[  OK  ] Changed registry (system/sound/volume = 65;" 20
+wait-idle
+shot a9-sound-settings-2
+
+# The test: a tone at the left, then one at the right.
+key tab
+key tab
+wait-serial "keyboard on Test" 20
+key ret
+wait-serial " plays for the first time since the start" 20
+sleep 400
+shot a9-sound-settings-3-test
+sleep 2000
+
+# Silence, with the switch; and what the panel in the taskbar changes shows here at once.
+key shift-tab
+key spc
+wait-serial "desktop| sound sign: Speaker: muted" 20
+wait-serial "settings| Sound: 65 %, muted yes, " 20
+key volumeup
+wait-serial "desktop| sound sign: Speaker: 70 %" 20
+wait-serial "settings| Sound: 70 %, muted no, " 20
+wait-serial "desktop| sound panel closed" 20
+
+# The same in the dark theme, and the slider with the mouse: it is not written down at every
+# point on the way, and the last one is.
+key alt-f4
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app sound"
+wait-serial "settings| Sound: 70 %, muted no, " 20
+wait-idle
+shot a9-sound-settings-4-dark
+mouse-to 400 325
+mouse-drag-to 660 325
+wait-serial "settings| Sound: 100 %, " 20
+wait-log "system/sound/volume = 100;" 20
+shot a9-sound-settings-5-dark
+key alt-f4
+wait-serial "desktop| focus 2 Command Prompt" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped sound (" 30
+wait-exit 60
+host-sound 440 300 alone left
+host-sound 550 300 alone right
+reject-serial "[ WARN ] "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
