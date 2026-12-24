@@ -1,0 +1,18 @@
+# The kernel panics in the middle of a sound. The controller goes around in the last
+# 80 ms by itself, without anybody's help, so the panic has to stop it: or it would be
+# heard until somebody switches the computer off.
+option sound hda
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (" 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "crash detached /samples/beep.app long 440"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+sleep 1000
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+sleep 14000
+quit
+host-sound 440 500 alone
+host-played-at-most 12000

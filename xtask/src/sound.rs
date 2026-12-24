@@ -212,6 +212,16 @@ impl Recording {
         }
     }
 
+    /// Fails if the machine has played for longer than so many milliseconds, whatever that
+    /// was.
+    pub fn is_over_after(&self, ms: u32) -> Result<()> {
+        let played = self.frames.len() * 1000 / RATE as usize;
+        if played <= ms as usize {
+            return Ok(());
+        }
+        Err(format!("the machine has played for {played} ms, not {ms} at the most: {}", self.outline()).into())
+    }
+
     /// Looks from the piece `from` on for a time in which nothing at all is heard.
     pub fn find_silence(&self, ms: u32, from: usize) -> Result<Range<usize>> {
         let is_silent = |piece: usize| self.frames[piece * PIECE..][..PIECE].iter().all(|frame| *frame == [0, 0]);
@@ -431,6 +441,14 @@ mod tests {
         assert_eq!(found(&recording(&[]), "440", 50, false), None);
         let nothing = Recording::read(Path::new("no such file")).unwrap();
         assert!(nothing.is_silent().is_ok() && nothing.find_silence(50, 0).is_err());
+    }
+
+    #[test]
+    fn how_long_was_played() {
+        let sound = recording(&[played(&[(440.0, 8000.0)], 700), played(&[], 800)].concat());
+        assert!(sound.is_over_after(1500).is_ok() && recording(&[]).is_over_after(1).is_ok());
+        let error = sound.is_over_after(1499).unwrap_err().to_string();
+        assert!(error.starts_with("the machine has played for 1500 ms, not 1499 at the most: about 440 Hz"), "{error}");
     }
 
     #[test]

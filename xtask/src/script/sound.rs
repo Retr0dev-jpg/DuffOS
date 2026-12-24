@@ -26,6 +26,8 @@
 //!                               or, with a time, unless there was silence for so long
 //!                               behind the place that the step before has found, while
 //!                               a device was playing: QEMU writes nothing otherwise
+//! host-played-at-most <ms>      fail if a device has played for longer than so long,
+//!                               silence included: for one that should have stopped
 //! ```
 
 use std::fs;
@@ -39,7 +41,7 @@ use super::{Area, Runner, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
     options: &[("sound", option)],
-    steps: &[("host-sound", host_sound), ("host-silence", host_silence)],
+    steps: &[("host-sound", host_sound), ("host-silence", host_silence), ("host-played-at-most", host_played_at_most)],
     check_options,
     check_step,
 };
@@ -101,7 +103,11 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if !options.config.sound.recorded {
         return Err(format!("{} needs a machine whose sound is written down (option sound)", words.name).into());
     }
-    if words.name == "host-sound" { wanted(words).map(drop) } else { silent_for(words).map(drop) }
+    match words.name.as_str() {
+        "host-sound" => wanted(words).map(drop),
+        "host-silence" => silent_for(words).map(drop),
+        _ => words.number::<u32>(0).map(drop),
+    }
 }
 
 /// How long there has to be silence, if not all the time.
@@ -143,6 +149,10 @@ fn host_silence(runner: &mut Runner, words: &Words) -> Result<()> {
     }
 }
 
+fn host_played_at_most(runner: &mut Runner, words: &Words) -> Result<()> {
+    recording(runner)?.is_over_after(words.number(0)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::parse;
@@ -151,7 +161,7 @@ mod tests {
     fn a_machine_has_the_sound_devices_its_script_names() {
         let machine = |script: &str| parse(script).unwrap().0.config;
         assert!(!machine("sleep 5\n").sound.recorded);
-        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence 50\nhost-silence\n");
+        let two = machine("option sound hda-empty\noption sound hda\nquit\nhost-sound 440 2000\nhost-silence 50\nhost-silence\nhost-played-at-most 9000\n");
         assert!(two.sound.recorded);
         assert_eq!(two.sound.controllers, ["hda-empty", "hda"]);
         assert_eq!(two.usb.devices, None);
@@ -175,6 +185,7 @@ mod tests {
             "option sound hda\nhost-sound 440 0\n",
             "option sound hda\nhost-silence 0\n",
             "option sound hda\nhost-silence long\n",
+            "option sound hda\nhost-played-at-most\n",
             // Three devices are what the controller takes.
             "option sound usb\noption usb mouse keyboard tablet\n",
             "option usb loudspeaker@1\n",
