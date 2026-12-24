@@ -34,7 +34,7 @@ key meta_l-spc
 wait-serial "desktop| layout sign: Tastiera: Italiano" 10
 # The Menu has the programs of the system and no others.
 key ctrl-esc
-wait-serial "desktop| menu at 8 466: Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-serial "desktop| menu at 8 438: Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
 wait-idle
 shot i3-safe
 key down
