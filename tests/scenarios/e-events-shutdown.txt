@@ -2,12 +2,16 @@
 # ends. It is waited for for a while, and then the computer is switched off all the
 # same, as the numbers in the tables say and without a word to the firmware. (The
 # Command Prompt, whose command has reported the event, waits for it as well. That it does
-# not end in time is the one thing that fails.)
+# not end in time is the one thing that fails.) A method that never ends is cut off after
+# ten seconds, and begun again twice here. Whoever asks for the tables just then gets them.
+# So the event comes three seconds later than it could: the shutdown needs a little more
+# than twenty until it has come to the firmware, and that is far from the end of both the
+# second round and the third.
 option features test-mirror,start-windows,crash-test
 option acpi-table events
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started ACPI events (" 20
-line "crash event 18 3"
+line "crash event 18 3 in 3"
 sleep 500
 key ctrl-esc
 wait-serial "desktop| menu at" 10
