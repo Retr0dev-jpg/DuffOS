@@ -3,6 +3,7 @@
 # it and has nothing that guesses, so what is seen here is that the kernel asks,
 # says what it has found, and goes on; which processor needs what is a test of
 # crates/kcore.
+option cpu max
 option features test-mirror,start-windows
 wait-serial "[  OK  ] Installed CPU exception handlers (breakpoint round trip verified)" 120
 wait-serial "[  OK  ] Shielded the kernel from programs (execution prevention on, access prevention on, hiding of its tables on)" 60

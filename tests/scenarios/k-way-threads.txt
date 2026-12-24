@@ -1,0 +1,40 @@
+# Threads of one program on four processors at the same time, on a processor that needs separate page
+# tables: all of them have the same two tables, and each processor its own CR3 and its own page on
+# the way in. What one thread gives back, the others must not reach any more, on the table of the
+# program either: a processor has forgotten it when it goes back there.
+option features test-mirror,crash-test,start-windows
+option cpu Haswell
+option qemu -smp 4
+wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for 7 pages that lead into it" 120
+wait-serial "[  OK  ] Started 3 further processors" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/threads.app"
+wait-serial "processors for me" 60
+wait-serial "shell| threads: 8 threads took memory and gave it back, 3000 pieces each, and every one was whole" 120
+wait-serial "shell| threads: 200 threads one after the other left nothing behind" 60
+wait-serial "shell| threads: everything is as it has to be" 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app registers"
+wait-serial "times, and every register was what it had been." 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app reads-on"
+wait-serial "shell| /samples/faults.app: the system ended it: it tried to read from 0x50" 30
+wait-serial ", which is memory it does not have (page fault at instruction 0x4" 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app taken-away"
+wait-serial "blocks back at the same moment, and each was taken once. I am still here." 90
+wait-serial "shell? /> " 20
+# Each of these leaves an address space behind, and the kernel looks through its second table before
+# it gives it back: the program's own pages, the seven of the kernel, and nothing else.
+line "crash programs 40 /samples/threads.app eight"
+wait-serial "/samples/threads.app was started 40 times: 40 ended with code 0, 0 in another way, 0 did not start." 300
+wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "A REGISTER"
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
