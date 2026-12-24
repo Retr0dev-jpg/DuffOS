@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use duffos_fs::{FileSystem, WriteMode};
-use duffos_shell::Shell;
+use duffos_fs::{FileSystem, Timestamp, WriteMode};
+use duffos_shell::{Outcome, Shell};
 
 use crate::cases::{answer_of, cases, dash, hold_against_dash};
 use crate::common::TestEnv;
@@ -246,6 +246,104 @@ impl Chance {
             _ => format!("wc {}", letters(self, &["l", "w", "c", "m"], 3)),
         }
     }
+
+    /// A call of one of the commands that have no files.
+    fn small_call(&mut self) -> String {
+        const NUMBERS: [&str; 14] =
+            ["0", "1", "-1", "42", "-300", "7", "255", "-0", "+5", "0x1F", "010", "4096", "1234567890", "9223372036854775807"];
+        match self.below(6) {
+            0..=2 => {
+                let mut form = String::new();
+                let mut words = String::new();
+                for _ in 0..self.below(3) + 1 {
+                    let kind = self.one_of(&["d", "i", "u", "x", "X", "o", "s", "s", "c", "f", "f", "b"]);
+                    let word = match kind {
+                        "s" | "c" | "b" => self.one_of(&["a", "abc", "two words", "-n", "a\\tb"]).into(),
+                        // Halves are a matter of how a number is kept.
+                        "f" => format!("{}{}.{}3", self.one_of(&["", "-"]), self.below(2000), self.below(100)),
+                        _ => String::from(self.one_of(&NUMBERS)),
+                    };
+                    let flags = self.some_of(&["-", "0", "+", " ", "#"][..if kind == "s" || kind == "c" || kind == "b" { 1 } else { 5 }], 2);
+                    // A "#" only means something for these.
+                    let flags = if ["x", "X", "o"].contains(&kind) { flags } else { flags.replace('#', "") };
+                    let width = self.one_of(&["", "", "3", "8", "12"]);
+                    let places = if kind == "c" { "" } else { self.one_of(&["", "", "", ".0", ".2", ".5", "."]) };
+                    let behind = self.one_of(&["|", " ", "\\n", "\\101", "%%"]);
+                    // GNU has no form for a %b.
+                    form += &if kind == "b" { format!("%b{behind}") } else { format!("%{flags}{width}{places}{kind}{behind}") };
+                    words += &format!(" '{word}'");
+                }
+                format!("printf '{form}'{words}")
+            }
+            3 => {
+                let mut number = || {
+                    let sign = self.one_of(&["", "", "-"]);
+                    format!("{sign}{}{}", self.below(12), self.one_of(&["", "", "", ".5", ".25", ".10", ".0"]))
+                };
+                let (first, step, last) = (number(), number(), number());
+                let options = self.one_of(&["", "", "-w ", "-s , ", "-w -s : "]);
+                match self.below(4) {
+                    0 => format!("seq {options}-- {last}"),
+                    1 => format!("seq {options}-- {first} {last}"),
+                    _ => format!("seq {options}-- {first} {step} {last}"),
+                }
+            }
+            4 => {
+                let path = self.some_of(&["/", "/", "//", "a", "b.c", ".", "..", " "], 5);
+                let ending = self.one_of(&["", "", " .c", " c", " a"]);
+                if self.below(2) == 0 { format!("dirname '{path}'") } else { format!("basename '{path}'{ending}") }
+            }
+            _ => String::from("date"),
+        }
+    }
+}
+
+#[test]
+fn small_calls_by_chance_end_like_those_of_gnu() {
+    if !gnu_is_here() {
+        return;
+    }
+    // What is written behind the date stands for all of it.
+    const FORM: &str = "+%Y %C %y %m %d %e %H %k %I %l %M %S %p %a %A %b %B %h %j %U %V %G %g %u %w %s %F %D %T %R %r %-d %_m %^a";
+    let mut chance = Chance(0x1234_5678_9abc_def1);
+    let (mut ours, mut theirs, mut calls) = (Vec::new(), Vec::new(), Vec::new());
+    let mut env = TestEnv::new();
+    let mut shell = Shell::new();
+    for _ in 0..2_000 {
+        let mut call = chance.small_call();
+        let mut gnu = call.clone();
+        if call == "date" {
+            let time = Timestamp {
+                year: 1980 + chance.below(120) as u16,
+                month: 1 + chance.below(12) as u8,
+                day: 1 + chance.below(28) as u8,
+                hour: chance.below(24) as u8,
+                minute: chance.below(60) as u8,
+                second: chance.below(60) as u8,
+            };
+            env.clock = Some(time);
+            let Timestamp { year, month, day, hour, minute, second } = time;
+            call = format!("date -u '{FORM}'");
+            // The clock of these tests is an hour ahead.
+            gnu = format!("date -u -d '{year}-{month}-{day} {hour}:{minute}:{second} 1 hour ago' '{FORM}'");
+        }
+        env.quiet(&mut shell, &format!("{call} > /output 2> /errors || echo '= wrong' >> /output"));
+        ours.push(String::from_utf8(env.get("/output")).unwrap());
+        theirs.push(format!("/usr/bin/env {gnu} || echo '= wrong'; echo '>>>'\n"));
+        calls.push(gnu);
+    }
+    let (gnu, _) = dash(&theirs.concat(), &[("empty", b"")], &folder("small-calls"));
+    let gnu = String::from_utf8(gnu).unwrap();
+    let gnu: Vec<_> = gnu.split_terminator(">>>\n").collect();
+    assert_eq!(gnu.len(), calls.len());
+    let mut wrong = 0;
+    for ((call, ours), gnu) in calls.iter().zip(&ours).zip(gnu) {
+        if ours != gnu {
+            wrong += 1;
+            println!("{call}\n--- is {ours:?}\n--- not {gnu:?}");
+        }
+    }
+    assert_eq!(wrong, 0);
 }
 
 /// Lets as many calls as wanted run here and there.
@@ -322,6 +420,48 @@ fn calls_by_chance_end_like_those_of_gnu() {
 #[ignore = "takes minutes"]
 fn a_hundred_thousand_calls_by_chance_end_like_those_of_gnu() {
     hold_calls_against_gnu(100_000, &mut Chance(0x9e37_79b9_7f4a_7c15), "many-calls");
+}
+
+/// Whatever stands behind the name of a command, it ends, and the volume is
+/// as sound as before.
+#[test]
+fn no_call_is_too_odd() {
+    const NAMES: [&str; 22] = [
+        "cp", "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
+        "seq", "date", "sleep", "which", "type", "zip", "unzip", "rm",
+    ];
+    const WORDS: [&str; 64] = [
+        "a", "a", "a", "b", "b", "sub", "sub", "sub/a", "sub/deep", ".", "..", "/", "//", "", "-", "--", "A", "new", "none/x",
+        "'*'", "'x?'", "\u{e9}", "'a b'", "'\\'", "'[a'", "'%'", "'%s %d'", "'%*.*f'", "'\\0'", "'+%Y%'", "'+%-'", "0", "1", "-1", "2",
+        "99999999999999999999", "0.5", "-.5", "1k", "-r", "-R", "-f", "-i", "-n", "-v", "-c", "-a", "-k", "1.2,3n", "-t", "-u",
+        "-d", "-w", "-e", "-A", "-name", "-type", "-size", "-exec", "';'", "'{}'", "'('", "')'", "'!'",
+    ];
+    let mut env = TestEnv::new();
+    let mut chance = Chance(0x0dd0_0dd0_0dd0_0dd1);
+    for round in 0..8_000 {
+        let mut shell = Shell::new();
+        if round % 20 == 0 {
+            env.interrupt_after = None;
+            env.quiet(&mut shell, "rm -rf w; mkdir w w/sub w/sub/deep");
+            env.put("/w/a", b"one\ntwo\n\xff\xfe\0\nthree");
+            env.put("/w/b", b"");
+            env.put("/w/sub/a", &[b"x".repeat(5000), b"\n".to_vec()].concat());
+        }
+        env.quiet(&mut shell, "cd w");
+        let words: Vec<_> = (0..chance.below(6)).map(|_| chance.one_of(&WORDS)).collect();
+        let mut line = format!("{} {}", chance.one_of(&NAMES), words.join(" "));
+        match chance.below(4) {
+            0 => line = format!("cat a | {line}"),
+            1 => line = format!("{line} | {}", chance.one_of(&NAMES)),
+            _ => {}
+        }
+        // Some wait without an end, and some ask.
+        env.interrupt_after = Some(50);
+        env.typed = ["n", "y"].map(String::from).into();
+        assert_eq!(shell.execute(&line, &mut env), Outcome::Continue, "{line}");
+        env.screen.clear();
+    }
+    env.check();
 }
 
 #[test]

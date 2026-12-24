@@ -153,6 +153,7 @@ impl Moment {
                 Some('w') => number(self.day_of_week(), 1, "0"),
                 Some('V') => number(self.week().1, 2, "0"),
                 Some('G') => number(self.week().0, 4, "0"),
+                Some('g') => number(self.week().0 % 100, 2, "0"),
                 Some('U') => number((self.day_of_year() + 7 - self.day_of_week()) / 7, 2, "0"),
                 Some('W') => number((self.day_of_year() + 7 - (self.day_of_week() + 6) % 7) / 7, 2, "0"),
                 Some('s') => number(self.seconds - self.zone.seconds(), 1, "0"),

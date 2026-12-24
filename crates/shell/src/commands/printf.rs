@@ -158,13 +158,16 @@ impl Form {
         let (front, mut digits) = match kind {
             'x' => (if self.marked && number != 0 { "0x" } else { "" }, format!("{number:x}")),
             'X' => (if self.marked && number != 0 { "0X" } else { "" }, format!("{number:X}")),
-            'o' => (if self.marked && number != 0 { "0" } else { "" }, format!("{number:o}")),
+            'o' => ("", format!("{number:o}")),
             'u' => ("", format!("{}", number as u64)),
             _ => (self.sign(number < 0), format!("{}", number.unsigned_abs())),
         };
         if let Some(places) = self.places {
             // So many digits, and none for a zero that needs none.
             digits = if places == 0 && number == 0 { String::new() } else { format!("{digits:0>places$}") };
+        }
+        if kind == 'o' && self.marked && !digits.starts_with('0') {
+            digits.insert(0, '0');
         }
         self.fill(front, digits.as_bytes(), self.zeros && self.places.is_none(), to);
     }
