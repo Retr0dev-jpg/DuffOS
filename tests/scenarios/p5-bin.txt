@@ -209,6 +209,8 @@ wait-serial "explorer| /System: 8 items" 10
 # and where it was. Two letters lie side by side.
 key end
 key up
+wait-serial "selected Registry," 10
+key up
 wait-serial "selected Recycle," 10
 key ret
 wait-serial "explorer| title: Recycle Bin - File Explorer" 10
