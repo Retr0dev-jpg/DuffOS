@@ -26,7 +26,7 @@
 //! [`Patience`]: duffos_kcore::acpi_events::Patience
 
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::acpi_events::{Books, GpeBlock, Pm1Block, gpe_raised, pm1_bit, pm1_enable, pm1_number, pm1_raised};
@@ -187,6 +187,8 @@ struct Events {
 static EVENTS: SpinLock<Option<Events>> = SpinLock::new("acpi-events", None);
 /// There is something for the task: an event, or something that a table says.
 static NEWS: Signal = Signal::new();
+/// A table has said something.
+static TOLD: AtomicBool = AtomicBool::new(false);
 /// How many events the task has dealt with.
 static COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -206,7 +208,13 @@ pub(super) fn look() -> bool {
 
 /// A table has said something about a device.
 pub(super) fn tell_the_task() {
+    TOLD.store(true, Ordering::Release);
     NEWS.raise();
+}
+
+/// Whether one has since the last time this was asked.
+pub(super) fn was_told() -> bool {
+    TOLD.swap(false, Ordering::AcqRel)
 }
 
 /// Waits until there is something for the task, so long at most.
@@ -315,7 +323,10 @@ pub fn listen(number: u16, listened: &[u16], work: impl FnOnce(Interrupts) + Sen
     if let Some(events) = EVENTS.lock().as_mut() {
         events.irq = irq.ok();
         events.task = Some(task);
-        listened.iter().for_each(|&number| events.registers.let_through(number));
+        // The task may have raised one already, and lets that through itself.
+        for &number in listened.iter().filter(|&&number| events.books.is_open(number)) {
+            events.registers.let_through(number);
+        }
     }
     Ok(mode)
 }

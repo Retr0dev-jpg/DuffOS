@@ -1,6 +1,8 @@
 # Phase 7, step 6.7: events that would keep the computer busy for ever. One that comes a
 # hundred times in ten seconds is switched off, and so is one whose method has been
-# cut off three times because it never ends. The others and the power button go on.
+# cut off three times because it never ends. A lid that says that it has moved whenever
+# somebody asks it how it is, is asked once a second in the end. The others and the
+# power button go on.
 option features test-mirror,start-windows,crash-test
 option acpi-table events
 wait-serial "shell? /> " 120
@@ -22,6 +24,8 @@ wait-serial "shell| Event 18 was reported." 20
 line "crash event 18"
 wait-serial "shell| The system does not listen to event 18." 20
 
+line "crash event 24"
+wait-serial "[ WARN ] The tables of the firmware — they had something to say 1000 times in 10 s; they are heard once a second when it is too much" 30
 line "crash event 23"
 wait-serial "shell| Event 23 was reported." 20
 expect-monitor "i /b 0xe0" "= 0x64"

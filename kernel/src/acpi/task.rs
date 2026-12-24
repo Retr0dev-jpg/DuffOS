@@ -22,11 +22,12 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
-use duffos_aml::{Error, Happened, NodeId, Role, Trigger, Value, Wake, Why, meaning};
+use duffos_aml::{Error, Happened, Machine, NodeId, Role, Trigger, Wake, Why, meaning};
 use duffos_kcore::acpi_events::{Annoyance, PM1_POWER_BUTTON, Patience, pm1_bit};
 
 use super::ec::{self, News};
 use super::events;
+use super::host::KernelHost;
 use super::interpreter::{Firmware, ask};
 use crate::irq::Interrupts;
 use crate::klog::{log_info, log_warn};
@@ -57,6 +58,9 @@ pub struct Methods {
     pub waking: usize,
     /// The event of the embedded controller.
     pub controller: Option<u16>,
+    /// Whether the lid is closed at the start, as with a laptop that stands on a desk with
+    /// a screen of its own.
+    pub lid_closed: bool,
 }
 
 /// Asks the tables for them. There are none if nobody runs the tables.
@@ -66,9 +70,14 @@ pub fn methods() -> Methods {
         // The buttons and the lid use one event for both; with the others it would say
         // that the computer is to wake when it does not sleep.
         let (mut always, mut waking) = (BTreeSet::new(), BTreeSet::new());
+        let mut lid_closed = false;
         for device in can_wake {
+            let role = machine.role(host, device);
+            if role == Role::Lid {
+                lid_closed |= is_closed(machine, host, device) == Some(true);
+            }
             if let Ok(Some(Wake { event, block: None, .. })) = machine.wake(host, device) {
-                match machine.role(host, device) {
+                match role {
                     Role::PowerButton | Role::SleepButton | Role::Lid => always.insert(event),
                     _ => waking.insert(event),
                 };
@@ -88,7 +97,7 @@ pub fn methods() -> Methods {
         }
         // What was said while the devices were started is what they are like now.
         machine.take_notifications();
-        Methods { listened, waking: only_waking, controller }
+        Methods { listened, waking: only_waking, controller, lid_closed }
     });
     asked.unwrap_or_default()
 }
@@ -132,6 +141,10 @@ struct Power {
     told: BTreeSet<(String, u32)>,
     /// What the embedded controller has said that nothing came of.
     answers: BTreeSet<u8>,
+    /// How long it is put up with that the tables have something to say, and whether the
+    /// log says that it was too much.
+    reports: Patience,
+    is_slowed: bool,
 }
 
 /// What the task does, until the events are [stopped](events::stop).
@@ -141,9 +154,11 @@ pub fn run(interrupts: Interrupts, methods: Methods) {
         listeners: methods.listened.into_iter().map(listener).collect(),
         controller: methods.controller.map(|number| (number, Patience::with_controller())),
         buttons: BTreeMap::new(),
-        lid_closed: false,
+        lid_closed: methods.lid_closed,
         told: BTreeSet::new(),
         answers: BTreeSet::new(),
+        reports: Patience::with_controller(),
+        is_slowed: false,
     };
     // It may have something to say since the start, and says so only once.
     if let Some(number) = methods.controller {
@@ -164,7 +179,7 @@ pub fn run(interrupts: Interrupts, methods: Methods) {
             }
             power.hear();
         }
-        // Somebody else may have asked the tables something.
+        // Somebody else may have asked the tables something, and they said so.
         power.hear();
     }
 }
@@ -264,8 +279,23 @@ impl Power {
         }
     }
 
-    /// Does what the tables have asked for.
+    /// Does what the tables have asked for, if they have said something. Otherwise they are
+    /// left alone: another task may have them for a while, and a button does not wait for
+    /// that.
     fn hear(&mut self) {
+        if !events::was_told() {
+            return;
+        }
+        // To find out what it was, the tables are asked, and they can say it again then.
+        if self.reports.came(time::uptime_ms()).is_some() {
+            if !core::mem::replace(&mut self.is_slowed, true) {
+                log_warn!(
+                    "The tables of the firmware — they had something to say {}; they are heard once a second when it is too much",
+                    times(Patience::MOST_OF_CONTROLLER)
+                );
+            }
+            task::sleep_ms(1_000);
+        }
         for report in reports() {
             match meaning(report.role, report.value) {
                 Happened::Pressed if report.role == Role::PowerButton => power_button(),
@@ -359,6 +389,13 @@ fn ask_controller() -> Answer {
     asked.unwrap_or(Answer { news: None, more: false, given_up: true })
 }
 
+/// Whether a lid is closed. `None` if it does not know.
+fn is_closed(machine: &mut Machine, host: &mut KernelHost, lid: NodeId) -> Option<bool> {
+    // It says whether it is open.
+    let open = machine.evaluate_at(host, lid, "_LID", &[]).ok()??;
+    open.integer().map(|open| open == 0)
+}
+
 /// What the tables have said about their devices since the last time.
 fn reports() -> Vec<Report> {
     let asked = ask(|Firmware { machine, host, .. }| {
@@ -368,9 +405,7 @@ fn reports() -> Vec<Report> {
             let role = machine.role(host, device);
             let mut closed = None;
             if role == Role::Lid && value == LID_HAS_MOVED {
-                // It says whether it is open.
-                let open = machine.evaluate_at(host, device, "_LID", &[]).ok().flatten();
-                closed = open.as_ref().and_then(Value::integer).map(|open| open == 0);
+                closed = is_closed(machine, host, device);
             }
             reports.push(Report { path: machine.path(device).to_string(), role, value, closed });
         }

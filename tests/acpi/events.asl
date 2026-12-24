@@ -1,6 +1,7 @@
 // Events of the firmware that a scenario can report with `crash event`: buttons that
 // are devices and not events of their own, a method that never ends, one that
-// fails, and one for a device that only wakes the computer.
+// fails, one for a device that only wakes the computer, and a lid that never stops
+// saying that it has moved.
 //
 // The first byte of QEMU's pc-testdev, at port 0xe0, counts how often the methods
 // _L16 and _E17 have run, which do nothing else.
@@ -25,6 +26,12 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TEVENTS", 1)
             Name (_HID, "TEST0040")
             Name (_PRW, Package () { 0x15, 0x03 })
         }
+        // Whoever asks how it is hears that it has moved.
+        Device (LIDX)
+        {
+            Name (_HID, EisaId ("PNP0C0D"))
+            Method (_LID) { Notify (LIDX, 0x80)  Return (1) }
+        }
     }
 
     Scope (\_GPE)
@@ -43,5 +50,6 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TEVENTS", 1)
         Method (_L15) { TIMS = 0xFF }
         Method (_L16) { TIMS++ }
         Method (_E17) { TIMS++ }
+        Method (_L18) { Notify (\_SB.LIDX, 0x80) }
     }
 }
