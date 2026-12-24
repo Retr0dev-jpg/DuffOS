@@ -42,7 +42,9 @@ The **sum** of a structure is the CRC-32 of these bytes, one after the other:
 
 1. the 16 bytes of the volume id (from the superblock),
 2. a `u32`, the *number* of the structure: for a node the number of the node, for everything else
-   the number of the block it begins in (for a block that lies in the journal log too),
+   the number of the block it begins in. For the head of a record that is the block of the log. The
+   image of a block, which lies in the log as well, has the sum with the number of its home (section
+   7), because that is where it will be written as it is,
 3. the bytes of the structure, with the four bytes of the sum itself taken as zero.
 
 The sum always is the first field. A structure whose sum is wrong is damaged, and nothing in it
@@ -62,8 +64,10 @@ there is no time zone and no leap second in it. 23 December 2026, 13:05:07 is 1,
 
 ## 3. The parts of a volume
 
-`B` is the number of blocks of the volume, `B * 4096` bytes at most as many as the partition has. It
-is at least 2048 (8 MiB) and at most 4,294,967,295.
+`B` is the number of blocks of the volume. It is at least 2048 (8 MiB) and at most 4,294,967,295.
+Whoever makes a volume takes all the whole blocks of the partition, or the copy of the superblock at
+the end would not be found; and does not make one if they are more than that. A reader accepts a
+partition that is longer than the volume, and none that is shorter.
 
 | Blocks | What is there |
 |---|---|
@@ -119,7 +123,7 @@ nothing else. It is written when the volume is made and never changed.
 | 64 | 16 bytes | volume id |
 | 80 | `i64` | when the volume was made |
 | 88 | `u8` | bytes in its name, at most 64 |
-| 89 | 64 bytes | its name, in UTF-8; it may be empty |
+| 89 | 64 bytes | its name, in UTF-8; it may be empty, or is a valid name (section 5.1) |
 
 Version 1 has no features: both words are zero. A volume with a bit in the first word that is not
 known must be refused. One with a bit in the second word that is not known may be read, and must not
@@ -131,9 +135,13 @@ is made anew must not keep the old id.
 
 **Finding it.** If the sum and the mark of block 0 are right, that is the superblock. Otherwise the
 last whole block of the partition is looked at, whose number for the sum is its place. A copy there
-counts if its sum is right and `B - 1` is that place. A writer that opens a volume puts back the one
-of the two that is damaged, with the sum for its number. If block 0 could not be read at all,
-nothing must be written.
+counts if its sum and mark are right and `B - 1` is that place. But first look whether the partition
+begins with another file system: that was made over this volume, and need not have touched the copy.
+(The driver knows FAT, exFAT, NTFS, ext, swap, and what BitLocker, LUKS and DuffOS encrypt.)
+
+A writer that opens a volume puts back the one of the two that is damaged, with the sum for its
+number. If block 0 could not be read at all, the volume may be read by its copy, but nothing must be
+written. (The driver does not open it.)
 
 ### 3.2 Block map and node map
 
@@ -184,11 +192,17 @@ A node is a file or a folder. Node `n` has 512 bytes and is in block `node table
 * A node whose bit in the node map is 0 is free. What is at its place is a node of kind 0, or it was
   never written and is anything at all. So the sum of a free node means nothing. But a node that
   *was* in use must be written with kind 0, a right number and a right sum when it becomes free:
-  whoever has lost the node map finds what is in use by the sums and the kinds alone.
+  whoever has lost the node map finds what is in use by the sums and the kinds alone. What else is
+  in such a node means nothing.
 * *Generation* is a number that is another one each time the node is taken into use, so that whoever
-  has remembered a node can tell that it is something else now. Nothing on the volume refers to it.
+  has remembered a node can tell that it is something else now. Nothing on the volume refers to it,
+  but a repair takes a higher one for a later one (section 8.1). So a writer takes the low 32 bits
+  of `epoch * 4096 + sequence % 4096`, of the record that is the next when the change begins
+  (section 7.2). The nodes 1 and 2 have 0.
 * The time of the last change of a folder is that of its making. Entering something does not change
   it.
+* Behind the name there are zeros, and behind the extents that there are as well, also if there were
+  more before.
 
 ### 4.1 Extents
 
@@ -226,9 +240,9 @@ had anything in it has none.
 | 12 | `u32` | how many places in it are taken |
 | 16 | 510 times 8 bytes | places: `u32` hash of a name, `u32` node; a place with node 0 is free |
 
-The order of the places has no meaning, and free ones may be anywhere. The name itself is in the
-node. Everything that is in use, but for the nodes 1 and 2, stands in exactly one place: in the
-folder that its node names as its parent.
+The order of the places has no meaning, and free ones may be anywhere; their hash is zero. The name
+itself is in the node. Everything that is in use, but for the nodes 1 and 2, stands in exactly one
+place: in the folder that its node names as its parent.
 
 A folder does not get shorter when something is taken out of it. All its blocks go when it is
 removed. It must not get longer as long as a place in it is free, so it has at most `N / 510 + 1`
@@ -236,9 +250,9 @@ blocks. A reader takes one with more for damaged, and need not go through it.
 
 ### 5.1 Names
 
-A name has 1 to 255 bytes of UTF-8 and at most 255 units of UTF-16. It is not `.` or `..`, does not
-begin with a space, does not end with a space or a dot, and has none of the characters U+0000 to
-U+001F, U+007F and `" * / : < > ? \ |`.
+A name has 1 to 255 bytes of UTF-8, and with that at most 255 units of UTF-16. It is not `.` or
+`..`, does not begin with a space, does not end with a space or a dot, and has none of the
+characters U+0000 to U+001F, U+007F and `" * / : < > ? \ |`.
 
 No two names in a folder may be the same but for large and small letters. To compare two names, each
 character is replaced by its lower case as the Unicode Character Database has it, without regard to
@@ -269,12 +283,14 @@ for. Two names with the same hash are common enough: the name in the node decide
 
 ### 5.3 The attic
 
-A file can have so many extents that its blocks cannot all be given back in one change (section
-7.3). Such a file is moved into the attic first, folder 2, to which no path leads. That is when it
-is gone. Further changes then take away its blocks from the end, with extents and size always
-fitting together, and the last one the node.
+A file can have so many extents that its blocks cannot all be given back in one change (section 7.5,
+rule 9): the change has an image of each block of the block map that they are in. So can an empty
+folder that was very large. Such a thing is moved into the attic first, folder 2, to which no path
+leads. That is when it is gone. Further changes then take away its blocks from the end, with extents
+and size always fitting together, and the last one the node.
 
 * A thing in the attic keeps its name, so two of them can have the same name.
+* Nothing is in a folder that is in the attic.
 * The attic has one folder block from the beginning, so that something can be removed from a volume
   that is full.
 * Whoever finds something in the attic when a volume is opened, and may write, goes on with it.
@@ -322,11 +338,11 @@ One block, twice: in the blocks 1 and 2. The one with epoch `e` is written to bl
 | 20 | `u32` | zero |
 | 24 | `i64` | when the volume was checked last, 0 if never |
 
-Flag 1: something on the volume was found to be damaged. It must not be changed until it was
-repaired. Whoever finds that empties the log twice, so that both headers say so. Flag 2: a repair is
-under way, of which only a part is done. What it writes goes through the log like any other change,
-so the volume is no more damaged than it was; but it must not be changed until the repair was done
-again from the beginning (section 8.1).
+The flags are added up. Flag 1: something on the volume was found to be damaged. It must not be
+changed until it was repaired. Whoever finds that empties the log twice, so that both headers say
+so. Flag 2: a repair is under way, of which only a part is done. What it writes goes through the log
+like any other change, so the volume is no more damaged than it was; but it must not be changed
+until the repair was done again from the beginning (section 8.1).
 
 ### 7.2 Record
 
@@ -352,34 +368,38 @@ follow, one block each.
 * The home of an image is a block of the maps, the node table or the data part, and no two images of
   a record have the same one.
 * A **piece** is a run of bytes that were written to the data part as contents of a file for this
-  record. It is exactly those bytes: a piece can begin and end in the middle of a sector.
+  record. It is exactly those bytes: a piece can begin and end in the middle of a sector. No two
+  pieces of a record have a byte in common.
 
 ### 7.3 Opening a volume
 
-1. **The epoch.** Read both headers. If both are right, the one with the higher epoch counts. If
-   one of them is damaged it may be the one that counted. A record is only written when the header
-   of its epoch is on the disk, so the epoch is that of the header that is right, or the highest of
-   all record heads with a right sum in any block of the log, whichever is higher; the flags are
-   those of the header that is right. If both are damaged the volume can be opened in the same way,
-   from epoch 0, but nothing is known about the flags: take it for a volume with flag 1.
-2. **The walk.** Begin at the first block of the log with sequence 0. A record *fits* if there is a
-   head whose mark, epoch and sequence are the expected ones, whose lengths agree and do not lead
-   out of the log, whose sum is right, and whose homes and pieces lie where they may. It *counts* if
-   besides all its images and all its pieces have their CRC-32. After one that counts, the next
-   begins behind its last image, with the next sequence. The first that does not count ends the
-   walk, as does the end of the log. What is behind it never happened.
+1. **The epoch.** Read both headers. If both are right, the one with the higher epoch counts. If one
+   of them is damaged it may be the one that counted. A record is only written when the header of
+   its epoch is on the disk, so the epoch is that of the header that is right, or the highest of all
+   whole record heads in any block of the log, whichever is higher; the flags are those of the
+   header that is right. If both are damaged the volume can be opened in the same way, from epoch 0,
+   but nothing is known about the flags: take it for a volume with flag 1.
+2. **The walk.** Begin at the first block of the log with sequence 0. A head is *whole* if its mark
+   and its sum are right, its lengths agree and do not lead out of the log, its homes and pieces lie
+   where they may, and the pieces have together no more bytes than the data part. A record *fits* if
+   there is a whole head with the expected epoch and sequence. It *counts* if besides all its images
+   and all its pieces have their CRC-32. (Two images with the same home, or two pieces with the same
+   byte, are the fault of a writer. A reader need not look for them, and takes the later image.)
+   After one that counts, the next begins behind its last image, with the next sequence. The first
+   that does not count ends the walk, as does the end of the log. What is behind it never happened.
 3. Each image of each record that counts replaces the block at its home, in the order of the
    records.
 
 That the first block of the log is cleared when an epoch begins (section 7.5, rule 6) is what makes
-this right when a header is damaged. If records of an epoch are at the beginning of the log, no later
-epoch has begun, and what they have may be newer than what is at the homes. If one has begun, the
-walk ends at once, and what is at the homes counts.
+this right when a header is damaged. If records of an epoch are at the beginning of the log, no
+later epoch has begun, and what they have may be newer than what is at the homes. If one has begun,
+the walk ends at once, and what is at the homes counts.
 
 A part that the disk *cannot read* is something else than one that is damaged: it may be there the
 next time, and what it has may have been synced. If that is a header, a block of the log or contents
 a record has the sum of, the volume can be opened with what could be read, but nothing must be
-written to it. A home that cannot be read does not matter if the log has an image of it.
+written to it. (If neither header is whole and one of them cannot be read, the driver does not open
+the volume.) A home that cannot be read does not matter if the log has an image of it.
 
 4. If there was a record that counts, or a header was damaged, or anything with the mark of a record
    is in the first block of the log, a writer now does what section 7.5 says about emptying the log:
@@ -452,22 +472,33 @@ On a volume whose log is empty, or with the images of the log in their places, a
 after every change:
 
 1. All sums and marks are right: both superblocks, which are otherwise the same; the journal header
-   that counts; every block of the maps; every node in use; every folder block and extent block that
-   a node leads to.
-2. Each node in use has its own number, kind 1 or 2, at most the bits 0 to 3 in its mode, and a
-   valid name (1 and 2 have none).
-3. The extents of each node have together `ceil(size / 4096)` blocks and lie in the data part. The
-   extent blocks have the right node, index and number of extents.
+   that counts, which has no flags; every block of the maps, with its index and its map; every node
+   in use; every folder block and extent block that a node leads to.
+2. Each node in use has its own number, kind 1 or 2, none but the four bits of section 6 in its
+   mode, and a valid name. The nodes 1 and 2 are in use, are folders, have no name and are their own
+   parents.
+3. The extents of each node have together `ceil(size / 4096)` blocks, none of them is empty, and
+   they lie in the data part. The first 14 are in the node. There are as many extent blocks as the
+   others take, and they have the right node, index and number of extents. The size of a folder is a
+   multiple of 4096.
 4. No block is used twice, and the bits of the block map are 1 for exactly the blocks that are in
-   use: by the volume itself, by extents, as extent blocks.
-5. Each node in use stands in exactly one place of a folder, that folder is its parent, and the hash
-   there is that of its name. No place leads to a node that is free. The bits of the node map are 1
-   for exactly the nodes in use and node 0. No folder has more than `N / 510 + 1` blocks, and the
-   attic has one at least.
+   use: by the volume itself, by extents, as extent blocks. The bits behind the last block are 1.
+5. Each node in use, but for 1 and 2, stands in exactly one place of a folder, that folder is its
+   parent, and the hash there is that of its name. The folder blocks name the folder they belong to.
+   No place leads to a node that is free, or to node 1 or 2. The bits of the node map are 1 for
+   exactly the nodes in use, node 0, and those behind the last node. No folder has more than
+   `N / 510 + 1` blocks, and the attic has one at least.
 6. The number of places taken in each folder block is right.
-7. From each node the parents lead to node 1, or to node 2 by way of something that is in the attic
-   itself.
+7. From each node the parents lead to node 1, but for node 2 and what is in the attic itself.
 8. No two names in a folder are the same (section 5.1), but for the attic.
+9. No node that is free by the node map, and that no folder leads to, says under a right sum that it
+   is of another kind than 0. A check need not look for this, for all free nodes would have to be
+   read, and most of the node table is free. It does not harm: the next use of the node overwrites
+   it. (The driver looks at all nodes when it has found something else, and sees those that are in
+   one block with a node in use.)
+
+A name of the volume that cannot be one, in a superblock with a right sum, is the fault of whoever
+made the volume. A reader shows what there is, and a check says nothing.
 
 ### 8.1 Putting a volume in order
 
@@ -510,10 +541,10 @@ removed after the repair, as ever.
    generation, then the one with the lower number;
 3. never to a folder for which the block does not say so. A folder loses nothing by that.
 
-**Nothing is written until all of this is decided.** If the disk cannot read something, or there is no
-free block or node for what has to be made again, the volume stays as it is. Only a part of the log
-that cannot be read is given up and overwritten with zeros, because what it had cannot be brought
-back by waiting.
+**Nothing is written until all of this is decided.** If the disk cannot read something, or there is
+no free block or node for what has to be made again, the volume stays as it is. Only a part of the
+log that cannot be read is given up and overwritten with zeros, because what it had cannot be
+brought back by waiting.
 
 **What is written goes through the log.** A repair whose images fit into the log is one record,
 which counts or does not. A longer one is several, after a header with flag 2. It can end after any
@@ -540,5 +571,5 @@ once the log was emptied.
 3. The superblock is written to block `B - 1` and block 0. Flush.
 
 The root folder belongs to the user who is named when the volume is made, with all four rights. The
-attic belongs to the system, with none. The rest of the volume is left as it is: nothing is read
-there before it was written.
+attic belongs to the system, with none. The rest of the volume is left as it is: nothing that is
+there counts before it was written, because no sum in it is right with the new volume id.
