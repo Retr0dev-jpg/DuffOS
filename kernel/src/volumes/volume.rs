@@ -136,6 +136,10 @@ impl Volume {
         let called = Called { first: &path, inside: &path };
         let (mut volume, name, units) = if part.content == Content::Duff {
             let volume = opening::open_duff(device, called)?;
+            // What could not be read is no damage if the disk was pulled out meanwhile.
+            if self.disk.is_gone() {
+                return Err(PULLED_OUT);
+            }
             if volume.superblock_restored() {
                 opening::log_superblock(called);
             }

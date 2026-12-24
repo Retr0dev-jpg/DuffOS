@@ -16,7 +16,7 @@ use duffos_fs::findings::Findings;
 use duffos_fs::FsError;
 use duffos_lang::{Word, shown, tf, tr};
 
-use super::{Volume, by_id};
+use super::{PULLED_OUT, Volume, by_id};
 use crate::fs;
 use crate::fs::open::{Called, log_findings};
 use crate::klog::{log_fail, log_info};
@@ -79,6 +79,8 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
             Some(mounted) => {
                 let mut say = |now| volume.progress.store(now, Ordering::Relaxed);
                 let (result, _) = mounted.change(|volume| volume.inspect(repair, &mut say));
+                // What could not be read is no damage if the disk was pulled out meanwhile.
+                let result = if volume.disk.is_gone() { Err(PULLED_OUT) } else { result };
                 // What it has found the one who has asked for it is told.
                 mounted.damage_is_told();
                 if let Ok(findings) = &result {
