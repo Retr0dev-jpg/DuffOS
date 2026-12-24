@@ -355,6 +355,11 @@ Settings
   System                  whether a stick is opened when it is plugged
                           in; a click on what the system says then shows
                           what is on it (see shell.txt)
+  Start                   what the next start of the computer does, and
+                          only that one: safe mode, the choices, the
+                          version before, or the computer's own settings.
+                          The list has what this computer can do; the
+                          command "reboot" does the same (see shell.txt)
   Users                   who uses the computer: see "Users" below
 
   What is set here is kept in the registry, under "system/"; the command
