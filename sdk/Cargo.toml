@@ -34,6 +34,8 @@ duffos-kcore = { path = "../crates/kcore" }
 duffos-lang = { path = "../crates/lang" }
 # Addresses, the state of the network and the words for it.
 duffos-net = { path = "../crates/net" }
+# The battery, the plug and the temperature, and the words for them.
+duffos-power = { path = "../crates/power" }
 # Fetching over HTTP: redirects, and going on with a file that came in part.
 duffos-fetch = { path = "../crates/fetch", optional = true }
 # HTTPS: the encrypted connection under it, and who is trusted.

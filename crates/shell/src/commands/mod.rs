@@ -127,6 +127,7 @@ COMMANDS {
     arp: ARP;
     netstat: NETSTAT;
     curl: CURL;
+    power: POWER;
     shutdown: REBOOT, SHUTDOWN;
 }
 /// The commands for files, and for the text that is in them or comes out of

@@ -1,8 +1,8 @@
 # Phase 7, step 6.7: the lid of a laptop. Closing it does nothing unless the registry says
 # so, and is in the log. The lid is asked how it is each time, for some say more than
 # once that it has moved. One that is closed at the start, on a desk with a screen of its
-# own, has not been closed when it says so. What the battery says has nobody listening
-# yet.
+# own, has not been closed when it says so. The battery has an event as well, which has
+# nothing to do with the lid.
 option features test-mirror,start-windows,crash-test
 option acpi-table laptop
 wait-serial "[  OK  ] Started the devices of the firmware (" 120
@@ -14,25 +14,26 @@ wait-serial "shell| Event 11 was reported." 20
 reject-serial "The lid was closed"
 monitor "o /b 0xe0 0"
 line "crash event 11"
-wait-serial "[ INFO ] The lid was opened" 20
+wait-aside "[ INFO ] The lid was opened" 20
 wait-serial "shell| Event 11 was reported." 20
 
 monitor "o /b 0xe0 1"
 line "crash event 11 3"
-wait-serial "[ INFO ] The lid was closed (nothing is done: system/power/lid)" 20
+wait-aside "[ INFO ] The lid was closed (nothing is done: system/power/lid)" 20
 wait-serial "shell| Event 11 was reported." 20
 monitor "o /b 0xe0 0"
 line "crash event 11"
-wait-serial "[ INFO ] The lid was opened" 20
+wait-aside "[ INFO ] The lid was opened" 20
 wait-serial "shell| Event 11 was reported." 20
 line "crash event 12"
-wait-serial "[ INFO ] The firmware reports \\_SB.BAT0 (0x80); DuffOS does nothing with it" 20
+wait-serial "shell| Event 12 was reported." 20
+reject-serial "DuffOS does nothing with it"
 
 line "reg set system/power/lid = shut down"
 wait-serial "shell? /> " 20
 monitor "o /b 0xe0 1"
 line "crash event 11"
-wait-serial "[ INFO ] The lid was closed (it shuts the computer down)" 20
+wait-aside "[ INFO ] The lid was closed (it shuts the computer down)" 20
 wait-serial "[  OK  ] Stopped ACPI events (8 since boot)" 60
 wait-exit 60
 reject-serial "[FAILED]"

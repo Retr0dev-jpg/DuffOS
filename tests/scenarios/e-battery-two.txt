@@ -1,0 +1,55 @@
+# Phase 7, step 6.9: two batteries, one of which counts in ampere-hours. Together they are
+# as full as what is in both is of what goes into both. The first one gives something that
+# cannot be used for a while, and the second is exchanged. The screen says that its
+# brightness can be changed and does not do it: nobody is offered that a second time.
+option features test-mirror,start-windows,crash-test
+option acpi-table batteries
+wait-serial "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new; at 100 %)" 120
+wait-serial "[  OK  ] Found battery BAT1 (SECOND, 20.5 Wh of 22.8 Wh when new; at 100 %)" 10
+wait-serial "[  OK  ] Found the brightness of the screen (" 10
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+
+# 25.6 of 51.3 Wh and all of 20.5 Wh are 64 %.
+monitor "o /b 0xe1 50"
+monitor "o /b 0xe0 0x12"
+line "power"
+wait-serial "shell| Runs from         the battery\nshell| Battery           64 %\nshell| BAT0              TESTBAT by DUFFOS: 51.3 Wh of 57.0 Wh when new\nshell| BAT1              SECOND: 20.5 Wh of 22.8 Wh when new\nshell| Brightness        75 %\n" 20
+wait-log "[ INFO ] The computer runs on its battery (64 %)" 10
+wait-serial "shell? /> " 20
+
+# The other one is taken out, and is not there any more in what the prompt says.
+monitor "o /b 0xe0 0x13"
+line "crash event 13"
+wait-aside "[ INFO ] Battery BAT1 was taken out" 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Battery           50 %\nshell| BAT0              TESTBAT by DUFFOS: 51.3 Wh of 57.0 Wh when new\nshell| Brightness" 20
+wait-serial "shell? /> " 20
+monitor "o /b 0xe0 0x12"
+line "crash event 13"
+wait-aside "[  OK  ] Found battery BAT1 (SECOND, 20.5 Wh of 22.8 Wh when new; at 100 %)" 20
+wait-serial "shell? /> " 20
+
+# Two numbers in place of four, for longer than a controller is busy.
+monitor "o /b 0xe0 0x16"
+line "crash event 12"
+wait-aside "[ WARN ] Battery BAT0 — it gives no usable values (it does not say how full it is)" 30
+wait-serial "shell? /> " 20
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new; at 50 %)" 20
+wait-serial "shell? /> " 20
+
+line "power /brightness 25"
+wait-aside "[ WARN ] The brightness of the screen — it was told to be at level 25 and is at 75; it is not offered any more" 20
+wait-serial "shell| power: this computer does not offer it" 10
+expect-monitor "i /b 0xe3" "= 0x19"
+wait-serial "shell? /> " 20
+line "power /brightness 25"
+wait-serial "shell| power: this computer does not offer it" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

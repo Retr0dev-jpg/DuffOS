@@ -1,0 +1,54 @@
+# Phase 7, step 6.9: the brightness of the screen of a laptop: with a command, with the
+# registry and with the keys of a keyboard that has some for it. The firmware has six
+# levels, and is told the nearest. What was chosen is there again after the next start,
+# whatever the firmware has made of it.
+option features test-mirror,start-windows,crash-test
+option acpi-table laptop
+option usb-lab nkro-keyboard
+option qemu -machine i8042=off
+wait-serial "[  OK  ] Found the brightness of the screen (\\_SB.PCI0.GFX0.LCD0: 6 levels; at 80 %)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+usb-lab type "power /brightness 55\n"
+wait-serial "shell| Brightness        60 %\nshell? /> " 20
+expect-monitor "i /b 0xe3" "= 0x3c"
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 60; saved to" 10
+usb-lab type "power /brightness 101\n"
+wait-serial "shell| power: \"101\" is no number from 0 to 100 (usage: power [/brightness <0 to 100>])\n" 20
+wait-serial "shell? /> " 20
+
+# Each press is one level. At the end it stays where it is.
+usb-lab key brightnessdown
+wait-serial "desktop| key for the computer: BrightnessDown" 10
+usb-lab key brightnessdown
+usb-lab key brightnessdown
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 10; saved to" 20
+expect-monitor "i /b 0xe3" "= 0x0a"
+usb-lab key brightnessdown
+usb-lab key brightnessup
+wait-aside "[  OK  ] Changed registry (system/power/brightness = 20; saved to" 20
+expect-monitor "i /b 0xe3" "= 0x14"
+
+usb-lab type "reg set system/power/brightness = 40\n"
+wait-serial "shell? /> " 20
+usb-lab type "power\n"
+wait-serial "shell| Brightness        40 %\n" 20
+expect-monitor "i /b 0xe3" "= 0x28"
+usb-lab type "reg set system/power/brightness = dark\n"
+wait-serial "system/power/brightness = dark is not a number from 0 to 100 or automatic" 20
+wait-serial "shell? /> " 20
+usb-lab type "reg set system/power/brightness = 20\n"
+wait-serial "shell? /> " 20
+usb-lab type "reboot\n"
+wait-serial "Restarting: writing" 60
+monitor "o /b 0xe3 100"
+wait-serial "[  OK  ] Found the brightness of the screen (\\_SB.PCI0.GFX0.LCD0: 6 levels; at 100 %)" 120
+wait-serial "shell? /> " 120
+expect-monitor "i /b 0xe3" "= 0x14"
+usb-lab type "power\n"
+wait-serial "shell| Brightness        20 %\n" 20
+wait-serial "shell? /> " 20
+usb-lab type "shutdown\n"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

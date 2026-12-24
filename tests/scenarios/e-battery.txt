@@ -1,0 +1,75 @@
+# Phase 7, step 6.9: the battery of a laptop, from the plug that is pulled out to the last
+# per cent. The user hears of it at 10, at 5 and at 3 per cent. There the computer is shut
+# down, and whoever has work that is not saved is asked about it first. Nobody answers here:
+# at 1 per cent it goes off without an answer, and its volume is in order all the same.
+# In between somebody takes the battery out and puts it in again.
+option features test-mirror,start-windows,crash-test
+option acpi-table laptop
+wait-serial "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new, 123 charges; at 100 %)" 120
+wait-serial "[ INFO ] The computer is plugged in (its battery is at 100 %)" 10
+wait-serial "[  OK  ] Found thermal zone THM0 (40.0 degrees; critical at 100.0)" 10
+wait-serial "[  OK  ] Found the brightness of the screen (\\_SB.PCI0.GFX0.LCD0: 6 levels; at 80 %)" 10
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+
+line "power"
+wait-serial "shell| Runs from         the plug\nshell| Battery           100 %, plugged in\nshell| BAT0              TESTBAT by DUFFOS: 51.3 Wh of 57.0 Wh when new, 123 charges\nshell| Brightness        80 %\nshell| Lid               open\nshell| Temperature       40 degrees, too hot from 100 on\n" 20
+
+# It gives 15.39 W, so 87 % of 51.3 Wh last for 2 h 55 min. That is not said before a
+# minute has passed.
+monitor "o /b 0xe1 87"
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "[ INFO ] The computer runs on its battery (87 %)" 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Runs from         the battery\nshell| Battery           87 %\n" 20
+wait-serial "shell? /> " 20
+
+# It is taken out: the computer runs from its plug. Then it is put in again.
+monitor "o /b 0xe0 4"
+line "crash event 12"
+wait-aside "[ INFO ] Battery BAT0 was taken out" 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Runs from         the plug\nshell| Brightness        80 %\n" 20
+wait-serial "shell? /> " 20
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "[  OK  ] Found battery BAT0 (TESTBAT by DUFFOS, 51.3 Wh of 57.0 Wh when new, 123 charges; at 87 %)" 20
+wait-aside "[ INFO ] The computer runs on its battery (87 %)" 20
+wait-serial "shell? /> " 20
+
+# One number alone could be wrong. The second one that says the same comes a moment later.
+monitor "o /b 0xe1 10"
+line "crash event 12"
+wait-aside "[ WARN ] The battery is at 10 %" 40
+wait-aside "desktop| notice: The battery is at 10 %. Plug the computer in." 10
+line "notepad"
+wait-serial "Started notepad (window 3)" 20
+wait-log "desktop| focus 3" 10
+type "Not saved yet"
+wait-serial "notepad| title: *Untitled - Notepad" 10
+
+# Every other number is asked for by itself, twice a minute.
+monitor "o /b 0xe1 5"
+wait-serial "[ WARN ] The battery is at 5 %: it is almost empty" 90
+wait-serial "desktop| notice: The battery is almost empty. Plug the computer in." 10
+monitor "o /b 0xe1 3"
+wait-serial "[ WARN ] The battery is at 3 %: the computer is shut down" 60
+wait-serial "[ INFO ] Power-off requested; shutting down" 10
+wait-serial "holds unsaved work; asking the user what to do with it" 10
+wait-serial "dialog| Unsaved changes" 10
+wait-idle
+shot e-battery
+monitor "o /b 0xe1 1"
+wait-serial "[ WARN ] The battery is at 1 %: the computer is shut down now, whatever is not saved" 20
+wait-serial "[ WARN ] Shutdown — it cannot wait: nobody is asked about unsaved work any more" 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped ACPI events (4 since boot)" 30
+wait-serial "[  OK  ] Stopped looking after the battery and the temperatures (read since boot: " 10
+wait-exit 60
+reject-serial "Shutdown cancelled"
+reject-serial "The battery is at 87 %"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -488,3 +488,18 @@
 "Local" = "Locale"
 "Remote" = "Remoto"
 "No program has a socket open." = "Nessun programma ha un socket aperto."
+
+# --- The power: the command "power" -----------------------------------------------
+
+"[/brightness <0 to 100>]" = "[/brightness <da 0 a 100>]"
+"show the battery; change the screen's brightness" = "mostra la batteria; cambia la luminosità"
+"Runs from" = "Alimentazione"
+"the plug" = "dalla presa"
+"the battery" = "dalla batteria"
+"Lid" = "Coperchio"
+"open|lid" = "aperto"
+"closed|lid" = "chiuso"
+"{made}: {contents}" = "{made}: {contents}"
+"{now}, too hot from {critical} on" = "{now}, troppi da {critical} in su"
+"\"{text}\" is no number from 0 to 100" = "\"{text}\" non è un numero da 0 a 100"
+"a number from 0 to 100 is missing" = "manca un numero da 0 a 100"

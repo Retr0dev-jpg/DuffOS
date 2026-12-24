@@ -1,0 +1,49 @@
+# Phase 7, step 6.9: a computer that stands on a desk. It is plugged in and has no battery,
+# and nobody says that it runs on one. Its fans go as the tables want it: one from 60
+# degrees on, both from 80 on, and off again when it is well below that. At 101 degrees the
+# computer is switched off. A zone that says something impossible is not believed, and the
+# brightness of a screen that was never built in is not offered.
+option features test-mirror,start-windows,crash-test
+option acpi-table plug
+wait-serial "[ INFO ] No battery found; the computer runs from its plug" 120
+wait-serial "[  OK  ] Found thermal zone THM0 (40.0 degrees; critical at 100.0)" 10
+wait-serial "[ WARN ] Thermal zone THM1 — it gives no temperature that can be true" 10
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+line "power"
+wait-serial "shell| Runs from         the plug\nshell| Temperature       40 degrees, too hot from 100 on\nshell? /> " 20
+
+monitor "o /b 0xe2 65"
+line "crash event 12"
+wait-aside "[ INFO ] Fan FAN1 is switched on" 20
+wait-serial "shell? /> " 20
+expect-monitor "i /b 0xe1" "= 0x02"
+monitor "o /b 0xe2 85"
+line "crash event 12"
+wait-aside "[ INFO ] Fan FAN0 is switched on" 20
+wait-serial "shell? /> " 20
+expect-monitor "i /b 0xe1" "= 0x03"
+# 79 is not well below 80, and 70 is.
+monitor "o /b 0xe2 79"
+line "crash event 12"
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Temperature       79 degrees, too hot from 100 on\nshell? /> " 20
+expect-monitor "i /b 0xe1" "= 0x03"
+monitor "o /b 0xe2 70"
+# Nothing is reported this time: the zone wants to be asked every ten seconds.
+wait-serial "[ INFO ] Fan FAN0 is switched off" 40
+expect-monitor "i /b 0xe1" "= 0x02"
+
+monitor "o /b 0xe2 101"
+line "crash event 12"
+wait-aside "[ WARN ] Thermal zone THM0 — it is too hot (101.0 degrees; critical at 100.0); the computer is shut down" 20
+wait-aside "desktop| notice: The computer is too hot. The computer is shut down." 10
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "THM1 — it gives no temperature that can be true\n[ WARN ]"
+reject-serial "Found the brightness"
+reject-serial "Found thermal zone THM1"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

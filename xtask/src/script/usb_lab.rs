@@ -23,8 +23,8 @@
 //! usb-lab key <name>            press a key of the keyboard, by the names of the step
 //!                               `key` (it has no number pad), and by volumeup,
 //!                               volumedown, audiomute, audioplay, audiostop,
-//!                               audionext, audioprev. Several joined with "-" go down
-//!                               in the same moment
+//!                               audionext, audioprev, brightnessup, brightnessdown.
+//!                               Several joined with "-" go down in the same moment
 //! usb-lab key <name> down | up  press them and leave them down, or let them go
 //! usb-lab type "<text>"         type text on it, on a keyboard with the layout of the
 //!                               step `keyboard`

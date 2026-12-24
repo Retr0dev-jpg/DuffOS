@@ -57,6 +57,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_lang::tr;
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
 
@@ -216,6 +217,20 @@ pub trait Env {
     /// Every socket of every program.
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
         Err(NetError::NoNetwork)
+    }
+
+    // The power. An environment that says nothing about it knows nothing.
+
+    /// How things stand with the power, read just now, and each battery that is
+    /// in the computer.
+    fn power(&mut self) -> (duffos_power::Status, Vec<duffos_power::Battery>) {
+        Default::default()
+    }
+
+    /// Makes the screen so bright, in per cent of the brightest. The error is a
+    /// sentence that says why it is not.
+    fn set_brightness(&mut self, _percent: u8) -> Result<(), String> {
+        Err(tr("this computer does not offer it").into())
     }
 
     /// Lets this much time pass.

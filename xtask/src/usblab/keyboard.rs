@@ -127,6 +127,8 @@ const NAMED: &[(&str, Key)] = &[
     ("audiomute", Key::Media(0xE2)),
     ("volumeup", Key::Media(0xE9)),
     ("volumedown", Key::Media(0xEA)),
+    ("brightnessup", Key::Media(0x6F)),
+    ("brightnessdown", Key::Media(0x70)),
 ];
 
 /// The lights, in the order of their bits.

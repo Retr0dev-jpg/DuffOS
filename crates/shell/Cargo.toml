@@ -14,6 +14,8 @@ duffos-calc = { path = "../calc" }
 duffos-lang = { path = "../lang" }
 # Addresses, and the state of the network in words.
 duffos-net = { path = "../net" }
+# The battery and the rest of the power in words, for the command power.
+duffos-power = { path = "../power" }
 
 [dev-dependencies]
 # Only formats the FAT32 volume the command tests run on.
