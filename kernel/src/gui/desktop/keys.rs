@@ -9,7 +9,7 @@ use super::menus::DO_TASK_MANAGER;
 use crate::acpi::devices;
 use crate::gui::window::{Media, WindowEvent};
 use crate::input::Control;
-use crate::{apps, audio, settings};
+use crate::{apps, audio, settings, users};
 
 impl Desktop {
     /// A key that is there for the whole computer, whatever window has the
@@ -140,7 +140,8 @@ impl Desktop {
 
     /// A key while the system key is held: the arrows put the window that
     /// has the keyboard into a place on the screen, D shows the desktop, N the
-    /// list of the notices, and the space bar changes the layout of the keyboard.
+    /// list of the notices, L locks the screen, and the space bar changes the layout of the
+    /// keyboard.
     fn system_combination(&mut self, event: KeyEvent) {
         // With Shift, Ctrl or Alt as well it is another combination.
         if event.modifiers != Modifiers::default() {
@@ -158,6 +159,10 @@ impl Desktop {
                 self.show_desktop();
             }
             Key::Character('n') => self.toggle_history(true),
+            // Without accounts there is nobody to be locked out.
+            Key::Character('l') => {
+                users::session::lock();
+            }
             // The sign in the taskbar says which layout it is now.
             Key::Character(' ') if settings::change_layout() => self.read_signs(),
             _ => {}

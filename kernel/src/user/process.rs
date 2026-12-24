@@ -7,7 +7,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
 use core::ops::Range;
-use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_abi::Error;
 use duffos_abi::layout::STACK_BYTES;
@@ -234,7 +234,7 @@ pub(super) struct Children {
 pub struct Process {
     /// The number of the program. No other program had it since boot.
     pub(super) id: u32,
-    /// The path of its file.
+    /// The path of its file, as it is shown.
     pub(super) file: String,
     /// The name the program gives itself, or that of its file.
     pub(super) name: String,
@@ -243,6 +243,9 @@ pub struct Process {
     pub(super) registry_id: String,
     /// It was started from the folder of the system's own programs.
     pub(super) system: bool,
+    /// The number of the administrator who has allowed it to change what is not the user's
+    /// alone, plus one; zero as long as nobody has. It holds until the program ends.
+    pub(super) allowed_by: AtomicU32,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
     /// It draws the background of the screen.
@@ -308,7 +311,18 @@ impl Process {
         self.system
     }
 
-    /// The path of its file.
+    /// The administrator who has said that the program may change what is not the user's
+    /// alone, if one has ([`crate::rights::elevate`]).
+    pub fn allowed_by(&self) -> Option<u16> {
+        self.allowed_by.load(Ordering::Acquire).checked_sub(1).map(|number| number as u16)
+    }
+
+    /// From now on the program may, because the administrator with this number says so.
+    pub fn allow(&self, administrator: u16) {
+        self.allowed_by.store(u32::from(administrator) + 1, Ordering::Release);
+    }
+
+    /// The path of its file, as it is shown.
     pub fn file(&self) -> &str {
         &self.file
     }
@@ -331,7 +345,7 @@ impl Process {
     /// The id that names the program's own branch of the registry. It is
     /// the program's own word: nothing checks that no other program uses
     /// the same.
-    pub(super) fn registry_id(&self) -> &str {
+    pub fn registry_id(&self) -> &str {
         &self.registry_id
     }
 
@@ -363,7 +377,7 @@ impl Process {
 
     /// Keeps the words that go with the error that the calling thread of the program is about to
     /// be told of. Each has its own: what one of them is told is not what another one asked.
-    pub(super) fn set_detail(&self, words: fmt::Arguments<'_>) {
+    pub fn set_detail(&self, words: fmt::Arguments<'_>) {
         if let Some(thread) = self.calling() {
             thread.set_detail(words);
         }

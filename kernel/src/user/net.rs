@@ -16,7 +16,7 @@ use duffos_net::Ipv4;
 use super::Process;
 use super::access::{check, copy_out, records_out, text_in};
 use crate::net::{self, ClockNow, address, names, sockets};
-use crate::room;
+use crate::{rights, room};
 
 /// The most bytes one call hands to a connection or takes from one. A
 /// program that has more calls again.
@@ -115,7 +115,8 @@ pub(super) fn info(process: &Process, buffer: u64) -> Result<u64, Error> {
 
 /// Asks the DHCP server anew, or gives the address back.
 pub(super) fn control(process: &Process, what: u64) -> Result<u64, Error> {
-    system_only(process)?;
+    // The address is that of the whole computer.
+    rights::administrator(process)?;
     let stop = || stopped(process);
     match what {
         abi::RENEW => address::renew(&stop)?,

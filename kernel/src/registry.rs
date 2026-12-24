@@ -16,8 +16,21 @@
 //!   the volume is synced, so that a power cut does not take the change back.
 //!   An error from the disk leaves the change in use and says so.
 //! * Whoever depends on a value asks [`read`] for it, or waits for a change
-//!   with [`wait_for_change`]. The kernel's own view of the system's branch
-//!   is [`crate::settings`], which is told after every change to it.
+//!   with [`wait_for_change`]. The kernel's own view of the system's branch, and of
+//!   what the user has set otherwise, is [`crate::settings`], which is told after every
+//!   change to them.
+//!
+//! # Whose values
+//!
+//! Some branches are the computer's, and some belong to whoever uses it
+//! ([`key::is_personal`]). On a computer without accounts all of them are in the one
+//! folder. Each user has a folder of his own for the others, and they are in the
+//! registry only while he is signed in: [`load_user`] reads them, [`unload_user`] forgets
+//! them. While somebody becomes the first user, or the last one goes, the files move
+//! ([`while_moving`]) and the values stay what they are.
+//!
+//! Who may read and change what is not looked at here: the calls of programs ask
+//! [`crate::rights`] first.
 //!
 //! A branch that holds nothing has no file, and a volume on which nothing
 //! was ever set has no folder for the registry.
@@ -29,13 +42,13 @@ use core::fmt::{self, Write as _};
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use duffos_fs::{FsError, Metadata, WriteMode};
-use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, Who, key, old_settings};
+use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, system};
 
 use crate::klog::{MAX_LINE, log_ok, log_warn};
 use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
 use crate::util::FixedString;
-use crate::{apps, fs, settings, task, time};
+use crate::{apps, fs, settings, task, time, users};
 
 /// The folder for what belongs to the system itself.
 const SYSTEM_FOLDER: &str = "/System";
@@ -56,23 +69,33 @@ const WAIT_STEP_MS: u64 = 20;
 pub const FOREVER: u64 = duffos_abi::FOREVER;
 
 static REGISTRY: Mutex<Registry> = Mutex::new("registry", Registry::new());
-/// Held while the text of a branch goes to the disk, so that of two changes
-/// to one branch the later one is written last.
-static WRITING: Mutex<()> = Mutex::new("registry-file", ());
+/// Where the branches are of whoever uses the computer. Held while the text of a branch goes
+/// to the disk, so that of two changes to one branch the later one is written last.
+static WRITING: Mutex<Whose> = Mutex::new("registry-file", Whose::Everybody);
 /// The branches whose last change is not on the disk.
 static UNSAVED: Mutex<Vec<String>> = Mutex::new("registry-unsaved", Vec::new());
 /// Counts the changes since boot.
 static CHANGES: AtomicUsize = AtomicUsize::new(0);
 
-/// The file a branch is stored in.
-fn file_of(branch: &str) -> String {
-    format!("{FOLDER}/{}", key::file_of_branch(branch))
+/// Whose the personal branches are that the registry has.
+pub enum Whose {
+    /// Of everybody: there are no accounts, and they are beside the others.
+    Everybody,
+    /// Of nobody: there are users, and none is signed in. There is no place for them.
+    Nobody,
+    /// Of a user, who has them in this folder.
+    User(String),
 }
 
-/// Where the text of a branch is written before it takes the place of the
-/// file.
-fn unfinished_of(branch: &str) -> String {
-    format!("{FOLDER}/{branch}{UNFINISHED_ENDING}")
+impl Whose {
+    /// The folder with the file of a branch.
+    fn folder_of(&self, branch: &str) -> Option<&str> {
+        match self {
+            Whose::User(folder) if key::is_personal(branch) => Some(folder),
+            Whose::Nobody if key::is_personal(branch) => None,
+            _ => Some(FOLDER),
+        }
+    }
 }
 
 fn found(path: &str) -> Result<Option<Metadata>, FsError> {
@@ -149,28 +172,36 @@ fn remove_if_there(path: &str) -> Result<(), FsError> {
     }
 }
 
-/// Writes the text of a branch to the disk as the registry holds it now.
-fn save(branch: &str) -> Result<(), FsError> {
-    let _writing = WRITING.lock();
+/// Writes the text of a branch to the disk as the registry holds it now. `path` is told
+/// which file that is.
+fn save(branch: &str, path: &mut String) -> Result<(), FsError> {
+    save_for(&WRITING.lock(), branch, path)
+}
+
+fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsError> {
+    let folder = whose.folder_of(branch).ok_or(FsError::NotFound)?;
+    *path = format!("{folder}/{}", key::file_of_branch(branch));
     let (text, values) = {
         let registry = REGISTRY.lock();
         (room::text(|text| registry.write_branch(branch, text))?, registry.count_in(branch))
     };
-    let path = file_of(branch);
     if values == 0 {
-        remove_if_there(&path)?;
+        remove_if_there(path)?;
         return fs::sync();
     }
-    make_folder(SYSTEM_FOLDER)?;
-    make_folder(FOLDER)?;
+    // That of a user is there from the moment in which he was made one.
+    if folder == FOLDER {
+        make_folder(SYSTEM_FOLDER)?;
+        make_folder(FOLDER)?;
+    }
     if branch.starts_with(key::APPS) {
-        make_folder(&format!("{FOLDER}/{}", key::APPS))?;
+        make_folder(&format!("{folder}/{}", key::APPS))?;
     }
     // Beside the file first, whole; then in its place. Whenever the power
     // goes there is the old text, or the new one, or both.
-    let unfinished = unfinished_of(branch);
+    let unfinished = format!("{folder}/{branch}{UNFINISHED_ENDING}");
     fs::write(&unfinished, text.as_bytes(), WriteMode::Replace)?;
-    fs::replace(&unfinished, &path)?;
+    fs::replace(&unfinished, path)?;
     fs::sync()
 }
 
@@ -179,8 +210,8 @@ fn save(branch: &str) -> Result<(), FsError> {
 /// names the change for the log.
 fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     CHANGES.fetch_add(1, Ordering::Relaxed);
-    let stored = save(branch);
-    let path = file_of(branch);
+    let mut path = String::new();
+    let stored = save(branch, &mut path);
     {
         let mut unsaved = UNSAVED.lock();
         unsaved.retain(|other| other != branch);
@@ -196,8 +227,10 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
         Ok(()) => {}
         Err(error) => log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})"),
     }
-    if branch == key::SYSTEM {
+    if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();
+    }
+    if branch == key::SYSTEM {
         // The programs of the Menu are named in the same branch.
         apps::registry_changed();
         // So are the settings of the network.
@@ -230,23 +263,28 @@ pub fn list(key: &str) -> Option<Vec<Entry>> {
     Some(list)
 }
 
-/// Everything at or below `prefix` as a text, with a line for each value.
-pub fn lines(prefix: &str) -> Result<Result<String, NoMemory>, KeyError> {
+/// Everything at or below `prefix` that whoever asks `may_read`, as a text with a line for each value.
+pub fn lines(prefix: &str, may_read: &dyn Fn(&str) -> bool) -> Result<Result<String, NoMemory>, KeyError> {
     let registry = REGISTRY.lock();
-    let mut found = registry.list(prefix)?;
+    let mut found = registry.list(prefix)?.filter(|entry| may_read(&entry.key));
     Ok(room::text(|text| found.try_for_each(|entry| writeln!(text, "{} = {}", entry.key, entry.value))))
 }
 
-/// Stores `value` at `key` for `who`.
-pub fn write(key: &str, value: Value, who: Who<'_>) -> Result<Written, Error> {
+/// Adds to a line of the log that `value` was stored at `key`, a normalized one. The log is there
+/// for whoever sits before the computer: what a user has set, and what is secret, is not told
+/// in it. What is too long for a line is left out.
+fn tell(line: &mut FixedString<MAX_LINE>, key: &str, value: &Value) {
+    let _ = match key::place(key) {
+        Ok((branch, _)) if [key::USER, key::SECRET].contains(&branch.as_str()) => line.write_str(key),
+        _ => write!(line, "{key} = {value}"),
+    };
+}
+
+/// Stores `value` at `key`.
+pub fn write(key: &str, value: Value) -> Result<Written, Error> {
     let key = key::normalize(key)?;
-    key::place(&key)?;
-    if !model::may_write(&key, who) {
-        return Err(Error::NotAllowed);
-    }
     let mut what = FixedString::<MAX_LINE>::new();
-    // What is too long for a line of the log is left out.
-    let _ = write!(what, "{key} = {value}");
+    tell(&mut what, &key, &value);
     let (change, branch) = REGISTRY.lock().set(&key, value)?;
     let stored = match change {
         Change::Unchanged => Ok(()),
@@ -255,38 +293,43 @@ pub fn write(key: &str, value: Value, who: Who<'_>) -> Result<Written, Error> {
     Ok(Written { change, stored })
 }
 
-/// Stores values that belong together, all in the branch of the system: they
-/// come into use and go to the disk as one change, and no power cut leaves one
-/// of them without the others. `what` names the change for the log.
+/// Stores settings that belong together, by their keys for the whole computer: as those of
+/// the user, if there is one ([`key_to_write`]), else as those of the computer. They come
+/// into use and go to the disk as one change, and no power cut leaves one of them without
+/// the others.
 pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
     let mut what = FixedString::<MAX_LINE>::new();
-    for (index, (key, value)) in values.iter().enumerate() {
-        let _ = write!(what, "{}{key} = {value}", if index == 0 { "" } else { ", " });
-    }
-    let mut new = false;
-    {
-        let mut registry = REGISTRY.lock();
-        for (key, value) in values {
-            let (change, _) = registry.set(key, value.clone())?;
-            new |= change != Change::Unchanged;
+    let mut new = None;
+    for (key, value) in values {
+        let key = key_to_write(key);
+        if !what.as_str().is_empty() {
+            let _ = what.write_str(", ");
+        }
+        tell(&mut what, &key, value);
+        let (change, branch) = REGISTRY.lock().set(&key, value.clone())?;
+        if change != Change::Unchanged {
+            new = Some(branch);
         }
     }
-    if new {
+    if let Some(branch) = new {
         // What cannot be written to the disk is in use all the same, and the log
         // has said so.
-        let _ = changed(key::SYSTEM, what.as_str());
+        let _ = changed(&branch, what.as_str());
     }
     Ok(())
 }
 
-/// Takes the value at `key` away for `who`. `Ok(None)` if there was none;
-/// otherwise whether the change is on the disk.
-pub fn remove(key: &str, who: Who<'_>) -> Result<Option<Result<(), FsError>>, Error> {
+/// Where a setting is to be written that has this key for the whole computer: to what the
+/// user has for himself, if somebody is signed in and it is a matter of taste.
+pub fn key_to_write(key: &str) -> String {
+    let is_of_a_user = matches!(*WRITING.lock(), Whose::User(_));
+    system::personal(key).filter(|_| is_of_a_user).unwrap_or_else(|| String::from(key))
+}
+
+/// Takes the value at `key` away. `Ok(None)` if there was none; otherwise whether the
+/// change is on the disk.
+pub fn remove(key: &str) -> Result<Option<Result<(), FsError>>, Error> {
     let key = key::normalize(key)?;
-    key::place(&key)?;
-    if !model::may_write(&key, who) {
-        return Err(Error::NotAllowed);
-    }
     let removed = REGISTRY.lock().remove(&key)?;
     Ok(removed.map(|branch| changed(&branch, &format!("{key} removed"))))
 }
@@ -331,11 +374,9 @@ pub fn wait_for_change(prefix: &str, since: u64, timeout_ms: u64, stop: &dyn Fn(
 }
 
 /// Deals with the texts that changes which were cut short have left beside
-/// the files of the registry, in one folder of it. `inside` is the path of
-/// the folder below [`FOLDER`], with a `/` at its end, or nothing.
-fn clear_unfinished(inside: &str) {
-    let folder = format!("{FOLDER}/{inside}");
-    let Ok(entries) = fs::list(folder.trim_end_matches('/')) else {
+/// the files of the registry, in this folder.
+fn clear_unfinished(folder: &str) {
+    let Ok(entries) = fs::list(folder) else {
         return;
     };
     for entry in entries.iter().filter(|entry| !entry.is_dir) {
@@ -344,8 +385,8 @@ fn clear_unfinished(inside: &str) {
         if name.is_empty() || !ending.eq_ignore_ascii_case(UNFINISHED_ENDING) {
             continue;
         }
-        let unfinished = format!("{folder}{}", entry.name);
-        let file = format!("{folder}{name}{}", key::FILE_ENDING);
+        let unfinished = format!("{folder}/{}", entry.name);
+        let file = format!("{folder}/{name}{}", key::FILE_ENDING);
         // The file it was to replace is still there: the old text counts,
         // because nobody knows how far the new one got.
         let whole = match found(&file) {
@@ -405,7 +446,7 @@ fn take_over_old_settings() {
         ignored => format!("; {ignored} lines that say nothing were passed over"),
     };
     let values_word = if values == 1 { "value" } else { "values" };
-    match save(key::SYSTEM) {
+    match save(key::SYSTEM, &mut String::new()) {
         Ok(()) => match fs::remove(OLD_SETTINGS_FILE) {
             Ok(()) => log_ok!(
                 "Took over the settings of DuffOS 0.3 ({OLD_SETTINGS_FILE}: {values} {values_word} are in {SYSTEM_FILE} now{passed_over}; the old file is removed)"
@@ -420,65 +461,147 @@ fn take_over_old_settings() {
     }
 }
 
-/// Reads one branch from its file. Returns the lines that were passed
-/// over, or `None` if the branch has no file.
-fn load_branch(branch: &str) -> Option<usize> {
-    let path = file_of(branch);
+/// Reads one branch from its file in this folder, if it has one. Returns how many lines were
+/// passed over.
+fn load_branch(folder: &str, branch: &str) -> usize {
+    let path = format!("{folder}/{}", key::file_of_branch(branch));
     match read_text(&path) {
-        Ok(Some(text)) => Some(REGISTRY.lock().load_branch(branch, &text).ignored),
-        Ok(None) => None,
+        Ok(Some(text)) => REGISTRY.lock().load_branch(branch, &text).ignored,
+        Ok(None) => 0,
         Err(error) => {
             log_warn!("Registry — {path} cannot be read ({error}); what it holds is not in use");
-            None
+            0
         }
     }
 }
 
+/// Reads the branches of whoever uses the computer from this folder. Returns how many lines
+/// were passed over.
+fn load_personal(folder: &str) -> usize {
+    let mut ignored = load_branch(folder, key::TYPES) + load_branch(folder, key::USER);
+    for entry in fs::list(&format!("{folder}/{}", key::APPS)).unwrap_or_default() {
+        let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
+        if let Some(branch) = branch.filter(|_| !entry.is_dir) {
+            ignored += load_branch(folder, &branch);
+        }
+    }
+    ignored
+}
+
+/// What the registry holds now, in words for the log.
+fn contents(folder: &str, ignored: usize) -> String {
+    let (branches, values) = {
+        let registry = REGISTRY.lock();
+        (registry.branches().len(), registry.len())
+    };
+    let passed_over = match ignored {
+        0 => String::new(),
+        1 => String::from("; 1 line that says nothing was passed over"),
+        ignored => format!("; {ignored} lines that say nothing were passed over"),
+    };
+    format!(
+        "{folder}: {branches} {}, {values} {}{passed_over}",
+        if branches == 1 { "branch" } else { "branches" },
+        if values == 1 { "value" } else { "values" }
+    )
+}
+
 /// Reads the registry from the volume. Called once at boot, after the file
 /// system service has started; without a file system nothing is stored, and
-/// everybody gets the values that hold when nothing is set.
+/// everybody gets the values that hold when nothing is set. On a computer with accounts
+/// those of a user are read when he signs in.
 pub fn load() {
     if let Err(error) = found(SYSTEM_FOLDER) {
         log_warn!("Registry — {FOLDER} cannot be read ({error}); nothing is stored, and the defaults are in use");
         settings::refresh();
         return;
     }
-    let apps = format!("{}/", key::APPS);
-    clear_unfinished("");
-    clear_unfinished(&apps);
+    clear_unfinished(FOLDER);
     take_over_old_settings();
-
-    let mut ignored = 0;
-    for branch in [key::SYSTEM, key::TYPES] {
-        ignored += load_branch(branch).unwrap_or(0);
+    let mut ignored = load_branch(FOLDER, key::SYSTEM) + load_branch(FOLDER, key::SECRET);
+    if users::has_accounts() {
+        *WRITING.lock() = Whose::Nobody;
+    } else {
+        clear_unfinished(&format!("{FOLDER}/{}", key::APPS));
+        ignored += load_personal(FOLDER);
     }
-    if let Ok(entries) = fs::list(&format!("{FOLDER}/{}", key::APPS)) {
-        for entry in entries.iter().filter(|entry| !entry.is_dir) {
-            if let Some(branch) = key::branch_of_file(&format!("{apps}{}", entry.name)) {
-                ignored += load_branch(&branch).unwrap_or(0);
+    if REGISTRY.lock().is_empty() && ignored == 0 {
+        log_ok!("Started registry (nothing is stored yet; the defaults are in use)");
+    } else {
+        log_ok!("Started registry ({})", contents(FOLDER, ignored));
+    }
+    if !users::has_accounts() {
+        settle();
+    }
+    settings::refresh();
+}
+
+/// Reads what is in the registry for a user, who has it in `folder`. He signs in.
+pub fn load_user(folder: &str) {
+    clear_unfinished(folder);
+    clear_unfinished(&format!("{folder}/{}", key::APPS));
+    let ignored = load_personal(folder);
+    *WRITING.lock() = Whose::User(String::from(folder));
+    log_ok!("Read the settings of the user ({})", contents(folder, ignored));
+    settings::refresh();
+}
+
+/// Forgets what the registry has of a user. He has signed out.
+pub fn unload_user() {
+    {
+        let mut whose = WRITING.lock();
+        save_what_is_not(&whose);
+        let branches = REGISTRY.lock().branches();
+        for branch in branches.iter().filter(|branch| key::is_personal(branch)) {
+            REGISTRY.lock().remove_branch(branch);
+        }
+        *whose = Whose::Nobody;
+    }
+    UNSAVED.lock().retain(|branch| !key::is_personal(branch));
+    settings::refresh();
+}
+
+/// Lets `f` move the files of the personal branches, with nobody who writes one meanwhile. It
+/// is told whose they are, and says whose they are afterwards. The values stay as they are.
+pub fn while_moving<T>(f: impl FnOnce(Whose) -> (T, Whose)) -> T {
+    let mut whose = WRITING.lock();
+    save_what_is_not(&whose);
+    let before = core::mem::replace(&mut *whose, Whose::Nobody);
+    let (result, after) = f(before);
+    *whose = after;
+    result
+}
+
+/// Tries once more to write the personal branches that could not be written.
+fn save_what_is_not(whose: &Whose) {
+    let unsaved = UNSAVED.lock().clone();
+    for branch in unsaved.iter().filter(|branch| key::is_personal(branch)) {
+        if save_for(whose, branch, &mut String::new()).is_ok() {
+            UNSAVED.lock().retain(|other| other != branch);
+        }
+    }
+}
+
+/// Without accounts there is one user, and what he has set is what holds for the computer. So
+/// what the last user had for himself becomes that: programs look for the settings there, and
+/// a value for nobody would hide what they change.
+pub fn settle() {
+    let of_the_user = list(key::USER).unwrap_or_default();
+    let mut settled = false;
+    for Entry { key, value } in of_the_user {
+        if let Some(common) = system::common(&key) {
+            let mut registry = REGISTRY.lock();
+            if registry.set(&common, value).is_ok() && registry.remove(&key).is_ok() {
+                settled = true;
             }
         }
     }
-
-    let (branches, values) = {
-        let registry = REGISTRY.lock();
-        (registry.branches().len(), registry.len())
-    };
-    if values == 0 && ignored == 0 {
-        log_ok!("Started registry (nothing is stored yet; the defaults are in use)");
-    } else {
-        let passed_over = match ignored {
-            0 => String::new(),
-            1 => String::from("; 1 line that says nothing was passed over"),
-            ignored => format!("; {ignored} lines that say nothing were passed over"),
-        };
-        log_ok!(
-            "Started registry ({FOLDER}: {branches} {}, {values} {}{passed_over})",
-            if branches == 1 { "branch" } else { "branches" },
-            if values == 1 { "value" } else { "values" }
-        );
+    if settled {
+        // First where they are to be, then where they were.
+        for branch in [key::SYSTEM, key::USER] {
+            let _ = changed(branch, "the settings of the last user are those of the computer now");
+        }
     }
-    settings::refresh();
 }
 
 /// For the shutdown log: says what the service did while the system ran.

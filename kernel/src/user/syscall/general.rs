@@ -15,7 +15,7 @@ use crate::net::clock::{self, SetError};
 use crate::user::Process;
 use crate::user::access::{check, copy_in, copy_out, length, record_out, unused};
 use crate::user::{level, tasks};
-use crate::{acpi, random};
+use crate::{acpi, random, rights};
 
 /// How long a program waits for random numbers, if there is not enough yet to
 /// make them from.
@@ -80,11 +80,9 @@ fn state() -> SystemState {
 }
 
 /// Sets the clock of the computer to what a program of the system has from the
-/// user.
+/// user. It is everybody's clock, so with accounts this takes an administrator.
 fn set_clock(process: &Process, address: u64) -> Result<u64, Error> {
-    if !process.is_system() {
-        return Err(Error::NotAllowed);
-    }
+    rights::administrator(process)?;
     let mut bytes = [0; size_of::<DateTime>()];
     copy_in(process, address, &mut bytes)?;
     let wanted: DateTime = duffos_abi::from_bytes(&bytes).ok_or(Error::BadArgument)?;

@@ -14,6 +14,7 @@
 //! * [`keeper`]: the task that makes room when memory runs out,
 //! * [`stacks`]: guarded kernel stacks for tasks,
 //! * [`image`]: the layout of the kernel's own executable image,
+//! * [`workspace`]: memory in one piece that goes back soon,
 //! * [`mmio`]: access to memory-mapped device registers,
 //! * [`dma`]: memory that devices read and write by themselves.
 
@@ -34,5 +35,6 @@ pub mod split;
 pub mod stacks;
 pub mod tlb;
 pub mod user;
+pub mod workspace;
 
 pub use memmap::low_page;

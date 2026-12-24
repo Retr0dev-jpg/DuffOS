@@ -5,9 +5,11 @@
 //! a list of texts ([`Value`]). What is stored is on the disk when the call
 //! returns and is there again after a restart.
 //!
-//! Every program may read everything. A program may change what lies under
-//! `apps/<id>/`, with the id it gives itself in [`crate::program!`]; the
-//! programs of the system may change every key.
+//! Every program may read what lies under `system/` and `types/`. A program may read and
+//! change what lies under `apps/<id>/`, with the id it gives itself in [`crate::program!`];
+//! the programs of the system may use every key. On a computer with accounts, what lies under
+//! `user/`, `types/` and `apps/` is that of the user who is signed in, and to change what lies
+//! under `system/`, which is everybody's, takes an administrator.
 //!
 //! ```ignore
 //! use duffos_sdk::registry::{self, Value};
@@ -23,7 +25,7 @@ use duffos_abi::{Error, call};
 use duffos_registry::Line;
 pub use duffos_registry::{Value, key, network, printers, system};
 
-use crate::sys;
+use crate::{sys, users};
 
 /// Makes a call that answers with a text, with a buffer that grows until
 /// the text fits.
@@ -87,6 +89,13 @@ pub fn write(key: &str, value: &Value) -> Result<bool, Error> {
     let (text_at, text_len) = sys::span(text.as_bytes());
     // SAFETY: the kernel only reads the key and the text.
     unsafe { sys::ask(call::REGISTRY_WRITE, [key_at, key_len, text_at, text_len, 0, 0]) }.map(|changed| changed != 0)
+}
+
+/// Where a program of the system writes a setting that has `key` for the whole computer, such as
+/// [`system::THEME`]: if it is a matter of taste and the computer has users, to what the user has
+/// for himself. It is read by [`system::read`], which looks in both places.
+pub fn settings_key(key: &str) -> String {
+    system::personal(key).filter(|_| users::has_accounts()).unwrap_or_else(|| String::from(key))
 }
 
 /// Takes the value at `key` away. Returns whether there was one.

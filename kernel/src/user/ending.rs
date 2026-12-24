@@ -285,16 +285,28 @@ pub fn end_program(id: u32) -> bool {
 /// [`address_spaces`] says how many there are.
 pub fn stop_all() -> (usize, usize) {
     STOPPING.store(true, Ordering::Release);
-    let running: Vec<Arc<Process>> = PROCESSES.lock().iter().cloned().collect();
-    for process in &running {
-        process.kill();
-    }
+    let running = running();
+    (running, end_session())
+}
+
+/// How many programs run.
+pub fn running() -> usize {
+    PROCESSES.lock().len()
+}
+
+/// Ends all programs and cleans up after them. Whoever calls this has made sure that no more are
+/// started; one that was about to be is ended with the others. Returns how many did not end in
+/// time.
+pub fn end_session() -> usize {
     let deadline = time::Deadline::after_ms(STOP_TIMEOUT_MS);
     loop {
+        let running: Vec<Arc<Process>> = PROCESSES.lock().clone();
+        running.iter().filter(|process| !process.is_killed()).for_each(|process| process.kill());
+        drop(running);
         reap();
         let left = PROCESSES.lock().len();
         if left == 0 || deadline.expired() {
-            return (running.len(), left);
+            return left;
         }
         task::sleep_ms(time::MS_PER_TICK);
     }

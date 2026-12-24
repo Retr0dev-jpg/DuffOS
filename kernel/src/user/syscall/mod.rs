@@ -60,13 +60,15 @@ mod starting;
 mod system;
 mod threads;
 mod usb;
+mod users;
 mod volumes;
 mod window;
 
 use duffos_abi::contract::LAST_CALL;
 use duffos_abi::{Error, call};
 
-pub(super) use files::{failed, file_error};
+pub use files::failed;
+pub(super) use files::file_error;
 
 use super::ending::{Leaves, finish};
 use super::{Ended, Thread, current_thread};
@@ -161,7 +163,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 208: disks, starting the system, the variables of the firmware.
         13 => starting::call(process, number, a),
         // 224: users, their rights, the lock of the disk.
-        14 => not_built(),
+        14 => users::call(process, number, a),
         // 240: power, batteries.
         15 => power::call(process, number, a),
         // 256: the network with addresses of both kinds, the firewall.

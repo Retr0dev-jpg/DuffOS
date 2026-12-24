@@ -30,7 +30,7 @@ use crate::gui::timing;
 use crate::mm::{heap, large, phys, refusals};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
-use crate::{acpi, crash, firmware, fs, klog, power, task};
+use crate::{acpi, crash, firmware, fs, klog, power, task, users};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -96,6 +96,10 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
             Ok(0)
         }
         test::GUARD_QUESTIONS => trial::show(process, a),
+        test::POWER_CUT => {
+            users::test_hooks::cut_after(a);
+            Ok(0)
+        }
         #[cfg(feature = "test-mirror")]
         test::WAYS_TO_THE_SCREEN => {
             timing::report_ways();

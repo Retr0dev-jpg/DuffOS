@@ -625,20 +625,32 @@ pub const FIRMWARE_WRITE: u64 = 219;
 // except for choosing a file. A password is typed into a panel of the system:
 // no call takes one, and no program ever sees one.
 
-/// `(address of records, how many it holds)`: the users of this computer.
-/// Answers how many there are; zero says that it is used without accounts.
+/// `(address of records, how many it holds)`: the users of this computer, as
+/// [`super::UserInfo`]. Answers how many there are; zero says that it is used without
+/// accounts.
 pub const USERS_LIST: u64 = 224;
 /// `(text name, kind, picture)`: makes a user, for whom the system asks for a
-/// password. Answers the number of the user.
+/// password. Answers the number of the user. The first one is an administrator, is
+/// signed in from then on, and has the files that were there.
+///
+/// This call and the next three need an administrator, except for what concerns the
+/// user who is signed in: the system asks for him, and for a yes for the program it
+/// holds until that ends ([`ELEVATE`]). [`super::Error::Cancelled`] if the user leaves
+/// a question. Why something cannot be done has [`ERROR_DETAIL`].
 pub const USER_CREATE: u64 = 225;
 /// `(user, what, value or text)`: changes the name, the kind or the picture
-/// of a user.
+/// of a user ([`super::user::NAME`] and those after it). Whoever is signed in changes
+/// the own name and picture without being asked.
 pub const USER_CHANGE: u64 = 226;
-/// `(user)`: has the system ask for another password for a user.
+/// `(user)`: has the system ask for another password for a user, and for the present
+/// one before it if the user is the one who is signed in.
 pub const USER_PASSWORD: u64 = 227;
-/// `(user, what)`: removes a user, and says whether the files stay.
+/// `(user, what)`: removes a user, and says whether the files stay
+/// ([`super::user::KEEP_FILES`]). Not the one who is signed in, unless there is no
+/// other: then the computer is used without accounts again.
 pub const USER_REMOVE: u64 = 228;
-/// `(what)`: locks the screen, or signs the user out. Comes back at once.
+/// `(what)`: locks the screen, or signs the user out ([`super::session`]). Comes back at
+/// once.
 pub const SESSION: u64 = 229;
 /// `(text reason)`: has the system ask whether the program may change what is
 /// not the user's alone. The answer holds until the program ends;

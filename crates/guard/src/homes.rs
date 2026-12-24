@@ -58,9 +58,10 @@ const UNFINISHED: &str = "/System/Users/users.new";
 /// A larger file is no list of users.
 const MAX_FILE_BYTES: u64 = 32 * 1024;
 /// The registry of a computer without accounts, and what in it goes with the
-/// first user: how files are opened, and the settings of the programs.
+/// first user: how files are opened, what is noted for whoever uses the computer, and
+/// the settings of the programs.
 const REGISTRY: &str = "/System/Registry";
-const PERSONAL: [&str; 2] = ["types.txt", "apps"];
+const PERSONAL: [&str; 3] = ["types.txt", "user.txt", "apps"];
 /// The folder of a home that the files of somebody who went are put into.
 const DOCUMENTS: &str = "Documents";
 
@@ -472,7 +473,7 @@ fn keep(volume: &mut (impl Volume + ?Sized), user: &User, home: &str) -> Result<
 pub fn finish(volume: &mut (impl Volume + ?Sized), users: &mut Users, mut done: impl FnMut(Did)) -> Result<(), FsError> {
     if let Some(user) = users.moving.and_then(|number| users.get(number)).cloned() {
         let moved = move_to(volume, &user)?;
-        users.moving = None;
+        users.has_moved();
         save(volume, users)?;
         if moved {
             done(Did::Moved { name: user.name, home: home_of(&user.folder) });

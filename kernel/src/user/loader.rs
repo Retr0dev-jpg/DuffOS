@@ -37,7 +37,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace, UserMapError};
 use crate::room::{self, NoMemory};
 use crate::task::UserEntry;
-use crate::{fs, random};
+use crate::{fs, random, users};
 
 /// The largest file that is read as an executable.
 pub const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
@@ -148,9 +148,9 @@ pub fn copy(file: &[u8]) -> Result<Vec<u8>, StartError> {
     room::copy(file).map_err(no_memory)
 }
 
-/// Reads the file at `path` whole.
+/// Reads the file whole that is shown at `path`.
 pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
-    let found = fs::metadata(path).map_err(StartError::File)?;
+    let found = users::on_disk(path, fs::metadata).map_err(StartError::File)?;
     if found.is_dir {
         return Err(StartError::Folder);
     }
@@ -163,7 +163,8 @@ pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
     let mut file = room::zeros(found.size as usize).map_err(no_memory)?;
     let mut done = 0;
     while done < file.len() {
-        match fs::read_at(path, done as u64, &mut file[done..]).map_err(StartError::File)? {
+        let piece = users::on_disk(path, |path| fs::read_at(path, done as u64, &mut file[done..]));
+        match piece.map_err(StartError::File)? {
             // The file became shorter while it was read.
             0 => return Err(StartError::File(FsError::Corrupt("a file ends before its length"))),
             count => done += count,
@@ -197,10 +198,10 @@ fn about(manifest: &duffos_exe::Manifest<'_>, path: &str) -> About {
     }
 }
 
-/// Reads what the file at `path` says about its program, without loading
+/// Reads what the file that is shown at `path` says about its program, without loading
 /// the program: its header, the table of its parts and its note.
 pub fn about_file(path: &str) -> Result<About, StartError> {
-    let found = fs::metadata(path).map_err(StartError::File)?;
+    let found = users::on_disk(path, fs::metadata).map_err(StartError::File)?;
     if found.is_dir {
         return Err(StartError::Folder);
     }
@@ -209,7 +210,7 @@ pub fn about_file(path: &str) -> Result<About, StartError> {
     let read = |offset: u64, into: &mut [u8]| {
         let mut done = 0;
         while done < into.len() {
-            match fs::read_at(path, offset + done as u64, &mut into[done..]) {
+            match users::on_disk(path, |path| fs::read_at(path, offset + done as u64, &mut into[done..])) {
                 // The file became shorter while it was read.
                 Ok(0) => return false,
                 Ok(count) => done += count,

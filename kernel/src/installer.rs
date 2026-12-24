@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use duffos_fs::{FsError, WriteMode};
 use duffos_lang::{Plain, Said, Say};
 use duffos_pack::install::{self, Entry, Failure, Recovered, Room, System};
-use duffos_registry::{Value, Who};
+use duffos_registry::Value;
 
 use crate::klog::{log_fail, log_warn};
 use crate::{fs, registry, room};
@@ -105,12 +105,12 @@ impl System for Kernel {
     }
 
     fn set(&mut self, key: &str, value: &str) -> Result<(), Failure> {
-        let written = registry::write(key, Value::Text(String::from(value)), Who::System).map_err(|error| failed(key, error))?;
+        let written = registry::write(key, Value::Text(String::from(value))).map_err(|error| failed(key, error))?;
         written.stored.map_err(|error| failed(key, error))
     }
 
     fn unset(&mut self, key: &str) -> Result<(), Failure> {
-        match registry::remove(key, Who::System) {
+        match registry::remove(key) {
             Ok(Some(stored)) => stored.map_err(|error| failed(key, error)),
             Ok(None) => Ok(()),
             Err(error) => Err(failed(key, error)),
@@ -135,8 +135,9 @@ impl System for Kernel {
 
 /// Undoes an installation that had not ended when the system was last
 /// switched off, and says so in the log. For the boot, once the registry
-/// is read and before the Menu is made. Without a volume there is nothing
-/// to put right.
+/// is read and before the Menu is made; on a computer with accounts for the
+/// moment in which somebody signs in, because the registry of the user belongs to
+/// what is put right. Without a volume there is nothing to do.
 pub fn recover() {
     if fs::info().is_err() {
         return;

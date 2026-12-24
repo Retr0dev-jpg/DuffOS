@@ -364,4 +364,8 @@ pub mod test {
     /// Answers how many that were since the last time: the small ones, and in the upper half those of
     /// more than 8 KiB.
     pub const REFUSE_MEMORY: u64 = 19;
+    /// `(changes)`: the computer restarts at once, as if the power had failed, when the list
+    /// of the users and the folders on their way to a user have been changed so many times on
+    /// the disk. Zero takes that back.
+    pub const POWER_CUT: u64 = 18;
 }

@@ -27,15 +27,11 @@
 //! ([`crate::input`]). A key that belongs to the panel and comes when that has just gone
 //! gets to no window either ([`Guard::keeps`]).
 
-// The first to ask are the sign-in and the rights of programs, which are not built yet.
-// Until then only the tests do, and only their builds have this half.
-#[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 mod asking;
 #[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 pub mod trial;
 
-#[cfg(feature = "crash-test")]
-pub use asking::reap;
+pub use asking::{ask, before_the_first_picture, reap, stand};
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -98,7 +94,13 @@ pub fn say_unsaved(program: &str) {
     news();
 }
 
-/// Whatever is asked gets no for an answer, because the system shuts down: a program that
+/// Says until when a user has to wait before he can type a password, because he had typed wrong
+/// ones before the computer was switched off.
+pub fn wait(user: u16, until_ms: u64) {
+    WAITING.lock().wait(user, until_ms);
+}
+
+/// Whatever is asked gets no for an answer, because the system shuts down or the user signs out: a program that
 /// waits for one is to end by itself. A lock stays as long as there is a desktop.
 pub fn withdraw_questions() {
     if WAITING.lock().withdraw_questions() {
@@ -301,12 +303,13 @@ impl Desktop {
         self.refresh_hover();
     }
 
-    /// Ends whatever the user was doing on the desktop, before the panel comes.
+    /// Ends whatever the user was doing on the desktop, before the panel comes or somebody else
+    /// signs in.
     ///
     /// A window that is being moved stays where it is, and takes no place at an edge of the
     /// screen: nobody has let go of it. A window in which a button is held is told that it
     /// was let go outside of it, which chooses nothing there.
-    fn make_way(&mut self) {
+    pub(super) fn make_way(&mut self) {
         self.close_panels();
         self.drop_hint();
         self.sign_rest = None;

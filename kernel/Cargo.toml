@@ -23,6 +23,8 @@ duffos-fs = { path = "../crates/fs" }
 duffos-gfx = { path = "../crates/gfx" }
 # The panel that asks for passwords and permissions.
 duffos-guard = { path = "../crates/guard" }
+# What is kept of a password, and whether the one that was typed is the right one.
+duffos-secrets = { path = "../crates/secrets" }
 duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # What the kernel was started from, and which volume is the root.

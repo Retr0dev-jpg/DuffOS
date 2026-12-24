@@ -51,6 +51,10 @@ static RESERVED_FRAMES: AtomicUsize = AtomicUsize::new(usize::MAX);
 /// The same with the frames that are in the cushion of the kernel by now ([`cushion`]).
 static KEPT_BACK: AtomicUsize = AtomicUsize::new(0);
 
+/// Frames that are kept back besides, for looking at a password: whoever is locked out
+/// because the programs have all the memory could not even close one of them.
+static PASSWORD_FRAMES: AtomicUsize = AtomicUsize::new(0);
+
 /// The least that is kept back for the kernel: 4 MiB.
 const MIN_RESERVED_FRAMES: usize = 1024;
 
@@ -74,23 +78,34 @@ pub fn kept_back() -> usize {
     KEPT_BACK.load(Ordering::Acquire)
 }
 
+/// Keeps `bytes` more back for the kernel, which needs so much to look at a password; 0 if
+/// there is none to look at.
+pub fn keep_for_passwords(bytes: usize) {
+    PASSWORD_FRAMES.store(bytes.div_ceil(PAGE_SIZE as usize), Ordering::Release);
+}
+
+/// All that is kept back.
+fn reserved_frames() -> usize {
+    RESERVED_FRAMES.load(Ordering::Acquire).saturating_add(PASSWORD_FRAMES.load(Ordering::Acquire))
+}
+
 /// Whether what is kept back for the kernel stays whole if it takes `frames` frames for
 /// something that a program has asked for.
 pub fn leaves_enough(frames: usize) -> bool {
     let (free, _) = phys::frame_counts();
-    free.saturating_sub(frames) >= RESERVED_FRAMES.load(Ordering::Acquire)
+    free.saturating_sub(frames) >= reserved_frames()
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
 /// kept back for the kernel.
 fn alloc_user_frame() -> Option<u64> {
-    phys::alloc_zeroed_frame_beyond(RESERVED_FRAMES.load(Ordering::Acquire))
+    phys::alloc_zeroed_frame_beyond(reserved_frames())
 }
 
 /// The same for a table at the top of an address space, with a second one behind it if `split`
 /// says so.
 fn alloc_top_table(split: bool) -> Option<u64> {
-    phys::alloc_zeroed_even_beyond(RESERVED_FRAMES.load(Ordering::Acquire), split)
+    phys::alloc_zeroed_even_beyond(reserved_frames(), split)
 }
 
 /// What a program may do with a page.

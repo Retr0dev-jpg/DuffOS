@@ -122,11 +122,11 @@ fn judge(mut asks_for_key: bool) -> impl FnMut(&Answer) -> Verdict + Send + 'sta
 /// password that is right. The lock is there when this returns, and the answer is yes.
 #[cfg(feature = "crash-test")]
 pub fn show(process: &crate::user::Process, which: u64) -> Result<u64, duffos_abi::Error> {
-    use super::asking::{ask, lock};
+    use super::asking::{ask, stand};
     let question = question(which).ok_or(duffos_abi::Error::BadArgument)?;
     let judge = judge(question == Question::RecoveryKey);
-    if let Question::Unlock { user } = question {
-        return if lock(user, judge) { Ok(1) } else { Err(duffos_abi::Error::NoMemory) };
+    if matches!(question, Question::Unlock { .. }) {
+        return if stand("lock", question, judge) { Ok(1) } else { Err(duffos_abi::Error::NoMemory) };
     }
     let is_yes = ask(question, &|| process.is_killed(), judge) != Answer::No;
     super::tell(format_args!("the answer is {}", if is_yes { "yes" } else { "no" }));

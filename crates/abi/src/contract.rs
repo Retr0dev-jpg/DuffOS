@@ -37,9 +37,9 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo,
     NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, VolumeInfo, WindowInfo, WindowSpec, boot, call, clipboard,
-    disk, drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random, sound, task,
-    test, thread, usb, window,
+    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, UserInfo, VolumeInfo, WindowInfo, WindowSpec, boot, call,
+    clipboard, disk, drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random,
+    session, sound, task, test, thread, usb, user, window,
 };
 
 /// A system call.
@@ -309,7 +309,9 @@ pub const NUMBERS: &[Number] = numbers! {
     ],
     // Security and users.
     2 => [
-        test::GUARD_QUESTIONS, test::GATE, test::GATE_PLACES, test::GATE_FAULT, test::GATE_NMI, test::GATE_REFUSED,
+        session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI, test::GATE_PLACES,
+        test::GATE_REFUSED, test::GUARD_QUESTIONS, test::POWER_CUT, user::ADMINISTRATOR, user::DELETE_FILES,
+        user::HAS_PASSWORD, user::KEEP_FILES, user::KIND, user::NAME, user::PICTURE, user::SIGNED_IN, user::STANDARD,
     ],
     // The network.
     2 => [net::WIFI_UNUSED, net::STATE_SAFE_MODE],
@@ -358,6 +360,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
     // Random numbers.
     2 => [random::MAX_BYTES],
+    // Security and users.
+    2 => [user::MOST, user::MAX_NAME_BYTES],
     // The desktop.
     2 => [notify::MAX_BYTES],
     // Sound.
@@ -422,6 +426,8 @@ pub const RECORDS: &[Record] = records! {
         boot_guid: [u8; 16], root_disk: u32, root_partition: u32, root_guid: [u8; 16], refused: [u8; 24],
         before: [u8; 24], failed: [u8; 24],
     },
+    // Security and users.
+    2 => UserInfo { number: u32, kind: u32, picture: u32, flags: u32, name: [u8; 64], folder: [u8; 8] },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
     // Sound.

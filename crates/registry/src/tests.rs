@@ -114,6 +114,16 @@ fn keys_are_brought_into_one_form() {
 }
 
 #[test]
+fn a_branch_belongs_to_the_computer_or_to_whoever_uses_it() {
+    for branch in ["user", "types", "apps/clock", "apps/my tool"] {
+        assert!(key::is_personal(branch), "{branch}");
+    }
+    for branch in ["system", "secret"] {
+        assert!(!key::is_personal(branch), "{branch}");
+    }
+}
+
+#[test]
 fn a_prefix_may_be_nothing_or_end_in_a_separator() {
     assert_eq!(key::normalize_prefix("").unwrap(), "");
     assert_eq!(key::normalize_prefix("  ").unwrap(), "");
@@ -149,7 +159,9 @@ fn a_key_belongs_to_a_branch_and_a_branch_to_a_file() {
         key::place("Apps/my tool/a/b").unwrap(),
         ("apps/my tool".to_string(), "a/b")
     );
-    for key in ["system", "types", "apps", "apps/clock"] {
+    assert_eq!(key::place("User/desktop/colour").unwrap(), ("user".to_string(), "desktop/colour"));
+    assert_eq!(key::place("secret/bluetooth/key").unwrap(), ("secret".to_string(), "bluetooth/key"));
+    for key in ["system", "types", "user", "secret", "apps", "apps/clock"] {
         assert_eq!(key::place(key), Err(KeyError::NoValueName), "{key}");
     }
     for key in ["other/x", "sys/x", "systems/x", "app/clock/x"] {
@@ -160,6 +172,8 @@ fn a_key_belongs_to_a_branch_and_a_branch_to_a_file() {
     assert_eq!(key::file_of_branch("apps/clock"), "apps/clock.txt");
     assert_eq!(key::branch_of_file("system.txt").as_deref(), Some("system"));
     assert_eq!(key::branch_of_file("TYPES.TXT").as_deref(), Some("types"));
+    assert_eq!(key::branch_of_file("user.txt").as_deref(), Some("user"));
+    assert_eq!(key::branch_of_file("secret.txt").as_deref(), Some("secret"));
     assert_eq!(
         key::branch_of_file("apps/Clock.txt").as_deref(),
         Some("apps/clock")
@@ -859,7 +873,6 @@ fn values_are_set_replaced_and_removed() {
         Error::Key(KeyError::Empty),
         Error::Value(ValueError::BadItem),
         Error::BranchFull,
-        Error::NotAllowed,
     ] {
         assert!(!error.to_string().is_empty());
     }
@@ -999,45 +1012,6 @@ fn changes_are_counted_for_those_who_wait() {
     // But not for those who are nearly up to date.
     assert!(!registry.changed_since("system", registry.generation() - 10));
     assert!(registry.changed_since("apps/busy", registry.generation() - 10));
-}
-
-#[test]
-fn a_program_changes_only_its_own_branch() {
-    for key in [
-        "system/desktop/colour",
-        "types/txt/open with",
-        "apps/clock/format",
-        "apps/other/x",
-    ] {
-        assert!(may_write(key, Who::System), "{key}");
-    }
-    assert!(may_write("apps/clock/format", Who::Program("clock")));
-    assert!(may_write("apps/Clock/window/x", Who::Program("CLOCK")));
-    assert!(may_write("apps/my tool/x", Who::Program(" My Tool ")));
-    for key in [
-        "system/desktop/colour",
-        "types/txt/open with",
-        "apps/clock2/format",
-        "apps/cloc/format",
-        "apps/other/clock/format",
-        "apps/clock",
-        "apps",
-        "nowhere/clock/x",
-    ] {
-        assert!(!may_write(key, Who::Program("clock")), "{key}");
-    }
-    // A program without a name that a branch could have changes nothing.
-    for program in ["", " ", "a/b", "..", "system", "caf\u{e9}"] {
-        assert!(
-            !may_write("apps/a/b", Who::Program(program)) || program == "a",
-            "{program:?}"
-        );
-        assert!(!may_write("system/x", Who::Program(program)), "{program:?}");
-    }
-    assert!(!may_write("apps/system/x", Who::Program("clock")));
-    // A program that calls itself "system" owns apps/system, not the system.
-    assert!(may_write("apps/system/x", Who::Program("system")));
-    assert!(!may_write("system/x", Who::Program("system")));
 }
 
 // --- A text that was not written to its end ------------------------------------

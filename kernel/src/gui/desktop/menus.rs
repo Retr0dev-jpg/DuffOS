@@ -19,8 +19,11 @@ use crate::gui::icons::Icon;
 use crate::gui::menu::{Menu, MenuItem};
 use crate::gui::window::WindowEvent;
 use crate::power::{self, Action};
+use crate::users;
 
 // What the menus of the desktop itself can do.
+const DO_LOCK: u16 = 2;
+const DO_SIGN_OUT: u16 = 3;
 const DO_RESTART: u16 = 4;
 const DO_SHUT_DOWN: u16 = 5;
 pub(super) const DO_SHOW_DESKTOP: u16 = 6;
@@ -269,6 +272,10 @@ impl Desktop {
                     notice(&tf!("The Task Manager cannot be opened: {error}.", error = shown(&error)));
                 }
             }
+            DO_LOCK => {
+                users::session::lock();
+            }
+            DO_SIGN_OUT => users::session::request_sign_out(),
             DO_RESTART => {
                 power::request(Action::Reboot);
             }
@@ -314,9 +321,9 @@ impl Desktop {
 
     /// The list of programs: the programs one works with (those of the
     /// system, then those the registry names), the tools of the system,
-    /// and what turns the computer off. The programs are the ones the
-    /// program manager lists at this moment, each called what its file
-    /// calls it.
+    /// what a user does who goes away, and what turns the computer off. The
+    /// programs are the ones the program manager lists at this moment, each
+    /// called what its file calls it.
     fn launcher_items(&mut self) -> Vec<MenuItem> {
         let is_tool = |id: &str| programs::of_the_system(id).is_some_and(|own| own.tool);
         let (tools, others): (Vec<_>, Vec<_>) = apps::listed().into_iter().partition(|listed| is_tool(&listed.id));
@@ -333,6 +340,10 @@ impl Desktop {
                 self.listed.push(listed.program);
             }
             items.push(MenuItem::separator());
+        }
+        if users::has_accounts() {
+            items.push(MenuItem::new(DO_LOCK, tr("Lock")).shortcut("System+L").icon(Icon::Lock));
+            items.push(MenuItem::new(DO_SIGN_OUT, tr("Sign out")).icon(Icon::User));
         }
         items.push(MenuItem::new(DO_RESTART, tr("Restart")).icon(Icon::Restart));
         items.push(MenuItem::new(DO_SHUT_DOWN, tr("Shut down")).icon(Icon::Power));

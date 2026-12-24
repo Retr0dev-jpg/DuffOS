@@ -343,6 +343,16 @@ impl Users {
         self.administrators().all(|user| user.number == number)
     }
 
+    /// Whether the files of the computer are still to become those of its first user.
+    pub fn is_moving(&self) -> bool {
+        self.moving.is_some()
+    }
+
+    /// Those files are where the first user has them.
+    pub fn has_moved(&mut self) {
+        self.moving = None;
+    }
+
     /// The user who is signed in without a question: the only one there is, if
     /// he has no password.
     pub fn signs_in_by_himself(&self) -> Option<&User> {

@@ -19,6 +19,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
 use crate::acpi::{self, ec, events, interpreter, registers};
+use crate::apps::Purpose;
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
@@ -79,6 +80,11 @@ pub mod test_hooks {
         METHODS_TO_SKIP.store(left - 1, Ordering::Relaxed);
         log_warn!("{method} — passed over for a test");
         true
+    }
+
+    /// Restarts the computer without a shutdown.
+    pub fn cut() -> ! {
+        super::reboot()
     }
 
     /// Puts the machine back into the state some firmware leaves it in:
@@ -171,6 +177,12 @@ fn urgent() -> Option<Action> {
     Action::from_number(URGENT.load(Ordering::SeqCst))
 }
 
+/// Whether the computer is about to be switched off without a question, so that nobody else
+/// waits for an answer either.
+pub fn is_urgent() -> bool {
+    urgent().is_some()
+}
+
 /// The shutdown that has been asked for, if any. The kernel's own task,
 /// which [`request`] wakes, looks here.
 pub fn requested() -> Option<Action> {
@@ -198,7 +210,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
             Action::Reboot => "Restart",
         }
     );
-    if !apps::close_unsaved(&|| urgent().is_some()) {
+    if !apps::close_unsaved(Purpose::Shutdown, &|| urgent().is_some()) {
         REQUEST.store(REQUEST_NONE, Ordering::SeqCst);
         if urgent().is_none() {
             return;
@@ -310,6 +322,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
     crate::settings::keep_sound(true);
     acpi::devices::keep_brightness();
     registry::stop();
+    crate::users::stop();
     // From here on the log is on the screen again, including the lines
     // above, which the console takes from the log buffer.
     if console::take_screen() {

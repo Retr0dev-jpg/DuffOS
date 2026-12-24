@@ -30,7 +30,7 @@ use duffos_desk::notices::{KEPT, Kind, Limit, Notice, Notices, Welcome, Words};
 use duffos_gfx::controls::wrap;
 use duffos_guard::panel::STRIP;
 use duffos_lang::{Moment, shown, tf, tr};
-use duffos_registry::{Value, Who};
+use duffos_registry::Value;
 use duffos_registry::system::SHOW_NOTICES;
 
 use super::geometry::Hit;
@@ -202,6 +202,13 @@ pub fn withdraw(process: &Process, number: u32) -> bool {
     withdrawn
 }
 
+/// Throws all notices away: they were for the user who has signed out.
+pub(super) fn forget() {
+    TOLD.lock().notices.clear();
+    // What was answered of them last is not to become a setting of the next one.
+    ANSWER.store(NO_ANSWER, Ordering::Release);
+}
+
 /// Milliseconds since the start of the system.
 fn now() -> u64 {
     time::ticks() * time::MS_PER_TICK
@@ -216,7 +223,7 @@ pub fn keep_answer() {
     };
     // What cannot be written to the disk is in use all the same, and is in the
     // log by then.
-    if let Err(error) = registry::write(SHOW_NOTICES, Value::YesNo(show), Who::System) {
+    if let Err(error) = registry::write_together(&[(SHOW_NOTICES, Value::YesNo(show))]) {
         log_warn!("Notifications — whether to show them cannot be kept: {error}");
     }
 }

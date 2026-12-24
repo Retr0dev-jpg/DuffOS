@@ -1,11 +1,15 @@
 //! Whoever has something to ask the user in the panel of the system.
 //!
-//! [`ask`] is for a question over what is on the screen, [`lock`] for the panel that
+//! [`ask`] is for a question over what is on the screen, [`stand`] for the panel that
 //! hides it, and [`run_alone`] for a question before there is a desktop. All of them
 //! wait for an answer and hand it to `judge`, which looks at it (the password may be a
 //! wrong one) and says what comes of it ([`Verdict`]): the question is over, or it is
 //! asked again. `judge` runs in the task that asks, which may take its time: the panel
 //! says "Checking..." meanwhile and takes no key.
+//!
+//! A panel that hides everything can be there from the first picture of the desktop on:
+//! [`before_the_first_picture`] has it asked when there is no desktop yet, and [`Standing::look_after`] has
+//! somebody look at the answers as soon as there is.
 
 use duffos_guard::panel::{Answer, Question, Verdict};
 
@@ -13,8 +17,7 @@ use super::super::desktop_task;
 use super::{ASKED, ASKERS, WAITING, news};
 use crate::task;
 
-#[cfg(feature = "crash-test")]
-pub use over_the_desktop::{ask, lock, reap};
+pub use over_the_desktop::{ask, before_the_first_picture, reap, stand};
 #[cfg(feature = "ask-alone")]
 pub use before_the_desktop::run_alone;
 
@@ -70,7 +73,6 @@ impl Drop for Asking {
     }
 }
 
-#[cfg(feature = "crash-test")]
 mod over_the_desktop {
     use core::sync::atomic::{AtomicBool, Ordering};
 
@@ -79,12 +81,12 @@ mod over_the_desktop {
     use crate::power;
     use crate::sync::Mutex;
     use crate::task::{self, Level, TaskId};
-    use duffos_guard::panel::PanelUser;
 
-    /// How long the task that kept the last lock has for being over. It has nothing left to
+    /// How long the task that kept the last panel has for being over. It has nothing left to
     /// do.
     const KEEPER_TIMEOUT_MS: u64 = 1000;
-    /// The task that waits for the password of a lock, until somebody has cleaned up after it.
+    /// The task that looks after a panel which hides everything, until somebody has cleaned up
+    /// after it.
     static KEEPER: Mutex<Option<TaskId>> = Mutex::new("lock-keeper", None);
     /// That task has nothing left to do. Taken back with [`KEEPER`] held.
     static IS_OVER: AtomicBool = AtomicBool::new(false);
@@ -110,34 +112,60 @@ mod over_the_desktop {
         }
     }
 
-    /// Locks the computer: nobody sees what is on the screen until `judge` has taken an answer.
-    /// It is locked when this returns, for which nobody has to wait. Any task may call it,
-    /// that of the desktop as well.
+    /// A panel that hides everything else, and whose answers nobody looks at yet.
+    pub struct Standing(Asking);
+
+    /// Has a question asked that hides everything else, before there is a desktop: its first
+    /// picture is that of the panel.
+    pub fn before_the_first_picture(question: Question) -> Option<Standing> {
+        Asking::begin(question).map(Standing)
+    }
+
+    impl Standing {
+        /// Has a task called `name` wait for the answers, until `judge` has taken one. There has
+        /// to be a desktop by now. Returns `false`, and the panel goes, if there is no memory or
+        /// no place for the task.
+        pub fn look_after(self, name: &str, judge: impl FnMut(&Answer) -> Verdict + Send + 'static) -> bool {
+            self.keep(&mut KEEPER.lock(), name, judge)
+        }
+
+        fn keep(
+            self,
+            keeper: &mut Option<TaskId>,
+            name: &str,
+            judge: impl FnMut(&Answer) -> Verdict + Send + 'static,
+        ) -> bool {
+            clean_up(keeper);
+            // Looking at a password is work for the processor. The user waits for it, so it goes
+            // before all programs, and the panel goes before it.
+            let task = task::spawn_at(name, Level::Front, move || {
+                self.0.converse(&|| false, judge);
+                IS_OVER.store(true, Ordering::Release);
+                task::wake_soon(TaskId::KERNEL);
+            });
+            *keeper = task.ok();
+            keeper.is_some()
+        }
+    }
+
+    /// Hides everything there is on the screen behind a question, until `judge` has taken an
+    /// answer. It is hidden when this returns, for which nobody has to wait. Any task may call
+    /// it, that of the desktop as well.
     ///
-    /// Returns whether it is locked. It is not if there is no memory or no place for the task
-    /// that would open it again: nobody is to stand before a computer that can only be switched off.
-    pub fn lock(user: PanelUser, judge: impl FnMut(&Answer) -> Verdict + Send + 'static) -> bool {
+    /// Returns whether it is, by this question or by one that was there already. It is not if there
+    /// is no memory or no place for the task that would look at the answers: nobody is to stand
+    /// before a computer that can only be switched off.
+    pub fn stand(name: &str, question: Question, judge: impl FnMut(&Answer) -> Verdict + Send + 'static) -> bool {
         let mut keeper = KEEPER.lock();
         if is_locked() {
             return true;
         }
-        let Some(asking) = desktop_task().and_then(|_| Asking::begin(Question::Unlock { user })) else {
-            return false;
-        };
-        clean_up(&mut keeper);
-        // Looking at a password is work for the processor. The user waits for it, so it goes
-        // before all programs, and the panel goes before it.
-        let task = task::spawn_at("lock", Level::Front, move || {
-            asking.converse(&|| false, judge);
-            IS_OVER.store(true, Ordering::Release);
-            task::wake_soon(TaskId::KERNEL);
-        });
-        *keeper = task.ok();
-        keeper.is_some()
+        let standing = desktop_task().and_then(|_| before_the_first_picture(question));
+        standing.is_some_and(|standing| standing.keep(&mut keeper, name, judge))
     }
 
-    /// Waits for the end of the task that kept a lock which nobody waits at any more, and gives
-    /// back what it had.
+    /// Waits for the end of the task that looked after a panel which has gone, and gives back
+    /// what it had.
     fn clean_up(keeper: &mut Option<TaskId>) {
         if let Some(task) = keeper.take() {
             task::join(task, KEEPER_TIMEOUT_MS);
@@ -145,12 +173,12 @@ mod over_the_desktop {
         }
     }
 
-    /// Cleans up after a lock that somebody has opened. For the kernel's own task, which is
+    /// Cleans up after a panel that has its answer. For the kernel's own task, which is
     /// woken then.
     pub fn reap() {
         if IS_OVER.load(Ordering::Acquire) {
             let mut keeper = KEEPER.lock();
-            // By now it may be the next lock.
+            // By now it may be the next one.
             if IS_OVER.load(Ordering::Acquire) {
                 clean_up(&mut keeper);
             }

@@ -33,10 +33,12 @@ mod logfile;
 mod mm;
 mod net;
 mod panic;
+mod password;
 mod power;
 mod proof;
 mod random;
 mod registry;
+mod rights;
 mod room;
 mod settings;
 mod start;
@@ -44,6 +46,7 @@ mod sync;
 mod task;
 mod time;
 mod user;
+mod users;
 mod util;
 mod versions;
 
@@ -102,7 +105,9 @@ fn kernel_main() -> ! {
     start::failure::fail_before_the_desktop();
     firmware::start();
     registry::load();
-    installer::recover();
+    if !users::has_accounts() {
+        installer::recover();
+    }
     // After the registry, which holds the settings of the network; before
     // the desktop, which shows how the network stands.
     net::start();
@@ -129,8 +134,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
     loop {
         apps::reap();
         user::reap();
-        #[cfg(feature = "crash-test")]
         gui::desktop::guard::reap();
+        users::session::serve();
         // The registry may name other programs for the Menu than before.
         apps::refresh();
         gui::fonts::read_wanted();

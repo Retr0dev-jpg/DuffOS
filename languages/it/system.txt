@@ -189,3 +189,16 @@
 "It was started from {file}. Nobody has checked this program." = "È stato avviato da {file}. Nessuno ha controllato questo programma."
 "The list of users cannot be read." = "L'elenco degli utenti non si può leggere."
 "Start from the installation medium to repair it." = "Avvia il computer dal supporto di installazione per ripararlo."
+"There is not enough memory to look at the password. Close a program and try again." = "Non c'è abbastanza memoria per controllare la password. Chiudi un programma e riprova."
+"The computer has not collected enough random numbers yet. Try again in a moment." = "Il computer non ha ancora raccolto abbastanza numeri casuali. Riprova tra un momento."
+
+# --- The users of the computer ------------------------------------------------------
+"Lock" = "Blocca"
+"Sign out" = "Esci dall'account"
+"nobody is signed in" = "nessuno ha eseguito l'accesso"
+"somebody who is signed in cannot be removed" = "chi ha eseguito l'accesso non si può eliminare"
+# What an administrator is asked for.
+"Create the user {name}" = "Creare l'utente {name}"
+"Change the user {name}" = "Modificare l'utente {name}"
+"Remove the user {name}" = "Eliminare l'utente {name}"
+"Give the user {name} another password" = "Dare un'altra password all'utente {name}"

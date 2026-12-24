@@ -463,6 +463,12 @@ pub mod test {
         ask(test::GUARD_QUESTIONS, which, 0).map(|answer| answer != 0)
     }
 
+    /// The computer restarts without a shutdown when so many changes have been made to the disk
+    /// by whoever makes, changes or removes a user.
+    pub fn cut_the_power(changes: u64) -> Result<(), Error> {
+        ask(test::POWER_CUT, changes, 0).map(|_| ())
+    }
+
     /// The kernel writes to memory that is not there.
     pub fn fault() -> Result<(), Error> {
         ask(test::FAULT, 0, 0).map(|_| ())

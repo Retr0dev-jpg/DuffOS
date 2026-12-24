@@ -45,6 +45,10 @@
 //!   before that too. Two disks are never held at once. A disk comes before the
 //!   controller that it shares with others (`nvme`). Whoever asks the firmware for
 //!   something (`firmware`) writes that to a file first.
+//! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
+//!   list of them (`users-change`). With that held files are moved and settings change hands, so
+//!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
+//!   moment, with any of these held.
 //! * The tables of the firmware (`acpi`) before everything their programs reach:
 //!   the configuration of the PCI devices (`pci-config`), the clock
 //!   (`cmos-ports`), the events of the embedded controller (`acpi-events`), the
@@ -141,6 +145,9 @@ const RULES: [&[&str]; 18] = [
     &["settings-told", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],
     &["firmware", "root-volume"],
+    &["users-check", "users-change", "registry-file", "users"],
+    &["users-change", "settings-told"],
+    &["users-change", "root-volume"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],

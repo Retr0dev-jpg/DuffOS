@@ -27,6 +27,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{Level, TaskError};
+use crate::users;
 
 /// The folder of the programs that belong to the system.
 const SYSTEM_PROGRAMS: [&str; 2] = ["System", "Apps"];
@@ -54,6 +55,8 @@ pub enum StartError {
     ArgumentsTooLong,
     /// The system is shutting down.
     ShuttingDown,
+    /// Nobody is signed in whose program it would be.
+    NobodySignedIn,
     /// User space did not start on this machine.
     Unavailable,
     /// Its note asks for a window of a size that is none.
@@ -83,6 +86,7 @@ impl Say for StartError {
             }
             StartError::ArgumentsTooLong => say!(to, "what is passed to it is too long"),
             StartError::ShuttingDown => say!(to, "the system is shutting down"),
+            StartError::NobodySignedIn => say!(to, "nobody is signed in"),
             StartError::Unavailable => say!(to, "this system cannot run programs (see the log of its start)"),
             StartError::BadWindow => say!(to, "it is not a DuffOS program: its note asks for a window of no size"),
             StartError::Window(error) => error.say(to),
@@ -112,7 +116,7 @@ impl StartError {
             StartError::Memory(_) | StartError::Task(TaskError::Registers) => Error::NoMemory,
             StartError::Task(_) | StartError::TooManyPrograms => Error::TooManyPrograms,
             StartError::ArgumentsTooLong => Error::BadArgument,
-            StartError::ShuttingDown | StartError::Unavailable => Error::NotAllowed,
+            StartError::ShuttingDown | StartError::NobodySignedIn | StartError::Unavailable => Error::NotAllowed,
         }
     }
 
@@ -227,6 +231,9 @@ pub(super) fn start_image(
     if STOPPING.load(Ordering::Acquire) {
         return Err(StartError::ShuttingDown);
     }
+    if !users::programs_may_run() {
+        return Err(StartError::NobodySignedIn);
+    }
     if !OPEN.load(Ordering::Acquire) {
         return Err(StartError::Unavailable);
     }
@@ -255,6 +262,11 @@ pub(super) fn start_image(
         _ => {}
     }
     if let Ok(child) = &started {
+        // Whoever ends the programs of a user that signs out has looked for this one before it
+        // was there, or finds it now.
+        if !users::programs_may_run() {
+            child.process.kill();
+        }
         // Everything about the start has been said: the program may run. First this, then
         // the look for its task. That one does it the other way round, and says that it is
         // there behind the same lock behind which it is looked for, so at least one of them
@@ -295,6 +307,7 @@ fn start_loaded(
         name: loaded.about.name,
         registry_id: loaded.about.id,
         system,
+        allowed_by: AtomicU32::new(0),
         quiet: options.quiet,
         backdrop: loaded.window.is_some_and(|window| window.desktop),
         threads: SpinLock::new("program-threads", Threads::new(Level::Normal)),

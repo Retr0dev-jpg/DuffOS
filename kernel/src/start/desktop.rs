@@ -17,7 +17,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, crash, fs, input, lang, settings, versions};
+use crate::{acpi, crash, fs, input, lang, settings, users, versions};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -128,9 +128,12 @@ enum AtStart {
 }
 
 impl AtStart {
-    /// What this kernel opens.
-    fn choose() -> AtStart {
-        if cfg!(feature = "start-windows") {
+    /// What this kernel opens. `is_somebody_in` says whether there is anybody whose windows they
+    /// would be.
+    fn choose(is_somebody_in: bool) -> AtStart {
+        if !is_somebody_in {
+            AtStart::Nothing
+        } else if cfg!(feature = "start-windows") {
             AtStart::TwoWindows
         } else if fs::is_mounted() {
             AtStart::Nothing
@@ -158,7 +161,8 @@ pub fn start_desktop() -> Option<TaskId> {
         log_fail!("Desktop — there is no framebuffer to draw on");
         return None;
     };
-    // Before anything is made that has words in it.
+    // First who uses the computer: his are the colours, and the words in all that is made next.
+    let question = users::session::begin();
     lang::start();
     #[cfg(feature = "ask-alone")]
     desktop::guard::trial::ask_alone(fb);
@@ -223,8 +227,11 @@ pub fn start_desktop() -> Option<TaskId> {
         room: None,
     };
     // A program that cannot be started has said so in the log.
-    let at_start = AtStart::choose();
+    let at_start = AtStart::choose(question.is_none());
     match at_start {
+        AtStart::Nothing if question.is_some() => {
+            log_info!("Nobody is signed in yet; no program is started before");
+        }
         AtStart::Nothing => {
             log_info!("No program is opened at the start; the Menu and the icons of the desktop open them");
         }
@@ -246,6 +253,8 @@ pub fn start_desktop() -> Option<TaskId> {
         log_info!("The command prompt shows {columns}x{rows} characters");
     }
 
+    // Nobody is to see a desktop before somebody is in, not even an empty one.
+    let standing = question.and_then(desktop::guard::before_the_first_picture);
     // The log must be off the screen before the desktop draws on it. From
     // here on the log goes to the serial port and to `dmesg` only.
     console::release_screen();
@@ -286,10 +295,10 @@ pub fn start_desktop() -> Option<TaskId> {
                 // The icons on the background are the work of a program of
                 // the system, the Desktop. It is a file on the volume like
                 // the others; what goes wrong with it is in the log.
-                if fs::is_mounted() {
-                    apps::start_backdrop();
-                } else {
+                if !fs::is_mounted() {
                     log_info!("There is no volume to start the Desktop from; the desktop has no icons");
+                } else if users::programs_may_run() {
+                    apps::start_backdrop();
                 }
                 if boot::safe_mode() {
                     log_info!("The look that was chosen in Settings is not used (safe mode)");
@@ -305,6 +314,10 @@ pub fn start_desktop() -> Option<TaskId> {
                     log_info!("The icons of the desktop are switched off in Settings");
                 }
                 log_ok!("Started desktop ({}x{}, {in_words})", fb.width, fb.height);
+                if let Some(standing) = standing {
+                    // If there is no memory for it, the kernel's task tries again.
+                    standing.look_after("sign-in", users::session::judge);
+                }
             } else {
                 log_fail!("Desktop — nothing was drawn within {DESKTOP_START_TIMEOUT_MS} ms");
             }

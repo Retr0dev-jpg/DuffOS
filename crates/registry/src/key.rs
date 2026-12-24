@@ -8,7 +8,16 @@
 //! |---|---|---|
 //! | `system/...` | `system` | `system.txt` |
 //! | `types/...` | `types` | `types.txt` |
+//! | `user/...` | `user` | `user.txt` |
 //! | `apps/<program>/...` | `apps/<program>` | `apps/<program>.txt` |
+//! | `secret/...` | `secret` | `secret.txt` |
+//!
+//! `system` and `secret` are there once for the whole computer. The others belong
+//! to whoever uses it ([`is_personal`]): each user has files of his own for them, and
+//! on a computer without accounts there is one set of them. What a user has chosen
+//! otherwise than the computer stands in `user` under the name it has in `system`
+//! ([`crate::system::personal`]). In `secret` is what no program but those of the
+//! system may know, such as the key of a device that connects without a cable.
 //!
 //! Names are compared without regard to case, like the names of files, and
 //! keep the spelling they were first written with. A name is made of ASCII
@@ -33,8 +42,14 @@ pub const SEPARATOR: char = '/';
 pub const SYSTEM: &str = "system";
 /// The branch of the kinds of files.
 pub const TYPES: &str = "types";
+/// The branch of what one user has set for himself.
+pub const USER: &str = "user";
+/// The branch of what only the programs of the system may know.
+pub const SECRET: &str = "secret";
 /// The first name of the branches of the programs.
 pub const APPS: &str = "apps";
+/// The branches that are one file each, whatever is in them.
+const BRANCHES: [&str; 4] = [SYSTEM, TYPES, USER, SECRET];
 /// The ending of the file a branch is stored in.
 pub const FILE_ENDING: &str = ".txt";
 
@@ -55,7 +70,7 @@ pub enum KeyError {
     TooLong,
     /// The key has more than [`MAX_NAMES`] names.
     TooDeep,
-    /// The first name is none of `system`, `types` and `apps`.
+    /// The first name is none of a branch: `system`, `user`, `types`, `apps`, `secret`.
     NoSuchBranch,
     /// The key names a branch or a program, and no value in it.
     NoValueName,
@@ -75,7 +90,9 @@ impl Say for KeyError {
             KeyError::NameTooLong => say!(to, "a name in the key is longer than {most} characters", most = Plain(MAX_NAME_BYTES)),
             KeyError::TooLong => say!(to, "the key is longer than {most} characters", most = Plain(MAX_KEY_BYTES)),
             KeyError::TooDeep => say!(to, "the key has more than {most} names", most = Plain(MAX_NAMES)),
-            KeyError::NoSuchBranch => say!(to, "a key begins with \"system/\", \"types/\" or \"apps/<program>/\""),
+            KeyError::NoSuchBranch => {
+                say!(to, "a key begins with \"system/\", \"user/\", \"types/\" or \"apps/<program>/\"")
+            }
             KeyError::NoValueName => say!(to, "the key names a branch, and no value in it"),
         }
     }
@@ -163,11 +180,11 @@ pub fn is_under(key: &str, prefix: &str) -> bool {
 /// and the name of the value inside the branch.
 pub fn place(key: &str) -> Result<(String, &str), KeyError> {
     let (first, rest) = key.split_once(SEPARATOR).unwrap_or((key, ""));
-    if first.eq_ignore_ascii_case(SYSTEM) || first.eq_ignore_ascii_case(TYPES) {
+    if let Some(branch) = BRANCHES.iter().find(|branch| first.eq_ignore_ascii_case(branch)) {
         if rest.is_empty() {
             return Err(KeyError::NoValueName);
         }
-        return Ok((lower(first), rest));
+        return Ok((String::from(*branch), rest));
     }
     if first.eq_ignore_ascii_case(APPS) {
         return match rest.split_once(SEPARATOR) {
@@ -181,6 +198,11 @@ pub fn place(key: &str) -> Result<(String, &str), KeyError> {
         };
     }
     Err(KeyError::NoSuchBranch)
+}
+
+/// Whether a branch belongs to whoever uses the computer, and not to the computer.
+pub fn is_personal(branch: &str) -> bool {
+    [USER, TYPES, APPS].iter().any(|personal| is_under(branch, personal))
 }
 
 /// The branch of the program with the given name, if that is a name a
@@ -210,7 +232,7 @@ pub fn branch_of_file(file: &str) -> Option<String> {
     if !ending.eq_ignore_ascii_case(FILE_ENDING) {
         return None;
     }
-    if name.eq_ignore_ascii_case(SYSTEM) || name.eq_ignore_ascii_case(TYPES) {
+    if BRANCHES.iter().any(|branch| name.eq_ignore_ascii_case(branch)) {
         return Some(lower(name));
     }
     let (folder, program) = name.split_once(SEPARATOR)?;

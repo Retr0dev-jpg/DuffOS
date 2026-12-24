@@ -51,7 +51,7 @@ use crate::drivers::framebuffer;
 use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::user::UserMapError;
-use crate::{fs, registry, settings};
+use crate::{fs, registry, settings, users};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
@@ -91,7 +91,7 @@ const RESTART_SPAN_MS: u64 = 60_000;
 /// about it. Two of them are the same program if they are the same file.
 #[derive(Clone, Debug)]
 pub struct Identity {
-    /// The path of the program's file.
+    /// The path of the program's file, as it is shown.
     file: String,
     /// What the program is called, by its file: in English, for a program of
     /// the system.
@@ -451,7 +451,7 @@ pub fn refresh() {
         .into_iter()
         .filter(|known| programs::of_the_system(&known.id).map_or(!boot::safe_mode(), |own| own.menu))
         .map(|known| {
-            let stamp = fs::metadata(&known.file).ok().map(|found| (found.size, found.modified));
+            let stamp = users::on_disk(&known.file, fs::metadata).ok().map(|found| (found.size, found.modified));
             (known, stamp)
         })
         .collect();
@@ -897,7 +897,7 @@ pub fn reap() {
         let backdrop = program.is_backdrop();
         clean_up(program, 1000);
         // The icons of the desktop are not to go because their program did.
-        if backdrop && !CLOSED.load(Ordering::Acquire) {
+        if backdrop && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() {
             restart_backdrop();
         }
     }
@@ -1045,12 +1045,29 @@ fn is_running(id: u32) -> bool {
     PROGRAMS.lock().iter().any(|program| program.has(id))
 }
 
-/// First part of a shutdown: every program that holds unsaved work is asked
+/// What all programs are to end for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Purpose {
+    Shutdown,
+    SignOut,
+}
+
+impl Purpose {
+    /// What the log calls it.
+    fn name(self) -> &'static str {
+        match self {
+            Purpose::Shutdown => "Shutdown",
+            Purpose::SignOut => "Signing out",
+        }
+    }
+}
+
+/// First part of a shutdown, and of signing out: every program that holds unsaved work is asked
 /// to close the windows that have it, the main window last, which makes it ask
-/// the user what to do with the work. Returns `false` if the user chose to go on
-/// working instead: the shutdown is off then. Once it `cannot_wait` nobody is asked
+/// the user what to do with the work. Returns `false` if the user chose to go on working instead:
+/// what the programs were to end for is off then. Once it `cannot_wait` nobody is asked
 /// any more, and what was not answered by then is lost.
-pub fn close_unsaved(cannot_wait: &dyn Fn() -> bool) -> bool {
+pub fn close_unsaved(purpose: Purpose, cannot_wait: &dyn Fn() -> bool) -> bool {
     let unsaved: Vec<(Arc<Identity>, Arc<Window>)> = PROGRAMS
         .lock()
         .iter()
@@ -1064,7 +1081,7 @@ pub fn close_unsaved(cannot_wait: &dyn Fn() -> bool) -> bool {
         && !cannot_wait()
     {
         let (title, id) = (program.title.as_str(), window.id());
-        log_info!("Shutdown cancelled: the computer is locked, and {title} (window {id}) holds unsaved work");
+        log_info!("{} cancelled: the computer is locked, and {title} (window {id}) holds unsaved work", purpose.name());
         desktop::guard::say_unsaved(program.shown_title());
         return false;
     }
@@ -1095,7 +1112,7 @@ pub fn close_unsaved(cannot_wait: &dyn Fn() -> bool) -> bool {
             match window.close_answer() {
                 CloseAnswer::Declined => {
                     window.close_reset();
-                    log_info!("Shutdown cancelled: the user chose to go on working in {name} (window {id})");
+                    log_info!("{} cancelled: the user chose to go on working in {name} (window {id})", purpose.name());
                     return false;
                 }
                 // The user is deciding; that takes as long as it takes.
@@ -1131,18 +1148,22 @@ pub fn close_unsaved(cannot_wait: &dyn Fn() -> bool) -> bool {
 
 /// What a program is called, for the user, that holds work which is not saved. `None` if none
 /// does.
-#[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 pub fn with_unsaved_work() -> Option<String> {
     let programs = PROGRAMS.lock();
     let program = programs.iter().find(|program| program.windows().any(|window| window.has_unsaved()))?;
     Some(String::from(program.identity.shown_title()))
 }
 
-/// Second part of a shutdown: ends all programs, the one that was started
-/// last first, and the Desktop behind them after all the others. No more
+/// Second part of a shutdown: ends all programs, as [`end_session`] does. No more
 /// programs are started afterwards.
 pub fn stop_all() {
     CLOSED.store(true, Ordering::Release);
+    end_session();
+}
+
+/// Ends all programs with a window, the one that was started last first, and the Desktop behind
+/// them after all the others. Whoever calls this has made sure that no more are started.
+pub fn end_session() {
     reap();
     loop {
         let next = {

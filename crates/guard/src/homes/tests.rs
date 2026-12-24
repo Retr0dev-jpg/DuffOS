@@ -7,7 +7,7 @@ use crate::users::Password;
 
 /// What is on a computer that nobody has an account on. Each file says where it
 /// was made.
-const WITHOUT: [&str; 11] = [
+const WITHOUT: [&str; 12] = [
     "/Home/notes.txt",
     "/Home/Desktop/a.txt",
     "/Home/Documents/letter.txt",
@@ -15,6 +15,7 @@ const WITHOUT: [&str; 11] = [
     "/System/Recycle/old.txt",
     "/System/Registry/system.txt",
     "/System/Registry/types.txt",
+    "/System/Registry/user.txt",
     "/System/Registry/apps/clock.txt",
     "/System/random seed",
     "/docs/index.txt",
@@ -170,6 +171,7 @@ fn annas(path: &str) -> String {
     path.replace("/Home/", "/Users/anna/")
         .replace("/System/Recycle/", "/System/Users/1/Recycle/")
         .replace("/System/Registry/types.txt", "/System/Users/1/Registry/types.txt")
+        .replace("/System/Registry/user.txt", "/System/Users/1/Registry/user.txt")
         .replace("/System/Registry/apps/", "/System/Users/1/Registry/apps/")
 }
 
@@ -1052,5 +1054,6 @@ fn nothing_is_lost_however_users_come_and_go() {
 /// Whether a file of [`WITHOUT`] is one that goes with the first user, even if his
 /// files are kept: what is in his bin, and how his programs are set.
 fn is_of_a_user(text: &str) -> bool {
-    ["/System/Recycle/", "/System/Registry/types.txt", "/System/Registry/apps/"].iter().any(|start| text.starts_with(start))
+    let of_a_user = ["/System/Recycle/", "/System/Registry/types.txt", "/System/Registry/user.txt", "/System/Registry/apps/"];
+    of_a_user.iter().any(|start| text.starts_with(start))
 }

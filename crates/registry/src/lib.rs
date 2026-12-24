@@ -5,10 +5,12 @@
 //! * [`value`] says what a key can hold and how that is written as text,
 //! * [`Registry`] keeps the values in memory, reads and writes the text of
 //!   a branch, and remembers what changed, for those who wait for changes,
-//! * [`may_write`] says who may change what,
 //! * [`TextSearch`] finds one value in a text that arrives in pieces, with
 //!   no memory but its own,
 //! * [`old_settings`] reads the settings file of DuffOS 0.3.
+//!
+//! Who may read and change which key is not decided here but with everything else that
+//! programs may and may not do, in `duffos-guard`.
 //!
 //! Nothing here knows about files or about the kernel: the kernel's
 //! registry service reads the text from the volume and hands it over, and
@@ -153,8 +155,6 @@ pub enum Error {
     Value(ValueError),
     /// The branch holds [`MAX_BRANCH_VALUES`] values already.
     BranchFull,
-    /// The one who asks may not change this key.
-    NotAllowed,
 }
 
 impl From<KeyError> for Error {
@@ -175,7 +175,6 @@ impl Say for Error {
             Error::Key(error) => error.say(to),
             Error::Value(error) => error.say(to),
             Error::BranchFull => say!(to, "the branch holds {most} values already", most = Plain(MAX_BRANCH_VALUES)),
-            Error::NotAllowed => say!(to, "a program can only change the keys under its own branch"),
         }
     }
 }
@@ -183,29 +182,6 @@ impl Say for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.say(&mut Speaker::english(f))
-    }
-}
-
-/// Who wants to change a key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Who<'a> {
-    /// The system itself, or one of its own programs.
-    System,
-    /// Any other program, by the name it gives itself.
-    Program(&'a str),
-}
-
-/// Whether `who` may write or remove the value at `key`, a normalized key.
-/// The system may change everything; a program only what lies under
-/// `apps/<its own name>/`. Everybody may read everything.
-pub fn may_write(key: &str, who: Who<'_>) -> bool {
-    match who {
-        Who::System => true,
-        Who::Program(program) => {
-            let own = key::branch_of_program(program);
-            let branch = key::place(key).map(|(branch, _)| branch);
-            matches!((own, branch), (Some(own), Ok(branch)) if own == branch)
-        }
     }
 }
 

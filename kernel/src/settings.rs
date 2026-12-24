@@ -37,11 +37,12 @@
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_abi::Appearance;
 use duffos_kcore::keyboard::layout::{self, Choice};
 use duffos_registry::Value;
-use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Sound, Theme, other_layouts};
+use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Sound, Theme, other_layouts, security};
 pub use duffos_registry::system::{PowerAction, SCREEN_SIZE_IN_FILE, Settings};
 
 use crate::acpi::devices;
@@ -91,6 +92,15 @@ static CURRENT: SpinLock<View> = SpinLock::new(
 /// is told once and not after every change. Whoever builds the view again
 /// holds this lock meanwhile.
 static TOLD: Mutex<String> = Mutex::new("settings-told", String::new());
+
+/// After how many minutes without a key or the mouse the screen locks; 0 for never.
+static LOCK_AFTER: AtomicU32 = AtomicU32::new(0);
+
+/// After how many minutes in which nobody has touched the keyboard or the mouse the screen is
+/// to be locked, if somebody is signed in who has a password; 0 for never.
+pub fn lock_after_minutes() -> u32 {
+    LOCK_AFTER.load(Ordering::Relaxed)
+}
 
 /// The settings as they are now.
 pub fn get() -> Settings {
@@ -224,13 +234,14 @@ pub fn keep_sound(at_once: bool) -> Option<u64> {
 
 /// Builds the view again from what the registry holds. Called by the
 /// registry service after it was read and after every change to the
-/// system's branch.
+/// system's branch and to what the user has set for himself.
 pub fn refresh() {
     // From the first value read to the view that is made of them: of two
     // changes at the same time, the view with the older values could else be
     // the one that stays.
     let mut told = TOLD.lock();
     let (mut settings, unusable) = system::read(|key| registry::read(key).ok().flatten());
+    LOCK_AFTER.store(security::lock_after(registry::read(security::LOCK_AFTER).ok().flatten().as_ref()), Ordering::Relaxed);
     if boot::safe_mode() {
         settings = settings.in_safe_mode();
     }

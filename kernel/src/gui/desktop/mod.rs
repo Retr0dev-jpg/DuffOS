@@ -123,10 +123,11 @@ use crate::apps::Identity;
 use crate::drivers::framebuffer::FramebufferInfo;
 use crate::drivers::ps2;
 use crate::input::{self, Event};
+use crate::klog::log_info;
 use crate::settings::{self, Settings};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
-use crate::{fs, power, time};
+use crate::{fs, power, time, users};
 
 /// Width of the line around a window.
 const BORDER: i32 = 1;
@@ -237,6 +238,8 @@ pub enum Command {
     /// Begin to carry what the program of this window has handed over
     /// ([`carry::offer`]).
     Carry(u32),
+    /// The user has signed out: nothing on the screen is to say what he did.
+    ForgetTheUser,
 }
 
 fn desktop_task() -> Option<TaskId> {
@@ -288,6 +291,14 @@ pub fn request_redraw() {
 /// do with what is carried. Called by [`Window::set_drop_answer`].
 pub fn carried_answered() {
     wake_desktop();
+}
+
+/// Has the desktop forget what the user was doing and was told, who has signed out: all his
+/// windows have gone.
+pub fn forget_the_user() {
+    notices::forget();
+    carry::forget();
+    post(Command::ForgetTheUser);
 }
 
 /// Tells the desktop that a setting has changed. Called by the settings
@@ -442,6 +453,9 @@ pub struct Desktop {
     /// The time the taskbar shows.
     clock: Timestamp,
     clock_read: u64,
+    /// The tick at which somebody has last touched the keyboard or the mouse, or at which the
+    /// screen was locked because nobody had.
+    touched: u64,
     /// The parts of the screen that have to be painted again.
     damage: Vec<Rect>,
     /// The settings as the desktop last read them.
@@ -510,6 +524,7 @@ impl Desktop {
             cascade: 0,
             clock: fs::clock(),
             clock_read: time::ticks(),
+            touched: time::ticks(),
             damage: Vec::new(),
             settings,
             carry: drag::Drag::new(),
@@ -558,6 +573,10 @@ impl Desktop {
                 Command::History => self.toggle_history(false),
                 Command::Sound => self.open_sound(),
                 Command::Carry(id) => self.begin_carry(id),
+                Command::ForgetTheUser => {
+                    self.make_way();
+                    self.update_notices();
+                }
             }
         }
     }
@@ -623,6 +642,7 @@ impl Desktop {
         }
         self.notices_pass();
         self.sound_passes();
+        self.lock_when_idle(now);
 
         self.follow_edge();
 
@@ -706,6 +726,22 @@ impl Desktop {
         }
     }
 
+    /// Locks the screen if nobody has touched the keyboard or the mouse for as long as the user
+    /// has said. Whoever has no password would stand before a door that opens to everybody.
+    fn lock_when_idle(&mut self, now: u64) {
+        let after = u64::from(settings::lock_after_minutes()) * 60 * time::TICK_HZ;
+        if after == 0 || now.saturating_sub(self.touched) < after {
+            return;
+        }
+        // The next look is after as long again: it may be locked already, or not be possible.
+        self.touched = now;
+        if !self.guard.is_full() && users::signed_in().is_some_and(|user| user.password.hash().is_some()) {
+            let minutes = settings::lock_after_minutes() as usize;
+            log_info!("Nobody has touched the keyboard or the mouse for {}", users::count(minutes, "minute", "minutes"));
+            users::session::lock();
+        }
+    }
+
     /// Reads the settings again and shows what they say. An open menu stays,
     /// unless it would have other items now or say them otherwise.
     fn apply_settings(&mut self) {
@@ -784,6 +820,7 @@ impl Desktop {
             // front now, also when it has only just been put there.
             self.update_focus();
             while let Some(event) = input::pop() {
+                self.touched = time::ticks();
                 match event {
                     Event::Key(key) => self.on_key(key),
                     Event::Mouse(packet) => {

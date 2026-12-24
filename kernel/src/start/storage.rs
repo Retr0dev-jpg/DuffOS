@@ -10,6 +10,7 @@ use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FsError, upkeep};
+use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
 
 use super::root;
@@ -20,7 +21,7 @@ use crate::drivers::{disk, nvme, pci, usb};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
-use crate::{crash, fs};
+use crate::{crash, fs, users};
 
 /// Starts the storage drivers: takes over the AHCI controllers and registers
 /// the disks behind them, then the NVMe disks, then the disks on the USB ports.
@@ -449,8 +450,11 @@ pub fn mount_root_file_system() -> Option<LogFile> {
                 upkeep::SYNC_AFTER_MS / 1000,
                 upkeep::SETTLE_AFTER_MS / 1000
             );
-            prepare_home_folders();
-            prepare_desktop_folders();
+            // First whose they are, and where. Those of a user are made when he signs in.
+            users::load();
+            if !users::has_accounts() {
+                prepare_folders(&View::without_accounts());
+            }
         }
         Err(error) => {
             log_fail!("File system service — cannot list /: {error}");
@@ -462,16 +466,25 @@ pub fn mount_root_file_system() -> Option<LogFile> {
     log
 }
 
+/// Makes sure the folders are there that somebody needs who uses the computer: his home, the
+/// Recycle Bin and the desktop. `view` says where they are.
+pub fn prepare_folders(view: &View) {
+    if fs::is_mounted() {
+        prepare_home_folders(view);
+        prepare_desktop_folders(view);
+    }
+}
+
 /// The folders that the File Explorer has places for and that Notepad
 /// saves to first.
 const HOME_FOLDERS: [&str; 3] = ["/Home", "/Home/Documents", "/Home/Pictures"];
 
 /// Makes sure the folders are there that the file explorer has places for
 /// and that Notepad saves to first.
-fn prepare_home_folders() {
-    let folders = HOME_FOLDERS;
+fn prepare_home_folders(view: &View) {
+    let folders = HOME_FOLDERS.map(|folder| view.to_disk(folder));
     let mut made = 0;
-    for folder in folders {
+    for folder in &folders {
         let result = match fs::metadata(folder) {
             Ok(found) if found.is_dir => Ok(()),
             Ok(_) => Err(FsError::NotAFolder),
@@ -490,46 +503,46 @@ fn prepare_home_folders() {
 /// and what was deleted. A volume that was made by the build tool has both.
 /// One that an older DuffOS has used has neither: it gets them here, and its
 /// desktop the icons of a new one, which the log says.
-fn prepare_desktop_folders() {
+fn prepare_desktop_folders(view: &View) {
     use duffos_desk::standard;
     use duffos_fs::WriteMode;
 
-    match fs::metadata(standard::BIN) {
+    let (bin, desktop) = (view.to_disk(standard::BIN), view.to_disk(standard::FOLDER));
+    match fs::metadata(&bin) {
         Ok(found) if found.is_dir => {}
-        Ok(_) => log_warn!("Recycle Bin — {} is a file and not a folder", standard::BIN),
-        Err(FsError::NotFound) => match fs::create_dir(standard::BIN) {
-            Ok(()) => log_ok!("Made the folder of the Recycle Bin ({})", standard::BIN),
-            Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+        Ok(_) => log_warn!("Recycle Bin — {bin} is a file and not a folder"),
+        Err(FsError::NotFound) => match fs::create_dir(&bin) {
+            Ok(()) => log_ok!("Made the folder of the Recycle Bin ({bin})"),
+            Err(error) => log_warn!("Recycle Bin — {bin}: {error}"),
         },
-        Err(error) => log_warn!("Recycle Bin — {}: {error}", standard::BIN),
+        Err(error) => log_warn!("Recycle Bin — {bin}: {error}"),
     }
-    match fs::metadata(standard::FOLDER) {
+    match fs::metadata(&desktop) {
         Ok(found) if found.is_dir => return,
         Ok(_) => {
-            log_warn!("Desktop — {} is a file and not a folder; the desktop has no icons", standard::FOLDER);
+            log_warn!("Desktop — {desktop} is a file and not a folder; the desktop has no icons");
             return;
         }
         Err(FsError::NotFound) => {}
         Err(error) => {
-            log_warn!("Desktop — {}: {error}", standard::FOLDER);
+            log_warn!("Desktop — {desktop}: {error}");
             return;
         }
     }
-    if let Err(error) = fs::create_dir(standard::FOLDER) {
-        log_warn!("Desktop — {}: {error}", standard::FOLDER);
+    if let Err(error) = fs::create_dir(&desktop) {
+        log_warn!("Desktop — {desktop}: {error}");
         return;
     }
     let mut made = Vec::new();
     for icon in standard::SEVEN {
-        let path = format!("{}/{}", standard::FOLDER, icon.file_name());
+        let path = format!("{desktop}/{}", icon.file_name());
         match fs::write(&path, icon.shortcut().text().as_bytes(), WriteMode::Replace) {
             Ok(()) => made.push(icon.label),
             Err(error) => log_warn!("Desktop — {path}: {error}"),
         }
     }
     log_ok!(
-        "Made the folder of the desktop ({}, with the {} icons of a new desktop: {})",
-        standard::FOLDER,
+        "Made the folder of the desktop ({desktop}, with the {} icons of a new desktop: {})",
         made.len(),
         made.join(", ")
     );

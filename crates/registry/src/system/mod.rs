@@ -14,6 +14,15 @@
 //! holds when nothing is set is used in its place; [`read`] says which
 //! values those were.
 //!
+//! # What each user has for himself
+//!
+//! On a computer with accounts most of them are a matter of taste, and each user
+//! has his own: the value stands at the same name in the branch `user`
+//! ([`personal`]), and what the branch `system` says is for whoever has not chosen,
+//! and for the screen at which nobody has signed in yet. [`read`] looks at both. What
+//! is about the computer and not about who sits before it, the size of the screen
+//! above all, is only in `system`.
+//!
 //! A new key is a [`Setting`] in the file of its group, with the field of
 //! [`Settings`] it is kept in; the test of the group lists the names. A new
 //! group is a file and a line in [`GROUPS`]. (The settings of the network
@@ -21,6 +30,7 @@
 
 mod appearance;
 mod desktop;
+pub mod security;
 mod display;
 mod keyboard;
 mod language;
@@ -32,6 +42,8 @@ mod sound;
 mod taskbar;
 mod windows;
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -39,7 +51,7 @@ pub use duffos_kcore::settings::{
     AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme,
 };
 
-use crate::Value;
+use crate::{Value, key};
 
 // The keys, for those who read or write a single one.
 pub use appearance::*;
@@ -51,6 +63,7 @@ pub use mouse::*;
 pub use notifications::*;
 pub use power::*;
 pub use processors::*;
+pub use security::*;
 pub use sound::*;
 pub use taskbar::*;
 pub use windows::*;
@@ -90,10 +103,30 @@ fn all() -> impl Iterator<Item = &'static Setting> {
     GROUPS.into_iter().flatten()
 }
 
+/// What each user has for himself, below the branch: folders of keys, and keys.
+const PERSONAL: [&str; 8] =
+    ["appearance", "desktop", "keyboard", "language", "mouse", "notifications", "taskbar", "windows"];
+
+/// Where a user has his own value for what `key`, a normalized key of the branch
+/// `system`, says for all. `None` if there is one for the whole computer.
+pub fn personal(key: &str) -> Option<String> {
+    let (branch, rest) = key.split_once(key::SEPARATOR)?;
+    let is_personal = PERSONAL.iter().any(|folder| key::is_under(&key::lower(rest), folder));
+    (branch.eq_ignore_ascii_case(key::SYSTEM) && is_personal).then(|| format!("{}/{rest}", key::USER))
+}
+
+/// The way back: the key for the whole computer of what a user has set at `key`.
+/// `None` if that is no setting of the kind.
+pub fn common(key: &str) -> Option<String> {
+    let (branch, rest) = key.split_once(key::SEPARATOR)?;
+    let common = format!("{}/{rest}", key::SYSTEM);
+    (branch.eq_ignore_ascii_case(key::USER) && personal(&common).is_some()).then_some(common)
+}
+
 /// A value of the system's branch that is not what its key is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unusable {
-    pub key: &'static str,
+    pub key: String,
     pub value: Value,
     /// What the key is for, in words.
     pub wanted: &'static str,
@@ -106,15 +139,20 @@ impl fmt::Display for Unusable {
 }
 
 /// The settings that the values of the registry stand for. `lookup` gives
-/// the value at a key, if one is stored there. Also returns the values
-/// that could not be used.
+/// the value at a key, if one is stored there: it is asked for that of the user
+/// first, where there is one, and then for that of the computer. Also returns the
+/// values that could not be used.
 pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unusable>) {
     let mut settings = Settings::DEFAULT;
     let mut unusable = Vec::new();
     for &Setting { key, wanted, take, .. } in all() {
-        if let Some(value) = lookup(key)
-            && take(&value, &mut settings).is_none()
-        {
+        for key in personal(key).into_iter().chain([String::from(key)]) {
+            let Some(value) = lookup(&key) else {
+                continue;
+            };
+            if take(&value, &mut settings).is_some() {
+                break;
+            }
             unusable.push(Unusable { key, value, wanted });
         }
     }
@@ -123,7 +161,8 @@ pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Settings, Vec<Unu
 
 /// The values to write so that the settings `before` become the settings
 /// `after`: one for each setting that differs, and none for the others,
-/// which stay as they are in the registry (set or not).
+/// which stay as they are in the registry (set or not). The keys are those for the
+/// whole computer: who writes for a user takes [`personal`] of each.
 pub fn changes(before: &Settings, after: &Settings) -> Vec<(&'static str, Value)> {
     all()
         .map(|setting| (setting.key, (setting.give)(before), (setting.give)(after)))
@@ -220,6 +259,50 @@ mod tests {
             assert_eq!(crate::key::normalize(key).as_deref(), Ok(*key));
             assert!(key.starts_with("system/"), "{key}");
         }
+    }
+
+    #[test]
+    fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
+        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS];
+        for Setting { key, .. } in all() {
+            let own = personal(key);
+            assert_eq!(own.is_none(), for_all.contains(key), "{key}");
+            if let Some(own) = own {
+                assert_eq!(own, key.replacen("system/", "user/", 1));
+                assert_eq!(common(&own).as_deref(), Some(*key));
+            }
+        }
+        // The names of folders are whole names, and written in any way.
+        assert_eq!(personal("System/Mouse/Speed").as_deref(), Some("user/Mouse/Speed"));
+        assert_eq!(personal("system/appearance/wallpaper").as_deref(), Some("user/appearance/wallpaper"));
+        for other in ["system/mousepad", "system/network/address", "types/mouse/speed", "system", "user/mouse/speed"] {
+            assert_eq!(personal(other), None, "{other}");
+        }
+        for other in ["user/security/lock after", "user/update/last check", "system/mouse/speed", "user"] {
+            assert_eq!(common(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn what_a_user_has_set_goes_before_what_the_computer_says() {
+        let mut values = stored(&[
+            (BACKDROP, Value::from("Sand")),
+            ("user/desktop/colour", Value::from("Sage")),
+            (GROUP_WINDOWS, Value::YesNo(false)),
+            // Nobody has one of his own of this.
+            (PROCESSORS, Value::Number(2)),
+            ("user/processors/use", Value::Number(1)),
+        ]);
+        let settings = read(|key| values.get(key).cloned());
+        let expected = Settings { backdrop: Backdrop::Sage, group_windows: false, processors: 2, ..Settings::DEFAULT };
+        assert_eq!(settings, (expected, Vec::new()));
+
+        // What is no colour does not hide the one that is.
+        values.insert("user/desktop/colour".into(), Value::from("black"));
+        let (settings, unusable) = read(|key| values.get(key).cloned());
+        assert_eq!(settings, Settings { backdrop: Backdrop::Sand, ..expected });
+        let told: Vec<String> = unusable.iter().map(ToString::to_string).collect();
+        assert_eq!(told, ["user/desktop/colour = black is not a colour of the desktop"]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use alloc::sync::Arc;
 use duffos_abi::{Error, call};
 
 use super::Outcome;
-use super::files::{failed, may_move};
+use super::files::{failed, take_to};
 use crate::fs;
 use crate::user::Process;
 use crate::user::access::path_in;
@@ -13,7 +13,7 @@ use crate::user::access::path_in;
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
         call::FS_SYNC => fs_sync(process, a[0], a[1]),
-        call::FS_REPLACE => fs_replace(process, a[0], a[1], a[2], a[3]),
+        call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], fs::replace),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -25,13 +25,5 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     path_in(process, path, path_len)?;
     fs::sync().map_err(|error| failed(process, error))?;
-    Ok(0)
-}
-
-fn fs_replace(process: &Process, from: u64, from_len: u64, to: u64, to_len: u64) -> Result<u64, Error> {
-    let from = path_in(process, from, from_len)?;
-    let to = path_in(process, to, to_len)?;
-    may_move(process, &from, &to)?;
-    fs::replace(&from, &to).map_err(|error| failed(process, error))?;
     Ok(0)
 }

@@ -578,6 +578,7 @@ dependencies = [
  "duffos-power",
  "duffos-random",
  "duffos-registry",
+ "duffos-secrets",
  "smoltcp",
  "uefi",
 ]

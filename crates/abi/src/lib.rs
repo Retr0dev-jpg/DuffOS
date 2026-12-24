@@ -84,6 +84,7 @@ mod program;
 mod system;
 mod threads;
 mod time;
+mod users;
 
 pub use audio::*;
 pub use battery::*;
@@ -98,6 +99,7 @@ pub use program::*;
 pub use system::*;
 pub use threads::*;
 pub use time::*;
+pub use users::*;
 
 /// The version of this contract. It goes up by one with every release of the
 /// system that adds something to it; an executable names the version it was
@@ -160,6 +162,7 @@ mod tests {
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
+        assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
     }
 
     #[test]

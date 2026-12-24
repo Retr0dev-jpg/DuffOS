@@ -88,6 +88,8 @@ pub const LARGE_PAGE_SIZE: u64 = 2 * 1024 * 1024;
 pub const HEAP_BASE: u64 = 0xFFFF_8000_0000_0000;
 /// Start of the kernel stack region.
 pub const STACKS_BASE: u64 = 0xFFFF_9000_0000_0000;
+/// Start of the region for memory that is wanted for a moment ([`super::workspace`]).
+pub const WORKSPACE_BASE: u64 = 0xFFFF_9800_0000_0000;
 /// Start of the region for large pieces of the kernel's memory.
 pub const LARGE_BASE: u64 = 0xFFFF_A000_0000_0000;
 

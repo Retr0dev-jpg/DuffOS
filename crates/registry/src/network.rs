@@ -151,7 +151,7 @@ fn blame(error: ManualError) -> (&'static str, &'static str) {
 pub fn read(mut lookup: impl FnMut(&str) -> Option<Value>) -> (Network, Vec<Unusable>) {
     let mut network = Network::default();
     let mut unusable = Vec::new();
-    let mut pass_over = |key, value, wanted| unusable.push(Unusable { key, value, wanted });
+    let mut pass_over = |key: &str, value, wanted| unusable.push(Unusable { key: String::from(key), value, wanted });
 
     // The address, and with one set by hand what goes with it.
     let address = lookup(ADDRESS);
@@ -437,7 +437,7 @@ mod tests {
             let (network, unusable) = read_from(values);
             assert_eq!(network.address, Address::Unusable, "{values:?}");
             assert_eq!(unusable.len(), 1, "{values:?}: {unusable:?}");
-            unusable[0].key
+            unusable[0].key.clone()
         };
         assert_eq!(blamed(&[(ADDRESS, "somewhere")]), ADDRESS);
         assert_eq!(blamed(&[(ADDRESS, "yes")]), ADDRESS);
@@ -470,7 +470,7 @@ mod tests {
             (TIME_ZONE, "+25:00"),
         ]);
         assert_eq!(network, Network::default());
-        let keys: Vec<&str> = unusable.iter().map(|one| one.key).collect();
+        let keys: Vec<&str> = unusable.iter().map(|one| one.key.as_str()).collect();
         assert_eq!(
             keys,
             [COMPUTER_NAME, TIME_FROM_NETWORK, TIME_SERVER, TIME_ZONE]

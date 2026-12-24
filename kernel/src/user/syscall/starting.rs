@@ -13,7 +13,7 @@ use super::Outcome;
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::firmware::{self, Failure};
-use crate::proof;
+use crate::{proof, rights};
 use crate::user::access::{bytes_in, copy_out, record_out, text_in, unused};
 use crate::user::{Process, disks};
 
@@ -99,7 +99,8 @@ fn failed(process: &Process, failure: &Failure) -> Error {
 
 fn read(process: &Process, [name, name_len, buffer, buffer_len, ..]: [u64; 6]) -> Result<u64, Error> {
     let name = text_in(process, name, name_len)?;
-    if !process.is_system() || !variables::may_read(&name) {
+    rights::administrator(process)?;
+    if !variables::may_read(&name) {
         return Err(Error::NotAllowed);
     }
     let value = firmware::read(&name).map_err(|failure| failed(process, &failure))?.ok_or(Error::NotFound)?;
@@ -111,7 +112,8 @@ fn read(process: &Process, [name, name_len, buffer, buffer_len, ..]: [u64; 6]) -
 
 fn write(process: &Process, [name, name_len, data, data_len, ..]: [u64; 6]) -> Result<u64, Error> {
     let name = text_in(process, name, name_len)?;
-    if !process.is_system() || !variables::may_write(&name) {
+    rights::administrator(process)?;
+    if !variables::may_write(&name) {
         return Err(Error::NotAllowed);
     }
     let data = bytes_in(process, data, data_len, variables::MAX_BYTES)?;

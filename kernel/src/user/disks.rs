@@ -42,7 +42,7 @@ use crate::arch::cpu;
 use crate::boot::origin;
 use crate::drivers::disk::{self, DiskRef, InUse};
 use crate::klog::log_info;
-use crate::room;
+use crate::{rights, room};
 use crate::sync::Mutex;
 
 /// What goes to a disk or comes from it in one request. Others that need the same disk
@@ -84,11 +84,10 @@ static NEXT_NUMBER: AtomicU64 = AtomicU64::new(1);
 /// Fails unless the program may use disks as such.
 ///
 /// Reading a disk goes round every rule there is about files, and writing to one round
-/// all others. Today only the programs that come with the system may do either. Once
-/// people sign in, this is the place to ask in addition whether one of those who look
-/// after the computer has agreed; the list alone ([`list`]) needs no more than it does now.
+/// all others. So it takes a program that comes with the system and, on a computer with
+/// accounts, an administrator who has agreed. The list alone ([`list`]) does not.
 fn allowed(process: &Process) -> Result<(), Error> {
-    if process.is_system() { Ok(()) } else { Err(Error::NotAllowed) }
+    rights::administrator(process)
 }
 
 /// The disk with a number that a program has named. One that has been taken away

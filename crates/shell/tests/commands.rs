@@ -963,7 +963,7 @@ fn reg_stores_and_removes_values() {
 #[test]
 fn reg_says_what_it_cannot_do() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
-    let no_branch = "a key begins with \"system/\", \"types/\" or \"apps/<program>/\"";
+    let no_branch = "a key begins with \"system/\", \"user/\", \"types/\" or \"apps/<program>/\"";
     let no_value = "the key names a branch, and no value in it";
     let how_to_set = "reg: a value is stored with \"reg set <key> = <value>\"\n".to_string();
     for (line, said) in [

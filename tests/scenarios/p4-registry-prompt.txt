@@ -66,7 +66,7 @@ wait-serial "shell? /> " 10
 
 # What cannot be done is said, and changes nothing.
 line "reg set colour = Sage"
-wait-serial "shell| reg: colour: a key begins with \"system/\", \"types/\" or \"apps/<program>/\"" 10
+wait-serial "shell| reg: colour: a key begins with \"system/\", \"user/\", \"types/\" or \"apps/<program>/\"" 10
 wait-serial "shell? /> " 10
 line "reg set system/desktop/colour"
 wait-serial "shell| reg: a value is stored with \"reg set <key> = <value>\"" 10
