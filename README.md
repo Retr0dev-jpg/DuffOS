@@ -4433,15 +4433,15 @@ In short:
   cut at every moment; the registers of the clock in all their kinds; going
   along to another address and going on with a file; and a certificate with
   every mistake the lab can make, against a server of other people's
-  cryptography. The twelve crates that are written ahead have 854 tests more:
+  cryptography. The fourteen crates that are written ahead have 997 tests more:
   the examples of the standards for the ciphers, what other programs make of
   the same archives, pictures and terms, what the interpreter of ACPICA
   answers to 733 questions about ACPI tables, an installation whose power is
   cut at every write beside other systems, and all of them fed with damaged
-  data. (`cargo test` counts 2520, because 33 of them, for the ciphers, run
-  once more in the form that the kernel would use.) Another 34 take long, or
+  data. (`cargo test` counts 2666, because 33 of them, for the ciphers, run
+  once more in the form that the kernel would use.) Another 40 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 309 scripted sessions that boot the real images in
+* `cargo xtask test`: 311 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
   failing, silent and damaged disks, unusual machines, the live system from

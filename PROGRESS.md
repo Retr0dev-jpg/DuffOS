@@ -5628,15 +5628,15 @@ keys of the registry**: `system/keyboard/layout`,
 that has it, all of them Rust; the README names those that are asked for. The
 kernel has none that is new.
 
-**Scenarios**: 309, of which 63 are new; 24 older ones were changed. The new
+**Scenarios**: 311, of which 65 are new; 24 older ones were changed. The new
 ones are about the levels, a panic and its report, the variables of the
 firmware, large sectors, mice, tablets and layouts, the USB lab, the streams,
 the pages of Settings, the programs in Italian, `curl` and HTTPS. One test
 feature of the kernel is new, `stream-test`. The runner can type on the
 keyboard of another country, move a tablet, play a USB device, give its
 machine other ACPI tables, and be a server on the web that encrypts. **Tests
-of the build machine**: 2487, of which 1633 are about what is in use (1312
-after wave 2) and 854 about the twelve crates that wait.
+of the build machine**: 2633, of which 1636 are about what is in use (1312
+after wave 2) and 997 about the fourteen crates that wait.
 
 ## Decisions that depart from the plan (phase 7, wave 3, first part)
 
@@ -5783,15 +5783,35 @@ that did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in `DuffOS` | 2520 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 40 ignored: 6 examples in the documentation of the SDK, and 34 long ones, or ones that need another program, which are run by hand |
-| `cargo test` in `DuffOS Apps` | 9 pass |
+| `cargo test` in `DuffOS` | 2666 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 46 ignored: 6 examples in the documentation of the SDK, and 40 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 138 pass, all but 9 of them about PDF; 1 long one ignored |
 | Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet (see "Missing / open") | pass |
-| `cargo xtask words` | 1096 texts; Italian is complete |
+| `cargo xtask words` | 1097 texts; Italian is complete |
 
-The whole suite of 309 scenarios, with one processor in each machine and with
-four: @SUITE@.
+The whole suite, then of 309 scenarios, with every wait three times as long as
+written because the computer was busy:
 
-The 34 long tests were run while their steps were made, and not again on the
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 296 | 11 | 2 |
+| four | 301 | 6 | 2 |
+
+Left out are `m4-whpx` (Windows only) and `m7-x2apic` (this QEMU has none).
+`m7-memory-51m`, `-52m`, `-53m` and `-73m` failed both times, and `-64m` with
+one processor: they pin amounts of memory that hold for another build of the
+firmware, and failed on this computer before phase 7 as well. The others were
+not faults of the system. Six scenarios did not know what other lines of
+work had brought (`curl.app` in the list of the programs, a folder for
+certificates, a folder for the mouse in the registry, a keyboard that types
+Italian after "Usala", two lines whose order nothing promises), and one held a
+key for less time than a busy computer takes to repeat it
+(`d8-layout-it-usb`). They were corrected and pass, with one processor and with
+four. Between the two runs the crates for printing, sound files and PDF came
+in, and after them the last changes to the page Keyboard, to About and to the
+report of a panic; the scenarios these touch were run again with one processor
+and with four.
+
+The 40 long tests were run while their steps were made, and not again on the
 merged source.
 
 Run along the way, on the parts: USB devices that lie, played to QEMU from
