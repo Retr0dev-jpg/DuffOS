@@ -87,6 +87,11 @@ pub struct Player<S: Sink, F: Files> {
     /// How many songs there were.
     count: u64,
     now: Now,
+    /// The number of the song that the user asked for last.
+    asked: u64,
+    /// A file that he asked for and whose opening was called off, and the place in it, until
+    /// he has something else.
+    wanted: Option<(String, u64)>,
     /// The file that is read to its end, or could not be read, as long as nothing is found
     /// that comes behind it.
     behind: Option<String>,
@@ -105,6 +110,8 @@ where
             songs: VecDeque::new(),
             count: 0,
             now: Now::Stopped,
+            asked: 0,
+            wanted: None,
             behind: None,
             wrong: None,
         }
@@ -125,10 +132,20 @@ where
     /// Puts other files into the list. What is heard goes on.
     pub fn set_list(&mut self, paths: impl IntoIterator<Item = String>) {
         self.list.set(paths);
+        self.look_behind();
     }
 
     pub fn set_repeat(&mut self, repeat: Repeat) {
         self.list.repeat = repeat;
+        self.look_behind();
+    }
+
+    /// The last song may be read to its end, and nothing was to come behind it. That can be
+    /// different now, and there is still time.
+    fn look_behind(&mut self) {
+        if self.now != Now::Stopped && self.behind.is_none() && self.deck.is_read() {
+            self.behind = self.songs.back().map(|song| song.path.clone());
+        }
     }
 
     /// What there is to be seen now.
@@ -156,13 +173,20 @@ where
         self.stop();
         self.songs.clear();
         self.list.go_to(at);
-        let Some(source) = self.open(at) else { return };
+        let Some(path) = self.list.path(at).map(String::from) else { return };
+        let Some(source) = self.open(at) else {
+            // Something else was wanted meanwhile. That may come to nothing, as the next song
+            // does behind the last one, and then this one is wanted still.
+            self.wanted = (!self.list.is_bad(at)).then_some((path, ms));
+            return;
+        };
+        self.asked = self.count;
         let result = self.deck.play(self.count, source, ms).and_then(|()| Ok(self.deck.go_on()?));
         match result {
             Ok(()) => self.now = Now::Playing,
             Err(trouble) => {
                 self.stop();
-                self.fails(at, trouble);
+                self.fails(path, trouble);
             }
         }
     }
@@ -181,6 +205,7 @@ where
     /// Ends it. The song stays in the window, at its beginning.
     pub fn stop(&mut self) {
         self.now = Now::Stopped;
+        self.wanted = None;
         self.behind = None;
         self.songs.truncate(1);
         let result = self.deck.stop();
@@ -205,7 +230,8 @@ where
     /// one that is over begins there.
     pub fn seek(&mut self, ms: u64) {
         let Some(song) = self.songs.front() else { return };
-        let Some(at) = self.list.find(&song.path) else { return };
+        // It may not be in the list any more, and is still heard.
+        let path = song.path.clone();
         match self.deck.seek(ms) {
             Ok(true) => {
                 self.behind = None;
@@ -213,13 +239,14 @@ where
             }
             // The next one is being read already, or nothing: this one has to be opened again.
             Ok(false) => {
+                let Some(at) = self.list.find(&path) else { return };
                 let was_paused = self.now == Now::Paused;
                 self.play_from(at, ms);
                 if was_paused && self.now == Now::Playing {
                     self.toggle();
                 }
             }
-            Err(trouble) => self.fails(at, trouble),
+            Err(trouble) => self.fails(path, trouble),
         }
     }
 
@@ -228,6 +255,12 @@ where
     /// Does a little. Returns after how many milliseconds there is more to do, `None` if
     /// there is nothing until the user wants something.
     pub fn work(&mut self) -> Option<u64> {
+        if let Some((path, ms)) = self.wanted.take() {
+            if let Some(at) = self.list.find(&path) {
+                self.play_from(at, ms);
+            }
+            return Some(0);
+        }
         if let Some(path) = self.behind.take() {
             self.follow(path);
             return Some(0);
@@ -239,11 +272,15 @@ where
             Ok(Step::Rest(ms)) => return ms,
             Ok(Step::Read(number)) => self.behind = self.path_of(number),
             Ok(Step::Failed(number, error)) => {
-                // What was read of it is still heard, and then the next one.
-                self.behind = self.path_of(number);
-                if let Some(at) = self.behind.as_deref().and_then(|path| self.list.find(path)) {
-                    self.fails(at, Trouble::File(error));
+                let Some(path) = self.path_of(number) else { return Some(0) };
+                // What was read of it is still heard, and then the next one. If nothing was,
+                // it is as if it could not even have been opened.
+                if error == MediaError::Empty && number == self.asked {
+                    self.stop();
+                } else {
+                    self.behind = Some(path.clone());
                 }
+                self.fails(path, Trouble::File(error));
             }
             Ok(Step::Over(_)) => self.stop(),
             Err(error) => {
@@ -304,11 +341,12 @@ where
     }
 
     /// Notes what went wrong with a file.
-    fn fails(&mut self, at: usize, trouble: Trouble<S::Error>) {
+    fn fails(&mut self, path: String, trouble: Trouble<S::Error>) {
         match trouble {
             Trouble::File(error) => {
-                self.list.set_bad(at, true);
-                let path = self.list.path(at).map(String::from).unwrap_or_default();
+                if let Some(at) = self.list.find(&path) {
+                    self.list.set_bad(at, true);
+                }
                 self.wrong = Some(Wrong::File { path, why: self.files.why(error) });
             }
             Trouble::Sound(error) => self.wrong = Some(Wrong::Sound(error)),

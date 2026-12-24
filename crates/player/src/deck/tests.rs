@@ -194,3 +194,19 @@ fn a_song_without_a_frame_cannot_be_played() {
     assert_eq!(deck.seek(10), Ok(true));
     assert_eq!(go(&mut deck, &ear), Step::Read(3));
 }
+
+#[test]
+fn a_song_that_says_it_goes_on_for_ages() {
+    // The place where an Ogg ends is a number of 63 bits, and it can be any.
+    let mut deck = Deck::new(Ear::new());
+    let len = i64::MAX as u64;
+    deck.play(1, Box::new(song(1, 8_000, len)), 1_000).unwrap();
+    assert_eq!((place(&mut deck), deck.seek(len / 8)), (Some((1, 1_000)), Ok(true)));
+    assert_eq!(place(&mut deck).unwrap().0, 1);
+    // As long as the system can count that far, it is the right place.
+    let middle = len / 64;
+    assert_eq!(deck.seek(middle), Ok(true));
+    assert_eq!(place(&mut deck), Some((1, middle)));
+    deck.play(1, Box::new(song(1, 8_000, len)), middle).unwrap();
+    assert_eq!(place(&mut deck), Some((1, middle)));
+}

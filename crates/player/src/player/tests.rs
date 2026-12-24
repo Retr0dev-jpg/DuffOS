@@ -218,16 +218,92 @@ fn a_file_that_breaks_off() {
 
 #[test]
 fn what_was_called_off_is_no_error() {
+    // Something else is wanted: this one is not opened again.
     let (mut player, ear) = player(disk(), &["a", "b", "c"]);
     player.files.is_called_off = true;
     player.play(0);
-    pass(&mut player, &ear, 10);
     assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), None));
-    // And the next song is still there when what called it off has come to nothing.
+    player.stop();
+    pass(&mut player, &ear, 10);
+    assert_eq!((seen(&mut player).1, player.files.opened.len()), (Now::Stopped, 1));
+    // The next song is still there when what called it off has come to nothing.
     player.play(1);
     player.files.is_called_off = true;
     pass(&mut player, &ear, 310);
     assert_eq!((seen(&mut player), player.files.opened.len()), (("c".into(), Now::Playing, 10), 4));
+}
+
+#[test]
+fn what_is_called_off_for_nothing_is_played_after_all() {
+    let (mut player, ear) = player(disk(), &["a", "b", "c"]);
+    player.files.is_called_off = true;
+    player.play(2);
+    // There is none behind the last one, so it was called off for nothing.
+    player.next();
+    pass(&mut player, &ear, 10);
+    assert_eq!((seen(&mut player), player.files.opened.len()), (("c".into(), Now::Playing, 10), 2));
+    // The same with a place in a song that is over.
+    pass(&mut player, &ear, 100);
+    assert_eq!(seen(&mut player).1, Now::Stopped);
+    player.files.is_called_off = true;
+    player.seek(500);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Playing, 60));
+}
+
+#[test]
+fn a_song_with_nothing_in_it_ends_it_if_it_was_asked_for() {
+    let mut disk = disk();
+    disk.songs.insert("empty".into(), song(9, RATE, 0));
+    disk.songs.insert("empty 2".into(), song(9, RATE, 0));
+    let (mut player, ear) = player(disk, &["empty", "c", "empty 2", "a"]);
+    player.play(0);
+    pass(&mut player, &ear, 10);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("empty".into(), Now::Stopped, 0), file("empty", "it breaks off")));
+    // In the middle of others it is passed over.
+    player.next();
+    pass(&mut player, &ear, 110);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Playing, 10), file("empty 2", "it breaks off")));
+}
+
+#[test]
+fn what_comes_next_is_said_while_the_last_song_is_nearly_over() {
+    // It is read to its end by then, and nothing was to follow it.
+    let (mut player, ear) = player(disk(), &["b", "c"]);
+    player.play(1);
+    pass(&mut player, &ear, 50);
+    player.set_repeat(Repeat::All);
+    pass(&mut player, &ear, 60);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 10));
+    assert_eq!(ear.heard().len() as u64, tenths(11));
+    // There is another file behind it all at once.
+    player.set_repeat(Repeat::Off);
+    player.play(1);
+    pass(&mut player, &ear, 50);
+    player.set_list(["b", "c", "a"].map(String::from));
+    pass(&mut player, &ear, 60);
+    assert_eq!(seen(&mut player), ("a".into(), Now::Playing, 10));
+}
+
+#[test]
+fn the_same_file_twice_is_there_once() {
+    let (mut player, ear) = player(disk(), &["c", "c", "a", "c"]);
+    assert_eq!(player.list().paths().collect::<Vec<_>>(), ["c", "a"]);
+    player.play(0);
+    pass(&mut player, &ear, 310);
+    // Else it would go from the first to the second, which has the same name, for ever.
+    assert_eq!((seen(&mut player), player.files.opened.len()), (("a".into(), Now::Stopped, 0), 2));
+}
+
+#[test]
+fn another_place_in_a_song_that_is_not_in_the_list_any_more() {
+    let (mut player, ear) = player(disk(), &["b", "c"]);
+    player.play(0);
+    pass(&mut player, &ear, 10);
+    player.set_list(["c".into()]);
+    player.seek(1_000);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 111));
 }
 
 #[test]

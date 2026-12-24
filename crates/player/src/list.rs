@@ -1,5 +1,6 @@
 //! What is played one after the other, and what comes next.
 
+use alloc::collections::BTreeSet;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -56,12 +57,16 @@ pub struct List {
 
 impl List {
     /// Puts other files into the list. The one that is played stays the one that is played,
-    /// if it is among them, and what could not be played is known on.
+    /// if it is among them, and what could not be played is known on. A file is there once,
+    /// however often it is given: files are told apart by their paths, and behind the second
+    /// of two that are the same would come what comes behind the first.
     pub fn set(&mut self, paths: impl IntoIterator<Item = String>) {
         let before = core::mem::take(&mut self.entries);
         let was_bad = |path: &str| before.iter().any(|entry| entry.is_bad && entry.path == path);
         let current = self.current.and_then(|at| before.get(at)).map(|entry| entry.path.as_str());
-        self.entries = paths.into_iter().map(|path| Entry { is_bad: was_bad(&path), path }).collect();
+        let mut known = BTreeSet::new();
+        let paths = paths.into_iter().filter(|path| known.insert(path.clone()));
+        self.entries = paths.map(|path| Entry { is_bad: was_bad(&path), path }).collect();
         self.current = current.and_then(|current| self.find(current));
     }
 

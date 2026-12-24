@@ -147,7 +147,7 @@ impl<S: Sink> Deck<S> {
         self.stop()?;
         let rate = source.info().rate;
         let from = if from_ms > 0 { source.seek(frames(from_ms, rate)).map_err(Trouble::File)? } else { 0 };
-        self.put(song, source, from * u64::from(RATE) / u64::from(rate))?;
+        self.put(song, source, of_the_system(from, rate))?;
         Ok(())
     }
 
@@ -162,7 +162,7 @@ impl<S: Sink> Deck<S> {
         let count = self.sink.count()?;
         self.parts.push_back(Part { at: count.heard + count.waiting + self.ready.len() as u64, song, from });
         let rate = source.info().rate;
-        // No source has a rate that cannot be made into another.
+        // `duffos_media::open` lets no rate through that cannot be made into another.
         let resampler = if rate == RATE { None } else { Resampler::new(rate, RATE) };
         self.reading = Some(Reading { song, source, resampler, is_over: false, is_empty: from == 0 });
         self.is_over = false;
@@ -198,7 +198,7 @@ impl<S: Sink> Deck<S> {
         self.sink.throw_away()?;
         let count = self.sink.count()?;
         self.parts.clear();
-        self.parts.push_back(Part { at: count.heard + count.waiting, song, from: to * u64::from(RATE) / u64::from(rate) });
+        self.parts.push_back(Part { at: count.heard + count.waiting, song, from: of_the_system(to, rate) });
         Ok(true)
     }
 
@@ -216,6 +216,12 @@ impl<S: Sink> Deck<S> {
         self.is_paused
     }
 
+    /// Whether the last song is read to its end, and what is appended now follows without a
+    /// gap or after it.
+    pub fn is_read(&self) -> bool {
+        self.reading.as_ref().is_some_and(|reading| reading.is_over)
+    }
+
     /// What is heard now.
     pub fn place(&mut self) -> Result<Option<Place>, S::Error> {
         let heard = self.sink.count()?.heard;
@@ -223,7 +229,8 @@ impl<S: Sink> Deck<S> {
             self.parts.pop_front();
         }
         // What was thrown away fades out before the first frame of what came for it.
-        let place = |part: &Part| Place { song: part.song, ms: milliseconds(part.from + heard.saturating_sub(part.at)) };
+        let frame = |part: &Part| part.from.saturating_add(heard.saturating_sub(part.at));
+        let place = |part: &Part| Place { song: part.song, ms: milliseconds(frame(part)) };
         Ok(self.parts.front().map(place))
     }
 
@@ -304,7 +311,17 @@ impl<S: Sink> Deck<S> {
 
 /// So many milliseconds in frames.
 fn frames(ms: u64, rate: u32) -> u64 {
-    (u128::from(ms) * u128::from(rate) / 1000) as u64
+    times(ms, rate, 1000)
+}
+
+/// So many frames of a file in frames of the system.
+fn of_the_system(frames: u64, rate: u32) -> u64 {
+    times(frames, RATE, rate)
+}
+
+/// `value * by / over`. How long a file is, is what it says, and that can be any number.
+fn times(value: u64, by: u32, over: u32) -> u64 {
+    u64::try_from(u128::from(value) * u128::from(by) / u128::from(over.max(1))).unwrap_or(u64::MAX)
 }
 
 /// So many frames of the system in milliseconds.
