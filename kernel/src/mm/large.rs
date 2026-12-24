@@ -157,10 +157,14 @@ unsafe fn take_away(start: NonNull<u8>, pages: Pages) {
 unsafe fn release(start: u64, pages: Pages) {
     paging::unmap_kernel_pages(start, pages.count);
     PAGES.fetch_sub(pages.count, Ordering::Relaxed);
-    let place = (start - paging::LARGE_BASE) / PAGE_SIZE;
-    // A piece has as many addresses as it has pages, and the empty page behind it.
-    let (first, count) = if pages.are_an_end { (place + 1, pages.count) } else { (place, pages.count + 1) };
-    ADDRESSES.lock().give_back(first, count as u64);
+    let (place, count) = ((start - paging::LARGE_BASE) / PAGE_SIZE, pages.count as u64);
+    let mut addresses = ADDRESSES.lock();
+    if pages.are_an_end {
+        addresses.give_back_end(place + 1, count);
+    } else {
+        // A piece has as many addresses as it has pages, and the empty page behind it.
+        addresses.give_back(place, count + 1);
+    }
 }
 
 /// Whether there are pieces that wait for their pages to be taken away.
@@ -196,42 +200,61 @@ pub fn usage() -> (usize, u64) {
     (pieces, PAGES.load(Ordering::Relaxed) as u64 * PAGE_SIZE)
 }
 
-/// Shows that a piece has the memory it says, that nothing is behind it, and that all of it comes
-/// back, also from a place where a spin lock is held.
+/// Shows that a piece has the memory it says, that nothing is behind it, also when it was made
+/// smaller, and that all of it comes back, also from a place where a spin lock is held. For the
+/// start of the system, while nobody else has pieces that come and go.
 pub fn self_test() -> Result<(), &'static str> {
     static LOCK: SpinLock<()> = SpinLock::new("large-pieces test", ());
     const BYTES: usize = 3 * LEAST_BYTES + 1;
+    const FEWER_BYTES: usize = LEAST_BYTES + 1;
     let layout = Layout::from_size_align(BYTES, 16).map_err(|_| "the test asks for something that cannot be")?;
     // The first one makes page tables, which stay.
     for round in 0..2 {
-        let (before, _) = super::phys::frame_counts();
+        // Whether what `f` gives back is taken away when it should be: at once, or in the second
+        // round, where `f` runs with a lock held, afterwards.
+        let is_in_time = |f: &dyn Fn()| {
+            let held = (round == 1).then(|| LOCK.lock());
+            f();
+            drop(held);
+            let waits = is_any_waiting();
+            unmap_waiting();
+            waits == (round == 1)
+        };
+        let (frames_before, _) = super::phys::frame_counts();
+        let (pieces_before, bytes_before) = usage();
         let piece = allocate(layout).ok_or("there is no memory for a large piece")?;
         let words = piece.as_ptr().cast::<u64>();
-        let count = BYTES / size_of::<u64>();
         // SAFETY: the piece has so many words, and it is this function's.
-        let is_empty = unsafe { (0..count).all(|index| words.add(index).read() == 0) };
-        let behind = piece.as_ptr() as u64 + BYTES.next_multiple_of(PAGE_SIZE as usize) as u64;
-        let has_end = paging::translate(behind).is_none() && paging::translate(behind - 1).is_some();
-        if round == 0 {
-            // SAFETY: the piece was made for this layout, and is not used after this.
-            unsafe { free(piece, BYTES) };
-        } else {
-            let _held = LOCK.lock();
-            // SAFETY: as above.
-            unsafe { free(piece, BYTES) };
-        }
-        let waits = is_any_waiting();
-        unmap_waiting();
+        let is_empty = unsafe { (0..BYTES / size_of::<u64>()).all(|index| words.add(index).read() == 0) };
+        let length = |bytes: usize| bytes.next_multiple_of(PAGE_SIZE as usize) as u64;
+        let ends_behind = |bytes: usize| {
+            let end = piece.as_ptr() as u64 + length(bytes);
+            paging::translate(end).is_none()
+                && paging::translate(end - 1).is_some()
+                && usage() == (pieces_before + 1, bytes_before + length(bytes))
+        };
+        let has_end = ends_behind(BYTES);
+        // SAFETY: the piece has as many bytes, and nobody uses its end.
+        let mut in_time = is_in_time(&|| unsafe { shrink(piece, BYTES, FEWER_BYTES) });
+        let has_new_end = ends_behind(FEWER_BYTES);
+        // SAFETY: it has as many bytes now, and is not used after this.
+        in_time &= is_in_time(&|| unsafe { free(piece, FEWER_BYTES) });
         if !is_empty {
             return Err("a large piece holds something already when it is new");
         }
         if !has_end {
             return Err("a large piece has not the pages that it should have");
         }
-        if waits != (round == 1) {
+        if !has_new_end {
+            return Err("a large piece that was made smaller has not the pages that it should have");
+        }
+        if !in_time {
             return Err("a large piece is not taken away when it should be");
         }
-        if paging::translate(behind - 1).is_some() || round == 1 && super::phys::frame_counts().0 != before {
+        if paging::translate(piece.as_ptr() as u64).is_some()
+            || usage() != (pieces_before, bytes_before)
+            || round == 1 && super::phys::frame_counts().0 != frames_before
+        {
             return Err("a large piece does not come back");
         }
     }

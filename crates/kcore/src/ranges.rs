@@ -60,6 +60,17 @@ impl<const N: usize> RangeList<N> {
     /// The piece of `length` at `start`, which [`Self::take`] has given out, is free again.
     pub fn give_back(&mut self, start: u64, length: u64) {
         self.out -= 1;
+        self.put_back(start, length);
+    }
+
+    /// The last `length` of a piece are free again, from `start` on. The rest of it stays out, and
+    /// that is at least one: so there is still a piece between any two parts that are free, and
+    /// the end finds its place as a whole piece does.
+    pub fn give_back_end(&mut self, start: u64, length: u64) {
+        self.put_back(start, length);
+    }
+
+    fn put_back(&mut self, start: u64, length: u64) {
         let place = self.free[..self.count].partition_point(|range| range.start < start);
         let joins_before = place > 0 && self.free[place - 1].end() == start;
         let joins_behind = place < self.count && self.free[place].start == start + length;
@@ -157,6 +168,24 @@ mod tests {
     }
 
     #[test]
+    fn a_piece_that_became_shorter_is_still_one_piece() {
+        let mut list = RangeList::<4>::new(0, 1000);
+        assert_eq!((list.take(10), list.take(10), list.take(10)), (Some(0), Some(10), Some(20)));
+        // The most there can be, each with something free behind it.
+        for start in [0, 10, 20] {
+            list.give_back_end(start + 4, 6);
+        }
+        assert_eq!((list.out(), list.parts()), (3, vec![(4, 6), (14, 6), (24, 976)]));
+        assert_eq!(list.take(1), None);
+        // The first one comes back, between nothing and what was its end.
+        list.give_back(0, 4);
+        assert_eq!((list.out(), list.parts()), (2, vec![(0, 10), (14, 6), (24, 976)]));
+        list.give_back(20, 4);
+        list.give_back(10, 4);
+        assert_eq!((list.out(), list.parts()), (0, vec![(0, 1000)]));
+    }
+
+    #[test]
     fn at_random_against_a_model() {
         const LENGTH: usize = 400;
         let mut list = RangeList::<32>::new(7, LENGTH as u64);
@@ -185,10 +214,19 @@ mod tests {
                     refused += 1;
                 }
             } else if !out.is_empty() {
-                let (start, length) = out.swap_remove(below(out.len() as u64) as usize);
+                let which = below(out.len() as u64) as usize;
+                let (start, length) = out[which];
+                // Every third time only the end of it, if there is something in front of that.
+                let kept = if below(3) == 0 { below(length) } else { 0 };
                 let at = (start - 7) as usize;
-                taken[at..at + length as usize].fill(false);
-                list.give_back(start, length);
+                taken[at + kept as usize..at + length as usize].fill(false);
+                if kept == 0 {
+                    out.swap_remove(which);
+                    list.give_back(start, length);
+                } else {
+                    out[which].1 = kept;
+                    list.give_back_end(start + kept, length - kept);
+                }
             }
             assert_eq!(list.out(), out.len());
             // The parts are what the model has free, each as long as it can be.
