@@ -63,12 +63,19 @@ fn is_large(layout: Layout) -> bool {
     layout.size() >= LARGE_BYTES && layout.align() <= mem::PAGE_BYTES
 }
 
-/// Whether this thread may take so many bytes from the system: one that ends alone has to
-/// leave something to the others.
-fn may_have(bytes: usize) -> bool {
-    let Some(leaves) = thread::leaves() else { return true };
+/// Takes so many bytes from the system. A thread that ends alone has to leave something to
+/// the others.
+fn take(bytes: usize) -> Option<NonNull<u8>> {
+    /// Two of those look and take one after the other. Both would find room, and take what
+    /// is there for one.
+    static TAKING: Mutex<()> = Mutex::new(());
+    let Some(leaves) = thread::leaves() else { return mem::map(bytes).ok() };
+    let _taking = TAKING.lock();
     let info = mem::info();
-    info.used.saturating_add(bytes as u64).saturating_add(leaves) <= info.limit
+    if info.used.saturating_add(bytes as u64).saturating_add(leaves) > info.limit {
+        return None;
+    }
+    mem::map(bytes).ok()
 }
 
 // SAFETY: memory comes from the system or from the list, which hands out
@@ -77,10 +84,7 @@ fn may_have(bytes: usize) -> bool {
 unsafe impl GlobalAlloc for Heap {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         if is_large(layout) {
-            if !may_have(layout.size()) {
-                return core::ptr::null_mut();
-            }
-            return mem::map(layout.size()).map_or(core::ptr::null_mut(), NonNull::as_ptr);
+            return take(layout.size()).map_or(core::ptr::null_mut(), NonNull::as_ptr);
         }
         let mut list = self.0.lock();
         if let Some(found) = list.alloc(layout.size(), layout.align()) {
@@ -91,10 +95,7 @@ unsafe impl GlobalAlloc for Heap {
         let Some(bytes) = mem::whole_pages(wanted) else {
             return core::ptr::null_mut();
         };
-        if !may_have(bytes) {
-            return core::ptr::null_mut();
-        }
-        let Ok(region) = mem::map(bytes) else {
+        let Some(region) = take(bytes) else {
             return core::ptr::null_mut();
         };
         // SAFETY: the system handed these pages to this program just now;

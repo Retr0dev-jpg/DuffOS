@@ -15,8 +15,10 @@
 //! jobs.send(job);
 //! ```
 //!
-//! A thread that panics takes its whole program with it, so nobody ever finds a lock that was
-//! left by one that did not come to its end.
+//! A thread that panics takes its whole program with it, so nobody finds a lock that was left
+//! by one that did not come to its end. Only one that ends alone
+//! ([`Builder::spawn_alone`](crate::thread::Builder::spawn_alone)) can leave one behind, taken for
+//! good: it has to see to it that it does nothing with a lock held that can panic.
 
 use alloc::collections::VecDeque;
 use alloc::sync::Arc;
