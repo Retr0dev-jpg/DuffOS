@@ -2180,10 +2180,9 @@ it gets, and then go on without it.
   printer was ever spoken to, and nothing in the system can do that yet; the
   languages of printers and the words one is spoken to with are in the host
   tests of `duffos-print` alone.
-- A name of a file that is longer than 200 characters and not in ASCII when it
-  is printed into: that the file beside it, with the ending `.part`, gets a
-  name that is not too long was corrected after reading the source, and not
-  run.
+- Printing into a file whose name has more than 250 bytes, in letters that
+  take two each: that the file beside it, with the ending `.part`, gets a name
+  that is not too long was corrected after reading the source, and not run.
 - The choices of a start on the firmware of a real computer, and safe mode
   where something is really wrong: a screen that cannot be read, a driver of
   the network that brings the system down. The scenarios choose what safe mode
