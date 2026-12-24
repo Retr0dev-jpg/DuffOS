@@ -28,7 +28,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{Level, TaskError};
-use crate::users::Sitting;
+use crate::users::{self, Sitting};
 
 /// The folder of the programs that belong to the system.
 const SYSTEM_PROGRAMS: [&str; 2] = ["System", "Apps"];
@@ -169,8 +169,8 @@ pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Resul
         // front: nothing failed.
         Err(StartError::Window(WindowError::AlreadyOpen(_))) => {}
         // A file that is no program is no failure of the system.
-        Err(error) if error.is_about_the_file() => log_warn!("Starting {path} — {error}"),
-        Err(error) => log_fail!("Starting {path} — {error}"),
+        Err(error) if error.is_about_the_file() => log_warn!("Starting {} — {error}", users::in_log(path)),
+        Err(error) => log_fail!("Starting {} — {error}", users::in_log(path)),
     }
     result
 }
@@ -359,8 +359,9 @@ fn start_loaded(
     if !options.quiet {
         STARTED.fetch_add(1, Ordering::Relaxed);
         log_ok!(
-            "Started {} (program {id}, {path}{}; {} KiB in {parts} {} and a stack of {} KiB)",
+            "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB)",
             process.name,
+            users::in_log(path),
             if system { ", a program of the system" } else { "" },
             (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
             if parts == 1 { "part" } else { "parts" },

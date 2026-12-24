@@ -161,6 +161,12 @@ impl Sitting {
     }
 }
 
+/// What a file is called in the log, by its path as it is shown. Everybody can read the log, and
+/// the names of the files of a user are his own affair.
+pub fn in_log(path: &str) -> &str {
+    if view().is_private(path) { "a file of a user" } else { path }
+}
+
 /// The user who is signed in.
 pub fn signed_in() -> Option<User> {
     let state = STATE.lock();

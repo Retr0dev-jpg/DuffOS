@@ -129,7 +129,7 @@ impl Identity {
             text => match Icon::from_description(text) {
                 Ok(icon) => Some((icon, text)),
                 Err(error) => {
-                    log_warn!("{file} — the picture the program asks for cannot be shown: {error}");
+                    log_warn!("{} — the picture the program asks for cannot be shown: {error}", users::in_log(file));
                     None
                 }
             },
@@ -615,8 +615,10 @@ fn open_window_of(program: &Identity) -> Option<Arc<Window>> {
         .map(|running| running.window.clone())
 }
 
+/// What the program is to open is told as long as there are no accounts: it can be the name of a
+/// file, or a sentence with one in it, and everybody can read the log.
 fn log_started(name: &str, id: u32, argument: Option<&str>) {
-    match argument {
+    match argument.filter(|_| !users::view().has_accounts()) {
         Some(argument) => log_ok!("Started {name} (window {id}, opening {argument})"),
         None => log_ok!("Started {name} (window {id})"),
     }

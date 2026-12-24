@@ -36,6 +36,19 @@ fn a_path_leads_to_the_files_of_the_user() {
 }
 
 #[test]
+fn what_the_files_of_a_user_are_called_is_not_for_everybody() {
+    let anna = View::of_user(1, "anna");
+    let own = ["/Home/letter.txt", "/home/Documents/a", "/Users/bruno/b", "/System/Recycle/7/c", "/System/Users/2/Recycle/d"];
+    for view in [&anna, &View::of_nobody()] {
+        assert!(own.iter().all(|path| view.is_private(path)));
+        for path in ["/", "/Home", "/Users", "/System/Apps/notepad.app", "/Apps/clock/clock.app", "/samples/a", "/Homer/a"] {
+            assert!(!view.is_private(path), "{path}");
+        }
+    }
+    assert!(!own.iter().any(|path| View::without_accounts().is_private(path)));
+}
+
+#[test]
 fn and_the_way_back_is_the_same() {
     let anna = View::of_user(1, "anna");
     for path in ["/", "/Home", "/Home/a/b", "/System", "/System/Recycle", "/System/Recycle/x", "/tmp/Home", "/docs"] {

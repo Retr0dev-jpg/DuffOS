@@ -100,6 +100,14 @@ impl View {
         self.accounts
     }
 
+    /// Whether what the file at `path` is called, a normalized path as it is shown, is one
+    /// user's own affair: it lies in his home folder, or in that of somebody else, or in the
+    /// bin. The log, which everybody can read, does not name such a file. On a computer without
+    /// accounts there is nobody else who could read it.
+    pub fn is_private(&self, path: &str) -> bool {
+        self.accounts && [HOME, HOMES, BIN, KEPT].iter().any(|folder| below(path, folder).is_some_and(|rest| !rest.is_empty()))
+    }
+
     /// Where the home folder is on the disk, if there is one.
     pub fn home(&self) -> Option<&str> {
         self.home.as_deref()
