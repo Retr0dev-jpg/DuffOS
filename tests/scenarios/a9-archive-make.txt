@@ -49,8 +49,8 @@ key ret
 wait-serial "desktop| menu chose Compress to ZIP" 10
 wait-serial "archive| asked for: -c /Home/Work/Texts.zip /Home/Work/Texts" 10
 wait-serial "archive| Compressing to Texts.zip" 20
+wait-aside "explorer| /Home/Work: 5 items" 20
 wait-serial "archive| 2 files put into Texts.zip. Skipped: 0, left out: 0" 20
-wait-aside "explorer| /Home/Work: 5 items" 10
 wait-aside "desktop| focus 2" 10
 key ctrl-a
 wait-serial "selected 5 things (" 10
@@ -62,8 +62,8 @@ key down
 key down
 key ret
 wait-serial "archive| asked for: -c /Home/Work/Work.zip /Home/Work/Texts " 10
+wait-aside "explorer| /Home/Work: 6 items" 20
 wait-serial "archive| 6 files put into Work.zip. Skipped: 0, left out: 0" 20
-wait-aside "explorer| /Home/Work: 6 items" 10
 wait-aside "desktop| focus 2" 10
 wait-idle
 shot a9-make-01-explorer

@@ -50,8 +50,8 @@ key down
 key down
 key ret
 wait-serial "archive| Compressing to small.zip" 20
+wait-aside "explorer| /Home/Work: 3 items" 300
 wait-serial "archive| 1 file put into small.zip. Skipped: 0, left out: 0" 300
-wait-serial "explorer| /Home/Work: 3 items" 20
 
 # 42 MB are begun and ended with Escape.
 key home

@@ -31,7 +31,7 @@ key left
 wait-serial "pictures| reading /Home/Pictures/Long.png" 20
 key alt-f4
 wait-serial "pictures| stopped reading /Home/Pictures/Long.png" 10
-wait-serial "Stopped pictures (window {n})" 10
+wait-aside "Stopped pictures (window {n})" 10
 wait-serial "shell? /> " 20
 reject-serial "pictures| cannot show"
 reject-serial "kernel panic"

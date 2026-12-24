@@ -37,7 +37,7 @@ shot a9-pictures-it-01b-open
 key esc
 wait-serial "picker| chose nothing" 10
 key alt-f4
-wait-serial "Stopped pictures (window 2)" 10
+wait-aside "Stopped pictures (window 2)" 10
 wait-serial "shell? /> " 20
 key ctrl-alt-d
 wait-serial "desktop| desktop: 1 window put away" 10

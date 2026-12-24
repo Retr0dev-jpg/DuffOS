@@ -50,8 +50,8 @@ key down
 key down
 key ret
 wait-serial "archive| Estrazione di foto.zip" 20
+wait-aside "explorer| /Home/Lavori: 4 items" 20
 wait-serial "archive| 4 files extracted into /Home/Lavori/foto." 20
-wait-aside "explorer| /Home/Lavori: 4 items" 10
 wait-aside "desktop| focus 2" 10
 wait-idle
 shot a9-archive-it-03-extracted

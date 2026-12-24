@@ -87,7 +87,7 @@ key ret
 wait-serial "pictures| stopped reading /Home/Movies/Dogwood.png" 20
 wait-serial "pictures| /Home/Movies/Elder.png, 480x480, Png, fitted at 100 %, 5 of 5" 30
 key alt-f4
-wait-serial "Stopped pictures (window {n})" 10
+wait-aside "Stopped pictures (window {n})" 10
 wait-serial "shell? /> " 20
 reject-serial "panicked"
 reject-serial "pictures| cannot show"

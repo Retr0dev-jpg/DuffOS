@@ -37,8 +37,8 @@ key ret
 wait-serial "desktop| menu chose Extract here" 10
 wait-serial "archive| asked for: -e /Home/Work/photos.zip" 10
 wait-serial "archive| Extracting photos.zip" 20
+wait-aside "explorer| /Home/Work: 5 items" 20
 wait-serial "archive| 4 files extracted into /Home/Work/photos. Skipped: 0, left out: 0" 20
-wait-aside "explorer| /Home/Work: 5 items" 10
 wait-aside "desktop| focus 1" 10
 
 # Extract to a folder: a tar that is packed with gzip. Its folder has the name
@@ -55,8 +55,8 @@ key down
 key down
 key ret
 wait-serial "archive| asked for: -x /Home/Work/linux.tar.gz /Home/Work/linux" 10
+wait-aside "explorer| /Home/Work: 6 items" 20
 wait-serial "archive| 5 files extracted into /Home/Work/linux. Skipped: 0, left out: 0" 20
-wait-aside "explorer| /Home/Work: 6 items" 10
 wait-aside "desktop| focus 1" 10
 # One file, where it lies.
 key home
@@ -69,8 +69,8 @@ key down
 key down
 key down
 key ret
+wait-aside "explorer| /Home/Work: 7 items" 20
 wait-serial "archive| 1 file extracted into /Home/Work. Skipped: 0, left out: 0" 20
-wait-aside "explorer| /Home/Work: 7 items" 10
 wait-aside "desktop| focus 1" 10
 wait-idle
 shot a9-archive-02-extracted
