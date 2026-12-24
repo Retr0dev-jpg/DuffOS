@@ -464,7 +464,7 @@ fn both_agree_on_any_damage() {
 }
 
 #[test]
-#[ignore = "takes minutes"]
+#[ignore = "takes most of an hour"]
 fn both_agree_on_much_more_damage() {
     agree(1000..11_000);
 }
