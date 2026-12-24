@@ -1,16 +1,19 @@
 # The block with the names in the root folder of a DuffFS volume is lost (sector
 # 91568 of the disk): no path leads anywhere any more. Without this folder there would
-# be no desktop to tell the user about it. So the start looks at it, and repairs the
-# volume before anything is started from it.
+# be no desktop to tell the user about it. So the start looks at it, and at the others
+# that it goes into itself, and repairs the volume before anything is started from it.
+# The names in /Home/Desktop (sector 91584) are lost as well.
 option file-system duff
 option features test-mirror,start-windows
 option zero-sector 91568
+option zero-sector 91584
 wait-serial "[ WARN ] Root file system — it is damaged (folder); repairing it" 120
 wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 shortened, 0 lost, 0 moved to /Recovered, 0 renamed)" 20
 wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
 wait-serial "shell? /> " 120
 wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
 wait-log "explorer| /Home: 3 items" 20
+wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20

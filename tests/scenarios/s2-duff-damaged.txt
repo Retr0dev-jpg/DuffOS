@@ -1,6 +1,6 @@
 # A DuffFS volume that is damaged at two places where that can be made good
 # without a loss: its first superblock (sector 83968 of the disk, where partition 2
-# starts) and the block with the names in /Home/Desktop (sector 91584) are filled
+# starts) and the block with the names in /Home/Documents (sector 91648) are filled
 # with zeros before the machine starts.
 #
 # The superblock is missed at once, and there is a second one. The folder is only
@@ -10,11 +10,13 @@
 option file-system duff
 option features test-mirror,start-windows
 option zero-sector 83968
-option zero-sector 91584
+option zero-sector 91648
 wait-serial "[ WARN ] Root file system — one of its two superblocks was damaged; it was written again from the other one" 120
 wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
 wait-serial "shell? /> " 120
 wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
+reject-serial "nothing can be changed on it"
+line "ls /Home/Documents"
 wait-log "[ WARN ] Root file system — it is damaged (folder): nothing can be changed on it until the next start, which repairs it" 20
 wait-log "notice: The disk is damaged. Nothing can be saved until DuffOS has repaired it. Restart the computer." 20
 line "cat samples/hello.txt"
@@ -33,7 +35,9 @@ wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 short
 wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
 wait-aside "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 120
 wait-serial "shell? /> " 120
-wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+line "ls /Home/Documents"
+wait-serial "  Welcome.txt" 20
+wait-serial "shell? /> " 20
 line "echo new > /tmp/new.txt"
 wait-serial "shell? /> " 20
 shot s2-duff-damaged-2

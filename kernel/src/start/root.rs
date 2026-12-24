@@ -54,9 +54,21 @@ const BLOCK_SECTORS: u64 = 8;
 /// What a DuffFS volume says that this version cannot even read.
 const TOO_NEW: FsError = FsError::Unsupported("made by a newer version of DuffOS");
 
-/// The folders without which nobody would come to a desktop, where the user is told
-/// that the disk is damaged.
-const NEEDED_FOLDERS: [&str; 4] = ["/", "/System", "/System/Apps", "/System/Registry"];
+/// The folders that a start goes into by itself. Without some of them nobody would come
+/// to a desktop, where the user is told that the disk is damaged. With the others that
+/// would be the first thing they hear, and nothing could be saved until they have
+/// restarted the computer.
+const FOLDERS_OF_THE_START: [&str; 9] = [
+    "/",
+    "/Home",
+    "/Home/Desktop",
+    "/System",
+    "/System/Apps",
+    "/System/Fonts",
+    "/System/Languages",
+    "/System/Logs",
+    "/System/Registry",
+];
 
 /// A volume that is open.
 pub struct Opened {
@@ -225,7 +237,7 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
     // DuffFS comes across damage where somebody looks. If it is in one of these, the
     // start that finds it is the one to repair it. What is wrong the volume says
     // itself then; that a folder is not there is no fault of it.
-    for folder in NEEDED_FOLDERS {
+    for folder in FOLDERS_OF_THE_START {
         let _ = volume.list(folder);
     }
     let was_damaged = volume.wants_repair().is_some_and(|why| repair(&mut volume, why)) | volume.superblock_restored();
