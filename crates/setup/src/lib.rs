@@ -50,5 +50,5 @@ pub use efi::{BootError, BootFiles, EfiView, NoBootFiles, OwnFiles, Unusable, Wi
 pub use install::{Done, Entry, Failed, Left, Step, Tools, Why, install};
 pub use look::{Closed, DiskView, Division, Kind, Part, RootView, System, look};
 pub use plan::{Obstacle, Plan, Way, Wish, plan};
-pub use source::{Load, NoLoad, NoSource, Source, survey};
+pub use source::{KERNEL_FILE, Load, MANAGER_FILE, NoLoad, NoSource, Source, survey, version_file};
 pub use volumes::{FatVolumes, NewVolume, Volumes};

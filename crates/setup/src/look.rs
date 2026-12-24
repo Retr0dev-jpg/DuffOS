@@ -16,7 +16,7 @@ use duffos_pack::{Sha256, Sum, is_version};
 
 use crate::device::{MIB, Run, Untouched};
 use crate::efi::{self, EfiView, Unusable, WithoutEntry};
-use crate::source::{self, VERSION};
+use crate::source::{KERNEL_FILE, MANAGER_FILE, VERSION, version_file};
 use crate::swap;
 use crate::volumes::Volumes;
 
@@ -492,8 +492,10 @@ fn read_root(volume: &mut dyn FileSystem, view: &mut RootView) -> Result<(), FsE
         return Ok(());
     };
     view.version = Some(version.into());
-    view.boot_files =
-        efi::is_file(volume, &source::kernel_file(version))? && efi::is_file(volume, &source::manager_file(version))?;
+    view.boot_files = true;
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        view.boot_files &= efi::is_file(volume, &version_file(version, name))?;
+    }
     Ok(())
 }
 

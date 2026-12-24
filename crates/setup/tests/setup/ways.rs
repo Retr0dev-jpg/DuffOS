@@ -9,8 +9,10 @@ use duffos_fs::fat32::Clock;
 use duffos_fs::gpt::{self, GptPartition, Guid};
 use duffos_fs::probe::Content;
 use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
+use duffos_pack::{SUMS_FILE, Sums};
 use duffos_setup::{
-    Closed, Entry, Failed, FatVolumes, Kind, Left, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way, Why, Wish, look, plan, survey,
+    Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way,
+    Why, Wish, look, plan, survey, version_file,
 };
 
 use super::disk::{Contents, Fails, Recorder, Rng};
@@ -541,6 +543,25 @@ fn a_medium_that_cannot_be_read() {
     assert_eq!(english(&why), "/System/Versions/0.7.0/bootmgr.efi is not a program that can start the computer");
     let why = survey(&mut nothing, "0.9.0", false).unwrap_err();
     assert!(english(&why).starts_with("/System/Versions/0.9.0/kernel.efi cannot be read: "), "{why:?}");
+}
+
+#[test]
+fn a_boot_file_that_is_damaged_is_not_installed() {
+    let mut medium = Medium::new(VERSION);
+    let file = |name: &str| version_file(VERSION, name);
+    let mut sums = Sums::default();
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        sums.add(name, &medium.files[&file(name)]);
+    }
+    medium.files.insert(file(SUMS_FILE), sums.text().into_bytes());
+    assert!(survey(&mut medium, VERSION, false).is_ok());
+    for (name, wrong) in [(KERNEL_FILE, 3), (MANAGER_FILE, 3), (SUMS_FILE, 64)] {
+        let before = medium.files[&file(name)].clone();
+        medium.files.get_mut(&file(name)).unwrap()[wrong] ^= 1;
+        let why = survey(&mut medium, VERSION, false).unwrap_err();
+        assert_eq!(english(&why), format!("{} is damaged", file(name)));
+        medium.files.insert(file(name), before);
+    }
 }
 
 /// A folder that is in itself, as a damaged volume can have it, is given up and

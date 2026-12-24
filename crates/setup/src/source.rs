@@ -88,12 +88,14 @@ pub(crate) const REGISTRY_FOLDER: &str = "/System/Registry";
 /// What a version needs to be started, a folder for each.
 const VERSIONS: &str = "/System/Versions";
 
-pub(crate) fn kernel_file(version: &str) -> String {
-    [VERSIONS, "/", version, "/kernel.efi"].concat()
-}
+/// The kernel and the boot manager in the folder of a version.
+pub const KERNEL_FILE: &str = "kernel.efi";
+pub const MANAGER_FILE: &str = "bootmgr.efi";
 
-pub(crate) fn manager_file(version: &str) -> String {
-    [VERSIONS, "/", version, "/bootmgr.efi"].concat()
+/// The path of a file that belongs to a version of the system: [`KERNEL_FILE`],
+/// [`MANAGER_FILE`], or the list of their sums, `duffos_pack::SUMS_FILE`.
+pub fn version_file(version: &str, name: &str) -> String {
+    [VERSIONS, "/", version, "/", name].concat()
 }
 
 /// What no other system gets. Logs and the files of the program that unpacks

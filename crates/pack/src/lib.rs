@@ -39,6 +39,7 @@ extern crate alloc;
 pub mod host;
 pub mod install;
 mod sha256;
+mod sums;
 #[cfg(test)]
 mod tests;
 
@@ -50,6 +51,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, files, say, t};
 pub use sha256::{SUM_BYTES, Sha256, Sum};
+pub use sums::{SUMS_FILE, Sums};
 
 /// What a package starts with.
 pub const SIGNATURE: &[u8; 8] = b"DUFFPKG\n";

@@ -17,9 +17,10 @@ use duffos_fs::fat32::{Clock, Fat32};
 use duffos_fs::probe::Content;
 use duffos_fs::{FileSystem, FsError, WriteMode};
 use duffos_lang::{Plain, Say, Speaker, say};
+use duffos_pack::{SUMS_FILE, Sha256, Sums};
 
 use crate::device::Untouched;
-use crate::source::{Source, kernel_file, manager_file};
+use crate::source::{KERNEL_FILE, MANAGER_FILE, Source, version_file};
 use crate::words::{ContentName, Size};
 
 /// The least room an EFI partition of another system must have: for three
@@ -235,13 +236,14 @@ pub struct BootFiles {
     manager: Vec<u8>,
 }
 
-/// Why the boot files of a version were not read. Both have the path of the
-/// file.
+/// Why the boot files of a version were not read. All have the path of the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoBootFiles {
     File(String, FsError),
     /// The file is something else than a program that the firmware starts.
     NoProgram(String),
+    /// It is not what the list of the version says any more.
+    Damaged(String),
 }
 
 impl Say for NoBootFiles {
@@ -253,24 +255,39 @@ impl Say for NoBootFiles {
             NoBootFiles::NoProgram(path) => {
                 say!(to, "{path} is not a program that can start the computer", path = Plain(path))
             }
+            NoBootFiles::Damaged(path) => say!(to, "{path} is damaged", path = Plain(path)),
         }
     }
 }
 
 impl BootFiles {
-    /// Reads them from where a system keeps them (`/System/Versions`).
+    /// Reads them from where a system keeps them (`/System/Versions`), and holds them
+    /// against the list with their sums. A folder without a list is that of a system
+    /// somebody has put together by hand; what is there is taken as it is.
     pub fn read(source: &mut dyn Source, version: &str) -> Result<Self, NoBootFiles> {
         /// The mark that a program for the firmware begins with.
         const PROGRAM: &[u8] = b"MZ";
-        let mut program = |path: String| match whole(source, &path) {
-            Ok(contents) if contents.starts_with(PROGRAM) => Ok(contents),
-            Ok(_) => Err(NoBootFiles::NoProgram(path)),
-            Err(error) => Err(NoBootFiles::File(path, error)),
+        let list = version_file(version, SUMS_FILE);
+        let sums = match whole(source, &list) {
+            Ok(bytes) => Some(Sums::parse(&bytes).ok_or(NoBootFiles::Damaged(list))?),
+            Err(FsError::NotFound) => None,
+            Err(error) => return Err(NoBootFiles::File(list, error)),
+        };
+        let mut program = |name: &str| {
+            let path = version_file(version, name);
+            match whole(source, &path) {
+                Ok(contents) if !contents.starts_with(PROGRAM) => Err(NoBootFiles::NoProgram(path)),
+                Ok(contents) if sums.as_ref().is_some_and(|sums| sums.of(name) != Some(&Sha256::of(&contents))) => {
+                    Err(NoBootFiles::Damaged(path))
+                }
+                Ok(contents) => Ok(contents),
+                Err(error) => Err(NoBootFiles::File(path, error)),
+            }
         };
         Ok(Self {
             version: version.into(),
-            kernel: program(kernel_file(version))?,
-            manager: program(manager_file(version))?,
+            kernel: program(KERNEL_FILE)?,
+            manager: program(MANAGER_FILE)?,
         })
     }
 
