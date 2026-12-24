@@ -133,7 +133,12 @@ fn hand_out(process: &Process, bytes: &[u8], buffer: u64, buffer_len: u64) -> Re
 
 fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let mut bytes = Vec::new();
-    push_record(&mut bytes, &root().map_err(|error| failed(process, error))?, true);
+    match root() {
+        Ok(root) => push_record(&mut bytes, &root, true),
+        // If that one cannot be used, the others are all there is.
+        Err(FsError::NotMounted) => {}
+        Err(error) => return Err(failed(process, error)),
+    }
     for info in volumes::list() {
         push_record(&mut bytes, &info, false);
     }

@@ -122,7 +122,7 @@ pub trait Env {
     // The volumes. An environment that says nothing about them has none but the one its
     // files are on.
 
-    /// The volumes there are, the one that the system runs from first.
+    /// The volumes there are, the one that the system runs from first, if it could be opened.
     fn volumes(&mut self) -> Result<Vec<Volume>, FsError> {
         Ok(Vec::new())
     }

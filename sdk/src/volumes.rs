@@ -137,8 +137,9 @@ fn with_buffer(number: u64, ahead: &[u64]) -> Result<Vec<u8>, Error> {
     }
 }
 
-/// The volumes there are, that of the system first and the others by their disks. The first
-/// time anybody asks, the system looks at all disks, which can take a while.
+/// The volumes there are, that of the system first and the others by their disks. If that of
+/// the system could not be opened, there are only the others. The first time anybody asks, the
+/// system looks at all disks, which can take a while.
 pub fn list() -> Result<Vec<Volume>, Error> {
     with_buffer(call::VOLUME_LIST, &[]).map(|bytes| parse(&bytes))
 }
