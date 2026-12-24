@@ -7,6 +7,7 @@
 #
 # The kernel says that the desktop has started, and its program says where
 # the icons stand, each when it gets to it: either line may come first.
+option file-system fat32
 option features test-mirror
 option keep-image
 wait-serial "[  OK  ] Read the screen size chosen in Settings (800x600, from /System/Registry/system.txt)" 120

@@ -44,9 +44,21 @@ wait-serial "shell? /tmp> " 600
 line "cat d > f"
 wait-serial "shell| cat: f: no space left" 300
 wait-serial "shell? /tmp> " 20
-line "mkdir folder"
-wait-serial "shell| mkdir: folder: no space left" 30
-wait-serial "shell? /tmp> " 20
+# (A folder with nothing in it takes no room on DuffFS. There can be up to three
+# blocks left that were not enough for the last piece of the file. They are used up
+# here, one for each line, and what does not fit any more is refused.)
+on-duff line "echo 1 > /tmp/1"
+on-duff wait-serial "shell? /tmp> " 20
+on-duff line "echo 2 > /tmp/2"
+on-duff wait-serial "shell? /tmp> " 20
+on-duff line "echo 3 > /tmp/3"
+on-duff wait-serial "shell? /tmp> " 20
+on-duff line "echo 4 > /tmp/4"
+on-duff wait-serial "shell| echo: /tmp/4: no space left" 20
+on-duff wait-serial "shell? /tmp> " 20
+on-fat32 line "mkdir folder"
+on-fat32 wait-serial "shell| mkdir: folder: no space left" 30
+on-fat32 wait-serial "shell? /tmp> " 20
 key alt-f4
 wait-serial "Stopped command prompt (window 1)" 10
 wait-serial "desktop| focus desktop" 10

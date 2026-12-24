@@ -47,9 +47,9 @@ reject-serial "no space left"
 line "cat e > g"
 wait-serial "shell| cat: g: no space left" 600
 wait-serial "shell? /tmp> " 20
-line "mkdir folder"
-wait-serial "shell| mkdir: folder: no space left" 30
-wait-serial "shell? /tmp> " 20
+on-fat32 line "mkdir folder"
+on-fat32 wait-serial "shell| mkdir: folder: no space left" 30
+on-fat32 wait-serial "shell? /tmp> " 20
 line "ls"
 wait-serial "shell|   14080000  d" 20
 wait-serial "shell|   56320000  e" 20

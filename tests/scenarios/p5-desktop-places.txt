@@ -8,6 +8,7 @@
 #
 # The kernel says that the desktop has started, and its program says where
 # the icons stand, each when it gets to it: either line may come first.
+option file-system fat32
 option features test-mirror
 wait-aside "Started desktop (1280x800, no window is open)" 120
 wait-serial "icons| the desktop is 1280x756: 13 columns of 8 cells" 20

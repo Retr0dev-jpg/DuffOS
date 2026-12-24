@@ -51,13 +51,15 @@ expect-serial "Emptying the Recycle Bin makes room."
 sleep 300
 shot m7-disk-full
 
-# Nothing that needs room works now, and each attempt says why.
-line "mkdir folder"
-wait-serial "shell| mkdir: folder: no space left" 30
-wait-serial "shell? /tmp> " 20
-line "echo one more line > g"
-wait-serial "shell| echo: g: no space left" 30
-wait-serial "shell? /tmp> " 20
+# Nothing that needs room works now, and each attempt says why. On DuffFS a folder
+# with nothing in it takes none, and there can be up to three blocks left that were
+# not enough for the last piece of the file, but are for a line.
+on-fat32 line "mkdir folder"
+on-fat32 wait-serial "shell| mkdir: folder: no space left" 30
+on-fat32 wait-serial "shell? /tmp> " 20
+on-fat32 line "echo one more line > g"
+on-fat32 wait-serial "shell| echo: g: no space left" 30
+on-fat32 wait-serial "shell? /tmp> " 20
 line "cat a >> b"
 wait-serial "shell| cat: b: no space left" 30
 wait-serial "shell? /tmp> " 20
