@@ -1,0 +1,202 @@
+# Phase 7, step 5.5: the panel in which the system asks for passwords and for a yes or a
+# no. Nothing of the system asks yet, so the Command Prompt has it do so (`crash guard`),
+# with a password that is always the same. Every question there is, in English and light;
+# a wrong password and the wait behind it; Caps Lock; the layout of the keyboard beside
+# the password; and nothing of what was typed in the log or left in the memory. The pictures
+# are there to be looked at.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# Whoever was typing when a question came has answered nothing: for half a second no key does.
+# So every question has a moment of its own here.
+line "crash guard allow"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty\n" 20
+wait-aside "desktop| focus none" 10
+sleep 1500
+wait-idle
+shot s5-guard-01-allow
+key esc
+wait-serial "guard| the answer is no" 10
+wait-serial "shell| The answer was no.\nshell? /> " 20
+wait-log "guard| closed" 10
+wait-idle
+
+# The wrong password, and the wait behind it. The panel has none of it any more.
+line "crash guard allow"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty\n" 20
+sleep 1500
+key ret
+wait-serial "field empty; \"Type the password first.\"" 10
+type "Wrong-1-Password"
+wait-serial "Anna, field filled\n" 10
+wait-idle
+shot s5-guard-02-filled
+expect-memory "Wrong-1-Password"
+key ret
+wait-serial "Anna, field filled, busy\n" 10
+wait-serial "Anna, field empty, {n} s to wait; \"That is not the password.\"" 20
+wait-idle
+shot s5-guard-03-wrong
+# What is typed meanwhile stays, and Enter does nothing yet.
+type "Quark-7-Zebra"
+wait-serial "field filled, {n} s to wait\n" 10
+key ret
+wait-serial "Anna, field filled\n" 20
+key ret
+wait-serial "Anna, field filled, busy\n" 10
+wait-serial "guard| the answer is yes" 20
+wait-serial "shell| The answer was yes.\nshell? /> " 20
+reject-memory "Wrong-1-"
+reject-memory "Quark-7-"
+wait-idle
+
+# Caps Lock says so, and the layout is the one that the password is typed with: System+Space
+# and a click change it here as well as on the desktop.
+line "reg set system/keyboard/other layouts = [it]"
+wait-log "Changed registry (system/keyboard/other layouts = [it]; saved to /System/Registry/system.txt)" 20
+wait-serial "shell? /> " 20
+line "crash guard allow others"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty\n" 20
+sleep 1500
+key caps_lock
+wait-idle
+shot s5-guard-04-others-caps-lock
+key caps_lock
+mouse-to 817 435
+mouse-click
+wait-serial "[  OK  ] Set keyboard layout (Italian)" 20
+mouse-click
+wait-serial "[  OK  ] Set keyboard layout (US)" 20
+key meta_l-spc
+wait-serial "[  OK  ] Set keyboard layout (Italian)" 20
+key down
+wait-serial "guard| administrator: Settings (Change the size of the screen), Eve, field empty\n" 10
+keyboard it
+type "Quark-7-Zebra"
+wait-idle
+shot s5-guard-05-others-italian
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-serial "shell? /> " 20
+keyboard it
+wait-idle
+line "reg set system/keyboard/layout = us"
+wait-serial "[  OK  ] Set keyboard layout (US)" 20
+wait-serial "shell? /> " 20
+keyboard us
+
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 20
+sleep 1500
+wait-idle
+shot s5-guard-06-permission
+# Enter takes the answer that changes nothing. The mouse allows it.
+key ret
+wait-serial "guard| the answer is no" 10
+wait-serial "shell? /> " 20
+wait-idle
+
+line "crash guard change password"
+wait-serial "guard| new password: Anna, field empty, field empty, field empty\n" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Short"
+key tab
+type "Short"
+wait-idle
+shot s5-guard-07-change-password
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-serial "shell? /> " 20
+wait-idle
+line "crash guard new password"
+wait-serial "guard| new password: Anna, field empty, field empty\n" 20
+sleep 1500
+type "One-thing"
+key tab
+type "Another"
+key ret
+wait-serial "\"The two passwords are not the same.\"" 10
+wait-idle
+shot s5-guard-08-new-password
+key esc
+wait-serial "guard| the answer is no" 10
+wait-serial "shell? /> " 20
+wait-idle
+line "crash guard disk password"
+wait-serial "guard| new password: the disk, field empty, field empty\n" 20
+sleep 1500
+key ret
+key ret
+wait-serial "\"An encrypted disk needs a password.\"" 10
+wait-idle
+shot s5-guard-09-disk-password
+key esc
+wait-serial "guard| the answer is no" 10
+wait-serial "shell? /> " 20
+wait-idle
+
+# The full ones: nothing else is on the screen.
+line "crash guard sign in"
+wait-serial "guard| sign in: Anna, field empty\n" 20
+wait-idle
+shot s5-guard-10-sign-in
+key down
+wait-serial "guard| sign in: Bruno\n" 10
+wait-idle
+shot s5-guard-11-sign-in-without
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-serial "shell? /> " 20
+wait-idle
+
+line "crash guard lock"
+wait-log "guard| locked: Anna, field empty\n" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-guard-12-lock
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+
+line "crash guard disk"
+wait-serial "guard| disk: DuffOS, field empty\n" 20
+wait-idle
+shot s5-guard-13-disk
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty\n" 10
+type "v6w7x-8y9z2 A3B4C5D6E7F8G9H2J3K4M5N6P7Q8R9"
+wait-idle
+shot s5-guard-14-recovery-key
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-serial "shell? /> " 20
+reject-memory "v6w7x-8y"
+reject-memory "V6W7X-8Y9Z2"
+wait-idle
+
+line "crash guard damaged"
+wait-serial "guard| notice: The list of users cannot be read.\n" 20
+wait-idle
+shot s5-guard-15-damaged
+# There is nothing to go on with but the two buttons.
+key esc
+key tab
+key ret
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Stopped guard (11 questions since boot)" 60
+wait-exit 60
+reject-serial "Wrong-1"
+reject-serial "Quark"
+reject-serial "One-thing"
+reject-serial "v6w7x"
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,127 @@
+# Phase 7, step 5.5: the panel in which the system asks for passwords and permissions, in Italian
+# and dark. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-log "[  OK  ] Changed registry (system/appearance/theme = dark; saved to /System/Registry/system.txt)" 20
+wait-idle
+
+line "crash guard allow"
+wait-serial "guard| administrator: Impostazioni (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-guard-it-01-allow
+sleep 1500
+key ret
+wait-idle
+shot s5-guard-it-01-allow-empty
+key-down caps_lock
+key-up caps_lock
+type "Wrong-1"
+key ret
+wait-serial " s to wait; " 20
+wait-idle
+shot s5-guard-it-01-allow-wrong
+key caps_lock
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard allow others"
+wait-serial "guard| administrator: Impostazioni (Change the size of the screen), Anna, field empty" 20
+wait-idle
+shot s5-guard-it-02-allow-others
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard permission"
+wait-serial "guard| permission: knock (" 20
+wait-idle
+shot s5-guard-it-03-permission
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard change password"
+wait-serial "guard| new password: Anna, " 20
+wait-idle
+shot s5-guard-it-04-change-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard new password"
+wait-serial "guard| new password: Anna, " 20
+wait-idle
+shot s5-guard-it-05-new-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard disk password"
+wait-serial "guard| new password: the disk, " 20
+wait-idle
+shot s5-guard-it-06-disk-password
+sleep 1500
+key esc
+wait-serial "guard| the answer is no" 10
+wait-idle
+line "crash guard sign in"
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+shot s5-guard-it-07-sign-in
+line "Quark-7-Zebra"
+wait-serial "guard| the answer is yes" 20
+wait-idle
+line "crash guard lock"
+wait-serial "guard| locked: Anna, field empty" 20
+wait-idle
+shot s5-guard-it-08-lock
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+line "crash guard disk"
+wait-serial "guard| disk: DuffOS, field empty" 20
+wait-idle
+shot s5-guard-it-09-disk
+line "Quark-7-Zebra"
+wait-serial "guard| the answer is yes" 20
+wait-idle
+line "crash guard recovery key"
+wait-serial "guard| recovery key, field empty" 20
+wait-idle
+shot s5-guard-it-10-recovery-key
+type "V6W7X8Y9Z2A3B4C5D6E7F8G9H2J3K4M5N6P7Q8R9"
+wait-idle
+shot s5-guard-it-10-recovery-key-typed
+key ret
+wait-serial "guard| the answer is yes" 20
+wait-idle
+
+# The settings can change while the panel is there: it has the new language and the new
+# colours at once.
+line "crash guard in 6 lock"
+wait-idle
+line "sleep 9; reg set system/language = en"
+wait-serial "guard| locked: Anna, field empty" 20
+type "Quark-7-"
+wait-serial "Changed the language of the desktop (English" 30
+wait-idle
+shot s5-guard-it-11-now-english
+line "Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+line "crash guard damaged"
+wait-serial "guard| notice: The list of users cannot be read." 20
+wait-idle
+shot s5-guard-it-12-damaged-english
+key tab
+key ret
+wait-serial "[  OK  ] Stopped guard (12 questions since boot)" 60
+wait-exit 60
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

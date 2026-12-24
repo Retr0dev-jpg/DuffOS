@@ -1,0 +1,51 @@
+# Phase 7, step 5.5: the panel of the system beside programs that never rest, four of them, and one
+# that opens a window and closes it again all the time: each of those comes to the front, and is
+# to have the keyboard. The panel stays in front of all of them, keeps the keyboard, and what is
+# typed is there at once.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "crash guard in 25 allow"
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "shell? /> " 30
+line "crash detached /samples/faults.app loop"
+wait-serial "shell? /> " 30
+line "crash detached /samples/faults.app loop"
+wait-serial "shell? /> " 30
+line "crash detached /samples/faults.app loop"
+wait-serial "shell? /> " 30
+line "crash guard in 30 lock"
+wait-serial "shell? /> " 30
+line "crash detached /samples/faults.app windows-flicker"
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 60
+wait-serial " opened: Faults at " 20
+sleep 1500
+type "Quark-7-"
+wait-serial "Anna, field filled\n" 10
+shot s5-guard-busy-1
+sleep 700
+shot s5-guard-busy-2
+mouse-to 640 383
+mouse-click
+type "Zebra"
+key ret
+wait-aside "guard| closed" 20
+wait-serial "guard| the answer is yes" 20
+
+# And the lock.
+wait-serial "guard| locked: Anna, field empty" 60
+wait-serial " opened: Faults at " 20
+type "Quark-7-"
+wait-serial "Anna, field filled\n" 10
+shot s5-guard-busy-3-locked
+type "Zebra"
+key ret
+wait-serial "guard| closed" 20
+wait-serial "desktop| focus " 10
+reject-memory "Quark-7-"
+quit
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

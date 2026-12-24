@@ -1,0 +1,133 @@
+# Phase 7, step 5.5: the end of the system while the panel is on the screen. A question goes,
+# with no for an answer, so that whoever shuts the computer down can be asked about work
+# that is not saved. A lock stays: nobody but the one who has locked the computer decides
+# about that work, and the panel says why the computer stays on. Without such work it
+# is shut down from the panel.
+option features test-mirror,crash-test
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "icons| /Home/Desktop: 7 icons" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad" 20
+wait-serial "desktop| focus 2" 20
+wait-idle
+type "Not saved yet."
+wait-idle
+mouse-to 800 100
+key alt-tab
+wait-serial "desktop| focus 1" 10
+
+# The question, and a program that shuts the computer down.
+line "crash guard in 6 allow"
+wait-serial "shell? /> " 20
+line "sleep 9; shutdown"
+wait-serial "guard| administrator: " 20
+type "Quark-7-"
+wait-serial "field filled" 10
+wait-serial "[ INFO ] Power-off requested; shutting down" 30
+wait-aside "guard| closed" 20
+wait-aside "guard| the answer is no" 20
+wait-serial "holds unsaved work" 20
+wait-serial "dialog| Unsaved changes" 20
+wait-idle
+shot s5-guard-shutdown-1-asks
+key esc
+wait-serial "Shutdown cancelled" 20
+wait-idle
+
+# The same behind a lock.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "crash guard in 6 lock"
+wait-serial "shell? /> " 20
+line "sleep 9; shutdown"
+wait-serial "guard| locked: Anna, field empty" 20
+type "Quark-7-"
+wait-serial "field filled" 10
+wait-serial "Shutdown cancelled: the computer is locked, and Notepad (window 2) holds unsaved work" 30
+wait-serial "guard| locked: Anna, field filled; \"Anna has unsaved work in Notepad. Only Anna can unlock.\"" 10
+wait-idle
+shot s5-guard-shutdown-2-locked
+# From the panel it is the same, and somebody else is not let in either.
+key esc
+wait-serial "guard| locked: Anna, field empty\n" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| locked: Anna, field empty, busy\n" 10
+wait-serial "guard| locked: Anna, field empty; \"Anna has unsaved work in Notepad. Only Anna can unlock.\"" 20
+mouse-to 100 100
+wait-idle
+shot s5-guard-shutdown-3-other-user
+key tab
+key tab
+key ret
+wait-serial "requested; shutting down" 10
+wait-serial "Shutdown cancelled: the computer is locked, and Notepad (window 2) holds unsaved work" 20
+reject-serial "Stopped"
+key esc
+line "Quark-7-Zebra"
+wait-serial "guard| closed" 20
+wait-idle
+
+# Without such work nobody has to be asked, and somebody else may sign in: here he is asked who
+# he is, and the computer is restarted from there.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "dialog| Unsaved changes" 10
+key right
+key ret
+wait-serial "desktop| window 2 closed" 20
+wait-idle
+line "crash guard lock"
+wait-serial "guard| locked: Anna, field empty" 20
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| sign in: Anna, field empty\n" 20
+wait-idle
+shot s5-guard-shutdown-4-sign-in
+key tab
+key tab
+key tab
+wait-idle
+shot s5-guard-shutdown-5-restart
+key ret
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "[  OK  ] Stopped guard (3 questions since boot)" 60
+wait-serial "[  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)" 120
+
+# After the start nothing is locked: nobody has asked for that. Then a lock, and the computer
+# is switched off from it.
+wait-log "desktop| focus desktop" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash guard lock"
+wait-serial "guard| locked: Anna, field empty" 20
+key shift-tab
+key ret
+wait-serial "[ INFO ] Power-off requested; shutting down" 20
+wait-serial "[  OK  ] Stopped guard (1 question since boot)" 60
+wait-exit 60
+reject-serial "Quark"
+reject-serial "NOT EVERY"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
