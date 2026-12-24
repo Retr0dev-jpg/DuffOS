@@ -35,6 +35,14 @@ fn next_key() -> Option<text::Key> {
     system::with_stdin(|keys| keys.read_key().ok().flatten())
 }
 
+/// Waits until somebody presses a key. Comes back at once if there is no keyboard to do
+/// that with.
+pub fn wait_for_key() {
+    while is_there() && next_key().is_none() {
+        boot::stall(POLL);
+    }
+}
+
 /// Whether F8 is held down, or was pressed since the firmware began to read what it has
 /// started. All other keys are forgotten.
 ///
@@ -45,23 +53,39 @@ fn next_key() -> Option<text::Key> {
 /// for the first time, and then 11 times a second if it is one of the slowest. So one that
 /// was down for that long is found however fast the disk is.
 pub fn is_asked_for() -> bool {
-    is_there() && is_among(next_key, || boot::stall(POLL), text::Key::Special(ScanCode::FUNCTION_8))
+    is_there() && is_among(next_key, || boot::stall(POLL), LOOKS, |key| key == F8)
 }
+
+/// The same for the boot manager, which waits for half a second: long enough to press a
+/// key when something shows on the screen. The space bar will do as well, because on some
+/// keyboards F8 is something else until another key is held down with it.
+pub fn is_asked_for_in_half_a_second() -> bool {
+    is_there() && is_among(next_key, || boot::stall(POLL), POLLS_A_SECOND / 2, |key| key == F8 || key == SPACE)
+}
+
+const F8: text::Key = text::Key::Special(ScanCode::FUNCTION_8);
+const SPACE: text::Key = text::Key::Printable(uefi::char16!(' '));
 
 /// How often the keyboard is asked for F8, besides the first time.
 const LOOKS: u32 = 6;
 
-/// Whether `wanted` is among the keys that `next` has, or that come while this waits.
-fn is_among(mut next: impl FnMut() -> Option<text::Key>, mut wait: impl FnMut(), wanted: text::Key) -> bool {
+/// Whether a key that `is_wanted` is among those that `next` has, or that come while this
+/// waits `looks` times.
+fn is_among(
+    mut next: impl FnMut() -> Option<text::Key>,
+    mut wait: impl FnMut(),
+    looks: u32,
+    is_wanted: impl Fn(text::Key) -> bool,
+) -> bool {
     /// More keys than the firmware keeps. One that never runs out of them does not work.
     const MOST_KEYS: usize = 256;
-    for look in 0..=LOOKS {
+    for look in 0..=looks {
         if look > 0 {
             wait();
         }
         // All keys are taken and not only those up to the first that is wanted: what is
         // left would choose something in the list.
-        if core::iter::from_fn(&mut next).take(MOST_KEYS).filter(|key| *key == wanted).count() > 0 {
+        if core::iter::from_fn(&mut next).take(MOST_KEYS).filter(|key| is_wanted(*key)).count() > 0 {
             return true;
         }
     }
@@ -145,7 +169,6 @@ mod tests {
 
     use super::*;
 
-    const F8: text::Key = text::Key::Special(ScanCode::FUNCTION_8);
     const F9: text::Key = text::Key::Special(ScanCode::FUNCTION_9);
 
     /// Looks for F8 where the firmware has these keys, each after so many waits. Says
@@ -157,7 +180,7 @@ mod tests {
             taken.set(taken.get() + 1);
             Some(*key)
         };
-        let found = is_among(next, || waits.set(waits.get() + 1), F8);
+        let found = is_among(next, || waits.set(waits.get() + 1), LOOKS, |key| key == F8);
         (found, waits.get(), keys.len() - taken.get())
     }
 
@@ -176,7 +199,7 @@ mod tests {
 
     #[test]
     fn a_keyboard_that_never_runs_out_of_keys_ends_nothing() {
-        assert!(!is_among(|| Some(F9), || {}, F8));
-        assert!(is_among(|| Some(F8), || {}, F8));
+        assert!(!is_among(|| Some(F9), || {}, LOOKS, |key| key == F8));
+        assert!(is_among(|| Some(F8), || {}, LOOKS, |key| key == F8));
     }
 }

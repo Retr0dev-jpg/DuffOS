@@ -4,8 +4,8 @@ use duffos_lang::t;
 
 use crate::words::Words;
 
-/// How long the list waits for somebody before a start like any other goes on, in
-/// seconds.
+/// How long the list waits for somebody who has asked for it, before a start like any
+/// other goes on, in seconds.
 pub const PATIENCE_SECONDS: u32 = 30;
 /// The widest a line gets, in letters. The firmware may have more columns, but a line
 /// from one end of a wide screen to the other is hard to read.
@@ -62,6 +62,11 @@ pub struct Frame<'a> {
     pub title: &'a str,
     /// Something the user has to know; can be empty.
     pub notice: &'a str,
+    /// Which entry is marked at first.
+    pub marked: usize,
+    /// How long the list waits for somebody, up to 99 seconds. `None` if nothing goes on
+    /// without an answer.
+    pub seconds: Option<u32>,
     pub words: Words,
 }
 
@@ -161,14 +166,14 @@ pub enum Answer {
 }
 
 /// Shows a list, which has an entry at least, and waits until somebody has chosen one of
-/// them, or until nobody has pressed a key for [`PATIENCE_SECONDS`]. With the first key
+/// them, or until nobody has pressed a key for as long as `frame` says. With the first key
 /// there is somebody, who has all the time in the world.
 pub fn choose(console: &mut dyn Console, frame: Frame<'_>, entries: &[Entry<'_>]) -> Answer {
     let layout = Layout::new(console.columns(), frame, entries);
     let line = || Line::new(layout.width);
     console.clear();
     console.line(TITLE_ROW, line().add(" ").add(frame.title).text(), Look::Bright);
-    let mut marked = 0;
+    let mut marked = frame.marked.min(entries.len() - 1);
     for row in 0..entries.len() {
         show(console, &layout, entries, row, row == marked);
     }
@@ -177,7 +182,7 @@ pub fn choose(console: &mut dyn Console, frame: Frame<'_>, entries: &[Entry<'_>]
     let keys = frame.words.say(t!("Up and Down choose, Enter starts."));
     console.line(layout.keys_row, line().add(" ").add(keys).text(), Look::Plain);
 
-    let mut left = Some(PATIENCE_SECONDS);
+    let mut left = frame.seconds;
     loop {
         if let Some(seconds) = left {
             let text = match seconds {
@@ -252,7 +257,8 @@ fn in_digits(number: u32, digits: &mut [u8; 2]) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::choices::Choice;
+    use crate::choices::{self, Choice};
+    use crate::notices;
 
     /// A console that keeps what is written, and has its keys from a list.
     struct Paper {
@@ -305,7 +311,11 @@ mod tests {
 
     fn asked(paper: &mut Paper, tag: &str, notice: &str) -> Answer {
         let words = Words::of(tag);
-        choose(paper, Frame { title: "DuffOS 0.7.0", notice, words }, &ALL.map(|choice| choice.entry(words)))
+        choose(paper, frame(words, notice), &ALL.map(|choice| choice.entry(words)))
+    }
+
+    fn frame(words: Words, notice: &str) -> Frame<'_> {
+        Frame { title: "DuffOS 0.7.0", notice, marked: 0, seconds: Some(PATIENCE_SECONDS), words }
     }
 
     #[test]
@@ -389,6 +399,41 @@ mod tests {
     }
 
     #[test]
+    fn the_list_of_the_boot_manager() {
+        // Safe mode is marked, but it does not start by itself.
+        let words = Words::of("en");
+        let entries = [
+            Choice::Start.entry(words),
+            Choice::Safe.entry(words),
+            Entry { name: words.say(choices::BEFORE), about: "0.6.0" },
+            Entry { name: words.say(choices::OTHERS), about: "Windows Boot Manager, ubuntu" },
+            Choice::Firmware.entry(words),
+            Choice::TurnOff.entry(words),
+        ];
+        let mut paper = Paper::new(100, &[None, Some(Key::Enter)]);
+        let shown = Frame { marked: 1, seconds: Some(5), ..frame(words, "The last 2 starts did not get to the desktop.") };
+        assert_eq!(choose(&mut paper, shown, &entries), Answer::Chosen(1));
+        assert_eq!(
+            paper.shows(1),
+            "\n DuffOS 0.7.0\n\
+             \n   Start DuffOS\
+             \n > Safe mode                  no network, a basic screen, only the programs of the system\
+             \n   Start the version before   0.6.0\
+             \n   Another system             Windows Boot Manager, ubuntu\
+             \n   Settings of the computer   the setup of the firmware\
+             \n   Turn off\
+             \n\n The last 2 starts did not get to the desktop.\
+             \n\n Up and Down choose, Enter starts.\
+             \n DuffOS starts by itself in 4 seconds."
+        );
+        // It waits for as long as it takes where nothing can start by itself.
+        let mut paper = Paper::new(80, &[[None; 200].as_slice(), &[Some(Key::Enter)]].concat());
+        let shown = Frame { seconds: None, ..frame(words, "") };
+        assert_eq!(choose(&mut paper, shown, &entries[5..]), Answer::Chosen(0));
+        assert!(paper.shows(100).ends_with("\n Up and Down choose, Enter starts."));
+    }
+
+    #[test]
     fn the_seconds_can_be_anywhere_in_the_line() {
         for (text, seconds, line) in [
             ("in {seconds} seconds.", 30, "in 30 seconds."),
@@ -408,6 +453,26 @@ mod tests {
             // A text that was cut would end in the last column but one.
             for (text, _) in paper.seen.iter().flatten() {
                 assert!(text.trim_end().chars().count() < 79, "{text:?}");
+            }
+        }
+        // What is said about it, with a version as long as they get, and the longest word
+        // of the firmware.
+        for tag in ["en", "it"] {
+            for notice in [
+                notices::UNFINISHED,
+                notices::NO_RECORD,
+                notices::CANNOT_START,
+                notices::NOT_SIGNED,
+                notices::REFUSED,
+                notices::CAME_BACK,
+                notices::NOT_TRIED,
+                notices::NO_VERSION,
+                notices::NO_SETTINGS,
+                notices::NO_OTHER,
+            ] {
+                let text = Words::of(tag).say(notice);
+                let text = text.replace("{count}", "255").replace("{version}", "0.10.0-beta").replace("{why}", "LOAD_ERROR");
+                assert!(!text.contains('{') && text.chars().count() < 79, "{text:?}");
             }
         }
         // And nothing breaks where not even that is there.

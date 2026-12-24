@@ -5,15 +5,19 @@ use duffos_lang::t;
 use crate::menu::Entry;
 use crate::words::Words;
 
-/// What is said above the keys after the settings of the computer were chosen and the
-/// firmware did not take the wish.
-pub const NOT_TAKEN: &str = t!("The firmware does not take the wish to show its settings.");
+/// What only the boot manager can do: start another version, which stands beside these
+/// words, or another system.
+pub const BEFORE: &str = t!("Start the version before");
+pub const VERSION: &str = t!("Start another version");
+pub const OTHERS: &str = t!("Another system");
+/// Back to the first list, from the one of the other systems.
+pub const BACK: &str = t!("Back");
 
-/// Something that can be chosen instead of a start like any other.
+/// Something that can be chosen instead of a start like any other, wherever the choices
+/// are shown.
 ///
-/// Whoever shows them has a list of those that make sense there: the kernel cannot
-/// start the version before, and without the program for putting things right there
-/// is no use in offering it.
+/// Whoever shows them has a list of those that make sense there: without the program for
+/// putting things right there is no use in offering it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// Start like any other.

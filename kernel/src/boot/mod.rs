@@ -20,6 +20,7 @@ use core::fmt;
 use core::ptr::NonNull;
 
 use duffos_boot::options::Wish;
+use duffos_bootui::files;
 use duffos_kcore::display::{self, Choice, EdidError, Size};
 use duffos_kcore::settings::Language;
 use duffos_registry::system::{LANGUAGE_IN_FILE, PROCESSORS_IN_FILE, parse_processors};
@@ -28,7 +29,6 @@ use uefi::boot::{self, AllocateType, OpenProtocolAttributes, OpenProtocolParams,
 use uefi::{CStr16, Handle, Identify, Status, cstr16};
 use uefi::mem::memory_map::{MemoryMap, MemoryMapOwned, MemoryType};
 use uefi::proto::console::gop::{EdidDiscovered, GraphicsOutput, Mode, PixelFormat};
-use uefi::proto::device_path::DevicePath;
 use uefi::proto::loaded_image::LoadedImage;
 use uefi::proto::media::file::{File, FileAttribute, FileMode, RegularFile};
 use uefi::proto::media::fs::SimpleFileSystem;
@@ -420,71 +420,6 @@ pub enum StoredScreen {
     Unreadable(StoredIn, Status),
 }
 
-/// The firmware hands a file over in pieces of this size.
-const PIECE_BYTES: usize = 512;
-
-/// The bytes of a device path up to its last node, which is the one that
-/// tells the partitions of a disk apart.
-fn path_of_disk(path: &DevicePath) -> &[u8] {
-    let mut total = 0;
-    let mut last = 0;
-    for node in path.node_iter() {
-        last = usize::from(node.length());
-        total += last;
-    }
-    path.as_bytes().get(..total - last).unwrap_or(&[])
-}
-
-/// Asks the firmware for the volume the kernel was started from.
-fn boot_volume() -> Option<Handle> {
-    let agent = boot::image_handle();
-    let params = OpenProtocolParams {
-        handle: agent,
-        agent,
-        controller: None,
-    };
-    // SAFETY: GetProtocol on our own image handle; the protocol is only read,
-    // and only within this function.
-    let image = unsafe { boot::open_protocol::<LoadedImage>(params, OpenProtocolAttributes::GetProtocol) }.ok()?;
-    image.get()?.device()
-}
-
-/// Shows `take` a file on a volume, up to `limit` bytes of it, which the
-/// firmware reads piece by piece. `Ok(false)` if the volume has no such file.
-fn read_pieces(volume: Handle, path: &CStr16, limit: usize, take: &mut dyn FnMut(&[u8])) -> Result<bool, Status> {
-    let params = OpenProtocolParams {
-        handle: volume,
-        agent: boot::image_handle(),
-        controller: None,
-    };
-    // SAFETY: GetProtocol leaves the volume with the firmware's own drivers,
-    // and the protocol is only used within this function.
-    let mut file_system =
-        unsafe { boot::open_protocol::<SimpleFileSystem>(params, OpenProtocolAttributes::GetProtocol) }
-            .map_err(|error| error.status())?;
-    let file_system = file_system.get_mut().ok_or(Status::UNSUPPORTED)?;
-    let mut root = file_system.open_volume().map_err(|error| error.status())?;
-    let handle = match root.open(path, FileMode::Read, FileAttribute::empty()) {
-        Ok(handle) => handle,
-        Err(error) if error.status() == Status::NOT_FOUND => return Ok(false),
-        Err(error) => return Err(error.status()),
-    };
-    let mut file = handle.into_regular_file().ok_or(Status::UNSUPPORTED)?;
-    let mut piece = [0u8; PIECE_BYTES];
-    let mut left = limit;
-    while left > 0 {
-        match file.read(&mut piece[..left.min(PIECE_BYTES)]) {
-            Ok(0) => break,
-            Ok(read) => {
-                take(&piece[..read]);
-                left -= read;
-            }
-            Err(error) => return Err(error.status()),
-        }
-    }
-    Ok(true)
-}
-
 /// The settings that are wanted before the kernel has a disk.
 pub struct Stored {
     pub screen: StoredScreen,
@@ -523,45 +458,18 @@ pub fn stored_settings() -> Stored {
 /// The screen size of [`stored_settings`]. The other two become what is stored, and
 /// stay what they are if nothing is.
 fn stored_screen_size(processors: &mut u32, language: &mut Language) -> StoredScreen {
-    let agent = boot::image_handle();
-    let get = |handle| OpenProtocolParams {
-        handle,
-        agent,
-        controller: None,
-    };
-    let Some(boot_volume) = boot_volume() else {
+    let Some(own_volume) = files::own_volume() else {
         return StoredScreen::NoVolume;
     };
-    // SAFETY: GetProtocol on the handles of volumes; the protocols are only
-    // read, and only within this function.
-    let Ok(boot_path) = (unsafe { boot::open_protocol::<DevicePath>(get(boot_volume), OpenProtocolAttributes::GetProtocol) })
-    else {
-        return StoredScreen::NoVolume;
-    };
-    let Some(boot_disk) = boot_path.get().map(path_of_disk).filter(|disk| !disk.is_empty()) else {
-        return StoredScreen::NoVolume;
-    };
-    let Ok(volumes) = boot::locate_handle_buffer(SearchType::ByProtocol(&SimpleFileSystem::GUID)) else {
-        return StoredScreen::NoVolume;
-    };
-
     let mut outcome = StoredScreen::NoVolume;
-    for &volume in volumes.iter().filter(|&&volume| volume != boot_volume) {
-        // SAFETY: as above.
-        let Ok(path) = (unsafe { boot::open_protocol::<DevicePath>(get(volume), OpenProtocolAttributes::GetProtocol) })
-        else {
-            continue;
-        };
-        if path.get().map(path_of_disk) != Some(boot_disk) {
-            continue;
-        }
+    for volume in files::volumes_beside(own_volume) {
         for stored_in in StoredIn::ALL {
             let mut searches = [stored_in.key(), PROCESSORS_IN_FILE, LANGUAGE_IN_FILE].map(TextSearch::new);
             // The registry reads no file that is larger than this; what
             // follows in one that is says nothing here either.
             let limit = duffos_registry::MAX_FILE_BYTES;
             let mut take = |piece: &[u8]| searches.iter_mut().for_each(|search| search.push(piece));
-            match read_pieces(volume, stored_in.firmware_path(), limit, &mut take) {
+            match files::read_pieces(volume, stored_in.firmware_path(), limit, &mut take) {
                 // A value that is no size leaves the choice to the system,
                 // like no value at all; the settings say later in the boot
                 // what is wrong with it.
@@ -705,7 +613,7 @@ fn free_memory() -> u64 {
 /// root file system along; `Ok(None)` means that the boot volume carries no
 /// such image, which is the case on an ordinary disk.
 pub fn load_live_image() -> Result<Option<LiveImage>, LiveImageError> {
-    let device = boot_volume().ok_or(LiveImageError::NoBootVolume)?;
+    let device = files::own_volume().ok_or(LiveImageError::NoBootVolume)?;
     let params = OpenProtocolParams {
         handle: device,
         agent: boot::image_handle(),

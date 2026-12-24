@@ -13,6 +13,7 @@ use core::fmt;
 use duffos_boot::options::{Options, Wish};
 use duffos_boot::origin::Origin;
 use duffos_boot::secure::SecureBoot;
+use duffos_bootui::files;
 use duffos_fs::gpt::Guid;
 use uefi::boot::{self, OpenProtocolAttributes, OpenProtocolParams};
 use uefi::proto::device_path::DevicePath;
@@ -20,7 +21,6 @@ use uefi::proto::loaded_image::LoadedImage;
 use uefi::runtime::{self, VariableVendor};
 use uefi::{CStr16, Status, cstr16};
 
-use super::{boot_volume, read_pieces};
 use crate::sync::InitCell;
 
 /// Where a person can say something to a kernel that the firmware has started
@@ -128,7 +128,7 @@ pub fn ask() -> (Answers, Option<Status>) {
     if let Some(wish) = Wish::from_load_options(answers.load_options.as_slice()) {
         (answers.wish, answers.said_by) = (wish, SaidBy::Starter);
     }
-    let Some(volume) = boot_volume() else {
+    let Some(volume) = files::own_volume() else {
         return (answers, None);
     };
     // SAFETY: GetProtocol leaves the volume with the firmware's own drivers;
@@ -139,7 +139,7 @@ pub fn ask() -> (Answers, Option<Status>) {
         answers.path.push(path.as_bytes());
     }
     let mut file = Copied::new();
-    let failure = match read_pieces(volume, OPTIONS_PATH, COPIED_BYTES, &mut |piece| file.push(piece)) {
+    let failure = match files::read_pieces(volume, OPTIONS_PATH, COPIED_BYTES, &mut |piece| file.push(piece)) {
         Ok(true) => {
             if answers.said_by == SaidBy::Nobody {
                 (answers.wish, answers.said_by) = (Wish::from_file(file.as_slice()), SaidBy::File);

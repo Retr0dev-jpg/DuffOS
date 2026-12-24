@@ -13,9 +13,10 @@
 
 use duffos_boot::options::Wish;
 use duffos_boot::variables::OS_INDICATION_SETTINGS;
-use duffos_bootui::choices::{Choice, NOT_TAKEN};
+use duffos_bootui::choices::Choice;
 use duffos_bootui::console::{self, FirmwareConsole};
 use duffos_bootui::menu::{self, Answer, Frame, PATIENCE_SECONDS};
+use duffos_bootui::notices;
 use duffos_bootui::words::Words;
 use duffos_kcore::settings::Language;
 use uefi::runtime::{self, ResetType, VariableAttributes, VariableVendor};
@@ -59,6 +60,8 @@ pub fn ask(said: &mut Answers, language: Language) {
     let mut frame = Frame {
         title: concat!("DuffOS ", env!("CARGO_PKG_VERSION")),
         notice: "",
+        marked: 0,
+        seconds: Some(PATIENCE_SECONDS),
         words,
     };
     loop {
@@ -74,7 +77,7 @@ pub fn ask(said: &mut Answers, language: Language) {
             Choice::Firmware => {
                 let status = open_settings();
                 log_warn!("Settings of the computer — the firmware does not take the wish to show them ({status:?})");
-                frame.notice = words.say(NOT_TAKEN);
+                frame.notice = words.say(notices::NO_SETTINGS);
                 continue;
             }
             Choice::TurnOff => runtime::reset(ResetType::SHUTDOWN, Status::SUCCESS, None),
