@@ -407,6 +407,7 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
             capture,
             quiet: true,
             place: crate::apps::Place::default(),
+            sitting: crate::users::Sitting::now(),
         };
         start_image(&mut file, PATH, mode, duffos_fs::path::ROOT, options).map_err(SelfTestError::Start)
     };

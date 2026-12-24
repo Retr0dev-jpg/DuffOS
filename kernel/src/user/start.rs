@@ -27,7 +27,7 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{Level, TaskError};
-use crate::users;
+use crate::users::Sitting;
 
 /// The folder of the programs that belong to the system.
 const SYSTEM_PROGRAMS: [&str; 2] = ["System", "Apps"];
@@ -159,6 +159,7 @@ pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Resul
         capture,
         quiet: false,
         place: Place::default(),
+        sitting: Sitting::now(),
     };
     let result = start_file(path, arguments, folder, options);
     match &result {
@@ -182,6 +183,7 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
         capture: false,
         quiet: false,
         place,
+        sitting: Sitting::now(),
     };
     let child = start_file(path, arguments, duffos_fs::path::ROOT, options)?;
     Ok(child.process.window_id())
@@ -191,6 +193,11 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
 /// (it cannot be read, or what is in it is no program) and the kernel
 /// carries a copy of that program, the copy is started in its place.
 fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options) -> Result<Child, StartError> {
+    // Asked for while somebody was on his way out it is nobody's program, also when the next one
+    // is there by the time it was read.
+    if !options.sitting.goes_on() {
+        return Err(StartError::NobodySignedIn);
+    }
     let start = |mut file: Vec<u8>| start_image(&mut file, path, arguments, folder, options);
     let from_file = loader::read(path).and_then(start);
     match (from_file, rescue::copy_of(path)) {
@@ -211,6 +218,8 @@ pub(super) struct Options {
     pub(super) quiet: bool,
     /// Where its window is to be, if it has one.
     pub(super) place: Place,
+    /// When it was asked for: it is a program of whoever was signed in then.
+    pub(super) sitting: Sitting,
 }
 
 /// The first of the arguments a program is started with, if it has any.
@@ -231,7 +240,7 @@ pub(super) fn start_image(
     if STOPPING.load(Ordering::Acquire) {
         return Err(StartError::ShuttingDown);
     }
-    if !users::programs_may_run() {
+    if !options.sitting.goes_on() {
         return Err(StartError::NobodySignedIn);
     }
     if !OPEN.load(Ordering::Acquire) {
@@ -264,7 +273,7 @@ pub(super) fn start_image(
     if let Ok(child) = &started {
         // Whoever ends the programs of a user that signs out has looked for this one before it
         // was there, or finds it now.
-        if !users::programs_may_run() {
+        if !options.sitting.goes_on() {
             child.process.kill();
         }
         // Everything about the start has been said: the program may run. First this, then

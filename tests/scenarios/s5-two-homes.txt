@@ -23,6 +23,13 @@ line "echo a secret of Anna > /Home/Documents/private.txt"
 wait-serial "shell? /> " 20
 line "reg set user/desktop/colour = Sand"
 wait-serial "shell? /> " 20
+line "reg set user/keyboard/other layouts = [it]"
+wait-serial "shell? /> " 20
+# What only programs of the system may know is kept beside what holds for the computer, and the
+# log does not say what it is.
+line "reg set secret/test/key = hidden"
+wait-serial "[  OK  ] Changed registry (secret/test/key; saved to /System/Registry/secret.txt)" 20
+wait-serial "shell? /> " 20
 line "samples/faults.app reach /Users/bruno"
 wait-serial "faults: /Users/bruno is closed to me in {n} ways" 30
 wait-serial "shell? /> " 20
@@ -54,8 +61,16 @@ key up
 key ret
 wait-serial "dialog| Unsaved changes" 20
 wait-idle
+# The layout of the keyboard that she changes to while she is asked is hers, and not the
+# computer's.
+key meta_l-spc
+wait-serial "desktop| layout sign: Keyboard: Italian" 20
+wait-idle
 key right
 key ret
+wait-serial "[  OK  ] Changed registry (user/keyboard/layout, user/keyboard/other layouts; saved to /System/Users/1/Registry/user.txt)" 60
+wait-serial "[  OK  ] Set keyboard layout (Italian)" 20
+wait-serial "[  OK  ] Set keyboard layout (US)" 20
 wait-serial "[  OK  ] Signed out Anna (" 60
 wait-serial "guard| sign in: Anna, field empty" 20
 wait-idle
@@ -130,6 +145,7 @@ wait-serial "[  OK  ] Signed in Anna" 30
 wait-serial "icons| /Home/Desktop: 7 icons" 30
 wait-idle
 shot s5-two-homes-5-anna-again
+keyboard it
 
 # Bruno goes, and Anna gets his files. She is asked for her password, and for the next thing that
 # the same program wants to change she is not asked again. A new program asks again.

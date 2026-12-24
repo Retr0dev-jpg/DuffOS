@@ -92,8 +92,10 @@ static CHECK: Mutex<()> = Mutex::new("users-check", ());
 /// Whose files are shown. `None` is the same as without accounts.
 static VIEW: SpinLock<Option<Arc<View>>> = SpinLock::new("users-view", None);
 /// Counts the moments at which the home folder began to move and those at which it was
-/// there: odd while it is on its way.
+/// there: odd while it is on its way. It becomes odd with [`STATE`] held.
 static MOVES: AtomicU64 = AtomicU64::new(0);
+/// How many users have signed out since the start.
+static SIGNED_OUT: AtomicU64 = AtomicU64::new(0);
 
 /// Whose files are shown at this moment.
 pub fn view() -> Arc<View> {
@@ -141,6 +143,24 @@ pub fn programs_may_run() -> bool {
     matches!(session(), Session::NoUsers | Session::SignedIn(_))
 }
 
+/// The time in which one user after the other sits before the computer, until he signs out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sitting(u64);
+
+impl Sitting {
+    /// The one of this moment.
+    pub fn now() -> Self {
+        Self(SIGNED_OUT.load(Ordering::Acquire))
+    }
+
+    /// Whether a program may be started that somebody has asked for in this sitting. It takes
+    /// a while to read one from a disk: by then he may have gone, and somebody else be there,
+    /// whose program it is not.
+    pub fn goes_on(self) -> bool {
+        programs_may_run() && Self::now() == self
+    }
+}
+
 /// The user who is signed in.
 pub fn signed_in() -> Option<User> {
     let state = STATE.lock();
@@ -166,6 +186,26 @@ fn set_users(users: Users) {
     let kept: Vec<&str> = users.iter().filter_map(|user| user.password.hash()).collect();
     mm::user::keep_for_passwords(if kept.is_empty() { 0 } else { password::memory_for(kept.into_iter()) });
     STATE.lock().users = Some(users);
+}
+
+/// The user with this number is on his way out: from now on no program is started. Returns
+/// `false` if he is not the one who is in, or not any more. While the files are on their way
+/// from the last user to the computer this waits, because then there will be nobody to sign out.
+fn leave(number: u16) -> bool {
+    loop {
+        {
+            let mut state = STATE.lock();
+            if state.session != Session::SignedIn(number) {
+                return false;
+            }
+            if MOVES.load(Ordering::Acquire).is_multiple_of(2) {
+                state.session = Session::Leaving(number);
+                SIGNED_OUT.fetch_add(1, Ordering::AcqRel);
+                return true;
+            }
+        }
+        task::sleep_ms(time::MS_PER_TICK);
+    }
 }
 
 /// Somebody else uses the computer from now on, and these files are shown.

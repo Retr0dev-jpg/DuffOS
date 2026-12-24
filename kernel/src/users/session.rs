@@ -17,13 +17,13 @@ use duffos_guard::view::{KEPT_REGISTRY, View, home_of, kept_of};
 use duffos_registry::Value;
 use duffos_registry::system::security::LAST_USER;
 
-use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, session, set_session, set_users, signed_in};
+use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, leave, session, set_session, set_users, signed_in};
 use crate::apps::{self, Purpose};
 use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, installer, lang, power, registry, time, user};
+use crate::{clipboard, installer, lang, power, registry, settings, time, user};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
@@ -63,6 +63,16 @@ fn question() -> Question {
 
 /// Looks at what was answered on the panel that hides everything else.
 pub fn judge(answer: &Answer) -> Verdict {
+    let verdict = judge_user(answer);
+    if session() == Session::NoUsers {
+        // The last user went while the screen was locked, or just now. There is nobody any more
+        // whose password it could be, and nobody to be kept out.
+        return Verdict::Taken;
+    }
+    verdict
+}
+
+fn judge_user(answer: &Answer) -> Verdict {
     match answer {
         Answer::Password { user, text } => match check(*user, text) {
             Checked::Right if let_in(*user) => Verdict::Taken,
@@ -114,7 +124,7 @@ fn enter(number: u16) -> bool {
             STATE.lock().is_unfinished = is_unfinished;
         }
         // A folder that is made now would take the place of the one that is to move there.
-        if !STATE.lock().is_unfinished {
+        if !all().0.is_moving() {
             prepare_folders(&view);
         }
     }
@@ -185,11 +195,9 @@ fn sign_out(number: u16, user: &User) {
     if !guard::is_locked() {
         guard::withdraw_questions();
     }
-    if !apps::close_unsaved(Purpose::SignOut, &power::is_urgent) {
+    if !apps::close_unsaved(Purpose::SignOut, &power::is_urgent) || !leave(number) {
         return;
     }
-    let view = View::of_user(number, &user.folder);
-    set_session(Session::Leaving(number), view);
     let ended = user::running();
     apps::end_session();
     let left = user::end_session();
@@ -198,6 +206,10 @@ fn sign_out(number: u16, user: &User) {
         log_warn!("Signing out — {} still busy", count(left, "program is", "programs are"));
     }
     clipboard::take();
+    // Whoever was asked what to do with his work may have changed the layout of the keyboard to
+    // type the name of a file. That is his, and not to be a setting of the computer.
+    settings::keep_layout();
+    desktop::keep_answer();
     desktop::forget_the_user();
     registry::unload_user();
     set_session(Session::SignedOut, View::of_nobody());

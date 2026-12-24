@@ -149,8 +149,10 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
         return create_first(process, &mut users, user(password));
     }
     let number = homes::create(&mut StepByStep, &mut users, user(password)).map_err(|failure| refused(process, failure))?;
-    // What of his folders is missing now he gets when he signs in.
-    let _ = finish(&mut users);
+    if !finish(&mut users) {
+        // What of his folders is missing now he gets when he signs in.
+        STATE.lock().is_unfinished = true;
+    }
     set_users(users);
     log_ok!("Created the user {name} ({})", if kind == Kind::Administrator { "administrator" } else { "standard user" });
     Ok(number)
@@ -160,9 +162,15 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
 struct Moving;
 
 impl Moving {
-    fn begin() -> Self {
+    /// For whoever holds [`CHANGE`]. Fails if somebody is signing out: his programs end, and the
+    /// one that wants this is among them. From here on nobody signs out until it has moved.
+    fn begin() -> Result<Self, Error> {
+        let state = STATE.lock();
+        if !matches!(state.session, Session::NoUsers | Session::SignedIn(_)) {
+            return Err(Error::Interrupted);
+        }
         MOVES.fetch_add(1, Ordering::AcqRel);
-        Self
+        Ok(Self)
     }
 }
 
@@ -186,7 +194,7 @@ fn are_at_home() -> bool {
 
 /// Makes the first user. Accounts are on afterwards.
 fn create_first(process: &Process, users: &mut Users, new: New) -> Result<u16, Error> {
-    let _moving = Moving::begin();
+    let moving = Moving::begin()?;
     let name = new.name.clone();
     let number = registry::while_moving(|_| {
         let number = match homes::create(&mut StepByStep, users, new) {
@@ -206,6 +214,10 @@ fn create_first(process: &Process, users: &mut Users, new: New) -> Result<u16, E
         set_session(Session::SignedIn(number), View::of_user(number, &folder));
         (Ok(number), registry::Whose::User(path::join(&kept_of(number), KEPT_REGISTRY)))
     })?;
+    drop(moving);
+    // The numbers begin anew: this one may have been that of somebody who has typed wrong
+    // passwords.
+    set_delay(number, Delay::default());
     log_ok!("Created the user {name} (administrator, the first one, signed in): this computer has accounts from now on");
     // The settings that only a user has hold now.
     settings::refresh();
@@ -309,7 +321,7 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
 /// The last user goes: his files become those of the computer.
 fn remove_last(process: &Process, users: &mut Users, number: u16, name: &str) -> Result<(), Error> {
     {
-        let _moving = Moving::begin();
+        let _moving = Moving::begin()?;
         registry::while_moving(|whose| {
             let left = homes::change(&mut StepByStep, users, |users| users.leave(number, Files::Delete));
             if let Err(failure) = left {
