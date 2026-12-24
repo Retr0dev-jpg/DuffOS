@@ -223,6 +223,11 @@ impl Files for Driven<'_> {
         if found.is_dir {
             return Err(said(FsError::IsAFolder).into());
         }
+        // On a damaged volume a file can say that it is longer than any can be.
+        let room = self.0.info().map_err(said)?.total_bytes;
+        if found.size > room {
+            return Err(format!("{path} has {} bytes, and the volume only {room}", found.size).into());
+        }
         let mut contents = vec![0; usize::try_from(found.size)?];
         let mut length = 0;
         while length < contents.len() {

@@ -152,6 +152,10 @@ fn make(file: &Path, new: &New) -> Result<()> {
     if there != Content::Empty {
         return Err(format!("there is something in {} already ({there})", file.display()).into());
     }
+    // A table whose first copy is gone has a second one at the end.
+    if gpt::read(&mut disk).is_ok() {
+        return Err(format!("there is something in {} already (a partition table)", file.display()).into());
+    }
     // Two halves that nobody has seen before.
     let seed = RandomState::new();
     let [one, other] = [1u8, 2].map(|half| seed.hash_one(half));
@@ -328,6 +332,21 @@ mod tests {
             volume(&["repair", file]).unwrap();
             volume(&["check", file]).unwrap();
         }
+    }
+
+    #[test]
+    fn a_disk_whose_table_has_only_its_second_copy_is_not_empty() {
+        let disk = Temporary::new("volume-table");
+        let file = disk.0.to_str().unwrap();
+        File::create(file).unwrap().set_len(48 * MIB).unwrap();
+        let mut image = ImageFile::open_to_change(&disk.0).unwrap();
+        gpt::Table::new(&image, Guid([1; 16])).unwrap().write(&mut image).unwrap();
+        for sector in [0, 1] {
+            crate::disks::zero_sector(&disk.0, sector).unwrap();
+        }
+        let before = fs::read(file).unwrap();
+        assert!(volume(&["make", file]).unwrap_err().contains("a partition table"));
+        assert!(fs::read(file).unwrap() == before);
     }
 
     #[test]
