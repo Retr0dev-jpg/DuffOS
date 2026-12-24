@@ -655,6 +655,39 @@ pub fn parse_ecdt(table: &[u8]) -> Option<Ecdt<'_>> {
 }
 
 // ---------------------------------------------------------------------------
+// MCFG
+// ---------------------------------------------------------------------------
+
+/// One entry of the MCFG, the table that says where the configuration of the PCI
+/// devices is in memory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConfigWindow {
+    /// Where bus 0 is, or would be.
+    pub base: u64,
+    /// The number of a group of buses. A PC has one, 0, and large computers have
+    /// several.
+    pub segment: u16,
+    pub first_bus: u8,
+    pub last_bus: u8,
+}
+
+/// Parses a complete MCFG (signature `MCFG`), header included: its entries, up to
+/// the first that is cut off.
+pub fn parse_mcfg(table: &[u8]) -> impl Iterator<Item = ConfigWindow> {
+    // The header is followed by eight bytes with nothing in them.
+    let (entries, _) = table.get(44..).unwrap_or_default().as_chunks::<16>();
+    entries.iter().filter_map(|entry| {
+        let window = ConfigWindow {
+            base: u64_at(entry, 0)?,
+            segment: u16_at(entry, 8)?,
+            first_bus: u8_at(entry, 10)?,
+            last_bus: u8_at(entry, 11)?,
+        };
+        (window.first_bus <= window.last_bus).then_some(window)
+    })
+}
+
+// ---------------------------------------------------------------------------
 // _S5_
 // ---------------------------------------------------------------------------
 
@@ -1243,6 +1276,17 @@ mod tests {
         // The other bits belong to nobody, and stay.
         assert_eq!(lock_taken(0xFFFF_FFF0), (0xFFFF_FFF2, true));
         assert_eq!(lock_given_back(0xFFFF_FFF3), (0xFFFF_FFF0, true));
+    }
+
+    #[test]
+    fn mcfg_says_where_the_buses_are() {
+        let entry = |base: u64, segment: u16, first: u8, last: u8| [&base.to_le_bytes()[..], &segment.to_le_bytes(), &[first, last], &[0; 4]].concat();
+        let table = [&[0; 44][..], &entry(0xB000_0000, 0, 0, 255), &entry(0x20_0000_0000, 1, 8, 7), &entry(0x40_0000_0000, 2, 3, 3)].concat();
+        let first = ConfigWindow { base: 0xB000_0000, segment: 0, first_bus: 0, last_bus: 255 };
+        let third = ConfigWindow { base: 0x40_0000_0000, segment: 2, first_bus: 3, last_bus: 3 };
+        assert!(parse_mcfg(&table).eq([first, third]));
+        assert!(parse_mcfg(&table[..75]).eq([first]));
+        assert_eq!(parse_mcfg(&table[..59]).count() + parse_mcfg(&[]).count(), 0);
     }
 
     #[test]

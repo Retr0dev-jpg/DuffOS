@@ -9,6 +9,7 @@
 
 pub mod acpi;
 pub mod acpi_events;
+pub mod acpi_reach;
 pub mod adapter;
 pub mod ata;
 pub mod bitmap;
