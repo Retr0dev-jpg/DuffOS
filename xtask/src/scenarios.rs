@@ -104,7 +104,7 @@ impl Built {
         }
     }
 
-    fn contents<'a>(&'a self, boot_files: &'a image::BootFiles, added: &'a [image::AddedFile]) -> image::Contents<'a> {
+    fn contents<'a>(&'a self, boot_files: &'a image::BootFiles, added: &'a image::Added) -> image::Contents<'a> {
         image::Contents {
             rootfs: &self.rootfs,
             programs: &self.programs,
@@ -130,16 +130,16 @@ impl Built {
     pub fn update(&self, features: &str) -> Result<disks::Update> {
         let boot_files = self.boot_files(Some(features))?;
         let kernel = fs::read(&boot_files.kernel)?;
-        let files = self.contents(&boot_files, &[]).of_the_version()?;
+        let files = self.contents(&boot_files, &image::Added::default()).of_the_version()?;
         Ok(disks::Update { version: boot_files.version, kernel, files })
     }
 
     /// Writes the disk image of the system with the kernel of `features`
-    /// and the files a scenario adds.
+    /// and what a scenario adds.
     pub fn disk_image(
         &self,
         features: Option<&str>,
-        added: &[image::AddedFile],
+        added: &image::Added,
         made_for: image::MadeFor,
         out: &Path,
     ) -> Result<()> {
@@ -148,11 +148,11 @@ impl Built {
     }
 
     /// Writes the ISO image of the system with the kernel of `features`,
-    /// the files a scenario adds and what it tells the kernel.
+    /// what a scenario adds and what it tells the kernel.
     pub fn iso_image(
         &self,
         features: Option<&str>,
-        added: &[image::AddedFile],
+        added: &image::Added,
         boot_options: Option<&str>,
         out: &Path,
     ) -> Result<()> {

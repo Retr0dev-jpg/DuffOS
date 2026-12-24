@@ -17,6 +17,7 @@ use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::gpt::{self, Guid};
 use duffos_fs::{FileSystem, Timestamp, VolumeKind};
+use duffos_guard::view::View;
 use duffos_net::time::Date;
 
 use crate::disks::files::{self, Driven, Files};
@@ -181,7 +182,7 @@ fn make(file: &Path, new: &New) -> Result<()> {
     drop(disk);
     let mut volume = mount(open(file, "", true)?)?;
     if let Some(from) = &new.from {
-        image::copy_tree(from, "", &mut Driven(&mut *volume))?;
+        image::copy_tree(from, "", &View::without_accounts(), &mut Driven(&mut *volume))?;
     }
     println!("{}", describe(&mut *volume)?);
     volume.unmount().map_err(|e| e.to_string())?;

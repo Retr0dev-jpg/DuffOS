@@ -63,6 +63,12 @@
 //!                               folder of the repository. The file is on the disk
 //!                               image, in the ISO image and on the further disks that
 //!                               hold the system, whichever the machine has
+//! option users <name>[:<password>][:standard] ...  let the system have these users, as
+//!                               Anna:secret Bruno::standard. The first one is an
+//!                               administrator and has the files that are in /Home
+//!                               otherwise; the homes of the others are empty. Who has
+//!                               no password says nothing behind the name, or nothing
+//!                               between the colons
 //! option target-disk <MiB> [<contents>] [<bus>] [<sectors>]  give the machine a further
 //!                               disk of that size, beside the one it starts from. It is empty
 //!                               (every sector full of zeros, the default), has the
@@ -165,12 +171,12 @@ use duffos_fs::VolumeKind;
 
 use crate::disks::recording::{self, Recording};
 use crate::disks::{self, BootChange, Contents, Newer, Original, Sources, cuts, files};
-use crate::image::{AddedFile, MadeFor, USUAL_SECTOR_BYTES};
+use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
 use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
 use crate::scenarios::Built;
-use crate::{Output, Paths, Result, lab_printer};
+use crate::{Output, Paths, Result, accounts, lab_printer};
 
 use super::expect::{Expected, with_numbers};
 use super::{Area, Runner, ScriptOptions, Words};
@@ -188,6 +194,7 @@ pub(super) const AREA: Area = Area {
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
+        ("users", users),
         ("target-disk", target_disk),
         ("boot-files", boot_files),
         ("keep-image", keep_image),
@@ -226,9 +233,9 @@ pub struct DiskOptions {
     is_repair_cut_off: bool,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
-    /// Files put on the volume, by their paths from the root of the
-    /// repository.
-    added_files: Vec<AddedFile>,
+    /// What is put on the volume. The files are said by their paths from the
+    /// root of the repository.
+    added: Added,
     /// What the kernel is told in the file for that (`option boot-options`).
     pub boot_options: Option<String>,
     /// How each further disk is made, in the order of `Disks::targets`.
@@ -362,8 +369,13 @@ fn zero_sector(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 fn add_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let file = PathBuf::from(words.text(0)?);
     let volume_path = names_in(words.text(1)?)?;
-    options.disk.added_files.push(AddedFile { file, volume_path });
+    options.disk.added.files.push(AddedFile { file, volume_path });
     Ok(())
+}
+
+fn users(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    words.text(0)?;
+    words.words.iter().try_for_each(|user| accounts::add(&mut options.disk.added.users, user))
 }
 
 fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
@@ -415,8 +427,8 @@ fn keep_image(options: &mut ScriptOptions, _: &Words) -> Result<()> {
 fn check_options(options: &ScriptOptions) -> Result<()> {
     let ScriptOptions { disk, config, .. } = options;
     let media = config.disks.media;
-    if disk.keep_image && !disk.added_files.is_empty() {
-        return Err("option add-file needs a new disk image, not the one option keep-image keeps".into());
+    if disk.keep_image && disk.added != Added::default() {
+        return Err("option add-file and option users need a new disk image, not the one option keep-image keeps".into());
     }
     if !media.has_disk_image() && (disk.grown_to_mib.is_some() || !disk.zero_sectors.is_empty()) {
         return Err("disk-size and zero-sector need the disk image (media disk or iso+disk)".into());
@@ -486,11 +498,11 @@ pub(super) fn prepare(
     output: &Output,
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
-    let DiskOptions { added_files, boot_options, targets, boot_changes, .. } = &options.disk;
+    let DiskOptions { added, boot_options, targets, boot_changes, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
-    let added_files: Vec<AddedFile> = added_files.iter().map(in_repository).collect();
+    let added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
     let boot_options = boot_options.as_deref();
     let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
@@ -499,7 +511,7 @@ pub(super) fn prepare(
         let image = folder.join("duffos.img");
         let make = || {
             let made_for = MadeFor { sector_bytes: options.config.disks.sector_bytes, file_system };
-            built.disk_image(features, &added_files, made_for, &image)
+            built.disk_image(features, &added, made_for, &image)
         };
         let change = || {
             let mut changed = Vec::new();
@@ -525,7 +537,7 @@ pub(super) fn prepare(
         }
         files.push(image);
     }
-    let sources = FromTheBuild { built, features, added_files: &added_files };
+    let sources = FromTheBuild { built, features, added: &added };
     for (index, (target, &further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let Further { mib, contents, sector_bytes } = further;
         let file = folder.join(target.file());
@@ -546,7 +558,7 @@ pub(super) fn prepare(
     }
     if media.has_iso() {
         let iso = folder.join("duffos.iso");
-        built.iso_image(features, &added_files, boot_options, &iso)?;
+        built.iso_image(features, &added, boot_options, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
     let recorded = match options.config.disks.medium_of_the_system().filter(|_| options.config.disks.is_recorded) {
@@ -596,16 +608,16 @@ fn make_ready(
 }
 
 /// What was built for the machines, for one with the kernel of `features` and
-/// the files its script adds.
+/// what its script adds.
 struct FromTheBuild<'a> {
     built: &'a Built,
     features: Option<&'a str>,
-    added_files: &'a [AddedFile],
+    added: &'a Added,
 }
 
 impl Sources for FromTheBuild<'_> {
     fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
-        self.built.disk_image(self.features, self.added_files, made_for, file)
+        self.built.disk_image(self.features, self.added, made_for, file)
     }
 
     fn stand_in(&self) -> Result<Vec<u8>> {
@@ -774,9 +786,10 @@ mod tests {
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
         let file = |file: &str, names: [&str; 2]| AddedFile { file: file.into(), volume_path: names.map(String::from).into() };
         assert_eq!(
-            added.disk.added_files,
+            added.disk.added.files,
             [file("tests/old.app", ["Old", "old.app"]), file("a b.txt", ["Home", "a b.txt"])]
         );
+        assert_eq!(options("option users Anna:secret Bruno::standard\n").disk.added.users.len(), 2);
         for wrong in [
             "option zero-sector first\n",
             "option disk-size large\n",
@@ -791,6 +804,9 @@ mod tests {
             "option add-file tests/old.app /Old/../old.app\n",
             // The image that is kept is the one the scenario before left.
             "option keep-image\noption add-file tests/old.app /Old/old.app\n",
+            "option keep-image\noption users Anna\n",
+            "option users\n",
+            "option users Anna Bruno:secret:guest\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

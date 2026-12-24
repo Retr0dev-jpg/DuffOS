@@ -37,11 +37,13 @@ use duffos_fs::VolumeKind;
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_pack::{SUMS_FILE, Sums, versions};
 use duffos_setup::{KERNEL_FILE, MANAGER_FILE, version_file};
+use duffos_guard::users::Users;
+use duffos_guard::view::View;
 
 use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
 use crate::programs::Program;
-use crate::{Result, fatfix, fonts};
+use crate::{Result, accounts, fatfix, fonts};
 
 /// Bytes in a sector, wherever nothing else is said: the unit of every place here.
 pub const SECTOR: u64 = 512;
@@ -285,9 +287,9 @@ pub(crate) fn format_fat32(sectors: u64, sector_bytes: u32, label: &[u8; 11]) ->
 }
 
 /// Recursively copies a host directory into the folder `target` of a volume, the
-/// root folder if that is empty. Files named `.gitkeep` only exist to keep empty
-/// directories in version control and are skipped.
-pub fn copy_tree(source: &Path, target: &str, volume: &mut dyn Files) -> Result<()> {
+/// root folder if that is empty, or where `view` has that. Files named `.gitkeep`
+/// only exist to keep empty directories in version control and are skipped.
+pub fn copy_tree(source: &Path, target: &str, view: &View, volume: &mut dyn Files) -> Result<()> {
     let mut entries: Vec<_> = fs::read_dir(source)?.collect::<std::io::Result<_>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
@@ -295,10 +297,10 @@ pub fn copy_tree(source: &Path, target: &str, volume: &mut dyn Files) -> Result<
         let name = name.to_str().ok_or("non-UTF-8 file name in rootfs")?;
         let path = format!("{target}/{name}");
         if entry.file_type()?.is_dir() {
-            volume.make_folder(&path)?;
-            copy_tree(&entry.path(), &path, volume)?;
+            volume.make_folder(&view.to_disk(&path))?;
+            copy_tree(&entry.path(), &path, view, volume)?;
         } else if name != ".gitkeep" {
-            volume.put(&path, &fs::read(entry.path())?)?;
+            volume.put(&view.to_disk(&path), &fs::read(entry.path())?)?;
         }
     }
     Ok(())
@@ -377,8 +379,17 @@ pub struct Contents<'a> {
     /// What an installation of this system needs. Without it nothing can be
     /// installed from the volume.
     pub boot_files: Option<&'a BootFiles>,
-    /// What a scenario puts there besides (`option add-file`).
-    pub added: &'a [AddedFile],
+    /// What a scenario puts there besides.
+    pub added: &'a Added,
+}
+
+/// What a scenario puts on the volume.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    /// `option add-file`.
+    pub files: Vec<AddedFile>,
+    /// `option users`. The files of `rootfs/Home` belong to the first of them.
+    pub users: Users,
 }
 
 impl Contents<'_> {
@@ -439,22 +450,24 @@ fn copy_file(source: &Path, volume_path: &[String], volume: &mut dyn Files) -> R
 /// Puts the icons of a new desktop on the volume: the folder of the desktop
 /// with one shortcut for each. They are files like any others from then on;
 /// the kernel makes the same ones on a volume that has no such folder.
-fn desktop_icons(volume: &mut dyn Files) -> Result<()> {
-    volume.make_folder(standard::FOLDER)?;
+fn desktop_icons(view: &View, volume: &mut dyn Files) -> Result<()> {
+    let folder = view.to_disk(standard::FOLDER);
+    volume.make_folder(&folder)?;
     for icon in standard::SEVEN {
-        volume.put(&format!("{}/{}", standard::FOLDER, icon.file_name()), icon.shortcut().text().as_bytes())?;
+        volume.put(&format!("{folder}/{}", icon.file_name()), icon.shortcut().text().as_bytes())?;
     }
     Ok(())
 }
 
 /// Formats the volume the kernel mounts as `/` and fills it.
 fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor) -> Result<Vec<u8>> {
+    let view = accounts::view(&contents.added.users);
     let mut volume = files::new_volume(made_for.file_system, sectors, made_for.sector_bytes, "DUFFOS")?;
     files::change(&mut volume, |volume| {
         // First, so that the folder of the desktop stands before the other
         // folders of the user, as its name does.
-        desktop_icons(volume)?;
-        copy_tree(contents.rootfs, "", volume)?;
+        desktop_icons(&view, volume)?;
+        copy_tree(contents.rootfs, "", &view, volume)?;
         for (path, font) in fonts::files() {
             volume.put(&path, &font)?;
         }
@@ -468,9 +481,15 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor) -> Resu
             volume.put(&path, &contents)?;
         }
         // Where what the user deletes waits: the Recycle Bin.
-        volume.make_folder(standard::BIN)?;
+        volume.make_folder(&view.to_disk(standard::BIN))?;
+        for folder in accounts::folders(&contents.added.users) {
+            volume.make_folder(&folder)?;
+        }
+        for (path, list) in accounts::lists(&contents.added.users) {
+            volume.put(path, list.as_bytes())?;
+        }
         // Last, because it may take the place of what is there.
-        for added in contents.added {
+        for added in &contents.added.files {
             copy_file(&added.file, &added.volume_path, volume)?;
         }
         Ok(())
@@ -620,7 +639,8 @@ mod tests {
         };
         let long = rootfs.join("Home/Documents/Welcome.txt");
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
-            let volume_with = |added: &[AddedFile]| {
+            let volume_with = |files: &[AddedFile]| {
+                let added = &Added { files: files.to_vec(), users: Users::default() };
                 let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added };
                 data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL })
             };
@@ -651,6 +671,35 @@ mod tests {
             assert!(error.starts_with("cannot read "), "{error}");
             let error = volume_with(&[added(&numbers, "/samples/hello.txt/more")]).unwrap_err().to_string();
             assert!(error.starts_with("cannot put ") && error.contains(" as /samples/hello.txt/more: "), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_volume_with_users_has_a_home_for_each_and_none_for_everybody() {
+        let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
+        let mut added = Added::default();
+        for words in ["Anna:secret", "Bruno::standard"] {
+            accounts::add(&mut added.users, words).unwrap();
+        }
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &added };
+        for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
+            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }).unwrap();
+            files::look_at(volume, |volume| {
+                for file in ["Users/anna/Documents/Welcome.txt", "System/Users/users.txt", "System/Users/users.old"] {
+                    volume.read(file).unwrap_or_else(|error| panic!("{file}: {error}"));
+                }
+                assert_eq!(volume.list("Users/anna/Desktop")?.len(), standard::SEVEN.len());
+                for (inside, folder) in [("Users", "bruno"), ("System/Users/2", "Registry"), ("System/Users/1", "Recycle")] {
+                    let is_there = volume.list(inside)?.iter().any(|(name, is_folder, _)| name == folder && *is_folder);
+                    assert!(is_there, "{inside}/{folder}");
+                }
+                // These are what a computer has without accounts.
+                for (inside, folder) in [("", "Home"), ("System", "Recycle")] {
+                    assert!(volume.list(inside)?.iter().all(|(name, ..)| name != folder), "{inside}/{folder}");
+                }
+                Ok(())
+            })
+            .unwrap();
         }
     }
 }

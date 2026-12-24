@@ -479,10 +479,10 @@ pub(crate) mod tests {
             fs::write(&program, "MZ plays the kernel and the\nDuffOS boot manager 0.0.1\n")?;
             let boot_files = image::BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone() };
             // An installation says in the folder of the programs which version they are of.
-            let added = [image::AddedFile {
+            let added = image::Added { files: vec![image::AddedFile {
                 file: program.clone(),
                 volume_path: ["System", "Apps", "test.app"].map(String::from).to_vec(),
-            }];
+            }], ..Default::default() };
             let contents =
                 image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: Some(&boot_files), added: &added };
             let built = image::build_image(&kernel(), &contents, made_for, file);
@@ -502,7 +502,7 @@ pub(crate) mod tests {
     #[test]
     fn a_volume_is_looked_at_by_the_name_of_its_partition() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &[] };
+        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &image::Added::default() };
         let disk = Temporary::new("volume");
         let image = &disk.0;
         // The live image is a disk with one partition, the volume of the

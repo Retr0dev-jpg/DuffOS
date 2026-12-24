@@ -18,6 +18,7 @@
 //!
 //! Run `cargo xtask help` for all options.
 
+mod accounts;
 mod acpi;
 mod disks;
 mod dist;
@@ -350,7 +351,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
         boot_files: Some(&boot_files),
-        added: &[],
+        added: &image::Added::default(),
     };
     image::build_image(&boot_files.kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
     println!("Disk image: {}", image.display());
@@ -370,7 +371,7 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
         boot_files: Some(&boot_files),
-        added: &[],
+        added: &image::Added::default(),
     };
     let boot_volume = image::build_live_boot_volume(&boot_files.kernel, &contents)?;
     iso::build_iso(&boot_volume, &iso)?;

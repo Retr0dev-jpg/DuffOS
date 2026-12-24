@@ -47,6 +47,9 @@ duffos-desk = { path = "../crates/desk" }
 # Installs the system onto the disks of the scenarios that start with the boot
 # manager, as the program for that does.
 duffos-setup = { path = "../crates/setup" }
+# The users of the computer of a scenario, and how their passwords are kept.
+duffos-guard = { path = "../crates/guard" }
+duffos-secrets = { path = "../crates/secrets" }
 # Holds the texts of the system and its programs against their translations.
 duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the
