@@ -5,9 +5,9 @@ scratch. It boots through UEFI, shows a complete log of its boot, and starts a
 windowed desktop with a taskbar and its programs: a text editor (Notepad), a
 file explorer, a command prompt, a calculator, a player for music, a program for
 archives, one for pictures, one for PDF documents, a task manager and a program
-for the settings.
-The programs are files on the disk. They run outside the kernel, each in an
-address space of its own, and more of them can be installed from packages.
+for the settings. The programs are files on the disk. They run outside the
+kernel, each in an address space of its own, and more of them can be installed
+from packages.
 
 ![The DuffOS desktop](docs/desktop.png)
 
@@ -45,11 +45,10 @@ address space of its own, and more of them can be installed from packages.
   and quarters of the screen; a taskbar with a menu of the programs, one
   button per program that shows small pictures of its windows, signs of the
   network, the sound and the battery, and a clock; notifications of the system
-  and of programs, with a
-  list of the last ones; icons on the desktop, which are the files of a
-  folder, shortcuts among them; a menu of the right mouse button on
-  everything; one clipboard for all programs, and files that are dragged
-  from one window to another.
+  and of programs, with a list of the last ones; icons on the desktop, which are
+  the files of a folder, shortcuts among them; a menu of the right mouse button
+  on everything; one clipboard for all programs, and files that are dragged from
+  one window to another.
 * Languages: English and Italian: the desktop, every program of the system, and
   the Command Prompt with its help and its messages. The names of the commands
   and the log are English everywhere.
@@ -733,10 +732,9 @@ archive is opened, **Pictures** with a picture, and the **PDF Viewer** with a
 PDF document. Each runs in a window of its own. Player, Settings, the Task
 Manager and the Registry Editor have one window each, and opening one again
 brings that window to the front; the others can be open several times. Twelve
-programs with
-a window can be open at once. More programs can be installed; see
-[Programs](#programs) below. A program can also open more than one window, up
-to eight; of these only the PDF Viewer does, for the licences of its parts.
+programs with a window can be open at once. More programs can be installed; see
+[Programs](#programs) below. A program can also open more than one window, up to
+eight; of these only the PDF Viewer does, for the licences of its parts.
 
 **Windows**
 
@@ -1624,12 +1622,11 @@ with how much was sent and received since the start. Below that the list, read
 again every second: the open windows first, then the programs that run without
 a window (the Desktop, which draws the icons, is always one of them), then the
 tasks of the system itself (kernel, idle, desktop, usb, network, sound, power,
-memory),
-each with its state, the memory it has (a program) and its share of the
+memory), each with its state, the memory it has (a program) and its share of the
 computer over the last second. A program has one row, however many windows and
 threads it has, and the row counts what all of its threads do. With several
-processors all of them together are 100 %: a program that keeps one of four
-busy has 25 %, and *idle* is what all of them had nothing to do for.
+processors all of them together are 100 %: a program that keeps one of four busy
+has 25 %, and *idle* is what all of them had nothing to do for.
 
 | To | Do this |
 |----|---------|
@@ -2798,10 +2795,9 @@ the SDK (`sdk/`), which is the programs' half of every system call and changes
 together with the kernel's half. `crates/shell`, `crates/calc`,
 `crates/archive`, `crates/picture`, `crates/media`, `crates/player`,
 `crates/print`, `crates/fetch` and `crates/tls` are used by the programs alone;
-the kernel does not depend on them,
-and `crates/explorer` and `crates/text` it has only by way of the desktop and
-drawing crates. What draws the pages of a PDF document is in the folder of the
-programs (`pdf/`).
+the kernel does not depend on them, and `crates/explorer` and `crates/text` it
+has only by way of the desktop and drawing crates. What draws the pages of a PDF
+document is in the folder of the programs (`pdf/`).
 
 Every command of the build tool that makes an image builds the programs first,
 reads each file with the checks the loader of the kernel makes, and puts it
@@ -3640,54 +3636,53 @@ compiler knows nothing about: `arch/` (ports, control registers, descriptor
 tables, interrupt entry, the records of the processors, the page in which a
 processor begins, the registers of the programs), `mm/` (page tables, the heap
 with its large pieces and its cushion, MMIO and DMA windows), memory that can be
-refused (`room.rs`), `boot/` (UEFI calls), the task switch, the
-lock primitives, the space for the settings of a PCI device, the framebuffer
-writes, the RAM disk (copying to and from the memory of the live image), the
-address spaces of programs (`mm/user.rs`: their page tables, and the copies
-between a program's memory and the kernel's), the entry into ring 3, what the
-programs in the ACPI tables read and write (`acpi/host.rs`), the registers that
-these tables name (`acpi/registers.rs`), the firmware while the system runs
-(`firmware.rs`: the calls, and `mm/firmware.rs`: the page tables they run
-with), the report of a panic (`crash.rs`: the memory that is there for it), the
-ports of the real-time clock, and the heap allocator in `crates/kcore`. Each
-block has a `SAFETY` comment, and each module offers a safe interface: drivers
-such as AHCI, NVMe, xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer`
-and `Port` and contain almost no `unsafe` themselves. The whole of the USB
-code, hubs included, has one `unsafe` block, the one that maps the registers of
-a controller; the rings, the contexts and the data it shares with the
-controller lie in `DmaBuffer`s. `crates/bootui` has two, for the question
-whether the firmware has a console and for the files it reads through it, and
-the boot manager has two, one of which hands the kernel its options. The
-network has two: the one that maps the registers of the adapter, for all three
-drivers, and the read of the one byte by which the timer sees that a frame
-waits. The sound has five, all of them in the file of its controller: mapping
-the registers, the handler of the interrupt finding its own device again, and a
-register of the bus for the chipsets of Intel and of AMD. The interrupts of
-devices and the random numbers have none outside `arch/`.
-Assembly appears in twelve files of the kernel: `arch/port.rs` (port input and
-output), `arch/cpu.rs` (flags, control registers, model-specific registers,
-CPUID, halting), `arch/gdt.rs` (loading the GDT and the task register),
-`arch/percpu.rs` (reading the task register, which says which processor this
-is), `arch/fpu.rs` (saving and loading the registers for floating-point numbers
-and vectors), `arch/interrupts.rs` (the interrupt entry stubs, the gate of the
-system calls, the way into ring 3, loading the IDT), `arch/gate.rs` (the careful
-way into the kernel and out of it), `arch/trampoline.rs` (the
-first instructions of a further processor), `arch/speculation.rs` (filling the
-return buffer, emptying the buffers before a processor halts), `task/switch.rs`
-(the task switch), `panic.rs` (capturing the
+refused (`room.rs`), `boot/` (UEFI calls), the task switch, the lock primitives,
+the space for the settings of a PCI device, the framebuffer writes, the RAM disk
+(copying to and from the memory of the live image), the address spaces of
+programs (`mm/user.rs`: their page tables, and the copies between a program's
+memory and the kernel's), the entry into ring 3, what the programs in the ACPI
+tables read and write (`acpi/host.rs`), the registers that these tables name
+(`acpi/registers.rs`), the firmware while the system runs (`firmware.rs`: the
+calls, and `mm/firmware.rs`: the page tables they run with), the report of a
+panic (`crash.rs`: the memory that is there for it), the ports of the real-time
+clock, and the heap allocator in `crates/kcore`. Each block has a `SAFETY`
+comment, and each module offers a safe interface: drivers such as AHCI, NVMe,
+xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer` and `Port` and
+contain almost no `unsafe` themselves. The whole of the USB code, hubs included,
+has one `unsafe` block, the one that maps the registers of a controller; the
+rings, the contexts and the data it shares with the controller lie in
+`DmaBuffer`s. `crates/bootui` has two, for the question whether the firmware has
+a console and for the files it reads through it, and the boot manager has two,
+one of which hands the kernel its options. The network has two: the one that
+maps the registers of the adapter, for all three drivers, and the read of the
+one byte by which the timer sees that a frame waits. The sound has five, all of
+them in the file of its controller: mapping the registers, the handler of the
+interrupt finding its own device again, and a register of the bus for the
+chipsets of Intel and of AMD. The interrupts of devices and the random numbers
+have none outside `arch/`. Assembly appears in twelve files of the kernel:
+`arch/port.rs` (port input and output), `arch/cpu.rs` (flags, control registers,
+model-specific registers, CPUID, halting), `arch/gdt.rs` (loading the GDT and
+the task register), `arch/percpu.rs` (reading the task register, which says
+which processor this is), `arch/fpu.rs` (saving and loading the registers for
+floating-point numbers and vectors), `arch/interrupts.rs` (the interrupt entry
+stubs, the gate of the system calls, the way into ring 3, loading the IDT),
+`arch/gate.rs` (the careful way into the kernel and out of it),
+`arch/trampoline.rs` (the first instructions of a further processor),
+`arch/speculation.rs` (filling the return buffer, emptying the buffers before a
+processor halts), `task/switch.rs` (the task switch), `panic.rs` (capturing the
 registers for the report) and `user/selftest.rs` (the small program the kernel
 tests user space with); and one instruction, the barrier `lfence`, is in
-`crates/kcore/src/speculation.rs`. An instruction that changes what the CPU
-does with memory or with interrupts, or that starts a device (`cli`, `sti`,
-`hlt`, a load of CR0, CR3 or CR4, `invlpg`, `wrmsr`, `out`), must not say
+`crates/kcore/src/speculation.rs`. An instruction that changes what the CPU does
+with memory or with interrupts, or that starts a device (`cli`, `sti`, `hlt`, a
+load of CR0, CR3 or CR4, `invlpg`, `wrmsr`, `out`), must not say
 `options(nomem)`: that would allow the compiler to move reads and writes of
 memory across it. Only the functions that read a register may say it. No run
 shows such a mistake reliably, so a test of the build tool
 (`xtask/tests/barriers.rs`) reads the source of the kernel and holds it against
-a list of both kinds. It also reads the careful way into the kernel, in which nothing
-may lead on by a register or by memory: that is where a processor would guess.
-The registry, the program manager, the loader and the
-Installer's part of the kernel contain no `unsafe` at all.
+a list of both kinds. It also reads the careful way into the kernel, in which
+nothing may lead on by a register or by memory: that is where a processor would
+guess. The registry, the program manager, the loader and the Installer's part of
+the kernel contain no `unsafe` at all.
 
 The programs and the SDK are a different matter: a program is ordinary safe
 Rust, and the SDK's `unsafe` is in the system call itself (one `int 0x80` in
@@ -5910,16 +5905,16 @@ In short:
   told, and how long it lasts; a player whose songs say in every number which
   they are, with jumps, lists that change and files that are hollow; versions of
   the system that change places, with the power cut at every write; which
-  program goes when there is no more memory; which
-  question of the system comes first, and what comes of an answer to one that
-  is gone; and that the careful way into the kernel goes nowhere by a register
-  or by memory; and a page that is read back from the PDF file it was printed
-  into. The crates that were written ahead, six of which still wait, have 997
-  tests more: the examples of the standards for the ciphers, an installation
-  whose power is cut at every write beside other systems, and all of them fed
-  with damaged data. (`cargo test` counts 2892, because 33 of them, for the
-  ciphers, run once more in the form that the kernel would use.) Another 49
-  take long, or need a program that not everybody has, and are run by hand.
+  program goes when there is no more memory; which question of the system comes
+  first, and what comes of an answer to one that is gone; and that the careful
+  way into the kernel goes nowhere by a register or by memory; and a page that
+  is read back from the PDF file it was printed into. The crates that were
+  written ahead, six of which still wait, have 997 tests more: the examples of
+  the standards for the ciphers, an installation whose power is cut at every
+  write beside other systems, and all of them fed with damaged data. (`cargo
+  test` counts 2892, because 33 of them, for the ciphers, run once more in the
+  form that the kernel would use.) Another 49 take long, or need a program that
+  not everybody has, and are run by hand.
 * `cargo xtask test`: 477 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
@@ -6095,11 +6090,11 @@ In short:
   and memory that comes back, memory that is refused, and memory that runs out
   while two threads of a program and the kernel fight for the rest. Four hundred
   and two of all run with a test build that opens the two windows of the old
-  start, so that they test what they tested. Several machines
-  run at once, each in a folder of its own, and each can have several processors
-  (`--smp 4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A
-  scenario that needs something the QEMU at hand does not have is skipped, and
-  the reason is printed.
+  start, so that they test what they tested. Several machines run at once, each
+  in a folder of its own, and each can have several processors (`--smp 4`). How
+  long all of them take is in [PROGRESS.md](PROGRESS.md). A scenario that needs
+  something the QEMU at hand does not have is skipped, and the reason is
+  printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as it
@@ -6479,13 +6474,12 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **The start**: the [boot manager](#starting-an-installed-system) is only on a
   disk that DuffOS is installed on, and nothing installs it yet. Nothing fetches
   a new version either. One can go back to one version, the one before, and what
-  the newer one has written into the registry stays. From an image
-  or a stick the choices of a start (see [Safe mode](#safe-mode)) are shown by
-  the kernel itself, so they cannot offer an earlier version of the system or
-  another system, and a kernel that does not start shows none. There is no
-  program for putting things right: safe mode is the usual system with less in
-  it. A key that went down less than half a second before somebody looks can be
-  missed.
+  the newer one has written into the registry stays. From an image or a stick
+  the choices of a start (see [Safe mode](#safe-mode)) are shown by the kernel
+  itself, so they cannot offer an earlier version of the system or another
+  system, and a kernel that does not start shows none. There is no program for
+  putting things right: safe mode is the usual system with less in it. A key
+  that went down less than half a second before somebody looks can be missed.
 * **Disks as such**: no program that a user has does anything with them yet.
   The sectors that no mounted volume has, the partition table and the boot
   files among them, can be claimed also on the disk the system runs from.

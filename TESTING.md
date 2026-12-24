@@ -1470,10 +1470,9 @@ Installing
       "Cancel". "Install" ends with "Clock 2.0.0 is installed" and "It
       is in the Menu and on the desktop now.", in the same window, with
       the button "Close".
-- [ ] Clock is in the Menu, between Player and Settings, and
-      starts. H changes between 24 and 12 hours. Its icon is on the
-      desktop, below the last one, with the face of a clock for a
-      picture; a double click starts the program.
+- [ ] Clock is in the Menu, between Player and Settings, and starts. H changes
+      between 24 and 12 hours. Its icon is on the desktop, below the last one,
+      with the face of a clock for a picture; a double click starts the program.
 - [ ] Opening `clock-2.1.0.duff` asks "Replace Clock 2.0.0 with version
       2.1.0?", without a box. Afterwards Clock shows the
       seconds too, and still counts the hours the way it was left; the
@@ -1632,8 +1631,9 @@ way is taken from the source of the tools; nobody has gone it.)
       the disk has an update on it that waits. The first start is one of this
       version, which has a `.1` behind it; ten seconds after the desktop a
       notice says that it is used from now on, and "About" in Settings names
-both versions. - [ ] F8 then, and the version before: it starts, with its own
-      programs, and the start after that is one of the newer version again.
+      both versions.
+- [ ] F8 then, and the version before: it starts, with its own programs, and the
+      start after that is one of the newer version again.
 - [ ] The same with `option boot-files update fails-at-start,test-mirror` and
       `option boot-options fails=panic`: the computer restarts by itself, the
       version before is there, and a notice says what happened.

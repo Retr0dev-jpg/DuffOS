@@ -7221,8 +7221,8 @@ boot-files update`, `version`, `update-without-programs`), types numbers it has
 seen before (`{n:<name>}`), hears on which side a tone was
 (`host-sound ... left`), and presses the keys for the brightness on a keyboard
 of the USB lab. **Test builds** have the commands `crash memory back`, `end`,
-`refuse` and `trial`, `crash update <version>`, and
-`crash event ... in <seconds>`; `faults.app` has a mode more, `hold`, and so 43.
+`refuse` and `trial`, `crash update <version>`, and `crash event ... in
+<seconds>`; `faults.app` has a mode more, `hold`, and so 43.
 
 **The contract**: 112 calls are answered, three more than before, for the
 battery and the brightness; two records are new, `PowerInfo` and `BatteryInfo`,
