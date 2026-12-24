@@ -10,8 +10,8 @@ option add-file tests/scripts/profile /Home/.profile
 wait-serial "shell| The profile ran in /." 120
 wait-serial "shell? /> " 20
 wait-log "explorer| /Home: " 20
-line "greet Ada; echo $greeted"
-wait-serial "shell| Hello Ada, says the profile" 20
+line "greet Anna; echo $greeted"
+wait-serial "shell| Hello Anna, says the profile" 20
 wait-serial "shell| yes" 20
 wait-serial "shell? /> " 20
 
@@ -25,8 +25,8 @@ reject-serial "check  "
 # Arguments, a line that is typed, and the number a script ends with.
 line "cd ~"
 wait-serial "shell? /Home> " 20
-line "ask.sh 'Ada L.' and more"
-wait-serial "shell| Hello Ada L., says ask.sh" 20
+line "ask.sh 'Anna L.' and more"
+wait-serial "shell| Hello Anna L., says ask.sh" 20
 wait-serial "shell? /Home> " 20
 line "./ASK.SH; echo code $?"
 wait-serial "shell| What is your name?" 20

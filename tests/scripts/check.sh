@@ -20,9 +20,9 @@ cd $work
 trap 'cd /; rm -r $work' EXIT
 
 # Words and variables.
-name="Ada  L."
-is quotes "$name" 'Ada  L.'
-is blanks "$(echo $name)" 'Ada L.'
+name="Anna  L."
+is quotes "$name" 'Anna  L.'
+is blanks "$(echo $name)" 'Anna L.'
 is default "${none:-nobody} ${name:+there}" 'nobody there'
 path=/a/b/c.tar.gz
 is cut "${path##*/} ${path%%.*} ${path%.gz} ${#path}" 'c.tar.gz /a/b/c /a/b/c.tar 13'
@@ -48,7 +48,7 @@ cat > made.txt <<END
 $name
 \$name $((1 + 1))
 END
-is text "$(cat made.txt)" 'Ada  L.
+is text "$(cat made.txt)" 'Anna  L.
 $name 2'
 
 # Decisions, loops and functions.

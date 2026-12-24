@@ -21,8 +21,8 @@ wait-serial "shell| /docs" 20
 wait-serial "shell| /" 20
 wait-serial "shell? /tmp/work> " 20
 # Variables, sums, and what a command writes as a value.
-line "name='Ada  L.'; echo $name \"$name\" ${none:-nobody} $((6 * 7)) $(cat /samples/hello.txt | while read a b; do echo $a; done) ~"
-wait-serial "shell| Ada L. Ada  L. nobody 42 " 20
+line "name='Anna  L.'; echo $name \"$name\" ${none:-nobody} $((6 * 7)) $(cat /samples/hello.txt | while read a b; do echo $a; done) ~"
+wait-serial "shell| Anna L. Anna  L. nobody 42 " 20
 wait-serial "shell? /tmp/work> " 20
 
 # A loop over several lines: the prompt says that it is not finished.
