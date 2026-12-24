@@ -1,10 +1,10 @@
-# Documents that other programs have written, in the PDF Viewer: a browser, an office
-# program, a library for reports; pictures of every kind, gradients, groups, letters from
-# the top to the bottom, a page that is turned, one with an old kind of lock. They come from
-# the tests of the library that draws them, where every page is compared with what it has to
-# look like; here they are looked at in the window, one after the other in the same one.
-# And a plan of a square metre: it is drawn with fewer dots than wanted if there is too
-# little memory for all of them.
+# Nine documents in the PDF Viewer. Five were written by other programs (a browser, an
+# office program, a library for reports), four were put together for the tests: pictures
+# of every kind, gradients, groups, letters from the top to the bottom, a page that is
+# turned, one with an old kind of lock. They come from the tests of the library that draws
+# them, where every page is compared with what it has to look like; here they are looked at
+# in the window, one after the other in the same one. And a plan of a square metre: it is
+# drawn with fewer dots than wanted if there is too little memory for all of them.
 option features test-mirror,start-windows
 option add-file "../DuffOS Apps/pdf/tests/samples/chrome-article.pdf" /Home/Documents/a.pdf
 option add-file "../DuffOS Apps/pdf/tests/samples/chrome-picture.pdf" /Home/Documents/b.pdf

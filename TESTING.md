@@ -375,7 +375,7 @@ with the number of the area behind the letter:
 | `a9-pdf-samples` | nine of the documents that the library is tested with, five of them written by a browser, an office program and a library for reports, and the plan at 400 %. The pictures are to be looked at |
 | `a9-pdf-open` | "Open with...", a file let go on the window, a folder, which is not taken, and two windows at a time |
 | `a9-pdf-it-640x480` | the PDF Viewer in Italian, dark, on the smallest screen: a password, wrong and right, the outline, words that are found, the menus, the licences, and what it says when something is wrong. No text may be cut off |
-| `i3-print-notepad` | Notepad prints: the panel with its papers and pages, pages there are none of, the question before a file that is there is replaced, answered with *Cancel*; *Cancel* in the panel; at the end the files are read on the build machine: so many pages, on that paper. How much is drawn on each is written out, and nothing holds it |
+| `i3-print-notepad` | Notepad prints: the panel with its papers and pages, pages there are none of, the question before a file that is there is replaced, answered with *Cancel* and once with *Replace*; *Cancel* in the panel; at the end the files are read on the build machine: so many pages, on that paper, and how much is drawn on the one whose text the scenario has typed |
 | `i3-print-long` | hundreds of pages, given up with Escape and by closing the window, and printed until the disk is full, which is said in words. None of the three leaves a file or takes room, and Notepad goes on meanwhile |
 | `i3-print-it-640x480` | the panel, the window that shows how far it is and the questions, in Italian, dark, on the smallest screen and in the smallest window Notepad has. No text may be cut off |
 | `p4-damaged`, `p4-not-a-program` | program files that are cut in half, would load code into the memory of the kernel, ask for memory that is writable and executable, or have no note, want an address written into their code, or need a library; one that was built for a newer DuffOS, which is told apart from the damaged ones; a text with the ending of a program. None is started, and the prompt and the log say why |
@@ -2181,9 +2181,8 @@ it gets, and then go on without it.
   printer was ever spoken to, and nothing in the system can do that yet; the
   languages of printers and the words one is spoken to with are in the host
   tests of `duffos-print` alone.
-- Printing in the place of a file that is there: the question was asked, and no
-  scenario says *Replace*. That a page of a printed file has the right things on
-  it is seen in the pictures alone.
+- That a page of a printed file has the right things on it: how much is drawn is
+  held for one page with one line on it, the rest is seen in the pictures alone.
 - Printing into a file whose name has more than 250 bytes, in letters that
   take two each: that the file beside it, with the ending `.part`, gets a name
   that is not too long was corrected after reading the source, and not run.

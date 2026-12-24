@@ -1,9 +1,10 @@
 # Notepad prints: the item in its menu, the panel that asks for the paper and
 # the pages, a range of pages that does not exist, the menu with the kinds of
 # paper, and the file that is written in the place of a printer. A file that is
-# there is only replaced after a question, and whoever says no there is back
-# where the printing was asked for. At the end the files are read on this
-# computer: so many pages, on that paper, with something on each.
+# there is only replaced after a question: whoever says no there is back where
+# the printing was asked for, and whoever says yes has the new file. At the end
+# the files are read on this computer: so many pages, on that paper, and how much
+# is drawn on the page whose text is written here.
 #
 # The pictures are there to be looked at.
 option features test-mirror,start-windows
@@ -95,9 +96,32 @@ key ret
 wait-serial "print| \"Guide.txt\", 3 pages on A4: /Home/Documents/Guide on A4.pdf" 60
 wait-serial "status \"Saved as Guide on A4.pdf.\"" 10
 
-# With the mouse, and thought better of.
+# A file that is replaced: three pages first, then one line in their place.
 key ctrl-p
 wait-serial "print| pages 1 to 3 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Twice"
+key ret
+wait-serial "print| \"Guide.txt\", 3 pages on A4: /Home/Documents/Twice.pdf" 60
+wait-serial "status \"Saved as Twice.pdf.\"" 10
+key ctrl-a
+type "This line and nothing else, on the second file with this name."
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Twice"
+key ret
+wait-serial "dialog| Replace the file?: There is already a file called Twice.pdf here." 10
+key ret
+wait-serial "dialog| answer: Replace" 10
+wait-serial "print| \"Guide.txt\", 1 pages on A4: /Home/Documents/Twice.pdf" 60
+wait-serial "status \"Saved as Twice.pdf.\"" 10
+
+# With the mouse, and thought better of.
+key ctrl-p
+wait-serial "print| pages 1 to 1 on A4" 10
 key esc
 wait-serial "print| not wanted" 10
 wait-idle
@@ -114,7 +138,9 @@ wait-exit 60
 host-ls "/Home/Documents"
 host-pages "/Home/Documents/Guide.pdf" "1 page\n" "page 1: Letter, grey, 2550 x 3300 dots"
 host-pages "/Home/Documents/Guide on A4.pdf" "3 pages\n" "page 1: A4, grey, 2480 x 3508 dots" "page 3: A4, grey, 2480 x 3508 dots"
+host-pages "/Home/Documents/Twice.pdf" "1 page\n" "page 1: A4, grey, 2480 x 3508 dots, 2 of 1000 drawn"
 host-missing "/Home/Documents/Guide.pdf.part"
 host-missing "/Home/Documents/Guide on A4.pdf.part"
+host-missing "/Home/Documents/Twice.pdf.part"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
