@@ -21,7 +21,7 @@ key down
 key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
-line "rm -r /Home/Desktop"
+line "rm -rf /Home/Desktop"
 wait-serial "icons| /Home/Desktop could not be read" 20
 line "rm /System/Recycle"
 wait-serial "shell? /> " 20

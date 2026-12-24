@@ -172,7 +172,7 @@ wait-serial "shell? /> " 20
 
 # A file where the Recycle Bin has its folder: at the next start the Desktop
 # says in the log what is wrong, in the words a window would show in Italian.
-line "rm -r /System/Recycle"
+line "rm -rf /System/Recycle"
 wait-serial "shell? /> " 20
 line "echo questa non e una cartella > /System/Recycle"
 wait-serial "shell? /> " 20

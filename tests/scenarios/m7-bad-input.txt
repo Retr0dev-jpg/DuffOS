@@ -55,13 +55,13 @@ line "mkdir"
 wait-serial "shell| mkdir: missing folder name (usage: mkdir <folder>...)" 20
 wait-serial "shell? /> " 20
 line "rm"
-wait-serial "shell| rm: missing path (usage: rm [-r] <path>...)" 20
+wait-serial "shell| rm: missing path (usage: rm [-rf] <path>...)" 20
 wait-serial "shell? /> " 20
 line "rm -r"
-wait-serial "shell| rm: missing path (usage: rm [-r] <path>...)" 20
+wait-serial "shell| rm: missing path (usage: rm [-rf] <path>...)" 20
 wait-serial "shell? /> " 20
 line "rm -x docs"
-wait-serial "shell| rm: unknown option -x (usage: rm [-r] <path>...)" 20
+wait-serial "shell| rm: unknown option -x (usage: rm [-rf] <path>...)" 20
 wait-serial "shell? /> " 20
 line "ls a b"
 wait-serial "shell| ls: too many arguments (usage: ls [path])" 20

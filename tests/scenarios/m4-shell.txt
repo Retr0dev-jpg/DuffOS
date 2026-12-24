@@ -77,6 +77,10 @@ wait-serial "shell? /> " 20
 line "rm work/a/notes.txt"
 wait-serial "shell? /> " 20
 line "rm -r work"
+wait-serial "shell| rm: remove \"work\" with everything in it? (y/n)" 20
+wait-serial "shell? " 20
+line "y"
+wait-serial "shell! y" 20
 wait-serial "shell? /> " 20
 line "ls"
 wait-serial "shell|       1931  readme.txt" 20
