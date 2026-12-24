@@ -13,6 +13,7 @@ use crate::{FsError, VolumeKind};
 use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::u16_at;
 use crate::fat32::bpb::{self, Geometry};
+use crate::memory::zeros;
 
 /// What [`look`] can tell apart.
 ///
@@ -205,10 +206,10 @@ fn sector_at(head: &[u8], index: u64) -> Option<&[u8; SECTOR_SIZE]> {
 ///
 /// For whoever opens a volume whose boot sector is damaged. That the copy
 /// belongs to the volume that is there now has to be seen from more than this.
-pub(crate) fn read_copy_of_fat32<D: BlockDevice>(device: &mut D) -> Result<Option<(Vec<u8>, Geometry)>, BlockError> {
+pub(crate) fn read_copy_of_fat32<D: BlockDevice>(device: &mut D) -> Result<Option<(Vec<u8>, Geometry)>, FsError> {
     let sectors = device.sector_count();
     let end = (FAT32_COPY + 1) * units_in(LARGEST_SECTOR);
-    let mut head = vec![0u8; sectors.min(end) as usize * SECTOR_SIZE];
+    let mut head = zeros(sectors.min(end) as usize * SECTOR_SIZE)?;
     device.read(0, &mut head)?;
     if by_mark(&head, sectors).is_some_and(|content| content != Content::Fat32) {
         return Ok(None);
