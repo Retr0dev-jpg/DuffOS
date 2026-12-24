@@ -37,6 +37,12 @@ wait-serial "calc| Standard: \"0.3*3\" = 0.9\n" 10
 type "200+10%"
 key ret
 wait-serial "calc| Standard: \"200+10%\" = 220\n" 10
+# Once it was changed it is a term that somebody is typing, also when it comes to
+# say the same again: what follows belongs to it.
+key backspace
+wait-serial "calc| Standard: \"200+10\" would be 210\n" 10
+type "%+1"
+wait-serial "calc| Standard: \"200+10%+1\" would be 221\n" 10
 
 # With the mouse: 7 x 8, its root, and the last character taken away.
 key esc

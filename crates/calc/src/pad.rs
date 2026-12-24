@@ -324,6 +324,14 @@ impl Pad {
 
     // --- Keys ------------------------------------------------------------------------
 
+    /// The line was changed by something else than a key of the pad: it says this
+    /// now.
+    pub fn changed(&mut self, line: &str) {
+        if self.last.as_ref().is_some_and(|(last, _)| last != line) {
+            self.last = None;
+        }
+    }
+
     /// A key was pressed. `selected` are the bytes of the line that are chosen,
     /// or the place of the caret. `None` if the key changes nothing.
     pub fn press(&mut self, key: Key<'_>, line: &str, selected: Range<usize>) -> Option<Put> {
@@ -336,15 +344,18 @@ impl Pad {
             _ => {}
         }
         // Behind a result a key goes on with it, or begins a new term.
-        if let Shown::Result(value) = self.shown(line)
+        let put = if let Shown::Result(value) = self.shown(line)
             && selected == (line.len()..line.len())
             && !matches!(key, Key::Back | Key::Close | Key::Separator)
         {
             let front = if goes_on(key) { self.front_of(key, value) } else { String::new() };
             let put = self.put(key, &front, front.len()..front.len())?;
-            return Some(Put::new(0..line.len(), put.on(&front)));
-        }
-        self.put(key, line, selected)
+            Put::new(0..line.len(), put.on(&front))
+        } else {
+            self.put(key, line, selected)?
+        };
+        self.changed(&put.on(line));
+        Some(put)
     }
 
     /// A result, as what a key goes on with.

@@ -412,6 +412,26 @@ fn a_number_from_elsewhere_is_read() {
     assert_eq!(Desk::new(Mode::Standard).keys("2 \u{d7}").press(Key::Pasted("1,234.5")).all(), "2\u{d7}1234.5 (2469)");
 }
 
+/// A line that was changed is one that somebody is typing, also when it comes to
+/// say again what was worked out: the next digit belongs to it then.
+#[test]
+fn a_line_that_was_changed_is_no_result_any_more() {
+    check(Mode::Standard, &[
+        ("2 + 3 =", "2+3 = 5"),
+        ("2 + 3 = <- 3", "2+3 (5)"),
+        ("2 + 3 = <- 3 4", "2+34 (36)"),
+        ("2 + 3 = <- 3 4 =", "2+34 = 36"),
+        // Without a change it is one, whatever else was pressed.
+        ("2 + 3 = = 4", "4 (4)"),
+    ]);
+    // The field changes the line as well, without asking the pad.
+    let mut desk = Desk::new(Mode::Standard);
+    desk.keys("2 + 3 =").pad.changed("2+3");
+    assert_eq!(desk.all(), "2+3 = 5");
+    desk.pad.changed("2+");
+    assert_eq!(desk.all(), "2+3 (5)");
+}
+
 /// Every key of every calculator makes a line of what the crate can read, in
 /// whatever order the keys are pressed.
 #[test]
