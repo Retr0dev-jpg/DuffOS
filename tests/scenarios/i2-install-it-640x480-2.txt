@@ -10,7 +10,7 @@ option features test-mirror,small-screen,start-windows
 wait-serial "Starting DuffOS {n} (duffos manager root=" 60
 wait-serial "shell? /> " 120
 key ctrl-esc
-wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
 key esc
 line "reg system/appearance/theme"
 wait-serial "shell| reg: " 20

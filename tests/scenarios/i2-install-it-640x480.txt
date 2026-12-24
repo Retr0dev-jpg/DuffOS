@@ -17,7 +17,7 @@ key meta_l-d
 wait-idle
 shot i2-install-it-01-desktop
 key ctrl-esc
-wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
 wait-idle
 shot i2-install-it-02-menu
 key up
