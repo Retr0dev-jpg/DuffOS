@@ -83,6 +83,11 @@ pub fn list() -> Result<Vec<User>, Error> {
     Ok(records.iter().take(usize::try_from(count).unwrap_or(MOST)).map(User::from).collect())
 }
 
+/// Who is signed in; nobody on a computer without accounts.
+pub fn signed_in() -> Option<User> {
+    list().ok()?.into_iter().find(|user| user.is_signed_in)
+}
+
 /// Whether this computer has users.
 pub fn has_accounts() -> bool {
     sys::ask_plain(call::USERS_LIST, [0; 6]).is_ok_and(|count| count != 0)

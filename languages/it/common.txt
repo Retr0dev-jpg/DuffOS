@@ -185,6 +185,7 @@
 "There is no room left on the disk." = "Sul disco non c'è più spazio."
 "The file would be larger than this disk can store." = "Il file sarebbe più grande di quanto questo disco può contenere."
 "The file is shorter than that." = "Il file è più corto."
+"Only an administrator may do this." = "Può farlo solo un amministratore."
 "The system protects this and does not allow it." = "È protetto dal sistema, che non lo permette."
 "There is not enough memory." = "Non c'è abbastanza memoria."
 "The disk holds something that makes no sense. It may be damaged." = "Sul disco c'è qualcosa che non ha senso. Forse è danneggiato."

@@ -106,6 +106,11 @@ impl<'a> Speaker<'a> {
         Self { out, translates: false }
     }
 
+    /// Says words that somebody else has put into both languages already.
+    pub fn either(&mut self, english: &str, shown: &str) -> fmt::Result {
+        self.out.write_str(if self.translates { shown } else { english })
+    }
+
     /// How dates and numbers are written in the language that is spoken here:
     /// for a value that says itself, as the size of a file does.
     pub fn locale(&self) -> &'static Locale {
@@ -174,7 +179,7 @@ impl Said {
 
 impl Say for Said {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
-        to.out.write_str(if to.translates { &self.shown } else { &self.english })
+        to.either(&self.english, &self.shown)
     }
 }
 

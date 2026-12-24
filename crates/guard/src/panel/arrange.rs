@@ -284,7 +284,8 @@ impl Panel {
 
     /// Puts together what the question needs. If that is too much for the
     /// screen, a second time and `short`: without the name of the user below the
-    /// pictures with all names, and with a reason in one line.
+    /// pictures with all names, and with a reason in one line and nothing about how
+    /// long a yes holds.
     fn rows(&self, short: bool) -> Rows {
         let mut rows = Rows { items: Vec::new(), width: self.width() - 2 * INSET, y: 0 };
         let people = self.question.people();
@@ -313,7 +314,9 @@ impl Panel {
                 let heading = tf!("{program} wants to change this computer", program = program);
                 let line = ((rows.width - PICTURE - GAP) / CELL_W as i32) as usize;
                 let reason = tidy(reason, if short { line } else { MAX_TEXT });
-                rows.heading(Icon::Shield, &heading, &[(&reason, Tone::Plain)]);
+                let holds = tf!("Holds until {program} is closed.", program = program);
+                let lines = [(reason.as_str(), Tone::Plain), (holds.as_str(), Tone::Muted)];
+                rows.heading(Icon::Shield, &heading, if short { &lines[..1] } else { &lines });
                 if !own {
                     if !short {
                         rows.gap();

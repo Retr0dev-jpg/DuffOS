@@ -9,7 +9,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::{DateTime, Error};
+use duffos_abi::{DateTime, Error, user};
 use duffos_fs::block::BlockError;
 pub use duffos_fs::{FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
@@ -66,6 +66,12 @@ pub fn error(error: Error) -> FsError {
         Error::NoMemory => FsError::NoMemory,
         _ => FsError::NotAllowed("the system refused the call"),
     }
+}
+
+/// Whether an administrator could allow what was refused with this error
+/// ([`crate::rights`]).
+pub fn needs_administrator(error: FsError) -> bool {
+    matches!(error, FsError::NotAllowed(why) if why == user::NEEDS_ADMINISTRATOR)
 }
 
 fn timestamp(time: DateTime) -> Timestamp {

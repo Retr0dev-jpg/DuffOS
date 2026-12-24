@@ -5,6 +5,8 @@ use crate::{Plain, SystemInfo};
 
 /// Numbers of a [`crate::UserInfo`], and of the calls about users.
 pub mod user {
+    use duffos_lang::t;
+
     /// The most users a computer has.
     pub const MOST: usize = 16;
     /// The longest name of a user, in bytes.
@@ -24,6 +26,12 @@ pub mod user {
     pub const NAME: u64 = 0;
     pub const KIND: u64 = 1;
     pub const PICTURE: u64 = 2;
+
+    /// What [`crate::call::ERROR_DETAIL`] has when something was refused because no
+    /// administrator has allowed it. A program of the system can have him asked
+    /// ([`crate::call::ELEVATE`]) and do it once more. It is a text and not an error of its
+    /// own, because to every other program it says why, and that is all there is to it.
+    pub const NEEDS_ADMINISTRATOR: &str = t!("only an administrator may do this");
 
     /// What becomes of the files of a user who is removed ([`crate::call::USER_REMOVE`]):
     /// the administrator who has allowed it gets them, or they are deleted. Those of the

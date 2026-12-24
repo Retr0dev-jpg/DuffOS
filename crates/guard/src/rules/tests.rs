@@ -74,7 +74,7 @@ fn letter(verdict: Verdict) -> char {
         Verdict::No(NO_PROGRAM) => 'P',
         Verdict::No(ONLY_THE_SYSTEM) => 'S',
         Verdict::No(ONLY_THE_SYSTEM_READS) => 'R',
-        Verdict::No(ONLY_AN_ADMINISTRATOR) => 'A',
+        Verdict::No(NEEDS_ADMINISTRATOR) => 'A',
         Verdict::No(ANOTHER_USER) => 'U',
         Verdict::No(HOLDS_SUCH_A_FILE) => 'H',
         Verdict::No(why) if why == Word::Files.refusal() => 'W',
@@ -667,7 +667,7 @@ fn a_program_of_the_system_with_a_foreign_starter_is_a_foreign_one() {
 #[test]
 fn an_administrator_is_asked_only_where_there_are_accounts() {
     let (anna, without) = (View::of_user(1, "anna"), View::without_accounts());
-    assert_eq!(administrator(&asker("system", &anna, &[])), Verdict::No(ONLY_AN_ADMINISTRATOR));
+    assert_eq!(administrator(&asker("system", &anna, &[])), Verdict::No(NEEDS_ADMINISTRATOR));
     assert_eq!(administrator(&asker("administrator", &anna, &[])), Verdict::Yes);
     assert_eq!(administrator(&asker("system", &without, &[])), Verdict::Yes);
     for view in [&anna, &without] {
@@ -779,7 +779,7 @@ fn a_program_has_the_keys_of_its_own() {
     // that of another program has no keys.
     let without = View::without_accounts();
     assert_eq!(key(&asker("system", &without, &[]), None, "system/name", Need::Write), Verdict::Yes);
-    assert_eq!(key(&asker("system", &anna, &[]), None, "system/name", Need::Write), Verdict::No(ONLY_AN_ADMINISTRATOR));
+    assert_eq!(key(&asker("system", &anna, &[]), None, "system/name", Need::Write), Verdict::No(NEEDS_ADMINISTRATOR));
     for need in [Need::Read, Need::Write] {
         assert_eq!(key(&asker("files", &anna, &[]), None, "apps/knock/count", need), Verdict::No(NOT_ITS_KEY));
     }

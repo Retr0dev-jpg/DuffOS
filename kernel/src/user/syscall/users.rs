@@ -1,14 +1,19 @@
-//! Calls 224 to 239: the users of the computer, and who of them is signed in. For programs
-//! of the system only. What they do is in [`crate::users`]; what is asked meanwhile the
-//! guard asks, so no program ever sees a password.
+//! Calls 224 to 239: the users of the computer, who of them is signed in, and what a program
+//! may do for one of them. For programs of the system only. What they do is in
+//! [`crate::users`] and [`crate::rights`]; what is asked meanwhile the guard asks, so no
+//! program ever sees a password.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::fmt;
 
 use duffos_abi::{Error, UserInfo, call, session, user};
 use duffos_guard::users::Kind;
+use duffos_lang::{Say, Speaker};
 
 use super::Outcome;
+use crate::rights;
 use crate::user::Process;
 use crate::user::access::{copy_out, text_in, unused};
 use crate::users::change::{self, Change, picture};
@@ -25,6 +30,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         }
         call::USER_REMOVE => for_the_system(process, &a[2..]).and_then(|()| remove(process, a[0], a[1])),
         call::SESSION => for_the_system(process, &a[1..]).and_then(|()| end(a[0])),
+        call::ELEVATE => for_the_system(process, &a[4..]).and_then(|()| elevate(process, a)),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -103,6 +109,28 @@ fn remove(process: &Process, number: u64, files: u64) -> Result<u64, Error> {
         _ => return Err(Error::BadArgument),
     };
     change::remove(process, whom(number)?, keep).map(|()| 0)
+}
+
+/// What a program wants to change, in its own words.
+struct Wish {
+    shown: String,
+    english: String,
+}
+
+impl Say for Wish {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        to.either(&self.english, &self.shown)
+    }
+}
+
+fn elevate(process: &Process, [shown, shown_len, english, english_len, ..]: [u64; 6]) -> Result<u64, Error> {
+    let shown = text_in(process, shown, shown_len)?;
+    let english = text_in(process, english, english_len)?;
+    // One line of the log is one line, and nobody is asked with nothing.
+    if shown.trim().is_empty() || english.trim().is_empty() || english.chars().any(char::is_control) {
+        return Err(Error::BadText);
+    }
+    rights::elevate(process, &Wish { shown, english }).map(|()| 0)
 }
 
 /// Locks the screen or signs the user out. Without accounts there is neither.

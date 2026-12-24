@@ -655,9 +655,13 @@ pub const USER_REMOVE: u64 = 228;
 /// `(what)`: locks the screen, or signs the user out ([`super::session`]). Comes back at
 /// once.
 pub const SESSION: u64 = 229;
-/// `(text reason)`: has the system ask whether the program may change what is
-/// not the user's alone. The answer holds until the program ends;
-/// [`super::Error::Cancelled`] if it is no.
+/// `(text reason, the same in English)`: programs of the system only: has the system
+/// ask an administrator whether the program may change what is not the user's alone.
+/// `reason` is what it wants to do, in the language in use, for the one who is asked:
+/// "Change the size of the screen"; the English one is for the log. A yes holds until the
+/// program ends, and nobody is asked again; on a computer without accounts nobody is asked
+/// at all. [`super::Error::Cancelled`] if it is no. What was refused for want of it, and only
+/// that, has [`super::user::NEEDS_ADMINISTRATOR`] behind [`ERROR_DETAIL`].
 pub const ELEVATE: u64 = 230;
 /// `(address of a record, its length)`: any program: has the system show the
 /// panel for choosing a file. The program may then use what was chosen, even

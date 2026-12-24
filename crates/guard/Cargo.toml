@@ -6,6 +6,8 @@ publish.workspace = true
 description = "Who may do what: the users of a computer, their folders, what a program may reach, and the panel that asks for a password. No cryptography."
 
 [dependencies]
+# What a program is told when it needs an administrator.
+duffos-abi = { path = "../abi" }
 # Paths, how names are compared, and what a volume can do.
 duffos-fs = { path = "../fs" }
 # The keys that are pressed.

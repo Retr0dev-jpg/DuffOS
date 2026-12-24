@@ -44,6 +44,7 @@
 
 use alloc::string::String;
 
+use duffos_abi::user::NEEDS_ADMINISTRATOR;
 use duffos_fs::path::{self, LeadsTo};
 use duffos_fs::Metadata;
 use duffos_lang::t;
@@ -83,7 +84,6 @@ const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
 const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
 const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
-const ONLY_AN_ADMINISTRATOR: &str = t!("only an administrator may do this");
 const ANOTHER_USER: &str = t!("it belongs to another user");
 const NOT_ITS_KEY: &str = t!("a program can only use the keys of its own");
 const NOT_ITS_FILE: &str = t!("it may not read a file it names");
@@ -234,7 +234,7 @@ pub fn administrator(asker: &Asker<'_>) -> Verdict {
     if asker.rights.system && (asker.elevated || !asker.view.has_accounts()) {
         Verdict::Yes
     } else if asker.rights.system {
-        Verdict::No(ONLY_AN_ADMINISTRATOR)
+        Verdict::No(NEEDS_ADMINISTRATOR)
     } else {
         Verdict::No(ONLY_THE_SYSTEM_DOES)
     }
@@ -294,7 +294,7 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
             Verdict::No(ONLY_THE_SYSTEM)
         }
         _ if granted() => Verdict::Yes,
-        (Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) if has_accounts => Verdict::No(ONLY_AN_ADMINISTRATOR),
+        (Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) if has_accounts => Verdict::No(NEEDS_ADMINISTRATOR),
         (_, Need::Read) => by_permission(asker, path, Word::FilesRead),
         _ => by_permission(asker, path, Word::Files),
     }

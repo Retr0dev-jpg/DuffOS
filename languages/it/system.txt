@@ -221,6 +221,7 @@
 "Type the 40 letters and digits you have written down. Blanks and small letters make no difference." = "Scrivi le 40 lettere e cifre che hai annotato. Spazi e minuscole non contano."
 "{name} has unsaved work in {program}. Only {name} can unlock." = "{name} ha del lavoro non salvato in {program}. Solo {name} può sbloccare."
 "{program} wants to change this computer" = "{program} vuole modificare questo computer"
+"Holds until {program} is closed." = "Vale fino alla chiusura di {program}."
 "An administrator has to allow this." = "Deve consentirlo un amministratore."
 "{program} wants to" = "{program} vuole"
 "It was started from {file}. Nobody has checked this program." = "È stato avviato da {file}. Nessuno ha controllato questo programma."

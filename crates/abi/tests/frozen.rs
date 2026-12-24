@@ -271,9 +271,10 @@ fn the_fields_of_a_structure_follow_each_other_without_gaps() {
 
 /// Addresses the kernel chooses and tells the program: it may choose others.
 const CHOSEN_BY_THE_KERNEL: [&str; 2] = ["layout::HEAP_BASE", "layout::STACK_TOP"];
-/// Versions of the contract itself, and the name of the note, which has a
-/// line of its own in the files.
-const APART: [&str; 3] = ["ABI_VERSION", "ABI_OLDEST", "note::NAME"];
+/// Versions of the contract itself; the name of the note, which has a line of
+/// its own in the files; and words that only the programs of the system
+/// compare, which are built with it.
+const APART: [&str; 4] = ["ABI_VERSION", "ABI_OLDEST", "note::NAME", "user::NEEDS_ADMINISTRATOR"];
 
 /// The names of what source files of the contract define, with the modules
 /// they are in: its constants, without those that belong to a type, and the

@@ -18,6 +18,7 @@
 //! registry::write("apps/hello/runs", &Value::Number(runs + 1))?;
 //! ```
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -84,7 +85,7 @@ pub fn read_yes_no(key: &str) -> Option<bool> {
 /// and the like) says that the value is in use and could not be written to
 /// the disk: it is gone at the next start.
 pub fn write(key: &str, value: &Value) -> Result<bool, Error> {
-    let text = alloc::format!("{value}");
+    let text = format!("{value}");
     let (key_at, key_len) = sys::span(key.as_bytes());
     let (text_at, text_len) = sys::span(text.as_bytes());
     // SAFETY: the kernel only reads the key and the text.
@@ -96,6 +97,19 @@ pub fn write(key: &str, value: &Value) -> Result<bool, Error> {
 /// for himself. It is read by [`system::read`], which looks in both places.
 pub fn settings_key(key: &str) -> String {
     system::personal(key).filter(|_| users::has_accounts()).unwrap_or_else(|| String::from(key))
+}
+
+/// The file of the volume that the value at `key` is kept in, for a program that tells the user:
+/// one for each branch. `None` if nothing can be kept at such a key.
+pub fn file_of(key: &str) -> Option<String> {
+    let (branch, _) = key::place(key).ok()?;
+    let is_everybodys = [key::SYSTEM, key::SECRET].iter().any(|common| key::same(&branch, common));
+    let own = if is_everybodys { None } else { users::signed_in() };
+    let file = key::file_of_branch(&branch);
+    Some(match own {
+        Some(user) => format!("/System/Users/{}/Registry/{file}", user.number),
+        None => format!("/System/Registry/{file}"),
+    })
 }
 
 /// Takes the value at `key` away. Returns whether there was one.
