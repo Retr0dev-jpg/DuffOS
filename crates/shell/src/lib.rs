@@ -58,9 +58,10 @@ use alloc::vec::Vec;
 use core::mem;
 
 use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
-use duffos_lang::tr;
+use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
+use duffos_pack::install::{Installed, UninstallError};
 
 use io::Io;
 use memory::{Memory, Room};
@@ -216,6 +217,20 @@ pub trait Env {
     /// nothing about it has nobody to ask, and everything that can be done may be done.
     fn as_administrator(&mut self) -> Result<(), String> {
         Ok(())
+    }
+
+    // The programs that were installed. An environment that says nothing about them has
+    // none.
+
+    /// The programs that were installed from packages, in the order of their names.
+    fn installed(&mut self) -> Vec<Installed> {
+        Vec::new()
+    }
+
+    /// Takes one of them off the system. The error is a sentence that says why it is
+    /// still there.
+    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+        Err(format!("{}", shown(&UninstallError::NotInstalled(program.id.clone()))))
     }
 
     // The network. An environment that says nothing about it has none:

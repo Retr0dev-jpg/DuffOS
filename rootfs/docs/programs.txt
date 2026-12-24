@@ -32,6 +32,10 @@ Installing
   room than the volume has left. It says what is wrong and writes
   nothing.
 
+  A program can need another one, or a DuffOS of some version. Its
+  package is refused as long as something is missing, and the Installer
+  names what it is: install that first.
+
   The maker of a package can sign it, and the Installer says who that
   was: a name with a shield if this computer knows the key, or else
   "somebody unknown" and eight pairs of digits that stand for the key. A
@@ -74,6 +78,12 @@ Uninstalling
   window of the program that is still open stays until you close it. A
   shortcut to it in another folder stays too; opened, it says that the
   program is not there.
+
+  If another program needs the one you take off, the question says which
+  one that is. It stays, and may not work any more.
+
+  "uninstall clock" in the Command Prompt does the same, after a
+  question; see shell.txt.
 
   "Put on the desktop", beside "Uninstall", makes a shortcut to the
   program that is marked.

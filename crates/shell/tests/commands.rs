@@ -9,6 +9,8 @@ mod counting;
 mod files;
 #[path = "commands/tools.rs"]
 mod tools;
+#[path = "commands/uninstall.rs"]
+mod uninstall;
 #[path = "commands/volumes.rs"]
 mod volumes;
 
@@ -39,7 +41,7 @@ fn help_lists_every_command() {
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
-        "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip",
+        "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "uninstall",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),

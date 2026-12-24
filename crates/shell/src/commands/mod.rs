@@ -129,6 +129,7 @@ COMMANDS {
     netstat: NETSTAT;
     curl: CURL;
     power: POWER;
+    uninstall: UNINSTALL;
     shutdown: REBOOT, SHUTDOWN;
 }
 /// The commands for files, for the text that is in them or comes out of other

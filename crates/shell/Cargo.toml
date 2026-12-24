@@ -16,6 +16,8 @@ duffos-lang = { path = "../lang" }
 duffos-net = { path = "../net" }
 # The battery and the rest of the power in words, for the command power.
 duffos-power = { path = "../power" }
+# The programs that were installed from packages, and which of them need which.
+duffos-pack = { path = "../pack" }
 
 [dev-dependencies]
 # Only formats the FAT32 volume the command tests run on.

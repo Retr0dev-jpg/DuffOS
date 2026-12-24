@@ -39,6 +39,11 @@ Commands:
   power [/brightness <0 to 100>]
                        show the battery, the brightness and the
                        temperature; set the brightness of the screen
+  uninstall [-f] <program>...
+                       take programs off the system that you have
+                       installed, after a question that says which others
+                       need them. In a script nobody is asked: what others
+                       need stays, unless there is a -f
   reboot               restart the computer
   shutdown             turn the computer off
 

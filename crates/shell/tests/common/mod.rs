@@ -9,6 +9,7 @@ use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
 use duffos_net::time::Date;
+use duffos_pack::install::Installed;
 use duffos_registry::{Registry, Value};
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
 
@@ -77,6 +78,8 @@ pub struct TestEnv {
     pub registry: Registry,
     /// Whether what the registry is told stays off the disk.
     pub registry_unsaved: bool,
+    /// The programs that were installed from packages.
+    pub installed: Vec<Installed>,
     /// How often everything was to be on the disk for good.
     pub syncs: usize,
     /// How often an administrator was to be asked, and what comes back if he does not allow it.
@@ -145,6 +148,7 @@ impl TestEnv {
             asked_to_end: 0,
             registry: Registry::new(),
             registry_unsaved: false,
+            installed: Vec::new(),
             syncs: 0,
             asked_for_an_administrator: 0,
             no_administrator: None,
@@ -351,6 +355,18 @@ impl Env for TestEnv {
 
     fn program_number(&mut self) -> u32 {
         42
+    }
+
+    fn installed(&mut self) -> Vec<Installed> {
+        self.installed.clone()
+    }
+
+    fn uninstall(&mut self, program: &Installed) -> Result<(), String> {
+        if program.folder.is_empty() {
+            return Err("its folder is not known".into());
+        }
+        self.installed.retain(|other| other != program);
+        Ok(())
     }
 
     fn read_line(&mut self) -> Option<String> {

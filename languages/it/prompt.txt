@@ -533,3 +533,14 @@
 "{now}, too hot from {critical} on" = "{now}, troppi da {critical} in su"
 "\"{text}\" is no number from 0 to 100" = "\"{text}\" non è un numero da 0 a 100"
 "a number from 0 to 100 is missing" = "manca un numero da 0 a 100"
+
+# --- Taking a program off: the command "uninstall" -------------------------------
+
+"[-f] <program>..." = "[-f] <programma>..."
+"take programs off the system that you have installed" = "toglie dal sistema dei programmi installati"
+"do not ask, and take off what other programs need too" = "non chiede, e toglie anche ciò che serve ad altri programmi"
+"The folder of the program goes with everything in it, and so do its shortcuts on the desktop and what it has kept in the registry. \"reg system/installed\" shows what is installed." = "La cartella del programma sparisce con tutto il contenuto, insieme ai suoi collegamenti sul desktop e a quello che ha salvato nel Registro. \"reg system/installed\" mostra che cosa è installato."
+"no program with this name was installed from a package" = "nessun programma con questo nome è stato installato da un pacchetto"
+"{name} is needed by {programs}." = "{name} serve a {programs}."
+"take {name} {version} off the system, with all it has kept?" = "togliere {name} {version} dal sistema, con tutto quello che ha salvato?"
+"it is needed by {programs} (-f takes it off all the same)" = "serve a {programs} (-f lo toglie lo stesso)"
