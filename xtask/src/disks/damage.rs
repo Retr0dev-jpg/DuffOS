@@ -173,6 +173,8 @@ impl Volume {
         loop {
             match self.link(clusters[clusters.len() - 1]) {
                 0..2 | 0x0FFF_FFF7.. => return clusters,
+                // It goes in a circle already.
+                _ if clusters.len() * 4 > self.fats[1] - self.fats[0] => return clusters,
                 next => clusters.push(next),
             }
         }
