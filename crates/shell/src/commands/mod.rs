@@ -130,7 +130,8 @@ COMMANDS {
     curl: CURL;
     power: POWER;
     uninstall: UNINSTALL;
-    shutdown: REBOOT, SHUTDOWN;
+    reboot: REBOOT;
+    shutdown: SHUTDOWN;
 }
 /// The commands for files, for the text that is in them or comes out of other
 /// commands, and for the volumes that files can be on. Most people come to know

@@ -166,6 +166,13 @@
 "fetch what a web address names (-o: into a file)" = "scarica da un indirizzo web (-o: in un file)"
 "restart the computer" = "riavvia il computer"
 "turn the computer off" = "spegne il computer"
+# What "help reboot" says.
+"[safe|choices|previous|firmware]" = "[safe|choices|previous|firmware]"
+"start in safe mode, with only what is needed to put something right" = "avvia in modalità provvisoria, con solo il necessario per rimettere a posto qualcosa"
+"show the choices of the start" = "mostra le scelte di avvio"
+"start the version of DuffOS before this one" = "avvia la versione di DuffOS precedente a questa"
+"go to the settings of the computer" = "apre le impostazioni del computer"
+"It is for one start; the one after it is like any other." = "Vale per un solo avvio; quello dopo è come tutti gli altri."
 
 "copy files (-r: also folders, with what is in them)" = "copia file (-r: anche cartelle, con il contenuto)"
 "give files and folders another name or another place" = "dà a file e cartelle un altro nome o un altro posto"

@@ -15,6 +15,7 @@ mod uninstall;
 mod volumes;
 
 use common::{Step, TestEnv, writes};
+use duffos_boot::next::NextStart;
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode};
 use duffos_registry::Value;
 use duffos_shell::{Env, Outcome, ProgramEnd, ProgramRead, Shell};
@@ -606,8 +607,42 @@ fn reboot_and_shutdown_are_left_to_the_caller() {
     assert_eq!(shell.execute("shutdown", &mut env), Outcome::Shutdown);
     assert_eq!(shell.execute("  SHUTDOWN  ", &mut env), Outcome::Shutdown);
     assert_eq!(env.screen, "");
-    assert_eq!(env.run(&mut shell, "reboot now"), "reboot: unexpected argument \"now\" (usage: reboot)\n");
+    assert_eq!(env.next_starts, []);
     assert_eq!(env.run(&mut shell, "shutdown -h"), "shutdown: unexpected argument \"-h\" (usage: shutdown)\n");
+}
+
+#[test]
+fn a_restart_can_ask_for_something() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    for (line, next) in [
+        ("reboot safe", NextStart::Safe),
+        ("reboot CHOICES", NextStart::Choices),
+        ("reboot previous", NextStart::Previous),
+        ("reboot firmware", NextStart::Firmware),
+        // Whether these lead somewhere is for the system to say.
+        ("reboot recovery", NextStart::Recovery),
+        ("reboot check", NextStart::Check),
+    ] {
+        assert_eq!(shell.execute(line, &mut env), Outcome::Reboot, "{line}");
+        assert_eq!(env.next_starts.pop(), Some(next), "{line}");
+    }
+    assert_eq!(env.screen, "");
+    let usage = "(usage: reboot [safe|choices|previous|firmware])";
+    assert_eq!(env.run(&mut shell, "reboot now"), format!("reboot: unexpected argument \"now\" {usage}\n"));
+    assert_eq!(env.run(&mut shell, "reboot safe firmware"), format!("reboot: unexpected argument \"firmware\" {usage}\n"));
+    assert_eq!(env.next_starts, []);
+
+    // Nothing is restarted if it would not be the start that was asked for.
+    env.no_next_start = Some("this computer does not offer it (there is no version before this one)".into());
+    assert_eq!(
+        env.run(&mut shell, "reboot previous; echo $?"),
+        "reboot: this computer does not offer it (there is no version before this one)\n1\n"
+    );
+    let help = env.run(&mut shell, "help reboot");
+    for word in ["safe", "choices", "previous", "firmware"] {
+        assert!(help.contains(&format!("\n  {word} ")), "{help}");
+    }
+    assert!(!help.contains("recovery"), "{help}");
 }
 
 #[test]

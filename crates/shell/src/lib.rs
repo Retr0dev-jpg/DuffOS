@@ -57,6 +57,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 
+use duffos_boot::next::NextStart;
 use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
@@ -284,6 +285,12 @@ pub trait Env {
     /// Makes the screen so bright, in per cent of the brightest. The error is a
     /// sentence that says why it is not.
     fn set_brightness(&mut self, _percent: u8) -> Result<(), String> {
+        Err(tr("this computer does not offer it").into())
+    }
+
+    /// Has the next start do this, and only that one: the shell is about to leave with
+    /// [`Outcome::Reboot`]. The error is a sentence that says why it will not.
+    fn ask_next_start(&mut self, _next: NextStart) -> Result<(), String> {
         Err(tr("this computer does not offer it").into())
     }
 

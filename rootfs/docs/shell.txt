@@ -44,7 +44,9 @@ Commands:
                        installed, after a question that says which others
                        need them. In a script nobody is asked: what others
                        need stays, unless there is a -f
-  reboot               restart the computer
+  reboot [safe | choices | previous | firmware]
+                       restart the computer; the word is for the start
+                       after that, and only for that one (see below)
   shutdown             turn the computer off
 
   The commands for scripts are further down. "help" lists them too.
@@ -384,6 +386,23 @@ Disks and volumes:
   that is written out, because what cannot be saved is lost. Where there
   are users it takes an administrator ("admin"). A volume with FAT32 that
   is damaged can only be read.
+
+The next start:
+
+  A word behind "reboot" says what the computer does when it comes back.
+  It does that once: the start after that one is like any other, also if
+  the power goes in between.
+
+  reboot safe                  safe mode: only what is needed to put
+                               something right
+  reboot choices               show what can be started, and wait for you
+  reboot previous              the version of DuffOS before this one
+  reboot firmware              the settings of the computer itself
+
+  Where one of them cannot be done, the command says why and restarts
+  nothing. A version before is only there on a disk that DuffOS was
+  installed on, after an update. A system that was started from a live
+  medium keeps nothing for the next start.
 
 The registry:
 

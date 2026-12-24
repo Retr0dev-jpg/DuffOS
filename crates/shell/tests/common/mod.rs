@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::io::Cursor;
 use std::sync::OnceLock;
 
+use duffos_boot::next::NextStart;
 use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
@@ -97,6 +98,10 @@ pub struct TestEnv {
     /// What somebody else writes to a file while a command waits, one after
     /// the other, the last one first.
     pub later: Vec<(String, Vec<u8>, WriteMode)>,
+    /// What the next start was asked for.
+    pub next_starts: Vec<NextStart>,
+    /// Why it cannot be asked for anything, if it cannot.
+    pub no_next_start: Option<String>,
 }
 
 /// The seconds from 1970 to this time.
@@ -157,6 +162,8 @@ impl TestEnv {
             clock: Some(START),
             waited: 0,
             later: Vec::new(),
+            next_starts: Vec::new(),
+            no_next_start: None,
         }
     }
 
@@ -389,6 +396,16 @@ impl Env for TestEnv {
     fn utc(&mut self) -> Option<u64> {
         // The clock is that of a place an hour ahead.
         self.clock().map(|time| seconds(time) - 60 * 60)
+    }
+
+    fn ask_next_start(&mut self, next: NextStart) -> Result<(), String> {
+        match &self.no_next_start {
+            Some(why) => Err(why.clone()),
+            None => {
+                self.next_starts.push(next);
+                Ok(())
+            }
+        }
     }
 
     fn wait_ms(&mut self, milliseconds: u64) {
