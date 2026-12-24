@@ -6,7 +6,7 @@ use alloc::string::String;
 use duffos_fs::{FsError, path};
 
 use super::cp::{Wish, may_replace, read_wish};
-use super::rm::must_stay;
+use super::rm::{RemoveError, has_no_name, must_stay};
 use super::{Command, ended};
 use crate::Shell;
 use crate::options::{Told, failed};
@@ -40,6 +40,10 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
     if let Some(why) = must_stay(shell, &way.from).filter(|_| way.is_folder) {
         return Err(failed(output, shown, why));
     }
+    if has_no_name(shown) {
+        return Err(failed(output, shown, RemoveError::NoName));
+    }
+    wish.refuse_second(&way, shown, output)?;
     let moved = match &way.there {
         // The same name with other letters large and small is another one,
         // and there is nothing in its way.
@@ -62,6 +66,7 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
         let subject = if there { way.to_shown.as_str() } else { shown };
         failed(output, subject, error)
     })?;
+    wish.done(&way);
     if wish.verbose {
         output.text(&format!("{shown} -> {}\n", way.to_shown));
     }

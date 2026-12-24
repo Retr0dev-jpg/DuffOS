@@ -17,6 +17,7 @@ use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::Files;
 use duffos_fs::{FsError, Metadata, WriteMode, path};
 
+use super::rm::has_no_name;
 use super::{Command, ended, stored_path};
 use crate::Shell;
 use crate::options::{Options, Told, failed, wrong};
@@ -138,11 +139,11 @@ pub(super) fn read_wish<'a>(
 impl Destination<'_> {
     /// Finds out where a thing comes from and where it goes. If that leads
     /// nowhere, it has been told why.
-    pub fn way(&mut self, shell: &Shell, shown: &str, output: &mut Output<'_>) -> Result<Way, Told> {
+    pub fn way(&self, shell: &Shell, shown: &str, output: &mut Output<'_>) -> Result<Way, Told> {
         let found = shell.resolve(shown).and_then(|path| stored_path(output.env(), &path));
         let (from, is_folder) = found.map_err(|error| failed(output, shown, error))?;
         // "folder/." is what is in the folder.
-        let only_inside = matches!(shown.rsplit(path::SEPARATOR).next(), Some("." | ".."));
+        let only_inside = has_no_name(shown);
         let (to, to_shown) = match path::file_name(&from) {
             // A folder does not go into itself: it gets another name, in which
             // some letters are large that were small.
@@ -150,13 +151,10 @@ impl Destination<'_> {
             Some(name) if self.is_folder && !only_inside => (path::join(&self.path, name), path::join(self.shown, name)),
             _ => (self.path.clone(), self.shown.into()),
         };
-        if !self.is_folder && !is_folder && self.shown.ends_with(path::SEPARATOR) {
+        // Both ways to write a path say that it is a folder.
+        let is_meant_as_folder = has_no_name(self.shown) || self.shown.ends_with(path::SEPARATOR) && !is_folder;
+        if !self.is_folder && is_meant_as_folder {
             return Err(failed(output, self.shown, FsError::NotFound));
-        }
-        // The second of two files with one name would take the place of the
-        // first, which nobody can have meant.
-        if !self.taken.insert(to.to_lowercase()) {
-            return Err(failed(output, shown, format_args!("something else has just become {to_shown}")));
         }
         let there = match output.env().metadata(&to) {
             Ok(entry) => Some(entry),
@@ -172,6 +170,22 @@ impl Destination<'_> {
             there,
             is_the_same,
         })
+    }
+}
+
+impl Wish<'_> {
+    /// Refuses the second of two things with one name: it would take the
+    /// place of the first, which nobody can have meant.
+    pub fn refuse_second(&self, way: &Way, shown: &str, output: &mut Output<'_>) -> Result<(), Told> {
+        if self.replace == Replace::No || !self.to.taken.contains(&way.to.to_lowercase()) {
+            return Ok(());
+        }
+        Err(failed(output, shown, format_args!("something else has just become {}", way.to_shown)))
+    }
+
+    /// Remembers what has got to its place.
+    pub fn done(&mut self, way: &Way) {
+        self.to.taken.insert(way.to.to_lowercase());
     }
 }
 
@@ -272,16 +286,24 @@ fn copy(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output<'_>
     if way.is_folder && !wish.recursive {
         return Err(failed(output, shown, "is a folder (-r copies it with everything in it)"));
     }
+    if way.is_the_same && wish.replace == Replace::No {
+        return Ok(());
+    }
     if way.is_the_same {
         return Err(failed(output, shown, "a copy of it cannot have the same name"));
     }
+    wish.refuse_second(&way, shown, output)?;
     if way.is_folder && way.there.is_some() {
-        return add_to_folder(&way, shown, wish, output);
+        add_to_folder(&way, shown, wish, output)?;
+    } else if !copy_one(&way.from, &way.to, &way.to_shown, way.there.as_ref(), wish, output, shown)? {
+        return Ok(());
     }
-    copy_one(&way.from, &way.to, &way.to_shown, way.there.as_ref(), wish, output, shown)
+    wish.done(&way);
+    Ok(())
 }
 
-/// Copies a file, or a folder to a place where there is none.
+/// Copies a file, or a folder to a place where there is none. Tells whether
+/// it did: the file that is there may be one to keep.
 fn copy_one(
     from: &str,
     to: &str,
@@ -290,18 +312,18 @@ fn copy_one(
     wish: &Wish<'_>,
     output: &mut Output<'_>,
     shown: &str,
-) -> Result<(), Told> {
+) -> Result<bool, Told> {
     let copied = match there {
         None => copy_new(from, to, output),
         Some(entry) if entry.is_dir => return Err(failed(output, to_shown, FsError::IsAFolder)),
-        Some(_) if !may_replace(wish.replace, to_shown, output) => return Ok(()),
+        Some(_) if !may_replace(wish.replace, to_shown, output) => return Ok(false),
         Some(_) => copy_over(from, to, output),
     };
     copied.map_err(|halt| tell(shown, to_shown, halt, output))?;
     if wish.verbose {
         output.text(&format!("{shown} -> {to_shown}\n"));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Copies what is in a folder into one that is there already, and what is in

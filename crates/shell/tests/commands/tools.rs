@@ -422,6 +422,138 @@ fn a_hundred_thousand_calls_by_chance_end_like_those_of_gnu() {
     hold_calls_against_gnu(100_000, &mut Chance(0x9e37_79b9_7f4a_7c15), "many-calls");
 }
 
+impl Chance {
+    /// A question for `find`.
+    fn question(&mut self, depth: usize) -> String {
+        let below = self.below(if depth == 0 { 7 } else { 12 });
+        match below {
+            0 | 1 => {
+                let name = self.one_of(&["a.txt", "*.txt", "?.*", "[a-d]*", "n*", "sub", "deep", "*e*", "*"]);
+                format!("{} '{name}'", self.one_of(&["-name", "-iname"]))
+            }
+            2 => format!("-path '{}'", self.one_of(&["*deep*", "./sub/*", "*/a*", "*.txt", "."])),
+            3 => format!("-type {}", self.one_of(&["f", "d"])),
+            // Folders have a size on other systems.
+            4 => {
+                let size = self.one_of(&["0", "1", "100c", "8c", "1k", "2k", "4", "9", "10k", "1M"]);
+                format!("'(' -type f -size {}{size} ')'", self.one_of(&["", "+", "-"]))
+            }
+            5 => "-empty".into(),
+            6 => self.one_of(&["-print", "-prune", "-prune", "-empty"]).into(),
+            7 => format!("! {}", self.question(depth - 1)),
+            8 => format!("'(' {} ')'", self.question(depth - 1)),
+            9 => format!("{} -o {}", self.question(depth - 1), self.question(depth - 1)),
+            10 => format!("{} -a {}", self.question(depth - 1), self.question(depth - 1)),
+            _ => format!("{} {}", self.question(depth - 1), self.question(depth - 1)),
+        }
+    }
+}
+
+#[test]
+fn questions_by_chance_are_answered_like_those_of_gnu() {
+    if !gnu_is_here() {
+        return;
+    }
+    let mut chance = Chance(0x0bad_cafe_0bad_cafe);
+    let mut script = String::new();
+    for _ in 0..1_500 {
+        let limits = chance.one_of(&["", "", "", "-maxdepth 1 ", "-mindepth 1 ", "-mindepth 2 -maxdepth 2 ", "-depth ", "-maxdepth 0 "]);
+        let paths = chance.one_of(&[".", "sub", "sub empty.txt", "./sub/", ". sub/deep"]);
+        script += &format!("find {paths} {limits}{} | sort; echo '>>>'\n", chance.question(3));
+    }
+    let files = files();
+    let files: Vec<_> = files.iter().map(|(name, text)| (*name, text.as_slice())).collect();
+    let (gnu, _) = dash(&script, &files, &folder("questions"));
+    let (ours, ..) = run(&mut TestEnv::new(), &script);
+    let split = |text: Vec<u8>| -> Vec<String> {
+        String::from_utf8(text).unwrap().split_terminator(">>>\n").map(String::from).collect()
+    };
+    let (gnu, ours) = (split(gnu), split(ours));
+    assert_eq!((gnu.len(), ours.len()), (1_500, 1_500));
+    let mut wrong = 0;
+    for ((call, gnu), ours) in script.lines().zip(gnu).zip(ours) {
+        if gnu != ours {
+            wrong += 1;
+            println!("{call}\n--- is {ours:?}\n--- not {gnu:?}");
+        }
+    }
+    assert_eq!(wrong, 0);
+}
+
+impl Chance {
+    /// A command that changes something in a folder.
+    fn change(&mut self) -> String {
+        const PATHS: [&str; 20] = [
+            "a", "a", "b", "b", "one", "one", "one/a", "one/in", "one/in/c", "two", "two", "two/a", "two/one", "new", "new",
+            "new/x", "two/", ".", "one/.", "one/in/",
+        ];
+        let from = self.one_of(&PATHS);
+        let more = if self.below(5) == 0 { self.one_of(&PATHS) } else { "" };
+        let to = self.one_of(&PATHS);
+        // A folder that is to go into itself is copied by GNU as far as it
+        // gets, and only then refused.
+        let plain = |path: &str| match path.trim_end_matches(['.', '/']) {
+            "" => String::new(),
+            path => format!("{path}/"),
+        };
+        let circle = [from, more].iter().any(|from| !from.is_empty() && plain(to).starts_with(&plain(from)));
+        // A thing that is named twice, or once more with what it is in, is
+        // told from two things there by its number in the file system.
+        let is_twice = plain(from).starts_with(&plain(more)) || plain(more).starts_with(&plain(from));
+        let more = if is_twice { "" } else { more };
+        match self.below(12) {
+            0..=2 => format!("cp {} {from} {more} {to}", self.one_of(&["", "", "-n", "-f"])),
+            3..=6 if !circle => format!("cp -r {} {from} {more} {to}", self.one_of(&["", "", "-f"])),
+            7..=9 => format!("mv {} {from} {more} {to}", self.one_of(&["", "", "-f"])),
+            // Without "-r" an empty folder goes here, and there it stays.
+            10 if self.below(2) == 0 => format!("[ -d {from} ] || rm {} {from}", self.one_of(&["", "-f"])),
+            10 => format!("rm {} {from}", self.one_of(&["-r", "-rf"])),
+            11 => format!("mkdir {}", from.trim_end_matches("/.")),
+            // Folders do not get another time here.
+            _ => {
+                let path = self.one_of(&["a", "b", "one/a", "new", "new/x"]);
+                format!("[ -d {path} ] || {} {path}", self.one_of(&["touch", "touch -c"]))
+            }
+        }
+    }
+}
+
+#[test]
+fn files_go_where_gnu_puts_them() {
+    if !gnu_is_here() {
+        return;
+    }
+    let mut chance = Chance(0x5eed_5eed_5eed_5eed);
+    let mut script = String::new();
+    let mut calls = Vec::new();
+    for _ in 0..1_000 {
+        let some = chance.below(4) + 1;
+        let changes: Vec<_> = (0..some).map(|_| chance.change()).collect();
+        script += "mkdir w w/one w/one/in w/two; cd w\n";
+        script += "echo a > a; echo b > b; echo one > one/a; echo c > one/in/c; echo two > two/a\n";
+        for change in &changes {
+            script += &format!("{change} && echo well\n");
+        }
+        script += "find . | sort; grep -r . . | sort; cd ..; rm -rf w; echo '>>>'\n";
+        calls.push(changes.join("\n"));
+    }
+    let (gnu, _) = dash(&script, &[("empty", b"")], &folder("changes"));
+    let (ours, ..) = run(&mut TestEnv::new(), &script);
+    let split = |text: Vec<u8>| -> Vec<String> {
+        String::from_utf8(text).unwrap().split_terminator(">>>\n").map(String::from).collect()
+    };
+    let (gnu, ours) = (split(gnu), split(ours));
+    assert_eq!((gnu.len(), ours.len()), (1_000, 1_000));
+    let mut wrong = 0;
+    for ((call, gnu), ours) in calls.iter().zip(gnu).zip(ours) {
+        if gnu != ours {
+            wrong += 1;
+            println!("{call}\n--- is {ours:?}\n--- not {gnu:?}");
+        }
+    }
+    assert_eq!(wrong, 0);
+}
+
 /// Whatever stands behind the name of a command, it ends, and the volume is
 /// as sound as before.
 #[test]

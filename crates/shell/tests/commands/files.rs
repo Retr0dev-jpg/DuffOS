@@ -63,6 +63,9 @@ fn copies_say_why_they_are_not_made() {
         ("cp a.txt 'x?'", "x?: invalid name"),
         ("mv a.txt a.txt", "a.txt: is there already"),
         ("mv sub sub/deep/x", "sub: a folder cannot be moved into itself"),
+        ("mv a.txt new/", "new/: no such file or folder"),
+        ("mv sub new/.", "new/.: no such file or folder"),
+        ("mv sub/. new", "sub/.: it has to be called by its name"),
         ("mv sub SUB/Deep", "sub: a folder cannot be moved into itself"),
         ("mv a.txt b.txt/x", "b.txt/x: not a folder"),
         ("mv a.txt none/x", "none/x: no such file or folder"),
@@ -74,6 +77,9 @@ fn copies_say_why_they_are_not_made() {
         ("mv ../work sub", "../work: is the current folder"),
         ("mv / sub", "/: not possible for the root folder"),
         ("mv a.txt", "missing the path that \"a.txt\" is to go to (usage: mv [-inv] <path>... <to>)"),
+        ("rm -rf sub/.", "sub/.: it has to be called by its name"),
+        ("rm -rf sub/deep/..", "sub/deep/..: it has to be called by its name"),
+        ("rm -r sub/..", "sub/..: is the current folder"),
         ("touch", "missing file name (usage: touch [-c] <file>...)"),
         ("touch none/x", "none/x: no such file or folder"),
     ] {
@@ -139,6 +145,29 @@ fn copies_ask_before_they_replace() {
     // Without an answer nothing more happens.
     assert_eq!(asks(&mut env, &mut shell, "cp -i a.txt b.txt other"), "cp: replace \"other/a.txt\"? (y/n) ^C\n");
     assert_eq!(tree(&mut env, &mut shell), "a.txt b.txt c.txt empty other other/a.txt other/c.txt other/deep other/deep/c.txt ");
+    env.check();
+}
+
+#[test]
+fn the_second_of_two_files_with_one_name_stays_where_it_is() {
+    let (mut env, mut shell) = work();
+    for (command, second) in [("cp", "one\n"), ("mv", "one\n")] {
+        env.quiet(&mut shell, "mkdir to x y; echo one > x/a.txt; echo two > y/A.txt");
+        assert_eq!(
+            env.run(&mut shell, &format!("{command} x/a.txt y/A.txt to; cat to/a.txt y/a.txt")),
+            format!("{command}: y/A.txt: something else has just become to/A.txt\n{second}two\n")
+        );
+        env.quiet(&mut shell, "rm -rf to x y");
+    }
+    // One that did not go there is not in the way, and "-n" replaces none
+    // without a word.
+    env.quiet(&mut shell, "mkdir to x; echo old > to/a.txt; echo two > x/a.txt");
+    env.quiet(&mut shell, "cp -n a.txt x/a.txt to");
+    // The last one is the first answer.
+    env.typed = vec!["y".into(), "n".into()];
+    let question = "cp: replace \"to/a.txt\"? (y/n) ";
+    assert_eq!(asks(&mut env, &mut shell, "cp -i a.txt x/a.txt to"), question.repeat(2));
+    assert_eq!(env.get("/work/to/a.txt"), b"two\n");
     env.check();
 }
 

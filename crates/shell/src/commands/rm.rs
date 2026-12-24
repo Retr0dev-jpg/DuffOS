@@ -28,6 +28,8 @@ pub(super) const RM: Command = Command {
 pub(super) enum RemoveError {
     Fs(FsError),
     CurrentFolder,
+    /// The path ends in `.` or `..`.
+    NoName,
     ContainsCurrentFolder,
     TooDeep,
 }
@@ -38,6 +40,7 @@ impl fmt::Display for RemoveError {
             RemoveError::Fs(error) => error.fmt(f),
             RemoveError::CurrentFolder => f.write_str("is the current folder"),
             RemoveError::ContainsCurrentFolder => f.write_str("contains the current folder"),
+            RemoveError::NoName => f.write_str("it has to be called by its name"),
             RemoveError::TooDeep => f.write_str(TOO_DEEP),
         }
     }
@@ -106,6 +109,12 @@ pub(super) fn must_stay(shell: &Shell, path: &str) -> Option<RemoveError> {
     }
 }
 
+/// Whether a path ends in `.` or `..`. `rm -r $folder/..` is seldom what
+/// somebody has meant.
+pub(super) fn has_no_name(shown: &str) -> bool {
+    matches!(shown.rsplit(path::SEPARATOR).next(), Some("." | ".."))
+}
+
 /// How things are removed.
 struct Way {
     recursive: bool,
@@ -121,12 +130,15 @@ fn remove(shell: &Shell, output: &mut Output<'_>, shown: &str, way: &Way) -> Res
         return Err(fail(FsError::RootFolder.into()));
     }
     let (path, is_dir) = match stored_path(output.env(), &path) {
-        Err(FsError::NotFound) if way.force => return Ok(()),
+        Err(FsError::NotFound | FsError::NotAFolder) if way.force => return Ok(()),
         found => found.map_err(|error| fail(error.into()))?,
     };
     if is_dir {
         if let Some(why) = must_stay(shell, &path) {
             return Err(fail(why));
+        }
+        if has_no_name(shown) {
+            return Err(fail(RemoveError::NoName));
         }
         if way.recursive {
             let asks = !way.force && output.can_ask();
