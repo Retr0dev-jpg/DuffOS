@@ -68,7 +68,8 @@ wait-serial " s to wait; " 20
 wait-idle
 shot s5-guard-640x480-06-allow-wrong
 key caps_lock
-sleep 1500
+# Anna has to wait whatever she is asked, and the next pictures are not about that.
+wait-serial "Anna, field empty; \"" 20
 key esc
 wait-serial "guard| the answer is no" 10
 wait-idle

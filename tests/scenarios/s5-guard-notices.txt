@@ -58,7 +58,6 @@ wait-serial "guard| closed" 20
 wait-idle
 shot s5-guard-notices-5-system-unlocked
 
-# A question darkens them like everything else, and they say what they said.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up

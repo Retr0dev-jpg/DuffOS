@@ -22,7 +22,7 @@ key tab
 key tab
 key ret
 wait-serial "guard| disk: DuffOS, field empty" 10
-sleep 4000
+sleep 5000
 line "Quark-7-Zebra"
 wait-serial "[ INFO ] The question before the desktop has its answer" 20
 wait-serial "shell? /> " 60

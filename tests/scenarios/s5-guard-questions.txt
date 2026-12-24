@@ -40,6 +40,15 @@ wait-serial "Anna, field filled, busy\n" 10
 wait-serial "Anna, field empty, {n} s to wait; \"That is not the password.\"" 20
 wait-idle
 shot s5-guard-questions-03-wrong
+# Whoever calls it off and asks again has to wait on.
+key esc
+wait-serial "guard| the answer is no" 10
+wait-serial "shell? /> " 20
+wait-idle
+key up
+key ret
+wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty, {n} s to wait\n" 20
+sleep 700
 # What is typed meanwhile stays, and Enter does nothing yet.
 type "Quark-7-Zebra"
 wait-serial "field filled, {n} s to wait\n" 10
@@ -162,6 +171,13 @@ shot s5-guard-questions-12-lock
 line "Quark-7-Zebra"
 wait-serial "guard| closed" 20
 wait-idle
+# Nothing is left of the lock: the task that waited for the password has gone.
+key ctrl-shift-esc
+wait-serial "; system: kernel, idle, desktop; on " 20
+key alt-f4
+wait-serial "desktop| window 3 closed" 20
+wait-aside "desktop| focus 2" 10
+wait-idle
 
 line "crash guard disk"
 wait-serial "guard| disk: DuffOS, field empty\n" 20
@@ -191,7 +207,7 @@ key esc
 key tab
 key ret
 wait-serial "[ INFO ] Power-off requested; shutting down" 20
-wait-serial "[  OK  ] Stopped guard (11 questions since boot)" 60
+wait-serial "[  OK  ] Stopped guard (12 questions since boot)" 60
 wait-exit 60
 reject-serial "Wrong-1"
 reject-serial "Quark"

@@ -14,7 +14,7 @@ use super::{ASKED, ASKERS, WAITING, news};
 use crate::task;
 
 #[cfg(feature = "crash-test")]
-pub use over_the_desktop::{ask, lock};
+pub use over_the_desktop::{ask, lock, reap};
 #[cfg(feature = "ask-alone")]
 pub use before_the_desktop::run_alone;
 
@@ -72,6 +72,8 @@ impl Drop for Asking {
 
 #[cfg(feature = "crash-test")]
 mod over_the_desktop {
+    use core::sync::atomic::{AtomicBool, Ordering};
+
     use super::super::is_locked;
     use super::{Answer, Asking, Question, Verdict, desktop_task};
     use crate::power;
@@ -82,8 +84,10 @@ mod over_the_desktop {
     /// How long the task that kept the last lock has for being over. It has nothing left to
     /// do.
     const KEEPER_TIMEOUT_MS: u64 = 1000;
-    /// The task that waits for the password of a lock, or that did so the last time.
+    /// The task that waits for the password of a lock, until somebody has cleaned up after it.
     static KEEPER: Mutex<Option<TaskId>> = Mutex::new("lock-keeper", None);
+    /// That task has nothing left to do. Taken back with [`KEEPER`] held.
+    static IS_OVER: AtomicBool = AtomicBool::new(false);
 
     /// Asks the user something, and blocks the calling task until it is answered.
     ///
@@ -99,8 +103,10 @@ mod over_the_desktop {
             return Answer::No;
         }
         match Asking::begin(question) {
-            Some(asking) => asking.converse(stop, judge),
-            None => Answer::No,
+            // A shutdown that was asked for in between may have looked already for what to
+            // take back.
+            Some(asking) if !power::is_requested() => asking.converse(stop, judge),
+            _ => Answer::No,
         }
     }
 
@@ -118,16 +124,37 @@ mod over_the_desktop {
         let Some(asking) = desktop_task().and_then(|_| Asking::begin(Question::Unlock { user })) else {
             return false;
         };
-        if let Some(before) = keeper.take() {
-            task::join(before, KEEPER_TIMEOUT_MS);
-        }
+        clean_up(&mut keeper);
         // Looking at a password is work for the processor. The user waits for it, so it goes
         // before all programs, and the panel goes before it.
         let task = task::spawn_at("lock", Level::Front, move || {
             asking.converse(&|| false, judge);
+            IS_OVER.store(true, Ordering::Release);
+            task::wake_soon(TaskId::KERNEL);
         });
         *keeper = task.ok();
         keeper.is_some()
+    }
+
+    /// Waits for the end of the task that kept a lock which nobody waits at any more, and gives
+    /// back what it had.
+    fn clean_up(keeper: &mut Option<TaskId>) {
+        if let Some(task) = keeper.take() {
+            task::join(task, KEEPER_TIMEOUT_MS);
+            IS_OVER.store(false, Ordering::Release);
+        }
+    }
+
+    /// Cleans up after a lock that somebody has opened. For the kernel's own task, which is
+    /// woken then.
+    pub fn reap() {
+        if IS_OVER.load(Ordering::Acquire) {
+            let mut keeper = KEEPER.lock();
+            // By now it may be the next lock.
+            if IS_OVER.load(Ordering::Acquire) {
+                clean_up(&mut keeper);
+            }
+        }
     }
 }
 
@@ -142,7 +169,7 @@ mod before_the_desktop {
     use crate::time::{self, Deadline};
     use core::sync::atomic::Ordering;
 
-    /// How long the panel may take to come, and to go.
+    /// How long the panel may take to come.
     const TIMEOUT_MS: u64 = 3000;
 
     /// Asks a question before there is a desktop, on a screen that shows nothing else, and
@@ -168,9 +195,10 @@ mod before_the_desktop {
                     task::sleep_ms(time::MS_PER_TICK);
                 }
                 let answer = asking.converse(&|| false, judge);
-                // The panel is the last thing it shows: it ends before the question goes.
+                // The panel is the last thing it shows: it ends before the question goes. However
+                // long that takes: nobody else may draw on the screen before.
                 request_stop();
-                task::join(task, TIMEOUT_MS);
+                task::join(task, u64::MAX);
                 STOP.store(false, Ordering::Release);
                 answer
             }

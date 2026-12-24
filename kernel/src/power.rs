@@ -206,6 +206,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
 
 /// Ends the programs and the desktop and gives the screen back to the log.
 fn stop_programs(desktop_task: Option<TaskId>) {
+    desktop::guard::withdraw_questions();
     apps::stop_all();
     let started = apps::started();
     log_ok!(

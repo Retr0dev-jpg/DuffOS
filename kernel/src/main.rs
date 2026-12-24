@@ -123,6 +123,8 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
     loop {
         apps::reap();
         user::reap();
+        #[cfg(feature = "crash-test")]
+        gui::desktop::guard::reap();
         // The registry may name other programs for the Menu than before.
         apps::refresh();
         gui::fonts::read_wanted();

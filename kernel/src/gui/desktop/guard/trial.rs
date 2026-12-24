@@ -20,7 +20,7 @@ const KEY_BACKWARDS: &str = "9R8Q7P6N5M4K3J2H9G8F7E6D5C4B3A2Z9Y8X7W6V";
 /// How long it takes to look at a password.
 const LOOKS_MS: u64 = 700;
 /// How long somebody waits after a wrong one.
-const WAITS_MS: u64 = 3000;
+const WAITS_MS: u64 = 5000;
 
 /// The one in the list who has no password.
 const WITHOUT_PASSWORD: u16 = 2;

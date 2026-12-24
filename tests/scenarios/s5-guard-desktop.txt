@@ -168,10 +168,33 @@ mouse-click
 wait-serial "desktop| focus 2" 10
 wait-idle
 
+# A button in the window of a program is held. The program is told that it was let go somewhere
+# else, and chooses nothing. After that it is a button like any other.
+line "crash guard in 9 allow"
+wait-serial "shell? /> " 20
+line "/System/Apps/message.app Question \"Is it to be?\" Yes No"
+wait-aside "message| Question: Is it to be? [Yes | No]" 20
+wait-serial "desktop| focus 3" 20
+wait-idle
+mouse-to 380 219
+mouse-down
+wait-serial "guard| administrator: " 40
+sleep 1500
+mouse-up
+key esc
+wait-serial "guard| the answer is no" 10
+wait-aside "desktop| focus 3" 10
+wait-idle
+reject-serial "message| answer"
+mouse-click
+wait-serial "message| answer: Yes" 10
+wait-serial "shell? /> " 20
+wait-idle
+
 # Two programs ask at the same time: the second question comes when the first is over. And that
 # one is over because the program that has asked is ended.
 line "crash detached /System/Apps/prompt.app"
-wait-serial "desktop| focus 3" 30
+wait-serial "desktop| focus 4" 30
 wait-idle
 line "crash guard in 25 permission"
 wait-serial "shell? /> " 20
@@ -198,7 +221,7 @@ key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up
 key ret
-wait-serial "[  OK  ] Stopped guard (9 questions since boot)" 60
+wait-serial "[  OK  ] Stopped guard (10 questions since boot)" 60
 wait-exit 60
 reject-serial "Quark"
 reject-serial "NOT EVERY"

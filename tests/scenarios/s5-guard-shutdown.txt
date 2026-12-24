@@ -45,10 +45,12 @@ key esc
 wait-serial "Shutdown cancelled" 20
 wait-idle
 
-# The same behind a lock.
+# The same behind a lock, and there is a question behind the lock as well.
 key alt-tab
 wait-serial "desktop| focus 1" 10
-line "crash guard in 6 lock"
+line "crash guard in 7 lock"
+wait-serial "shell? /> " 20
+line "crash guard in 6 permission"
 wait-serial "shell? /> " 20
 line "sleep 9; shutdown"
 wait-serial "guard| locked: Anna, field empty" 20
@@ -78,6 +80,11 @@ wait-serial "Shutdown cancelled: the computer is locked, and Notepad (window 2) 
 reject-serial "Stopped"
 key esc
 line "Quark-7-Zebra"
+# The computer has stayed on, so nobody has answered the question in the meantime.
+wait-serial "guard| permission: knock (" 20
+sleep 1500
+key esc
+wait-aside "guard| the answer is no" 10
 wait-serial "guard| closed" 20
 wait-idle
 
@@ -107,7 +114,7 @@ wait-idle
 shot s5-guard-shutdown-5-restart
 key ret
 wait-serial "[ INFO ] Restart requested; shutting down" 20
-wait-serial "[  OK  ] Stopped guard (3 questions since boot)" 60
+wait-serial "[  OK  ] Stopped guard (4 questions since boot)" 60
 wait-serial "[  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)" 120
 
 # After the start nothing is locked: nobody has asked for that. Then a lock, and the computer

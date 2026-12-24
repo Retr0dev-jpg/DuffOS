@@ -34,12 +34,16 @@ mod asking;
 #[cfg(any(feature = "crash-test", feature = "ask-alone"))]
 pub mod trial;
 
+#[cfg(feature = "crash-test")]
+pub use asking::reap;
+
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_gfx::theme::{SHADOW_OFFSET, SHADOW_SPREAD};
-use duffos_guard::panel::{Answer, Panel, Press, Question, Step, Verdict, What};
+use duffos_guard::panel::{Answer, Panel, Press, Question, Step, What};
 use duffos_guard::waiting::{AT_ONCE, Waiting};
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
@@ -90,13 +94,17 @@ pub fn is_locked() -> bool {
 /// Says on the panel that the computer is locked with that something in `program`
 /// is not saved: whoever wanted to switch it off learns why it stays on.
 pub fn say_unsaved(program: &str) {
-    {
-        let mut waiting = WAITING.lock();
-        if let Some((number, ..)) = waiting.shown() {
-            waiting.judge(number, Verdict::Unsaved(String::from(program)));
-        }
-    }
+    WAITING.lock().say_unsaved(program);
     news();
+}
+
+/// Whatever is asked gets no for an answer, because the system shuts down: a program that
+/// waits for one is to end by itself. A lock stays as long as there is a desktop.
+pub fn withdraw_questions() {
+    if WAITING.lock().withdraw_questions() {
+        ASKERS.wake_all();
+        news();
+    }
 }
 
 /// The line of the log about the start.
@@ -213,20 +221,23 @@ impl Desktop {
     /// Brings the panel up to date with what is asked: it comes, goes, asks something
     /// else, or is told what came of an answer.
     pub(super) fn follow_guard(&mut self) {
-        // Whoever shuts the computer down is asked about unsaved work next, in a window.
-        // A lock stays: nobody gets to see that window (`apps::close_unsaved`).
-        if self.guard.is_open() && power::is_requested() && WAITING.lock().withdraw_questions() {
-            ASKERS.wake_all();
-            NEWS.store(true, Ordering::Release);
+        // Whoever shuts the computer down is asked about unsaved work next, in a window. Not so
+        // behind a lock, where nobody gets to see that window: the shutdown may be refused there
+        // (`apps::close_unsaved`), and then what is asked behind the lock is asked on.
+        if self.guard.is_open() && power::is_requested() && !is_locked() {
+            withdraw_questions();
         }
         if !NEWS.swap(false, Ordering::AcqRel) {
             return;
         }
-        let (shown, verdict) = {
+        let (shown, verdict, waits) = {
             let mut waiting = WAITING.lock();
             let shown = waiting.shown().map(|(number, question, is_answered)| (number, question.clone(), is_answered));
-            let verdict = shown.as_ref().and_then(|(number, ..)| waiting.take_verdict(*number));
-            (shown, verdict)
+            let (verdict, waits) = match &shown {
+                Some((number, ..)) => (waiting.take_verdict(*number), waiting.waits(*number)),
+                None => (None, Vec::new()),
+            };
+            (shown, verdict, waits)
         };
         let Some((number, question, is_answered)) = shown else {
             self.close_guard();
@@ -235,7 +246,7 @@ impl Desktop {
         let was_full = self.guard.is_full();
         let is_new = self.guard.open.as_ref().is_none_or(|open| open.number != number);
         if is_new {
-            self.open_guard(number, question, is_answered);
+            self.open_guard(number, question, is_answered, &waits);
         }
         if let (Some(verdict), Some(open)) = (verdict, self.guard.open.as_mut()) {
             open.is_answered = false;
@@ -249,13 +260,17 @@ impl Desktop {
         }
     }
 
-    /// Puts a question on the screen, in the place of another one if there was one.
-    fn open_guard(&mut self, number: u32, question: Question, is_answered: bool) {
+    /// Puts a question on the screen, in the place of another one if there was one. `waits`
+    /// says who cannot type a password yet, and until when.
+    fn open_guard(&mut self, number: u32, question: Question, is_answered: bool, waits: &[(u16, u64)]) {
         if !self.guard.is_open() {
             self.make_way();
         }
         let mut panel = Panel::new(question, self.screen(), time::uptime_ms());
         panel.busy(is_answered);
+        for &(user, until_ms) in waits {
+            panel.wait(user, until_ms);
+        }
         panel.mouse(self.pointer, Press::Move, time::uptime_ms());
         let told = String::new();
         self.guard.open = Some(Open { number, panel, is_answered, places: Default::default(), told });
@@ -355,6 +370,9 @@ impl Desktop {
     /// Lets the time go on for the panel, and tells it what the keyboard and the clock
     /// say.
     pub(super) fn tick_guard(&mut self) {
+        if !self.guard.is_open() {
+            return;
+        }
         let (_, time) = self.clock_text();
         let Some(open) = self.guard.open.as_mut() else {
             return;
