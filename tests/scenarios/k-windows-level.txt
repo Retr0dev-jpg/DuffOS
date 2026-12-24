@@ -1,0 +1,51 @@
+# Phase 7, step 4.12: a program is the one in front whichever of its windows the user works in, and
+# goes before the others then. It computes beside four programs that never rest: with the keyboard
+# in its tool, in its other window and in its main window it has nearly all of the processor, and
+# behind the window of somebody else no more than each of the four.
+#
+# One processor whatever `--smp` says, or everybody would have one of their own.
+option qemu -smp 1
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+line "crash detached /samples/faults.app loop"
+wait-serial "[  OK  ] Started Faults (program {n}, /samples/faults.app; " 20
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app windows-loop"
+wait-serial "desktop| focus 5 Faults" 20
+# The windows that have come cover the prompt nowhere.
+mouse-to 900 500
+mouse-click
+wait-serial "desktop| focus 2 " 20
+
+# Each time the second in which another window came to the front, and then a whole one.
+line "crash shares most"
+wait-serial "shell| Program {n} had the most of the processors, {n} hundredths." 30
+wait-serial "shell| Program {n} had the most of the processors, {n:behind} hundredths." 30
+at-most behind 40
+mouse-to 220 215
+mouse-click
+wait-serial "desktop| focus 5 Faults" 20
+wait-serial "shell| Program {n} had the most of the processors, {n} hundredths." 30
+wait-serial "shell| Program {n:it} had the most of the processors, {n:tool} hundredths." 30
+at-most 60 tool
+mouse-to 290 180
+mouse-click
+wait-serial "desktop| focus 4 Faults" 20
+wait-serial "shell| Program {n} had the most of the processors, {n} hundredths." 30
+wait-serial "shell| Program {n:it} had the most of the processors, {n:another} hundredths." 30
+at-most 60 another
+mouse-to 90 90
+mouse-click
+wait-serial "desktop| focus 3 Faults" 20
+wait-serial "shell| Program {n} had the most of the processors, {n} hundredths." 30
+wait-serial "shell| Program {n:it} had the most of the processors, {n:main} hundredths." 30
+at-most 60 main
