@@ -108,6 +108,9 @@ pub(crate) enum Request {
     /// Runs the commands in a file in this very shell: the path of the file,
     /// and how it was named.
     File { path: String, shown: String },
+    /// Runs the program at this path, which does the work of the command: the first word
+    /// is the name of the command. What went wrong it says itself.
+    Program { path: &'static str, words: Vec<String>, _room: Room },
     /// Runs these commands, whose words are known already.
     Calls { calls: Vec<Vec<String>>, _room: Room },
 }
@@ -757,6 +760,7 @@ impl Run<'_> {
                 self.state.file = file;
                 if result == Err(Leave::Return) { Ok(()) } else { result }
             }
+            Request::Program { path, words, _room } => self.program(path, &words, io, true),
             Request::Calls { calls, _room } => {
                 let mut status = self.shell.status;
                 for words in calls {

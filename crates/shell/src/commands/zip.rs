@@ -4,13 +4,11 @@
 //! it understands.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
-use super::{Command, ended};
+use super::{Command, ended, start_program};
 use crate::Shell;
 use crate::options::{Options, Told, failed, wrong};
 use crate::output::Output;
-use crate::run::Request;
 
 pub(super) const ZIP: Command = Command {
     name: "zip",
@@ -32,15 +30,11 @@ pub(super) const UNZIP: Command = Command {
 const ARCHIVE: &str = "/System/Apps/archive.app";
 
 /// Starts the program with these words when the command is over.
-fn start(shell: &mut Shell, words: &[&str], output: &mut Output<'_>) -> Result<(), Told> {
+fn start(shell: &mut Shell, name: &str, words: &[&str], output: &mut Output<'_>) -> Result<(), Told> {
     if output.env().metadata(ARCHIVE).is_err() {
         return Err(failed(output, ARCHIVE, "the program that does this is not on this computer"));
     }
-    let call: Vec<String> = core::iter::once(ARCHIVE).chain(words.iter().copied()).map(String::from).collect();
-    shell.request = Some(Request::Calls {
-        _room: shell.memory.hold_words(&call),
-        calls: alloc::vec![call],
-    });
+    start_program(shell, name, ARCHIVE, words.iter().copied());
     Ok(())
 }
 
@@ -54,7 +48,7 @@ fn zip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resu
     }
     let mut words = alloc::vec!["-c"];
     words.append(&mut options.words);
-    start(shell, &words, output)
+    start(shell, ZIP.name, &words, output)
 }
 
 fn unzip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
@@ -69,8 +63,8 @@ fn unzip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
     }
     match options.words[..] {
         [] => Err(wrong(output, "missing archive")),
-        [archive] if only_list => start(shell, &["-l", archive], output),
-        [archive] => start(shell, &["-x", archive, folder], output),
+        [archive] if only_list => start(shell, UNZIP.name, &["-l", archive], output),
+        [archive] => start(shell, UNZIP.name, &["-x", archive, folder], output),
         [_, extra, ..] => Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
     }
 }

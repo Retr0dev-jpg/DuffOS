@@ -11,11 +11,13 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 
 use duffos_fs::{FsError, path};
 
 use crate::options::Told;
 use crate::output::Output;
+use crate::run::Request;
 use crate::{Env, Outcome, Shell};
 
 /// What runs a command. It gets the shell, whose current folder it may
@@ -48,6 +50,22 @@ impl Command {
     pub fn help(&self) -> String {
         format!("{}\n{}\n", self.call(), self.summary)
     }
+}
+
+/// Has the program at `path` do the work of the command `name`, with these words, once the
+/// command itself is over.
+fn start_program<'a>(
+    shell: &mut Shell,
+    name: &'a str,
+    path: &'static str,
+    words: impl Iterator<Item = &'a str>,
+) {
+    let words: Vec<String> = core::iter::once(name).chain(words).map(String::from).collect();
+    shell.request = Some(Request::Program {
+        path,
+        _room: shell.memory.hold_words(&words),
+        words,
+    });
 }
 
 /// The end of a command that leaves with [`Told`] when it goes no further.

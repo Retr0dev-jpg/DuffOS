@@ -15,10 +15,10 @@ use duffos_fs::{FsError, WriteMode};
 use duffos_lang::{Plain, Said};
 use duffos_net::Ipv4;
 
-use super::Command;
+use super::{Command, start_program};
 use crate::net::{NetError, interrupted};
 use crate::output::Output;
-use crate::{Env, Outcome, Shell, run_program};
+use crate::{Env, Outcome, Shell};
 
 /// Where the program is.
 const PROGRAM: &str = "/System/Apps/curl.app";
@@ -32,7 +32,7 @@ pub(super) const CURL: Command = Command {
 
 fn run(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     if output.env().metadata(PROGRAM).is_ok_and(|entry| !entry.is_dir) {
-        run_program(CURL.name, PROGRAM, arguments, shell.cwd(), output);
+        start_program(shell, CURL.name, PROGRAM, arguments.iter().map(String::as_str));
         return Outcome::Continue;
     }
     let words: Vec<&str> = arguments.iter().map(String::as_str).collect();

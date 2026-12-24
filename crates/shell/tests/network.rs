@@ -203,10 +203,6 @@ impl Env for Lab {
         Ok(())
     }
 
-    fn replace(&mut self, _: &str, _: &str) -> Result<(), FsError> {
-        Err(FsError::NotFound)
-    }
-
     fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
         Err(FsError::NotFound)
     }
@@ -817,7 +813,8 @@ fn curl_stops_on_ctrl_c_and_when_the_server_falls_silent() {
 fn curl_is_a_program_where_there_is_one() {
     let mut lab = Lab::new(connected());
     lab.files.insert("/System/Apps/curl.app".into(), Vec::new());
-    assert_eq!(lab.run("curl -o \"a b\" http://10.77.0.80/"), "curl: ended with code 1\n");
+    // How it ended the program has said itself; whoever asks gets the number.
+    assert_eq!(lab.run("curl -o \"a b\" http://10.77.0.80/; echo $?"), "1\n");
     assert_eq!(lab.started, [r#"/System/Apps/curl.app ["-o", "a b", "http://10.77.0.80/"] in /"#]);
     assert!(lab.connected_to.is_empty());
 }

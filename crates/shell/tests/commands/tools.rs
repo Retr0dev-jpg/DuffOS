@@ -799,7 +799,8 @@ fn ctrl_c_stops_them_all() {
         "cat big.txt | tee x y | wc",
     ] {
         env.quiet(&mut shell, "true");
-        env.interrupt_after = Some(3);
+        // A file of this size is copied in one piece.
+        env.interrupt_after = Some(if line.starts_with("cp") { 1 } else { 3 });
         let shown = env.run(&mut shell, line);
         assert!(shown.ends_with("^C\n"), "{line}: {shown}");
         assert_eq!(env.interrupt_after, None);
