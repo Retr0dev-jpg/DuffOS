@@ -15,7 +15,8 @@ installed from packages.
   boot loader.
 * Processors: all those of the computer, up to 64, run the programs and the
   tasks of the system. Who is more urgent goes first: a program that
-  computes takes nothing from the pointer, the keys and the menus.
+  computes takes nothing from the pointer, the keys and the menus. A program
+  can do several things at once, in threads.
 * Storage: a SATA disk on an AHCI controller, an NVMe disk, or a USB disk or
   stick, with sectors of 512 to 4096 bytes; GPT, FAT32 with long file names,
   reading and writing. Where the first copy of a partition table, of a boot
@@ -46,7 +47,14 @@ installed from packages.
 * Programs: files that end with `.app`, written in Rust against the SDK
   of this repository and kept in a folder of their own, `DuffOS Apps`.
   They run in ring 3 and reach the kernel through system calls only. A
-  program that does what it may not is ended, and the system goes on.
+  program that does what it may not is ended, and the system goes on. One
+  can have several windows.
+* A command prompt with the language of `sh`: pipes, patterns for the names of
+  files, variables, decisions, loops, functions and scripts, and the usual
+  commands for files and text, from `cp` and `mv` to `find`, `grep` and `sort`.
+* Safe mode: whoever holds F8 down while the computer starts can choose a
+  start with a basic screen, without the network and with the programs of the
+  system alone, to put something right.
 * Registry: the settings of the system and of every program in one
   place, as text files on the volume.
 * Kinds of files: what a file is, its name says and its content says; the
@@ -649,16 +657,20 @@ system starts no program by itself. The Menu and the icons open them.
 
 ![The desktop as the system starts: seven icons and no window](docs/desktop-start.png)
 
+(If the desktop does not come, or cannot be read, there is a start for that:
+see [Safe mode](#safe-mode) below.)
+
 A little later, with a File Explorer, a Command Prompt and Notepad open:
 
 ![The DuffOS desktop with a File Explorer, a Command Prompt and a Notepad](docs/desktop.png)
 
-The system comes with six programs: **Notepad**, **File Explorer**,
-**Command Prompt**, **Settings**, **Task Manager** and **Registry
-Editor**. Each runs in a window of its own. The first three can be open
-several times; the other three have one window each, and opening one again
-brings that window to the front. Twelve windows fit at once. More programs can be
-installed; see [Programs](#programs) below.
+The system comes with six programs: **Notepad**, **File Explorer**, **Command
+Prompt**, **Settings**, **Task Manager** and **Registry Editor**. Each runs in
+a window of its own. The first three can be open several times; the other
+three have one window each, and opening one again brings that window to the
+front. Twelve programs with a window can be open at once. More programs can be
+installed; see [Programs](#programs) below. A program can also open more than
+one window, up to eight; the six do not.
 
 **Windows**
 
@@ -699,12 +711,17 @@ snap to the edges of the screen*. The keys always do it.
   picture brings that window to the front; the cross beside its title
   closes it. After a click the panel also takes the keyboard: the arrow
   keys go from picture to picture, Enter chooses, Delete closes the
-  window, Escape puts the panel away. *Settings* can give every window a
+  window, Escape puts the panel away. The pictures stand in several rows
+  if there are too many for one. *Settings* can give every window a
   button of its own instead.
+* A window can be a tool of another one, if its program wants it so: it stays
+  in front of that one, is put away and comes back with it, and has no button
+  and no picture of its own.
 * The sign of the network, left of the clock: a small picture that says how
   the network stands (connected, the cable out, no address, no adapter). The
   pointer resting on it says the same in words, with the address of the
   computer; a click opens *Settings* on its page *Network*.
+* The words *Safe mode* at the left of the clock, in a start that is one.
 * A bell, left of that sign, only while there are notifications that left
   the screen and that nobody has seen in the list yet. The pointer resting
   on it says how many.
@@ -918,7 +935,7 @@ is pressed on:
 | the icon of the Recycle Bin | the same, and Empty the Recycle Bin |
 | one of several icons that are chosen | the same for all of them, without Rename |
 | a title bar, the taskbar button of a single window, or the small picture of a window | Restore, Minimize, Maximize, Close |
-| a taskbar button that stands for several windows | New window, Close all windows |
+| a taskbar button that stands for several windows | New window (not for a program that can only be open once, or that opens its windows itself), Close all windows |
 | the empty part of the taskbar | Task Manager, Show the desktop |
 | a file or a folder | Open, Open with (a file), Cut, Copy, Rename, Delete, Properties |
 | the empty part of a folder | New folder, New text file, Paste, Refresh, Properties |
@@ -972,7 +989,7 @@ a copy, a crossed circle where nothing takes them.
 | on the desktop, where no icon is | into `/Home/Desktop`; the icon stands in the cell it was let go over, also after a restart |
 | on the icon of a program, or of a shortcut to one | the files are opened with that program; up to eight, and no folder |
 | on Notepad | the file is opened, after the question about changes that are not saved; one file, and no folder |
-| on the Command Prompt | the path is written at the prompt, in quotes if it holds a blank: type `cat `, let a file go, press Enter |
+| on the Command Prompt | the path is written at the prompt, in quotes if it holds a blank or a sign that would mean something there: type `cat `, let a file go, press Enter |
 | on Settings, the Task Manager, a title bar, the taskbar | nothing: the crossed circle |
 
 With Ctrl held when the button is let go, the things are copied. Escape
@@ -1114,13 +1131,13 @@ disk.").
 
 | Command | What it does |
 |---------|--------------|
-| `help` | lists the commands |
+| `help [command]` | lists the commands, or says more about one; `<command> --help` says the same |
 | `ls [path]` | lists a folder (folders first, then files with their sizes) |
 | `cd [path]` | changes the current folder; alone it goes to `/` |
 | `pwd` | prints the current folder |
 | `cat <file>...` | prints files |
 | `mkdir <folder>...` | creates folders |
-| `rm [-r] <path>...` | removes files and empty folders; with `-r` whole folders |
+| `rm [-rf] <path>...` | removes files and empty folders; with `-r` whole folders, and then it asks at the prompt whether that is meant, unless there is an `-f`. What is removed is gone, and not in the Recycle Bin |
 | `sync` | waits until every change is safe on the disk; without it the system sees to that by itself a moment later (see [Drivers and services](#drivers-and-services)) |
 | `echo [text]` | prints text |
 | `notepad [file]` | opens Notepad, with the file if one is named |
@@ -1134,13 +1151,48 @@ disk.").
 | `arp [-a]` | lists the machines that were heard on the cable, each with its MAC address |
 | `netstat` | lists the sockets the programs have open: kind, both ends, state, program |
 | `curl [-I] [-C] [-o <file>] <address>` | fetches what an `http://` or `https://` address names and prints it, or writes it into the file. It goes along when the server names another address, up to five times, but never from an encrypted one to one that is not. Until all of a file is there it is called `<file>.part`; `-C` goes on with one that was cut off. `-I` shows what the server says about the thing, and not the thing. `curl` is a program of its own, `/System/Apps/curl.app` |
+| `cp [-rinv] <path>... <to>`, `mv [-inv] <path>... <to>` | copies files, with `-r` folders with everything in them; gives them another name or another place. A file that takes the place of another one does so in one step, when it is whole; a folder is never replaced |
+| `touch`, `find`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `tee`, `basename`, `dirname`, `printf`, `seq`, `date`, `sleep`, `which`, `type` | the usual commands for files and text, with the letters they have on other systems such as Linux; `help find` says what `find` can do |
+| `zip <archive> <path>...`, `unzip [-l] <archive> [-d <folder>]` | are to put things into a ZIP archive and take them out. They start a program for that which does not exist yet, and until it does they say that it is not on this computer |
 | `/samples/hello.app [words]` | a first word that ends with `.app`, or that has a `/` in it, names a program: it is started in the folder of the prompt, with the words after it; what it writes appears here, or goes to the file after `>` |
 | `reboot` | shuts down and restarts the computer |
 | `shutdown` | shuts down and turns the computer off |
 
 `> file` after a command writes its output to a file, `>> file` appends it:
 `echo hello > note.txt`, `dmesg > boot.log`, `cat a b > both`. Names with
-blanks go in quotes. Paths use `/`; `.` and `..` work.
+blanks go in quotes. Paths use `/`; `.` and `..` work, and `~` is `/Home`.
+
+**The language of the prompt** is that of `sh` on other systems: several
+commands in a line (`;`, `&&`, `||`, brackets), what one writes as what the
+next one reads (`|`), patterns for the names of files (`*.txt`), variables,
+sums, `if`, `for`, `while`, `case`, functions, and `trap` for what is to happen
+at the end. A line that is not finished goes on at the prompt `>`.
+
+```
+/> sort names.txt | uniq -c | sort -rn | head -n 3
+/> for file in *.log; do echo "== $file"; tail -n 2 "$file"; done
+/> find /Home -name '*.txt' -size +1M
+```
+
+* **A script** is a text file with such lines. Its name ends in `.sh`, or it
+  begins with `#!`, and it is started like a program: `hello.sh Ada`. What it
+  changes, such as the folder and the variables, stays with it; `. hello.sh`
+  runs the lines in the prompt itself. `/Home/.profile`, if there is one, runs
+  whenever a prompt begins.
+* `/System/Apps/prompt.app hello.sh Ada` runs a script in a window of its own,
+  and `prompt.app -c "ls; pwd"` commands.
+* `echo $?` says how the last command ended: 0 for well, 1 for not, 2 for a
+  command that was called the wrong way, 126 and 127 for a program that could
+  not be started, 130 after Ctrl+C.
+* What is in a pipeline runs one after the other, and what goes from one
+  command to the next is kept in memory, 16 MiB at the most. A program can
+  write into a `|` and cannot read from one yet. Nothing runs in the background
+  (`&`).
+* Names of files are compared without regard to large and small letters, as the
+  volume does.
+
+`/docs/shell.txt` on the volume has all of it, with examples and with what
+differs from other systems.
 
 Keys: Up and Down recall commands; Left, Right, Home, End, Backspace and
 Delete edit the line; Page Up, Page Down and the mouse wheel scroll back.
@@ -1191,6 +1243,10 @@ nothing is changed then. On *Date and time* Up and Down count a field up and
 down, and a date there is not is said and cannot be set. Where the window is
 too low for all pages, their list scrolls.
 
+In safe mode the title says so. The size of the screen, the colours and the
+theme that are chosen then are kept, and show at the next start that is none
+in safe mode; the page *Network* says that the network was not started.
+
 DuffOS knows no rules for summer time. With a zone from the list, whoever
 lives where the clocks are changed takes the next one for the summer; the
 page says so. *Automatic* goes by the clock of the computer, in summer too.
@@ -1202,17 +1258,18 @@ page says so. *Automatic* goes by the clock of the computer, in summer too.
 (The Command Prompt in the picture was made to stall on purpose, with a
 command that only test builds have.)
 
-Ctrl+Shift+Esc opens it from anywhere; it is also in the Menu and in the
-menu of the taskbar. At the top: how busy the computer is, how much memory
-is in use, how many tasks there are, and how the network stands, with how
-much was sent and received since the start. Below that the list, read again
-every second: the open windows first, then the programs that run without a
-window (the Desktop, which draws the icons, is always one of them), then the
-tasks of the system itself (kernel, idle, desktop, usb, network), each with
-its state, the memory it has (a program) and its share of the computer over
-the last second. With several processors all of them together are 100 %: a
-program that keeps one of four busy has 25 %, and *idle* is what all of them
-had nothing to do for.
+Ctrl+Shift+Esc opens it from anywhere; it is also in the Menu and in the menu
+of the taskbar. At the top: how busy the computer is, how much memory is in
+use, how many tasks there are, and how the network stands (*off in safe
+mode*), with how much was sent and received since the start. Below that the
+list, read again every second: the open windows first, then the programs that
+run without a window (the Desktop, which draws the icons, is always one of
+them), then the tasks of the system itself (kernel, idle, desktop, usb,
+network), each with its state, the memory it has (a program) and its share of
+the computer over the last second. A program has one row, however many windows
+and threads it has, and the row counts what all of its threads do. With
+several processors all of them together are 100 %: a program that keeps one of
+four busy has 25 %, and *idle* is what all of them had nothing to do for.
 
 | To | Do this |
 |----|---------|
@@ -1294,6 +1351,13 @@ says what it tried, the log has the line, and everything else goes on.
 `/samples/faults.app` does every such thing on purpose, one per
 argument.
 
+`hello.app --windows` opens three windows: a main window, another one, and a
+tool. What happens to them it says at the prompt; N opens another window, T
+another tool, D a dialog, and with U a window has work that is not saved.
+`threads.app` does several things at the same time, on as many processors as
+there are, and says of each whether it came out right; `threads.app load 10`
+does all of them at once for ten seconds.
+
 `curves.app` shows a sine, a cosine and a wave that is made of eight sines.
 They move, and every point is calculated anew for each picture, with
 floating-point numbers in the registers of the processor. For each picture
@@ -1326,7 +1390,8 @@ Nothing lies over what there is to decide about.
   reaches it in one step.)
 * When it is done the same window says how it went ("Clock 2.0.0 is
   installed", and below the facts "It is in the Menu and on the desktop
-  now."), with one button, **Close**.
+  now."), with one button, **Close**. In safe mode it says that the Menu does
+  not show the program until the next start.
 * A package that is damaged (a file in it does not have the sum the
   package names), one with a file that would land outside the folder of
   its program, one that needs more room than the volume has left, and one
@@ -1476,24 +1541,27 @@ The texts are files on the volume, in a folder for each language
 (`/System/Languages/it`). They come from the folders `languages/` of the two
 repositories; the README in the one of this repository says how such a file
 is written, and `cargo xtask words` lists what a language lacks. Another
-language needs no code.
+language needs no code, but for one line: what is shown before there is a
+volume, the [choices of a start](#safe-mode), stands in a file of its own
+(`boot.txt`) that is built into the kernel.
 
 **The files on the disk.** `Home` holds what belongs to the user, with the
 folders `Desktop` (what is in it is on the desktop), `Documents` and
-`Pictures` and a few files to try things on. `/readme.txt` and the texts in
-`/docs` (`desktop.txt`, `notepad.txt`, `explorer.txt`, `shell.txt`,
-`programs.txt`, `network.txt`) describe the system from the inside, and
-`/samples` has files for the commands of the Command Prompt, five programs
-and the two packages. `/System/Apps` holds the programs of the system,
-`/System/Registry` the registry, `/System/Fonts` the font in four sizes with
-its licence, `/System/Languages` the texts of the other languages,
+`Pictures` and a few files to try things on; `/Home/.profile`, which is not
+there until somebody writes it, is for the Command Prompt. `/readme.txt` and
+the texts in `/docs` (`desktop.txt`, `notepad.txt`, `explorer.txt`,
+`shell.txt`, `programs.txt`, `network.txt`) describe the system from the
+inside, and `/samples` has files for the commands of the Command Prompt, six
+programs and the two packages. `/System/Apps` holds the programs of the
+system, `/System/Registry` the registry, `/System/Fonts` the font in four
+sizes with its licence, `/System/Languages` the texts of the other languages,
 `/System/Certificates` the certificates of this computer (see [The
 network](#the-network)), `/System/Logs` the log of this start and of the two
 before it and the reports of a system that has failed (see [The
-log](#the-log)), and `/Apps` (once something was installed) a folder for
-each installed program. A program may change files anywhere but under
-`/System` and `/Apps`, by whatever name: on FAT32 a folder can have a short
-one beside its own (`/APPS~1`), and that is the same folder.
+log](#the-log)), and `/Apps` (once something was installed) a folder for each
+installed program. A program may change files anywhere but under `/System` and
+`/Apps`, by whatever name: on FAT32 a folder can have a short one beside its
+own (`/APPS~1`), and that is the same folder.
 
 On a computer where neither the processor nor the firmware has a generator
 of random numbers there is one more file, `/System/random seed`: what the
@@ -1507,6 +1575,53 @@ until two seconds after the last time. If it is there after a start, the
 computer did not come back from such a question: the log says so, and DuffOS
 asks the firmware for no variable any more until somebody deletes the file.
 No program of the system asks yet but the Command Prompt of a test build.
+
+### Safe mode
+
+A start in safe mode runs only what is needed to put something right: when the
+desktop does not come, when nothing on the screen can be read, or when a
+program that was installed gets in the way. There are two ways to it:
+
+* **Hold F8 down while the computer starts**, until a list appears. Pressing
+  it again and again does the same; one short press does not, for the firmware
+  throws away what was pressed before it looks for a system. The kernel looks
+  for the key for an eighth of a second.
+* Write the word `safe` into the file `\DUFFOS\OPTIONS.TXT` on the first
+  partition of the disk or the stick, on another computer: from then on every
+  start is one in safe mode, until the word is taken out. This way does not
+  need the keyboard of the firmware. The word `choices` shows the list at
+  every start.
+
+The list is in the language of the system, on the text screen of the firmware:
+
+| Choice | What it does |
+|---|---|
+| Start DuffOS | a start like any other |
+| Safe mode | see below |
+| Settings of the computer | the computer starts again and shows the setup of its firmware. The line is only there if the firmware offers that |
+| Turn off | turns the computer off |
+
+Up, Down, Home and End choose, Enter starts. Without a key for thirty seconds
+DuffOS starts by itself, as it would have without the list.
+
+In safe mode this is different, and everything else is as always:
+
+| Part | In safe mode |
+|---|---|
+| Screen | the largest size up to 1024x768 |
+| Look | the colours, the theme and the size of the screen of a new system. What is chosen in Settings stays stored and shows at the next start |
+| Processors | one |
+| Network | not started: no adapter is touched. The sign in the taskbar is crossed out, and `ipconfig`, `curl` and the others say *The network is not started in safe mode* |
+| Menu | the programs of the system alone. What was installed can still be started from the File Explorer and at the prompt |
+| Keyboard | the layouts that were chosen, and the American one besides, in case the wrong layout is what went wrong: System+Space changes to it where no other was chosen, and otherwise it stands in the list on the page *Keyboard* of Settings. What is changed with the key is not kept |
+| Taskbar | the words *Safe mode* beside the clock |
+
+The disks, their check and repair, the USB devices, the notifications and the
+log are what they always are. The next start is a usual one.
+
+This is the list of a start without a boot manager. There is none yet; the one
+to come will show it with more in it (see [Known
+limitations](#known-limitations)).
 
 ### The network
 
@@ -1775,7 +1890,8 @@ report on the disk: today the last lines say whether the report was saved.)
 kernel/              the kernel: the UEFI application that is the system without its programs
   src/boot/            firmware handoff (GOP, memory map, ACPI pointer, ExitBootServices);
                        what the firmware started the kernel from, the options it was
-                       started with, whether Secure Boot is on (origin.rs)
+                       started with, whether Secure Boot is on (origin.rs); the choices of
+                       a start, if somebody asks for them (choices.rs)
   src/arch/            x86_64: GDT (with the segments of ring 3), IDT and interrupt stubs
                        (with the gate of the system calls), APIC, I/O APIC, PIC, PIT, ports,
                        CPUID, what each processor has of its own, starting and halting the
@@ -1807,8 +1923,11 @@ kernel/              the kernel: the UEFI application that is the system without
                        of the taskbar, painting (with the background the program Desktop
                        draws its icons into)
   src/user/            programs: loading a file into an address space of its own,
-                       running it in ring 3, ending it; how urgent it is (level.rs); the
-                       test of all that at boot; the kernel's copy of the Command Prompt
+                       running it in ring 3, ending it; its threads (thread.rs) and how
+                       they wait for one another (futex.rs), how urgent each is
+                       (level.rs); its windows (windows.rs); the disks as such, and who has
+                       claimed which part of them (disks.rs); the test of all that at boot;
+                       the kernel's copy of the Command Prompt
   src/user/syscall/    the system calls, a file for each group of sixteen numbers
   src/net/             the network: what it needs from an adapter and which one is used,
                        the interrupt of the adapter, the rings the adapters share, the
@@ -1818,8 +1937,9 @@ kernel/              the kernel: the UEFI application that is the system without
                        processor time of every task
   src/time.rs          the clock that counts up (the tick, and the time-stamp counter for
                        ticks that were lost), calibrated delays
-  src/sync/            spin lock and mutex, the order they are taken in, and the signal
-                       an interrupt wakes a task with
+  src/sync/            spin lock and mutex, the order they are taken in, the signal an
+                       interrupt wakes a task with, and the list of those who wait for the
+                       same thing (waitlist.rs)
   src/random.rs        random numbers: what they are made from, and the seed for the
                        next start
   src/klog.rs          the kernel log
@@ -1844,11 +1964,13 @@ kernel/              the kernel: the UEFI application that is the system without
   src/start/           what each phase does: the firmware, the processor, the memory,
                        user space, storage, the desktop
 sdk/                 what a program is built against: the place it starts at, its memory,
-                       the system calls as Rust functions, the window, questions, the
+                       the system calls as Rust functions, threads and what they get
+                       along with (locks, channels), its windows, questions, the
                        panels for choosing a file or a program, notifications, the
                        language, fetching from the web, encrypted or not, for the
                        programs that want it, and floating-point functions for those
-                       that want the registers for them
+                       that want the registers for them; for the programs of the system
+                       the disks as such, and how the system was started
 crates/abi/          the contract between the kernel and the programs: the numbers of
                      the system calls, the error codes, the structures that cross, and
                      since which version of the contract each of them holds
@@ -1859,13 +1981,16 @@ crates/boot/         how the system starts, as far as that needs no hardware: wh
                      is data; and, for the boot manager and the updates that are to
                      come (nothing uses these yet), the record of how the last starts went
                      and when a start counts as good
+crates/bootui/       what is shown before there is a desktop, on the text console of the
+                     firmware: the list with the choices of a start, whether F8 is held
+                     down, and the words of it in each language
 crates/exe/          the executable format: reading and checking an ELF file, and the
                      note in it that makes it a DuffOS program
 crates/gfx/          drawing, for the kernel and the programs alike: canvas, font,
                      painter, the look (what each colour is for, the light and the dark
                      palette, measures), icons, the parts windows are built from
                      (buttons, switches, scroll bars, text fields); what a window and
-                     its program tell each other
+                     its program tell each other, and what of it waits (inbox.rs)
 crates/registry/     the registry: keys, values, the text of a branch, who may write
                      what; the programs and the kinds of files the system knows; the
                      settings of the network
@@ -1888,7 +2013,9 @@ crates/kcore/        hardware-independent logic: ACPI and ATA parsers, the keybo
                      take; the registers, the descriptors and the models of the network
                      adapters; who gets which interrupt, the capabilities of a PCI device;
                      the scheduler: which task runs next, on which processor, and who has
-                     a mutex after whom (sched/); the order of locks, whose turn it is to
+                     a mutex after whom (sched/); which threads a program has, where their
+                     stacks lie, who waits at which address; how the pictures of the
+                     windows find room above the taskbar; the order of locks, whose turn it is to
                      show the log; the registers of the real-time clock; how far the
                      counters of two processors are apart, ticks that were lost; what the
                      processor can save of its registers, and what it needs because it
@@ -1909,13 +2036,17 @@ crates/fs/           block devices, partition tables (GPT, read, written and rep
                      to 4096 bytes, what is put in order from a second copy, making a FAT32
                      file system, what is on a volume of another system, when a volume is
                      written out and marked as clean, the file a panic writes to past the
-                     file system
+                     file system; and, which nothing uses yet, DuffFS, a file system of
+                     our own with a journal, checksums, a check and a repair (duff/; its
+                     format is in `docs/DUFFFS.md`)
 crates/random/       random numbers: what is collected, when it is enough, and the
                      cipher that makes the numbers from it (ChaCha20)
 crates/lang/         the languages: a text and its translation, how a language writes
                      dates, sizes and numbers, which one is in use; and, for the build
                      tool, the search for texts that have no translation
-crates/shell/        the shell: parser, line editor, scroll-back and selection, commands
+crates/shell/        the shell: the language (words, tree, variables, patterns, sums),
+                     scripts, the commands, a file for each; line editor, scroll-back and
+                     selection
 crates/explorer/     the file explorer: what it shows of a folder, sorting and searching,
                      sizes and dates in words, copying, moving and removing whole folders
 crates/text/         editing text: the document behind Notepad and every text field
@@ -1969,6 +2100,7 @@ rootfs/              the files of the DuffOS volume, but for the programs, the f
                      what a new desktop holds
 tests/scenarios/     scripted QEMU sessions
 tests/files/         files that scenarios put on the volume
+tests/scripts/       scripts for the Command Prompt that scenarios run on the system
 tests/acpi/          ACPI tables with a battery, a lid and an embedded controller, for the
                      machines of the scenarios and for `crates/aml`, and what another
                      interpreter answers about them
@@ -1981,16 +2113,17 @@ tests/frozen/        programs as they were released with earlier versions, which
 scripts/             wrappers around the build tool
 packaging/           the texts and scripts that go into the release packages
 .github/workflows/   CI and release
-docs/                the pictures in this file
+docs/                the pictures in this file, and the format of DuffFS
 ```
 
-The thirty crates under `crates/` and the SDK contain everything that
+The thirty-three crates under `crates/` and the SDK contain everything that
 can be written without touching hardware. They are `no_std` libraries that
 also build for the host, which is where their unit tests run. The kernel
-supplies what is left: the hardware, and the glue between it and those
-crates. Twelve of them wait: they are tested like the others, but neither the
-kernel nor a program depends on them so far, so nobody who uses the system
-meets anything of them.
+supplies what is left: the hardware, and the glue between it and those crates.
+(`crates/bootui` alone asks the firmware for keys, in one of its files.)
+Fourteen of them wait: they are tested like the others, but neither the kernel
+nor a program depends on them so far, so nobody who uses the system meets
+anything of them.
 
 ### The programs
 
@@ -2021,16 +2154,16 @@ system call and changes together with the kernel's half. `crates/shell`,
 `crates/explorer`, `crates/text`, `crates/fetch` and `crates/tls` are used by
 the programs alone; the kernel does not depend on them.
 
-Every command of the build tool that makes an image builds the programs
-first, reads each file with the checks the loader of the kernel makes, and
-puts it where the file `programs.txt` of `DuffOS Apps` says: the ten of the
-system in `/System/Apps`, five samples in `/samples` (`hello.app`,
-`peek.app`, `faults.app`, `knock.app`, `curves.app`), and the two packages
+Every command of the build tool that makes an image builds the programs first,
+reads each file with the checks the loader of the kernel makes, and puts it
+where the file `programs.txt` of `DuffOS Apps` says: the ten of the system in
+`/System/Apps`, six samples in `/samples` (`hello.app`, `peek.app`,
+`faults.app`, `threads.app`, `knock.app`, `curves.app`), and the two packages
 of Clock beside them. The target is `x86_64-unknown-none`, or
 `x86_64-unknown-linux-musl` for a program that has the word `float` in that
-file (see [Design decisions](#design-decisions)). The build stops if the
-note of a program of the system says something else than the list the kernel
-has of them (`duffos_registry::programs::SYSTEM`).
+file (see [Design decisions](#design-decisions)). The build stops if the note
+of a program of the system says something else than the list the kernel has of
+them (`duffos_registry::programs::SYSTEM`).
 
 A program does not carry the place of the sources on the machine that
 built it. The compiler would write the whole path of every file of the
@@ -2045,21 +2178,21 @@ then, by a few bytes in size (8 of 72632 in the one case that was
 tried).
 
 The kernel carries a copy of one program, the Command Prompt, inside its own
-file (about 450 KiB). It is started when the file on the volume cannot be
-read, which is the case on a machine without a usable disk: there a prompt
-is all the user has. It is the same program, loaded by the same loader into
-ring 3, and the log says which of the two runs.
+file (about 585 KiB, without the names of its functions). It is started when
+the file on the volume cannot be read, which is the case on a machine without
+a usable disk: there a prompt is all the user has. It is the same program,
+loaded by the same loader into ring 3, and the log says which of the two runs.
 
 ### Tasks
 
 The kernel runs in ring 0. It has tasks, each with its own stack; one that
-waits for something does not use a processor. A program is such a task that
-spends its time in ring 3, in an address space of its own. The other tasks
-have none and need none: the kernel's part of memory is the same in every
-address space, so they run in whichever they find loaded, and the processor
-does not have to forget how memory is mapped at every switch. An address
-space that ends is left, by every processor, before its page tables are
-freed.
+waits for something does not use a processor. A thread of a program is such a
+task that spends its time in ring 3, in the address space of the program, and
+a program begins with one of them. The other tasks have none and need none:
+the kernel's part of memory is the same in every address space, so they run in
+whichever they find loaded, and the processor does not have to forget how
+memory is mapped at every switch. An address space that ends is left, by every
+processor, before its page tables are freed.
 
 All processors of the computer, up to 64, run the tasks. The firmware starts
 the kernel on one of them, which goes through the start of the system up to
@@ -2116,13 +2249,36 @@ the mutex has at least its level: otherwise the desktop could wait for a
 program in the background, and that one for every program that computes. A
 task that has missed a mutex three times has it handed over the next time.
 
+**Threads of a program.** A program can start more threads, up to 32 with the
+one it has begun with, and all programs together have 104 at most: there are
+128 tasks, and the rest is for the kernel. The threads of a program share its
+memory, its files and its windows, and run on several processors at the same
+time. Each has a stack of its own (64 KiB if it does not ask for another size,
+3 MiB at most), a level of its own, and its own registers. The stacks lie in
+63 places of 4 MiB below the stack the program has begun with, each at the top
+of its place, so that there is at least a mebibyte of nothing below it: a
+thread whose stack is full ends the program with a sentence that names the
+thread. The number of a thread is not given to another one as long as somebody
+may still ask for what it has ended with.
+
+A thread that has to wait for another one does so at a number in the memory of
+the program (a *futex*): the system puts it to sleep if the number still is
+what the thread has seen, and whoever changes the number wakes one of them, or
+all. The locks, the channels and the rest of `duffos_sdk::sync` are made of
+that, and ask the system only if somebody has to wait. The program is over
+when its beginning comes back, when one of its threads asks for the end, and
+when one of them panics or does what it may not. The others are woken from
+whatever they wait for, those that run on another processor are interrupted
+there, each goes at its next step over the border of the kernel, and the last
+one gives back what the program had.
+
 The registers for floating-point numbers and vectors (x87, SSE, AVX and
 AVX-512, as far as the processor has them) belong to the programs; those
 built for them are the ones that have the word `float` in `programs.txt`.
 The kernel is built without the instructions that use them, so nothing is
 saved on the way into a system call or an interrupt; when the processor goes
-on with another task, the scheduler saves them for the program that leaves
-and loads them for the next one that runs in ring 3. A program begins with
+on with another task, the scheduler saves them for the thread that leaves
+and loads them for the next one that runs in ring 3. A thread begins with
 clean registers and never sees what another one has calculated.
 
 | Task | What it does |
@@ -2130,7 +2286,7 @@ clean registers and never sees what another one has calculated.
 | kernel | runs the boot sequence, then starts the programs that are asked for, reads the programs of the Menu again when the registry changed, frees the address spaces of the programs that ended, ends by force those that were told to end and did not, writes out what was changed on the volume a moment ago and marks the volume as clean when nothing changes any more, reads the font files that something drawn by the kernel needs, waits for a shutdown request and runs the shutdown sequence |
 | idle | halts a processor when nothing else is ready; each has one of its own, and the Task Manager shows them as one |
 | desktop | takes input events; moves the pointer; moves, resizes and orders the windows; shows the taskbar, the menus and the notifications; composes the screen |
-| one for each program that runs | the program: its code in ring 3, and the system calls it makes, on the task's stack in the kernel |
+| one for each thread of each program that runs | the program: its code in ring 3, and the system calls it makes, on the task's stack in the kernel |
 | usb | on a machine with a USB controller: sets up devices that are plugged in, on the computer or on a hub, takes those that are pulled out of use, sets the lights of USB keyboards |
 | network | on a machine with a network adapter DuffOS knows: hands the frames that came in to the TCP/IP stack and sends what the stack has to send; watches the cable; gets, renews and gives up the address; asks for the time; wakes the programs that wait for something of the network |
 
@@ -2151,8 +2307,10 @@ to the log, one of user space and one of the program manager:
 When the program ends, however it ends, the window goes, the kernel's own
 task frees the address space with every frame in it, and the two matching
 lines say how it ended and how much memory came back. At most twelve
-windows are open at once; a thirteenth is refused with a `[FAILED]` line
-in the log and a notice above the taskbar that says to close one first.
+programs with a window are open at once; a thirteenth is refused with a
+`[FAILED]` line in the log and a notice above the taskbar that says to close
+one first. The windows that programs open besides their first one are counted
+apart (see **Windows** under [User space](#user-space)).
 
 At every switch from one task to another the scheduler adds the time the
 leaving task has run, by the time-stamp counter, to that task's total.
@@ -2160,8 +2318,9 @@ leaving task has run, by the time-stamp counter, to that task's total.
 measured when the processor is started, and taken off.) The Task Manager
 reads the totals once a second and shows the difference as a share of all
 processors together. Every window notes when its program last took an event
-from its queue; a program that has left events waiting for three seconds
-counts as not responding.
+from its queue; a program that has left events waiting for three seconds, and
+has not come for those of another of its windows meanwhile, counts as not
+responding.
 
 ### User space
 
@@ -2180,31 +2339,44 @@ counts as not responding.
   calls this system does not have (see "The promise" below). The kernel
   reads the note of a file without loading it; that is where the Menu, the
   taskbar and the Task Manager have names and pictures from.
-* **The address space.** Every program has a top-level page table of its
-  own. Its upper half and the lower quarter are the kernel's, without the
-  user bit; the second quarter is the program's (see
-  [Memory layout](#memory-layout)): the image, memory it asks for, and a
-  stack of 256 KiB above an unmapped page. An entry the kernel adds to
-  its own part later (a larger heap) is written into every program's
-  table at the same moment.
+* **The address space.** Every program has a top-level page table of its own.
+  Its upper half and the lower quarter are the kernel's, without the user bit;
+  the second quarter is the program's (see [Memory layout](#memory-layout)):
+  the image, memory it asks for, the stacks of its further threads, and a
+  stack of 256 KiB above an unmapped page. An entry the kernel adds to its own
+  part later (a larger heap) is written into every program's table at the same
+  moment.
 * **System calls.** `int 0x80` is the one gate a program may use: the number
   in `rax`, up to six arguments in registers, the answer in `rax`. There are
-  85 calls: files and folders, memory, time, starting and ending programs
-  and reading what they write, the registry, the window (its events,
+  103 calls: files and folders, memory, time, starting and ending programs and
+  reading what they write, threads, the registry, the windows (their events,
   drawing, menus), the clipboard, what the mouse carries from one window to
   another, notifications, the network (how it stands, names, echo requests,
-  and eight calls for sockets), a few for the programs of the system (the
-  list of tasks, the sizes of the screen, shutting down, the log), and two
-  that only a test build answers. 72 of them came with version 1 of the
-  contract. The other thirteen are new and belong to the next version: random
-  numbers, universal time, waiting until a file or the whole volume is safe
-  on the disk, putting a file in the place of another one in one step, how
-  things are to look, two for notifications (to tell something, and to
-  take it back), two for how urgent a program or a thread is, the clock set by
-  hand, how many processors there are and are used, and two for the variables
-  of the firmware. A number the kernel does not know is an error code. The
-  numbers come in groups of sixteen, and each group is answered in a file of
-  its own (`kernel/src/user/syscall/`). The numbers of the calls the next
+  and eight calls for sockets), a few for the programs of the system (the list
+  of tasks, the sizes of the screen, shutting down, the log, the disks as
+  such), and two that only a test build answers. 72 of them came with version
+  1 of the contract. The other thirty-one are new and belong to the next
+  version:
+
+  | Calls | What for |
+  |---|---|
+  | 1 | random numbers |
+  | 1 | universal time |
+  | 3 | waiting until a file or the whole volume is safe on the disk, putting a file in the place of another one in one step |
+  | 3 | how things are to look; telling the user something in a notification, and taking it back |
+  | 2 | how urgent a program or a thread is |
+  | 2 | how many processors there are and are used; the clock set by hand |
+  | 7 | threads: beginning, ending, waiting for the end of one or letting go of it, a base for what is a thread's own, and waiting at a number and waking who waits there |
+  | 4 | further windows: opening and closing one, waiting for the events of all, and a value that any thread puts among the events of a window |
+  | 2 | the variables of the firmware |
+  | 6 | disks as such: which there are, reading, claiming a part and giving it back, writing there, emptying the cache |
+  | 1 | how the system was started |
+
+  A call about a window names it in the upper half of `rax`; zero there is the
+  window the program has begun with, which is what every program built before
+  there were several says. A number the kernel does not know is an error code.
+  The numbers come in groups of sixteen, and each group is answered in a file
+  of its own (`kernel/src/user/syscall/`). The numbers of the calls the next
   version will have are given out already (`crates/abi/src/call.rs`); until
   one of them is built it is answered like a number nobody knows.
 * **The promise.** *A program that ran on DuffOS 0.7 runs on every later
@@ -2270,8 +2442,15 @@ counts as not responding.
   programs of the system, which are the files in `/System/Apps`; any program
   writes below `apps/<its id>/`. What counts is the folder a path leads to
   and not how it was typed: the short names of FAT32 are looked up on the
-  volume. The clock of the computer and the variables of the firmware are for
-  the programs of the system alone.
+  volume. The clock of the computer, the variables of the firmware and the
+  disks as such are for the programs of the system alone.
+* **Disks as such.** A program of the system can read any sector of any disk,
+  past the file system, and write to those it has claimed before: whole
+  sectors of the disk, eight parts at a time, a mebibyte with each call. A
+  claim is refused if a volume that is mounted lies there or another program
+  has it, and it goes when the program ends, however that is. This is for the
+  programs that are to install a system or put one right (`duffos_sdk::disk`);
+  so far only the Command Prompt of a test build uses it.
 * **Random numbers** come from one place, for the kernel and the programs
   alike (`kernel/src/random.rs`, `crates/random`). The start collects what
   nobody can know: the generator of the processor (RDSEED, or RDRAND), the
@@ -2306,22 +2485,29 @@ counts as not responding.
 * **What a program writes** with `println!` goes to whoever started it,
   through a pipe of 16 KiB: the window of the prompt, or a file. Without
   a reader it is thrown away.
-* **Windows.** A program keeps a picture of the inside of its window in
-  its own memory, draws into it with `crates/gfx`, the code the desktop
-  draws with, and names the rectangle that changed; the kernel copies
-  that rectangle into the window the desktop shows. No memory is shared.
-  What happens to the window (keys, the mouse, a new size, focus, a menu
-  choice, the request to close) reaches the program as events of six
-  numbers each, one call at a time, with a time limit.
+* **Windows.** A program has a window from its start if its note asks for one,
+  and can open more while it runs: eight at once, and all programs together 24
+  besides their first ones. The first one is its main window, and the program
+  ends with it. Another one is a window like all others, with its place on the
+  taskbar and in Alt+Tab, or a tool, which stays in front of the main window
+  and goes with it. One thread can wait for the events of all of them, in the
+  order in which they happened, or each window has a thread of its own; and
+  any thread can put a value among the events of a window. A program keeps a
+  picture of the inside of each window in its own memory, draws into it with
+  `crates/gfx`, the code the desktop draws with, and names the rectangle that
+  changed; the kernel copies that rectangle into the window the desktop shows.
+  No memory is shared. What happens to the window (keys, the mouse, a new
+  size, focus, a menu choice, the request to close) reaches the program as
+  events of six numbers each, one call at a time, with a time limit.
 
-At boot the kernel tests all of this before any program from the volume
-runs: a program of about sixty instructions, kept inside the kernel and
-wrapped as an executable file, is started six times through the same
-loader (system calls, bad pointers, two copies at once, a write to kernel
-memory, an endless loop that is ended, the cost of a call), and the page
-frames are counted before and after. At the end the CPU must have left the
-page tables of the last program, whose memory is free by then. If the test
-fails, user space stays closed and the log says why.
+At boot the kernel tests all of this before any program from the volume runs:
+a program of about two hundred instructions, kept inside the kernel and
+wrapped as an executable file, is started six times through the same loader
+(system calls, bad pointers, two copies at once, each with a second thread, a
+write to kernel memory, an endless loop that is ended, the cost of a call),
+and the page frames are counted before and after. At the end the CPU must have
+left the page tables of the last program, whose memory is free by then. If the
+test fails, user space stays closed and the log says why.
 
 ### Drivers and services
 
@@ -2537,6 +2723,8 @@ fails, user space stays closed and the log says why.
   kernel keeps for a program, and a queue of at most 64 events: keys,
   mouse presses, moves and releases with the count of clicks, the wheel,
   a new size, focus gained and lost, a menu choice, the request to close.
+  The values that threads put there have room of their own, 32 of them, and
+  none gets lost: whoever comes with one more is told that there is no room.
   The program draws whenever it likes and hands over the part that
   changed. When the user changes the size, the desktop gives the window a
   new surface and the program draws it again.
@@ -2555,7 +2743,8 @@ fails, user space stays closed and the log says why.
   that stands for several windows the desktop makes a small picture of each
   window from the window's own pixels, every pixel of the picture being the
   mean of up to sixteen of the window's, and makes the pictures again once a
-  second while they are shown.
+  second while they are shown. Where they do not fit side by side they stand in
+  several rows, and get smaller if those would not fit on the screen.
 * **Notifications**: the desktop keeps the last fifty, of the kernel and of
   the programs. Which are on the screen, for how long, which make room for a
   new one, and how many a program may tell, is code without a screen
@@ -2688,7 +2877,8 @@ xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer` and `Port` and
 contain almost no `unsafe` themselves. The whole of the USB code, hubs
 included, has one `unsafe` block, the one that maps the registers of a
 controller; the rings, the contexts and the data it shares with the controller
-lie in `DmaBuffer`s. The network has two: the one that maps the registers of
+lie in `DmaBuffer`s. `crates/bootui` has one, for the question whether the
+firmware has a console. The network has two: the one that maps the registers of
 the adapter, for all three drivers, and the read of the one byte by which the
 timer sees that a frame waits. The interrupts of devices and the random
 numbers have none outside `arch/`. Assembly appears in eleven files of the
@@ -2717,8 +2907,10 @@ all.
 The programs and the SDK are a different matter: a program is ordinary safe
 Rust, and the SDK's `unsafe` is in the system call itself (one `int 0x80` in
 `sdk/src/sys.rs`) and the functions around it, the allocator, the entry
-point, the question what the processor can do, and the functions for copying
-memory that the compiler expects to find (`sdk/src/support.rs`).
+point, the question what the processor can do, the functions for copying
+memory that the compiler expects to find (`sdk/src/support.rs`), and the
+beginning of a thread and the locks between threads (`sdk/src/thread.rs`,
+`sdk/src/sync.rs`).
 
 ### Adding to the system
 
@@ -2731,7 +2923,7 @@ what belongs there.
 |---|---|---|---|
 | system call | its arguments and its number in `crates/abi/src/call.rs`; the answer in the file of its group in `kernel/src/user/syscall/`, as `call::NAME =>`; the function for programs in `sdk/src/` | in the table of `crates/abi/src/contract.rs`, under the next version; for the first call of a group also in `dispatch` (`syscall/mod.rs`) | `crates/abi/tests/frozen.rs`: a number used twice, a call that is in no table, one that was released and is not answered or stands in the file of another group |
 | error, number, structure of the contract | `error.rs`, or the file of its area in `crates/abi/src/` | in the tables of `contract.rs`, the same way | the same tests |
-| command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments and a line for `help`, the function that runs it | in `commands!` in `commands/mod.rs`, at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
+| command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments, a line for `help` and more lines for `help <name>`, the function that runs it | in `commands!` in `commands/mod.rs`, in one of its three lists (what does something by itself, what works on files and text, what belongs to the language), at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
 | page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row | the compiler; the scenarios that step through the pages |
 | sign of the taskbar | a type with the trait `TraySign` (`kernel/src/gui/desktop/tray.rs`, where that of the network is): what it reads, its face (a picture or a few letters), its words, its click | in `signs()`, counted from the clock to the left. Who changes what the sign shows calls `desktop::signs_changed()` | the scenarios of the taskbar |
 | setting of the system | a `Setting` in the file of its group in `crates/registry/src/system/`, and its field in `Settings` (`crates/kcore/src/settings.rs`) | in `SETTINGS` of that file; a new group also in `GROUPS` (`system/mod.rs`) | the test of the group, which has an example for each key |
@@ -2745,7 +2937,7 @@ what belongs there.
 | lock that is held while others are taken | where it is needed, with a name | its place in `RULES` (`kernel/src/sync/mod.rs`), and in the comment above it | every scenario: a test build stops at two locks that are taken in both orders |
 | colour | a role in the list `roles!` of `crates/gfx/src/theme.rs`, with what it is for, its light and its dark colour | the same file | `crates/gfx/src/theme/tests.rs`: what is written on what, and how much contrast that needs; `crates/gfx/tests/palette.rs`: that what is drawn follows the theme |
 | text the user reads | `tr`, `t!` or `tf!` of `crates/lang` around the English words, and a line in the files of `languages/` (see `languages/README.md`); a reason in an error of the file system is marked with `t!` where it is made | none | `cargo xtask words` lists what a language lacks; the test in `crates/fs/src/words.rs` finds a reason that is not marked |
-| language | a folder in `languages/`, here and in `DuffOS Apps`, with a `language.txt`, which also names the layout of the keyboard that goes with it | none | the tests of the build tool, which read every file; `cargo xtask words` says if there is no such layout |
+| language | a folder in `languages/`, here and in `DuffOS Apps`, with a `language.txt`, which also names the layout of the keyboard that goes with it | none; for the texts that are shown before the desktop (`boot.txt`), one in `FILES` in `crates/bootui/src/words.rs` | the tests of the build tool, which read every file; `cargo xtask words` says if there is no such layout |
 | ACPI table for a scenario | `tests/acpi/<name>.asl`, and what `cargo xtask acpi-tables` makes of it | none | `cargo xtask acpi-tables --check` |
 | option or step of a scenario | a function in the file of its area in `xtask/src/script/`, and its description in the head comment | in the table `AREA` of that file | a test of the runner: a name twice, or one that is not described |
 
@@ -2777,8 +2969,9 @@ which has been 4-level paging on every machine so far (see
 0x0000_4000_0000_0000   the program that runs, in its own address space:
 0x0000_4000_0040_0000     its image, at the address it was linked to
 0x0000_5000_0000_0000     memory it asks the system for
-0x0000_7000_0000_0000     the end of its stack: 256 KiB, mapped when the
-                          program starts, above an unmapped page
+0x0000_7000_0000_0000     the end of its first stack: 256 KiB, mapped when the
+                          program starts, above an unmapped page; the stacks of
+                          its other threads lie below it, one every 4 MiB
 0x0000_8000_0000_0000   (not an address)
 0xFFFF_8000_0000_0000   kernel heap; 1 MiB at first, grows in steps of 1 MiB
 0xFFFF_9000_0000_0000   task stacks; 128 KiB each, each above an unmapped
@@ -2804,11 +2997,11 @@ Physical memory:
   computer starts, or to turn it off when nothing else works), the processor
   has page tables of the firmware's own, in which its code runs and its data
   can be written.
-* The kernel image is about 2.5 MiB, the copy of the Command Prompt in it
+* The kernel image is about 2.7 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 457 MiB are free
   before the first program is started.
 * A program's memory is page frames of its own: the parts of its file,
-  its stack, what it asks for (the SDK takes it in pieces of 256 KiB), and
+  its stacks, what it asks for (the SDK takes it in pieces of 256 KiB), and
   its page tables. All of it goes back to the frame allocator when the
   program has ended; the Task Manager shows the count for each program.
   The Desktop, which the system starts by itself, has about 1 MiB, a
@@ -2820,7 +3013,8 @@ The kernel is built without floating-point and vector instructions. A task
 switch saves the callee-saved general purpose registers and, for a task that
 runs a program, the registers for floating-point numbers and vectors (832
 bytes with AVX, up to 2688 with AVX-512; each such task has a page of memory
-for them). Most programs are built without such instructions, too, and
+for them), and the base of the segment FS, by which a thread finds what is its
+own. Most programs are built without such instructions, too, and
 calculate with `f64` all the same, by functions that do it in whole numbers.
 One that has the word `float` in `programs.txt` is built for the registers,
 and gets a sine, a square root and the like from `duffos_sdk::float::math`.
@@ -2839,13 +3033,15 @@ in files of their own). In order, each step with its own log line:
 2. **Firmware handoff**: firmware vendor and version; where the kernel image
    was loaded; whether Secure Boot is on; the options this start was given
    (see below); the size of the screen that was chosen in Settings and how
-   many processors are to be used, if the volume says; the framebuffer from
-   the Graphics Output Protocol, switched to the size that was chosen or
-   that suits the screen, with a line that says why it is this size and one
-   that says how many sizes there are to choose from; the boot console on
-   that framebuffer; the ACPI root pointer; the live image, read from the
-   boot volume if it carries one; random numbers of the firmware, if it has
-   any; then `ExitBootServices` and the final memory map.
+   many processors are to be used, if the volume says; the choices of this
+   start, if somebody holds F8 down or the options say so (see [Safe
+   mode](#safe-mode)); the framebuffer from the Graphics Output Protocol,
+   switched to the size that was chosen or that suits the screen, with a line
+   that says why it is this size and one that says how many sizes there are to
+   choose from; the boot console on that framebuffer; the ACPI root pointer;
+   the live image, read from the boot volume if it carries one; random numbers
+   of the firmware, if it has any; then `ExitBootServices` and the final
+   memory map.
 3. **CPU**: vendor, model, the features the kernel cares about; GDT and TSS
    with separate stacks for double faults, NMIs and machine checks; the
    record of the processor, which holds what each has of its own; IDT
@@ -2869,17 +3065,18 @@ in files of their own). In order, each step with its own log line:
    interrupts of devices. After that the **random numbers**, with what they
    are made from.
 7. **User space**: the segments of ring 3; the gate of the system calls; the
-   guards of the CPU (the kernel can neither run nor touch a program's
-   memory by accident, and a program cannot ask where the kernel's tables
-   are); the guards against processors that guess, with what they leave
-   open; the registers for floating-point numbers and vectors; the address
-   spaces; the loader; then the test: six runs of a small program that the
+   guards of the CPU (the kernel can neither run nor touch a program's memory
+   by accident, and a program cannot ask where the kernel's tables are); the
+   guards against processors that guess, with what they leave open; the
+   registers for floating-point numbers and vectors; the address spaces; the
+   threads; the loader; then the test: six runs of a small program that the
    kernel carries, with the frames counted before and after, and a line that
    says what a system call costs.
 8. **The other processors**: all of them are started, and tested (a task
    runs on each; what they add up together behind a lock is right; a page
    that changes is seen by all). One that does not answer has a `[ WARN ]`
-   line. A computer with one processor has no line here.
+   line. A computer with one processor has no line here, and in safe mode the
+   line says that the others are not started.
 9. **PCI**: every device, one line each.
 10. **USB**: every xHCI controller is taken over, reset and started (a line
     with its version, ports and device slots, and one that says how it
@@ -2913,7 +3110,7 @@ in files of their own). In order, each step with its own log line:
     stack and its task, with the name of the computer and where the address
     comes from; then, each as far as it comes within a few seconds, the
     cable, the address and the time (see [The network](#the-network)).
-    Without an adapter this step is one line.
+    Without an adapter this step is one line, and so it is in safe mode.
 14. **Input**: the USB keyboards, mice and tablets, and the USB task that
     watches the ports from here on; the PS/2 controller, its keyboard, its
     mouse; the input queue.
@@ -2931,13 +3128,16 @@ in files of their own). In order, each step with its own log line:
 the kernel, if that begins with the word `duffos`, or else from the file
 `\DUFFOS\OPTIONS.TXT` on the volume the kernel was started from (the EFI
 partition of a disk or a stick). The file is one line with words that have a
-space between them, and large and small letters are the same in it. One word
-does something so far: `root=<GUID>` names the partition that is to be the
-root, by the unique number its partition table gives it. It has to be one with
-the name `DuffOS`; if none of those has that number, the log warns and another
-one is used. The words `safe`, `recovery`, `choices` and `check` are read, and
-will mean something in a later step. The log has a line with the words that
-were understood, and none if there are none; any other word is passed over.
+space between them, and large and small letters are the same in it.
+`root=<GUID>` names the partition that is to be the root, by the unique number
+its partition table gives it. It has to be one with the name `DuffOS`; if none
+of those has that number, the log warns and another one is used. `safe` makes
+it a start in [safe mode](#safe-mode), and `choices` has the kernel show the
+list of the choices without a key being held. The word `recovery` is safe mode
+so far; the program for it is yet to come, and `check` is read and does
+nothing yet. The log has a line with the words that were understood, and none
+if there are none; any other word is passed over. What is chosen from the list
+counts instead of what the file says about the same thing.
 
 ```
 [ INFO ] Options of this start: duffos root=D0FF05DA-5C02-4D1F-8103-445546464F53 (from \DUFFOS\OPTIONS.TXT)
@@ -2968,7 +3168,7 @@ changed:
 ...
 [ INFO ] Started from partition 1 of a SATA disk on AHCI port 0
 ...
-[  OK  ] Started scheduler (5 levels, 10 ms time slice, up to 24 tasks)
+[  OK  ] Started scheduler (5 levels, 10 ms time slice, up to 128 tasks)
 [  OK  ] Verified task switching (209 switches in 80 ms; the timer preempts a busy task)
 [  OK  ] Verified locks (each knows its holder; a task waits for a mutex that another one holds)
 [  OK  ] Verified levels (a task that is woken goes before those of lower ones, and lends its own to whom it waits for; the lowest has its turn)
@@ -2986,9 +3186,10 @@ changed:
 [ INFO ] Left open to speculation: branches of another program (the processor offers no IBPB; newer firmware may bring it)
 [  OK  ] Enabled the floating-point and vector registers for programs (x87, SSE, AVX; 832 bytes for each thread, saved with xsaveopt)
 [  OK  ] Started user space (an address space for each program, 4-level tables; up to 16 programs, 127.5 MiB each at most, 31.8 MiB kept back for the kernel)
+[  OK  ] Started threads of programs (up to 32 in each, 104 in all; 128 KiB of stack in the kernel for each)
 [  OK  ] Started program loader (ELF64 for x86_64 with a DuffOS note, linked to a fixed address)
-[ INFO ] The kernel carries a copy of the Command Prompt (450 KiB), for when its file on the volume cannot be read
-[  OK  ] Verified user space (6 test programs in 330 ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory of their own, a write to kernel memory contained, an endless loop ended from outside)
+[ INFO ] The kernel carries a copy of the Command Prompt (585 KiB), for when its file on the volume cannot be read
+[  OK  ] Verified user space (6 test programs in 330 ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory and threads of their own, a write to kernel memory contained, an endless loop ended from outside)
 [ INFO ] A system call takes about 1765 ns (4662 clock cycles, the average of 20000 calls)
 ...
 [  OK  ] Started 3 further processors (4 in use, APIC IDs 0, 1, 2, 3; 335 ms)
@@ -3123,7 +3324,10 @@ undoes the boot in reverse, with a log line per step:
 1. every program that holds work that is not saved is brought to the
    front and asks what to do with it: *Save*, *Don't save* or *Cancel*.
    *Cancel* calls the shutdown off, with a line that says so, and the
-   desktop goes on as if nothing had been asked;
+   desktop goes on as if nothing had been asked. Of a program with several
+   windows each one with such work is asked, its main window last; while it
+   shows a question in one of them, that one is brought to the front and the
+   shutdown waits for the answer;
 2. the programs are told to end, the one started last first, and are waited
    for (10 seconds at most; one that does not react is ended, with a `[ WARN
    ]` line), the Desktop last of them; then the program manager, user space
@@ -3338,7 +3542,9 @@ was asked for was taken:
 * **Twelve windows at most.** Every window owns the pixels of its client
   area, and every program is a task with a stack. A fixed limit keeps
   both bounded and gives the taskbar a number of buttons it can show; a
-  thirteenth window is refused with a notice.
+  thirteenth window is refused with a notice. (Since phase 7 this is the
+  number of programs with a window, and their further windows have a limit of
+  their own; see below.)
 * **Questions and the choice of a file are panels inside the window**, not
   windows of their own. A question belongs to one window, which waits for
   the answer while every other window goes on working. That needs no rule
@@ -3505,8 +3711,8 @@ taken:
   close windows; this way what is typed right after a click is kept while
   the file is still being read, as it was when the programs were part of
   the kernel, and a window can never outlive its program. One window for
-  each program; questions and the panel that chooses a file are painted
-  inside it.
+  each program, up to 0.6 (phase 7 brought calls for more, see below);
+  questions and the panel that chooses a file are painted inside it.
 * **A program draws in its own memory and hands over what changed.** The
   kernel copies the rectangle into the window. No memory is shared
   between a program and the kernel.
@@ -4059,6 +4265,74 @@ decided in it:
   tested, and nothing of the system uses one yet. What they decide about data
   and about strangers was easier to get right without a computer around it.
 
+The second part of the third wave brought threads and several windows for
+programs, safe mode with the choices of a start, the disks as such for the
+programs of the system, a shell with a language and with commands for files,
+and DuffFS, which waits as a library. What was decided in it:
+
+* **A thread is a task, and a program is what its threads share.** The
+  scheduler knows nothing new: it has more tasks, each with its own level.
+  Nobody can end a single thread from outside: it could have a lock that the
+  others wait for. Whoever wants one to stop tells it so. And when one of them
+  does what it may not, the whole program is over, since its memory is what
+  that one has written into.
+* **Waiting for one another is one pair of calls**, about a number in the
+  memory of the program. Locks, conditions and channels are written in the
+  SDK, where they cost no call as long as nobody waits, and where a mistake in
+  them ends one program.
+* **Memory can go away in the middle of a call**, because another thread gives
+  it back. The kernel never used an address of a program as a pointer, so
+  there was little to do: every copy looks the address up again, and what is
+  decided upon is copied first. A mode of `faults.app` tries nothing else.
+* **What a program can have the kernel keep does not grow with its threads.**
+  They take turns where much is kept for them, as with the data of a long
+  write: the first try had one program that took all the memory of the
+  computer, with thirty-one threads that wrote at the same time.
+* **A window has a number, and zero is the first one.** The number stands in
+  the half of the register that every older program leaves empty, so nothing
+  had to be asked twice, and a program of 0.6 does not know that there can be
+  more.
+* **The main window is the program.** It is asked last when everything closes,
+  and the program ends with it. A window that belongs to it alone, a tool, has
+  no button on the taskbar, because it leads nowhere by itself.
+* **A program that asks a question in one window is not hung**, though the
+  clicks into its others wait. Whether it answers is judged by when it last
+  came for anything, and a shutdown waits for the user and not for ten
+  seconds.
+* **Safe mode leaves out what can be the reason, and nothing that repairs.**
+  The network, the other processors, the look, and programs of others in the
+  Menu can be why a start fails; disks, their repair, the log and the
+  notifications are what is needed then. The settings are not changed by it:
+  what is wrong with them is to be put right by the user, not by a start.
+* **The kernel looks for F8 for an eighth of a second.** It was to look once
+  and go on. That missed the key in more than half of the starts, because
+  firmware fetches keys now and then and not while it reads from a disk. To
+  catch every key that was just pressed it would take half a second, at every
+  start.
+* **The choices are shown by the firmware's own text screen.** Every computer
+  has one, it needs no driver, and where a computer has a serial port it is
+  there as well. It is a poor one, and is seen by whoever has a problem.
+* **A disk is written to by the piece.** A program claims what it will write
+  to, and nothing it does afterwards reaches further, not even by a wrong
+  number. What a mounted volume has cannot be claimed.
+* **The shell speaks the language of `sh`**, and the commands have the letters
+  they have elsewhere. It could have had a nicer language, which nobody would
+  know; what others have written about `sh` holds here, and 322 scripts give
+  the same in `dash`, 517 calls the same as with the programs of GNU.
+* **A pipeline runs one command after the other, in memory**, until programs
+  can read what others write. It says so where it is too much for that.
+* **`rm -r` asks**, at the prompt and nowhere else, because what it takes is
+  gone: there is no bin behind it. A script is not asked, and `-f` says that
+  the user has thought about it.
+* **The kernel still carries the whole prompt**, now 585 KiB of it. A smaller
+  one for emergencies would have been a second shell with ways of its own.
+* **DuffFS is held against its description.** The format was written down
+  first, to the last byte, and the numbers in the text come from another
+  program than the driver. A repair believes the nodes, of which each has a
+  checksum, and makes folders and maps anew from them. It is a library with
+  tests; the kernel does not mount it yet, and FAT32 stays the file system of
+  DuffOS until it has shown what it is worth on disks.
+
 ## Dependencies
 
 The kernel has five dependencies outside this repository. Two of them, the
@@ -4077,22 +4351,23 @@ kernel:
 
 All of them are `no_std`. `uefi` pulls in a few small helper crates for its
 types and no further run-time code. `chacha20` brings `rand_core` and
-`cpufeatures` with it (each MIT or Apache-2.0), beside `cfg-if` and
-`zeroize`; it is told to use its form without vector instructions, which the
-kernel does not touch (`.cargo/config.toml`). `smoltcp` brings four small
-crates with it: `managed` (0BSD), `heapless` with `hash32` and
-`stable_deref_trait` (each MIT or Apache-2.0), beside `byteorder` (Unlicense
-or MIT), `bitflags` and `cfg-if` (each MIT or Apache-2.0), which were here
-before. It is built with a fixed list of features (`kernel/Cargo.toml`):
-IPv4 over Ethernet, the sockets for ICMP, UDP, TCP, DHCP and DNS, and the
-answer to echo requests; no IPv6, no logging, and no floating point.
-`Cargo.lock` also names the crates of its optional features (`defmt` and
-what that needs), which are not built. The font and `zeroize` are
-dependencies of `crates/gfx`, so the programs carry them too. They and the
-SDK have no other dependency outside this repository but `libm`, for the
-programs that ask for it, and what HTTPS takes, for those that have the
-feature `web` (`curl` and `knock.app` so far): the stack and the cipher of the
-random numbers are in the kernel alone.
+`cpufeatures` with it (each MIT or Apache-2.0), beside `cfg-if` and `zeroize`;
+it is told to use its form without vector instructions, which the kernel does
+not touch (`.cargo/config.toml`). `smoltcp` brings four small crates with it:
+`managed` (0BSD), `heapless` with `hash32` and `stable_deref_trait` (each MIT
+or Apache-2.0), beside `byteorder` (Unlicense or MIT), `bitflags` and `cfg-if`
+(each MIT or Apache-2.0), which were here before. It is built with a fixed
+list of features (`kernel/Cargo.toml`): IPv4 over Ethernet, the sockets for
+ICMP, UDP, TCP, DHCP and DNS, and the answer to echo requests; no IPv6, no
+logging, and no floating point. `Cargo.lock` also names the crates of its
+optional features (`defmt` and what that needs), which are not built. `uefi`
+is a dependency of `crates/bootui` too, which asks the firmware for keys and
+is part of the kernel. The font and `zeroize` are dependencies of
+`crates/gfx`, so the programs carry them too. They and the SDK have no other
+dependency outside this repository but `libm`, for the programs that ask for
+it, and what HTTPS takes, for those that have the feature `web` (`curl` and
+`knock.app` so far): the stack and the cipher of the random numbers are in the
+kernel alone.
 
 **HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates
 in a program that has it, all of them Rust, and none that runs a C compiler.
@@ -4290,8 +4565,11 @@ firmware and used by DuffOS for its files (see [Testing](#testing)).
 
 Then put the stick into a socket of the computer, open the boot menu of the
 firmware (often F12, F11, F8 or Esc right after power-on) and choose the
-stick, in its "UEFI" entry if there are two. A short list for the first try,
-and what to note down if something fails, is in
+stick, in its "UEFI" entry if there are two. If the desktop does not come,
+hold F8 down after that, while the stick is being read, for the [choices of a
+start](#safe-mode); if that shows nothing, the file `\DUFFOS\OPTIONS.TXT` on
+the first partition of the stick, with the word `safe` in it, does the same. A
+short list for the first try, and what to note down if something fails, is in
 [TESTING.md](TESTING.md#6-a-first-try-on-a-pc).
 
 If the computer has DuffOS on its disk already, the one that was chosen in
@@ -4341,6 +4619,12 @@ How far each part could be run:
 | Secure Boot | the firmware of QEMU with keys refuses the kernel, as it has to, and starts it without keys (*setup mode*). A kernel that is signed does not exist yet |
 | Random numbers of the firmware | run in QEMU, whose firmware passes on what a device of the machine gives. That a real firmware has a generator, often in the chip that holds its keys, was not seen |
 | What a power cut costs | tested with virtual machines that are switched off, and on the build machine with a disk made up for it, which writes in any order until it is told to empty its cache. A real disk that loses its power was **never** tried |
+| The choices of a start, and F8 | run in QEMU with a PS/2 and a USB keyboard, from a slow and from a fast disk, from a CD and a stick, and without a screen, on the terminal at the serial port. On a real board **never**: whether it has the keyboard ready that early (with *fast boot* some do not), and whether it keeps F8 for a list of its own. A firmware without a console, one that does not take the wish to show its settings and one that does not offer them were **never seen** |
+| Safe mode | run in QEMU. It leaves the network, the further processors and the look aside on every computer; that this helps on one that does not start otherwise was **never** seen |
+| Threads of programs | run in QEMU with one and with four processors: eight threads that do everything at once, programs that end in the middle of calls a hundred times, memory that is taken away under the kernel's hands. **Never run**: a real computer, where the base of the segment FS and the interrupts to other processors are what to look at first |
+| Several windows of one program | run in QEMU, with the mouse and the keys, and with as many as there can be on the smallest screen. **Never** in VMware, and never with a hand on the mouse |
+| Disks as such, for programs of the system | run in QEMU on SATA, NVMe and USB disks, also with sectors of 4096 bytes, one that is pulled out while it is written to, and a program that is ended while it writes. **No real disk** was ever claimed, and nothing but a command of a test build has claimed one at all |
+| DuffFS, the file system of our own | the driver, the check and the repair ran on the build machine only, on volumes in memory: with the power cut at every moment, requests that fail, and hundreds of thousands of volumes damaged at random. It has **never run** in the kernel, nor on a disk of any kind, not even QEMU's |
 | Damaged partition tables, boot sectors and file allocation tables | run in QEMU with sectors that were filled with zeros, and on the build machine with thousands of volumes damaged at random, and the power cut at every moment of the repair. A real disk that loses sectors was **never** seen |
 | Disks with sectors of 4096 bytes | run in QEMU on NVMe and USB, also with volumes that were made for the other size, and repaired; on SATA only with a controller made up for it, because QEMU has no such disk. A real one was **never** tried |
 | Making a partition table and a FAT32 file system, and installing onto a disk | code with tests on the build machine (`crates/fs`, `crates/setup`); the kernel does none of it yet |
@@ -4430,7 +4714,17 @@ In short:
   MiB is cut into pieces for a USB controller, and the packets of a stream;
   what 13 devices say about their reports, and what comes of nonsense; what is
   done with the memory of a firmware; the report of a panic, with the power
-  cut at every moment; the registers of the clock in all their kinds; going
+  cut at every moment; the registers of the clock in all their kinds; the
+  threads of a program in every order of beginning and ending, and where their
+  stacks lie; what waits in a window; the locks and the channels of the SDK;
+  the list of the choices, on a console made of letters; the disk a start came
+  from, also a stick with the image of a CD; the language of the shell, with
+  322 scripts that `dash` agrees with and 40,000 random texts, and its
+  commands for files and text, with 517 calls held against the programs of
+  GNU, a disk that is full and memory that runs out; DuffFS, whose power is
+  cut at every moment, whose disk fails at every request, and which is damaged
+  in every kind of block and repaired, with a second reader written from the
+  description alone; going
   along to another address and going on with a file; and a certificate with
   every mistake the lab can make, against a server of other people's
   cryptography. The fourteen crates that are written ahead have 997 tests more:
@@ -4441,7 +4735,7 @@ In short:
   data. (`cargo test` counts 2666, because 33 of them, for the ciphers, run
   once more in the form that the kernel would use.) Another 40 take long, or
   need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 311 scripted sessions that boot the real images in
+* `cargo xtask test`: 337 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
   failing, silent and damaged disks, unusual machines, the live system from
@@ -4548,7 +4842,7 @@ In short:
   guess, on four kinds of them; an adapter that was left asleep; the desktop
   in Italian; windows in halves and quarters, with the mouse and the keys;
   notifications, on two sizes of the screen; and a Menu that stays open
-  while something changes. Sixty-three more came with the first part of
+  while something changes. Sixty-five more came with the first part of
   the third wave: keys, menus and the pointer beside three programs that
   compute, each held to a time; the report of a panic, saved from a
   prompt, a page fault, a stack that ran over, a lock that is held and a
@@ -4565,8 +4859,19 @@ In short:
   two sizes of the screen, and the clock set by hand; every program that
   speaks Italian, at two sizes of the screen; `curl` along three addresses
   and on with a file that was cut off; and HTTPS with every certificate
-  that is good, damaged, expired or somebody else's. Two hundred and
-  fifty-seven of all run with a test build that opens the two windows of
+  that is good, damaged, expired or somebody else's. Twenty-five more came
+  with the second part: the list of the choices, called by the file and by F8,
+  on PS/2 and USB keyboards, from a disk, a stick and a CD, in Italian, on a
+  computer without a screen, and with nobody there; a start in safe mode on a
+  volume where everything is set otherwise, and the start after it; the disks as
+  such, with everything that is refused, two programs that want the same
+  sectors, one that is ended while it writes and a disk that is pulled out;
+  threads, all they can do and all of it at once, and what they may not do;
+  several windows of a program, on two sizes of the screen, with a dialog in one
+  of them, closed together, and asked one by one at the shutdown; and the
+  language of the prompt, scripts, files let go on its window, and each of its
+  new commands. Two hundred and
+  eighty-two of all run with a test build that opens the two windows of
   the old start, so that they test what they tested. Several machines run
   at once, each in a folder of its own, and each can have several
   processors (`--smp 4`). How long all of them take is in
@@ -4711,46 +5016,50 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 ## Known limitations
 
 * **Processors**: at most 64. All interrupts of devices go to the first one,
-  and one program runs on one processor at a time, since it has one thread.
-  A program or a task is moved to any processor that is free, without regard
-  to which cores are fast and which are slow, or which two are threads of
-  one core. A processor with nothing to do is halted; nothing makes it use
-  less power beyond that, and nothing changes its speed. How much faster
-  anything is with several was not measured yet.
+  and none of the programs of the system has more than one thread yet, so each
+  runs on one processor at a time. A program or a task is moved to any
+  processor that is free, without regard to which cores are fast and which are
+  slow, or which two are threads of one core. A processor with nothing to do
+  is halted; nothing makes it use less power beyond that, and nothing changes
+  its speed. How much faster anything is with several was not measured yet.
 * **Who goes first**: the levels are strict. On a computer with one processor
   a program in front that never rests leaves the others 10 of every 500
   milliseconds. The user can give a program a low priority until it ends, and
   nothing keeps that for the next time; the list of the Task Manager does not
-  show it, only the menu of the row.
+  show it, only the menu of the row. A lock inside a program does not lend its
+  level: a thread of a low one that holds it keeps a thread of a high one
+  waiting.
+* **Threads**: 32 in a program and 104 in all. None can be ended from outside
+  or is listed on its own; the Task Manager shows the program. What a thread
+  has for itself alone it has to keep on its stack: there is no
+  `thread_local`. A program that uses the feature `web` still stands still
+  while two computers agree on a key.
 * **Processors that guess**: programs are not kept from finding out what the
   processor has guessed about the kernel or about each other wherever the
   log says *Left open to speculation*. On Intel processors from before about
   2019 a program can read the memory of the kernel that way. A program that
   is not trusted does not belong on this system (see "Processors that guess"
   under [User space](#user-space)).
-* **Programs**: one thread and one window each. Sixteen programs at once,
-  each with a quarter of the machine's memory at most (127.5 MiB of 512).
-  There are no shared libraries: every program carries its own copy of the
-  SDK, the font and the controls, which is why the smallest one with a
-  window is a file of 143 KiB and the File Explorer one of 705 KiB, and why
-  one that can fetch over HTTPS has 1.1 MB more. There are two kinds of
-  programs, those in `/System/Apps` and all others, and no finer
-  permissions: any program may read every file but the seed of the random
-  numbers and change everything outside `/System` and `/Apps`. The id a
-  program names is its own word; nothing keeps two files from naming the
-  same one. The system calls are a stable interface from version 0.7 on (see
-  "The promise" under [User space](#user-space)); that covers a program that
-  was built, not the functions of the SDK, which may change for whoever
-  builds one again.
-* **Installing**: a package is not compressed and not signed. Its sums
-  show that it arrived as it was made, not who made it. There are no
-  dependencies between packages, no updates from a network (nothing fetches
-  a package), and one installation at a time. An installed program is in
-  the Menu, not on the desktop. A program that is replaced or taken off
-  while it runs goes on running until it is closed, and what it stores
-  in its branch of the registry after it was taken off stays there. On a
-  live system what was installed is gone at power-off, like every other
-  file.
+* **Programs**: sixteen at once, twelve of them with a window, each with a
+  quarter of the machine's memory at most (127.5 MiB of 512). There are no
+  shared libraries: every program carries its own copy of the SDK, the font
+  and the controls, which is why the smallest one with a window is a file of
+  143 KiB and the File Explorer one of 705 KiB, and why one that can fetch
+  over HTTPS has 1.1 MB more. There are two kinds of programs, those in
+  `/System/Apps` and all others, and no finer permissions: any program may
+  read every file but the seed of the random numbers and change everything
+  outside `/System` and `/Apps`. The id a program names is its own word;
+  nothing keeps two files from naming the same one. The system calls are a
+  stable interface from version 0.7 on (see "The promise" under [User
+  space](#user-space)); that covers a program that was built, not the
+  functions of the SDK, which may change for whoever builds one again.
+* **Installing**: a package is not compressed and not signed. Its sums show
+  that it arrived as it was made, not who made it. There are no dependencies
+  between packages, no updates from a network (nothing fetches a package), and
+  one installation at a time. A program that is replaced or taken off while it
+  runs goes on running until it is closed, and what it stores in its branch of
+  the registry after it was taken off stays there. On a live system what was
+  installed is gone at power-off, like every other file.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
 * **Two repositories, held together by a name and a number.** The system
@@ -4762,20 +5071,26 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   `scripts/apps-commit.txt`, by hand: a number that was not raised makes
   a release with older programs than the ones `main` was tested with, and
   the CI of the tag says so in a notice and goes on.
-* **Desktop**: twelve windows at most. There is one font, and one size of it
-  is used. Of the look, the theme (light or dark), the accent and the colour
-  of the desktop can be changed; there is no wallpaper. The icons on the
-  desktop stand in the cells of a grid, and nowhere between two cells. A
-  window takes a half or a quarter of the screen, and no other part; two
-  windows beside each other do not change their size together. A window that
-  is moved or resized shows its contents all the time, which costs more on a
-  slow machine than an outline would. The clipboard holds one thing, text or
-  the names of files, and is empty after a restart.
+* **Desktop**: twelve programs with a window at most, and 24 windows that they
+  open besides, eight in one program. No program of the system opens a second
+  one yet. Questions are still painted inside the window they belong to, and
+  while one waits for its answer the other windows of that program wait too.
+  With a button for each window, those there is no room for have none, and
+  Alt+Tab leads to them. There is one font, and one size of it is used. Of the
+  look, the theme (light or dark), the accent and the colour of the desktop
+  can be changed; there is no wallpaper. The icons on the desktop stand in the
+  cells of a grid, and nowhere between two cells. A window takes a half or a
+  quarter of the screen, and no other part; two windows beside each other do
+  not change their size together. A window that is moved or resized shows its
+  contents all the time, which costs more on a slow machine than an outline
+  would. The clipboard holds one thing, text or the names of files, and is
+  empty after a restart.
 * **Language**: English and Italian. In Italian the Command Prompt and the
   Task Manager still speak English (see "The language" under [The
   registry](#the-registry)). Before the desktop is there, and while the
-  computer shuts down, what shows is the log, which is English. A program in
-  Italian takes a quarter of a megabyte more memory than in English.
+  computer shuts down, what shows is the log, which is English; only the
+  choices of a start are in the language that was chosen. A program in Italian
+  takes a quarter of a megabyte more memory than in English.
 * **Notifications**: text, and one thing a click does; no buttons, no sound.
   The list is empty after a restart. *Do not disturb* is for all programs or
   for none.
@@ -4835,15 +5150,20 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   of a volume that is marked as clean shows only when something is read
   there.
 * **File system**: FAT32 only (not FAT12, FAT16 or exFAT), one volume, found
-  by the partition name `DuffOS` in a GPT. A file can have any name when it
-  is created here that the layout of the keyboard can type; the
-  Latin letters of Europe are shown, and other characters as `?`. Time
-  stamps are what the clock showed, in local time (see **Time** below). A
-  power cut can lose what was changed in the last seconds (see "What a power
-  cut costs" under [Drivers and services](#drivers-and-services)), except
-  for what was saved in Notepad, set in the registry, or asked for with
-  `sync`; the volume itself stays consistent and is checked at the next
-  boot. That is as true as what a disk says about its cache.
+  by the partition name `DuffOS` in a GPT. A file can have any name when it is
+  created here that the layout of the keyboard can type; the Latin letters of
+  Europe are shown, and other characters as `?`. The one that is to follow it,
+  DuffFS, with a journal, checksums and a repair of its own, is written
+  (`crates/fs/src/duff`, [`docs/DUFFFS.md`](docs/DUFFFS.md)), and **neither the kernel nor the
+  build tool uses it yet**: no volume can be made with it, checked or repaired
+  by a command, here or on the build machine. A volume of it cannot be made
+  larger or smaller, and the contents of files have no checksum. Time stamps
+  are what the clock showed, in local time (see **Time** below). A power cut
+  can lose what was changed in the last seconds (see "What a power cut costs"
+  under [Drivers and services](#drivers-and-services)), except for what was
+  saved in Notepad, set in the registry, or asked for with `sync`; the volume
+  itself stays consistent and is checked at the next boot. That is as true as
+  what a disk says about its cache.
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
   medium. The disk in memory has a fixed size of 40 MiB. The machine needs
@@ -4872,6 +5192,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   error that stops the kernel is kept on a SATA or an NVMe disk and nowhere
   else, and not when it happens before the volume is mounted; a computer that
   stands still without such an error leaves nothing.
+* **The start**: there is no boot manager. The choices of a start (see [Safe
+  mode](#safe-mode)) are shown by the kernel itself, so they cannot offer an
+  earlier version of the system or another system, and a kernel that does not
+  start shows none. There is no program for putting things right: safe mode is
+  the usual system with less in it. A key that went down less than half a
+  second before the kernel looks can be missed.
+* **Disks as such**: no program that a user has does anything with them yet.
+  The sectors that no mounted volume has, the partition table and the boot
+  files among them, can be claimed also on the disk the system runs from.
 * **Secure Boot**: the kernel is not signed, so a computer with Secure Boot
   does not start it.
 * **Settings**: a live system from the ISO image keeps its settings only
@@ -4881,31 +5210,39 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   address space; what the kernel keeps for it, the pixels of its window
   above all, is not counted. The tasks of the system cannot be ended.
 * **Memory**: running out of kernel memory is a fatal error (panic screen).
-  Under QEMU's firmware, at 1280x800, DuffOS needs 76 MiB of RAM for the
-  icons of the desktop and two programs at work (a File Explorer and a
-  Command Prompt), and 73 MiB for the icons and one program. That is 6 MiB
-  more than 0.4 needed: the icons are drawn by a program now, and the kernel
-  keeps the picture of the background as it keeps the picture of every
-  window, which is 3.7 MiB at this size. (The one program ran with 72 MiB up
-  to 0.5; the network made the kernel a third of a megabyte larger.) With 72
-  MiB the icons are there and a program that is opened gives up for want of
-  memory. With 64 MiB the desktop comes up plain: a notice says that the
-  icons cannot be shown, a program that is asked for gets the notice that
-  there is not enough memory, and *Shut down* in the Menu works. With 53 MiB
-  or less the start ends with a line that says what is missing. In VMware it
-  was run with 128 MB and 512 MB. (All these numbers are those of 0.6.0. The
-  kernel is about 890 KiB larger since, and the programs have grown, too. It
-  was not measured again on the computer these numbers are from; on another
-  one five of the scenarios for it, with 51, 52, 53, 64 and 73 MiB, failed
-  before phase 7 began and do now, because its QEMU brings another firmware,
-  which takes more for itself.) 128 MiB or more is recommended. Memory used
-  by the firmware's boot services is not reclaimed.
-* **Shell**: no pipes, no wildcards, no variables, no copy or move command
-  (`cat a > b` copies a file); output redirection only. `cat file > file`
-  empties the file, as in other shells. A command line is at most 512
-  characters long. While a command runs, at most 64 keys are kept. A
-  program that is started at the prompt holds the prompt until it ends;
-  nothing runs in the background.
+  Under QEMU's firmware, at 1280x800, DuffOS needs 76 MiB of RAM for the icons
+  of the desktop and two programs at work (a File Explorer and a Command
+  Prompt), and 73 MiB for the icons and one program. That is 6 MiB more than
+  0.4 needed: the icons are drawn by a program now, and the kernel keeps the
+  picture of the background as it keeps the picture of every window, which is
+  3.7 MiB at this size. (The one program ran with 72 MiB up to 0.5; the
+  network made the kernel a third of a megabyte larger.) With 72 MiB the icons
+  are there and a program that is opened gives up for want of memory. With 64
+  MiB the desktop comes up plain: a notice says that the icons cannot be
+  shown, a program that is asked for gets the notice that there is not enough
+  memory, and *Shut down* in the Menu works. With 53 MiB or less the start
+  ends with a line that says what is missing. In VMware it was run with 128 MB
+  and 512 MB. (All these numbers are those of 0.6.0. The kernel is more than a
+  megabyte larger since, and the programs have grown, too. It was not measured
+  again on the computer these numbers are from; on another one five of the
+  scenarios for it, with 51, 52, 53, 64 and 73 MiB, failed before phase 7
+  began and do now, because its QEMU brings another firmware, which takes more
+  for itself.) 128 MiB or more is recommended. Memory used by the firmware's
+  boot services is not reclaimed.
+* **Shell**: nothing runs in the background (no `&`, no `jobs`), and a program
+  that is started at the prompt holds the prompt until it ends. The commands
+  of a pipeline run one after the other. A program can write into a `|` or a
+  file and cannot be given anything to read, and it is not told the variables,
+  which reach scripts only. Of the language there are no lists, no `local` and
+  no `getopts`. `zip` and `unzip` wait for the program that does the work.
+  `mv` does not lead to another volume, of which there is none, and `cp` gives
+  a copy the time of now. A line that is typed is at most 512 characters long,
+  a script a mebibyte, and what one command writes for the next 16 MiB; the
+  shell stops with a sentence before it takes more than a quarter of the
+  memory a program may have. While a command runs, at most 64 keys are kept.
+  `cat file > file` empties the file, as in other shells. Whoever can write
+  `/Home/.profile` has the prompt, a program of the system, do what it says:
+  every program can.
 * **Power**: the power button is not handled (it needs AML, and the
   interpreter in `crates/aml` is not used yet). After a panic the machine has
   to be switched off by hand.
