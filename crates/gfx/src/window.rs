@@ -100,6 +100,9 @@ pub enum WindowEvent {
     /// everything again (and by giving up a drag or a name that is being
     /// typed, where it does that when its window has another size).
     Appearance,
+    /// Another thread of the program has something to say to the one that
+    /// looks after the window (`Poster::post` of the SDK): this value.
+    Posted(u64),
 }
 
 /// The shape of the pointer over a client area.
@@ -156,6 +159,7 @@ const KIND_DRAG_END: u32 = 15;
 const KIND_AGAIN: u32 = 16;
 // The numbers after these are given out in the crate `duffos-abi`.
 const KIND_APPEARANCE: u32 = event::APPEARANCE;
+const KIND_POSTED: u32 = event::POSTED;
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.
@@ -343,6 +347,9 @@ impl WindowEvent {
             WindowEvent::DragEnd { taken } => [KIND_DRAG_END, taken as u32, 0, 0, 0, 0],
             WindowEvent::Again => [KIND_AGAIN, 0, 0, 0, 0, 0],
             WindowEvent::Appearance => [KIND_APPEARANCE, 0, 0, 0, 0, 0],
+            WindowEvent::Posted(value) => {
+                [KIND_POSTED, value as u32, 0, 0, 0, (value >> 32) as u32]
+            }
         }
     }
 
@@ -405,6 +412,7 @@ impl WindowEvent {
             KIND_DRAG_END => WindowEvent::DragEnd { taken: first != 0 },
             KIND_AGAIN => WindowEvent::Again,
             KIND_APPEARANCE => WindowEvent::Appearance,
+            KIND_POSTED => WindowEvent::Posted(u64::from(last) << 32 | u64::from(first)),
             _ => return None,
         })
     }
@@ -533,6 +541,8 @@ mod tests {
             WindowEvent::DragEnd { taken: false },
             WindowEvent::Again,
             WindowEvent::Appearance,
+            WindowEvent::Posted(0),
+            WindowEvent::Posted(u64::MAX - 5),
         ];
         for named in NAMED_KEYS {
             events.push(key(named, None, true, none));
@@ -546,7 +556,7 @@ mod tests {
     #[test]
     fn numbers_that_stand_for_nothing_are_no_event() {
         assert_eq!(WindowEvent::from_record(&[0, 0, 0, 0, 0, 0]), None);
-        assert_eq!(WindowEvent::from_record(&[18, 0, 0, 0, 0, 0]), None);
+        assert_eq!(WindowEvent::from_record(&[20, 0, 0, 0, 0, 0]), None);
         assert_eq!(WindowEvent::from_record(&[u32::MAX; 6]), None);
         // A key of no group, a named key behind the last one, a character
         // that is none, a function key that does not fit.
@@ -627,6 +637,7 @@ mod tests {
             [15, 0, 0, 0, 0, 0]
         );
         assert_eq!(WindowEvent::Appearance.to_record(), [17, 0, 0, 0, 0, 0]);
+        assert_eq!(WindowEvent::Posted(0x1_0000_0002).to_record(), [18, 2, 0, 0, 0, 1]);
     }
 
     #[test]

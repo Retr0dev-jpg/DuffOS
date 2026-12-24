@@ -24,6 +24,31 @@ pub struct WindowInfo {
 // `plain_structures_have_no_gaps` adds them up.
 unsafe impl Plain for WindowInfo {}
 
+/// What a window is to be like that a program opens while it runs, for
+/// [`crate::call::WINDOW_OPEN`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct WindowSpec {
+    /// The address of what the title bar is to say. An empty text stands for the
+    /// name of the program.
+    pub title: u64,
+    /// The length of that text.
+    pub title_len: u32,
+    /// [`window::OPEN_TOOL`] or nothing.
+    pub flags: u32,
+    /// Width and height of the client area, in pixels. A window is no larger than
+    /// the screen has room for.
+    pub width: u32,
+    pub height: u32,
+    /// The smallest client area the program can work with; zeros leave that to the
+    /// system.
+    pub min_width: u32,
+    pub min_height: u32,
+}
+
+// SAFETY: as above.
+unsafe impl Plain for WindowSpec {}
+
 /// How the user wants things to look, as [`crate::call::APPEARANCE`] writes
 /// it. More may follow behind these fields one day: a program is given as much
 /// of it as it has room for.
@@ -89,6 +114,18 @@ pub mod window {
     pub const CLOSE_PROMPTING: u64 = 2;
     /// The user decided to keep the window open.
     pub const CLOSE_DECLINED: u64 = 3;
+
+    /// Among the flags of a [`super::WindowSpec`]: the window is a tool of the one
+    /// that the program has from its start. It has no button on the taskbar, stays
+    /// in front of that window, and leaves the screen with it.
+    pub const OPEN_TOOL: u32 = 1;
+
+    /// Windows a program can have open at the same time, the one from its start
+    /// among them.
+    pub const MAX_WINDOWS: usize = 8;
+    /// Values that can wait in a window at the same time after
+    /// [`crate::call::WINDOW_POST`].
+    pub const MAX_POSTED: usize = 32;
 }
 
 /// What has happened to a window: the first of the numbers
@@ -102,7 +139,8 @@ pub mod event {
     pub const APPEARANCE: u32 = 17;
     /// A thread of the program has something to say to the one that looks
     /// after the window: the value it passed to
-    /// [`crate::call::WINDOW_POST`].
+    /// [`crate::call::WINDOW_POST`], its lower half in the second of the six
+    /// numbers and its upper half in the last.
     pub const POSTED: u32 = 18;
     /// The user pressed a key for the program that plays something: play or
     /// pause, the next one, the one before, stop.

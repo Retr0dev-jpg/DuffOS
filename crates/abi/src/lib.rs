@@ -7,9 +7,10 @@
 //! # How a program calls the kernel
 //!
 //! A system call is the software interrupt [`SYSCALL_VECTOR`]. The number of
-//! the call ([`call`]) is in `rax`, up to six arguments are in `rdi`, `rsi`,
-//! `rdx`, `r10`, `r8` and `r9`. The answer comes back in `rax`; every other
-//! register is as it was. An answer that is not negative is the result; a
+//! the call ([`call`]) is in the lower half of `rax`, up to six arguments are in
+//! `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`. The upper half of `rax` is zero, but
+//! for the calls about a window, where it can say about which. The answer comes
+//! back in `rax`; every other register is as it was. An answer that is not negative is the result; a
 //! negative one is an [`Error`] with its sign turned ([`decode`]).
 //!
 //! Text is a pointer and a length, in UTF-8, never ended by a zero. The
@@ -133,6 +134,7 @@ mod tests {
         assert_eq!(size_of::<VolumeInfo>(), 2 * 8 + 2 * 4 + 32);
         assert_eq!(size_of::<ExitInfo>(), 4 * 4 + 160);
         assert_eq!(size_of::<WindowInfo>(), 4 * 4 + 8);
+        assert_eq!(size_of::<WindowSpec>(), 8 + 6 * 4);
         assert_eq!(size_of::<Appearance>(), 4 * 4 + 16);
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
         assert_eq!(size_of::<SystemState>(), 2 * 4);

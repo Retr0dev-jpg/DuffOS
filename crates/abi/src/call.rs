@@ -124,6 +124,15 @@ pub const REGISTRY_WATCH: u64 = 52;
 // program that has none. (`window = desktop` asks for the background
 // of the screen in place of a window; the system gives it to one
 // program of its own.)
+//
+// A program can open more windows ([`WINDOW_OPEN`]). The calls whose names begin
+// with `WINDOW_` and `DRAG_` are about one window, and since version 2 of the
+// contract the upper half of `rax` says about which: its number, or zero for the
+// one the program has from its start, its main window. A number that is not that
+// of a window of the program is [`super::Error::NoWindow`]. In every other call,
+// and in those that name a window among their arguments or none at all
+// ([`WINDOW_RAISE`], [`WINDOW_ASKED`], [`WINDOW_OPEN`], [`WINDOW_EVENT_ANY`]),
+// something in the upper half is [`super::Error::BadCall`].
 
 /// `(*mut WindowInfo)`: the window of the program as it is now.
 pub const WINDOW_INFO: u64 = 64;
@@ -276,7 +285,8 @@ pub const TEST_KERNEL: u64 = 97;
 // and answers [`super::Error::TimedOut`] after that. It ends early,
 // with [`super::Error::Interrupted`], when its program is being ended,
 // and for a program with a window also when Ctrl+C or a request to
-// close the window waits among its events (which stay there).
+// close the window waits among the events of its main window (which stay
+// there).
 
 /// `(buffer for a NetInfo)`: the state of the network: the adapter,
 /// the cable, the address and who gave it, what went over the cable.
@@ -503,18 +513,25 @@ pub const POLL: u64 = 187;
 // calls for windows name the one they mean in the upper half of `rax`; zero
 // stands for the window a program has from its start.
 
-/// `(address of a record, its length)`: opens another window for the program.
-/// Answers its number.
+/// `(address of a [`super::WindowSpec`], its length)`: opens another window for
+/// the program, in front of the others. Answers its number. For a program whose
+/// note asks for no window, the first one that it opens becomes its main window,
+/// as if the note had asked for it. [`super::Error::TooManyWindows`] if the
+/// program has [`super::window::MAX_WINDOWS`], or if all programs together have as
+/// many as the screen takes.
 pub const WINDOW_OPEN: u64 = 192;
-/// `()`: closes the window named, which cannot be the one the program has
-/// from its start.
+/// `()`: closes the window named. The main window cannot be closed
+/// ([`super::Error::BadArgument`]): it goes with the program, and the others go
+/// with it.
 pub const WINDOW_CLOSE: u64 = 193;
 /// `(*mut [u8; 24], milliseconds)`: like [`WINDOW_EVENT`], for all windows of
-/// the program. Answers the number of the window the event is about.
+/// the program: what has happened first comes first, whichever it has happened to.
+/// Answers the number of the window the event is about.
 pub const WINDOW_EVENT_ANY: u64 = 194;
 /// `(value)`: puts [`super::event::POSTED`] with this value among the events
 /// of the window named: that is how a thread tells the one that looks after
-/// the window that it is done.
+/// the window that it is done. No value gets lost:
+/// [`super::Error::Busy`] if [`super::window::MAX_POSTED`] wait there already.
 pub const WINDOW_POST: u64 = 195;
 /// `(*mut Appearance, its length)`: how the user wants things to look: how
 /// large, light or dark, with which colour, in which language. Writes as much

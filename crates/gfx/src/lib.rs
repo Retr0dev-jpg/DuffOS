@@ -24,6 +24,8 @@
 //!   panel is made of.
 //! * [`window`]: what happens to a window, as its program is told, and how
 //!   that crosses the border between the kernel and a program.
+//! * [`inbox`]: what of that waits for the program, and what is given up if it
+//!   does not keep up.
 //! * [`menu`]: the items of a menu, which a program hands to the desktop.
 //!
 //! Whole numbers only: the kernel does not use floating point, and most programs
@@ -40,6 +42,7 @@ mod extra;
 pub mod font;
 pub mod grid;
 pub mod icons;
+pub mod inbox;
 pub mod menu;
 mod once;
 pub mod painter;
