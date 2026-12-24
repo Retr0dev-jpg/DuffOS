@@ -9,7 +9,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::FsError;
+use crate::{FsError, VolumeKind};
 use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::u16_at;
 use crate::fat32::bpb::{self, Geometry};
@@ -117,6 +117,30 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     }
     let empty = head.iter().chain(&sector).all(|&byte| byte == 0);
     Ok(if empty { Content::Empty } else { Content::Unknown })
+}
+
+/// Says which of the file systems of DuffOS the volume on `device` is to be
+/// opened with. What is there counts; `declared`, which the type of the
+/// partition says, only where nothing can be made out: then the one that
+/// should be there says best what is wrong.
+///
+/// A volume that is declared to be FAT32 is not taken for DuffFS because of the
+/// copy at its end alone. That can be what an older volume has left. If the
+/// boot sectors are damaged as well, somebody may still save what is there, but
+/// not from a volume that was repaired as if it were DuffFS.
+pub fn kind_to_open<D: BlockDevice>(device: &mut D, declared: VolumeKind) -> VolumeKind {
+    match look(device) {
+        Ok(Content::Fat32) => VolumeKind::Fat32,
+        Ok(Content::Duff) if declared == VolumeKind::Fat32 => {
+            let mut first = [0u8; SECTOR_SIZE];
+            match device.read(0, &mut first) {
+                Ok(()) if has(&first, DUFF_MARK_OFFSET, DUFF_MARK) => VolumeKind::Duff,
+                _ => VolumeKind::Fat32,
+            }
+        }
+        Ok(Content::Duff) => VolumeKind::Duff,
+        _ => declared,
+    }
 }
 
 /// Whether `mark` stands at `offset`.
@@ -299,6 +323,22 @@ mod tests {
         // sectors, which are 2,500 blocks.
         assert_eq!(seen(&[(2499 * 4096 + 4, b"DUFFFS01")]), Content::Duff);
         assert_eq!(look(&mut with(20_007, &[(2499 * 4096 + 4, b"DUFFFS01")])), Ok(Content::Duff));
+    }
+
+    #[test]
+    fn what_is_there_says_how_to_open_it() {
+        use VolumeKind::{Duff, Fat32};
+        let kind = |marks: &[(usize, &[u8])], declared| kind_to_open(&mut with(SECTORS, marks), declared);
+        let fat32 = bpb::tests::boot_sector(SECTORS as u32, 1);
+        let copy = 2499 * 4096 + 4;
+        for declared in [Fat32, Duff] {
+            assert_eq!(kind(&[(0, &fat32)], declared), Fat32);
+            assert_eq!(kind(&[(0, &fat32), (copy, b"DUFFFS01")], declared), Fat32);
+            assert_eq!(kind(&[(4, b"DUFFFS01")], declared), Duff);
+            assert_eq!(kind(&[(copy, b"DUFFFS01")], declared), declared);
+            assert_eq!(kind(&[(3, b"NTFS    ")], declared), declared);
+            assert_eq!(kind(&[], declared), declared);
+        }
     }
 
     #[test]

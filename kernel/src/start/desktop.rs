@@ -160,7 +160,7 @@ pub fn start_desktop() -> Option<TaskId> {
     };
     // Before anything is made that has words in it.
     lang::start();
-    super::storage::tell_of_the_repair();
+    super::root::tell_the_user();
     crash::tell_of_the_report();
     let Some(desktop) = Desktop::new(fb) else {
         log_fail!(

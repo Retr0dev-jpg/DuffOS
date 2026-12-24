@@ -41,7 +41,7 @@ use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use duffos_boot::runtime::{self, Access, HEAD_BYTES, Kind, Layout};
 use duffos_boot::variables::MAX_BYTES;
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FsError, WriteMode};
 use duffos_lang::{Plain, Say, Speaker, say};
 use uefi::runtime::{ResetType, VariableAttributes, VariableVendor};
 use uefi::{Guid, Status, guid};

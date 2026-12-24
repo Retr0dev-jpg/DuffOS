@@ -16,13 +16,14 @@
 //! that fails is the last one; the last room on the volume belongs to others;
 //! and each time the volume is left marked as clean, if it was before.
 //!
-//! On a live medium there is no file: its volume is in memory as well.
+//! On a live medium there is no file: its volume is in memory as well. Nor is
+//! there one on a volume that can only be read.
 
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_fs::disk::Place as DiskPlace;
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FsError, WriteMode};
 use duffos_kcore::logfile::{Schedule, Sheet, Word};
 use duffos_kcore::logring::Place;
 
@@ -93,6 +94,10 @@ impl LogFile {
     pub fn start(disk: DiskRef) -> Option<Self> {
         if *disk.place() == DiskPlace::Memory {
             log_info!("The log is not written to a file: / is in memory only");
+            return None;
+        }
+        if fs::only_to_read().is_some() {
+            log_info!("The log is not written to a file: nothing can be changed on /");
             return None;
         }
         let mut piece = Vec::new();

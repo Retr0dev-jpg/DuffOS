@@ -207,6 +207,21 @@ impl<D: BlockDevice> Duff<D> {
         self.journal.flags & (NEEDS_CHECK | IN_REPAIR) != 0
     }
 
+    /// Why nothing can be changed on the volume before it was repaired
+    /// ([`Self::check`]), if that is so.
+    pub fn wants_repair(&self) -> Option<&'static str> {
+        match self.read_only {
+            Some(FsError::Corrupt(why)) => Some(why),
+            _ => None,
+        }
+    }
+
+    /// Whether a newer version of DuffOS has made the volume, which this one can
+    /// read but neither change nor repair.
+    pub fn is_newer(&self) -> bool {
+        matches!(self.read_only, Some(FsError::Unsupported(_)))
+    }
+
     /// Whether a repair was begun and not finished, because the power went or the
     /// disk took no more writes. Whoever asked for it wants the rest of it too.
     pub fn is_in_repair(&self) -> bool {

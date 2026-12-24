@@ -13,27 +13,30 @@
 //! after a change and marks it as clean once nothing was changed for a while
 //! ([`duffos_fs::upkeep`] says when). Where the changes do not end, one of
 //! them does the syncing now and then.
+//!
+//! Which file system the volume has only its opening knows
+//! ([`crate::start`]), and [`quietly`], for which it makes a difference.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_desk::notices::Kind;
-use duffos_fs::block::{BlockError, Partition};
-use duffos_fs::fat32::Fat32;
+use duffos_fs::block::BlockError;
 use duffos_fs::upkeep::{self, Due, Room, Upkeep};
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, WriteMode};
+use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
 use duffos_lang::{locale, tf, tr};
 
-use crate::drivers::disk::{DiskRef, InUse};
+use crate::drivers::disk::InUse;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_info, log_warn, test_line};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time;
 
-/// The root volume: FAT32 on a partition of one of the disks.
-pub type RootVolume = Fat32<Partition<DiskRef>>;
+/// The root volume, whichever file system it has.
+pub type RootVolume = dyn FileSystem + Send;
 
 /// How long [`tick`] stays away from a volume that is in use at the moment,
 /// in milliseconds.
@@ -41,7 +44,7 @@ const BUSY_MS: u64 = 250;
 
 /// The root volume and what goes with it.
 pub struct Root {
-    pub volume: RootVolume,
+    pub volume: Box<RootVolume>,
     /// Keeps the sectors of the volume from being used by anybody else.
     _in_use: InUse,
     upkeep: Upkeep,
@@ -50,6 +53,9 @@ pub struct Root {
     pub syncs: u32,
     /// How often [`tick`] has marked it as clean as well.
     pub settles: u32,
+    /// Whether it is known that nothing can be changed on it. That can also
+    /// come later, when damage is found.
+    told_of_damage: bool,
 }
 
 static ROOT: Mutex<Option<Root>> = Mutex::new("root-volume", None);
@@ -74,7 +80,7 @@ pub fn clock() -> Timestamp {
 
 /// Makes `volume`, whose sectors are `in_use`, the root file system. Returns
 /// `false`, and leaves things as they are, if there already is one.
-pub fn set_root(volume: RootVolume, in_use: InUse) -> bool {
+pub fn set_root(volume: Box<RootVolume>, in_use: InUse) -> bool {
     let mut root = ROOT.lock();
     if root.is_some() {
         return false;
@@ -93,6 +99,8 @@ pub fn set_root(volume: RootVolume, in_use: InUse) -> bool {
         room: Room::new(),
         syncs: 0,
         settles: 0,
+        // Whoever has opened the volume has said so.
+        told_of_damage: health.read_only.is_some(),
     });
     true
 }
@@ -124,10 +132,28 @@ pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
+/// Why nothing can be changed on the root volume, if that is so.
+pub fn only_to_read() -> Option<&'static str> {
+    ROOT.lock().as_ref()?.volume.health().read_only
+}
+
+impl Root {
+    /// Whether damage was found on the volume that nobody was told of yet.
+    fn has_bad_news(&self) -> bool {
+        !self.told_of_damage && self.volume.health().read_only.is_some()
+    }
+}
+
 fn read_only<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
-    let mut root = ROOT.lock();
-    let root = root.as_mut().ok_or(FsError::NotMounted)?;
-    f(&mut root.volume)
+    let (result, wake) = {
+        let mut root = ROOT.lock();
+        let root = root.as_mut().ok_or(FsError::NotMounted)?;
+        (f(&mut *root.volume), root.has_bad_news())
+    };
+    if wake {
+        task::wake_soon(TaskId::KERNEL);
+    }
+    result
 }
 
 fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
@@ -137,13 +163,14 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
     let result = match ROOT.lock().as_mut() {
         Some(root) => {
             let was_marked = root.volume.health().marked;
-            let result = f(&mut root.volume);
+            let result = f(&mut *root.volume);
             let health = root.volume.health();
+            wake = root.has_bad_news();
             // One that failed may have got no further than the mark, which
             // is on the medium at once and has to go again.
             if health.unsynced || health.marked != was_marked {
                 let now = time::uptime_ms();
-                wake = root.upkeep.changed(now);
+                wake |= root.upkeep.changed(now);
                 // Between changes that follow one another closely `tick` may
                 // never find the volume free. The one that has waited for
                 // too long is synced along with this one then.
@@ -166,10 +193,14 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
 /// at its folders: [`generation`] stays as it is, or every File Explorer would
 /// read its folder again. For the log on the disk, which nobody asks for.
 ///
-/// The change is on the medium afterwards. The volume is marked as clean again
-/// if it was before; else there are other changes, which are looked after as
-/// if this one had not come. `None` if the volume is in use for longer than
-/// `timeout_ms` milliseconds.
+/// The change is on the medium afterwards, and the volume as clean as it was
+/// before. FAT32 has a mark for that, which is taken away again if it was not
+/// there; else there are other changes, which are looked after as if this one
+/// had not come. DuffFS has none: what is synced is safe in its journal, and
+/// stays there until there is another reason to empty that. To empty it each
+/// time would take four more writes for every line of the log.
+///
+/// `None` if the volume is in use for longer than `timeout_ms` milliseconds.
 pub fn quietly(
     timeout_ms: u64,
     f: impl FnOnce(&mut RootVolume) -> Result<(), FsError>,
@@ -179,13 +210,14 @@ pub fn quietly(
         return Some(Err(FsError::NotMounted));
     };
     let was_marked = root.volume.health().marked;
-    let result = f(&mut root.volume);
+    let result = f(&mut *root.volume);
     let health = root.volume.health();
     if !health.unsynced && health.marked == was_marked {
         return Some(result);
     }
     // After a failure the disk is given the time that [`tick`] gives it.
-    let result = result.and_then(|()| write_out(root, !was_marked));
+    let settle = root.volume.kind() == VolumeKind::Fat32 && !was_marked;
+    let result = result.and_then(|()| write_out(root, settle));
     if result.is_err() {
         // What it has left behind is a change like any other. Nobody else may
         // have made one: a volume can also have the mark because it has to be
@@ -235,6 +267,9 @@ pub fn sync() -> Result<(), FsError> {
 /// is in use is not waited for. Whoever changes something while nothing was
 /// to come wakes that task.
 pub fn tick() -> Option<u64> {
+    if let Some(damage) = take_bad_news() {
+        tell_of_damage(damage);
+    }
     let mut nearly_full = None;
     {
         let Some(mut root) = ROOT.try_lock() else {
@@ -249,7 +284,7 @@ pub fn tick() -> Option<u64> {
         };
         if write_out(root, settle).is_ok() {
             root.syncs += 1;
-            if settle && !root.volume.is_marked_dirty() {
+            if settle && !root.volume.health().marked {
                 root.settles += 1;
                 test_line!("fs", "/ is marked as clean");
             }
@@ -267,6 +302,25 @@ pub fn tick() -> Option<u64> {
     // for one of its other things was heard by the driver, if by anybody. So
     // the task looks at everything once more before it waits.
     Some(0)
+}
+
+/// What was found to be damaged on the root volume, once. Nothing if the volume is
+/// in use: [`tick`] comes back then.
+fn take_bad_news() -> Option<&'static str> {
+    let mut root = ROOT.try_lock()?;
+    let root = root.as_mut().filter(|root| root.has_bad_news())?;
+    root.told_of_damage = true;
+    root.volume.health().read_only
+}
+
+/// Tells the user why nothing can be saved any more. The next start repairs the
+/// volume, for it says of itself now that it is damaged.
+fn tell_of_damage(damage: &str) {
+    log_warn!("Root file system — it is damaged ({damage}): nothing can be changed on it until the next start, which repairs it");
+    desktop::notify_as(Kind::Problem, Notification {
+        title: tr("The disk is damaged"),
+        text: tr("Nothing can be saved until DuffOS has repaired it. Restart the computer."),
+    });
 }
 
 /// Tells the user that there is little room left on the root volume.

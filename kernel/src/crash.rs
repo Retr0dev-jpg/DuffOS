@@ -33,7 +33,7 @@ use duffos_desk::notices::Kind;
 use duffos_fs::crc::Crc32;
 use duffos_fs::disk::{Disk, Place};
 use duffos_fs::report::{self, Found, NotWritten, Report, Room, Writer};
-use duffos_fs::{FileSystem, Timestamp};
+use duffos_fs::Timestamp;
 use duffos_lang::tr;
 
 use crate::drivers::disk::{DiskRef, OutOfReach};
@@ -202,6 +202,13 @@ pub fn start(disk: DiskRef, first: u64) {
     if *disk.place() == Place::Memory {
         STATE.store(IN_MEMORY, Ordering::Release);
         log_info!("The report of a panic will not be saved: / is in memory only");
+        return;
+    }
+    // A volume that is damaged or that a newer version has made is not written to
+    // past its file system either.
+    if fs::only_to_read().is_some() {
+        STATE.store(NO_FILE, Ordering::Release);
+        log_info!("The report of a panic will not be saved: nothing can be changed on /");
         return;
     }
     let works = matches!(disk.place(), Place::Sata { .. } | Place::Nvme { .. });

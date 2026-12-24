@@ -15,7 +15,6 @@ use alloc::string::String;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU8, Ordering};
 
-use duffos_fs::FileSystem;
 use duffos_kcore::acpi::{Fadt, SleepType};
 
 use crate::acpi::{self, interpreter, registers};
@@ -316,8 +315,11 @@ fn stop_storage(action: Action) {
                 Err(error) => log_fail!("Writing cached file system data of / — {error}"),
             }
             match volume.unmount() {
-                Ok(()) if volume.is_marked_dirty() => {
+                Ok(()) if volume.health().marked => {
                     log_warn!("Unmounted / — the volume stays marked for checking");
+                }
+                Ok(()) if volume.health().read_only.is_some() => {
+                    log_ok!("Unmounted / (nothing was changed on it)");
                 }
                 Ok(()) => log_ok!("Unmounted / (volume marked clean)"),
                 Err(error) => log_fail!("Unmounting / — {error}"),

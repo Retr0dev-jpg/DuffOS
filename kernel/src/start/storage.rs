@@ -4,23 +4,19 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
-use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
-use duffos_fs::fat32::{Fat32, Rescue};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
-use duffos_fs::{FileSystem, FsError, upkeep};
+use duffos_fs::{FsError, upkeep};
 use duffos_kcore::nvme::MOST_NAMESPACES;
-use duffos_lang::tr;
 
+use super::root;
 use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
-use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
@@ -300,7 +296,10 @@ fn find_root_partition() -> Option<RootPartition> {
                 Mib(partition.sectors() * SECTOR_SIZE as u64),
                 partition.first_lba
             );
-            if partition.type_guid != Guid::BASIC_DATA || partition.name != ROOT_PARTITION_NAME {
+            // The one is the type of FAT32, the other one that of DuffFS. Which
+            // of them it is then says what is on it.
+            let may_be_root = [Guid::BASIC_DATA, Guid::DUFFOS_DATA].contains(&partition.type_guid);
+            if !may_be_root || partition.name != ROOT_PARTITION_NAME {
                 continue;
             }
             candidates.push(Candidate {
@@ -372,42 +371,6 @@ fn report_root(root: &Root, disk: usize, started_from: &Origin, origin_disk: Opt
     }
 }
 
-/// Whether the root volume, or the partition table in front of it, was damaged
-/// and is in order again.
-static REPAIRED: AtomicBool = AtomicBool::new(false);
-
-/// Tells the user that the disk was repaired, if it was. The language they have
-/// chosen stands on that very disk: so this is said once it is known, and not
-/// where the repair is made.
-pub fn tell_of_the_repair() {
-    if REPAIRED.swap(false, Ordering::Relaxed) {
-        desktop::notify_as(Kind::Warning, Notification {
-            title: tr("The disk was damaged and has been repaired"),
-            text: tr("Your files are still there. If this happens again, copy them to another disk."),
-        });
-    }
-}
-
-/// Says in the log what was damaged on the root file system and taken from its
-/// second copy. The result is whether everything is in order again.
-fn report_rescue(rescue: &Rescue) -> bool {
-    let done = match rescue.not_put_back {
-        None => String::from("was used and put in its place"),
-        Some(error) if rescue.boot_sector && rescue.fat => {
-            // The boot sector may be in its place already.
-            format!("is used, but not all is in its place: {error}")
-        }
-        Some(error) => format!("is used, but could not be put in its place: {error}"),
-    };
-    if rescue.boot_sector {
-        log_warn!("Root file system — its boot sector is damaged; the copy of it {done}");
-    }
-    if rescue.fat {
-        log_warn!("Root file system — its file allocation table is damaged; the second copy {done}");
-    }
-    rescue.not_put_back.is_none()
-}
-
 /// Puts the primary copy of the partition table of a disk in order again. The
 /// result is whether that is done.
 fn restore_partition_table(number: usize) -> bool {
@@ -441,66 +404,30 @@ pub fn mount_root_file_system() -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let (mut volume, rescue) = match Fat32::open(device, fs::clock) {
+    let opened = match root::open(device, partition.type_guid, first) {
         Ok(opened) => opened,
         Err(error) => {
             log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
             return None;
         }
     };
-
-    let mut repaired = rescue.is_some();
-    // Whether the disk has done what it was told, and whether nothing is damaged
-    // any more.
-    let mut disk_works = rescue.as_ref().is_none_or(report_rescue);
-    let mut sound = true;
-    if volume.was_dirty() {
-        if rescue.is_none() {
-            log_warn!("Root file system — it was not unmounted cleanly; checking it");
-        }
-        match volume.check() {
-            Ok(report) => {
-                if let Some(rescue) = &report.rescue {
-                    repaired = true;
-                    disk_works &= report_rescue(rescue);
-                }
-                sound = report.damage.is_none();
-                match report.damage {
-                    None => log_ok!(
-                        "Checked root file system ({} files, {} folders; freed {} lost clusters, cleared {} stray name entries, removed {} names left by renaming, repaired {} FAT sectors)",
-                        report.files,
-                        report.folders,
-                        report.reclaimed_clusters,
-                        report.orphaned_slots,
-                        report.second_names,
-                        report.mirrored_sectors
-                    ),
-                    Some(damage) => log_warn!(
-                        "Root file system check — {damage}; nothing was repaired and the volume stays marked for checking"
-                    ),
-                }
-            }
-            Err(error) => {
-                disk_works = false;
-                log_fail!("Root file system check — {error}");
-            }
-        }
-    }
     // The table has led to a volume, so it is right. A disk that fails is not
     // written to more than it has to be.
-    if from_backup && disk_works {
-        repaired = true;
-        sound &= restore_partition_table(number);
+    let is_table_right = !(from_backup && opened.disk_works) || restore_partition_table(number);
+    if (from_backup || opened.was_damaged) && opened.disk_works && opened.is_sound && is_table_right {
+        root::was_repaired();
     }
-    REPAIRED.store(repaired && sound && disk_works, Ordering::Relaxed);
+    let mut volume = opened.volume;
     match volume.info() {
         Ok(info) => log_ok!(
-            "Mounted FAT32 volume \"{}\" as / (disk {number}, partition {}; {} total, {} free, {}-byte clusters)",
+            "Mounted {} volume \"{}\" as / (disk {number}, partition {}; {} total, {} free, {}-byte {})",
+            opened.name,
             info.label,
             partition.number,
             Mib(info.total_bytes),
             Mib(info.free_bytes),
-            info.cluster_bytes
+            info.cluster_bytes,
+            opened.units
         ),
         Err(error) => log_warn!("Root file system — mounted, but its free space is unknown ({error})"),
     }

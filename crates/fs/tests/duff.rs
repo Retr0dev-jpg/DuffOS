@@ -1099,6 +1099,7 @@ fn a_volume_of_a_newer_version_is_not_changed() {
     let mut volume = Duff::mount(with_features(17), clock).unwrap();
     assert_eq!(read_all(&mut volume, "/in the log"), b"only there");
     assert!(volume.health().read_only.is_some() && !volume.health().marked);
+    assert_eq!((volume.is_newer(), volume.wants_repair()), (true, None));
     assert!(matches!(volume.write("/new", b"x", WriteMode::Replace), Err(FsError::Unsupported(_))));
     assert!(matches!(volume.overwrite("/in the log", 0, b"x"), Err(FsError::Unsupported(_))));
     assert_eq!((volume.sync(), volume.settle(), volume.unmount()), (Ok(()), Ok(()), Ok(())));
