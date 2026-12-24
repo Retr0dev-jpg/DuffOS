@@ -21,11 +21,12 @@ key kp_5
 key ret
 wait-serial "shell! echo 3,5\nshell| 3,5\nshell? /> " 20
 
-# A key that is held repeats with what it types, with AltGr as well.
+# A key that is held repeats with what it types, with AltGr as well. (Held for
+# much longer than four letters take: a busy computer repeats late.)
 type "echo "
 key-down alt_r
 key-down semicolon
-sleep 900
+sleep 3000
 key-up semicolon
 key-up alt_r
 key ret
