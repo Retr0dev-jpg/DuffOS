@@ -56,7 +56,7 @@ usb-unplug target
 wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
 wait-aside "[FAILED] /Volumes/STICK check — disk error (device is no longer connected)" 5
 wait-aside "[ INFO ] Volume STICK went with disk 1; everything on it was written" 10
-wait-serial "shell| check: STICK: there is no such volume" 20
+wait-serial "shell| check: STICK: disk error (device is no longer connected)" 20
 wait-serial "shell? /> " 20
 usb-plug target
 wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (" 30
@@ -67,7 +67,7 @@ sleep 1500
 usb-unplug target
 wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
 wait-aside "[FAILED] /Volumes/Data check — disk error (device is no longer connected)" 5
-wait-serial "shell| check: Data: there is no such volume" 20
+wait-serial "shell| check: Data: disk error (device is no longer connected)" 20
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60

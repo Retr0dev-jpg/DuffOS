@@ -1,6 +1,7 @@
 //! The commands about volumes, and what those for files do with two of them.
 
 use super::common::{ TestEnv, writes};
+use duffos_fs::block::BlockError;
 use duffos_fs::probe::Content;
 use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, words};
 use duffos_shell::{Env, ProgramRead, Shell, Volume};
@@ -18,6 +19,8 @@ struct Two {
     checking: u32,
     report: Option<String>,
     is_damaged: bool,
+    /// The stick is pulled out before the next check of it is over.
+    is_pulled_out: bool,
     /// What was asked for.
     calls: Vec<String>,
 }
@@ -32,6 +35,7 @@ impl Two {
             checking: 0,
             report: None,
             is_damaged: false,
+            is_pulled_out: false,
             calls: Vec::new(),
         }
     }
@@ -159,6 +163,9 @@ impl Env for Two {
         volumes.push(Volume { is_system: true, ..volume(8, "Disk 2 partition 1", None, Content::Fat32) });
         volumes.push(volume(9, "Disk 2 partition 2", None, Content::Ntfs));
         self.checking = self.checking.saturating_sub(1);
+        if self.is_pulled_out && self.checking == 1 {
+            (self.checking, self.is_gone) = (0, true);
+        }
         Ok(volumes)
     }
     fn open_volume(&mut self, id: u32) -> Result<(), FsError> {
@@ -188,6 +195,9 @@ impl Env for Two {
     }
     fn volume_report(&mut self, _: u32) -> Result<String, FsError> {
         assert_eq!(self.checking, 0, "the report was asked for too early");
+        if self.is_gone {
+            return Err(if self.is_pulled_out { FsError::Disk(BlockError::Removed) } else { FsError::NotFound });
+        }
         self.report.clone().ok_or(FsError::NotFound)
     }
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {
@@ -271,6 +281,12 @@ fn a_check_is_waited_for_and_its_report_printed() {
     assert!(two.checking > 0);
     assert_eq!(two.run(&mut shell, "check"), "check: missing name of a volume (usage: check [--repair] <name>)\n");
     assert_eq!(two.run(&mut shell, "check -r STICK"), "check: unknown option -r (usage: check [--repair] <name>)\n");
+    two.root.interrupt_after = None;
+    (two.checking, two.is_pulled_out) = (0, true);
+    assert_eq!(
+        two.run(&mut shell, "check STICK; echo $?"),
+        "check: STICK: disk error (device is no longer connected)\n1\n"
+    );
 }
 
 #[test]

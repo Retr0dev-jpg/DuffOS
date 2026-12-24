@@ -3,6 +3,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_fs::FsError;
 use duffos_lang::{Word, t, tr};
 
 use super::{Command, More, ended};
@@ -48,7 +49,12 @@ fn check(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
     loop {
         let now = all(output)?.into_iter().find(|other| other.id == volume.id);
         let Some(now) = now else {
-            return Err(failed(output, word, &Word(t!("there is no such volume"))));
+            // Somebody has closed it, or its disk was pulled out, and that the system knows.
+            let report = output.env().volume_report(volume.id);
+            return Err(match report {
+                Err(error @ FsError::Disk(_)) => failed(output, word, &error),
+                _ => failed(output, word, &Word(t!("there is no such volume"))),
+            });
         };
         if now.progress.is_none() {
             if now.is_damaged {
