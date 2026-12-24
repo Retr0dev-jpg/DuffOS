@@ -31,6 +31,11 @@ impl Row {
         self.names.len()
     }
 
+    /// Their names, in that order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().map(String::as_str)
+    }
+
     /// Where a file is, counted from 0. Capital and small letters are the same, as they
     /// are on the disk. If it is not there, where it would be.
     fn place(&self, name: &str) -> Result<usize, usize> {
@@ -75,7 +80,7 @@ mod tests {
     fn the_files_stand_in_the_order_of_the_list() {
         let row = row();
         assert_eq!(row.names, ["beach 10.jpg", "Beach 2.jpg", "Tree.PNG", "zebra.gif"]);
-        assert_eq!(row.count(), 4);
+        assert_eq!((row.count(), row.names().nth(1)), (4, Some("Beach 2.jpg")));
         assert_eq!((row.find("Tree.PNG"), row.find("TREE.png"), row.find("tree.jpg")), (Some(2), Some(2), None));
     }
 

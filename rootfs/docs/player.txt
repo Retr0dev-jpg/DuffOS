@@ -1,0 +1,54 @@
+Player
+======
+
+Player plays the files whose names end with
+
+  .mp3           what most music comes in
+  .flac          music that has lost nothing
+  .ogg, .oga     Ogg Vorbis
+  .wav           sound that is not packed
+
+Open one in the File Explorer, or start Player from the Menu and press
+"Open...". The other files of its folder come behind it, one after the
+other and without a gap, and the list in the middle of the window shows
+them. Files and folders that are dropped on the window are played in the
+place of these.
+
+Above the list is what the file says about itself: the title, who plays
+it, the album, and the cover if there is one in it. A file that says
+nothing has its name there. The knob below that is moved to another place
+in the song; the time at the left says where it is, the one at the right
+how long the song is.
+
+Below the list are, from the left: how loud Player is, beside whatever
+else is heard; the button for playing again, which goes from the whole
+list to this one song to nothing; and those for the song before, playing
+and stopping, and the next song. Player remembers how loud it was and
+what was played again.
+
+Keys
+
+  Space               stop for a while, or go on
+  Left, Right         five seconds back, five seconds forward
+  Ctrl+Left           the song before
+  Ctrl+Right          the next song
+  Up, Down            go through the list
+  Enter               play the song that is marked in the list
+  +, -                louder, softer
+  R                   play again: all, this one, nothing
+  Ctrl+O              open another file
+  F10                 the menu, as the right mouse button opens it
+
+The keys for music that many keyboards have work whatever window is in
+front: the program that has played something last is told. Closing the
+window ends the music.
+
+A file that cannot be played has a sign in the list, and the line below
+the list says what is wrong with it. In the middle of others it is passed
+over. A file that was cut off is played as far as it goes, and a damaged
+place in one is silent. Files that end with .m4a, .aac, .wma and .opus are
+kinds of sound that Player cannot play.
+
+On a computer without a device for sound the time goes on, and Player says
+that nothing is heard. How loud everything is, and what it comes out of, is
+in the taskbar; see desktop.txt.

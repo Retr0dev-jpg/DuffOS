@@ -48,6 +48,9 @@ Opening
   double-click a picture        shows it: files whose names end with ".bmp",
                                 ".png", ".jpg", ".jpeg" or ".gif"; see
                                 pictures.txt
+  double-click music            plays it: files whose names end with ".mp3",
+                                ".flac", ".ogg", ".oga" or ".wav"; see
+                                player.txt
   double-click an archive       shows what is in it. An archive is a file
                                 whose name ends with ".zip", ".tar",
                                 ".tar.gz", ".tgz" or ".gz"; see archive.txt

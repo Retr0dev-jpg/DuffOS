@@ -30,7 +30,7 @@ A window that holds work you have not saved asks before it closes.
 The taskbar
 
   Menu                    Notepad, File Explorer, Command Prompt,
-                          Calculator and the programs that were
+                          Calculator, Player and the programs that were
                           installed (see programs.txt); Settings, Task
                           Manager, Registry Editor; Restart, Shut down
   a button per program    click it to bring the window to the front;
@@ -105,7 +105,9 @@ Sound
 
   The keys for louder, softer and silent, on a keyboard that has them,
   work in every program. The volume shows for a moment, and a short
-  sound lets you hear it.
+  sound lets you hear it. So do the keys for music: play and pause, the
+  next song, the one before and stop. They are for the program that has
+  played something last; see player.txt.
 
   Headphones have a volume of their own, because they are at the ear.
   Whatever is plugged in is used by itself, until you choose something
@@ -291,6 +293,8 @@ Dragging
   Notepad                      the file is opened; see notepad.txt
   Pictures                     the picture is shown; see pictures.txt
   PDF Viewer                   the document is opened; see pdf.txt
+  Player                       the files, and those in the folders, are
+                               played; see player.txt
   Archive                      the files are put into the archive; see
                                archive.txt
   Command Prompt               the path is written at the prompt; see

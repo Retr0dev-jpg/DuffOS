@@ -266,9 +266,9 @@ Programs:
   not allowed to is ended by the system, and the prompt says why.
 
   The system knows Notepad, File Explorer, Command Prompt, Calculator,
-  Settings, Task Manager and Registry Editor. It knows another program
-  once the registry names its file under "system/programs/", with a name
-  of your choice (small letters, digits and "-"):
+  Player, Settings, Task Manager and Registry Editor. It knows another
+  program once the registry names its file under "system/programs/", with
+  a name of your choice (small letters, digits and "-"):
 
   reg set system/programs/peek = /samples/peek.app
 

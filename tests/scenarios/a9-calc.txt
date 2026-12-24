@@ -11,7 +11,7 @@ wait-log "desktop| focus desktop" 10
 # would choose from the Menu.
 mouse-to 1100 300
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Settings | " 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | " 10
 key down
 key down
 key down

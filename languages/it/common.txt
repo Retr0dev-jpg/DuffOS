@@ -7,6 +7,7 @@
 "File Explorer" = "Esplora file"
 "Command Prompt" = "Prompt dei comandi"
 "Calculator" = "Calcolatrice"
+"Player" = "Lettore"
 "Archive" = "Archivio"
 "Settings" = "Impostazioni"
 "Task Manager" = "Gestione attività"
@@ -66,6 +67,7 @@
 "Package" = "Pacchetto"
 "Shortcut" = "Collegamento"
 "Picture" = "Immagine"
+"Sound file" = "File audio"
 "ZIP archive" = "Archivio ZIP"
 "TAR archive" = "Archivio TAR"
 "GZ archive" = "Archivio GZ"
@@ -344,6 +346,33 @@
 "Line input" = "Ingresso di linea"
 "Digital" = "Uscita digitale"
 "Other" = "Altra uscita"
+
+# --- What is wrong with a file of pictures or of sound ------------------------------
+# What a picture has to do with it, Pictures says in brackets, behind "foto.png è
+# danneggiata e non si può mostrare". Player reads the covers of the songs with the
+# same words.
+
+"it is damaged ({why})" = "è danneggiato ({why})"
+
+# Why it is damaged.
+"it has no size" = "non ha dimensioni"
+"the data ends too early" = "i dati finiscono troppo presto"
+"the data contradicts itself" = "i dati si contraddicono"
+"its palette is missing" = "manca la tavolozza dei colori"
+"a checksum is wrong" = "una somma di controllo è sbagliata"
+
+# What kind of file it is, behind "Immagini non può mostrare questo tipo di file".
+"a BMP that is packed as OS/2 did it" = "un BMP compresso alla maniera di OS/2"
+"a BMP with a JPEG or PNG in it" = "un BMP che contiene un JPEG o un PNG"
+"a JPEG without loss" = "un JPEG senza perdita"
+"a JPEG with several sizes in one" = "un JPEG con più dimensioni in uno"
+"a JPEG with arithmetic coding" = "un JPEG con codifica aritmetica"
+"a JPEG with more than 8 bits for a colour" = "un JPEG con più di 8 bit per colore"
+"a JPEG with two colours" = "un JPEG con due colori"
+"a JPEG with three samples side by side" = "un JPEG con tre campioni affiancati"
+"a JPEG that says its height at the end" = "un JPEG che indica la sua altezza alla fine"
+"a JPEG with an unusual grid" = "un JPEG con una griglia di campioni insolita"
+"a PNG of a later kind" = "un PNG di un tipo più recente"
 
 # --- The network, as its sign in the taskbar says it ------------------------------
 

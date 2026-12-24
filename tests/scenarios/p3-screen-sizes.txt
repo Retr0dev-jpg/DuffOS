@@ -38,7 +38,7 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 mouse-to 45 1059
 mouse-click
-wait-serial "desktop| menu at 8 750: Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 722: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 wait-idle
 shot p3-screen-1920-menu
 key esc
@@ -59,7 +59,7 @@ wait-idle
 shot p3-screen-800
 mouse-to 45 579
 mouse-click
-wait-serial "desktop| menu at 8 270: Notepad | File Explorer | Command Prompt | Calculator | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 242: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
 wait-idle
 shot p3-screen-800-menu
 key esc
@@ -79,6 +79,7 @@ wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
 screen 1280 800
 key ctrl-esc
+key down
 key down
 key down
 key down

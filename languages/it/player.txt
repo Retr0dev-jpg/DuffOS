@@ -1,0 +1,27 @@
+# Italian: what the program Player says about a file that it cannot play. It stands
+# behind "Impossibile riprodurre canzone.mp3: ". "it is damaged ({why})" is in
+# common.txt, because Archive says it as well.
+
+"it could not be read any further" = "non è stato possibile leggerlo oltre"
+"it is not a sound" = "non è un file audio"
+"there is no sound in it" = "non contiene alcun suono"
+"this kind of file is not read here ({what})" = "questo tipo di file non è supportato ({what})"
+"there is not enough memory for it" = "non c'è abbastanza memoria"
+
+# --- Why it is damaged ------------------------------------------------------------
+
+"it does not say how its samples are written" = "non dice come sono scritti i suoi campioni"
+"its beginning is not complete" = "il suo inizio non è completo"
+"its beginning contradicts itself" = "il suo inizio si contraddice"
+"its tables are larger than any that make sense" = "le sue tabelle sono più grandi di quanto abbia senso"
+
+# --- What kind of file it is ------------------------------------------------------
+
+"more than eight channels" = "più di otto canali"
+"a WAV that is packed" = "un WAV compresso"
+"a WAV that is packed as ADPCM" = "un WAV compresso come ADPCM"
+"a WAV with an MP3 in it" = "un WAV che contiene un MP3"
+"a WAV with samples of an unusual length" = "un WAV con campioni di lunghezza insolita"
+"a WAV with sound for telephones" = "un WAV con audio per telefoni"
+"a FLAC inside an Ogg" = "un FLAC dentro un Ogg"
+"an Ogg Vorbis from before the year 2001" = "un Ogg Vorbis di prima del 2001"

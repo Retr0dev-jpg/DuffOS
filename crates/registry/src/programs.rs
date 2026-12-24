@@ -39,6 +39,7 @@ pub const NOTEPAD: &str = "notepad";
 pub const EXPLORER: &str = "explorer";
 pub const PROMPT: &str = "prompt";
 pub const CALCULATOR: &str = "calc";
+pub const PLAYER: &str = "player";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
@@ -107,6 +108,15 @@ pub const SYSTEM: [OfTheSystem; 13] = [
         name: "Calculator",
         icon: "calculator",
         single: false,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
+        id: PLAYER,
+        file: "/System/Apps/player.app",
+        name: "Player",
+        icon: "#6A50B0 block 4 4 56 56 12; #FFFFFF disc 22 44 7, disc 42 39 7, line 27 44 27 19 5, line 47 39 47 14 5, line 27 19 47 14 8",
+        single: true,
         tool: false,
         menu: true,
     },
@@ -303,6 +313,7 @@ mod tests {
                 "explorer",
                 "prompt",
                 "calc",
+                "player",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -326,7 +337,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists seven of them.
+        // The Menu lists eight of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -335,7 +346,7 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "settings", "taskmgr", "regedit"
+                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit"
             ]
         );
     }
@@ -356,6 +367,7 @@ mod tests {
                 "explorer",
                 "prompt",
                 "calc",
+                "player",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -391,6 +403,7 @@ mod tests {
                 "explorer",
                 "prompt",
                 "calc",
+                "player",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -428,6 +441,7 @@ mod tests {
                 "explorer",
                 "prompt",
                 "calc",
+                "player",
                 "settings",
                 "taskmgr",
                 "regedit",

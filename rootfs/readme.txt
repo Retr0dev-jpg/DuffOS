@@ -2,12 +2,13 @@ DuffOS
 ======
 
 DuffOS is a minimal x86_64 operating system written in Rust.
-It boots, shows its boot log, and starts a desktop with seven programs:
+It boots, shows its boot log, and starts a desktop with eight programs:
 
   Notepad          write and change text files
   File Explorer    look at folders and files, and tidy them
   Command Prompt   a small shell (type "help" for the list of commands)
   Calculator       for everyday, for science and for programmers
+  Player           plays music, one file of a folder after the other
   Settings         the screen, the desktop, the taskbar, the network
   Task Manager     what is running, and a way to end it
   Registry Editor  every setting as the registry keeps it, to change
@@ -29,7 +30,8 @@ selected there. A double click shows what is in it.
 
 A double click on a picture (".jpg", ".png", ".gif", ".bmp") shows it, and
 the arrow keys go to the others in its folder. One on a PDF document (".pdf")
-opens it in the PDF Viewer.
+opens it in the PDF Viewer. One on music (".mp3", ".flac", ".ogg", ".wav")
+plays it, and then the rest of its folder.
 
 With a network cable in an adapter that DuffOS knows, the computer
 gets an address by itself. The sign beside the clock says how the
@@ -49,6 +51,7 @@ More to read, in the folder "docs":
   archive.txt    looking into archives, unpacking and making them
   pictures.txt   looking at pictures
   pdf.txt        reading PDF documents
+  player.txt     playing music
   calculator.txt the keys of the Calculator, and what it can work out
   programs.txt   installing a program, and taking it off again
   network.txt    the network: the address, the time, what to try

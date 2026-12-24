@@ -16,6 +16,7 @@ key down
 key down
 key down
 key down
+key down
 key ret
 wait-serial "desktop| menu chose Curves" 10
 wait-serial "curves| window 3: calculates with SSE2, 0.25 turns a second; the check gives 209.693917113" 20

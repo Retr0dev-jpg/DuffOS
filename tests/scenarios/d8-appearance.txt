@@ -19,7 +19,8 @@ line "reg set system/programs/old = /old/notepad.app"
 wait-log "[  OK  ] Changed the programs of the Menu (" 10
 wait-serial "shell? /> " 20
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Notepad | Settings | " 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Notepad | Settings | " 10
+key down
 key down
 key down
 key down

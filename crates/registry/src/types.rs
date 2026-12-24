@@ -132,6 +132,8 @@ const TEXT: [&str; 12] = [
 ];
 /// The endings of pictures.
 const PICTURES: [&str; 5] = ["bmp", "png", "jpg", "jpeg", "gif"];
+/// The endings of music, and of every other sound.
+const SOUNDS: [&str; 5] = ["wav", "flac", "mp3", "ogg", "oga"];
 /// The endings of archives, and what each kind is called. A `.tar.gz` ends with
 /// `gz`, like every file that is packed with gzip.
 const ARCHIVES: [(&str, &str); 4] =
@@ -144,6 +146,8 @@ const TEXT_PROGRAM: &str = "notepad";
 const PACKAGE_PROGRAM: &str = "installer";
 /// The program that opens pictures if nothing else is set.
 const PICTURE_PROGRAM: &str = "pictures";
+/// The program that plays sounds if nothing else is set.
+const SOUND_PROGRAM: &str = "player";
 /// The program that opens archives if nothing else is set.
 const ARCHIVE_PROGRAM: &str = "archive";
 
@@ -177,6 +181,8 @@ fn known(ending: &str) -> Kind {
         (Name::Known(t!("Text file")), "text-file", Content::Text, Some(TEXT_PROGRAM))
     } else if PICTURES.contains(&ending) {
         (Name::Known(t!("Picture")), "pictures", Content::Any, Some(PICTURE_PROGRAM))
+    } else if SOUNDS.contains(&ending) {
+        (Name::Known(t!("Sound file")), "music", Content::Any, Some(SOUND_PROGRAM))
     } else if let Some((_, name)) = ARCHIVES.iter().find(|(known, _)| *known == ending) {
         (Name::Known(name), "archive", Content::Any, Some(ARCHIVE_PROGRAM))
     } else if ending == PDF {
@@ -321,6 +327,12 @@ mod tests {
         assert_eq!(
             (picture.name, picture.icon.as_str(), picture.content, picture.program.as_deref()),
             (Name::Known("Picture"), "pictures", Content::Any, Some("pictures"))
+        );
+
+        let sound = of("mp3", nothing);
+        assert_eq!(
+            (sound.name, sound.icon.as_str(), sound.content, sound.program.as_deref()),
+            (Name::Known("Sound file"), "music", Content::Any, Some("player"))
         );
 
         let archive = of("tgz", nothing);
