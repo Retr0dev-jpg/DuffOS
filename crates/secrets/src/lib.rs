@@ -6,6 +6,8 @@
 //! * [`keyarea`]: the first part of an encrypted partition. It holds the key
 //!   of the disk, wrapped once for each password.
 //! * [`recovery`]: the recovery key as a person writes it down and types it.
+//! * [`signing`]: the file that the secret half of a key for signing packages is
+//!   kept in, on the computer where they are made.
 //!
 //! The cryptography is that of published crates. Here is only what goes into
 //! it and what becomes of the result, so that this can be read, and tested
@@ -32,6 +34,8 @@ pub mod keyarea;
 pub mod password;
 pub mod recovery;
 mod secret;
+pub mod signing;
+mod wrapping;
 
 pub use secret::Secret;
 

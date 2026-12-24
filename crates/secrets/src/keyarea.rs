@@ -77,11 +77,11 @@
 use core::fmt;
 use core::ops::Range;
 
-use chacha20poly1305::{AeadInOut, KeyInit, Tag, XChaCha20Poly1305, XNonce};
 use duffos_pack::Sha256;
 
 use crate::password::{self, Block, LANES, PasswordError, Strength};
-use crate::secret::{Secret, leaving_nothing};
+use crate::secret::Secret;
+use crate::wrapping::{unwrap, wrap};
 
 /// Bytes of one copy.
 pub const AREA_BYTES: usize = 4096;
@@ -411,12 +411,7 @@ impl KeyArea {
         let covered = self.covered(number, &bytes);
         let mut wrapped = VolumeKey::empty();
         wrapped.copy_from_slice(&key[..]);
-        let tag = leaving_nothing(|| {
-            let cipher = XChaCha20Poly1305::new((&*wrapping).into());
-            cipher.encrypt_inout_detached(&XNonce::from(nonce), &covered, wrapped.as_mut_slice().into())
-        });
-        // It refuses nothing but a text of more than 256 GiB.
-        let tag = tag.map_err(|_| KeyAreaError::Damaged)?;
+        let tag = wrap(&wrapping, nonce, &covered, &mut wrapped[..]).ok_or(KeyAreaError::Damaged)?;
         bytes[WRAPPED].copy_from_slice(&wrapped[..]);
         bytes[TAG].copy_from_slice(&tag);
 
@@ -435,16 +430,10 @@ impl KeyArea {
             };
             let slot = self.slot(number);
             let wrapping = password::derive(secret, &bytes_at(slot, SALT.start), strength, memory)?;
-            let nonce = XNonce::from(bytes_at::<24>(slot, NONCE.start));
-            let tag = Tag::from(bytes_at::<16>(slot, TAG.start));
-            let covered = self.covered(number, slot);
             let mut key = VolumeKey::empty();
             key.copy_from_slice(&slot[WRAPPED]);
-            let opened = leaving_nothing(|| {
-                let cipher = XChaCha20Poly1305::new((&*wrapping).into());
-                cipher.decrypt_inout_detached(&nonce, &covered, key.as_mut_slice().into(), &tag)
-            });
-            if opened.is_ok() {
+            let (nonce, tag) = (bytes_at(slot, NONCE.start), bytes_at(slot, TAG.start));
+            if unwrap(&wrapping, nonce, &self.covered(number, slot), &mut key[..], tag) {
                 return Ok((number, key));
             }
         }
