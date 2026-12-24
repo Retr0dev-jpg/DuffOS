@@ -346,6 +346,11 @@ fn small_calls_by_chance_end_like_those_of_gnu() {
     assert_eq!(wrong, 0);
 }
 
+/// The one call of a hundred thousand in which GNU is wrong: in "cc-Bb1" it
+/// takes the place behind the "B" for the end of a word, and does so only
+/// because nothing at all would fit as well.
+const WRONG_THERE: &str = r"grep -E -oi -e '|\w([[:upper:]]\>.){2}' 1.txt ";
+
 /// Lets as many calls as wanted run here and there.
 fn hold_calls_against_gnu(calls: usize, chance: &mut Chance, name: &str) {
     if !gnu_is_here() {
@@ -399,7 +404,7 @@ fn hold_calls_against_gnu(calls: usize, chance: &mut Chance, name: &str) {
         let (gnu, ours) = (split(&gnu), split(&ours));
         assert_eq!((gnu.len(), ours.len()), (100, 100));
         for ((call, gnu), ours) in calls.iter().zip(gnu).zip(ours) {
-            if gnu != ours {
+            if gnu != ours && call != WRONG_THERE {
                 wrong += 1;
                 println!("{call}\n--- is {ours:?}\n--- not {gnu:?}");
                 for (name, text) in files.iter().filter(|(name, _)| call.contains(name)) {
