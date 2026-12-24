@@ -79,16 +79,14 @@ impl Source for NoSource {
 const SYSTEM: &str = "/System";
 /// The programs of the system.
 pub(crate) const PROGRAMS: &str = "/System/Apps";
-/// Says which version those are. It is written when everything else is there and
-/// has been compared, so a volume that has it is whole.
-pub(crate) const VERSION: &str = "/System/Apps/version.txt";
 /// The registry of the system, and the folder it is in.
 pub(crate) const REGISTRY: &str = "/System/Registry/system.txt";
 pub(crate) const REGISTRY_FOLDER: &str = "/System/Registry";
 
 /// What says of the folders that belong to a version which one that is, where there is
-/// such a folder. [`VERSION`] is the last one: whoever writes them in this order writes
-/// that one when all others are there.
+/// such a folder. That of the programs is the last one: whoever writes them in this
+/// order writes it when everything else is there and has been compared, so a volume that
+/// has it is whole.
 pub(crate) fn version_files() -> impl Iterator<Item = String> {
     versions::FOLDERS.iter().rev().map(|folder| path::join(&versions::place(folder), VERSION_FILE))
 }
@@ -443,24 +441,68 @@ pub(crate) fn has_room(source: &mut dyn Source, version: &str, target: &mut dyn 
     Ok(most as u64 + FOR_FOLDERS * cluster <= volume.free_bytes)
 }
 
+/// The folders that are kept for this version on a volume because another one ran
+/// last. The next start of it puts them in their place, by the same rule.
+pub(crate) fn folders_kept(target: &mut dyn FileSystem, version: &str) -> Result<Vec<&'static str>, CopyError> {
+    let mut kept = Vec::new();
+    for folder in versions::FOLDERS {
+        let (place, of_it) = (versions::place(folder), versions::kept(version, folder));
+        let here = whose(target, &place).map_err(|error| CopyError::To(place, error))?;
+        let own = whose(target, &of_it).map_err(|error| CopyError::To(of_it, error))?.flatten();
+        let own_is_kept = own.is_some_and(|own| own.eq_ignore_ascii_case(version));
+        if matches!(
+            versions::next_step(version, here.as_ref().map(Option::as_deref), own_is_kept),
+            versions::Step::PutAway { .. } | versions::Step::TakeOut
+        ) {
+            kept.push(folder);
+        }
+    }
+    Ok(kept)
+}
+
+/// Whether a folder of a version is there, and which one it says it is of.
+pub(crate) fn whose(volume: &mut dyn FileSystem, folder: &str) -> Result<Option<Option<String>>, FsError> {
+    match volume.metadata(folder) {
+        Ok(found) if found.is_dir => {}
+        Ok(_) | Err(FsError::NotFound | FsError::NotAFolder) => return Ok(None),
+        Err(error) => return Err(error),
+    }
+    let mut text = [0; 64];
+    match volume.read_at(&path::join(folder, VERSION_FILE), 0, &mut text) {
+        Ok(read) => Ok(Some(versions::version_in(&text[..read]).map(String::from))),
+        Err(FsError::NotFound) => Ok(Some(None)),
+        Err(error) => Err(error),
+    }
+}
+
 /// Makes the folder of the system on a volume what it is in the source. Files
 /// that are the same stay as they are; the others are replaced when the new one
-/// is whole. Says how many files were not as they should be.
+/// is whole. Says how many files were not as they should be. `kept`: folders that
+/// are not in their place, see [`folders_kept`].
 pub(crate) fn renew(
     source: &mut dyn Source,
     version: &str,
     target: &mut dyn FileSystem,
+    kept: &[&str],
     say: &mut dyn FnMut(Step, u64, u64),
 ) -> Result<u64, CopyError> {
-    let items = system_items(source, version)?;
-    let total = items.iter().map(|item| item.bytes).sum();
+    let mut items: Vec<(Item, String)> = Vec::new();
+    for item in system_items(source, version)? {
+        let folder = kept.iter().find(|folder| is_in(&item.path, &versions::place(folder)));
+        let place = match folder {
+            Some(folder) => [&versions::kept(version, folder), &item.path[versions::place(folder).len()..]].concat(),
+            None => item.path.clone(),
+        };
+        items.push((item, place));
+    }
+    let total = items.iter().map(|(item, _)| item.bytes).sum();
     let mut piece = vec![0; PIECE];
     let (mut done, mut renewed) = (0, 0);
     say(Step::Compare, 0, total);
-    for item in &items {
-        let to = |error| CopyError::To(item.path.clone(), error);
+    for (item, place) in &items {
+        let to = |error| CopyError::To(place.clone(), error);
         if item.is_dir {
-            match target.create_dir(&item.path) {
+            match target.create_dir(place) {
                 Ok(()) | Err(FsError::AlreadyExists) => {}
                 Err(error) => return Err(to(error)),
             }
@@ -469,9 +511,9 @@ pub(crate) fn renew(
         let wanted = sum_of(&mut piece, |at, into| source.read(&item.path, at, into))
             .map_err(|error| CopyError::From(item.path.clone(), error))?;
         // One that cannot be read is as good as none.
-        let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
+        let found = sum_of(&mut piece, |at, into| target.read_at(place, at, into));
         if found != Ok(wanted) {
-            let new = [&item.path, ".new"].concat();
+            let new = [place, ".new"].concat();
             if let Err(error) = copy_file(source, item, target, &new, &mut piece) {
                 // What is there of it takes room, and there may be none left.
                 let _ = target.remove(&new);
@@ -481,9 +523,9 @@ pub(crate) fn renew(
             if sum_of(&mut piece, |at, into| target.read_at(&new, at, into)).map_err(to)? != wanted {
                 // If it stays, the next attempt writes over it.
                 let _ = target.remove(&new);
-                return Err(CopyError::Differs(item.path.clone()));
+                return Err(CopyError::Differs(place.clone()));
             }
-            target.replace(&new, &item.path).map_err(to)?;
+            target.replace(&new, place).map_err(to)?;
             renewed += 1;
         }
         done += item.bytes;
@@ -491,10 +533,11 @@ pub(crate) fn renew(
     }
 
     // Programs of another version, which this one does not have.
-    let programs = target.list(PROGRAMS).map_err(|error| CopyError::To(PROGRAMS.into(), error))?;
-    for program in programs.iter().filter(|program| !program.is_dir) {
-        let path = path::join(PROGRAMS, &program.name);
-        if !path.eq_ignore_ascii_case(VERSION) && !items.iter().any(|item| item.path.eq_ignore_ascii_case(&path)) {
+    let folder = if kept.contains(&versions::PROGRAMS) { versions::kept(version, versions::PROGRAMS) } else { PROGRAMS.into() };
+    let programs = target.list(&folder).map_err(|error| CopyError::To(folder.clone(), error))?;
+    for program in programs.iter().filter(|program| !program.is_dir && !program.name.eq_ignore_ascii_case(VERSION_FILE)) {
+        let path = path::join(&folder, &program.name);
+        if !items.iter().any(|(_, place)| place.eq_ignore_ascii_case(&path)) {
             target.remove(&path).map_err(|error| CopyError::To(path, error))?;
             renewed += 1;
         }

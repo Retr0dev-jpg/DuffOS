@@ -507,7 +507,8 @@ impl Work<'_, '_> {
             }
             root.sync().map_err(|error| Why::To("/".into(), error))?;
         }
-        let files = source::renew(self.source, version, root, self.tools.say)?;
+        let kept = if mend == Mend::Compare { source::folders_kept(root, version)? } else { Vec::new() };
+        let files = source::renew(self.source, version, root, &kept, self.tools.say)?;
         if mend == Mend::Replace {
             write_version(root, version)?;
         }

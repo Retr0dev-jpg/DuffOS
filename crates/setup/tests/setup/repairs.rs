@@ -157,6 +157,72 @@ fn damaged_files_of_the_system_are_replaced_by_those_of_the_medium() {
     others_are_untouched_but(&disk, &after, 5);
 }
 
+/// Somebody repairs the system when the last start was one of another version than the one
+/// that is used: an update that did not get to the desktop, or the version before, for once.
+/// The programs in their place are those of that one then.
+#[test]
+fn it_is_the_version_that_is_used_that_is_repaired() {
+    let (disk, mut medium, firmware) = both();
+    for other in ["0.7.1", "0.6.0"] {
+        let mut disk = disk.clone();
+        change(&mut disk, 5, |root| {
+            for folder in ["Apps", "Languages", "Fonts"] {
+                let (place, kept) = (format!("/System/{folder}"), format!("/System/Versions/{VERSION}/{folder}"));
+                root.rename(&place, &kept).unwrap();
+                root.create_dir(&place).unwrap();
+                root.write(&format!("{place}/version.txt"), format!("{other}\n").as_bytes(), WriteMode::Replace).unwrap();
+            }
+            root.write("/System/Apps/files.app", other.as_bytes(), WriteMode::Replace).unwrap();
+            root.create_dir(&format!("/System/Versions/{other}")).unwrap();
+            for name in ["kernel.efi", "bootmgr.efi"] {
+                root.write(&format!("/System/Versions/{other}/{name}"), b"MZ of another version", WriteMode::Replace).unwrap();
+            }
+        });
+        change(&mut disk, 1, |efi| {
+            volume::write_kernel(efi, other, &kernel(other)).unwrap();
+            let mut record = volume::read_record(efi).unwrap();
+            assert!(record.try_version(other));
+            record.next(false, &volume::kernels(efi).unwrap());
+            volume::write_record(efi, &record).unwrap();
+            efi.remove(volume::BOOT_MANAGER).unwrap();
+        });
+        // Without a medium the files that start it come from its own volume.
+        let after = repaired_alone(&disk, &mut firmware.clone());
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{other}");
+        assert_eq!(look_at(&after).efi_record().current(), Some(VERSION));
+        let load = medium.load(false);
+        let words = all_english(&repair(&disk, 5, Some(&load)).unwrap().in_words());
+        assert!(words.starts_with("The files of DuffOS 0.7.0 are compared with those of this system"), "{words}");
+
+        // What is damaged of it is replaced where it is, and the other one is left alone.
+        change(&mut disk, 5, |root| {
+            root.write("/System/Versions/0.7.0/Apps/files.app", b"rubbish", WriteMode::Replace).unwrap();
+            root.remove("/System/Versions/0.7.0/Fonts/OFL.txt").unwrap();
+        });
+        let plan = repair(&disk, 5, Some(&load)).unwrap();
+        let mut recorder = Recorder::new(disk.clone());
+        let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware.clone()).unwrap();
+        assert_eq!(done.files, 2);
+        let files = files_by_fatfs(&recorder.contents, 5);
+        assert_eq!(files["/system/versions/0.7.0/apps/files.app"], medium.files["/System/Apps/files.app"]);
+        assert_eq!(files["/system/versions/0.7.0/fonts/ofl.txt"], medium.files["/System/Fonts/OFL.txt"]);
+        assert_eq!(files["/system/versions/0.7.0/apps/version.txt"], b"0.7.0\n");
+        assert_eq!(files["/system/apps/files.app"], other.as_bytes());
+        assert_eq!(files["/system/apps/version.txt"], format!("{other}\n").as_bytes());
+        assert_eq!(look_at(&recorder.contents).efi_record().current(), Some(VERSION));
+
+        // The power went while the programs changed places: none are in theirs.
+        change(&mut disk, 5, |root| {
+            for file in ["files.app", "version.txt"] {
+                root.remove(&format!("/System/Apps/{file}")).unwrap();
+            }
+            root.remove("/System/Apps").unwrap();
+        });
+        let after = repaired_alone(&disk, &mut firmware.clone());
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{other}");
+    }
+}
+
 /// The same as [`others_are_untouched`] for a disk on which one more partition
 /// may have changed.
 fn others_are_untouched_but(before: &Contents, after: &Contents, number: u32) {

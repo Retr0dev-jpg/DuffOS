@@ -534,7 +534,9 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
         return Err("the kernel would not know the volume".into());
     }
     let mut root = mounted(&mut whole, root)?;
-    let apps = contents(&mut root, "/System/Apps/version.txt").map_err(|error| format!("version.txt: {error}"))?;
+    // The kernel takes its programs from where they are kept if another version ran last.
+    let kept = contents(&mut root, &format!("/System/Versions/{version}/Apps/version.txt"));
+    let apps = kept.or_else(|_| contents(&mut root, "/System/Apps/version.txt")).map_err(|error| format!("version.txt: {error}"))?;
     for (file, found) in [("kernel", &kernel), ("bootmgr", &started)] {
         let kept = contents(&mut root, &format!("/System/Versions/{version}/{file}.efi")).map_err(|error| error.to_string())?;
         if kept != *found {

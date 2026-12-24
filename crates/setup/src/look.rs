@@ -12,11 +12,11 @@ use duffos_fs::mbr::{self, MbrError, PartitionKind};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, FsError, VolumeKind};
 use duffos_lang::{Say, Speaker, say};
-use duffos_pack::{Sha256, Sum, is_version};
+use duffos_pack::{Sha256, Sum, versions};
 
 use crate::device::{MIB, Run, Untouched};
 use crate::efi::{self, EfiView, Unusable, WithoutEntry};
-use crate::source::{KERNEL_FILE, MANAGER_FILE, VERSION, version_file};
+use crate::source::{KERNEL_FILE, MANAGER_FILE, version_file, whose};
 use crate::swap;
 use crate::volumes::Volumes;
 
@@ -112,14 +112,24 @@ pub enum Kind {
 pub struct RootView {
     /// `None` if it is encrypted.
     pub kind: Option<VolumeKind>,
-    /// Which version it is. A system that was not installed but written to the
+    /// Which version it is: the one the boot record names. It may have run last
+    /// or not, see `kept`. A system that was not installed but written to the
     /// disk as an image does not say so.
     pub version: Option<String>,
     /// Whether it has the files that start this version, so that they can be
     /// put back without another DuffOS.
     pub boot_files: bool,
+    /// The versions whose programs lie where they are kept while another one
+    /// runs (`duffos_pack::versions`), and whether their boot files are there.
+    kept: Vec<(String, bool)>,
     /// Why the volume cannot be opened.
     pub trouble: Option<FsError>,
+}
+
+impl RootView {
+    fn unknown() -> Self {
+        Self { kind: None, version: None, boot_files: false, kept: Vec::new(), trouble: None }
+    }
 }
 
 /// Why nothing can be put beside what is on a disk.
@@ -216,6 +226,7 @@ pub fn look(disk: &mut dyn BlockDevice, volumes: &mut dyn Volumes) -> Result<Dis
     if view.division == Division::Mbr {
         find_windows(disk, &mut view.parts)?;
     }
+    view.name_versions();
     view.sum = sum_of(disk, &view.table)?;
     Ok(view)
 }
@@ -393,7 +404,7 @@ fn part_of_gpt(partition: &GptPartition) -> Part {
     } else if partition.type_guid == Guid::DUFFOS_DATA
         || partition.type_guid == Guid::BASIC_DATA && partition.name == ROOT_NAME
     {
-        Kind::DuffOs(RootView { kind: None, version: None, boot_files: false, trouble: None })
+        Kind::DuffOs(RootView::unknown())
     } else if partition.type_guid == swap::PARTITION_TYPE {
         Kind::DuffOsSwap
     } else if partition.type_guid == MICROSOFT_RESERVED {
@@ -463,7 +474,7 @@ fn examine(disk: &mut dyn BlockDevice, part: &mut Part, volumes: &mut dyn Volume
 }
 
 fn look_at_root(partition: Partition<&mut dyn BlockDevice>, content: Content, volumes: &mut dyn Volumes) -> RootView {
-    let mut view = RootView { kind: None, version: None, boot_files: false, trouble: None };
+    let mut view = RootView::unknown();
     let kind = match content {
         Content::Fat32 => VolumeKind::Fat32,
         Content::Duff => VolumeKind::Duff,
@@ -482,21 +493,37 @@ fn look_at_root(partition: Partition<&mut dyn BlockDevice>, content: Content, vo
 }
 
 fn read_root(volume: &mut dyn FileSystem, view: &mut RootView) -> Result<(), FsError> {
-    let mut text = [0; 64];
-    let read = match volume.read_at(VERSION, 0, &mut text) {
-        Ok(read) => read,
+    match whose(volume, &versions::place(versions::PROGRAMS))? {
+        // Nobody can say whose the programs are, so no start puts others in their place.
+        Some(None) => return Ok(()),
+        Some(Some(version)) => {
+            view.boot_files = has_boot_files(volume, &version)?;
+            view.version = Some(version);
+        }
+        // The power may have gone while they changed places.
+        None => {}
+    }
+    let versions = match volume.list(versions::VERSIONS) {
         Err(FsError::NotFound | FsError::NotAFolder) => return Ok(()),
-        Err(error) => return Err(error),
+        versions => versions?,
     };
-    let Some(version) = str::from_utf8(&text[..read]).ok().map(str::trim).filter(|text| is_version(text)) else {
-        return Ok(());
-    };
-    view.version = Some(version.into());
-    view.boot_files = true;
-    for name in [KERNEL_FILE, MANAGER_FILE] {
-        view.boot_files &= efi::is_file(volume, &version_file(version, name))?;
+    for name in versions.into_iter().filter(|entry| entry.is_dir).map(|entry| entry.name) {
+        let programs = whose(volume, &versions::kept(&name, versions::PROGRAMS))?.flatten();
+        if programs.is_some_and(|version| version.eq_ignore_ascii_case(&name)) {
+            let boot_files = has_boot_files(volume, &name)?;
+            view.kept.push((name, boot_files));
+        }
     }
     Ok(())
+}
+
+fn has_boot_files(volume: &mut dyn FileSystem, version: &str) -> Result<bool, FsError> {
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        if !efi::is_file(volume, &version_file(version, name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// The systems that these partitions belong to, each once.
@@ -518,6 +545,29 @@ pub(crate) fn systems_of<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<Syste
 }
 
 impl DiskView {
+    /// The programs that are in their place are those of the version that ran
+    /// last. That can have been an update that did not get to the desktop, or the
+    /// version before, for once. The one that is used, and that is to be repaired,
+    /// is the one the boot record names.
+    fn name_versions(&mut self) {
+        let records = self.efi_parts().filter_map(|(_, efi)| efi.own.as_ref()?.record.as_deref());
+        let used: Vec<(Guid, String)> =
+            records.filter_map(|record| Some((record.root()?, String::from(record.current()?)))).collect();
+        for part in &mut self.parts {
+            let (Kind::DuffOs(view), Some(id)) = (&mut part.kind, part.id) else {
+                continue;
+            };
+            let Some((_, used)) = used.iter().find(|(root, _)| *root == id) else {
+                continue;
+            };
+            if view.version.as_ref().is_none_or(|last| !last.eq_ignore_ascii_case(used))
+                && let Some((version, boot_files)) = view.kept.iter().find(|(kept, _)| kept.eq_ignore_ascii_case(used))
+            {
+                (view.version, view.boot_files) = (Some(version.clone()), *boot_files);
+            }
+        }
+    }
+
     pub fn bytes(&self) -> u64 {
         self.sectors * SECTOR_SIZE as u64
     }
