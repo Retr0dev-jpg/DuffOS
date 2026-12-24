@@ -116,8 +116,13 @@ fn kernel_main() -> ! {
     net::start();
     audio::start();
     let power_devices = start::acpi::find_devices();
+    // First who uses the computer: his are the colours, and the language. That is known before
+    // anything is made that has words in it, and before the USB task, which tells the user of a
+    // stick that is plugged in from then on.
+    let question = users::session::begin();
+    lang::start();
     start::desktop::start_input();
-    let desktop_task = start::desktop::start_desktop();
+    let desktop_task = start::desktop::start_desktop(question);
     start::memory::start_keeper();
     if desktop_task.is_none() {
         // A clean shutdown is asked for on the desktop. Without one only the

@@ -2,8 +2,8 @@
 //! `/System/Languages`, for what the kernel shows to a person. The programs
 //! read theirs themselves.
 //!
-//! Which language it is stands in the registry ([`settings`]). It is read when
-//! the desktop starts, and by the kernel's own task whenever it has become
+//! Which language it is stands in the registry ([`settings`]). It is read
+//! before the desktop starts, and by the kernel's own task whenever it has become
 //! another one: the desktop itself goes on moving the pointer while a slow
 //! disk is asked. A language that is not there is English, which needs no
 //! file. The log is in English whatever is chosen.
@@ -70,8 +70,8 @@ fn speak(language: Language) -> String {
     words
 }
 
-/// Speaks the language that is chosen: for the start of the desktop, before it
-/// shows anything.
+/// Speaks the language that is chosen: for the start, before anything is told to the
+/// user.
 pub fn start() {
     let language = settings::get().language;
     *READ.lock() = language;

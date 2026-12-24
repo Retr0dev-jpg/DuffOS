@@ -5,6 +5,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_guard::panel::Question;
 use duffos_kcore::keyboard::layout;
 use duffos_registry::programs;
 
@@ -17,7 +18,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, crash, fs, input, lang, settings, users, versions};
+use crate::{acpi, crash, fs, input, settings, users, versions};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -154,16 +155,14 @@ fn windows_in_words(windows: usize) -> String {
 
 /// Starts the desktop with its taskbar. No program is open when it shows,
 /// unless there is no volume (then the Command Prompt that the kernel
-/// carries is) or this is a test build that opens two. Returns the task of
-/// the desktop, if it runs.
-pub fn start_desktop() -> Option<TaskId> {
+/// carries is) or this is a test build that opens two, or `question` is to be
+/// answered first: who wants to use the computer. Returns the task of the
+/// desktop, if it runs.
+pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
     let Some(fb) = framebuffer::info() else {
         log_fail!("Desktop — there is no framebuffer to draw on");
         return None;
     };
-    // First who uses the computer: his are the colours, and the words in all that is made next.
-    let question = users::session::begin();
-    lang::start();
     #[cfg(feature = "ask-alone")]
     desktop::guard::trial::ask_alone(fb);
     super::root::tell_the_user();

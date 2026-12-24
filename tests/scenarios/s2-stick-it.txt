@@ -5,6 +5,9 @@ option features test-mirror,start-windows
 option disk-bus sata
 option target-disk 48 fat32:STICK usb later
 option target-disk 160 windows usb later
+# The language is known before the first stick can come.
+wait-serial "[  OK  ] Started languages (English)" 120
+wait-serial "[  OK  ] Started USB task" 20
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "reg set system/language = it"
