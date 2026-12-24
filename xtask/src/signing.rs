@@ -282,7 +282,7 @@ fn sign_file(file: &Path, secret: &[u8; 32]) -> Result<PathBuf> {
 
 /// `cargo xtask sign <file>... [--key <file>]`.
 pub fn sign(files: &[PathBuf], key: Option<PathBuf>) -> Result<()> {
-    let key = key.or_else(|| env::var_os(KEY_VARIABLE).map(PathBuf::from));
+    let key = key.or_else(|| env::var_os(KEY_VARIABLE).filter(|key| !key.is_empty()).map(PathBuf::from));
     let key = key.ok_or_else(|| format!("with which key? --key <file>, or the variable {KEY_VARIABLE}, names its file"))?;
     if files.is_empty() {
         return Err("sign needs the files that are to be signed".into());

@@ -1,12 +1,15 @@
 # The four faces of the Installer on the smallest screen, 640x480, in Italian and in
 # English, light and dark: a package signed by somebody this computer knows, by somebody it
 # does not know, by nobody, and wrongly. The pictures are there to be looked at: no text may
-# be cut off, and the two boxes have to be apart from the text above them. At the end the
-# longest name a maker can have, in the question for it and on the line behind the shield.
+# be cut off, and the two boxes have to be apart from the text above them. Then the longest
+# name a maker can have, in the question for it and on the line behind the shield. At the end
+# the box alone, beside the longest words on a button: in Italian there is no room for it
+# there, and it is above them.
 option features test-mirror,small-screen
 option signed-package /samples/clock-2.0.0.duff test-maker /Home/known.duff
 option signed-package /samples/clock-2.0.0.duff eve /Home/unknown.duff
 option signed-package /samples/clock-2.0.0.duff test-maker /Home/wrong.duff wrong-signature
+option signed-package /samples/clock-2.1.0.duff eve /Home/newer.duff
 option signed-package /samples/clock-2.0.0.duff anna /Home/anna.duff
 option add-file tests/keys/anna.txt /System/Keys/fe812c12f3ab4ce6.txt
 wait-serial "Started desktop (640x480, no window is open)" 120
@@ -118,6 +121,26 @@ wait-serial "installer| says: " 10
 wait-idle
 shot s5-signed-small-3-it-dark-trusted
 key ret
+wait-serial "shell? /> " 20
+line "rm /System/Keys/dbc298251c51321b.txt"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/unknown.duff"
+wait-serial "installer| asks: Installare di nuovo Orologio 2.0.0? È firmato dallo stesso sconosciuto della versione installata. [Installa di nuovo | Annulla] ( ) Fidati di questo autore d'ora in poi" 20
+wait-idle
+shot s5-signed-small-4-it-dark-again
+key esc
+wait-serial "installer| left /Home/unknown.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/newer.duff"
+wait-serial "installer| asks: Sostituire Orologio 2.0.0 con la versione 2.1.0? È firmato dallo stesso sconosciuto della versione installata. [Sostituisci | Annulla] ( ) Fidati di questo autore d'ora in poi" 20
+key tab
+key tab
+key spc
+wait-serial "installer| box (x) Fidati di questo autore d'ora in poi" 10
+wait-idle
+shot s5-signed-small-4-it-dark-newer
+key esc
+wait-serial "installer| left /Home/newer.duff alone" 10
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
