@@ -53,6 +53,39 @@ pub const REASONS: &[&str] = &[
     t!("folder is in two folders, neither its parent"),
     t!("folder is too large"),
     t!("folder without an entry for its parent"),
+    // What is wrong with a DuffFS volume.
+    t!("superblock"),
+    t!("block map"),
+    t!("node map"),
+    t!("node"),
+    t!("node of an unknown kind"),
+    t!("a node that is not on the volume"),
+    t!("a node that is in use is marked as free"),
+    t!("a block that is not on the volume"),
+    t!("a block that is in use is marked as free"),
+    t!("a block that belongs to two files"),
+    t!("number of extents"),
+    t!("list of extents"),
+    t!("a file does not have as many blocks as its size says"),
+    t!("name of a file"),
+    t!("a name that is there twice"),
+    t!("folder"),
+    t!("size of a folder"),
+    t!("a folder that is gone"),
+    t!("a folder leads to nothing"),
+    t!("a folder leads to what is not in it"),
+    t!("something is in no folder"),
+    t!("something is not in its folder"),
+    t!("journal header"),
+    t!("a part of the journal cannot be read"),
+    t!("a part of the volume cannot be read"),
+    t!("the parts of the volume are not where they should be"),
+    t!("the volume is larger than its partition"),
+    t!("the volume needs a check"),
+    t!("made by a newer version of DuffOS"),
+    t!("made by a newer version of DuffOS, it can only be read"),
+    t!("no DuffFS volume"),
+    t!("too small for a DuffFS volume"),
 ];
 
 #[cfg(test)]
@@ -70,8 +103,10 @@ mod tests {
                 collect(&path, reasons);
             } else if path.extension().is_some_and(|ending| ending == "rs") && !path.ends_with("tests.rs") {
                 let source = fs::read_to_string(&path).expect("a source");
-                for kind in ["Corrupt", "Unsupported", "NotAllowed"] {
-                    for after in source.split(&format!("FsError::{kind}(")).skip(1) {
+                // The check of a DuffFS volume notes what it finds, without an error.
+                let ways = ["FsError::Corrupt", "FsError::Unsupported", "FsError::NotAllowed", ".note", "damage.get_or_insert"];
+                for way in ways {
+                    for after in source.split(&format!("{way}(")).skip(1) {
                         if let Some((reason, _)) = after.trim_start().strip_prefix('"').and_then(|text| text.split_once('"')) {
                             reasons.push(reason.to_string());
                         }
@@ -93,7 +128,8 @@ mod tests {
         assert!(missing.is_empty(), "to be marked in words.rs, and translated in common.txt: {missing:?}");
         for reason in REASONS {
             let is_used = written.iter().any(|written| written == reason)
-                || [ONLY_THE_SYSTEM, NO_PROGRAM, HOLDS_SUCH_A_FILE, NOT_BY_ITS_DISK].contains(reason);
+                // The last one stands where one of several is chosen.
+                || [ONLY_THE_SYSTEM, NO_PROGRAM, HOLDS_SUCH_A_FILE, NOT_BY_ITS_DISK, "block map"].contains(reason);
             assert!(is_used, "nothing says {reason:?} any more");
         }
     }
