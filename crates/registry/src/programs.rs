@@ -44,6 +44,7 @@ pub const REGISTRY_EDITOR: &str = "regedit";
 pub const INSTALLER: &str = "installer";
 pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
+pub const ARCHIVE: &str = "archive";
 
 /// A program of the system itself. What its file says about it is repeated
 /// here, for when the file cannot be read; the tool that builds the system
@@ -69,7 +70,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 10] = [
+pub const SYSTEM: [OfTheSystem; 11] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -158,6 +159,15 @@ pub const SYSTEM: [OfTheSystem; 10] = [
         icon: "info",
         single: false,
         tool: true,
+        menu: false,
+    },
+    OfTheSystem {
+        id: ARCHIVE,
+        file: "/System/Apps/archive.app",
+        name: "Archive",
+        icon: "archive",
+        single: false,
+        tool: false,
         menu: false,
     },
 ];
@@ -277,7 +287,8 @@ mod tests {
                 "regedit",
                 "installer",
                 "desktop",
-                "message"
+                "message",
+                "archive"
             ]
         );
         assert!(
@@ -328,12 +339,13 @@ mod tests {
                 "installer",
                 "desktop",
                 "message",
+                "archive",
                 "clock",
                 "peek"
             ]
         );
-        assert_eq!(known[10].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[11].file, "/samples/peek.app");
+        assert_eq!(known[11].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[12].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -359,7 +371,8 @@ mod tests {
                 "regedit",
                 "installer",
                 "desktop",
-                "message"
+                "message",
+                "archive"
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -394,10 +407,11 @@ mod tests {
                 "installer",
                 "desktop",
                 "message",
+                "archive",
                 "fine"
             ]
         );
-        assert_eq!(known[10].file, "/a.app");
+        assert_eq!(known[11].file, "/a.app");
         let told: Vec<String> = unusable
             .iter()
             .map(|unusable| unusable.key.clone())

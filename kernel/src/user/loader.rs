@@ -58,6 +58,9 @@ pub struct WindowSpec {
     /// The program asks for the background of the screen in place of a
     /// window: it has the size of the desktop, whatever that is.
     pub desktop: bool,
+    /// The program has no use for the window when somebody reads what it
+    /// writes: it does its work and says there what came of it.
+    pub only_unread: bool,
 }
 
 /// Reads a size as a note writes it: `<width>x<height>`, in pixels.
@@ -70,7 +73,8 @@ fn size_in(text: &str) -> Option<(usize, usize)> {
 /// What the note of an executable says about a window: the line `window`
 /// asks for one and gives its size, the line `window_min` the smallest
 /// size the program can work with. `window = desktop` asks for the
-/// background of the screen.
+/// background of the screen. With `window_when_read = no` the program gets
+/// none when it is started by one that reads its output, as the prompt does.
 fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, StartError> {
     let Some(size) = manifest.get("window") else {
         return Ok(None);
@@ -80,6 +84,7 @@ fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, 
             size: (0, 0),
             min_size: (0, 0),
             desktop: true,
+            only_unread: false,
         }));
     }
     let size = size_in(size).ok_or(StartError::BadWindow)?;
@@ -91,6 +96,7 @@ fn window_in(manifest: &duffos_exe::Manifest<'_>) -> Result<Option<WindowSpec>, 
         size,
         min_size: (min_size.0.min(size.0), min_size.1.min(size.1)),
         desktop: false,
+        only_unread: manifest.get("window_when_read").is_some_and(|with| with.eq_ignore_ascii_case("no")),
     }))
 }
 

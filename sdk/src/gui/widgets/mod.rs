@@ -18,7 +18,7 @@ pub use chooser::{Choice, Chooser};
 pub use dialog::Dialog;
 pub use duffos_gfx::controls::{
     Edited, Look, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, SWITCH_SIZE, Scrollbar, TICK_BOX,
-    TICK_LINE, TextField, Touch, button, button_width, cells_of, edit_key, edit_menu, edit_menu_items, icon_button,
+    TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items, icon_button,
     icon_text_button, switch, tick_box, wrap,
 };
 pub use picker::{looks_like_text, pick_file};

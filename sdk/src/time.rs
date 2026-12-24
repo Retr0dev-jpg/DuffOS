@@ -3,7 +3,7 @@
 
 pub use duffos_abi::DateTime;
 use duffos_abi::{Error, call};
-pub use duffos_net::time::Date;
+pub use duffos_net::time::{Date, Zone};
 
 use crate::sys;
 
@@ -30,6 +30,17 @@ pub fn now() -> Option<DateTime> {
 /// the zone that is set, and wrong by the zone if none is set.
 pub fn utc() -> Option<u64> {
     sys::ask_plain(call::CLOCK_UTC, [0; 6]).ok()
+}
+
+/// The zone the clock of the computer goes by, for what is written down in
+/// universal time and shown by the clock. Universal time itself if that is not
+/// known.
+pub fn zone() -> Zone {
+    let local = now().and_then(|now| {
+        let DateTime { year, month, day, hour, minute, second, .. } = now;
+        Date { year, month, day, hour, minute, second }.to_seconds()
+    });
+    local.zip(utc()).and_then(|(local, utc)| Zone::between(local, utc as i64)).unwrap_or(Zone::UTC)
 }
 
 /// Sets the clock of the computer to a date and a time of day of the place it

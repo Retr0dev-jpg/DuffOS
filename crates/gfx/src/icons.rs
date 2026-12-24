@@ -161,6 +161,8 @@ pub enum Icon {
     Backspace,
     /// What was there before: a clock whose hand goes back.
     History,
+    /// An archive: a folder with a zip.
+    Archive,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -231,7 +233,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 66] = [
+const ALL: [Icon; 67] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -298,6 +300,7 @@ const ALL: [Icon; 66] = [
     Icon::Calculator,
     Icon::Backspace,
     Icon::History,
+    Icon::Archive,
 ];
 
 /// The names of the icons, in the same order.
@@ -368,6 +371,7 @@ const NAMES: [&str; ALL.len()] = [
     "calculator",
     "backspace",
     "history",
+    "archive",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -581,6 +585,7 @@ impl Icon {
             Icon::NetworkNoCable => &[Tint, Fixed(RED)],
             Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
             Icon::Shield => &[Fixed(BLUE), Fixed(GLASS)],
+            Icon::Archive => &[Fixed(AMBER_DARK), Fixed(AMBER), Fixed(SLATE)],
             Icon::Calculator => &[Fixed(BLUE), Fixed(GLASS), Fixed(PAPER)],
             Icon::PersonBlue => &[Fixed(PERSON_BLUE), Fixed(PAPER)],
             Icon::PersonTeal => &[Fixed(PERSON_TEAL), Fixed(PAPER)],
@@ -902,6 +907,14 @@ impl Icon {
                     || at.line(27, 57, 37, 57, 5)
             }
             // The body, what it shows, and nine keys.
+            (Icon::Archive, 0) => at.folder_back(),
+            (Icon::Archive, 1) => at.folder_front(),
+            // The teeth of the zip, by turns at its two sides, and what it is
+            // pulled with.
+            (Icon::Archive, _) => {
+                [(28, 16), (32, 21), (28, 26), (32, 31)].into_iter().any(|(x, y)| at.block(x, y, 6, 5, 0))
+                    || at.outline(26, 36, 14, 14, 3, 4)
+            }
             (Icon::Calculator, 0) => at.block(10, 4, 44, 56, 7),
             (Icon::Calculator, 1) => at.block(17, 11, 30, 11, 2),
             (Icon::Calculator, _) => {

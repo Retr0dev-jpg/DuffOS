@@ -132,10 +132,16 @@ const TEXT: [&str; 12] = [
 ];
 /// The endings of pictures.
 const PICTURES: [&str; 5] = ["bmp", "png", "jpg", "jpeg", "gif"];
+/// The endings of archives, and what each kind is called. A `.tar.gz` ends with
+/// `gz`, like every file that is packed with gzip.
+const ARCHIVES: [(&str, &str); 4] =
+    [("zip", t!("ZIP archive")), ("tar", t!("TAR archive")), ("gz", t!("GZ archive")), ("tgz", t!("TGZ archive"))];
 /// The program that opens text files if nothing else is set.
 const TEXT_PROGRAM: &str = "notepad";
 /// The program that opens packages if nothing else is set.
 const PACKAGE_PROGRAM: &str = "installer";
+/// The program that opens archives if nothing else is set.
+const ARCHIVE_PROGRAM: &str = "archive";
 
 /// The ending of a file's name: what follows its last dot, in small
 /// letters. Nothing for a name without a dot, for one that begins with its
@@ -167,6 +173,8 @@ fn known(ending: &str) -> Kind {
         (Name::Known(t!("Text file")), "text-file", Content::Text, Some(TEXT_PROGRAM))
     } else if PICTURES.contains(&ending) {
         (Name::Known(t!("Picture")), "pictures", Content::Any, None)
+    } else if let Some((_, name)) = ARCHIVES.iter().find(|(known, _)| *known == ending) {
+        (Name::Known(name), "archive", Content::Any, Some(ARCHIVE_PROGRAM))
     } else if ending.is_empty() {
         (Name::Known(t!("File")), "file", Content::Any, None)
     } else {
@@ -307,6 +315,12 @@ mod tests {
         assert_eq!(
             (picture.name, picture.icon.as_str(), picture.content, picture.program),
             (Name::Known("Picture"), "pictures", Content::Any, None)
+        );
+
+        let archive = of("tgz", nothing);
+        assert_eq!(
+            (archive.name, archive.icon.as_str(), archive.content, archive.program.as_deref()),
+            (Name::Known("TGZ archive"), "archive", Content::Any, Some("archive"))
         );
 
         let unknown = of("xyz", nothing);

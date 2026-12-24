@@ -232,6 +232,7 @@ pub(super) fn start_image(file: &[u8], path: &str, arguments: &[u8], folder: &st
         Some(spec) if spec.desktop => {
             Some(apps::open_backdrop(apps::Identity::new(path, &loaded.about)).map_err(StartError::Window)?)
         }
+        Some(spec) if spec.only_unread && options.capture => None,
         Some(spec) => Some(
             apps::open_window(apps::Identity::new(path, &loaded.about), spec.size, spec.min_size, options.place)
                 .map_err(StartError::Window)?,
