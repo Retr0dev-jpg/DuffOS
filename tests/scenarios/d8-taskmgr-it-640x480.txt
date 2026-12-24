@@ -31,6 +31,14 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 sleep 2500
 shot d8-taskmgr-small-it-02-dark
+# As narrow and as low as its window can be: the column that says what is a program is
+# gone, so that the names can be told from each other; below the table there is only
+# room for how many programs there are; the box about the network keeps its words.
+mouse-to 630 426
+mouse-drag-to 300 200
+wait-serial "desktop| window 2 frame 30 8 482 334" 10
+sleep 1500
+shot d8-taskmgr-small-it-03-narrow
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

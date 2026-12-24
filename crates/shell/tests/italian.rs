@@ -66,6 +66,9 @@ fn the_shell_speaks_italian() {
     ] {
         assert_eq!(env.run(&mut shell, line), format!("{words}\n"), "{line}");
     }
+    // A program is called what it is called everywhere else.
+    env.notepad_refuses = true;
+    assert_eq!(env.run(&mut shell, "notepad"), "notepad: Blocco note: there are too many windows\n");
     env.put("/s.sh", b"echo one\ncat no.txt\n");
     assert_eq!(env.run(&mut shell, "s.sh"), "one\ns.sh: riga 2: cat: no.txt: nessun file o cartella con questo nome\n");
 

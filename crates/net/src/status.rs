@@ -55,8 +55,8 @@ impl State {
         }
     }
 
-    /// The state in a sentence, marked for translation, without the stop at its end, for somebody who
-    /// asked for the network and cannot have it.
+    /// The state in a sentence, marked for translation, without the stop at
+    /// its end, for somebody who asked for the network and cannot have it.
     pub const fn sentence(self) -> &'static str {
         match self {
             State::NoAdapter => t!("This computer has no network adapter that DuffOS knows"),

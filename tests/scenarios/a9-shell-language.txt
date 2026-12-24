@@ -98,6 +98,18 @@ wait-serial "shell? /tmp/work> " 20
 line "f() { f; }; f; echo not here"
 wait-serial "shell| too many things stand inside of each other: does something start itself?" 20
 wait-serial "shell? /tmp/work> " 20
+# The command that needs the most of the stack says so, and does not run into the
+# end of it: a term with as many brackets as one can have, ever deeper down.
+line "o=$(printf '(%.0s' $(seq 98)); c=$(printf ')%.0s' $(seq 98))"
+wait-serial "shell? /tmp/work> " 20
+line "f() { calc \"${o}2^0.5$c\" > last; f; }; f; echo not here"
+wait-serial "shell| calc: too many things stand inside of each other: does something start itself?" 60
+wait-serial "shell| too many things stand inside of each other: does something start itself?" 60
+wait-serial "shell? /tmp/work> " 20
+line "calc \"${o}2^0.5$c\"; calc \"$o${o}2$c$c\""
+wait-serial "shell| 1.414213562373095048801688724209698" 20
+wait-serial "shell| calc: Too many brackets: " 20
+wait-serial "shell? /tmp/work> " 20
 line "x=0123456789; while true; do x=$x$x; done"
 wait-serial "shell| the text is too long (more than 1 MiB)" 20
 wait-serial "shell? /tmp/work> " 20

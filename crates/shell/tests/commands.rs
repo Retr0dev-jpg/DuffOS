@@ -75,8 +75,7 @@ fn help_says_more_about_a_command() {
         assert_eq!(env.run(&mut shell, &format!("{name} --help")), help, "{name}");
         assert_eq!(env.run(&mut shell, "echo $?"), "0\n", "{name}");
         assert!(help.starts_with(name) && help.lines().count() >= 2, "{help}");
-        // The window has 80 characters in a line, and 75 on the smallest screen.
-    assert!(help.lines().all(|line| line.len() <= 75), "a line is too long for the window:\n{help}");
+        assert!(help.lines().all(|line| line.len() <= 75), "a line is too long for the window:\n{help}");
     }
 }
 

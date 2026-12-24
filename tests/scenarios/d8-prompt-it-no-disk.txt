@@ -1,0 +1,48 @@
+# The Command Prompt in Italian on a USB stick that is pulled out. What was read of
+# the language stays, so the prompt says in Italian what it cannot do any more, and
+# the reason, which comes from the system, is in Italian as well: also where the
+# prompt makes one sentence of its own and that reason, as for a value of the
+# registry that is in use and could not be written.
+option features test-mirror
+option disk-bus usb
+option usb
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set apps/notes/first = 1"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+# The prompt has read its texts when it answers with one of them. Before that the
+# disk has to stay.
+line "help me"
+wait-serial "shell| help: me: questo comando non esiste" 20
+wait-serial "shell? /> " 20
+
+usb-unplug disk
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 20
+line "clear; cat samples/numbers.txt"
+wait-serial "shell| cat: samples/numbers.txt: errore del disco (il dispositivo non è più collegato)" 20
+wait-serial "shell? /> " 20
+line "reg set apps/notes/second = 2"
+wait-serial "shell| reg: apps/notes/second: è in uso, ma non è stato possibile scriverlo sul disco (errore del disco (il dispositivo non è più collegato))" 20
+wait-serial "shell? /> " 20
+line "reg rm apps/notes/first"
+wait-serial "shell| reg: apps/notes/first: non c'è più, ma non è stato possibile scriverlo sul disco (errore del disco (il dispositivo non è più collegato))" 20
+wait-serial "shell? /> " 20
+line "reg apps/notes; notepad"
+wait-serial "shell| apps/notes/second = 2" 20
+wait-serial "shell| notepad: Blocco note: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-prompt-it-no-disk
+reject-serial "kernel panic"
+quit

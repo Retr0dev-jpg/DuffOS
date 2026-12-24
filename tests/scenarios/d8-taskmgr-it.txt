@@ -2,8 +2,8 @@
 # the top, the columns, what each program does, the line below the table, the menu
 # of a program, and the question before work is lost. It is opened in English and
 # follows when the language is changed, with its columns as wide as the new words
-# need. The lines for the tests stay English. At the end the dark theme, and the
-# window as narrow as it can be.
+# need. The lines for the tests stay English. (The dark theme, and the window as
+# narrow as it can be, are in d8-taskmgr-it-640x480.)
 #
 # The pictures are there to be looked at: no text may be cut off but a title that
 # is longer than its column. (The Task Manager measures once a second; the pixel is

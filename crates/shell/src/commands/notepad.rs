@@ -3,7 +3,7 @@
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
-use duffos_lang::{Plain, t};
+use duffos_lang::{Plain, t, tr_name};
 
 use super::{Command, stored_path};
 use crate::output::Output;
@@ -47,7 +47,7 @@ fn notepad(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> 
         }
     };
     if let Err(reason) = output.env().open_notepad(path.as_deref()) {
-        output.error("Notepad", &Plain(reason));
+        output.error(tr_name("Notepad"), &Plain(reason));
     }
     Outcome::Continue
 }
