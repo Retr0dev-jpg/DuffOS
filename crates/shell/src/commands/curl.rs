@@ -13,7 +13,7 @@ use core::cell::{RefCell, RefMut};
 use duffos_fetch::{Network, PlainWire, Store, WireError, curl};
 use duffos_fs::{FsError, WriteMode};
 use duffos_lang::{Plain, Said};
-use duffos_net::{Ipv4, State};
+use duffos_net::Ipv4;
 
 use super::Command;
 use crate::net::{NetError, interrupted};
@@ -75,8 +75,9 @@ impl Network for Connections<'_, '_, '_> {
     /// The number by which the system knows the connection.
     type Socket = u32;
 
-    fn state(&mut self) -> State {
-        self.0.borrow_mut().env().net_status().state
+    fn offline(&mut self) -> Option<&'static str> {
+        let status = self.0.borrow_mut().env().net_status();
+        (!status.is_connected()).then(|| status.sentence())
     }
 
     fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {

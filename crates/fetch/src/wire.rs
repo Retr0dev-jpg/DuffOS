@@ -3,7 +3,6 @@
 use core::fmt;
 
 use duffos_lang::{Said, Say, Speaker, Word, say};
-use duffos_net::State;
 
 /// What the fetching needs of the machine. Whether the connection is
 /// encrypted does not matter here.
@@ -39,8 +38,8 @@ pub enum WireError {
     Stopped,
     /// This wire cannot encrypt a connection.
     NoSecure,
-    /// The computer itself is not on a network.
-    Offline(State),
+    /// The computer itself is not on a network, and why.
+    Offline(&'static str),
     /// The server cannot be reached, or the connection has broken. In words
     /// that stand behind the name of the server.
     Failed(Said),
@@ -54,7 +53,7 @@ impl Say for WireError {
             WireError::Quiet => say!(to, "the server does not answer"),
             WireError::Stopped => say!(to, "stopped"),
             WireError::NoSecure => say!(to, "the connection to this address would not be encrypted"),
-            WireError::Offline(state) => Word(state.sentence()).say(to),
+            WireError::Offline(why) => Word(why).say(to),
             WireError::Failed(words) => words.say(to),
         }
     }

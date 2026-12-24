@@ -50,7 +50,7 @@ use duffos_abi::Error;
 pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
 use duffos_fetch::{About, Network, PlainWire, Sink, Stop, Store, Wanted};
 use duffos_lang::{Said, said};
-use duffos_net::{Ipv4, State};
+use duffos_net::Ipv4;
 use duffos_tls::{Computer, NoRandom, Random, Seconds, SecureWire};
 
 use crate::net::{self, Tcp};
@@ -279,8 +279,9 @@ fn wire_error(error: Error) -> WireError {
 impl Network for Sockets {
     type Socket = Tcp;
 
-    fn state(&mut self) -> State {
-        net::status().state
+    fn offline(&mut self) -> Option<&'static str> {
+        let status = net::status();
+        (!status.is_connected()).then(|| status.sentence())
     }
 
     fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {

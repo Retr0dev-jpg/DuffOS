@@ -199,7 +199,7 @@ impl Exchange<'_> {
             WireError::Quiet => self.failed(Trouble::Silent(WAIT_MS)),
             WireError::Stopped => FetchError::Stopped,
             WireError::NoSecure => FetchError::NoSecure { address: short(&self.url.to_string()) },
-            WireError::Offline(state) => FetchError::Offline(state),
+            WireError::Offline(why) => FetchError::Offline(why),
             WireError::Failed(words) => self.failed(Trouble::Wire(words)),
         }
     }

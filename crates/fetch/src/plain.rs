@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 
 use duffos_lang::said;
-use duffos_net::{Ipv4, State};
+use duffos_net::Ipv4;
 
 use crate::{Wire, WireError};
 
@@ -20,8 +20,9 @@ pub trait Network {
     /// A connection.
     type Socket;
 
-    /// How the network stands.
-    fn state(&mut self) -> State;
+    /// Why there is no network, in a sentence without the stop at its end
+    /// ([`duffos_net::Status::sentence`]); nothing if there is one.
+    fn offline(&mut self) -> Option<&'static str>;
     /// The addresses of a name. One that is an address is its own.
     fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError>;
     fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
@@ -80,9 +81,8 @@ impl<N: Network> Wire for PlainWire<N> {
         if secure {
             return Err(WireError::NoSecure);
         }
-        let state = self.network.state();
-        if state != State::Connected {
-            return Err(WireError::Offline(state));
+        if let Some(why) = self.network.offline() {
+            return Err(WireError::Offline(why));
         }
         if host.starts_with('[') {
             return Err(WireError::Failed(said!("DuffOS does not reach addresses of IPv6")));

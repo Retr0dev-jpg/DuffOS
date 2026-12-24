@@ -338,6 +338,7 @@
 "No network: DuffOS has no driver for Wi-Fi" = "Nessuna rete: DuffOS non ha un driver per il Wi-Fi"
 "No network adapter" = "Nessuna scheda di rete"
 "No network in safe mode" = "Niente rete in modalità provvisoria"
+"The network is not started in safe mode" = "In modalità provvisoria la rete non viene avviata"
 
 # How the cable stands: "1000 Mb/s, full duplex".
 "{speed} Mb/s, {duplex}" = "{speed} Mb/s, {duplex}"

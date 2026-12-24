@@ -7,7 +7,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Said, Say, Speaker, Word, say};
 use duffos_net::http::{HttpError, UrlError};
-use duffos_net::{State, words};
+use duffos_net::words;
 
 /// Why something was not fetched, or not to its end.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,8 +18,8 @@ pub enum FetchError {
     /// the Command Prompt has such a wire, where the program `curl.app` is
     /// missing.
     NoSecure { address: String },
-    /// The computer is not on a network.
-    Offline(State),
+    /// The computer is not on a network, and why.
+    Offline(&'static str),
     /// The one who asked for it wants no more of it.
     Stopped,
     /// The one who takes the bytes cannot go on, and why: a disk that is
@@ -111,7 +111,7 @@ impl Say for FetchError {
                 "{address}: an encrypted connection needs the program curl.app, which is not in /System/Apps",
                 address = Plain(address)
             ),
-            FetchError::Offline(state) => Word(state.sentence()).say(to),
+            FetchError::Offline(why) => Word(why).say(to),
             FetchError::Taker(words) => words.say(to),
             FetchError::Stopped => say!(to, "stopped"),
             FetchError::Server { server, trouble } => {

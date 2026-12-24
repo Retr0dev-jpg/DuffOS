@@ -501,7 +501,7 @@ fn whoever_takes_it_can_stop() {
 fn a_way_that_is_closed() {
     for (why, said) in [
         (WireError::Failed(said!("no computer of that name is known")), "files.lab: no computer of that name is known"),
-        (WireError::Offline(State::NoCable), "The network cable is not connected"),
+        (WireError::Offline(State::NoCable.sentence()), "The network cable is not connected"),
         (WireError::Stopped, "stopped"),
     ] {
         let mut web = Web::new(|_| ok(b"x"));

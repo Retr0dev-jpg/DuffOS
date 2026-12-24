@@ -35,8 +35,8 @@ impl Lab {
 impl Network for &mut Lab {
     type Socket = u8;
 
-    fn state(&mut self) -> State {
-        self.state
+    fn offline(&mut self) -> Option<&'static str> {
+        (self.state != State::Connected).then(|| self.state.sentence())
     }
 
     fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
@@ -138,7 +138,7 @@ fn what_is_not_even_tried() {
     let (result, log) = open(&mut lab, false, "[2001:db8::1]");
     assert_eq!((failed(&result).as_str(), log.len()), ("DuffOS does not reach addresses of IPv6", 0));
     lab.state = State::NoCable;
-    assert_eq!(open(&mut lab, false, "files.lab"), (Err(WireError::Offline(State::NoCable)), vec![]));
+    assert_eq!(open(&mut lab, false, "files.lab"), (Err(WireError::Offline(State::NoCable.sentence())), vec![]));
 }
 
 #[test]
