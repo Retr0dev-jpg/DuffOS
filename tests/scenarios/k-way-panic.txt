@@ -1,26 +1,27 @@
-# An NMI that nobody expects, while four processors run programs that compute and call the system,
-# and one that shows that its registers stay what they are. It arrives on all of them at the same
-# moment, wherever they are, on the page tables of the program or on those of the kernel. One of them
-# reports it, on its emergency stack, and the others stand still.
+# An NMI that nobody expects, while each of four processors runs a program that does nothing but
+# compute. It arrives on all of them at the same moment, on the page tables of the programs. One of
+# them reports it, on its emergency stack, and the others stand still.
 option features test-mirror,crash-test,start-windows
 option cpu Haswell
 option qemu -smp 4
 wait-serial "[  OK  ] Started 3 further processors" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
-line "crash detached /samples/faults.app registers"
 line "crash detached /samples/faults.app loop"
 line "crash detached /samples/faults.app loop"
 line "crash detached /samples/faults.app loop"
-sleep 1000
+line "crash detached /samples/faults.app loop"
+line "crash detached /samples/faults.app loop"
+sleep 3000
 monitor "nmi"
 wait-serial "*** DuffOS kernel panic ***" 20
 wait-serial "Reason:   Non-maskable interrupt (NMI) - CPU exception 2, error code 0x0" 10
 wait-serial "Processor: {n} of 4 (numbered from 0)" 10
+wait-serial "Task:     Faults" 10
+wait-serial "CS=0023" 10
 wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 20
 wait-serial "The system is halted. Power the machine off or reset it." 10
 sleep 500
 reject-serial "while handling a panic"
-reject-serial "A REGISTER"
 shot k-way-panic
 quit

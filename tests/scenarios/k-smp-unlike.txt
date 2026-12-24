@@ -3,6 +3,7 @@
 # first one could not go on there. The log says that it is left alone, and the
 # computer runs on the other.
 option features test-mirror,start-windows
+option cpu max
 option qemu -smp 1,maxcpus=2,sockets=1 -device max-x86_64-cpu,avx=off,socket-id=0,core-id=1,thread-id=0
 wait-serial "[  OK  ] Parsed ACPI MADT (processors: 2," 120
 wait-serial "[ WARN ] Processor with APIC ID 1 — its vector registers are not those of the first one; DuffOS runs without it" 20

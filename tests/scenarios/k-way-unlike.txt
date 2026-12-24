@@ -1,0 +1,18 @@
+# Two processors, and the second one says that it was made by the other maker: it would need page
+# tables of their own for programs, and the first one, which has decided for both, does not. The log
+# says that it is left alone, and the computer runs on the other.
+option cpu max
+option features test-mirror,start-windows
+option qemu -smp 1,maxcpus=2,sockets=1 -device max-x86_64-cpu,vendor=GenuineIntel,family=6,model=60,socket-id=0,core-id=1,thread-id=0
+wait-serial "[  OK  ] Parsed ACPI MADT (processors: 2," 120
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected;" 60
+wait-serial "[ WARN ] Processor with APIC ID 1 — it needs guards against speculation that the first one does not; DuffOS runs without it" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped scheduler" 60
+wait-exit 60
+reject-serial "Started 1 further"
+reject-serial "Programs run without the kernel"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
