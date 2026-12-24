@@ -15,7 +15,6 @@
 //! the parsed results for the rest of the kernel. [`registers`] reads and
 //! writes the hardware registers the tables point to.
 
-#[cfg(feature = "crash-test")]
 pub mod firmware;
 mod host;
 pub mod interpreter;

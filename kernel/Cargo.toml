@@ -62,10 +62,13 @@ force-x2apic = []
 # Test builds only: has the 82574L network adapter interrupt by the messages of
 # its table (MSI-X), which its driver leaves alone otherwise.
 force-msi-x = []
-# Test builds only: has every device that interrupts by message send its messages
-# to a processor that does not exist. That is what it looks like if the chipset
-# or the firmware keeps them from arriving.
+# Test builds only: has every PCI device send its interrupts to a processor that does
+# not exist, by message or by its line. That is what it looks like if the chipset or
+# the firmware keeps them from arriving, or if the firmware names the wrong line.
 lose-messages = []
+# Test builds only: has every device interrupt by its line, as if none of them had
+# messages. Most adapters and controllers that QEMU has do.
+no-messages = []
 # Test builds only: takes an 82574L, a network adapter that QEMU has, for the
 # adapter of a chipset with an I219, which no emulator has, to run what the
 # driver does for those alone.

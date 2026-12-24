@@ -29,13 +29,13 @@
 //! ones that are too long, fills the ring as well as any other.
 //!
 //! **Interrupts** come by message (MSI) in all but the oldest ones on PCI
-//! Express ([`crate::net::interrupt`]), one at a time: the adapter does not
-//! interrupt again before somebody has found the receive ring empty. Whether
-//! they arrive is seen by a clock in the adapter that is told to ring. If they
-//! do not, and with the 8139C+, whose interrupt line the kernel cannot route yet,
-//! all of them stay masked, and the network's task looks at the ring when the
-//! timer says a frame has come (see [`crate::net`]). QEMU's 8139C+ sends no
-//! messages, so **the way by message was never run**.
+//! Express, and in those and the 8139C+ by the line ([`crate::net::interrupt`]),
+//! one at a time: the adapter does not interrupt again before somebody has found
+//! the receive ring empty. Whether they arrive is seen by a clock in the adapter
+//! that is told to ring. If they do not, all of them stay masked, and the network's
+//! task looks at the ring when the timer says a frame has come (see
+//! [`crate::net`]). QEMU's 8139C+ sends no messages, so **the way by message was
+//! never run**.
 
 use alloc::boxed::Box;
 

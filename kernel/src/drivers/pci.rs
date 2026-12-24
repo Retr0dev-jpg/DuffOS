@@ -203,6 +203,18 @@ impl Device {
         self.command()
     }
 
+    /// The pin that the device pulls when it interrupts by a line, 1 for `INTA#` to 4.
+    /// `None` if it has none.
+    pub fn interrupt_pin(&self) -> Option<u8> {
+        layout::interrupt_pin(self.reader())
+    }
+
+    /// Whether the device wants to interrupt by its line at this moment, as it says of
+    /// itself. For the handler of one that has no register of its own for that.
+    pub fn pulls_line(&self) -> bool {
+        layout::pulls_line(self.reader())
+    }
+
     /// Decodes base address register `index` (0 to 5), measuring its size.
     pub fn bar(&self, index: u8) -> Option<Bar> {
         let slots = if self.header_type == layout::HEADER_BRIDGE { 2 } else { 6 };

@@ -14,7 +14,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use duffos_aml::{Error, Limits, Loaded, Machine, Started, Value};
+use duffos_aml::{Error, Limits, Loaded, Machine, PciRoot, Started, Value};
 use duffos_kcore::acpi::SleepType;
 
 use super::host::KernelHost;
@@ -45,8 +45,7 @@ pub struct Firmware {
     pub machine: Machine,
     pub host: KernelHost,
     /// Where the PCI buses begin.
-    #[cfg(feature = "crash-test")]
-    pub roots: Vec<duffos_aml::PciRoot>,
+    pub roots: Vec<PciRoot>,
     /// What was switched on for a device, and for which.
     #[cfg(feature = "crash-test")]
     pub users: alloc::collections::BTreeSet<(duffos_aml::NodeId, duffos_aml::NodeId)>,
@@ -130,7 +129,6 @@ pub fn load(acpi: &'static Acpi, dsdt: &'static Table) -> Option<Namespace> {
         *FIRMWARE.lock() = Some(Firmware {
             machine,
             host,
-            #[cfg(feature = "crash-test")]
             roots: Vec::new(),
             #[cfg(feature = "crash-test")]
             users: Default::default(),
@@ -151,7 +149,7 @@ pub struct Ready {
 /// tables can reach, and has it get its devices ready.
 pub fn start_devices() -> Option<Ready> {
     ask(|firmware| {
-        let Firmware { machine, host, .. } = firmware;
+        let Firmware { machine, host, roots, .. } = firmware;
         /// What `\_PIC` is given for the I/O APICs.
         const IO_APICS: u64 = 1;
         let told = machine.find("\\_PIC").map(|_| machine.evaluate(host, "\\_PIC", &[Value::Integer(IO_APICS)]));
@@ -160,10 +158,7 @@ pub fn start_devices() -> Option<Ready> {
         machine.connect_region(host, PCI_CONFIGURATION);
         machine.connect_region(host, CLOCK);
         let started = machine.start(host);
-        #[cfg(feature = "crash-test")]
-        {
-            firmware.roots = machine.pci_roots(host);
-        }
+        *roots = machine.pci_roots(host);
         Ready { started, not_told: told.and_then(Result::err) }
     })
 }

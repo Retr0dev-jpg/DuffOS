@@ -4,8 +4,8 @@
 //!
 //! * One pair of queues for the commands that set the controller up, and one for
 //!   reads and writes. One command is under way at a time.
-//! * The controller interrupts when it has answered, and the task that waits
-//!   sleeps until then ([`crate::drivers::waiting`]).
+//! * The controller interrupts when it has answered, by message or by its line,
+//!   and the task that waits sleeps until then ([`crate::drivers::waiting`]).
 //! * Data passes through a buffer of 128 KiB owned by the driver, because the
 //!   buffers of its callers live in the kernel heap, which is not physically
 //!   contiguous.
@@ -21,6 +21,7 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
@@ -31,7 +32,7 @@ use duffos_kcore::nvme::{
 use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMMAND_MEMORY};
 
 use crate::drivers::{pci, waiting};
-use crate::irq::{self, Irq, Kinds};
+use crate::irq::{self, Interrupts, Irq, Kinds, Mode};
 use crate::klog::{log_fail, log_info};
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
@@ -60,18 +61,75 @@ const FLUSH_TIMEOUT_MS: u64 = 30_000;
 /// How many failed commands of one controller are explained in the log.
 const LOGGED_FAILURES: u32 = 4;
 
-/// What the interrupt of each controller says, for the handler: that there may be
-/// an answer. The place in the list is the number that goes with the handler.
-static ANSWERED: SpinLock<Vec<Arc<Signal>>> = SpinLock::new("nvme-interrupt", Vec::new());
+/// The controllers that interrupt, for the handler. The place in the list is the
+/// number that goes with it.
+static INTERRUPTING: SpinLock<Vec<Arc<Interrupting>>> = SpinLock::new("nvme-interrupt", Vec::new());
 
-/// Has the task that waits for the controller look at the answers. A message is
-/// the controller's own, so there is nothing to ask it.
-fn on_interrupt(context: usize) -> bool {
-    let answered = ANSWERED.lock().get(context).cloned();
-    if let Some(answered) = &answered {
-        answered.raise();
+/// The interrupt of a controller, for the handler and for the task that waits for
+/// an answer.
+///
+/// A message says that there may be one, and is over. A line is pulled until the
+/// answer has been taken, which is not for the handler to do: so it has the
+/// controller keep the interrupt back, and the task lets it through again before it
+/// waits for the next.
+struct Interrupting {
+    device: pci::Device,
+    regs: MmioRegion,
+    /// How the controller interrupts. As long as that is not known it is off.
+    mode: SpinLock<Mode>,
+    /// The handler has had the interrupt kept back.
+    kept_back: AtomicBool,
+    /// The task that waits was faster than the handler, which is still to be called
+    /// and finds that the line is not pulled any more.
+    was_faster: AtomicBool,
+    /// Raised by the interrupt.
+    answered: Signal,
+}
+
+impl Interrupting {
+    /// The controller may have interrupted. Returns whether it has.
+    fn on_interrupt(&self) -> bool {
+        let mode = *self.mode.lock();
+        let interrupted = match mode {
+            Mode::Polled => false,
+            // A message is the controller's own.
+            Mode::MsiX | Mode::Msi => true,
+            Mode::Line(_) => {
+                let pulls = self.device.pulls_line();
+                if pulls {
+                    self.regs.write32(register::INTERRUPT_MASK_SET, 1 << VECTOR);
+                    // Whoever listens to the line again has to find it quiet, and a
+                    // write can be on its way for a while. A read comes after it.
+                    let _ = self.regs.read32(register::STATUS);
+                    self.kept_back.store(true, Ordering::Release);
+                }
+                self.was_faster.swap(false, Ordering::Relaxed) || pulls
+            }
+        };
+        if interrupted {
+            self.answered.raise();
+        }
+        interrupted
     }
-    answered.is_some()
+
+    /// An answer has been taken, and with it the reason for the interrupt.
+    fn is_answered(&self) {
+        if !self.kept_back.load(Ordering::Acquire) {
+            self.was_faster.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Somebody is about to wait for an answer.
+    fn let_through(&self) {
+        if self.kept_back.swap(false, Ordering::Acquire) {
+            self.regs.write32(register::INTERRUPT_MASK_CLEAR, 1 << VECTOR);
+        }
+    }
+}
+
+fn on_interrupt(context: usize) -> bool {
+    let controller = INTERRUPTING.lock().get(context).cloned();
+    controller.is_some_and(|controller| controller.on_interrupt())
 }
 
 /// Why a controller could not be used.
@@ -231,11 +289,10 @@ struct Engine {
     /// The addresses of the pages of `bounce` from the second on, which the
     /// controller reads for data that has more than two. They never change.
     page_list: DmaBuffer,
-    /// Raised by the interrupt.
-    answered: Arc<Signal>,
+    interrupting: Arc<Interrupting>,
     irq: Option<Irq>,
-    /// The first interrupt has arrived, so the others will as well.
-    interrupts: bool,
+    /// Whether they arrive, once the first one has.
+    interrupts: Interrupts,
     /// The number of the last command.
     last_id: u16,
 }
@@ -274,8 +331,8 @@ impl Engine {
         if size < register::DOORBELLS as u64 {
             return Err(NvmeError::RegisterBlockTooSmall(size));
         }
-        // It must answer at its registers and may transfer data by itself. If it
-        // interrupts, then by message.
+        // It must answer at its registers and may transfer data by itself. It does
+        // not pull its line before somebody listens there.
         device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
         // SAFETY: BAR 0 of an NVMe controller locates its register block, and
         // this driver is the only code that touches it.
@@ -306,6 +363,14 @@ impl Engine {
             let address = bounce.phys() + (page * PAGE_BYTES) as u64;
             page_list.write((page - 1) * size_of::<u64>(), &address.to_le_bytes());
         }
+        let interrupting = Interrupting {
+            device: *device,
+            regs: regs.clone(),
+            mode: SpinLock::new("nvme-mode", Mode::Polled),
+            kept_back: AtomicBool::new(false),
+            was_faster: AtomicBool::new(false),
+            answered: Signal::new(),
+        };
         Ok(Self {
             regs,
             capabilities,
@@ -314,9 +379,9 @@ impl Engine {
             blocks,
             bounce,
             page_list,
-            answered: Arc::new(Signal::new()),
+            interrupting: Arc::new(interrupting),
             irq: None,
-            interrupts: false,
+            interrupts: Interrupts::NONE,
             last_id: 0,
         })
     }
@@ -340,7 +405,7 @@ impl Engine {
             }
             // Nothing says when it is done, but it may take seconds, in which
             // the other tasks run.
-            waiting::rest(&self.answered, true);
+            waiting::rest(&self.interrupting.answered, true);
         }
     }
 
@@ -383,7 +448,7 @@ impl Engine {
     fn make_queues(&mut self) -> Result<(), NvmeError> {
         self.blocks.clear();
         let Queues { number, entries, .. } = self.blocks;
-        let vector = self.interrupts.then_some(VECTOR);
+        let vector = self.interrupts.arrive().then_some(VECTOR);
         let (commands, answers) = (self.blocks.commands.phys(), self.blocks.answers.phys());
         for command in [
             Command::set_queue_count(1),
@@ -442,6 +507,7 @@ impl Engine {
             if let Some(answer) = queues.take_answer(regs, capabilities)
                 && answer.id == self.last_id
             {
+                self.interrupting.is_answered();
                 return answer.outcome.map_err(CommandError::Failed);
             }
             // One that has gone says so as well: it answers with nothing but ones.
@@ -451,7 +517,8 @@ impl Engine {
             if late {
                 return Err(CommandError::Silent);
             }
-            waiting::rest(&self.answered, self.interrupts);
+            self.interrupting.let_through();
+            waiting::rest(&self.interrupting.answered, self.interrupts.arrive());
         }
     }
 
@@ -480,19 +547,21 @@ impl Engine {
     /// queues.
     fn attach_interrupt(&mut self, device: &pci::Device) {
         let context = {
-            let mut list = ANSWERED.lock();
-            list.push(self.answered.clone());
+            let mut list = INTERRUPTING.lock();
+            list.push(self.interrupting.clone());
             list.len() - 1
         };
         let kinds = Kinds { msi_x: true, msi: true };
         self.irq = waiting::attach(WHAT, device, kinds, on_interrupt, context);
+        *self.interrupting.mode.lock() = self.irq.as_ref().map_or(Mode::Polled, Irq::mode);
     }
 
     /// The controller has answered a command, so it must have interrupted.
     /// Relies on that from here on, if it is so.
     fn check_interrupt(&mut self, device: &pci::Device) {
-        self.irq = self.irq.take().and_then(|irq| waiting::has_arrived(WHAT, device, irq, &self.answered));
-        self.interrupts = self.irq.is_some();
+        let answered = &self.interrupting.answered;
+        self.irq = self.irq.take().and_then(|irq| waiting::has_arrived(WHAT, device, irq, answered));
+        self.interrupts = self.irq.as_ref().map_or(Interrupts::NONE, Irq::interrupts);
     }
 }
 

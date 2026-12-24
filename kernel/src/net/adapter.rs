@@ -171,7 +171,7 @@ pub fn registers(device: &Device, bytes: usize) -> Result<MmioRegion, StartError
         return Err(StartError::NoRegisters);
     }
     let wanted = layout::COMMAND_MEMORY | layout::COMMAND_BUS_MASTER;
-    // The adapter is never to raise its interrupt line.
+    // The adapter does not pull its interrupt line before somebody listens there.
     let command = device.update_command(wanted | layout::COMMAND_INTERRUPT_DISABLE, 0);
     if command & wanted != wanted {
         return Err(StartError::Command);

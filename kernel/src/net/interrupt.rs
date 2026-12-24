@@ -9,7 +9,7 @@ use alloc::boxed::Box;
 
 use super::adapter::Place;
 use crate::drivers::pci;
-use crate::irq::{self, Kinds, Mode};
+use crate::irq::{self, Interrupts, Kinds, Mode};
 use crate::klog::log_warn;
 use crate::sync::{Signal, SpinLock};
 use crate::time;
@@ -34,6 +34,15 @@ pub trait Causes: Send {
 static CAUSES: SpinLock<Option<Box<dyn Causes>>> = SpinLock::new("network-interrupt", None);
 /// It has interrupted.
 static INTERRUPTED: Signal = Signal::new();
+/// Whether it does, for the timer.
+static INTERRUPTS: SpinLock<Interrupts> = SpinLock::new("network-interrupts", Interrupts::NONE);
+
+/// Whether the adapter interrupts, so that nobody else has to look at it. That can be
+/// over at any time if it is on a line.
+pub fn arrives() -> bool {
+    let interrupts = *INTERRUPTS.lock();
+    interrupts.arrive()
+}
 
 /// Takes the causes from the adapter and has the network's task look. A frame
 /// that comes in between has not been missed: the task looks after this.
@@ -65,6 +74,7 @@ pub fn begin(place: Place, kinds: Kinds, causes: impl Causes + 'static) -> Mode 
             causes.ask(mode);
         }
         if INTERRUPTED.wait(TIMEOUT_MS) {
+            *INTERRUPTS.lock() = irq.interrupts();
             return mode;
         }
     }

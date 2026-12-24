@@ -276,8 +276,6 @@ static PEEK_ADDRESS: AtomicU64 = AtomicU64::new(0);
 /// adapter, so that the timer never holds one against what belongs to the
 /// other.
 static PEEK_BITS: AtomicU16 = AtomicU16::new(0);
-/// The adapter interrupts, so the timer need not look.
-static INTERRUPTS: AtomicBool = AtomicBool::new(false);
 /// The settings of the network in the registry have changed.
 static SETTINGS_CHANGED: AtomicBool = AtomicBool::new(false);
 /// When they last did, in milliseconds since the network was started.
@@ -333,7 +331,7 @@ pub fn is_available() -> bool {
 /// context: wakes the task if the adapter has taken a frame.
 pub fn on_tick() {
     let address = PEEK_ADDRESS.load(Ordering::Acquire);
-    if address == 0 || INTERRUPTS.load(Ordering::Relaxed) {
+    if address == 0 || interrupt::arrives() {
         return;
     }
     // SAFETY: the address is a byte of a ring of the adapter, in memory
@@ -582,7 +580,6 @@ pub fn start() {
     };
     let (receive, transmit) = adapter.rings();
     let mode = adapter.interrupts();
-    INTERRUPTS.store(mode != Mode::Polled, Ordering::Relaxed);
     let mut net = Net::new(adapter, found.wifi_unused);
     // The settings are read here, so that the line about the start can say
     // what was read; the cable is looked at by the task.

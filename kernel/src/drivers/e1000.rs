@@ -3,14 +3,12 @@
 //! (`e1000e` in both), their relatives on PCI Express, and the adapters in
 //! Intel's chipsets, with an 82577 to 82579 or an I217 to I219 beside them.
 //!
-//! The adapters on PCI Express and those in a chipset interrupt by message
-//! (MSI): when a frame has come in, and when the cable has changed. That wakes
-//! the network's task, and the task looks at the receive ring
-//! ([`crate::net::interrupt`]). The older ones only have an interrupt line, and
-//! the kernel cannot tell yet which input of the I/O APIC it ends at
-//! ([`crate::irq`]). All interrupts of such an adapter stay masked, and the
-//! task looks at the ring when the timer says a frame has come (see
-//! [`crate::net`]).
+//! An adapter interrupts when a frame has come in, and when the cable has changed.
+//! That wakes the network's task, and the task looks at the receive ring
+//! ([`crate::net::interrupt`]). Those on PCI Express and those in a chipset do it
+//! by message (MSI), the older ones by their line. If no interrupt arrives, all of
+//! them stay masked, and the task looks at the ring when the timer says a frame has
+//! come (see [`crate::net`]).
 //!
 //! Frames are handed over in two rings ([`crate::net::rings`]). The
 //! registers, the bits and the descriptors are in `duffos_kcore::e1000`,
@@ -338,7 +336,8 @@ impl Causes for Interrupts {
         let Self(regs) = self;
         let causes = regs.read32(reg::ICR);
         regs.write32(reg::ICR, causes);
-        causes != 0
+        // The others are kept back, and are there most of the time.
+        causes & (cause::WANTED | cause::BY_TABLE) != 0
     }
 
     fn mask(&self) {

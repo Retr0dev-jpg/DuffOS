@@ -8,11 +8,12 @@
 //!   writes a number to an address, which the chipset turns into an interrupt
 //!   of the processor. It says who it was, needs no wire, and always arrives
 //!   behind the data that it is about.
-//! * **By a line**, a wire to an input of an I/O APIC ([`attach_line`]). The
-//!   devices of the old PC have one with a number that everybody knows. Where
-//!   the line of a PCI device ends is only in the ACPI method `_PRT`, which
-//!   takes an interpreter to run, and the kernel has none; so for them there is
-//!   no such way yet.
+//! * **By a line**, a wire to an input of an I/O APIC. The devices of the old PC
+//!   have one with a number that everybody knows ([`attach_line`]). A PCI device
+//!   that has no messages, or whose driver cannot use those it has, pulls a line
+//!   of its slot, and where that ends only the tables of the firmware know
+//!   ([`crate::acpi::firmware::pci_interrupt`]). It takes the programs in them to
+//!   tell, so in a start that leaves them out there is no such way.
 //! * **Not at all** ([`Mode::Polled`]). That is no failure: the driver looks at
 //!   its device now and then, or all the time while it waits for it.
 //!
@@ -37,9 +38,11 @@ use core::fmt;
 use core::ops::RangeInclusive;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_kcore::pci::message;
+use duffos_kcore::acpi::Wiring;
+use duffos_kcore::pci::{COMMAND_INTERRUPT_DISABLE, message};
 use duffos_kcore::vectors::{NoPlace, Place, Removed, SHARERS, Table, UNCLAIMED_LIMIT};
 
+use crate::acpi::firmware;
 use crate::arch::ioapic::{self, IoApicError};
 use crate::arch::{apic, cpu, percpu};
 use crate::drivers::pci;
@@ -88,8 +91,10 @@ impl fmt::Display for Mode {
     }
 }
 
-/// The ways of interrupting that a driver can use, of those its device has.
-/// Some devices need to be told more before they send the messages of a table.
+/// The messages that a driver can use, of those its device has: some devices need
+/// to be told more before they send those of a table. A device that has none of them
+/// interrupts by its line, which every driver has to be ready for: its handler is
+/// called for whatever else is on the line, too.
 #[derive(Debug, Clone, Copy)]
 pub struct Kinds {
     pub msi_x: bool,
@@ -151,8 +156,8 @@ fn vector(slot: usize) -> u8 {
     FIRST_VECTOR + slot as u8
 }
 
-/// Where messages go in a build for the test of what happens if none arrives:
-/// no computer that is tested has a processor with this number.
+/// Where the interrupts of PCI devices go in a build for the test of what happens if
+/// none arrives: no computer that is tested has a processor with this number.
 const NOBODY: u8 = 0xFE;
 
 /// The number of the first processor for messages and I/O APICs. There is room
@@ -160,6 +165,11 @@ const NOBODY: u8 = 0xFE;
 fn target() -> Option<u8> {
     let id = percpu::of(0).apic_id.load(Ordering::Relaxed);
     u8::try_from(id).ok().filter(|&id| id != u8::MAX)
+}
+
+/// The same for the interrupts of PCI devices.
+fn target_of_pci() -> Option<u8> {
+    if cfg!(feature = "lose-messages") { Some(NOBODY) } else { target() }
 }
 
 /// The interrupt of a device, as its driver has it.
@@ -179,8 +189,26 @@ impl Irq {
     /// How the device interrupts. A line may turn out not to work, so this can
     /// change to [`Mode::Polled`].
     pub fn mode(&self) -> Mode {
-        let given_up = |place: Place| GIVEN_UP.load(Ordering::Relaxed) & 1 << place.slot != 0;
-        if self.place.is_some_and(given_up) { Mode::Polled } else { self.mode }
+        if self.interrupts().arrive() { self.mode } else { Mode::Polled }
+    }
+
+    /// For whoever waits for the device and does not have the `Irq`.
+    pub fn interrupts(&self) -> Interrupts {
+        Interrupts(self.place)
+    }
+}
+
+/// Whether a device interrupts. Whoever waits for the device asks this each time:
+/// it can be over with a line at any moment ([`UNCLAIMED_LIMIT`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Interrupts(Option<Place>);
+
+impl Interrupts {
+    /// Those of a device that has none.
+    pub const NONE: Interrupts = Interrupts(None);
+
+    pub fn arrive(self) -> bool {
+        self.0.is_some_and(|place| GIVEN_UP.load(Ordering::Relaxed) & 1 << place.slot == 0)
     }
 }
 
@@ -212,7 +240,8 @@ pub fn try_attach(
     handler: IrqHandler,
     context: usize,
 ) -> Option<Irq> {
-    let irq = attach_message(what, device, kinds, handler, context)?;
+    let irq = attach_message(what, device, kinds, handler, context)
+        .or_else(|| attach_pci_line(what, device, handler, context))?;
     if let Some(place) = irq.place {
         log_ok!(
             "Routed the interrupt of the {what} at {} ({}, vector {:#04x})",
@@ -231,10 +260,10 @@ fn attach_message(
     handler: IrqHandler,
     context: usize,
 ) -> Option<Irq> {
-    if !kinds.msi_x && !kinds.msi {
+    if !kinds.msi_x && !kinds.msi || cfg!(feature = "no-messages") {
         return None;
     }
-    let target = target()?;
+    let target = target_of_pci()?;
     // The firmware may have used messages, to a place that is not there any
     // more.
     device.silence_messages();
@@ -246,7 +275,6 @@ fn attach_message(
     });
     // The handler is there before the first message can be sent.
     let place = TABLE.lock().add(user).ok()?;
-    let target = if cfg!(feature = "lose-messages") { NOBODY } else { target };
     let message = message(target, vector(place.slot));
     let mode = if kinds.msi_x && device.enable_msi_x(message) {
         Mode::MsiX
@@ -260,6 +288,36 @@ fn attach_message(
         mode,
         place: Some(place),
     })
+}
+
+/// Has a PCI device interrupt by its line, if the tables of the firmware say where
+/// that ends.
+fn attach_pci_line(what: &'static str, device: &pci::Device, handler: IrqHandler, context: usize) -> Option<Irq> {
+    let line = firmware::pci_interrupt(device.location, device.interrupt_pin()?)?;
+    let wiring = Wiring {
+        gsi: line.gsi,
+        level: line.level,
+        active_low: line.active_low,
+    };
+    // It pulls its line only as long as it sends no messages.
+    device.silence_messages();
+    let user = Box::new(User {
+        what,
+        handler,
+        context,
+        before: Some(device.save()),
+    });
+    let irq = join_line(wiring, user, target_of_pci())
+        .inspect_err(|error| log_warn!("Interrupt line {} — the {what} at {}: {error}", line.gsi, device.location))
+        .ok()?;
+    // Those that were on it before may have had to give it up.
+    if irq.mode() == Mode::Polled {
+        detach(irq);
+        return None;
+    }
+    // Now that somebody listens, the device may pull it.
+    device.update_command(0, COMMAND_INTERRUPT_DISABLE);
+    Some(irq)
 }
 
 /// Routes an interrupt line that is not that of a PCI device, with `handler`
@@ -276,14 +334,20 @@ pub fn attach_line(
     handler: IrqHandler,
     context: usize,
 ) -> Result<Irq, IrqError> {
-    let target = target().ok_or(IrqError::Unreachable)?;
-    let wiring = ioapic::wiring(number, level, active_low);
     let user = Box::new(User {
         what,
         handler,
         context,
         before: None,
     });
+    join_line(ioapic::wiring(number, level, active_low), user, target())
+}
+
+/// Puts `user` on the line that `wiring` is about. The first one there has it
+/// routed to the processor `target`.
+fn join_line(wiring: Wiring, user: Box<User>, target: Option<u8>) -> Result<Irq, IrqError> {
+    let target = target.ok_or(IrqError::Unreachable)?;
+    let what = user.what;
     let (place, known) = {
         let mut table = TABLE.lock();
         let (place, known) = table.add_to_line(wiring, user)?;

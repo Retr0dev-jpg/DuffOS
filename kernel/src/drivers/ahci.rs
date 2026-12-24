@@ -4,9 +4,9 @@
 //!
 //! * One command at a time per port, always in command slot 0. No native command
 //!   queuing is used.
-//! * The controller interrupts when a port has done its command, and the task
-//!   that waits sleeps until then ([`crate::drivers::waiting`]). A controller that
-//!   cannot send messages is asked again and again instead.
+//! * The controller interrupts when a port has done its command, by message or by
+//!   its line, and the task that waits sleeps until then
+//!   ([`crate::drivers::waiting`]).
 //! * Data passes through a 64 KiB bounce buffer owned by the driver, because
 //!   the buffers of its callers live in the kernel heap, which is not
 //!   physically contiguous.
@@ -24,6 +24,7 @@ use alloc::string::ToString;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
+use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
@@ -32,7 +33,7 @@ use duffos_kcore::pci::{Bar, COMMAND_BUS_MASTER, COMMAND_INTERRUPT_DISABLE, COMM
 
 use crate::arch::cpu;
 use crate::drivers::{pci, waiting};
-use crate::irq::Kinds;
+use crate::irq::{Interrupts, Kinds};
 use crate::mm::dma::DmaBuffer;
 use crate::mm::mmio::MmioRegion;
 use crate::mm::paging::MapError;
@@ -151,7 +152,7 @@ const LAST_COMMAND_TIMEOUT_MS: u64 = 2_000;
 /// What the log calls a controller.
 const WHAT: &str = "AHCI controller";
 /// Of the two ways to send messages, the older one: the controllers of computers
-/// have it. One that has only the other is asked again and again.
+/// have it. One that has only the other pulls its line.
 const KINDS: Kinds = Kinds { msi_x: false, msi: true };
 
 /// The controllers that interrupt, for the handler. The place in the list is the
@@ -162,24 +163,27 @@ static INTERRUPTING: SpinLock<Vec<Arc<Interrupting>>> = SpinLock::new("ahci-inte
 struct Interrupting {
     regs: MmioRegion,
     ports: Vec<Arc<Events>>,
-    /// Raised by every interrupt, whatever it was about.
+    /// Raised by every interrupt of the controller, whatever it was about.
     arrived: Signal,
 }
 
 /// Takes from every port that has interrupted why it has, and has the task that
-/// waits for it look. A message is the controller's own, so it is claimed also if
-/// that task was faster and nothing is left.
+/// waits for it look. Returns whether any has: something else on the line of the
+/// controller may have been it.
 fn on_interrupt(context: usize) -> bool {
     let controller = INTERRUPTING.lock().get(context).cloned();
-    if let Some(Interrupting { regs, ports, arrived }) = controller.as_deref() {
-        arrived.raise();
-        let interrupted = regs.read32(HOST_IS);
-        for port in ports.iter().filter(|port| interrupted & port.bit != 0) {
-            port.collect();
-            port.happened.raise();
-        }
+    let Some(Interrupting { regs, ports, arrived }) = controller.as_deref() else {
+        return false;
+    };
+    let interrupted = regs.read32(HOST_IS);
+    let mut any = false;
+    for port in ports {
+        any |= port.on_interrupt(interrupted & port.bit != 0);
     }
-    controller.is_some()
+    if any {
+        arrived.raise();
+    }
+    any
 }
 
 /// What has happened on a port, for the interrupt handler and for the task that
@@ -192,18 +196,20 @@ struct Events {
     /// Everything the port has reported since the last command was given, as in
     /// its register.
     seen: SpinLock<u32>,
+    /// The task that waits was faster than the interrupt, which is still to come and
+    /// finds nothing.
+    was_faster: AtomicBool,
     /// Raised by the interrupt.
     happened: Signal,
 }
 
 impl Events {
-    /// Takes what the port has to report out of its register, and returns all of
-    /// it since the last [`Self::forget`].
+    /// Takes what the port has to report out of its register. Returns whether that
+    /// was anything, and all of it since the last [`Self::forget`].
     ///
-    /// The handler does this, and whoever waits does it as well, so that nothing
-    /// is lost with an interrupt that does not arrive. The controller sends the
-    /// next one only when both registers are clear, first that of the port.
-    fn collect(&self) -> u32 {
+    /// The controller sends the next interrupt only when both registers are clear,
+    /// first that of the port, and pulls its line until then.
+    fn take(&self) -> (bool, u32) {
         let mut seen = self.seen.lock();
         let new = self.regs.read32(PORT_IS);
         if new != 0 {
@@ -211,7 +217,28 @@ impl Events {
             self.host.write32(HOST_IS, self.bit);
             *seen |= new;
         }
-        *seen
+        (new != 0, *seen)
+    }
+
+    /// What the port has reported since the last [`Self::forget`], for whoever waits:
+    /// it looks at the port itself, so that nothing is lost with an interrupt that
+    /// does not arrive.
+    fn collect(&self) -> u32 {
+        let (any, seen) = self.take();
+        if any {
+            self.was_faster.store(true, Ordering::Relaxed);
+        }
+        seen
+    }
+
+    /// The controller may have interrupted, and says whether it was for this port.
+    /// Returns whether it was, also if nothing is left of it.
+    fn on_interrupt(&self, reported: bool) -> bool {
+        if reported {
+            self.take();
+            self.happened.raise();
+        }
+        self.was_faster.swap(false, Ordering::Relaxed) || reported
     }
 
     /// Nothing that was reported until now is about the next command.
@@ -348,7 +375,7 @@ pub fn init(device: &pci::Device) -> Result<Host, AhciError> {
         return Err(AhciError::RegisterBlockTooSmall(size));
     }
     // The device must answer at its registers and may transfer data by
-    // itself. If it interrupts, then by message.
+    // itself. It does not pull its line before somebody listens there.
     device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
     let mapped = size.min((PORT_BASE + MAX_PORTS as usize * PORT_SIZE) as u64) as usize;
     // SAFETY: BAR 5 of an AHCI controller locates its register block, and
@@ -396,6 +423,10 @@ impl Host {
             ports: disks.iter().map(|disk| disk.port.events.clone()).collect(),
             arrived: Signal::new(),
         });
+        // Until now nobody was to be interrupted, so nothing is still to come.
+        for port in &controller.ports {
+            port.was_faster.store(false, Ordering::Relaxed);
+        }
         let context = {
             let mut list = INTERRUPTING.lock();
             list.push(controller.clone());
@@ -412,7 +443,7 @@ impl Host {
         for disk in &mut disks {
             disk.port.events.forget();
             disk.port.regs.write32(PORT_IE, IS_REGISTERS | IS_PIO | IS_ERRORS);
-            disk.port.interrupts = true;
+            disk.port.interrupts = irq.interrupts();
         }
         self.regs.write32(HOST_GHC, self.regs.read32(HOST_GHC) | GHC_IE);
         // A command that changes nothing. The disk has answered it before, and
@@ -421,7 +452,7 @@ impl Host {
         if waiting::has_arrived(WHAT, device, irq, &controller.arrived).is_none() {
             self.regs.write32(HOST_GHC, self.regs.read32(HOST_GHC) & !GHC_IE);
             for disk in disks {
-                disk.port.interrupts = false;
+                disk.port.interrupts = Interrupts::NONE;
             }
         }
     }
@@ -455,8 +486,8 @@ enum Transfer {
 struct Port {
     regs: MmioRegion,
     events: Arc<Events>,
-    /// The controller interrupts when the port has done a command.
-    interrupts: bool,
+    /// Whether the controller interrupts when the port has done a command.
+    interrupts: Interrupts,
     structures: DmaBuffer,
     bounce: DmaBuffer,
 }
@@ -482,7 +513,7 @@ impl Port {
         let port = Self {
             regs,
             events: Arc::new(events),
-            interrupts: false,
+            interrupts: Interrupts::NONE,
             structures,
             bounce,
         };
@@ -562,7 +593,7 @@ impl Port {
             if late {
                 break Err(BlockError::Timeout);
             }
-            waiting::rest(&self.events.happened, self.interrupts);
+            waiting::rest(&self.events.happened, self.interrupts.arrive());
         };
         match outcome {
             Ok(()) => {}
@@ -586,7 +617,7 @@ impl Port {
     /// is there and takes commands.
     fn take_over(&mut self) -> bool {
         self.events.seen.break_open();
-        self.interrupts = false;
+        self.interrupts = Interrupts::NONE;
         self.regs.write32(PORT_IE, 0);
         // A command that is under way is done in a moment, and then the disk is as
         // good as new. One that does not end is broken off with the link.
@@ -647,6 +678,7 @@ impl AhciDisk {
             regs: regs.clone(),
             bit: 1 << number,
             seen: SpinLock::new("ahci-port", 0),
+            was_faster: AtomicBool::new(false),
             happened: Signal::new(),
         };
         let mut port = match Port::start(regs, events) {

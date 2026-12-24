@@ -55,7 +55,8 @@ pub fn attach(
 /// not interrupt any more then.
 ///
 /// That it can send messages does not mean that they get anywhere. That is up to
-/// the chipset and to what the firmware has made of it.
+/// the chipset and to what the firmware has made of it. And of its line only the
+/// firmware says where it ends.
 pub fn has_arrived(what: &'static str, device: &pci::Device, irq: Irq, arrived: &Signal) -> Option<Irq> {
     if arrived.wait(FIRST_INTERRUPT_MS) {
         return Some(irq);

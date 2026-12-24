@@ -4,10 +4,10 @@
 //!
 //! * The controller is taken from the firmware, stopped, reset and set up
 //!   from nothing, with memory of the driver.
-//! * The controller writes what happens to its event ring and interrupts
-//!   (by message, [`let_interrupt`]). The handler takes the events out of the
-//!   ring, passes reports on, and raises the [`Signal`] of whoever waits for a
-//!   command, a transfer or a port; that task sleeps meanwhile. An interrupt
+//! * The controller writes what happens to its event ring and interrupts, by
+//!   message or by its line ([`let_interrupt`]). The handler takes the events out
+//!   of the ring, passes reports on, and raises the [`Signal`] of whoever waits for
+//!   a command, a transfer or a port; that task sleeps meanwhile. An interrupt
 //!   can get lost, so it looks at the ring itself after a hundredth of a second,
 //!   and the system tick does once a second.
 //! * If the controller has no interrupt that the system can route, or one that
@@ -839,7 +839,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         return Err(XhciError::NoRegisterBlock);
     };
     // The device must answer at its registers and may transfer data by
-    // itself. If it interrupts, then by message, so its line stays quiet.
+    // itself. It does not pull its line before somebody listens there.
     device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
     let mapped = size.min(MAX_REGISTER_BYTES) as usize;
     if mapped < CAPABILITY_WORDS * 4 {

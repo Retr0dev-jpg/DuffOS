@@ -19,10 +19,10 @@
 //! (`duffos_kcore::igb::clock`).
 //!
 //! **Interrupts** come by message (MSI), one for all causes: when a frame has
-//! come in, and when the cable has changed ([`crate::net::interrupt`]). The
-//! table of messages (MSI-X), with one for each queue, has nothing to offer a
-//! driver that uses one. Everything is masked ([`Igb::silence`]) until the
-//! adapter runs, and again when it is stopped.
+//! come in, and when the cable has changed ([`crate::net::interrupt`]). Where no
+//! message can be sent they come by the line. The table of messages (MSI-X), with
+//! one for each queue, has nothing to offer a driver that uses one. Everything is
+//! masked ([`Igb::silence`]) until the adapter runs, and again when it is stopped.
 
 use alloc::boxed::Box;
 
@@ -481,7 +481,7 @@ impl Causes for Interrupts {
         let register = self.family.causes().read;
         let causes = self.regs.read32(register);
         self.regs.write32(register, causes);
-        causes != 0
+        causes & cause::WANTED != 0
     }
 
     fn mask(&self) {
