@@ -34,7 +34,7 @@ wait-serial "desktop| focus 4 Hello, another window" 10
 key b
 wait-serial "shell| Window 4: b was typed." 10
 key meta_l-right
-wait-serial "desktop| window 4 frame 640 0 640 756 right" 10
+wait-aside "desktop| window 4 frame 640 0 640 756 right" 10
 wait-serial "shell| Window 4 is 638 x 722 now." 10
 mouse-to 800 400
 mouse-click
@@ -45,7 +45,7 @@ shot k-windows-2-other
 # A click on the main window: it has the keyboard, and the tool stays in front of it.
 mouse-to 100 250
 mouse-click
-wait-serial "desktop| focus 3 Hello, the main window" 10
+wait-aside "desktop| focus 3 Hello, the main window" 10
 wait-serial "shell| The main window: a click at 27, 169." 10
 key c
 wait-serial "shell| The main window: c was typed." 10
@@ -140,7 +140,9 @@ key alt-tab
 wait-serial "desktop| focus 13 " 10
 key n
 wait-serial "shell| Window 15 is open; I have 4 now." 10
+wait-log "desktop| focus 15 " 10
 key alt-tab
+wait-serial "desktop| focus 13 " 10
 key u
 wait-serial "shell| Window 13: u was typed." 10
 mouse-to 600 779

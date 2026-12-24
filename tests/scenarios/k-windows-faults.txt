@@ -26,13 +26,19 @@ wait-serial "shell| faults: 7 more windows, then: refused (" 20
 wait-serial "shell| faults: closing a window that I have closed: refused (the program has no window)" 20
 wait-serial "shell| faults: 32 values posted, then: refused (" 20
 wait-serial "shell| faults: 32 values posted, then: refused (" 20
-wait-serial "shell| faults: 6 threads opened and closed {n} windows and took {n} events; 0 calls had another answer." 60
+wait-serial "shell| faults: 7 threads opened and closed {n} windows ({n} of them by a guess) and took {n} events; 0 calls had another answer." 60
 wait-serial "shell| faults: four programs opened as many as they got: 8 windows, then: " 60
 wait-serial "shell| faults: every one was refused, and I am still here." 20
 wait-log "[  OK  ] Stopped faults (window {n})" 20
 wait-serial "shell? /> " 20
+# None of all these windows has stayed on the desktop.
+key ctrl-shift-esc
+wait-serial "desktop| taskbar: File Explorer | Command Prompt | Task Manager\n" 20
 wait-idle
-shot windows-faults
+shot k-windows-faults
+key alt-f4
+wait-serial "desktop| taskbar: File Explorer | Command Prompt\n" 20
+wait-serial "desktop| focus 2 " 10
 
 # The end with windows open, while threads wait for what happens to them and draw into them.
 line "crash programs 50 /samples/faults.app windows-leave"

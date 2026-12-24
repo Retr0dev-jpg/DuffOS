@@ -222,9 +222,14 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
         window.id()
     );
     if main.is_some() {
-        apps::show_another(&window, process)
+        apps::show_another(&window, process);
     } else {
-        apps::show_first(&window, process.clone())
+        apps::show_first(&window, process.clone());
+    }
+    // Another thread may have guessed the number and closed it before the desktop was told that
+    // it is there. Nobody would take it off the screen any more.
+    if window.is_closed() {
+        desktop::post(Command::Remove(window.id()));
     }
     Ok(window.id().into())
 }
