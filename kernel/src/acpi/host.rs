@@ -148,7 +148,7 @@ impl KernelHost {
         // The kernel knows the buses of the first segment alone, and so do its disks.
         let entries = acpi.find(b"MCFG").into_iter().flat_map(|table| parse_mcfg(table.bytes()));
         let windows = entries.filter(|entry| entry.segment == 0);
-        Some(Self {
+        let mut host = Self {
             end: end_of_addresses(),
             memory,
             cached,
@@ -157,11 +157,15 @@ impl KernelHost {
             bridges: controllers.iter().flat_map(|device| pci::bridges_before(device.location)).map(|bridge| place_of(bridge.location)).collect(),
             disks: controllers.iter().map(|device| place_of(device.location)).collect(),
             pages: BTreeMap::new(),
-            lock: shared_lock(acpi),
+            lock: None,
             acpi,
             lines: 0,
             passed_over: false,
-        })
+        };
+        // It is written to like anything else in memory, and only the firmware says
+        // where it is.
+        host.lock = shared_lock(acpi).filter(|lock| host.reach().memory(lock.address, size_of::<u32>() as u64, true));
+        Some(host)
     }
 
     fn reach(&self) -> Reach<'_> {

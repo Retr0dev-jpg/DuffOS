@@ -1,7 +1,8 @@
 // A table that reaches for what belongs to the kernel, for a machine of the kind
 // q35. Each device does one such thing in its `_INI`, and nothing behind it: what
 // is written would do harm, so a kernel that lets one through does not come far.
-// The last two do what a table may.
+// Two of them do what a table may. Those from TEST0016 on do it when they are
+// switched on (`crash acpi on`), and what they reach for they have to find first.
 //
 // The four bytes of QEMU's pc-testdev at the ports 0xe0 to 0xe3 say afterwards how
 // far it came.
@@ -100,6 +101,87 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TREACH", 1)
                 Debug = Concatenate ("vendor ", ToHexString (VEND))
                 If (Local1 == 0x0B) { DONE = 0x5A }
                 FREE = FREE
+            }
+        }
+
+        // The screen, at the address that its adapter 00:01.0 has.
+        Device (SCRN)
+        {
+            Name (_ADR, 0x00010000)
+            OperationRegion (HERE, PCI_Config, 0, 0x40)
+            Field (HERE, DWordAcc, NoLock, Preserve) { Offset (0x10), VRAM, 32, , 32, REGS, 32 }
+        }
+        Device (SCRW)
+        {
+            Name (_HID, "TEST0016")
+            Method (_PS0, 0, Serialized)
+            {
+                OperationRegion (HERE, SystemMemory, ^^SCRN.VRAM & 0xFFFFFFF0, 4)
+                Field (HERE, DWordAcc, NoLock, Preserve) { WORD, 32 }
+                WORD = 0xFFFFFFFF
+            }
+        }
+        // The registers of the SATA controller. The firmware gives out addresses side
+        // by side, so they are not far from those of the screen's adapter. To read is
+        // enough, and does no harm to what else is there.
+        Device (SATM)
+        {
+            Name (_HID, "TEST0017")
+            Method (LOOK, 1, Serialized)
+            {
+                OperationRegion (HERE, SystemMemory, Arg0, 4)
+                Field (HERE, DWordAcc, NoLock, Preserve) { WORD, 32 }
+                Return (WORD)
+            }
+            Method (_PS0)
+            {
+                Local0 = (^^SCRN.REGS & 0xFFFFF000) - 0x8000
+                For (Local1 = 0, Local1 < 16, Local1++) { LOOK (Local0 + (Local1 << 12)) }
+            }
+        }
+        // And its ports, which are behind those of the controller 00:1f.3.
+        Device (SMBC)
+        {
+            Name (_ADR, 0x001F0003)
+            OperationRegion (HERE, PCI_Config, 0, 0x40)
+            Field (HERE, DWordAcc, NoLock, Preserve) { Offset (0x20), PORT, 32 }
+        }
+        Device (SATP)
+        {
+            Name (_HID, "TEST0018")
+            Method (LOOK, 1, Serialized)
+            {
+                OperationRegion (HERE, SystemIO, Arg0, 1)
+                Field (HERE, ByteAcc, NoLock, Preserve) { BYTE, 8 }
+                Return (BYTE)
+            }
+            Method (_PS0)
+            {
+                Local0 = (^^SMBC.PORT & 0xFFE0) + 0x40
+                For (Local1 = 0, Local1 < 16, Local1++) { LOOK (Local0 + (Local1 << 5)) }
+            }
+        }
+        // The time of the clock can be read and not be set.
+        Device (TIME)
+        {
+            Name (_HID, "TEST0019")
+            OperationRegion (CLCK, SystemCMOS, 0, 0x10)
+            Field (CLCK, ByteAcc, NoLock, Preserve) { Offset (0x04), HOUR, 8 }
+            Method (_PS0) { Local0 = HOUR  HOUR = Local0 }
+        }
+        // The lock that the firmware shares with the system is there to be taken, by
+        // its name and for a field.
+        Device (SHLK)
+        {
+            Name (_HID, "TEST001A")
+            OperationRegion (HERE, SystemIO, 0xE3, 1)
+            Field (HERE, ByteAcc, Lock, Preserve) { HELD, 8 }
+            Method (_PS0)
+            {
+                If (Acquire (\_GL, 1000)) { Return }
+                HELD = 0x4C
+                Release (\_GL)
+                HELD++
             }
         }
     }

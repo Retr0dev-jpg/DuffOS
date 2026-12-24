@@ -88,7 +88,7 @@ impl Region {
 pub struct PhysicalMemoryMap {
     regions: [Region; MAX_REGIONS],
     len: usize,
-    /// Number of descriptors the firmware reported (may exceed `len`).
+    /// Number of regions the firmware reported (may exceed `len`).
     reported: usize,
 }
 
@@ -98,7 +98,7 @@ impl PhysicalMemoryMap {
         &self.regions[..self.len]
     }
 
-    /// Number of descriptors the firmware reported.
+    /// Number of regions the firmware reported.
     pub fn reported_regions(&self) -> usize {
         self.reported
     }
@@ -163,9 +163,10 @@ pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap>
         len: 0,
         reported: 0,
     };
-    for descriptor in firmware_map.entries() {
+    // One without pages is no region, and nothing is missing without it.
+    for descriptor in firmware_map.entries().filter(|descriptor| descriptor.page_count > 0) {
         map.reported += 1;
-        if map.len < MAX_REGIONS && descriptor.page_count > 0 {
+        if map.len < MAX_REGIONS {
             map.regions[map.len] = Region {
                 start: descriptor.phys_start,
                 pages: descriptor.page_count,

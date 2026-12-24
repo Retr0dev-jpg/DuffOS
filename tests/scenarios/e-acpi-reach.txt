@@ -3,7 +3,7 @@
 # by each of the three ways there are. None of it is done; every method that wanted it
 # ends there and is in the log. What a table may do it can do. (The I/O APIC would not
 # interrupt any more, and the disk would not answer, if one of them had come through.)
-option features test-mirror,start-windows
+option features test-mirror,start-windows,crash-test
 option acpi-table reach
 wait-serial "[ WARN ] Devices of the firmware — configuration of 00:1f.2 0x4: a table has no business there (\\_SB.PCI0.DCFG._INI" 120
 wait-serial "[ WARN ] Devices of the firmware — memory 0x100000: a table has no business there (\\_SB.MEMW._INI, SSDT \"TREACH\" at 0x" 5
@@ -20,6 +20,20 @@ expect-monitor "i /b 0xe0" "= 0x5a"
 expect-monitor "i /b 0xe1" "= 0x01"
 expect-monitor "i /b 0xe2" "= 0xff"
 wait-serial "shell? /> " 120
+# The screen, the registers and the ports of the disk's controller, and the time; and
+# the lock that the firmware shares with the system, which a table may have.
+line "crash acpi on TEST0016"
+wait-serial "a table has no business there (\\_SB.PCI0.SCRW._PS0, SSDT \"TREACH\" at 0x" 20
+line "crash acpi on TEST0017"
+wait-serial "a table has no business there (\\_SB.PCI0.SATM.LOOK, SSDT \"TREACH\" at 0x" 20
+line "crash acpi on TEST0018"
+wait-serial "a table has no business there (\\_SB.PCI0.SATP.LOOK, SSDT \"TREACH\" at 0x" 20
+line "crash acpi on TEST0019"
+wait-serial "[ WARN ] Devices of the firmware — memory of the clock 0x4: a table has no business there (\\_SB.PCI0.TIME._PS0" 20
+line "crash acpi on TEST001A"
+wait-serial "[ INFO ] Device \\_SB.PCI0.SHLK is switched on" 20
+expect-monitor "i /b 0xe3" "= 0x4d"
+wait-serial "shell? /> " 20
 line "echo still here > tmp/reach.txt"
 wait-serial "shell? /> " 20
 line "shutdown"
