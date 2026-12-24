@@ -935,22 +935,6 @@ impl Icon {
                     || at.line(53, 34, 44, 25, 5)
                     || at.line(53, 34, 61, 25, 5)
             }
-
-            (Icon::ZoomOut, _) => {
-                at.ring(27, 27, 18, 5) || at.line(41, 41, 55, 55, LINE) || at.line(19, 27, 35, 27, 5)
-            }
-            (Icon::ZoomIn, _) => {
-                at.ring(27, 27, 18, 5)
-                    || at.line(41, 41, 55, 55, LINE)
-                    || at.line(19, 27, 35, 27, 5)
-                    || at.line(27, 19, 27, 35, 5)
-            }
-            (Icon::Fit, _) => {
-                at.outline(8, 12, 48, 40, 4, 5)
-                    && (at.x <= 20 * FINE || at.x >= 44 * FINE)
-                    && (at.y <= 23 * FINE || at.y >= 41 * FINE)
-                    || at.block(22, 24, 20, 16, 2)
-            }
             // The sheet that goes in above, the body, and the sheet that comes
             // out in front of it.
             (Icon::Printer, _) => {

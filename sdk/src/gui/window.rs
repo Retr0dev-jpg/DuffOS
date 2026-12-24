@@ -269,6 +269,9 @@ impl Poster {
     /// program wants it to. None gets lost: [`Error::Busy`] says that as many wait there as
     /// there can be ([`abi::window::MAX_POSTED`]), and [`Error::NoWindow`] that the window is
     /// closed.
+    ///
+    /// [`u64::MAX`] is taken: the panel that shows how far the printing is hears of news by it.
+    /// It can come when that panel is gone, and means nothing then.
     pub fn post(self, value: u64) -> Result<(), Error> {
         sys::ask_plain(sys::about_window(call::WINDOW_POST, self.number), [value, 0, 0, 0, 0, 0]).map(|_| ())
     }

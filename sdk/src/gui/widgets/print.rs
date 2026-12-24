@@ -1,0 +1,703 @@
+//! The panels of printing: what is to be printed, and how far it is.
+
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use duffos_gfx::controls::button_rects;
+use duffos_lang::{tf, tr};
+
+use super::chooser::CHOICE_ROW;
+use super::dialog::DIALOG_LINE;
+use super::{
+    CELL, Dialog, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, TICK_BOX, TICK_LINE, TextField, Touch,
+    button, explain, option_ring, pick_file, run_panel,
+};
+use crate::files::{self as fs, path};
+use crate::gui::canvas::{Canvas, Rect};
+use crate::gui::font::{self, CELL_H, Weight};
+use crate::gui::icons::{self, Icon};
+use crate::gui::keyboard::{Key, KeyEvent};
+use crate::gui::menu::MenuItem;
+use crate::gui::painter::{Painter, text_y};
+use crate::gui::theme;
+use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use crate::print::{AS_PDF, Order, PROGRESS, Paper, Printer, Progress, Unfinished, printers};
+use crate::test_line;
+
+/// Width of the panel that asks, where the window is wide enough for it.
+const PRINT_WIDTH: i32 = 460;
+/// Blank space beside it, at least. It is less than other panels leave, because the
+/// smallest window of a program has hardly room for what is asked here.
+const PRINT_MARGIN: i32 = 4;
+/// Height of what is asked, between the title and the line that says what comes of it.
+const PRINT_BODY: i32 = 114;
+/// Width of the fields for the numbers of pages: four digits and the caret.
+const NUMBER_WIDTH: i32 = 5 * CELL + 8;
+/// Blank space between two things on a line.
+const GAP: i32 = 6;
+/// The first of the items that stand for the kinds of paper.
+const MENU_PAPER: u16 = MENU_ANSWER + 0x10;
+
+/// The parts of the panel the keyboard can be on, in the order of the Tab key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Printers,
+    All,
+    Some,
+    From,
+    To,
+    Paper,
+    Print,
+    Cancel,
+}
+
+impl Part {
+    const ALL: [Part; 8] =
+        [Part::Printers, Part::All, Part::Some, Part::From, Part::To, Part::Paper, Part::Print, Part::Cancel];
+}
+
+/// The panel that asks where a document is to be printed, on which paper, and which of
+/// its pages.
+pub struct PrintPanel<'a> {
+    name: String,
+    /// How many pages the document has on a kind of paper.
+    pages_on: &'a dyn Fn(Paper) -> u32,
+    /// Where a file is saved first.
+    folder: String,
+    printers: Vec<Printer>,
+    selected: usize,
+    paper: Paper,
+    /// How many pages there are on it.
+    pages: u32,
+    /// Only some of them are wanted: those from the number in one field to that in the
+    /// other.
+    some: bool,
+    from: TextField,
+    to: TextField,
+    focus: Part,
+    hovered: Option<Part>,
+    hovered_row: Option<usize>,
+    pressed: Option<Part>,
+    rect: Rect,
+    accepted: bool,
+}
+
+impl<'a> PrintPanel<'a> {
+    /// For a document that is called `name`. `pages_on` says how many pages it has on a
+    /// kind of paper, and `folder` is where the panel for a file begins.
+    pub fn new(name: &str, pages_on: &'a dyn Fn(Paper) -> u32, folder: &str) -> Self {
+        let paper = Paper::default();
+        let pages = pages_on(paper);
+        let field = |page: u32| {
+            let mut field = TextField::new("");
+            field.set_text(&alloc::format!("{page}"));
+            field
+        };
+        Self {
+            name: String::from(name),
+            pages_on,
+            folder: String::from(folder),
+            printers: printers(),
+            selected: 0,
+            paper,
+            pages,
+            some: false,
+            from: field(1),
+            to: field(pages),
+            focus: Part::Print,
+            hovered: None,
+            hovered_row: None,
+            pressed: None,
+            rect: Rect::new(0, 0, 0, 0),
+            accepted: false,
+        }
+    }
+
+    /// Names the page the user is looking at, for when only some are wanted.
+    pub fn at_page(mut self, page: u32) -> Self {
+        let page = alloc::format!("{page}");
+        self.from.set_text(&page);
+        self.to.set_text(&page);
+        self
+    }
+
+    /// Asks the user, and for the name of the file as well if one is written. `None` if
+    /// the user thought better of it.
+    pub fn run(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> Option<Order> {
+        loop {
+            self.accepted = false;
+            let names: Vec<&str> = self.printers.iter().map(|printer| printer.name.as_str()).collect();
+            test_line!("print", "asked for \"{}\" [{}]", self.name, names.join(" | "));
+            self.tell();
+            run_panel(window, behind, self, false);
+            let pages = self.wanted().filter(|_| self.accepted);
+            let Some(pages) = pages else {
+                test_line!("print", "not wanted");
+                return None;
+            };
+            let printer = self.printers[self.selected].number;
+            // Whoever does not choose a file is back here, where everything is as it was
+            // left.
+            if printer != AS_PDF {
+                return Some(Order { printer, file: String::new(), paper: self.paper, pages });
+            }
+            if let Some(file) = self.ask_for_file(window, behind) {
+                return Some(Order { printer, file, paper: self.paper, pages });
+            }
+        }
+    }
+
+    /// Asks what the file is to be called.
+    fn ask_for_file(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> Option<String> {
+        // "notes.txt" becomes "notes.pdf".
+        let stem = match self.name.rfind('.') {
+            Some(dot) if dot > 0 => &self.name[..dot],
+            _ => &self.name,
+        };
+        let mut name = alloc::format!("{stem}.pdf");
+        loop {
+            let mut file = pick_file(window, behind, true, &self.folder, &name)?;
+            if !file.to_ascii_lowercase().ends_with(".pdf") {
+                file.push_str(".pdf");
+            }
+            self.folder = String::from(path::parent(&file));
+            name = String::from(path::file_name(&file).unwrap_or_default());
+            if fs::metadata(&file).is_err() {
+                return Some(file);
+            }
+            let text = tf!("There is already a file called {name} here. Do you want to replace it?", name = name);
+            let mut dialog = Dialog::confirm(tr("Replace the file?"), &text, &[tr("Replace"), tr("Cancel")]).warning();
+            if dialog.run(window, behind) == 0 {
+                return Some(file);
+            }
+        }
+    }
+
+    /// The pages that are wanted, if there are such.
+    fn wanted(&self) -> Option<core::ops::RangeInclusive<u32>> {
+        if !self.some {
+            return Some(1..=self.pages);
+        }
+        let number = |field: &TextField| field.text().trim().parse::<u32>().ok();
+        let (from, to) = (number(&self.from)?, number(&self.to)?);
+        (1 <= from && from <= to && to <= self.pages).then_some(from..=to)
+    }
+
+    /// Says what would be printed now.
+    fn tell(&self) {
+        match self.wanted() {
+            Some(pages) => test_line!("print", "pages {} to {} on {}", pages.start(), pages.end(), self.paper.name()),
+            None => test_line!("print", "no such pages"),
+        }
+    }
+
+    /// The line that says it to the user.
+    fn summary(&self) -> String {
+        match self.wanted() {
+            Some(pages) if pages.start() == pages.end() => tf!("1 page on {paper}", paper = self.paper.name()),
+            Some(pages) => {
+                tf!("{count} pages on {paper}", count = pages.end() + 1 - pages.start(), paper = self.paper.name())
+            }
+            None => tf!("The document has pages 1 to {count}.", count = self.pages),
+        }
+    }
+
+    fn choose_paper(&mut self, paper: Paper) {
+        if paper == self.paper {
+            return;
+        }
+        // Whoever wanted the document to its end still does.
+        let to_the_end = self.to.text() == alloc::format!("{}", self.pages);
+        self.paper = paper;
+        self.pages = (self.pages_on)(paper);
+        if to_the_end {
+            self.to.set_text(&alloc::format!("{}", self.pages));
+        }
+        self.tell();
+    }
+
+    // --- Where things are --------------------------------------------------
+
+    fn body_top(&self) -> i32 {
+        self.rect.y + PANEL_INSET + CELL_H as i32 + 12
+    }
+
+    /// The words between the two fields, and how wide everything on their line is.
+    fn some_words() -> (&'static str, &'static str, i32) {
+        let (from, to) = (tr("From|page"), tr("to|page"));
+        let words = font::text_width(from) + font::text_width(to);
+        (from, to, TICK_BOX + 8 + words + 3 * GAP + 2 * NUMBER_WIDTH)
+    }
+
+    /// Where the right half begins: what is asked about the pages.
+    fn right_half(&self) -> i32 {
+        self.rect.right() - PANEL_INSET - Self::some_words().2
+    }
+
+    fn list(&self) -> Rect {
+        let left = self.rect.x + PANEL_INSET;
+        Rect::new(left, self.body_top(), self.right_half() - 16 - left, PRINT_BODY)
+    }
+
+    fn row_rect(&self, row: usize) -> Rect {
+        let list = self.list();
+        Rect::new(list.x + 1, list.y + 1 + row as i32 * CHOICE_ROW, list.w - 2, CHOICE_ROW)
+    }
+
+    fn row_at(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.printers.len()).find(|&row| self.row_rect(row).contains(x, y))
+    }
+
+    /// The line with the choice of all pages, and the one with the choice of some.
+    fn option_rect(&self, some: bool) -> Rect {
+        let x = self.right_half();
+        let y = self.body_top() + 22;
+        if some {
+            Rect::new(x, y + 24, TICK_BOX + 8 + font::text_width(Self::some_words().0), theme::CONTROL_HEIGHT)
+        } else {
+            Rect::new(x, y, TICK_BOX + 8 + font::text_width(tr("All|pages")), TICK_LINE)
+        }
+    }
+
+    fn field_rects(&self) -> (Rect, Rect) {
+        let line = self.option_rect(true);
+        let from = Rect::new(line.right() + GAP, line.y, NUMBER_WIDTH, theme::CONTROL_HEIGHT);
+        let to = from.right() + GAP + font::text_width(Self::some_words().1) + GAP;
+        (from, Rect::new(to, line.y, NUMBER_WIDTH, theme::CONTROL_HEIGHT))
+    }
+
+    fn paper_rect(&self) -> Rect {
+        let y = self.body_top() + PRINT_BODY - theme::CONTROL_HEIGHT;
+        let x = self.right_half() + font::text_width(tr("Paper")) + 2 * GAP;
+        Rect::new(x, y, self.rect.right() - PANEL_INSET - x, theme::CONTROL_HEIGHT)
+    }
+
+    fn part_rect(&self, part: Part) -> Rect {
+        match part {
+            Part::Printers => self.list(),
+            Part::All => self.option_rect(false),
+            Part::Some => self.option_rect(true),
+            Part::From => self.field_rects().0,
+            Part::To => self.field_rects().1,
+            Part::Paper => self.paper_rect(),
+            Part::Print | Part::Cancel => {
+                let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
+                let rects = button_rects(&[tr("Print"), tr("Cancel")], self.rect.right() - PANEL_INSET, y);
+                rects[usize::from(part == Part::Cancel)]
+            }
+        }
+    }
+
+    fn part_at(&self, x: i32, y: i32) -> Option<Part> {
+        Part::ALL.into_iter().find(|&part| self.part_rect(part).contains(x, y))
+    }
+
+    // --- What the user does ------------------------------------------------
+
+    fn field(&mut self, part: Part) -> Option<&mut TextField> {
+        match part {
+            Part::From => Some(&mut self.from),
+            Part::To => Some(&mut self.to),
+            _ => None,
+        }
+    }
+
+    fn set_focus(&mut self, focus: Part) {
+        self.focus = focus;
+        self.from.set_focused(focus == Part::From);
+        self.to.set_focused(focus == Part::To);
+    }
+
+    fn step_focus(&mut self, forward: bool) {
+        let parts = Part::ALL;
+        let at = parts.iter().position(|&part| part == self.focus).unwrap_or(0);
+        let next = if forward { at + 1 } else { at + parts.len() - 1 } % parts.len();
+        self.set_focus(parts[next]);
+        if let Some(field) = self.field(parts[next]) {
+            field.select_all();
+        }
+    }
+
+    fn choose_some(&mut self, some: bool) {
+        if self.some != some {
+            self.some = some;
+            self.tell();
+        }
+    }
+
+    /// Goes to the next kind of paper, or to the one before.
+    fn step_paper(&mut self, forward: bool) {
+        let at = Paper::ALL.iter().position(|&paper| paper == self.paper).unwrap_or(0);
+        let next = if forward { (at + 1).min(Paper::ALL.len() - 1) } else { at.saturating_sub(1) };
+        self.choose_paper(Paper::ALL[next]);
+    }
+
+    fn open_papers(&self, window: &Window) {
+        let area = self.paper_rect();
+        let item = |(place, paper): (usize, Paper)| {
+            let item = MenuItem::new(MENU_PAPER + place as u16, paper.name());
+            if paper == self.paper { item.icon(Icon::Check) } else { item }
+        };
+        window.popup_menu(area.x, area.bottom(), Paper::ALL.into_iter().enumerate().map(item).collect());
+    }
+
+    /// Does what a part does when it is pressed.
+    fn act(&mut self, part: Part, window: &Window) -> Handled {
+        match part {
+            Part::All => self.choose_some(false),
+            Part::Some => {
+                self.choose_some(true);
+                self.set_focus(Part::From);
+                self.from.select_all();
+            }
+            Part::Paper => self.open_papers(window),
+            Part::Print if self.wanted().is_none() => return Handled::Ignored,
+            Part::Print => {
+                self.accepted = true;
+                return Handled::Done;
+            }
+            Part::Cancel => {
+                self.cancel();
+                return Handled::Done;
+            }
+            Part::Printers | Part::From | Part::To => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+
+    /// Something was done to the field with the keyboard.
+    fn edited(&mut self, edited: Edited) -> Handled {
+        match edited {
+            Edited::No => return Handled::Ignored,
+            Edited::Text => {
+                // Whoever names pages wants those.
+                self.some = true;
+                self.tell();
+            }
+            _ => {}
+        }
+        Handled::Changed
+    }
+
+    fn key(&mut self, key: KeyEvent, window: &Window) -> Handled {
+        let focus = self.focus;
+        match key.key {
+            Key::Escape => return self.act(Part::Cancel, window),
+            Key::Enter if matches!(focus, Part::Cancel | Part::Paper) => return self.act(focus, window),
+            Key::Enter => return self.act(Part::Print, window),
+            Key::Tab => self.step_focus(!key.modifiers.shift),
+            _ if matches!(focus, Part::From | Part::To) => {
+                // Only digits make a number.
+                if matches!(key.key, Key::Character(ch) if !ch.is_ascii_digit() && !key.modifiers.ctrl) {
+                    return Handled::Ignored;
+                }
+                let edited = self.field(focus).map_or(Edited::No, |field| field.key(&key));
+                return self.edited(edited);
+            }
+            Key::Character(' ') => return self.act(focus, window),
+            Key::Up | Key::Down => {
+                let down = key.key == Key::Down;
+                match focus {
+                    Part::All | Part::Some => {
+                        self.choose_some(down);
+                        self.set_focus(if down { Part::Some } else { Part::All });
+                    }
+                    Part::Paper => self.step_paper(down),
+                    Part::Printers if down => self.selected = (self.selected + 1).min(self.printers.len() - 1),
+                    Part::Printers => self.selected = self.selected.saturating_sub(1),
+                    _ => return Handled::Ignored,
+                }
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+
+    fn mouse_down(&mut self, window: &Window, (x, y): (i32, i32), clicks: u8, extend: bool) -> Handled {
+        if let Some(row) = self.row_at(x, y) {
+            self.selected = row;
+            self.set_focus(Part::Printers);
+            return if clicks == 2 { self.act(Part::Print, window) } else { Handled::Changed };
+        }
+        let Some(part) = self.part_at(x, y) else {
+            return Handled::Ignored;
+        };
+        self.set_focus(part);
+        if let Some(field) = self.field(part) {
+            field.press(x, clicks, extend);
+        } else {
+            self.pressed = Some(part);
+            self.hovered = Some(part);
+        }
+        Handled::Changed
+    }
+}
+
+impl Panel for PrintPanel<'_> {
+    fn place(&mut self, client: Rect) {
+        let width = (client.w - 2 * PRINT_MARGIN).min(PRINT_WIDTH);
+        let above = PANEL_INSET + CELL_H as i32 + 12;
+        let below = 12 + CELL_H as i32 + 16 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
+        let height = above + PRINT_BODY + below;
+        self.rect = Rect::new(
+            client.x + (client.w - width) / 2,
+            (client.y + (client.h - height) / 2).max(client.y + PRINT_MARGIN),
+            width,
+            height,
+        );
+        let (from, to) = self.field_rects();
+        self.from.place(from);
+        self.to.place(to);
+    }
+
+    fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>) {
+        let (left, right) = (self.rect.x + PANEL_INSET, self.rect.right() - PANEL_INSET);
+        let title = tf!("Print {name}", name = self.name);
+        painter.text_fitted(left, self.rect.y + PANEL_INSET, &title, right - left, theme::TEXT, Weight::Bold);
+
+        // The printers.
+        let line = if self.focus == Part::Printers { theme::ACCENT_MARK } else { theme::BORDER };
+        painter.panel(self.list(), theme::RADIUS_CONTROL, theme::SURFACE, line);
+        for (row, printer) in self.printers.iter().enumerate() {
+            let area = self.row_rect(row);
+            if self.selected == row {
+                painter.round(area.inset(1), 4, theme::SELECTION);
+            } else if self.hovered_row == Some(row) {
+                painter.round(area.inset(1), 4, theme::HOVER);
+            }
+            let icon = if printer.number == AS_PDF { Icon::PdfFile } else { Icon::Printer };
+            painter.icon(icon, icons::LARGE, area.x + 6, area.y + (area.h - icons::LARGE as i32) / 2, theme::TEXT);
+            let x = area.x + 6 + icons::LARGE as i32 + 7;
+            painter.text_fitted(x, text_y(area), &printer.name, area.right() - 6 - x, theme::TEXT, Weight::Regular);
+        }
+
+        // The pages.
+        let half = self.right_half();
+        painter.text(half, self.body_top(), tr("Pages|heading"), theme::TEXT_MUTED);
+        let (from, to, _) = Self::some_words();
+        for (part, words, chosen) in [(Part::All, tr("All|pages"), !self.some), (Part::Some, from, self.some)] {
+            let touch = Touch::new(self.hovered == Some(part), false).focused(self.focus == part);
+            option_ring(painter, self.part_rect(part), right, words, chosen, touch);
+        }
+        let (from, _) = self.field_rects();
+        painter.text(from.right() + GAP, text_y(from), to, theme::TEXT);
+        self.from.paint(painter);
+        self.to.paint(painter);
+
+        // The paper: a button that opens a menu.
+        let area = self.paper_rect();
+        painter.text(half, text_y(area), tr("Paper"), theme::TEXT_MUTED);
+        let touch = Touch::new(self.hovered == Some(Part::Paper), self.pressed == Some(Part::Paper));
+        button(painter, area, self.paper.name(), Look::Plain, touch.focused(self.focus == Part::Paper));
+        let side = icons::SMALL as i32;
+        painter.icon(Icon::ChevronDown, icons::SMALL, area.right() - side - 6, area.y + (area.h - side) / 2, theme::TEXT);
+
+        // What comes of it, and the buttons.
+        let y = self.body_top() + PRINT_BODY + 12;
+        let color = if self.wanted().is_some() { theme::TEXT } else { theme::DANGER };
+        painter.text_fitted(left, y, &self.summary(), right - left, color, Weight::Regular);
+        for (part, label, look) in
+            [(Part::Print, tr("Print"), Look::Primary), (Part::Cancel, tr("Cancel"), Look::Plain)]
+        {
+            let touch = Touch::new(self.hovered == Some(part), self.pressed == Some(part))
+                .disabled(part == Part::Print && self.wanted().is_none())
+                .focused(self.focus == part);
+            button(painter, self.part_rect(part), label, look, touch);
+        }
+    }
+
+    fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled {
+        match event {
+            WindowEvent::Key(key) if key.pressed => return self.key(key, window),
+            WindowEvent::MouseMove { x, y } => {
+                let part = self.part_at(x, y);
+                let in_field = matches!(part, Some(Part::From | Part::To));
+                window.set_cursor(if in_field { Cursor::Text } else { Cursor::Arrow });
+                let focus = self.focus;
+                if let Some(field) = self.field(focus).filter(|field| field.is_selecting()) {
+                    field.drag(x);
+                    return Handled::Changed;
+                }
+                let row = self.row_at(x, y);
+                if (part, row) == (self.hovered, self.hovered_row) {
+                    return Handled::Ignored;
+                }
+                self.hovered = part;
+                self.hovered_row = row;
+            }
+            WindowEvent::MouseLeave => {
+                self.hovered = None;
+                self.hovered_row = None;
+            }
+            WindowEvent::MouseDown { x, y, button: MouseButton::Left, clicks, modifiers } => {
+                return self.mouse_down(window, (x, y), clicks, modifiers.shift);
+            }
+            WindowEvent::MouseDown { x, y, button: MouseButton::Right, .. } => {
+                // On a field the menu is about its text, and everywhere else it offers
+                // what the buttons do.
+                let part = self.part_at(x, y);
+                if let Some(field) = part.and_then(|part| self.field(part)) {
+                    let items = field.menu_items();
+                    window.popup_menu(x, y, items);
+                    self.set_focus(part.unwrap_or(self.focus));
+                    return Handled::Changed;
+                }
+                let items = alloc::vec![
+                    MenuItem::new(MENU_ANSWER, tr("Print")).enabled(self.wanted().is_some()),
+                    MenuItem::separator(),
+                    MenuItem::new(MENU_ANSWER + 1, tr("Cancel")),
+                ];
+                window.popup_menu(x, y, items);
+                return Handled::Ignored;
+            }
+            WindowEvent::MouseUp { x, y, button: MouseButton::Left } => {
+                self.from.release();
+                self.to.release();
+                match self.pressed.take() {
+                    Some(part) if self.part_at(x, y) == Some(part) => return self.act(part, window),
+                    Some(_) => {}
+                    None => return Handled::Ignored,
+                }
+            }
+            WindowEvent::Menu(Some(id)) => {
+                if id == MENU_ANSWER {
+                    return self.act(Part::Print, window);
+                }
+                if id == MENU_ANSWER + 1 {
+                    return self.act(Part::Cancel, window);
+                }
+                let paper = id.checked_sub(MENU_PAPER).and_then(|place| Paper::ALL.get(usize::from(place)));
+                if let Some(&paper) = paper {
+                    self.choose_paper(paper);
+                    return Handled::Changed;
+                }
+                let focus = self.focus;
+                let edited = self.field(focus).map_or(Edited::No, |field| field.menu(id));
+                return self.edited(edited);
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+
+    fn cancel(&mut self) {
+        self.accepted = false;
+    }
+}
+
+// --- How far it is -------------------------------------------------------------
+
+/// Width of the panel that shows how far it is.
+const PROGRESS_WIDTH: i32 = 360;
+
+/// The panel that shows how far it is, with a button to give it up.
+struct ProgressPanel<'a> {
+    progress: &'a Progress,
+    rect: Rect,
+    hovered: bool,
+    pressed: bool,
+}
+
+/// Shows in the window how far the printing is that another thread does with
+/// [`crate::print::run`], until that is over or the user has given it up. If something goes
+/// wrong the user is told what. Returns whether everything was printed.
+pub fn show_progress(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), progress: &Progress) -> bool {
+    let mut panel = ProgressPanel { progress, rect: Rect::new(0, 0, 0, 0), hovered: false, pressed: false };
+    // What is over by now does not need a panel.
+    if !progress.is_over() {
+        run_panel(window, behind, &mut panel, false);
+    }
+    match progress.result() {
+        Some(Ok(())) => true,
+        Some(Err(Unfinished::Failed(error))) => {
+            let text = tf!("{name} could not be written. {why}", name = progress.name(), why = explain(error));
+            Dialog::message(tr("The document was not printed"), &text).warning().run(window, behind);
+            false
+        }
+        _ => false,
+    }
+}
+
+impl ProgressPanel<'_> {
+    fn button_rect(&self) -> Rect {
+        let y = self.rect.bottom() - PANEL_INSET + 2 - theme::CONTROL_HEIGHT;
+        button_rects(&[tr("Cancel")], self.rect.right() - PANEL_INSET, y)[0]
+    }
+
+    fn give_up(&mut self) -> Handled {
+        self.cancel();
+        Handled::Done
+    }
+}
+
+impl Panel for ProgressPanel<'_> {
+    fn place(&mut self, client: Rect) {
+        let width = (client.w - 2 * PANEL_MARGIN).min(PROGRESS_WIDTH);
+        let height = PANEL_INSET + CELL_H as i32 + 14 + 8 + 10 + DIALOG_LINE + 12 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
+        self.rect = Rect::new(client.x + (client.w - width) / 2, client.y + (client.h - height) / 2, width, height);
+    }
+
+    fn rect(&self) -> Rect {
+        self.rect
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>) {
+        let (left, top) = (self.rect.x + PANEL_INSET, self.rect.y + PANEL_INSET);
+        let room = self.rect.w - 2 * PANEL_INSET;
+        let title = tf!("Printing {name}", name = self.progress.name());
+        painter.text_fitted(left, top, &title, room, theme::TEXT, Weight::Bold);
+        let (finished, pages) = self.progress.pages();
+        let bar = Rect::new(left, top + CELL_H as i32 + 14, room, 8);
+        painter.round(bar, 4, theme::DIVIDER);
+        let filled = (i64::from(bar.w) * i64::from(finished) / i64::from(pages.max(1))) as i32;
+        painter.round(Rect::new(bar.x, bar.y, filled.max(8), bar.h), 4, theme::ACCENT_MARK);
+        let page = (finished + 1).min(pages);
+        painter.text(left, bar.bottom() + 10, &tf!("Page {page} of {pages}", page = page, pages = pages), theme::TEXT_MUTED);
+        button(painter, self.button_rect(), tr("Cancel"), Look::Plain, Touch::new(self.hovered, self.pressed));
+    }
+
+    fn handle(&mut self, _: &Window, event: WindowEvent) -> Handled {
+        match event {
+            WindowEvent::Posted(PROGRESS) if self.progress.is_over() => return Handled::Done,
+            WindowEvent::Posted(PROGRESS) => {
+                let (finished, pages) = self.progress.pages();
+                test_line!("print", "{finished} of {pages} pages of {}", self.progress.name());
+            }
+            WindowEvent::Key(KeyEvent { pressed: true, key: Key::Escape | Key::Enter | Key::Character(' '), .. }) => {
+                return self.give_up();
+            }
+            WindowEvent::MouseMove { x, y } => {
+                let hovered = self.button_rect().contains(x, y);
+                if hovered == self.hovered {
+                    return Handled::Ignored;
+                }
+                self.hovered = hovered;
+            }
+            WindowEvent::MouseLeave => self.hovered = false,
+            WindowEvent::MouseDown { x, y, button: MouseButton::Left, .. } if self.button_rect().contains(x, y) => {
+                self.hovered = true;
+                self.pressed = true;
+            }
+            WindowEvent::MouseUp { x, y, button: MouseButton::Left } if self.pressed => {
+                self.pressed = false;
+                if self.button_rect().contains(x, y) {
+                    return self.give_up();
+                }
+            }
+            _ => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+
+    fn waits_for(&self, value: u64) -> bool {
+        value == PROGRESS
+    }
+
+    fn cancel(&mut self) {
+        self.progress.cancel();
+    }
+}

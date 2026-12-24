@@ -4,8 +4,9 @@
 //!
 //! Nothing here keeps the program waiting on its own: a button or a scroll
 //! bar is drawn and asked where it is, and the program decides what a click
-//! means. The exception are the panels ([`Dialog`], [`Chooser`] and
-//! [`pick_file`]), which take over the window until the user has answered.
+//! means. The exception are the panels ([`Dialog`], [`Chooser`],
+//! [`PrintPanel`] and [`pick_file`]), which take over the window until the
+//! user has answered.
 //!
 //! The controls themselves are in `duffos-gfx`, because the kernel draws
 //! panels with them too; what is here needs a window or the files.
@@ -13,15 +14,17 @@
 mod chooser;
 mod dialog;
 mod picker;
+mod print;
 
 pub use chooser::{Choice, Chooser};
 pub use dialog::Dialog;
 pub use duffos_gfx::controls::{
     Edited, Look, MENU_COPY, MENU_CUT, MENU_PASTE, MENU_REDO, MENU_SELECT_ALL, MENU_UNDO, SWITCH_SIZE, Scrollbar, TICK_BOX,
     TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items, icon_button,
-    icon_text_button, switch, tick_box, wrap,
+    icon_text_button, option_ring, switch, tick_box, wrap,
 };
 pub use picker::{looks_like_text, pick_file};
+pub use print::{PrintPanel, show_progress};
 
 use alloc::vec::Vec;
 
@@ -103,6 +106,10 @@ trait Panel {
     fn rect(&self) -> Rect;
     fn paint(&self, painter: &mut Painter<'_, '_>);
     fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled;
+    /// Whether a thread posts this value for the panel and not for the program.
+    fn waits_for(&self, _value: u64) -> bool {
+        false
+    }
     /// Makes the answer the one that changes nothing.
     fn cancel(&mut self);
 }
@@ -144,6 +151,7 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
                 Handled::Done
             }
             WindowEvent::Resized => Handled::Changed,
+            event @ WindowEvent::Posted(value) if panel.waits_for(value) => panel.handle(window, event),
             // So are these: a thread that is done says so once, and what the
             // program was started again for is asked for once. It hears of them
             // behind the panel, since nothing can happen in front of one.

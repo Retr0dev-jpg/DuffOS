@@ -67,6 +67,8 @@ pub mod net;
 pub mod note;
 pub mod notify;
 pub mod packages;
+#[cfg(feature = "gui")]
+pub mod print;
 pub mod process;
 pub mod programs;
 pub mod random;

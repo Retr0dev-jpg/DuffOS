@@ -7,8 +7,9 @@ description = "What a DuffOS program is built against: the entry point, memory, 
 
 [features]
 # For a program with a window: drawing, the controls, the clipboard, the file
-# calls in the terms of the file system crate, and what the computer starts.
-gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot"]
+# calls in the terms of the file system crate, printing, and what the computer
+# starts.
+gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot", "dep:duffos-print"]
 # For a program that calculates with floating-point numbers and is built for
 # the target that has registers for them: what that target would take from its C
 # library, and the functions of mathematics.
@@ -25,6 +26,8 @@ duffos-fs = { path = "../crates/fs", optional = true }
 duffos-text = { path = "../crates/text", optional = true }
 # What the firmware has in its list of systems.
 duffos-boot = { path = "../crates/boot", optional = true }
+# Pages for paper, and the languages that printers read.
+duffos-print = { path = "../crates/print", optional = true }
 # For the allocator: the one the kernel's heap uses, tested there.
 duffos-kcore = { path = "../crates/kcore" }
 # The texts in the language of the user.

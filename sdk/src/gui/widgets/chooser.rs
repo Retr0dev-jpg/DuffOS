@@ -22,7 +22,7 @@ use crate::gui::window::{MouseButton, Window, WindowEvent};
 use crate::test_line;
 
 /// Height of a line of the list of a chooser.
-const CHOICE_ROW: i32 = 30;
+pub(super) const CHOICE_ROW: i32 = 30;
 /// The most lines the list of a chooser shows at once.
 const CHOICE_ROWS: usize = 6;
 
