@@ -146,6 +146,7 @@ wait-serial "desktop| window 4 closed" 10
 # The Task Manager and the Registry Editor.
 key ctrl-shift-esc
 wait-serial "Started task manager (window 5)" 20
+wait-log "desktop| focus 5 Task Manager" 10
 key tab
 key tab
 wait-serial "keyboard on EndTask" 10
