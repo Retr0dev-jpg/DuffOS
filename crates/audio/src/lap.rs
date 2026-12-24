@@ -46,8 +46,9 @@ impl fmt::Display for Fault {
 const COMPARED_FOR: u64 = 10 * RATE as u64;
 /// A device may be faster than the clock by one part in so many. Real ones agree to a few
 /// parts in ten thousand. In a simulated computer that has other work to do, the clock
-/// itself was once seen to be wrong by a twentieth, because it was measured at a bad moment.
-const MOST_FASTER: u64 = 8;
+/// itself is wrong when it was measured at a bad moment: by a third at the worst that was
+/// seen. A device that names any places at all is still found out, after some seconds.
+const MOST_FASTER: u64 = 2;
 
 /// Whole laps that were counted because so much time had passed.
 #[derive(Debug, Clone, Copy)]
@@ -107,7 +108,8 @@ impl Laps {
         let guess = self.guess.filter(|guess| time.saturating_sub(guess.time) < STANDSTILL);
         let is_wrong = |guess: &Guess| {
             let since_then = self.counted + gone - guess.counted;
-            since_then.saturating_sub(time.saturating_sub(guess.time)) > self.len / 2
+            let time_since = time.saturating_sub(guess.time);
+            since_then.saturating_sub(time_since) > self.len / 2 + time_since / MOST_FASTER
         };
         let (had, guess) = match guess {
             Some(guess) if is_wrong(&guess) => (self.counted - guess.frames, None),
@@ -214,7 +216,7 @@ mod tests {
     /// By a twentieth, in both directions, for a minute.
     #[test]
     fn a_clock_that_is_wrong() {
-        for percent in [95, 105] {
+        for percent in [95, 105, 133] {
             let mut laps = Laps::new(LEN);
             for time in (STEP..60 * u64::from(RATE)).step_by(STEP as usize) {
                 let played = time * percent / 100;
@@ -246,7 +248,7 @@ mod tests {
         // It runs twice as fast as it should.
         let mut laps = Laps::new(LEN);
         let fault = (1..).find_map(|look| laps.look((2 * look * STEP % u64::from(LEN)) as u32, look * STEP).err().map(|fault| (look, fault)));
-        assert_eq!(fault, Some((10, Fault::TooFast(10 * STEP))));
+        assert_eq!(fault, Some((17, Fault::TooFast(17 * STEP))));
         // It says anything that comes to its mind: it is never believed for long, and
         // never counted much further than time went.
         let mut laps = Laps::new(LEN);
@@ -254,10 +256,62 @@ mod tests {
         let fault = (1..1000).find_map(|look| {
             place = place.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             let fault = laps.look((place >> 8) % LEN, look * STEP).err();
-            assert!(laps.played() <= look * STEP * 9 / 8 + u64::from(LEN));
+            assert!(laps.played() <= look * STEP + look * STEP / MOST_FASTER + u64::from(LEN));
             fault
         });
         assert!(matches!(fault, Some(Fault::TooFast(_))), "{fault:?}");
+    }
+
+    /// Plays for 25 seconds, and returns by how many laps the count was off at the worst.
+    /// The clock says `clock` hundredths of the time that passed. One look in forty is late
+    /// by up to 300 ms; if `stands_still`, because the whole computer stood still, and the
+    /// device catches up only after that look.
+    fn worst_count(clock: u64, stands_still: bool, seed: u64) -> Result<u64, Fault> {
+        let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut random = move |below: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 20) % below
+        };
+        let mut laps = Laps::new(LEN);
+        let place = |played: u64| (played % u64::from(LEN)) as u32;
+        let (mut time, mut worst) = (0, 0);
+        while time < 25 * u64::from(RATE) {
+            let before = time;
+            time += STEP + random(60);
+            if random(40) == 0 {
+                time += random(30 * STEP);
+                if stands_still {
+                    laps.look(place(before + random(STEP)), time * clock / 100)?;
+                    time += STEP;
+                }
+            }
+            worst = worst.max(laps.look(place(time), time * clock / 100)?.abs_diff(time));
+        }
+        Ok(worst / u64::from(LEN))
+    }
+
+    /// The clock was measured while the emulator had other work: it is a tenth too slow, and
+    /// even with a quarter nobody says that it is the fault of the device.
+    #[test]
+    fn late_looks_with_a_clock_that_is_wrong() {
+        for seed in 1..=100 {
+            assert_eq!(worst_count(100, false, seed), Ok(0));
+            assert_eq!(worst_count(95, false, seed), Ok(0));
+            assert_eq!(worst_count(90, false, seed), Ok(0));
+            assert!(worst_count(75, false, seed).is_ok());
+        }
+    }
+
+    /// The laps that were none do not add up: sound would be skipped for each of them.
+    #[test]
+    fn a_computer_that_stands_still_again_and_again() {
+        for seed in 1..=100 {
+            let worst = worst_count(100, true, seed).unwrap();
+            assert!(worst <= 3, "{worst} laps with {seed}");
+            assert!(worst_count(75, true, seed).is_ok());
+        }
     }
 
     /// Whatever a device says, and whenever somebody looks, also after a long time: what
