@@ -60,10 +60,19 @@ wait-serial "dialog| Create a user: What is the name of the new user? A password
 type "anna"
 wait-idle
 shot s5-users-page-05-another
+# The box that is ticked comes back ticked, like the name that was typed.
+key tab
+key spc
+wait-serial "dialog| box (x)" 10
 key ret
 wait-serial "dialog| Create a user: Nothing was changed: there is a user with this name already. [OK]" 20
 key ret
-wait-serial "dialog| Create a user: What is the name of the new user?" 10
+wait-serial "dialog| Create a user: What is the name of the new user? A password is asked for next. [Create | Cancel] (x) Administrator, who may change the computer" 10
+key tab
+key spc
+wait-serial "dialog| box ( )" 10
+key shift-tab
+key ctrl-a
 line "Bruno"
 wait-serial "guard| administrator: Settings (Create the user Bruno), Anna, field empty" 20
 wait-idle
@@ -80,7 +89,8 @@ wait-serial "Bruno (standard, picture 1); marked Bruno, locks after 10, keyboard
 wait-idle
 shot s5-users-page-07-bruno
 
-# What can be changed about him. Nobody is asked again: the yes holds until Settings ends.
+# What can be changed about him. Nobody is asked again: Anna is an administrator herself, and her
+# yes holds until Settings ends.
 key tab
 key tab
 wait-serial "keyboard on Administrator" 10

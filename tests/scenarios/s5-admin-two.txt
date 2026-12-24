@@ -1,0 +1,86 @@
+# Phase 7, step 5.8: two administrators, of whom Bruno, who is none, asks one or the other, on the
+# smallest screen there is. He takes Anna out of the computer, and she allows it herself: her
+# files are kept for an administrator, as the dialog of Settings says. So they go to Eve, and not
+# to whoever sits there.
+option features test-mirror,crash-test,small-screen
+option users Anna:Quark-7-Zebra Eve:Maple-4-Otter Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (640x480, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Eve, field empty" 10
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# The one of the two whose password is typed is the one the log names.
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+wait-idle
+shot s5-admin-two-1-who
+sleep 1500
+key down
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Eve, field empty" 10
+wait-idle
+shot s5-admin-two-2-eve
+line "Maple-4-Otter"
+wait-aside "guard| closed" 30
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Eve: The commands that are typed into this window)" 30
+wait-serial "shell? /> " 20
+line "echo a letter > /Users/anna/Documents/Letter.txt"
+wait-serial "shell? /> " 20
+
+# That is no yes for the users.
+line "crash users remove 1 keep"
+wait-serial "guard| administrator: Command Prompt (Remove the user Anna), Anna, field empty" 20
+wait-idle
+shot s5-admin-two-3-remove
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "[ INFO ] Command Prompt may do one thing (allowed by Anna: Remove the user Anna)" 30
+wait-serial "[  OK  ] Moved the files of Anna, who is no user any more (to /Users/eve/Documents/" 30
+wait-serial "[  OK  ] Removed the user Anna" 20
+wait-serial "shell? /> " 20
+line "find /Users/eve/Documents | grep Letter"
+wait-serial "/Letter.txt\n" 20
+wait-serial "shell? /> " 20
+line "find /Home | grep Letter || echo nothing of hers here"
+wait-serial "shell| nothing of hers here" 20
+wait-serial "shell? /> " 20
+
+# Nobody but Eve can allow anything now, and there has to be somebody who can.
+line "crash users allow 2 standard"
+wait-serial "this is the only administrator" 20
+wait-serial "shell? /> " 20
+line "crash users allow 3 administrator"
+wait-serial "guard| administrator: Command Prompt (Change the user Bruno), Eve, field empty" 20
+wait-idle
+shot s5-admin-two-4-only-eve
+sleep 1500
+line "Maple-4-Otter"
+wait-aside "guard| closed" 30
+wait-serial "[  OK  ] Changed what Bruno may do (an administrator now)" 30
+wait-serial "shell? /> " 20
+# Now he is one himself, and what this window has been allowed holds for the users too.
+line "crash users picture 2 3"
+wait-serial "[  OK  ] Changed the picture of Eve" 30
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-admin-two-5-done
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+reject-serial "Quark"
+reject-serial "Maple"

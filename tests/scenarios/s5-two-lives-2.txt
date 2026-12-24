@@ -25,7 +25,7 @@ wait-serial "shell? /> " 30
 line "cat /System/Logs/failure.txt"
 wait-serial "shell| Reason:   crash requested at the command prompt" 20
 wait-serial "shell? /> " 20
-line "grep -ril quince /System/Logs || echo not in the logs on the disk"
+line "grep -ril quince /System/Logs | grep . || echo not in the logs on the disk"
 wait-serial "shell| not in the logs on the disk" 20
 wait-serial "shell? /> " 20
 line "cat /System/Logs/log.txt"

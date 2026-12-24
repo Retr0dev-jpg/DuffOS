@@ -40,30 +40,30 @@ shot s5-users-page-it-04-anna
 key tab
 key ret
 wait-serial "dialog| Crea un utente: Come si chiama il nuovo utente?" 10
-type "Bartolomeo Settembrini"
+type "Bruno Quattordicesimo"
 key tab
 key spc
 wait-serial "dialog| box (x)" 10
 wait-idle
 shot s5-users-page-it-05-another
 key ret
-wait-serial "guard| administrator: Impostazioni (Creare l'utente Bartolomeo Settembrini), Anna, field empty" 20
+wait-serial "guard| administrator: Impostazioni (Creare l'utente Bruno Quattordicesimo), Anna, field empty" 20
 wait-idle
 shot s5-users-page-it-06-asks-for-anna
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "guard| new password: Bartolomeo Settembrini, field empty, field empty" 20
+wait-serial "guard| new password: Bruno Quattordicesimo, field empty, field empty" 20
 wait-idle
 shot s5-users-page-it-07-password
 sleep 1500
 key tab
 key ret
-wait-serial "[  OK  ] Created the user Bartolomeo Settembrini (administrator)" 30
-wait-serial "marked Bartolomeo Settembrini, locks after 10, keyboard on Users" 20
+wait-serial "[  OK  ] Created the user Bruno Quattordicesimo (administrator)" 30
+wait-serial "marked Bruno Quattordicesimo, locks after 10, keyboard on Users" 20
 wait-idle
 shot s5-users-page-it-08-both
 key delete
-wait-serial "dialog| Rimuovi un utente: Che cosa fare dei file di Bartolomeo Settembrini?" 10
+wait-serial "dialog| Rimuovi un utente: Che cosa fare dei file di Bruno Quattordicesimo?" 10
 wait-idle
 shot s5-users-page-it-09-files
 key esc
@@ -106,6 +106,26 @@ mouse-to 630 426
 mouse-drag-to 520 320
 wait-idle
 shot s5-users-page-it-14-smallest
+
+# Bruno goes, and his files stay with Anna.
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Users" 10
+key down
+wait-serial "marked Bruno Quattordicesimo" 10
+key delete
+wait-serial "[Tieni i file | Elimina i file | Annulla]" 10
+key ret
+wait-serial "[  OK  ] Moved the files of Bruno Quattordicesimo, who is no user any more (to /Users/anna/Documents/" 30
+wait-serial "[  OK  ] Removed the user Bruno Quattordicesimo" 20
+wait-serial "marked Anna, locks after 0, keyboard on Users" 20
+wait-idle
+shot s5-users-page-it-15-gone
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

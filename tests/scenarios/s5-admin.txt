@@ -219,12 +219,14 @@ wait-idle
 shot s5-admin-09-prompt
 sleep 1500
 key esc
+wait-aside "guard| closed" 20
 wait-serial "shell| admin: no administrator has allowed it" 20
 wait-serial "shell? /> " 20
 line "admin && echo mine > /docs/mine.txt && echo done"
 wait-serial "guard| administrator: Command Prompt (" 20
 sleep 1500
 line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
 wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: The commands that are typed into this window)" 30
 wait-serial "shell| done" 20
 wait-serial "shell? /> " 20

@@ -126,6 +126,22 @@ line "reg system"
 wait-serial "shell| reg: system: nothing is stored at or below this key" 10
 wait-serial "shell? /> " 10
 
+# A copy of the Installer is not the Installer of the system: it says that it may not, and does
+# not ask once more.
+line "cp /System/Apps/installer.app /tmp/setup.app"
+wait-serial "shell? /> " 20
+line "/tmp/setup.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0?" 20
+key ret
+wait-serial "installer| failed /samples/clock-2.0.0.duff: " 20
+wait-serial "installer| says: Clock could not be installed: " 10
+wait-idle
+shot p4-refused-05-copy
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell| /tmp/setup.app: ended with code 1" 10
+wait-serial "shell? /> " 10
+
 # A good package, and a volume with less room than it needs.
 line "/samples/faults.app fill /tmp/filler.bin 64"
 wait-serial "KiB); 64 KiB of the volume are free" 120

@@ -126,6 +126,7 @@ wait-idle
 shot s5-two-homes-3-asks-for-anna
 sleep 1500
 key esc
+wait-aside "guard| closed" 20
 wait-serial "shell| crash users: " 20
 wait-serial "shell? /> " 20
 line "crash detached /System/Apps/explorer.app /Users/anna"
@@ -164,6 +165,7 @@ line "crash users remove 2 keep"
 wait-serial "guard| administrator: Command Prompt (Remove the user Bruno), Anna, field empty" 20
 sleep 1500
 line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
 wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: Remove the user Bruno)" 30
 wait-serial "[  OK  ] Moved the files of Bruno, who is no user any more (to /Users/anna/Documents/Files of Bruno)" 30
 wait-serial "[  OK  ] Removed the user Bruno" 20

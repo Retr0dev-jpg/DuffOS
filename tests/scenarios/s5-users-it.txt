@@ -43,6 +43,7 @@ shot s5-users-it-4-new-password
 sleep 1500
 key tab
 key ret
+wait-aside "guard| closed" 30
 wait-serial "[  OK  ] Created the user Eve (standard user)" 30
 wait-serial "shell? /> " 20
 line "crash users create standard eve"
@@ -63,6 +64,7 @@ type "Quark-7-Zebra"
 key tab
 key tab
 key ret
+wait-aside "guard| closed" 30
 wait-serial "[  OK  ] Changed the password of Bruno, who has none now" 30
 wait-serial "shell? /> " 20
 line "crash users lock"
