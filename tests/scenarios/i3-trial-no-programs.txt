@@ -1,0 +1,23 @@
+# An update that has lost its programs on the way: its kernel starts, finds those of the
+# version before and none of its own, and goes back. A new version with the old programs is
+# not what the user wanted.
+option media target
+option target-disk 600 setup
+option boot-files update-without-programs test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[FAILED] /System/Apps — it is that of DuffOS {n:old}, and there is none of {n:new} in /System/Versions" 60
+wait-serial "*** DuffOS kernel panic ***" 10
+wait-serial "DuffOS {n:new} does not have its programs" 10
+wait-serial "This was the first start of version {n:new}. The computer restarts in 10 seconds and goes back to {n:old}." 30
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+# It has changed nothing before it knew.
+reject-serial "Changed "
+host-on target
+host-file "/System/Apps/version.txt" "{n:old}"
+host-file "/System/Languages/version.txt" "{n:old}"

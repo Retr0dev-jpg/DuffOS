@@ -1,0 +1,38 @@
+# The same with an update that does not get to the desktop, in Italian: what the user is told
+# in the first start after it, and on the page about the system.
+option media target
+option target-disk 600 setup
+option boot-files version fails-at-start,test-mirror,start-windows
+option boot-options fails=panic
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "<DIR>  {n:new}" 20
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "crash update {n:new}"
+wait-serial "shell| The next start tries DuffOS {n:new}." 60
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "*** DuffOS kernel panic ***" 90
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 90
+wait-serial "[  OK  ] Changed the programs of the system to version {n:old} ({n:new} was put away)" 60
+wait-serial "shell? /> " 120
+wait-log "notice: DuffOS {n:new} non è arrivato al desktop. Il computer è tornato a DuffOS {n:old}." 10
+wait-idle
+shot i3-update-fails-notice
+wait-serial "[  OK  ] Removed DuffOS {n:new} from /System/Versions; nobody can go back to it any more" 40
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS {n:old}; " 20
+wait-idle
+shot i3-update-fails-about
+key alt-f4
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"

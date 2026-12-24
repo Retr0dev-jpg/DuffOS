@@ -1,0 +1,56 @@
+# The system itself has the next start try a version that lies on its volume, as whoever
+# fetches one will: what cannot be used is refused in words, and the running system does not
+# change. Then the update proves itself, in Italian. An update that was cut off and a version
+# that nobody can go back to any more are put out of the way.
+option media target
+option target-disk 600 setup
+option boot-files version test-mirror,start-windows
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "<DIR>  {n:new}" 20
+wait-serial "shell? /> " 20
+line "crash update 9.9.9"
+wait-serial "shell| DuffOS 9.9.9 cannot be entered: /System/Versions/9.9.9/kernel.efi" 20
+wait-serial "shell? /> " 20
+line "crash update {n:old}"
+wait-serial "shell| DuffOS {n:old} cannot be entered: " 20
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "mkdir /System/Versions/0.5.0 /System/Versions/0.9.0.new"
+wait-serial "shell? /> " 20
+line "cp /samples/numbers.txt /System/Versions/0.5.0/kernel.efi"
+wait-serial "shell? /> " 20
+line "cp /samples/numbers.txt /System/Versions/0.9.0.new/kernel.efi"
+wait-serial "shell? /> " 20
+line "crash update {n:new}"
+wait-serial "shell| The next start tries DuffOS {n:new}." 60
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[ INFO ] Removed what was left in /System/Versions of an update that was cut off (1 folders)" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "notice: Da ora si usa DuffOS {n:new}. DuffOS {n:old} resta sul disco. " 10
+wait-serial "[  OK  ] Removed DuffOS 0.5.0 from /System/Versions; nobody can go back to it any more" 20
+wait-idle
+shot i3-update-notice
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS {n:new}; " 20
+wait-idle
+shot i3-update-about
+key alt-f4
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Versions/0.5.0"
+host-missing "/System/Versions/0.9.0.new"

@@ -1,0 +1,26 @@
+# The power goes in the first start of an update, right after its programs have taken the
+# place of the others. The version before starts, and takes its own programs back. The clock
+# of the computer has gone back by many years as well, as with an empty battery: whether a
+# start is good does not depend on it.
+option media target
+option target-disk 600 setup
+option clock 2000-01-01 00:00:00
+option boot-files update test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+monitor "system_reset"
+wait-serial "DuffOS boot manager {n:old}" 60
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 20
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:old} ({n:new} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:old}"
+host-file "/System/Languages/version.txt" "{n:old}"
+host-file "/System/Fonts/version.txt" "{n:old}"
