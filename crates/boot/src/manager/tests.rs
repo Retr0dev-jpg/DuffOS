@@ -134,7 +134,7 @@ impl Machine {
         assert!(record.try_version("0.7.0"));
         let kernels = ["0.6.0".into(), "0.7.0".into()];
         record.next(false, &kernels);
-        assert!(record.started_well("0.7.0", false));
+        assert!(record.started_well("0.7.0", false, None));
         Self { kernels: vec!["0.6.0", "0.7.0"], ..Self::default() }.with(&record)
     }
 

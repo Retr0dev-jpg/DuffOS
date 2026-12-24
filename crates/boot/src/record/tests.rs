@@ -335,7 +335,7 @@ fn any_bytes_are_read_and_acted_on_without_a_panic() {
             }
             // What runs has not been left for something else.
             assert!(start.options.refused.is_none_or(|refused| !is_same(&refused, &start.version)));
-            record.started_well(&start.version, start.options.safe);
+            record.started_well(&start.version, start.options.safe, start.options.trial.as_deref());
         }
         assert_eq!(Record::parse(&record.bytes()), Ok(record));
     }
@@ -349,10 +349,10 @@ fn every_day() {
     let mut record = daily();
     assert_eq!(record.next(false, &kernels), Next::Start(Start { version: "0.7.0".into(), options: plain() }));
     assert_eq!(record, Record { unfinished: 1, ..daily() });
-    assert!(record.started_well("0.7.0", false));
+    assert!(record.started_well("0.7.0", false, None));
     assert_eq!(record, daily());
     // Nothing more to say, so nothing to write.
-    assert!(!record.started_well("0.7.0", false));
+    assert!(!record.started_well("0.7.0", false, None));
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn an_update_that_works() {
     let start = started(record.next(false, &kernels));
     assert_eq!(start, Start { version: "0.8.0".into(), options: Options { trial: Some("0.7.0".into()), ..plain() } });
     assert_eq!(record, Record { tried: Some("0.8.0".into()), ..daily() });
-    assert!(record.started_well("0.8.0", false));
+    assert!(record.started_well("0.8.0", false, Some("0.7.0")));
     let updated = Record { current: Some("0.8.0".into()), previous: Some("0.7.0".into()), ..daily() };
     assert_eq!(record, updated);
     assert_eq!(started(record.next(false, &kernels)), Start { version: "0.8.0".into(), options: plain() });
@@ -380,7 +380,7 @@ fn an_update_that_does_not() {
     let start = started(record.next(false, &kernels));
     assert_eq!(start, Start { version: "0.7.0".into(), options: Options { refused: Some("0.8.0".into()), ..plain() } });
     assert_eq!(record, Record { unfinished: 1, failed: Some("0.8.0".into()), ..daily() });
-    record.started_well("0.7.0", false);
+    record.started_well("0.7.0", false, None);
     // The user is told once.
     assert_eq!(started(record.next(false, &kernels)).options, plain());
     // It can be tried again.
@@ -406,7 +406,7 @@ fn a_kernel_the_firmware_refuses() {
     // It is asked again as long as nobody has put that right: the record goes
     // on naming the version that should be used.
     assert_eq!(record.current(), Some("0.7.0"));
-    assert!(!record.started_well("0.6.0", false));
+    assert!(!record.started_well("0.6.0", false, None));
 }
 
 #[test]
@@ -417,7 +417,7 @@ fn what_has_worked_comes_before_what_has_not() {
     started(record.next(false, &all));
     // It has failed. Its kernel stays until there is another update.
     started(record.next(false, &all));
-    record.started_well("0.7.0", false);
+    record.started_well("0.7.0", false, None);
     assert_eq!(record, Record { failed: Some("0.8.0".into()), ..daily() });
     // The kernel of 0.7.0 cannot be read any more, and nobody is there.
     let left = kernels(&["0.6.0", "0.8.0"]);
@@ -454,8 +454,23 @@ fn the_only_kernel_there_is() {
     let start = again.choose(&Choice::Normal, &only).unwrap();
     assert_eq!((start.version.as_str(), start.options), ("0.8.0", plain()));
     // If it works, it is the one that is used.
-    assert!(record.started_well("0.8.0", false));
+    assert!(record.started_well("0.8.0", false, Some("0.7.0")));
     assert_eq!(started(record.next(false, &only)), Start { version: "0.8.0".into(), options: plain() });
+}
+
+#[test]
+fn an_update_that_helps_where_the_version_that_is_used_does_not_start() {
+    // The kernel of 0.7.0 is lost, so 0.6.0 runs, and somebody installs an update.
+    let left = kernels(&["0.6.0", "0.8.0"]);
+    let mut record = daily();
+    assert!(record.try_version("0.8.0"));
+    let start = started(record.next(false, &left));
+    assert_eq!((start.version.as_str(), start.options.trial.as_deref()), ("0.8.0", Some("0.6.0")));
+    assert!(record.started_well("0.8.0", false, Some("0.6.0")));
+    // What one can go back to is what the computer would have gone back to by itself, and
+    // not the version that cannot be started.
+    assert_eq!((record.current(), record.version_before(&left)), (Some("0.8.0"), Some("0.6.0")));
+    assert!(record.needs("0.6.0") && record.may_use("0.6.0", "0.8.0"));
 }
 
 #[test]
@@ -510,7 +525,7 @@ fn what_has_failed_can_be_looked_up() {
     // From the next start on, whatever comes then, going back as well.
     for _ in 0..3 {
         started(record.next(false, &kernels));
-        record.started_well("0.7.0", false);
+        record.started_well("0.7.0", false, None);
         assert_eq!(record.failed(), Some("0.8.0"));
     }
     assert!(record.go_back(&kernels));
@@ -525,8 +540,8 @@ fn what_has_failed_can_be_looked_up() {
     // One that is started by hand and works has not failed.
     let mut lost = Record { current: None, failed: Some("0.8.0".into()), ..daily() };
     assert_eq!(lost.choose(&Choice::Version("0.8.0".into()), &kernels).unwrap().version, "0.8.0");
-    assert!(!lost.clone().started_well("0.8.0", true));
-    assert!(lost.started_well("0.8.0", false));
+    assert!(!lost.clone().started_well("0.8.0", true, None));
+    assert!(lost.started_well("0.8.0", false, None));
     assert_eq!(lost.failed(), None);
 }
 
@@ -540,7 +555,7 @@ fn an_update_to_the_version_that_is_used_is_none() {
         let start = started(record.next(false, &kernels));
         assert_eq!((start.version.as_str(), start.options.trial), ("0.7.0", None));
         assert_eq!((record.trying(), record.unfinished), (None, 1));
-        record.started_well("0.7.0", false);
+        record.started_well("0.7.0", false, None);
         assert_eq!(record.current(), Some("0.7.0"));
         assert_eq!(record.previous, None);
     }
@@ -621,14 +636,14 @@ fn two_starts_that_did_not_get_there() {
     let mut unattended = record.clone();
     assert_eq!(unattended.choose(&Choice::Normal, &kernels).unwrap().options, plain());
     assert_eq!(unattended.unfinished, 3);
-    unattended.started_well("0.7.0", false);
+    unattended.started_well("0.7.0", false, None);
     assert_eq!(unattended, daily());
 
     // Safe mode shows nothing about the usual start.
     let start = record.choose(&Choice::Safe, &kernels).unwrap();
     assert!(start.options.safe);
     assert_eq!(record, before);
-    assert!(!record.started_well("0.7.0", true));
+    assert!(!record.started_well("0.7.0", true, None));
     assert_eq!(record, before);
 
     // What was asked for in there is done without another question: the check
@@ -728,7 +743,7 @@ fn a_lost_record_is_made_again() {
     let start = record.choose(&Choice::Version("0.9.0".into()), &all).unwrap();
     assert_eq!((start.version.as_str(), start.options.trial), ("0.9.0", None));
     assert_eq!((record.current(), record.version_before(&all)), (Some("0.9.0"), Some("0.10.0")));
-    assert!(record.started_well("0.9.0", false));
+    assert!(record.started_well("0.9.0", false, None));
 
     // There is nothing to start, and nothing to write.
     let mut record = Record::lost();
@@ -757,7 +772,7 @@ fn going_back_for_good() {
     assert!(record.go_back(&kernels));
     assert_eq!(record, Record { current: Some("0.6.0".into()), previous: Some("0.7.0".into()), ..daily() });
     assert_eq!(started(record.next(false, &kernels)).version, "0.6.0");
-    assert!(record.started_well("0.6.0", false));
+    assert!(record.started_well("0.6.0", false, None));
     // And forth again.
     assert!(record.go_back(&kernels));
     assert_eq!(record, daily());
@@ -785,7 +800,7 @@ fn going_back_in_the_first_start_of_a_new_version() {
     once.ask_once(Some(Once::Previous));
     assert_eq!(started(once.next(false, &kernels)).version, "0.7.0");
     // And if it has said so, it comes to the same.
-    assert!(record.started_well("0.8.0", false));
+    assert!(record.started_well("0.8.0", false, None));
     assert_eq!(record.version_before(&kernels), Some("0.7.0"));
     assert!(record.go_back(&kernels));
     assert_eq!(record.current(), Some("0.7.0"));
@@ -852,7 +867,7 @@ fn a_start_says_nothing_about_another_version() {
     started(record.next(false, &kernels(&["0.7.0"])));
     let before = record.clone();
     for (version, safe) in [("0.6.0", false), ("0.9.0", false), ("", false), ("0.7.0", true)] {
-        assert!(!record.started_well(version, safe));
+        assert!(!record.started_well(version, safe, None));
     }
     assert_eq!(record, before);
 }
@@ -863,7 +878,7 @@ fn small_and_large_letters_are_the_same_version() {
     let mut record = Record::new("0.7.0-rc1", ROOT).unwrap();
     assert_eq!(started(record.next(false, &kernels)).version, "0.7.0-rc1");
     assert!(record.needs("0.7.0-RC1"));
-    assert!(record.started_well("0.7.0-Rc1", false));
+    assert!(record.started_well("0.7.0-Rc1", false, None));
     assert!(!record.try_version("0.7.0-RC1"));
 }
 
@@ -938,7 +953,7 @@ fn a_long_life() {
             continue;
         }
 
-        record.started_well(&start.version, start.options.safe);
+        record.started_well(&start.version, start.options.safe, start.options.trial.as_deref());
         if start.options.trial.is_some() {
             assert_eq!(record.current(), Some(start.version.as_str()));
             assert_eq!(record.version_before(&kernels), start.options.trial.as_deref());

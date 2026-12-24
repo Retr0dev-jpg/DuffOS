@@ -260,12 +260,11 @@ fn run(disk: &Disk, start: &Start) {
     }
     let mut volume = mount(disk);
     let mut record = volume::read_record(&mut volume).unwrap();
-    if record.started_well(version, options.safe) {
+    if record.started_well(version, options.safe, options.trial.as_deref()) {
         volume::write_record(&mut volume, &record).unwrap();
     }
     let start = update::Start { running: version, by: options.by.as_deref() };
-    update::renew_manager(&mut volume, &start, || Some(manager_of(version))).unwrap();
-    volume::remove_other_kernels(&mut volume, &record, version).unwrap();
+    update::put_in_order(&mut volume, &record, &start, || Some(manager_of(version))).unwrap().manager.unwrap();
     volume.unmount().unwrap();
 }
 

@@ -206,7 +206,8 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
         }
     };
     let is_safe = boot::safe_mode();
-    let mut is_changed = record.started_well(VERSION, is_safe);
+    let trial = goes_back_to();
+    let mut is_changed = record.started_well(VERSION, is_safe, trial);
     let is_usual = !is_safe && record.current().is_some_and(|current| current.eq_ignore_ascii_case(VERSION));
     if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, VERSION)) {
         // A record that was lost does not know it any more, so it is said every time.
@@ -224,16 +225,17 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
     }
     // Nothing but what is said about it depends on the folder.
     let kernels = volume::kernels(volume).unwrap_or_default();
-    let others = Others {
-        before: record.version_before(&kernels).map(String::from),
-        failed: record.failed().map(String::from),
-    };
-    // At the shutdown it may have been said already.
-    let _ = OTHERS.set(others);
-    if is_usual && let Some(before) = goes_back_to() {
+    // It may be this one that was started for once.
+    let before = record.version_before(&kernels).filter(|before| !before.eq_ignore_ascii_case(VERSION)).map(String::from);
+    if is_usual && trial.is_some() {
         IS_TRIAL.store(false, Ordering::Release);
-        log_ok!("DuffOS {VERSION} has proved itself and is used from now on; {before} stays for going back");
-        versions::tell_of_the_update(before);
+        match &before {
+            Some(before) => log_ok!("DuffOS {VERSION} has proved itself and is used from now on; {before} stays for going back"),
+            None => log_ok!("DuffOS {VERSION} has proved itself and is used from now on; there is none to go back to"),
+        }
+        versions::tell_of_the_update(before.as_deref());
     }
+    // At the shutdown it may have been said already.
+    let _ = OTHERS.set(Others { before, failed: record.failed().map(String::from) });
     Ok(is_usual.then_some(record))
 }

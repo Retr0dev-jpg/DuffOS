@@ -94,8 +94,10 @@ pub fn next_step(own: &str, here: Option<Option<&str>>, own_is_kept: bool) -> St
 /// What [`change_over`] has done with a folder.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
-    /// It is that of the version that runs, or nobody can say whose it is.
+    /// It is that of the version that runs.
     None,
+    /// It does not say of which version it is, and was left alone.
+    Unknown,
     /// It is that of the version that runs now. `before`: the version that was
     /// put away for it; `None` if its place was free, because the power went the
     /// last time.
@@ -117,6 +119,11 @@ fn version_of(system: &mut impl System, folder: &str) -> Result<Option<Option<St
     Ok(Some(version_in(&system.read(&file)?).map(String::from)))
 }
 
+/// The version that a folder which is in its place says it is of.
+pub fn whose(system: &mut impl System, folder: &str) -> Option<String> {
+    version_of(system, &place(folder)).ok()??
+}
+
 /// Puts the folder of the version `own`, the one that runs, in its place if that
 /// of another version is there. Before any program runs: they are read from it.
 ///
@@ -127,6 +134,7 @@ pub fn change_over(system: &mut impl System, folder: &str, own: &str) -> Result<
     let own_is_kept =
         version_of(system, &kept(own, folder))?.flatten().is_some_and(|version| version.eq_ignore_ascii_case(own));
     match next_step(own, here.as_ref().map(Option::as_deref), own_is_kept) {
+        Step::Nothing if here == Some(None) => Ok(Change::Unknown),
         Step::Nothing => Ok(Change::None),
         Step::Missing => Ok(Change::Missing { here: here.flatten() }),
         Step::TakeOut => {
@@ -187,8 +195,12 @@ pub fn remove_unfinished(system: &mut impl System) -> Result<usize, Failure> {
 }
 
 /// Removes a version, one of [`list`], that is needed neither now nor for going
-/// back.
+/// back. Its folders stop saying whose they are first: what is left of it if the
+/// power goes in the middle must not pass for a whole one.
 pub fn remove(system: &mut impl System, version: &str) -> Result<(), Failure> {
+    for folder in FOLDERS {
+        remove_tree(system, &format!("{}/{VERSION_FILE}", kept(version, folder)), 0)?;
+    }
     remove_tree(system, &format!("{VERSIONS}/{version}"), 0)
 }
 

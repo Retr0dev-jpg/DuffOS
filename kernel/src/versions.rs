@@ -22,7 +22,7 @@ use duffos_boot::update::{self, Replaced, Start};
 use duffos_boot::volume;
 use duffos_desk::notices::Kind;
 use duffos_fs::{FileSystem, FsError};
-use duffos_lang::{shown, tf};
+use duffos_lang::{shown, tf, tr};
 use duffos_pack::versions::{self, Change, FOLDERS, PROGRAMS, VERSIONS};
 use duffos_pack::{SUMS_FILE, Sha256, Sums};
 
@@ -45,8 +45,15 @@ const LARGEST_MANAGER: u64 = 16 * 1024 * 1024;
 /// [`Record::may_use`].
 static AT_START: InitCell<Vec<String>> = InitCell::new();
 
-/// The version whose programs run instead of the own ones.
-static PROGRAMS_OF: InitCell<String> = InitCell::new();
+/// Programs of another version run instead of the own ones.
+struct Others {
+    version: String,
+    /// The own ones are not there. Otherwise they could not be moved to their place, and
+    /// the next start tries it again.
+    has_none: bool,
+}
+
+static PROGRAMS_OF_OTHERS: InitCell<Others> = InitCell::new();
 
 /// Sees to it that the programs are those of this kernel. After the volume is there and
 /// before anything on it is read. Without a volume there is nothing to be done.
@@ -74,6 +81,7 @@ pub fn start() {
 
 fn change_over(folder: &str) {
     let place = versions::place(folder);
+    let is_trial = proof::goes_back_to().is_some();
     let trouble = match versions::change_over(&mut Kernel, folder, VERSION) {
         Ok(Change::None) => return,
         // On a volume without the folder there was never one.
@@ -90,18 +98,30 @@ fn change_over(folder: &str) {
             }
             return;
         }
+        // Only what was put on the disk by hand does not say it. An update cannot be tried
+        // with it: its programs have nowhere to go.
+        Ok(Change::Unknown) if folder != PROGRAMS || !is_trial => return,
+        Ok(Change::Unknown) => String::from("nobody can say of which version it is"),
         Ok(Change::Missing { here: Some(here) }) => {
+            let trouble = alloc::format!("it is that of DuffOS {here}, and there is none of {VERSION} in {VERSIONS}");
             if folder == PROGRAMS {
-                let _ = PROGRAMS_OF.set(here.clone());
+                let _ = PROGRAMS_OF_OTHERS.set(Others { version: here, has_none: true });
             }
-            alloc::format!("it is that of DuffOS {here}, and there is none of {VERSION} in {VERSIONS}")
+            trouble
         }
         Ok(Change::Missing { here: None }) => alloc::format!("it is not there, and neither is one in {VERSIONS}"),
-        Err(failure) => alloc::format!("it could not be changed to that of DuffOS {VERSION}: {failure}"),
+        Err(failure) => {
+            if folder == PROGRAMS
+                && let Some(version) = versions::whose(&mut Kernel, folder).filter(|here| !here.eq_ignore_ascii_case(VERSION))
+            {
+                let _ = PROGRAMS_OF_OTHERS.set(Others { version, has_none: false });
+            }
+            alloc::format!("it could not be changed to that of DuffOS {VERSION}: {failure}")
+        }
     };
     // A new version without its programs has not become what the user wanted, and there
     // is one that is whole.
-    if folder == PROGRAMS && proof::goes_back_to().is_some() {
+    if folder == PROGRAMS && is_trial {
         log_fail!("{place} — {trouble}");
         panic!("DuffOS {VERSION} does not have its programs");
     }
@@ -118,26 +138,37 @@ pub fn tell() {
             text: &tf!("The computer went back to DuffOS {version}.", version = VERSION),
         });
     }
-    if let Some(other) = PROGRAMS_OF.get() {
+    if let Some(others) = PROGRAMS_OF_OTHERS.get() {
         desktop::notify_as(Kind::Warning, Notification {
-            title: &tf!("The programs are those of DuffOS {version}", version = other),
-            text: &tf!(
-                "DuffOS {version} is running, and its own programs are not on the disk. Installing it once more puts that right.",
-                version = VERSION
-            ),
+            title: &tf!("The programs are those of DuffOS {version}", version = &others.version),
+            text: &if others.has_none {
+                tf!(
+                    "DuffOS {version} is running, and its own programs are not on the disk. Installing it once more puts that right.",
+                    version = VERSION
+                )
+            } else {
+                tf!(
+                    "DuffOS {version} is running, and its own programs could not be put in their place. The next start tries it again.",
+                    version = VERSION
+                )
+            },
         });
     }
 }
 
-/// Tells the user that a new version stays.
-pub fn tell_of_the_update(before: &str) {
-    desktop::notify_as(Kind::Info, Notification {
-        title: &tf!("DuffOS {version} is used from now on", version = VERSION),
-        text: &tf!(
+/// Tells the user that a new version stays. `before`: the one they can go back to.
+pub fn tell_of_the_update(before: Option<&str>) {
+    let text = match before {
+        Some(before) => tf!(
             "DuffOS {version} is kept. If something does not work any more, you can start it from the list that F8 shows \
              when the computer starts.",
             version = before
         ),
+        None => String::from(tr("There is no version before it on the disk that could be started in its place.")),
+    };
+    desktop::notify_as(Kind::Info, Notification {
+        title: &tf!("DuffOS {version} is used from now on", version = VERSION),
+        text: &text,
     });
 }
 
@@ -169,17 +200,17 @@ pub fn put_in_order(record: &Record) {
 
 fn on_the_esp(volume: &mut dyn FileSystem, place: Place, record: &Record) -> Result<(), FsError> {
     let by = origin::start().and_then(|start| start.options.by.as_deref());
-    match update::renew_manager(volume, &Start { running: VERSION, by }, own_manager) {
+    let done = update::put_in_order(volume, record, &Start { running: VERSION, by }, own_manager)?;
+    if done.removed > 0 {
+        log_ok!("Removed the kernels that nobody needs any more ({place}; {} files)", done.removed);
+    }
+    match done.manager {
         Ok(None) => {}
         Ok(Some(Replaced::Usual)) => log_ok!("Put the boot manager of version {VERSION} in its place ({place})"),
         Ok(Some(Replaced::WithoutEntry)) => {
             log_ok!("Put the boot manager of version {VERSION} at {} as well ({place})", volume::firmware_path(volume::WITHOUT_ENTRY));
         }
         Err(error) => log_warn!("Boot manager ({place}) — {error}; the one that is there stays"),
-    }
-    let removed = volume::remove_other_kernels(volume, record, VERSION)?;
-    if removed > 0 {
-        log_ok!("Removed the kernels that nobody needs any more ({place}; {removed} files)");
     }
     Ok(())
 }

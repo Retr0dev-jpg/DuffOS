@@ -21,6 +21,7 @@ use core::fmt;
 
 use duffos_fs::{FileSystem, FsError, VolumeKind};
 use duffos_lang::{Plain, Say, Speaker, say};
+use duffos_pack::versions::UNFINISHED;
 use duffos_pack::{compare_versions, is_version};
 
 use crate::record::Record;
@@ -97,7 +98,8 @@ impl fmt::Display for NoUpdate {
 /// `running` runs, and at which price. Changes nothing.
 pub fn prepare(volume: &mut dyn FileSystem, running: &str, version: &str, kernel_bytes: u64) -> Result<Plan, NoUpdate> {
     let record = volume::read_record(volume).map_err(NoUpdate::Record)?;
-    if !is_version(version) {
+    // One that is still being written is none yet, whatever its folder is called.
+    if !is_version(version) || version.ends_with(UNFINISHED) {
         return Err(NoUpdate::NoVersion);
     }
     if record.current().is_none_or(|current| current.eq_ignore_ascii_case(version)) {
@@ -170,7 +172,7 @@ pub fn oldest_reader(kind: VolumeKind, running: &str) -> Option<&str> {
     }
 }
 
-/// Which boot manager was replaced.
+/// A boot manager that was replaced.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Replaced {
     /// The one in the folder of DuffOS.
@@ -179,7 +181,7 @@ pub enum Replaced {
     WithoutEntry,
 }
 
-/// What [`renew_manager`] is told about the start that is going on.
+/// What [`put_in_order`] is told about the start that is going on.
 pub struct Start<'a> {
     /// The version that runs.
     pub running: &'a str,
@@ -187,15 +189,38 @@ pub struct Start<'a> {
     pub by: Option<&'a str>,
 }
 
-/// Brings the boot manager of the version that runs to the EFI partition if there is
-/// an older one. `manager` reads it, and is asked only if it is wanted.
+/// What [`put_in_order`] has done.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InOrder {
+    /// So many kernels were removed.
+    pub removed: usize,
+    /// The boot manager that was replaced, if one was.
+    pub manager: Result<Option<Replaced>, NoUpdate>,
+}
+
+/// Does on the EFI partition what is left of an update once its first start was a good
+/// one, and `record` says so. `manager` reads the boot manager that has come with the
+/// version that runs, and is asked only if an older one is there.
 ///
-/// There can be two of them. The one the firmware has an entry for goes first; the one
-/// that it falls back to stays as it is until the new one has started a system. A
-/// computer on which the new one does not work starts with the old one then.
-/// One that is as new or newer stays: an older version runs because somebody went
-/// back, and the boot manager of the newer one can start both.
-pub fn renew_manager(
+/// The kernels nobody needs go first: on a small partition there may be no room for the
+/// new boot manager before that. There can be two of those. The one the firmware has an
+/// entry for is replaced first; the one that it falls back to stays as it is until the
+/// new one has started a system. A computer on which the new one does not work starts
+/// with the old one then.
+pub fn put_in_order(
+    volume: &mut dyn FileSystem,
+    record: &Record,
+    start: &Start<'_>,
+    manager: impl FnOnce() -> Option<Vec<u8>>,
+) -> Result<InOrder, FsError> {
+    let removed = volume::remove_other_kernels(volume, record, start.running)?;
+    Ok(InOrder { removed, manager: renew_manager(volume, start, manager) })
+}
+
+/// Brings the boot manager of the version that runs to the EFI partition if there is an
+/// older one. One that is as new or newer stays: an older version runs because somebody
+/// went back, and the boot manager of the newer one can start both.
+fn renew_manager(
     volume: &mut dyn FileSystem,
     start: &Start<'_>,
     manager: impl FnOnce() -> Option<Vec<u8>>,

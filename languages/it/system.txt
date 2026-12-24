@@ -46,10 +46,12 @@
 "The computer went back to DuffOS {version}." = "Il computer è tornato a DuffOS {version}."
 "DuffOS {version} is used from now on" = "Da ora si usa DuffOS {version}"
 "DuffOS {version} is kept. If something does not work any more, you can start it from the list that F8 shows when the computer starts." = "DuffOS {version} resta sul disco. Se qualcosa non funziona più, puoi avviarlo dall'elenco che F8 mostra quando il computer si accende."
+"There is no version before it on the disk that could be started in its place." = "Sul disco non c'è una versione precedente che si possa avviare al suo posto."
 "The next start goes back to DuffOS {version}" = "Al prossimo avvio si torna a DuffOS {version}"
 "DuffOS {version} works, but that could not be written down for the next start: {error}." = "DuffOS {version} funziona, ma non è stato possibile annotarlo per il prossimo avvio: {error}."
 "The programs are those of DuffOS {version}" = "I programmi sono quelli di DuffOS {version}"
 "DuffOS {version} is running, and its own programs are not on the disk. Installing it once more puts that right." = "È in funzione DuffOS {version}, ma i suoi programmi non sono sul disco. Per rimediare va installato di nuovo."
+"DuffOS {version} is running, and its own programs could not be put in their place. The next start tries it again." = "È in funzione DuffOS {version}, ma non è stato possibile mettere al loro posto i suoi programmi. Il prossimo avvio ci riprova."
 "a program is using the partition" = "un programma sta usando la partizione"
 
 "The battery is at {percent} %" = "Carica della batteria: {percent} %"

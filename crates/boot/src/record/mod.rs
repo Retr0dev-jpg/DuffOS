@@ -493,15 +493,19 @@ impl Record {
 
     /// The kernel of `version` says that its start was a good one (see
     /// [`crate::proof`]). `safe`: it was started in safe mode, which shows
-    /// nothing about the usual start. `true` if the record has changed and has
-    /// to be written.
-    pub fn started_well(&mut self, version: &str, safe: bool) -> bool {
+    /// nothing about the usual start. `trial`: what [`Options::trial`] has told
+    /// it, the version the computer would have gone back to. That is the one to
+    /// go back to from now on, and nearly always the one that was used; if that
+    /// one could not be started, it is another that could. `true` if the record
+    /// has changed and has to be written.
+    pub fn started_well(&mut self, version: &str, safe: bool, trial: Option<&str>) -> bool {
         let before = self.clone();
         if !safe && is(&self.tried, version) {
             self.tried = None;
             self.unfinished = 0;
             if !is(&self.current, version) {
-                self.previous = self.current.replace(version.into());
+                let used = self.current.replace(version.into());
+                self.previous = trial.filter(|other| !is_same(other, version)).and_then(version_of).or(used);
             }
         } else if !safe && is(&self.current, version) {
             self.unfinished = 0;

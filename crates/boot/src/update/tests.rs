@@ -29,7 +29,7 @@ fn partition() -> Fat32<MemoryDisk> {
     write_kernel(&mut volume, "0.7.0", &kernel(7)).unwrap();
     assert!(record.try_version("0.7.0"));
     record.next(false, &["0.6.0".into(), "0.7.0".into()]);
-    assert!(record.started_well("0.7.0", false));
+    assert!(record.started_well("0.7.0", false, None));
     write_record(&mut volume, &record).unwrap();
     volume
 }
@@ -73,7 +73,12 @@ fn what_cannot_be_entered_changes_nothing() {
     let mut record = read_record(&mut volume).unwrap();
     record.root_needs("0.7.0");
     write_record(&mut volume, &record).unwrap();
-    for (version, why) in [("0.7.0", NoUpdate::Used), ("0.6.9", NoUpdate::CannotRead), ("0/8", NoUpdate::NoVersion)] {
+    for (version, why) in [
+        ("0.7.0", NoUpdate::Used),
+        ("0.6.9", NoUpdate::CannotRead),
+        ("0/8", NoUpdate::NoVersion),
+        ("0.8.0.new", NoUpdate::NoVersion),
+    ] {
         assert_eq!(enter(&mut volume, "0.7.0", version, &kernel(0)), Err(why), "{version}");
     }
     let too_large = alloc::vec![0; 40_000_000];
@@ -187,6 +192,27 @@ fn a_newer_boot_manager_takes_the_place_of_the_older_one() {
     let full = Err(NoUpdate::Kernel(ProgramError::File(FsError::NoSpace)));
     assert_eq!(renew_manager(&mut volume, &start("0.9.0", None), || Some(large)), full);
     assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.8.0"));
+}
+
+/// The first good start of an update on a partition that is full: the kernel that nobody
+/// needs any more makes room for the boot manager.
+#[test]
+fn what_is_not_needed_goes_before_something_new_comes() {
+    let mut volume = partition();
+    write_program(&mut volume, BOOT_MANAGER, &manager("0.7.0")).unwrap();
+    enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)).unwrap();
+    let mut record = read_record(&mut volume).unwrap();
+    record.next(false, &sorted(&mut volume));
+    assert!(record.started_well("0.8.0", false, Some("0.7.0")));
+    write_record(&mut volume, &record).unwrap();
+    fill(&mut volume, 1000);
+    let mut large = manager("0.8.0");
+    large.resize(200_000, 0);
+    let start = Start { running: "0.8.0", by: Some("0.7.0") };
+    let done = put_in_order(&mut volume, &record, &start, || Some(large.clone())).unwrap();
+    assert_eq!(done, InOrder { removed: 1, manager: Ok(Some(Replaced::Usual)) });
+    assert_eq!(sorted(&mut volume), ["0.7.0", "0.8.0"]);
+    assert!(volume::is_same(&mut volume, BOOT_MANAGER, &large).unwrap());
 }
 
 #[test]

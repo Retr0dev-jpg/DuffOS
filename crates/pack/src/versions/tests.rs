@@ -101,10 +101,12 @@ fn nothing_is_moved_where_nobody_can_say_whose_it_is() {
     let mut system = Fake::new();
     fill(&mut system, "/System/Apps", None, "somebody's");
     let before = system.changes;
-    assert_eq!(change_over(&mut system, PROGRAMS, "0.7.0"), Ok(Change::None));
+    assert_eq!(change_over(&mut system, PROGRAMS, "0.7.0"), Ok(Change::Unknown));
     fill(&mut system, "/System/Versions/0.7.0/Apps", Some("0.7.0"), "0.7.0");
     let after = system.changes;
-    assert_eq!(change_over(&mut system, PROGRAMS, "0.7.0"), Ok(Change::None));
+    assert_eq!(change_over(&mut system, PROGRAMS, "0.7.0"), Ok(Change::Unknown));
+    assert_eq!(whose(&mut system, PROGRAMS), None);
+    assert_eq!(whose(&mut updated(), PROGRAMS).as_deref(), Some("0.6.0"));
     assert_eq!((before > 0, system.changes), (true, after));
 
     // The own ones are not there, or do not say that they are.
@@ -172,6 +174,30 @@ fn a_step_fails() {
         assert_eq!(system.file("/System/Apps/version.txt").is_some(), system.file("/System/Apps/it/what.txt").is_some());
         change_over(&mut system, PROGRAMS, "0.7.0").unwrap();
         assert_eq!(in_use(&system), Some("0.7.0"));
+    }
+}
+
+/// Of a version that was being removed when the power went nobody takes the programs.
+#[test]
+fn a_version_that_is_half_removed_is_none() {
+    for cut in 0.. {
+        let mut system = updated();
+        fill(&mut system, "/System/Versions/0.7.0/Languages", Some("0.7.0"), "0.7.0");
+        system.steps = 0;
+        system.cut = Some(cut);
+        let was_done = remove(&mut system, "0.7.0");
+        system.cut = None;
+        for folder in [PROGRAMS, "Languages"] {
+            let kept = |name: &str| system.file(&format!("/System/Versions/0.7.0/{folder}/{name}")).is_some();
+            assert!(kept("it/what.txt") || !kept(VERSION_FILE), "{folder}, cut at {cut}");
+        }
+        // The next start removes the rest.
+        remove(&mut system, "0.7.0").unwrap();
+        assert_eq!(list(&mut system).unwrap(), [""; 0]);
+        if was_done.is_ok() {
+            assert!(cut > 10, "{cut}");
+            break;
+        }
     }
 }
 
