@@ -31,7 +31,7 @@ use zeroize::Zeroizing;
 use crate::asks::Asks;
 use crate::users::{User, Users};
 
-pub use arrange::{Item, Tone, What};
+pub use arrange::{Item, STRIP, Tone, What};
 
 /// How long a question is on the screen before it can be answered, in
 /// milliseconds: whoever was typing when it came has answered nothing. The time
@@ -177,6 +177,30 @@ pub enum Answer {
     UseRecoveryKey,
     /// Somebody else wants to use the computer.
     OtherUser,
+}
+
+impl Answer {
+    /// Whether somebody has to look at it for a moment before anybody knows what
+    /// comes of it.
+    pub fn takes_time(&self) -> bool {
+        matches!(self, Answer::Password { .. } | Answer::NewPassword { .. } | Answer::OtherUser)
+    }
+}
+
+/// What came of an answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// It is taken, and nothing more is asked: the panel goes.
+    Taken,
+    /// It was not the password, or not the recovery key. The next one can be
+    /// typed at `until_ms`.
+    Wrong { until_ms: u64 },
+    /// It will not do. The text says why, in the language in use.
+    Say(String),
+    /// Nobody else is let in, because something is not saved in this program.
+    Unsaved(String),
+    /// This is asked in its place.
+    Ask(Question),
 }
 
 /// What a key, a click or the time did to the panel.
@@ -420,6 +444,28 @@ impl Panel {
         self.say(&tf!("{name} has unsaved work in {program}. Only {name} can unlock.", name = name, program = program))
     }
 
+    /// Asks something else in place of what it asked. Whoever has to wait before he
+    /// can type a password waits on.
+    fn ask(&mut self, question: Question) -> Step {
+        let waits = mem::take(&mut self.waits);
+        let (caps_lock, layout, time) = (self.caps_lock, mem::take(&mut self.layout), mem::take(&mut self.time));
+        let next = Self::new(question, self.screen, self.now_ms);
+        *self = Self { waits, caps_lock, layout, time, ..next };
+        self.redraw()
+    }
+
+    /// Says what came of the answer. Of one that was taken there is nothing to
+    /// say: the panel is about to go.
+    pub fn judged(&mut self, verdict: Verdict) -> Step {
+        match verdict {
+            Verdict::Taken => Step::Nothing,
+            Verdict::Wrong { until_ms } => self.wrong(until_ms),
+            Verdict::Say(why) => self.say(&why),
+            Verdict::Unsaved(program) => self.say_unsaved(&program),
+            Verdict::Ask(question) => self.ask(question),
+        }
+    }
+
     pub fn set_caps_lock(&mut self, on: bool) -> Step {
         let changed = mem::replace(&mut self.caps_lock, on) != on;
         self.after(changed)
@@ -515,9 +561,15 @@ impl Panel {
             return Step::Nothing;
         }
         let in_field = matches!(self.focus, Some(Part::Field(_)));
+        // With Ctrl or Alt a key is a command, and the panel has none. Those that a
+        // field has go into the field: Ctrl+A.
+        let is_for_field = in_field && !matches!(key.key, Key::Enter | Key::Escape | Key::Tab | Key::Up | Key::Down);
+        if key.modifiers.alt || key.modifiers.ctrl && !is_for_field {
+            return Step::Nothing;
+        }
         if self.is_early() {
             // What goes into the field answers nothing by itself.
-            if !in_field || matches!(key.key, Key::Enter | Key::Escape | Key::Tab | Key::Up | Key::Down) {
+            if !is_for_field {
                 self.since_ms = now_ms;
                 return Step::Nothing;
             }

@@ -12,7 +12,8 @@
 //! * [`users`]: who uses this computer, and the file that says so,
 //! * [`homes`]: what happens on the disk when users come and go,
 //! * [`delay`]: how long one waits after wrong passwords,
-//! * [`panel`]: the panel of the system that asks for passwords and answers.
+//! * [`panel`]: the panel of the system that asks for passwords and answers,
+//! * [`waiting`]: what is to be asked, by whom, and in which order.
 //!
 //! There is no cryptography here: whether a password is the right one, the
 //! crate `duffos-secrets` says.
@@ -35,6 +36,7 @@ pub mod panel;
 pub mod rules;
 pub mod users;
 pub mod view;
+pub mod waiting;
 
 #[cfg(test)]
 mod testing;

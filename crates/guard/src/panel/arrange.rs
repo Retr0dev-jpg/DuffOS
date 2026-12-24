@@ -38,8 +38,8 @@ const LAYOUT_WIDTH: i32 = 44;
 /// does not grow with every word.
 const LINES_TO_SAY: usize = 2;
 /// Height of the strip at the bottom of the screen with the buttons and the
-/// time.
-const STRIP: i32 = CONTROL_HEIGHT + MARGIN;
+/// time, where a full panel has one.
+pub const STRIP: i32 = CONTROL_HEIGHT + MARGIN;
 
 /// The longest name, reason or path that is shown. All of them come from
 /// elsewhere, some from a program nobody knows, and none may push the buttons

@@ -650,3 +650,68 @@ fn whatever_happens_there_is_an_order_in_it() {
     }
     assert!(answers > 1000, "{answers}");
 }
+
+#[test]
+fn what_came_of_an_answer_is_told() {
+    let mut panel = sign_in();
+    panel.set_layout("IT");
+    panel.set_time("14:05");
+    panel.set_caps_lock(true);
+    enter(&mut panel, "password");
+    panel.busy(true);
+    assert_eq!(panel.judged(Verdict::Wrong { until_ms: LATER + 3000 }), Step::Redraw);
+    assert_eq!(panel.state(), "sign in: Anna, field empty, 3 s to wait; \"That is not the password.\"");
+    panel.judged(Verdict::Say("Try again.".into()));
+    assert!(panel.state().ends_with("\"Try again.\""));
+    assert_eq!(panel.judged(Verdict::Taken), Step::Nothing);
+
+    let mut panel = asked(Question::Unlock { user: anna() });
+    panel.judged(Verdict::Unsaved("Notepad".into()));
+    assert!(panel.state().ends_with("\"Anna has unsaved work in Notepad. Only Anna can unlock.\""));
+}
+
+#[test]
+fn another_question_takes_the_place_of_the_one_before() {
+    let mut panel = asked(Question::Disk { label: "DuffOS".into() });
+    panel.set_layout("IT");
+    panel.set_time("14:05");
+    panel.wait(0, LATER + 5000);
+    type_in(&mut panel, "something");
+    panel.busy(true);
+    assert_eq!(panel.judged(Verdict::Ask(Question::RecoveryKey)), Step::Redraw);
+    // Nothing is left of what was typed, and whoever has to wait still has to.
+    assert_eq!(panel.state(), "recovery key, field empty, 5 s to wait");
+    let words = texts(&panel).join(" ");
+    assert!(words.contains("14:05"), "{words}");
+    assert_eq!(panel.layout, "IT");
+    // Somebody who is typing when a question comes in the place of a full panel has not
+    // answered it.
+    panel.judged(Verdict::Ask(permission()));
+    assert_eq!(press(&mut panel, Key::Escape), Step::Nothing);
+}
+
+#[test]
+fn a_command_of_the_desktop_is_none_of_the_panel() {
+    let with = |key: Key, ctrl: bool, alt: bool| KeyEvent {
+        modifiers: Modifiers { shift: false, ctrl, alt },
+        ..event(key, false)
+    };
+    let mut panel = asked(elevate(vec![anna()]));
+    type_in(&mut panel, "password");
+    // Ctrl+Esc, Ctrl+Shift+Esc, Alt+Esc, Alt+Tab, Alt+F4, Ctrl+Enter, Alt+A, Ctrl+Alt+D.
+    for (key, ctrl, alt) in [
+        (Key::Escape, true, false),
+        (Key::Escape, false, true),
+        (Key::Tab, false, true),
+        (Key::Function(4), false, true),
+        (Key::Enter, true, false),
+        (Key::Character('a'), false, true),
+        (Key::Character('d'), true, true),
+    ] {
+        assert_eq!(panel.key(&with(key, ctrl, alt), LATER), Step::Nothing, "{key:?}");
+    }
+    // What a field has of its own: everything is chosen, and what is typed takes its place.
+    assert_eq!(panel.key(&with(Key::Character('a'), true, false), LATER), Step::Redraw);
+    type_in(&mut panel, "x");
+    assert_eq!(press(&mut panel, Key::Enter), password(1, "x"));
+}
