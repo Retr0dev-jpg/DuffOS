@@ -17,10 +17,12 @@ use duffos_fs::gpt::{self, GptPartition, Guid, Table};
 use crate::image::{MadeFor, USUAL_SECTOR_BYTES};
 use crate::Result;
 
+pub mod cuts;
 pub mod files;
 mod newer;
 mod original;
 pub mod overlay;
+pub mod recording;
 mod table;
 mod windows;
 

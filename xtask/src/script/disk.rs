@@ -43,6 +43,10 @@
 //!                               free+<n> from where the free room of the system's
 //!                               volume begins: what the script writes goes there, one
 //!                               file after the other
+//! option record-writes          have QEMU write down everything that the disk with the
+//!                               system is told to write, and when it is told to empty
+//!                               its cache, for `host-cuts`. Not with `disk-fault`, and
+//!                               not with the ISO image
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -102,6 +106,18 @@
 //!                               disk the first has made it; what the options of the
 //!                               others do to it (zero-sector, disk-size,
 //!                               boot-options) does not count
+//! host-synced <path> <text>     fail unless the file with this path has <text> in it if
+//!                               the power goes right now and nothing has reached the
+//!                               medium of what was written since the last flush. The
+//!                               machine goes on. For a disk that is recorded
+//! host-cuts [<n>]               let the power go at <n> moments of the session that was
+//!                               recorded (`option record-writes`), or after every
+//!                               single write, and look at the DuffFS volume that is left
+//!                               each time: with all that was written since the last
+//!                               flush, with nothing of it, without one write, and with
+//!                               some of its sectors. Fail unless the volume is in order
+//!                               without a repair, and as it was after one of the changes
+//!                               since the last flush
 //! host-table <disk> ["<text>" ...]  check the partition table of a disk, both copies
 //!                               of it and where its partitions lie, and fail unless
 //!                               each <text> is in what it says, as "3 partitions". All
@@ -110,12 +126,14 @@
 //!                               large the largest free piece is
 //! ```
 
+use std::fs::File;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use duffos_fs::VolumeKind;
 
-use crate::disks::{self, Contents, Newer, Original, Sources, files};
+use crate::disks::recording::{self, Recording};
+use crate::disks::{self, Contents, Newer, Original, Sources, cuts, files};
 use crate::image::{AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
@@ -134,6 +152,7 @@ pub(super) const AREA: Area = Area {
         ("file-system", file_system),
         ("newer-volume", newer_volume),
         ("disk-fault", disk_fault),
+        ("record-writes", record_writes),
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
@@ -146,6 +165,8 @@ pub(super) const AREA: Area = Area {
         ("host-file", host_file),
         ("host-missing", host_missing),
         ("host-same", host_same),
+        ("host-synced", host_synced),
+        ("host-cuts", host_cuts),
         ("host-table", host_table),
     ],
     check_options,
@@ -263,6 +284,11 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn record_writes(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.config.disks.is_recorded = true;
+    Ok(())
+}
+
 fn disk_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.disk.grown_to_mib = Some(words.number(0)?);
     Ok(())
@@ -324,6 +350,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
+    if config.disks.is_recorded && (config.disks.fault.is_some() || !(media.has_disk_image() || media == Media::Target)) {
+        return Err("record-writes is about a disk with the system, and one without a disk-fault".into());
+    }
     if disk.newer.is_some() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
         return Err("newer-volume is about a disk image with option file-system duff".into());
     }
@@ -344,6 +373,9 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let disks = disks_of(options);
     if disks.is_empty() {
         return Err(format!("{} looks at a disk, which this machine does not have", words.name).into());
+    }
+    if matches!(words.name.as_str(), "host-synced" | "host-cuts") && !options.config.disks.is_recorded {
+        return Err(format!("{} needs option record-writes", words.name).into());
     }
     if matches!(words.name.as_str(), "host-on" | "host-table") {
         let name = words.text(0)?;
@@ -424,7 +456,19 @@ pub(super) fn prepare(
         built.iso_image(features, &added_files, boot_options, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
+    let recorded = match options.config.disks.medium_of_the_system().filter(|_| options.config.disks.is_recorded) {
+        Some(name) => {
+            let file = folder.join(name);
+            // The driver of QEMU wants to find its file, and nothing in it.
+            File::create(recording::file_of(&file))?;
+            Original::at_the_start(&file).take(&file)?;
+            Some(file)
+        }
+        None => None,
+    };
     Ok(FromTheHost {
+        recorded,
+        sector_bytes: options.config.disks.sector_bytes,
         disks: disks_of(options).into_iter().zip(files).collect(),
         at: 0,
         partition: SYSTEM_PARTITION.into(),
@@ -481,6 +525,9 @@ impl Sources for FromTheBuild<'_> {
 pub(super) struct FromTheHost {
     /// The disks by their names, and their files.
     disks: Vec<(String, PathBuf)>,
+    /// The file of the one that is recorded, and bytes in its sectors.
+    recorded: Option<PathBuf>,
+    sector_bytes: u32,
     /// The index of the one that is looked at.
     at: usize,
     partition: String,
@@ -489,7 +536,7 @@ pub(super) struct FromTheHost {
 /// The file and the partition that a step looks at. The machine must have
 /// ended: until then its volume is not on the disk as a whole.
 pub(super) fn looked_at(runner: &mut Runner) -> Result<(&Path, &str)> {
-    let FromTheHost { disks, at, partition } = &runner.disks;
+    let FromTheHost { disks, at, partition, .. } = &runner.disks;
     let Some((_, file)) = disks.get(*at) else {
         return Err("host-* commands look at a disk, which this machine does not have".into());
     };
@@ -537,6 +584,34 @@ fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
 fn host_same(runner: &mut Runner, words: &Words) -> Result<()> {
     let (disk, _) = looked_at(runner)?;
     Original::of(disk).compare(disk, words.words.first().map(String::as_str))
+}
+
+fn host_synced(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (path, text) = (words.text(0)?, words.text(1)?);
+    let (before, recording) = recorded(runner)?;
+    if cuts::is_safe(before.file(), SYSTEM_PARTITION, &recording, path, text)? {
+        Ok(())
+    } else {
+        Err(format!("{path}: {text:?} would be lost if the power went now").into())
+    }
+}
+
+/// The disk that is recorded as it was at the start of the machine, and what it was
+/// told so far.
+fn recorded(runner: &Runner) -> Result<(Original, Recording)> {
+    let disk = runner.disks.recorded.as_ref().ok_or("nothing is recorded")?;
+    Ok((Original::at_the_start(disk), Recording::read(disk)?))
+}
+
+fn host_cuts(runner: &mut Runner, words: &Words) -> Result<()> {
+    let cuts = words.words.first().map(|_| words.number(0)).transpose()?;
+    // The machine has ended then.
+    looked_at(runner)?;
+    let (before, recording) = recorded(runner)?;
+    let sector_bytes = runner.disks.sector_bytes;
+    let outcome = cuts::look(before.file(), SYSTEM_PARTITION, &recording, sector_bytes, cuts)?;
+    runner.say(&format!("  {outcome}"));
+    Ok(())
 }
 
 fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
@@ -699,6 +774,10 @@ mod tests {
             "option file-system ext4\n",
             "option media iso\noption file-system duff\n",
             "option file-system duff\noption newer-volume broken\n",
+            "host-cuts\n",
+            "host-synced /tmp/a.txt a\n",
+            "option record-writes\noption disk-fault read 5\n",
+            "option media iso\noption record-writes\n",
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
             "option media iso\noption target-disk 64\noption file-system duff\n",

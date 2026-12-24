@@ -1,0 +1,19 @@
+# The start after a power cut is a session of its own, and the power can go in it as
+# well. The machine starts from what s2-duff-cuts has left, is switched off in the
+# middle of its work, and is started a second time: this scenario is the first start,
+# which leaves something in the journal.
+option keep-image
+option file-system duff
+option record-writes
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "echo not in its place yet > /tmp/journal.txt"
+wait-serial "shell? /> " 10
+line "sync"
+wait-serial "shell? /> " 10
+host-synced "/tmp/journal.txt" "not in its place yet"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-cuts

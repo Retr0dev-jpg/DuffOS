@@ -1,0 +1,20 @@
+# The second start: it completes what the journal has, and the power goes at every
+# single write of that. What was completed is not lost by it.
+option keep-image
+option file-system duff
+option record-writes
+option features test-mirror,start-windows
+wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} changes were completed from its journal" 120
+wait-serial "shell? /> " 120
+line "cat /tmp/journal.txt"
+wait-serial "shell| not in its place yet" 10
+wait-serial "shell? /> " 10
+host-synced "/tmp/journal.txt" "not in its place yet"
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "Checked root file system"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-cuts

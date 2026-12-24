@@ -60,6 +60,8 @@ pub trait Files {
 
     fn list(&mut self, path: &str) -> Result<Vec<Entry>>;
 
+    fn kind(&self) -> VolumeKind;
+
     /// How many bytes at the end of the volume hold nothing, on one that was just
     /// filled: there everything lies together at the start.
     fn free_at_the_end(&mut self) -> Result<u64>;
@@ -140,6 +142,10 @@ impl<'a, 'v> Fat<'a, 'v> {
 }
 
 impl Files for Fat<'_, '_> {
+    fn kind(&self) -> VolumeKind {
+        VolumeKind::Fat32
+    }
+
     fn make_folder(&mut self, path: &str) -> Result<()> {
         self.folder(path).map(drop)
     }
@@ -185,6 +191,10 @@ impl Files for Fat<'_, '_> {
 pub struct Driven<'a>(pub &'a mut dyn FileSystem);
 
 impl Files for Driven<'_> {
+    fn kind(&self) -> VolumeKind {
+        self.0.kind()
+    }
+
     fn make_folder(&mut self, path: &str) -> Result<()> {
         let mut whole = String::new();
         for name in path.split('/').filter(|name| !name.is_empty()) {

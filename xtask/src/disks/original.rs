@@ -22,9 +22,23 @@ impl Original {
     /// The one that belongs to the disk in the file `disk`, whether there is
     /// one or not.
     pub fn of(disk: &Path) -> Self {
+        Self::beside(disk, ".made")
+    }
+
+    /// The one that shows what was on it when the machine started that is running
+    /// or was the last one to run. For a new disk that is the same.
+    pub fn at_the_start(disk: &Path) -> Self {
+        Self::beside(disk, ".before")
+    }
+
+    fn beside(disk: &Path, ending: &str) -> Self {
         let mut name = disk.as_os_str().to_owned();
-        name.push(".made");
+        name.push(ending);
         Self { file: name.into() }
+    }
+
+    pub fn file(&self) -> &Path {
+        &self.file
     }
 
     /// Takes the copy of a disk that has just been made.

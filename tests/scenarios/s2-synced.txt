@@ -1,0 +1,27 @@
+# What somebody was told to be on the disk is on it for good, on FAT32: QEMU writes
+# down what the disk is told, and of what it was told after the last flush nothing
+# counts. (s2-sync switches the machine off as well, but what a disk of QEMU has in
+# its cache outlasts that.) On DuffFS s2-duff-cuts looks at the same.
+option file-system fat32
+option record-writes
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo this one is safe > /tmp/safe.txt"
+wait-serial "shell? /> " 10
+line "sync"
+wait-serial "shell? /> " 10
+host-synced "/tmp/safe.txt" "this one is safe"
+line "reg set apps/notes/title = kept"
+wait-serial "shell? /> " 10
+host-synced "/System/Registry/apps/notes.txt" "title = kept"
+# Nobody waits for this one: it is there two seconds after it was written.
+line "echo in its own time >> /tmp/safe.txt"
+wait-serial "fs| / is marked as clean" 120
+host-synced "/tmp/safe.txt" "in its own time"
+line "shutdown"
+wait-exit 60
+host-synced "/System/Logs/log.txt" "[  OK  ] Stopped registry ("
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

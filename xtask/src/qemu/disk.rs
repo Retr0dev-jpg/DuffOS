@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::Path;
 
-use crate::disks::{self, SYSTEM_PARTITION};
+use crate::disks::{self, SYSTEM_PARTITION, recording};
 use crate::image::USUAL_SECTOR_BYTES;
 use crate::Result;
 
@@ -21,6 +21,8 @@ pub struct Disks {
     pub sector_bytes: u32,
     /// A sector of that disk that fails, to test how DuffOS copes with it.
     pub fault: Option<DiskFault>,
+    /// Whether QEMU writes down what the disk with the system is told to write.
+    pub is_recorded: bool,
     /// The disks beside it, in the order of their numbers.
     pub targets: Vec<Target>,
 }
@@ -32,6 +34,7 @@ impl Default for Disks {
             bus: Bus::Sata,
             sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
+            is_recorded: false,
             targets: Vec::new(),
         }
     }
@@ -204,6 +207,19 @@ fn faulty_file(file: &str) -> String {
     format!("format=raw{unlocked},file=blkdebug:{FAULT_RULES}:{file}")
 }
 
+/// The same for a file behind the "blklogwrites" driver, which writes down every
+/// write and every flush in the order in which the machine asks for them.
+fn recorded_file(file: &str) -> String {
+    let writes = recording::file_of(Path::new(file)).display().to_string().replace(',', ",,");
+    let unlocked = |part: &str| if cfg!(unix) { format!(",{part}.locking=off") } else { String::new() };
+    format!(
+        "driver=blklogwrites,file.driver=raw,file.file.driver=file,file.file.filename={}{},log.driver=file,log.filename={writes}{}",
+        file.replace(',', ",,"),
+        unlocked("file.file"),
+        unlocked("log")
+    )
+}
+
 impl Disks {
     /// The disks that are on USB, each with its port if it has a certain one, and
     /// whether the controller is to be one without USB 3 ports.
@@ -232,7 +248,7 @@ impl Disks {
         };
         let sector = match fault.place {
             FaultPlace::Sector(sector) => sector,
-            FaultPlace::Free(sectors) => match self.faulty_medium() {
+            FaultPlace::Free(sectors) => match self.medium_of_the_system() {
                 Some(file) if file != CD => disks::first_free_sector(&folder.join(file), SYSTEM_PARTITION)? + sectors,
                 _ => return Err("the free room of a volume is only known of a disk".into()),
             },
@@ -255,8 +271,9 @@ impl Disks {
         matches!(self.media, Media::Iso | Media::IsoAndDisk).then_some(CD)
     }
 
-    /// The file a sector fails of: the medium the system has its files on.
-    fn faulty_medium(&self) -> Option<String> {
+    /// The file of the medium the system has its files on: a sector fails of that
+    /// one, and it is recorded what is written to it.
+    pub fn medium_of_the_system(&self) -> Option<String> {
         match self.media {
             Media::Target => self.targets.first().map(Target::file),
             _ => self.first_disk().or(self.cd()).map(String::from),
@@ -269,9 +286,10 @@ impl Disks {
     pub(super) fn arguments(&self, order_is_kept: bool) -> Result<Vec<String>> {
         let cd = self.cd();
         let first = self.first_disk();
-        let faulty = self.fault.and_then(|_| self.faulty_medium());
-        let contents = |file: &str| match &faulty {
-            Some(faulty) if faulty == file => faulty_file(file),
+        let special = self.medium_of_the_system();
+        let contents = |file: &str| match &special {
+            Some(special) if special == file && self.fault.is_some() => faulty_file(file),
+            Some(special) if special == file && self.is_recorded => recorded_file(file),
             _ => raw_file(file),
         };
 

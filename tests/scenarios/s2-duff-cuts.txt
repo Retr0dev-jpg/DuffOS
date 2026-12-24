@@ -1,0 +1,48 @@
+# A power cut after every single write of a session on a DuffFS volume: a program
+# puts a file in the place of another one, files are written, "sync" waits for the
+# disk, a value of the registry is set, a program is installed, and the system is
+# shut down. QEMU writes down all that the disk is told meanwhile.
+#
+# What somebody was told to be on the disk is there although nothing of what was
+# written since the last flush has reached it. And wherever the power goes, whatever
+# has arrived of what was under way: the volume is as it was after one of its changes,
+# without a check and without a repair.
+option file-system duff
+option record-writes
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app replace"
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 60
+wait-serial "shell? /> " 10
+
+line "echo this one is safe > /tmp/safe.txt"
+wait-serial "shell? /> " 10
+line "sync"
+wait-serial "shell? /> " 10
+host-synced "/tmp/safe.txt" "this one is safe"
+line "echo and one more line >> /tmp/safe.txt"
+wait-serial "shell? /> " 10
+line "rm /samples/numbers.txt"
+wait-serial "shell? /> " 10
+line "reg set apps/notes/title = kept"
+wait-serial "shell? /> " 10
+host-synced "/System/Registry/apps/notes.txt" "title = kept"
+host-synced "/tmp/safe.txt" "and one more line"
+
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 30
+key ret
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+key ret
+wait-serial "fs| / is marked as clean" 120
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/samples/numbers.txt"
+host-file "/Home/Desktop/Clock.link" "program = clock"
+host-cuts
