@@ -4,6 +4,8 @@
 //! `build/dist`:
 //!
 //! * `DuffOS-<version>.iso`: the live medium,
+//! * `DuffOS-<version>.dsu`: the file that an installed DuffOS is updated with, signed
+//!   if DUFFOS_SIGNING_KEY names a key (see `update.rs`),
 //! * `DuffOS-<version>-vmware/`: a virtual machine for VMware,
 //! * `DuffOS-<version>-qemu/`: the disk image with scripts that start it in
 //!   QEMU,
@@ -19,7 +21,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{Paths, Result, vmware};
+use duffos_pack::system;
+
+use crate::{Paths, Result, update, vmware};
 
 /// The version of DuffOS: the one of the workspace, which this tool shares
 /// with the kernel.
@@ -61,6 +65,7 @@ fn copy_script(from: &Path, to: &Path) -> Result<()> {
 pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
     let image = crate::make_image(paths, None, crate::USUAL_FILE_SYSTEM)?;
     let iso = crate::make_iso(paths, None)?;
+    let update = crate::make_update(paths, None, update::About::default())?;
     let packaging = paths.root.join("packaging");
     let dist = paths.build.join("dist");
     if dist.exists() {
@@ -69,6 +74,7 @@ pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
     fs::create_dir_all(&dist)?;
 
     fs::copy(&iso, dist.join(format!("DuffOS-{VERSION}.iso")))?;
+    fs::copy(&update, dist.join(format!("DuffOS-{VERSION}.{}", system::ENDING)))?;
 
     let vmware_dir = dist.join(format!("DuffOS-{VERSION}-vmware"));
     vmware::write_vm(&vmware_dir, &image, false)?;

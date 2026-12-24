@@ -48,6 +48,32 @@ fn package() -> Vec<u8> {
 }
 
 #[test]
+fn an_update_is_signed_as_an_update() {
+    let folder = Folder::new("update");
+    let file = folder.file("DuffOS-0.8.0.dsu");
+    let description =
+        system::Description { version: "0.8.0".into(), from: "0.7.0".into(), date: "2027-01-15".into(), about: String::new() };
+    let mut files = vec![("kernel.efi", &b"a kernel"[..]), ("bootmgr.efi", b"a boot manager")];
+    files.extend(["Apps/version.txt", "Languages/version.txt", "Fonts/version.txt"].map(|name| (name, &b"0.8.0\n"[..])));
+    let update = system::build(&description, &files).unwrap();
+    fs::write(&file, &update).unwrap();
+    let (secret, _) = open_key(&test_key()).unwrap();
+    assert_eq!(sign_file(&file, &secret).unwrap(), file);
+    let signed = fs::read(&file).unwrap();
+    let head = system::read_head(signed.len() as u64, from_memory(&signed)).unwrap();
+    let keys = Keyring::of_the_system(true);
+    assert!(matches!(keys.maker(Kind::System, &head.sum, &head.signatures), Ok(Maker::Known { name, .. }) if name == "Test maker"));
+    assert!(keys.maker(Kind::Package, &head.sum, &head.signatures).is_err());
+    // A damaged one is not signed, and stays as it is.
+    let mut damaged = update;
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    fs::write(&file, &damaged).unwrap();
+    assert!(sign_file(&file, &secret).unwrap_err().to_string().contains("was not signed: it is damaged"));
+    assert_eq!(fs::read(&file).unwrap(), damaged);
+}
+
+#[test]
 fn a_new_key_is_in_its_file_and_opens_with_its_passphrase() {
     let folder = Folder::new("new");
     let file = folder.file("main.key");
@@ -121,7 +147,7 @@ fn a_package_is_signed_where_it_lies() {
     assert_eq!(fs::read(&file).unwrap(), damaged);
     let other = folder.file("letter.txt");
     fs::write(&other, "Dear Anna,\n").unwrap();
-    assert!(sign_file(&other, &secret).unwrap_err().to_string().contains("neither a package nor a catalogue"));
+    assert!(sign_file(&other, &secret).unwrap_err().to_string().contains("neither a package, nor an update, nor a catalogue"));
 }
 
 #[test]

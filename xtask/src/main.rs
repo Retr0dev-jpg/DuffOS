@@ -10,11 +10,12 @@
 //! cargo xtask test [filter...] run the test scenarios in tests/scenarios,
 //!                              several machines at once
 //! cargo xtask vmware           build everything and write a VMware virtual machine
+//! cargo xtask update-file      build everything and the file of an update to this version
 //! cargo xtask dist             build everything and collect the files of a release
 //! cargo xtask volume <what>    make, read, change, check or repair a volume
 //! cargo xtask words            say which texts have no translation
 //! cargo xtask keygen <file>    make a key that packages are signed with
-//! cargo xtask sign <file>...   sign packages, and a catalogue of programs
+//! cargo xtask sign <file>...   sign packages, updates, and a catalogue of programs
 //! cargo xtask acpi-tables      make the ACPI tables of the tests anew
 //! ```
 //!
@@ -39,6 +40,7 @@ mod script;
 mod secure_boot;
 mod signing;
 mod sound;
+mod update;
 mod usblab;
 mod vmware;
 mod volume;
@@ -140,8 +142,12 @@ COMMANDS:
     vmware               Build everything and write a VMware virtual machine (build/vmware/DuffOS.vmx)
                          with a SATA disk, a PS/2 keyboard and mouse, and a network
                          adapter on VMware's NAT network
+    update-file          Build everything and the file that an installed DuffOS is updated to
+                         this version with (build/DuffOS-<version>.dsu). It is signed if
+                         DUFFOS_SIGNING_KEY names a key, and has to be before any
+                         DuffOS takes it
     dist                 Build everything and collect the files of a release in build/dist:
-                         the ISO image, a folder for VMware and a folder for QEMU
+                         the ISO image, the update, a folder for VMware and one for QEMU
     volume <what> ...    Work with the volume in a file or on a Linux block device: a
                          volume alone, or the partition DuffOS of a disk image. Both
                          file systems are understood. Builds nothing
@@ -160,9 +166,9 @@ COMMANDS:
                          a file with its secret half, which the passphrase opens that is
                          asked for, and the line for crates/pack/src/keys.rs with the
                          public half. The file cannot be in a folder that Git keeps
-    sign <file>...       Sign packages (.duff), which have the signature inside, and a
-                         catalogue of programs, which has it in a file beside it (.sig).
-                         Those that are there stay
+    sign <file>...       Sign packages (.duff) and updates of the system (.dsu), which have
+                         the signature inside, and a catalogue of programs, which has
+                         it in a file beside it (.sig). Those that are there stay
     acpi-tables          Compile the ACPI tables of the tests (tests/acpi) and write down
                          what another interpreter answers about them. Needs iasl and
                          acpiexec of ACPICA; the tests need neither. Builds nothing
@@ -220,6 +226,11 @@ OPTIONS for volume:
     --label <name>       For make: what the volume is called (default: DUFFOS)
     --from <folder>      For make: put everything in this folder on the volume
 
+OPTIONS for update-file:
+    --about <text>       A line about the version, for whoever is asked whether to take it
+    --from <version>     The oldest version that can take it (default: the oldest that
+                         knows how)
+
 OPTIONS for sign:
     --key <file>         The file of the key, as keygen has made it (default: the one that
                          DUFFOS_SIGNING_KEY names). tests/keys/test-maker.key is for tests:
@@ -234,10 +245,10 @@ OPTIONS for vmware:
                          but a USB controller (xHCI) with the disk as a USB disk and a
                          USB keyboard
 
-OPTIONS for build, image, iso, run and vmware:
+OPTIONS for build, image, iso, run, vmware and update-file:
     --features <list>    Cargo features for the kernel (for example crash-test)
 
-OPTIONS for build, image, iso, run, vmware and dist:
+OPTIONS for build, image, iso, run, vmware, update-file and dist:
     --sign-key <file>    Sign the kernel and the boot manager for Secure Boot with this
                          key, one for RSA with 2048 bits, in the form PEM or DER. The key
                          comes from the standard input for `-`. docs/SECURE-BOOT.md says
@@ -254,7 +265,8 @@ ENVIRONMENT:
     DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
-    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs packages with
+    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs with, and `update-file` and
+                         `dist` the update
     DUFFOS_SECURE_BOOT_KEY, DUFFOS_SECURE_BOOT_CERT
                          The key and the certificate for Secure Boot, where --sign-key
                          and --sign-cert do not name them
@@ -414,6 +426,23 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     Ok(iso)
 }
 
+/// Builds the kernel, the boot manager, the programs and the file of an update to this
+/// version, and returns its path.
+pub fn make_update(paths: &Paths, features: Option<&str>, about: update::About) -> Result<PathBuf> {
+    let programs = programs::build(paths)?;
+    let boot_files = build_boot_files(paths, features, &programs)?;
+    let contents = image::Contents {
+        rootfs: &paths.root.join("rootfs"),
+        programs: &programs,
+        languages: &languages::all(paths, &programs)?,
+        boot_files: Some(&boot_files),
+        added: &image::Added::default(),
+    };
+    let file = update::write(&contents, about, &paths.build)?;
+    println!("Update: {}", file.display());
+    Ok(file)
+}
+
 /// Removes `--name value` from the argument list and returns the value.
 fn take_option(args: &mut Vec<String>, name: &str) -> Result<Option<String>> {
     match args.iter().position(|arg| arg == name) {
@@ -507,7 +536,7 @@ fn run() -> Result<()> {
     let features = take_option(&mut args, "--features")?;
     paths.apps = take_option(&mut args, "--apps")?.map(PathBuf::from);
     let (key, certificate) = (take_option(&mut args, "--sign-key")?, take_option(&mut args, "--sign-cert")?);
-    if ["build", "image", "iso", "run", "vmware", "dist"].contains(&command.as_str()) {
+    if ["build", "image", "iso", "run", "vmware", "update-file", "dist"].contains(&command.as_str()) {
         // Before anything is built: the key may come from the standard input, where
         // somebody waits to be asked for a passphrase.
         paths.signer = secure_boot::Signer::wanted(key.map(PathBuf::from), certificate.map(PathBuf::from))?;
@@ -620,6 +649,17 @@ fn run() -> Result<()> {
                 return Err(format!("unexpected argument {option:?} (see `cargo xtask help`)").into());
             }
             scenarios::run(&paths, &args, jobs, part, &for_all)?;
+        }
+        "update-file" => {
+            let mut about = update::About::default();
+            if let Some(text) = take_option(&mut args, "--about")? {
+                about.about = text;
+            }
+            if let Some(version) = take_option(&mut args, "--from")? {
+                about.from = version;
+            }
+            reject_leftovers(&args)?;
+            make_update(&paths, features.as_deref(), about)?;
         }
         "dist" => {
             reject_leftovers(&args)?;

@@ -85,11 +85,15 @@ pub fn run(mut args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// The date and the time of this computer, UTC.
+pub fn today() -> Option<Date> {
+    let passed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_secs());
+    Date::from_seconds(passed as i64)
+}
+
 /// The time for what is made or changed.
 fn now() -> Timestamp {
-    let passed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |passed| passed.as_secs());
-    let date = Date::from_seconds(passed as i64);
-    date.map_or(Timestamp::EPOCH, |date| Timestamp {
+    today().map_or(Timestamp::EPOCH, |date| Timestamp {
         year: date.year,
         month: date.month,
         day: date.day,

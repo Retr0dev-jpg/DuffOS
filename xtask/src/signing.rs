@@ -8,8 +8,8 @@
 //! the public half is and where that of a key of DuffOS belongs. How such a file is
 //! made is in `duffos_secrets::signing`, what is signed in `duffos_pack::sign`.
 //!
-//! `sign` does the rest: a package gets the signature inside, a catalogue as a file
-//! beside it.
+//! `sign` does the rest: a package and an update of the system get the signature inside,
+//! a catalogue as a file beside it.
 //!
 //! The passphrase is asked for on the terminal and does not show there. If the
 //! input is no terminal, its first line is the passphrase.
@@ -23,7 +23,7 @@ use std::process::{Command, Stdio};
 use duffos_catalogue::{Catalogue, Keys, Refused, Signed};
 use duffos_pack::keys::Keyring;
 use duffos_pack::sign::{self, Key, block, fingerprint, key_text, public_key, read_block, verify};
-use duffos_pack::{ENDING, Kind, Maker, Sha256, Sum, has_signature};
+use duffos_pack::{ENDING, Kind, Maker, Sha256, Sum, has_signature, system};
 use duffos_secrets::password::Block;
 use duffos_secrets::signing::{self, RANDOM_BYTES, STRENGTH, SecretKey, SigningFile};
 
@@ -264,9 +264,15 @@ fn sign_catalogue(text: &[u8], before: &[u8], secret: &[u8; 32]) -> std::result:
 fn sign_file(file: &Path, secret: &[u8; 32]) -> Result<PathBuf> {
     let bytes = fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))?;
     let wrong = |error: String| format!("{} was not signed: {error}", file.display());
-    let is_package = file.extension().is_some_and(|ending| ending.eq_ignore_ascii_case(ENDING));
-    if is_package || has_signature(&bytes) {
-        let signed = sign::sign_package(&bytes, secret).map_err(|error| wrong(error.to_string()))?;
+    let ends_with = |ending: &str| file.extension().is_some_and(|found| found.eq_ignore_ascii_case(ending));
+    let signed = if ends_with(ENDING) || has_signature(&bytes) {
+        Some(sign::sign_package(&bytes, secret).map_err(|error| wrong(error.to_string()))?)
+    } else if ends_with(system::ENDING) || system::has_signature(&bytes) {
+        Some(sign::sign_update(&bytes, secret).map_err(|error| wrong(error.to_string()))?)
+    } else {
+        None
+    };
+    if let Some(signed) = signed {
         replace(file, &signed)?;
         return Ok(file.to_path_buf());
     }
@@ -277,7 +283,7 @@ fn sign_file(file: &Path, secret: &[u8; 32]) -> Result<PathBuf> {
         replace(&beside, &block)?;
         return Ok(beside);
     }
-    Err(wrong("it is neither a package nor a catalogue".into()).into())
+    Err(wrong("it is neither a package, nor an update, nor a catalogue".into()).into())
 }
 
 /// `cargo xtask sign <file>... [--key <file>]`.
