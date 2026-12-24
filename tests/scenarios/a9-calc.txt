@@ -20,7 +20,7 @@ key ret
 wait-serial "desktop| menu chose Calculator" 10
 wait-serial "Started calculator (window 1)" 10
 wait-serial "calc| Standard: \"\" nothing below it" 20
-wait-serial "desktop| window 1 frame 72 48 374 534" 10
+wait-log "desktop| window 1 opened: Calculator at 72 48 374 534" 10
 wait-idle
 shot a9-calc-01-standard
 
@@ -162,7 +162,7 @@ mouse-to 348 296
 mouse-click
 wait-serial "calc| Scientific in Radians: \"cbrt(27)\" would be 3; 9 terms from 0 on\n" 10
 key ctrl-h
-wait-serial "desktop| window 1 frame 72 48 374 534" 10
+wait-log "desktop| window 1 opened: Calculator at 72 48 374 534" 10
 
 # Whole numbers, in four bases at once.
 key alt-3
