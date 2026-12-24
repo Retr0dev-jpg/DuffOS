@@ -1,11 +1,13 @@
 # Phase 7, step 5.5: the panel in which the system asks for passwords, in safe mode: it is
 # part of the system, so a computer that is locked is locked there as well. The keyboard has
 # the layout that was chosen, which the panel names, and a second one to change to: a wrong
-# choice there does not keep anybody out.
+# choice there does not keep anybody out. The keyboard and the mouse are on USB here: what is
+# typed on them stays nowhere either, and Caps Lock is named.
 option features test-mirror,crash-test,start-windows
 option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
 option boot-options safe
-option qemu -smp 2
+option usb keyboard mouse
+option qemu -smp 2 -machine i8042=off
 wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
@@ -17,11 +19,14 @@ wait-serial "guard| locked: Anna, field empty" 20
 wait-idle
 shot s5-guard-safe-1-italian
 key meta_l-spc
+key caps_lock
 wait-idle
 shot s5-guard-safe-2-us
+key caps_lock
 keyboard us
 line "Quark-7-Zebra"
 wait-serial "guard| closed" 20
+reject-memory "Quark-7-"
 wait-idle
 line "shutdown"
 wait-serial "[  OK  ] Stopped guard (1 question since boot)" 60
