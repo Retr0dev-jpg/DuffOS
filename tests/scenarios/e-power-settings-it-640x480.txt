@@ -1,6 +1,6 @@
-# Phase 7, step 6.11: the page "Power" of Settings in Italian on the smallest screen, light
-# and dark: there is no room for all of it, so it scrolls by whole blocks, after the
-# keyboard, with the wheel and with its bar. No text may be cut off.
+# Phase 7, step 6.11: the page "Power" of Settings on the smallest screen, in Italian and
+# in English, light and dark: there is no room for all of it, so it scrolls by whole
+# blocks, after the keyboard, with the wheel and with its bar. No text may be cut off.
 option features test-mirror,start-windows,crash-test,small-screen
 option acpi-table laptop
 wait-serial "shell? /> " 120
@@ -50,6 +50,29 @@ line "/System/Apps/settings.app power"
 wait-serial "settings| Power: battery 40 %, brightness 80 %, button shut down, lid nothing, per cent beside the sign yes, 40 degrees, keyboard on Pages" 20
 wait-idle
 shot e-power-settings-it-3-dark
+
+# In English, dark and light.
+key alt-f4
+wait-serial "[  OK  ] Stopped settings (window {n})" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app power"
+wait-serial "40 degrees, keyboard on Pages" 20
+wait-idle
+shot e-power-settings-it-4-english-dark
+key alt-f4
+wait-serial "[  OK  ] Stopped settings (window {n})" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = light"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app power"
+wait-serial "40 degrees, keyboard on Pages" 20
+key shift-tab
+wait-serial "from Brightness on, keyboard on BatteryPercentage" 10
+wait-idle
+shot e-power-settings-it-5-english-light
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

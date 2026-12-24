@@ -82,6 +82,27 @@ wait-serial "desktop| focus 3" 10
 mouse-to 420 389
 wait-idle
 shot e-power-settings-5-dark
+
+# In Italian, dark and light, with the sign below it.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+mouse-to 1040 779
+wait-serial "desktop| battery sign says: Batteria: 8 %" 10
+wait-idle
+shot e-power-settings-6-it-dark
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reg set system/appearance/theme = light"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+wait-idle
+shot e-power-settings-7-it-light
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit
