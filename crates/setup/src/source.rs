@@ -94,6 +94,8 @@ pub(crate) fn version_files() -> impl Iterator<Item = String> {
 /// The kernel and the boot manager in the folder of a version.
 pub const KERNEL_FILE: &str = "kernel.efi";
 pub const MANAGER_FILE: &str = "bootmgr.efi";
+/// The name of the certificate there, if both are signed for Secure Boot.
+pub const CERTIFICATE_FILE: &str = "duffos.cer";
 
 /// The path of a file that belongs to a version of the system: [`KERNEL_FILE`],
 /// [`MANAGER_FILE`], or the list of their sums, `duffos_pack::SUMS_FILE`.

@@ -9,6 +9,10 @@
 //!    disk that DuffOS is installed on. The image itself does without a boot
 //!    manager.
 //!
+//! Where they are signed for Secure Boot, the certificate lies in both places as well, as
+//! `duffos.cer`: the firmware of a computer reads it from the first partition when its
+//! owner adds it to what it accepts (see `secure_boot.rs`).
+//!
 //! The first one is FAT32, because the firmware reads it. The second one is FAT32
 //! as well, unless DuffFS is asked for ([`MadeFor::file_system`]).
 //!
@@ -31,19 +35,19 @@ use std::fs;
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use duffos_boot::volume;
+use duffos_boot::{signature, volume};
 use duffos_desk::standard;
 use duffos_fs::VolumeKind;
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_pack::{SUMS_FILE, Sums, versions};
-use duffos_setup::{KERNEL_FILE, MANAGER_FILE, version_file};
+use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, version_file};
 use duffos_guard::users::Users;
 use duffos_guard::view::View;
 
 use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
 use crate::programs::Program;
-use crate::{Result, accounts, fatfix, fonts};
+use crate::{Result, accounts, fonts};
 
 /// Bytes in a sector, wherever nothing else is said: the unit of every place here.
 pub const SECTOR: u64 = 512;
@@ -151,10 +155,10 @@ const _: () = {
 /// A GUID in its textual field order; `to_disk` produces the mixed-endian
 /// on-disk encoding.
 #[derive(Clone, Copy)]
-struct Guid(u32, u16, u16, [u8; 8]);
+pub struct Guid(pub u32, pub u16, pub u16, pub [u8; 8]);
 
 impl Guid {
-    fn to_disk(self) -> [u8; 16] {
+    pub fn to_disk(self) -> [u8; 16] {
         let mut out = [0u8; 16];
         out[0..4].copy_from_slice(&self.0.to_le_bytes());
         out[4..6].copy_from_slice(&self.1.to_le_bytes());
@@ -307,34 +311,22 @@ pub fn copy_tree(source: &Path, target: &str, view: &View, volume: &mut dyn File
 }
 
 /// Formats the volume a machine starts from: FAT32 with the kernel at the
-/// path firmware looks for on removable media, and with `extra`, a file
-/// given as folder, name and contents, if there is one.
+/// path firmware looks for on removable media, with the certificate if it is
+/// signed, and with `extra`, further files by their paths.
 fn boot_volume(
     kernel_efi: &Path,
+    contents: &Contents<'_>,
     sectors: u64,
     sector_bytes: u32,
-    extra: Option<(&str, &str, &[u8])>,
+    extra: &[(&str, &[u8])],
 ) -> Result<Vec<u8>> {
-    let mut volume = format_fat32(sectors, sector_bytes, b"DUFFOS-EFI ")?;
-    {
-        let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-        let boot = fs.root_dir().create_dir("EFI")?.create_dir("BOOT")?;
-        let mut file = boot.create_file("BOOTX64.EFI")?;
-        file.truncate()?;
-        file.write_all(&fs::read(kernel_efi)?)?;
-        file.flush()?;
-        drop(file);
-        drop(boot);
-        if let Some((folder, name, contents)) = extra {
-            let mut file = fs.root_dir().create_dir(folder)?.create_file(name)?;
-            file.truncate()?;
-            file.write_all(contents)?;
-            file.flush()?;
-        }
-        fs.unmount()?;
-    }
-    let mut volume = volume.into_inner();
-    fatfix::tidy_folders(&mut volume)?;
+    let mut volume = format_fat32(sectors, sector_bytes, b"DUFFOS-EFI ")?.into_inner();
+    let certificate = contents.boot_files.and_then(|files| files.certificate.as_deref());
+    let certificate = certificate.map(|certificate| (signature::CERTIFICATE, certificate));
+    files::change(&mut volume, |volume| {
+        volume.put("/EFI/BOOT/BOOTX64.EFI", &fs::read(kernel_efi)?)?;
+        extra.iter().copied().chain(certificate).try_for_each(|(path, contents)| volume.put(path, contents))
+    })?;
     Ok(volume)
 }
 
@@ -344,6 +336,8 @@ pub struct BootFiles {
     /// The two programs, on this computer.
     pub kernel: PathBuf,
     pub manager: PathBuf,
+    /// The certificate of whoever has signed them, if somebody has.
+    pub certificate: Option<Vec<u8>>,
 }
 
 impl BootFiles {
@@ -360,6 +354,10 @@ impl BootFiles {
             }
             sums.add(name, &contents);
             files.push((version_file(&self.version, name), contents));
+        }
+        if let Some(certificate) = &self.certificate {
+            sums.add(CERTIFICATE_FILE, certificate);
+            files.push((version_file(&self.version, CERTIFICATE_FILE), certificate.clone()));
         }
         files.push((version_file(&self.version, SUMS_FILE), sums.text().into_bytes()));
         Ok(files)
@@ -544,7 +542,7 @@ fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition
 pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor, out: &Path) -> Result<()> {
     let layout = Layout::of(made_for.sector_bytes)?;
     let sector_bytes = made_for.sector_bytes;
-    let esp = boot_volume(kernel_efi, layout.esp_sectors, sector_bytes, None)?;
+    let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
     let data = data_volume(contents, layout.data_sectors, made_for, false)?;
     let partitions = [
         (
@@ -602,7 +600,7 @@ pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
 /// where the kernel looks for it.
 pub fn build_live_boot_volume(kernel_efi: &Path, contents: &Contents<'_>) -> Result<Vec<u8>> {
     let live_image = build_live_image(contents)?;
-    boot_volume(kernel_efi, LIVE_BOOT_SECTORS, USUAL_SECTOR_BYTES, Some(("DUFFOS", "LIVE.IMG", &live_image)))
+    boot_volume(kernel_efi, contents, LIVE_BOOT_SECTORS, USUAL_SECTOR_BYTES, &[("/DUFFOS/LIVE.IMG", &live_image)])
 }
 
 #[cfg(test)]

@@ -1,0 +1,10 @@
+# The same with a system that is signed with a key the firmware knows, and one bit of the
+# kernel has changed since.
+option secure-boot
+option signature damaged
+wait-serial "BdsDxe: failed to load Boot" 240
+wait-serial ": Access Denied" 20
+quit
+reject-serial "BdsDxe: starting Boot"
+reject-serial "DuffOS"
+host-same

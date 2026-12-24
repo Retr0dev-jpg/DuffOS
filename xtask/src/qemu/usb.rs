@@ -41,7 +41,7 @@ pub static LAB: Need = Need {
         "-device",
         "usb-redir,chardev=usb-lab,bus=xhci.0",
     ],
-    firmware: None,
+    takes_secure_boot: false,
 };
 
 /// The name QEMU knows the USB controller by. Its ports are the bus

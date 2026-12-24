@@ -35,7 +35,8 @@ use crate::Result;
 use crate::acpi;
 use crate::lab;
 use crate::qemu::disk::{Bus, Media};
-use crate::qemu::firmware::SecureBoot;
+use crate::qemu::firmware::{self, SecureBoot};
+use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
 use crate::usblab::Wanted;
 
@@ -67,6 +68,8 @@ pub struct ScriptOptions {
     pub config: QemuConfig,
     /// The features of its kernel.
     pub features: Option<String>,
+    /// Who has signed what it starts, if the script says it.
+    pub(super) signature: Option<Signature>,
     /// What the scenario needs of QEMU.
     needs: Vec<&'static Need>,
     /// What is done to its disks before it starts.
@@ -86,6 +89,7 @@ impl Default for ScriptOptions {
         Self {
             config,
             features: None,
+            signature: None,
             needs: Vec::new(),
             disk: DiskOptions::default(),
             packages: Vec::new(),
@@ -107,11 +111,18 @@ impl ScriptOptions {
         }
     }
 
+    /// Who has signed the system: on a computer that asks for a signature somebody it
+    /// knows, unless the script says otherwise.
+    pub fn signature(&self) -> Signature {
+        let is_asked_for = self.config.firmware.secure_boot == Some(SecureBoot::TestKeys);
+        self.signature.unwrap_or(if is_asked_for { Signature::Test } else { Signature::Nobody })
+    }
+
     /// What [`qemu::obstacle`] has to be asked before the scenario can run:
     /// the accelerator alone, and with each thing the scenario needs.
     pub fn asked_of_qemu(&self) -> impl Iterator<Item = (&str, Option<&'static Need>)> {
         let accel = self.config.machine.accel.as_str();
-        let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(SecureBoot::need));
+        let needs = self.needs.iter().copied().chain(self.config.firmware.secure_boot.map(|_| &firmware::SECURE_BOOT));
         let needs = needs.chain(self.usb_lab.as_ref().map(|_| &qemu::usb::LAB));
         std::iter::once((accel, None)).chain(needs.map(move |need| (accel, Some(need))))
     }

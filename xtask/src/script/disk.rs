@@ -212,7 +212,7 @@ use crate::image::{Added, AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
 use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Special, Target};
-use crate::scenarios::Built;
+use crate::scenarios::{Built, Wanted};
 use crate::{Output, Paths, Result, accounts, lab_printer};
 
 use super::expect::{Expected, with_numbers};
@@ -572,7 +572,7 @@ pub(super) fn prepare(
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
     let DiskOptions { added, for_the_kernel, targets, boot_changes, .. } = &options.disk;
-    let features = options.features.as_deref();
+    let wanted = Wanted { features: options.features.as_deref(), signature: options.signature() };
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };
@@ -584,7 +584,7 @@ pub(super) fn prepare(
         let image = folder.join("duffos.img");
         let make = || {
             let made_for = MadeFor { sector_bytes: options.config.disks.sector_bytes, file_system };
-            built.disk_image(features, &added, made_for, &image)
+            built.disk_image(wanted, &added, made_for, &image)
         };
         let change = || {
             let mut changed = disks::write_for_the_kernel(&image, for_the_kernel)?;
@@ -607,7 +607,7 @@ pub(super) fn prepare(
         }
         files.push(image);
     }
-    let sources = FromTheBuild { built, features, added: &added };
+    let sources = FromTheBuild { built, wanted, added: &added };
     for (index, (target, further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let &Further { mib, ref contents, sector_bytes, ref zero_sectors } = further;
         let file = folder.join(target.file());
@@ -617,7 +617,7 @@ pub(super) fn prepare(
         let change = || {
             let mut changed = disks::write_for_the_kernel(&file, told)?;
             for change in boot_changes.iter().filter(|_| contents.has_boot_manager()) {
-                changed.extend(change.apply(&file, |features| built.update(features))?);
+                changed.extend(change.apply(&file, |features| built.update(Wanted { features: Some(features), ..wanted }))?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&file, sector)?);
@@ -631,7 +631,7 @@ pub(super) fn prepare(
     }
     if media.has_iso() {
         let iso = folder.join("duffos.iso");
-        built.iso_image(features, &added, for_the_kernel, &iso)?;
+        built.iso_image(wanted, &added, for_the_kernel, &iso)?;
         output.line(&format!("ISO image: {}", iso.display()));
     }
     let recorded = match options.config.disks.special_medium().filter(|_| options.config.disks.is_recorded) {
@@ -682,17 +682,17 @@ fn make_ready(
     Ok(is_new)
 }
 
-/// What was built for the machines, for one with the kernel of `features` and
+/// What was built for the machines, for one with the kernel that is wanted and
 /// what its script adds.
 struct FromTheBuild<'a> {
     built: &'a Built,
-    features: Option<&'a str>,
+    wanted: Wanted<'a>,
     added: &'a Added,
 }
 
 impl Sources for FromTheBuild<'_> {
     fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
-        self.built.disk_image(self.features, self.added, made_for, file)
+        self.built.disk_image(self.wanted, self.added, made_for, file)
     }
 
     fn stand_in(&self) -> Result<Vec<u8>> {

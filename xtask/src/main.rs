@@ -36,6 +36,7 @@ mod programs;
 mod qemu;
 mod scenarios;
 mod script;
+mod secure_boot;
 mod signing;
 mod sound;
 mod usblab;
@@ -109,6 +110,8 @@ pub struct Paths {
     pub build: PathBuf,
     /// The folder of the programs, if `--apps` names one.
     pub apps: Option<PathBuf>,
+    /// The key that the kernel and the boot manager are signed with, if there is one.
+    pub signer: Option<secure_boot::Signer>,
 }
 
 /// The file system of the volume of the system where nothing else is asked for.
@@ -234,6 +237,13 @@ OPTIONS for vmware:
 OPTIONS for build, image, iso, run and vmware:
     --features <list>    Cargo features for the kernel (for example crash-test)
 
+OPTIONS for build, image, iso, run, vmware and dist:
+    --sign-key <file>    Sign the kernel and the boot manager for Secure Boot with this
+                         key, one for RSA with 2048 bits, in the form PEM or DER. The key
+                         comes from the standard input for `-`. docs/SECURE-BOOT.md says
+                         how to make one and how to give it to the firmware
+    --sign-cert <file>   The certificate that belongs to the key
+
 OPTIONS for every command that builds, and for words:
     --apps <folder>      Where the programs are built from. An image holds the
                          system and its programs, which are a Cargo workspace of
@@ -244,7 +254,10 @@ ENVIRONMENT:
     DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
-    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs with
+    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs packages with
+    DUFFOS_SECURE_BOOT_KEY, DUFFOS_SECURE_BOOT_CERT
+                         The key and the certificate for Secure Boot, where --sign-key
+                         and --sign-cert do not name them
     IASL, ACPIEXEC       Paths to the compiler and the interpreter of ACPICA
 ";
 
@@ -254,7 +267,7 @@ fn paths() -> Paths {
         .expect("xtask lives in a subdirectory of the repository")
         .to_path_buf();
     let build = root.join("build");
-    Paths { root, build, apps: None }
+    Paths { root, build, apps: None, signer: None }
 }
 
 /// Builds the kernel and returns the path of the EFI executable. The
@@ -341,17 +354,23 @@ pub fn version_of(features: Option<&str>) -> String {
     if is_next_version(features) { format!("{}.1", dist::VERSION) } else { dist::VERSION.into() }
 }
 
-/// Builds what a computer starts with that DuffOS is installed on.
+/// Builds what a computer starts with that DuffOS is installed on, and signs it if there is
+/// a key.
 fn build_boot_files(
     paths: &Paths,
     features: Option<&str>,
     programs: &[programs::Program],
 ) -> Result<image::BootFiles> {
-    Ok(image::BootFiles {
+    let files = image::BootFiles {
         version: version_of(features),
         kernel: build_kernel(paths, features, programs)?,
         manager: build_boot_manager(paths, features)?,
-    })
+        certificate: None,
+    };
+    match &paths.signer {
+        Some(signer) => signer.sign_boot_files(paths, files),
+        None => Ok(files),
+    }
 }
 
 /// Builds the kernel, the programs and the disk image, with the volume of the
@@ -390,7 +409,7 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         added: &image::Added::default(),
     };
     let boot_volume = image::build_live_boot_volume(&boot_files.kernel, &contents)?;
-    iso::build_iso(&boot_volume, &iso)?;
+    iso::build_iso(&boot_volume, paths.signer.as_ref().map(|signer| signer.name()), &iso)?;
     println!("ISO image: {}", iso.display());
     Ok(iso)
 }
@@ -487,6 +506,14 @@ fn run() -> Result<()> {
     let mut paths = paths();
     let features = take_option(&mut args, "--features")?;
     paths.apps = take_option(&mut args, "--apps")?.map(PathBuf::from);
+    let (key, certificate) = (take_option(&mut args, "--sign-key")?, take_option(&mut args, "--sign-cert")?);
+    if ["build", "image", "iso", "run", "vmware", "dist"].contains(&command.as_str()) {
+        // Before anything is built: the key may come from the standard input, where
+        // somebody waits to be asked for a passphrase.
+        paths.signer = secure_boot::Signer::wanted(key.map(PathBuf::from), certificate.map(PathBuf::from))?;
+    } else if key.is_some() || certificate.is_some() {
+        return Err(format!("nothing that `{command}` makes is signed with a key of yours").into());
+    }
 
     match command.as_str() {
         "help" | "--help" | "-h" => print!("{HELP}"),

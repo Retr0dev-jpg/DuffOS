@@ -1,7 +1,7 @@
-# A computer with Secure Boot that has keys, and a system that is not signed
-# with one of them: the firmware refuses to start it, and nothing of DuffOS
-# runs.
+# A computer with Secure Boot that has keys, and a system that nobody has signed: the
+# firmware refuses to start it, and nothing of DuffOS runs.
 option secure-boot
+option signature none
 wait-serial "BdsDxe: failed to load Boot" 240
 wait-serial ": Access Denied" 20
 quit

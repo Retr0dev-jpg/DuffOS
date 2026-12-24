@@ -6,7 +6,9 @@
 //! * `DuffOS-<version>.iso`: the live medium,
 //! * `DuffOS-<version>-vmware/`: a virtual machine for VMware,
 //! * `DuffOS-<version>-qemu/`: the disk image with scripts that start it in
-//!   QEMU.
+//!   QEMU,
+//! * `DuffOS-<version>.cer`: if the kernel and the boot manager are signed for Secure
+//!   Boot, the certificate that a firmware needs to accept them.
 //!
 //! The two folders each get a `README.txt`; the texts and the scripts are the
 //! files in `packaging/`. The folders are not packed into archives here:
@@ -78,6 +80,9 @@ pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
     copy_text(&packaging.join("qemu").join("README.txt"), &qemu_dir.join("README.txt"))?;
     for script in ["run.ps1", "run.sh"] {
         copy_script(&packaging.join("qemu").join(script), &qemu_dir.join(script))?;
+    }
+    if let Some(signer) = &paths.signer {
+        fs::write(dist.join(format!("DuffOS-{VERSION}.cer")), signer.certificate())?;
     }
     Ok(dist)
 }

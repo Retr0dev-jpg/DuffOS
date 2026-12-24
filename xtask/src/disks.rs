@@ -579,7 +579,7 @@ pub(crate) mod tests {
             // says of which version it is.
             let program = file.with_extension("program");
             fs::write(&program, "MZ plays the kernel and the\nDuffOS boot manager 0.0.1\n")?;
-            let boot_files = image::BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone() };
+            let boot_files = image::BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone(), certificate: None };
             // An installation says in the folder of the programs which version they are of.
             let added = image::Added { files: vec![image::AddedFile {
                 file: program.clone(),

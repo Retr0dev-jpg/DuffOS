@@ -60,6 +60,11 @@ duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the
 # scenarios shares with the kernel.
 duffos-net = { path = "../crates/net" }
+# Signs the kernel and the boot manager for Secure Boot, on the computer that builds
+# them: RSA is what a firmware knows. The version the programs check certificates with
+# (crates/tls), here with random numbers of the operating system: a signature takes as
+# long as it does whatever the key is, and does not give it away.
+rsa = { version = "=0.10.0", default-features = false, features = ["encoding", "getrandom", "pkcs1v15"] }
 # HTTPS in the lab. The protocol is what the programs have; the cryptography is
 # made by others than theirs (crates/tls), and it is good enough for a server
 # with the certificates of a test. The tests of crates/tls take the same two.

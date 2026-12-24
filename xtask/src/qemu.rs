@@ -20,6 +20,7 @@ use crate::Result;
 
 pub mod disk;
 pub mod firmware;
+mod variables;
 pub mod network;
 mod qmp;
 pub mod sound;
@@ -223,8 +224,8 @@ pub struct Need {
     /// A QEMU that can give it starts with these arguments, and one that
     /// cannot says so and ends.
     arguments: &'static [&'static str],
-    /// The firmware it takes, if it is not the one of every other scenario.
-    firmware: Option<firmware::SecureBoot>,
+    /// Whether it takes a firmware with Secure Boot, which other scenarios do without.
+    takes_secure_boot: bool,
 }
 
 /// What a scenario can need (`option needs`). What `option secure-boot` needs
@@ -236,7 +237,7 @@ pub const NEEDS: &[Need] = &[
         name: "x2apic",
         what: "a processor with an x2APIC",
         arguments: &["-cpu", "max,x2apic=on,enforce"],
-        firmware: None,
+        takes_secure_boot: false,
     },
 ];
 
@@ -249,8 +250,8 @@ pub fn obstacle(accel: &str, need: Option<&Need>) -> Result<Option<String>> {
         // Part of every QEMU, and not looked into.
         return Ok(None);
     }
-    if let Some(kind) = need.and_then(|need| need.firmware)
-        && let Some(missing) = firmware::obstacle(kind)?
+    if need.is_some_and(|need| need.takes_secure_boot)
+        && let Some(missing) = firmware::obstacle()?
     {
         return Ok(Some(missing));
     }

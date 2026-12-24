@@ -53,16 +53,32 @@ pub const BOOT_VOLUME_SECTOR: u64 = 24;
 /// The path table has one entry, for the root directory.
 const PATH_TABLE_BYTES: u32 = 10;
 
-/// What `README.TXT` on the disc says. Lines end the way every system shows
-/// them properly.
-fn readme() -> String {
+/// What `README.TXT` on the disc says, which is something else if the kernel is signed
+/// for Secure Boot with the key of `signer`. Lines end the way every system shows them
+/// properly.
+fn readme(signer: Option<&str>) -> String {
+    let secure_boot = match signer {
+        None => "Secure Boot has to be off: nobody has signed this kernel. The document\r\n\
+                 docs/SECURE-BOOT.md of DuffOS says how to sign it with your own key.\r\n"
+            .into(),
+        Some(signer) => format!(
+            "Secure Boot can stay on if the owner of the computer has given the\r\n\
+             firmware the certificate EFI\\DUFFOS\\duffos.cer. The key that has\r\n\
+             signed the kernel is none of Microsoft and none of the maker of a\r\n\
+             computer. Its name:\r\n\
+             \"{signer}\"\r\n\
+             The document docs/SECURE-BOOT.md of DuffOS says how that is done.\r\n"
+        ),
+    };
     format!(
         "DuffOS {}\r\n\
          \r\n\
          This disc starts DuffOS on a computer or a virtual machine with UEFI\r\n\
-         firmware (x86_64, Secure Boot off). DuffOS then runs from memory: the\r\n\
-         files it shows are a copy of the ones on this disc, and what is changed\r\n\
-         is lost when the computer is switched off or restarted.\r\n\
+         firmware (x86_64). DuffOS then runs from memory: the files it shows are\r\n\
+         a copy of the ones on this disc, and what is changed is lost when the\r\n\
+         computer is switched off or restarted.\r\n\
+         \r\n\
+         {secure_boot}\
          \r\n\
          It needs 128 MiB of memory or more, and a keyboard and a mouse that\r\n\
          are PS/2 devices or USB devices in sockets of the computer itself.\r\n\
@@ -266,9 +282,10 @@ fn build(boot_volume: &[u8], readme: &[u8]) -> Result<Vec<u8>> {
     Ok(image)
 }
 
-/// Writes the ISO image for the boot volume `boot_volume` to `out`.
-pub fn build_iso(boot_volume: &[u8], out: &Path) -> Result<()> {
-    let image = build(boot_volume, readme().as_bytes())?;
+/// Writes the ISO image for the boot volume `boot_volume` to `out`, whose kernel is signed
+/// with the key of `signer`.
+pub fn build_iso(boot_volume: &[u8], signer: Option<&str>, out: &Path) -> Result<()> {
+    let image = build(boot_volume, readme(signer).as_bytes())?;
     let mut file = fs::File::create(out)?;
     file.write_all(&image)?;
     file.flush()?;
@@ -402,10 +419,14 @@ mod tests {
 
     #[test]
     fn the_readme_fits_and_names_the_version() {
-        let text = readme();
-        assert!(text.len() as u64 <= ISO_SECTOR);
-        assert!(text.starts_with(concat!("DuffOS ", env!("CARGO_PKG_VERSION"), "\r\n")));
-        assert!(text.lines().all(|line| line.len() <= 72));
-        assert!(text.contains("EFI\\BOOT\\BOOTX64.EFI"));
+        for signer in [None, Some("Anna's key for Secure Boot, which has a name as long as one can be")] {
+            let text = readme(signer);
+            assert!(text.len() as u64 <= ISO_SECTOR);
+            assert!(text.starts_with(concat!("DuffOS ", env!("CARGO_PKG_VERSION"), "\r\n")));
+            assert!(text.lines().all(|line| line.len() <= 72), "{text}");
+            assert!(text.contains("EFI\\BOOT\\BOOTX64.EFI"));
+            assert_eq!(text.contains("nobody has signed this kernel"), signer.is_none());
+            assert!(signer.is_none_or(|signer| text.contains(signer)));
+        }
     }
 }

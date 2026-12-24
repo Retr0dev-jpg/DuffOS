@@ -1,0 +1,12 @@
+# DuffOS on a computer whose firmware has Secure Boot, switched on, and knows the
+# certificate of whoever has signed the kernel: it starts, and says so.
+option features test-mirror,start-windows
+option secure-boot
+wait-serial "shell? /> " 300
+expect-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted"
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

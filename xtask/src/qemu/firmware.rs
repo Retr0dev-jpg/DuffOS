@@ -7,8 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::Result;
+use crate::secure_boot::TEST_CERTIFICATE;
 
-use super::{Need, disk, find_qemu};
+use super::{Need, disk, find_qemu, variables};
 
 /// The firmware of a machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,22 +27,11 @@ pub struct Firmware {
 /// What a firmware with Secure Boot thinks of what it is to start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecureBoot {
-    /// It has keys, and starts nothing that is not signed with one of them.
-    /// They are the keys for tests that come with the firmware of Debian and
-    /// Ubuntu, whose private half anybody can have.
+    /// It has the certificate of the scenarios, and starts nothing that is not
+    /// signed with the key to it.
     TestKeys,
     /// It has no keys, and starts everything until it is given one.
     SetupMode,
-}
-
-impl SecureBoot {
-    /// What a scenario needs that has this firmware.
-    pub fn need(self) -> &'static Need {
-        match self {
-            SecureBoot::TestKeys => &WITH_TEST_KEYS,
-            SecureBoot::SetupMode => &IN_SETUP_MODE,
-        }
-    }
 }
 
 /// QEMU's options for a firmware that keeps its variables from the system:
@@ -49,16 +39,12 @@ impl SecureBoot {
 const GUARDED_VARIABLES: [&str; 4] =
     ["-machine", "smm=on", "-global", "driver=cfi.pflash01,property=secure,value=on"];
 
-static WITH_TEST_KEYS: Need = Need {
+/// What a scenario needs whose firmware has Secure Boot.
+pub static SECURE_BOOT: Need = Need {
     name: "secure-boot",
     what: "a machine for Secure Boot",
     arguments: &GUARDED_VARIABLES,
-    firmware: Some(SecureBoot::TestKeys),
-};
-static IN_SETUP_MODE: Need = Need {
-    name: "secure-boot setup",
-    firmware: Some(SecureBoot::SetupMode),
-    ..WITH_TEST_KEYS
+    takes_secure_boot: true,
 };
 
 /// The variables of the firmware, in the folder of the machine.
@@ -85,11 +71,16 @@ impl Firmware {
     pub(super) fn prepare(&self, qemu: &Path, folder: &Path) -> Result<PathBuf> {
         let (code, new_variables) = match self.secure_boot {
             None => find(qemu)?,
-            Some(kind) => find_secure(qemu, kind).ok_or_else(|| missing(kind))?,
+            Some(_) => find_secure(qemu).ok_or(MISSING)?,
         };
         let variables = folder.join(VARIABLES);
         if !(self.keep_variables && variables.is_file()) {
-            fs::copy(&new_variables, &variables)?;
+            let mut contents = fs::read(&new_variables)?;
+            if self.secure_boot == Some(SecureBoot::TestKeys) {
+                variables::enroll(&mut contents, TEST_CERTIFICATE)
+                    .map_err(|e| format!("{} cannot be used: {e}", new_variables.display()))?;
+            }
+            fs::write(&variables, contents)?;
         }
         Ok(code)
     }
@@ -135,41 +126,26 @@ fn find(qemu: &Path) -> Result<(PathBuf, PathBuf)> {
         .ok_or_else(|| "OVMF firmware not found: set OVMF_CODE and OVMF_VARS".into())
 }
 
-/// The same for a build with Secure Boot. `None` if there is none here with
-/// what `kind` asks for.
-fn find_secure(qemu: &Path, kind: SecureBoot) -> Option<(PathBuf, PathBuf)> {
-    match kind {
-        SecureBoot::TestKeys => first_there([as_paths((
-            "/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
-            "/usr/share/OVMF/OVMF_VARS_4M.snakeoil.fd",
-        ))]),
-        SecureBoot::SetupMode => {
-            let of_qemu = shares(qemu)
-                .into_iter()
-                .map(|share| (share.join("edk2-x86_64-secure-code.fd"), share.join("edk2-i386-vars.fd")));
-            let of_packages = [
-                ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
-                ("/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
-            ];
-            first_there(of_qemu.chain(of_packages.map(as_paths)))
-        }
-    }
+/// The same for a build with Secure Boot, whose variables have no keys. `None` if there
+/// is none here.
+fn find_secure(qemu: &Path) -> Option<(PathBuf, PathBuf)> {
+    let of_qemu = shares(qemu)
+        .into_iter()
+        .map(|share| (share.join("edk2-x86_64-secure-code.fd"), share.join("edk2-i386-vars.fd")));
+    let of_packages = [
+        ("/usr/share/OVMF/OVMF_CODE_4M.secboot.fd", "/usr/share/OVMF/OVMF_VARS_4M.fd"),
+        ("/usr/share/edk2/ovmf/OVMF_CODE.secboot.fd", "/usr/share/edk2/ovmf/OVMF_VARS.fd"),
+    ];
+    first_there(of_qemu.chain(of_packages.map(as_paths)))
 }
 
 /// What is said where a firmware with Secure Boot is missing.
-fn missing(kind: SecureBoot) -> String {
-    let with = match kind {
-        SecureBoot::TestKeys => "keys for tests",
-        SecureBoot::SetupMode => "no keys",
-    };
-    format!("a firmware with Secure Boot and {with} is not installed here; the package ovmf of Debian and Ubuntu has it")
-}
+const MISSING: &str = "a firmware with Secure Boot is not installed here; the package ovmf of Debian and Ubuntu has it";
 
-/// What is said if the firmware `kind` is not there, for a scenario that
-/// needs it.
-pub(super) fn obstacle(kind: SecureBoot) -> Result<Option<String>> {
-    let is_there = find_secure(&find_qemu()?, kind).is_some();
-    Ok((!is_there).then(|| missing(kind)))
+/// What is said if that firmware is not there, for a scenario that needs it.
+pub(super) fn obstacle() -> Result<Option<String>> {
+    let is_there = find_secure(&find_qemu()?).is_some();
+    Ok((!is_there).then(|| MISSING.into()))
 }
 
 #[cfg(test)]
@@ -188,8 +164,6 @@ mod tests {
         for kind in [SecureBoot::TestKeys, SecureBoot::SetupMode] {
             let guarded = "-machine smm=on -global driver=cfi.pflash01,property=secure,value=on";
             assert_eq!(arguments(Some(kind)), format!("{guarded} {drives}"));
-            assert_eq!(kind.need().firmware, Some(kind));
-            assert!(missing(kind).starts_with("a firmware with Secure Boot and "));
         }
     }
 

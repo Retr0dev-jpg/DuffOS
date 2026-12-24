@@ -9,11 +9,19 @@
 //!                               and it is told to try the drives in the order of
 //!                               `option target-disk`. It goes with the same firmware
 //!                               as in the scenario before
-//! option secure-boot [setup]    a firmware with Secure Boot. It has keys for tests and
-//!                               refuses what is not signed with them, as the kernel is
-//!                               not; with setup it has no keys, is in setup mode and
-//!                               starts everything. Where such a firmware is not
-//!                               installed the scenario is skipped
+//! option secure-boot [setup]    a firmware with Secure Boot. It has the certificate of the
+//!                               scenarios (tests/secure-boot) and refuses what is not
+//!                               signed with the key to it, as everything is that this
+//!                               scenario puts on a disk; with setup it has no keys, is in
+//!                               setup mode and starts everything, which is signed by
+//!                               nobody. Where such a firmware is not installed the
+//!                               scenario is skipped
+//! option signature <whose>      who has signed the kernel and the boot manager that this
+//!                               scenario puts on a disk, those of `option boot-files`
+//!                               among them: none, for nobody; test, whom the firmware of
+//!                               option secure-boot knows; another, whom it does not
+//!                               know; damaged, for test and one byte that has changed
+//!                               since
 //! option boot-options <words>   what a person has told the kernel, in the file
 //!                               \DUFFOS\OPTIONS.TXT on the volume the firmware starts
 //!                               from. It is on the disk image, in the ISO image and on
@@ -33,6 +41,7 @@ use duffos_boot::settings::StartSettings;
 use duffos_boot::volume;
 
 use crate::qemu::firmware::SecureBoot;
+use crate::secure_boot::Signature;
 use crate::{Result, disks};
 
 use super::{Area, ScriptOptions, Words};
@@ -41,6 +50,7 @@ pub(super) const AREA: Area = Area {
     options: &[
         ("keep-firmware", keep_firmware),
         ("secure-boot", secure_boot),
+        ("signature", signature),
         ("boot-options", boot_options),
         ("start-settings", start_settings),
     ],
@@ -61,6 +71,12 @@ fn secure_boot(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         Some(other) => return Err(format!("option secure-boot knows setup, not {other:?}").into()),
     };
     options.config.firmware.secure_boot = Some(kind);
+    Ok(())
+}
+
+fn signature(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    options.signature = Some(Signature::parse(name).ok_or_else(|| format!("unknown signature {name:?}"))?);
     Ok(())
 }
 
@@ -136,7 +152,23 @@ mod tests {
         // Whether there is such a firmware here is asked before it starts.
         let asked = options("option secure-boot setup\n").unwrap();
         let asked: Vec<_> = asked.asked_of_qemu().map(|(_, need)| need).collect();
-        assert_eq!(asked, [None, Some(SecureBoot::SetupMode.need())]);
+        assert_eq!(asked, [None, Some(&crate::qemu::firmware::SECURE_BOOT)]);
+    }
+
+    #[test]
+    fn a_firmware_that_asks_for_signatures_gets_them() {
+        for (script, signature) in [
+            ("sleep 5\n", Signature::Nobody),
+            ("option secure-boot\n", Signature::Test),
+            ("option secure-boot setup\n", Signature::Nobody),
+            ("option signature none\noption secure-boot\n", Signature::Nobody),
+            ("option secure-boot\noption signature another\n", Signature::Another),
+            ("option signature damaged\n", Signature::Damaged),
+        ] {
+            assert_eq!(options(script).unwrap().signature(), signature, "{script:?}");
+        }
+        assert!(options("option signature\n").is_err());
+        assert!(options("option signature microsoft\n").is_err());
     }
 
     #[test]

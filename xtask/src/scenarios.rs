@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use crate::disks::files;
 use crate::qemu::Need;
 use crate::script::{ForAll, ScriptOptions};
+use crate::secure_boot::Signature;
 use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script};
 
 /// At most this many machines run at once unless `--jobs` says more.
@@ -32,7 +33,8 @@ const PLAIN: &str = "plain";
 /// `build/kernels/<features>.efi`, with its link map beside it
 /// (`<features>.map`), where the addresses on a panic screen can be looked
 /// up. If a scenario has a disk with another system, the program that plays it
-/// is built too.
+/// is built too. What a scenario wants signed lies beside the file that nobody has
+/// signed ([`signed`]).
 pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
@@ -46,6 +48,23 @@ pub struct Built {
     /// The program that plays another system, if one of the scenarios has a
     /// disk with one.
     stand_in: Option<PathBuf>,
+}
+
+/// What a machine is to start with, of all that was built.
+#[derive(Debug, Clone, Copy)]
+pub struct Wanted<'a> {
+    /// The features of the kernel.
+    pub features: Option<&'a str>,
+    /// Who has signed it, and the boot manager.
+    pub signature: Signature,
+}
+
+/// The file with a program that is signed like this, beside the one that nobody has signed.
+fn signed(program: &Path, signature: Signature) -> PathBuf {
+    match (signature, program.file_stem()) {
+        (Signature::Nobody, _) | (_, None) => program.into(),
+        (_, Some(name)) => program.with_file_name(format!("{}-signed-{}.efi", name.display(), signature.name())),
+    }
 }
 
 impl Built {
@@ -66,24 +85,39 @@ impl Built {
         let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
+        // What is to be signed, and by whom.
+        let mut to_sign: Vec<(PathBuf, Signature)> = Vec::new();
         for options in scripts {
+            let signature = options.signature();
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
             for features in [Some(options.features.as_deref()), options.disk.update().map(Some)].into_iter().flatten() {
-                if crate::is_next_version(features) && next_boot_manager.is_none() {
+                let is_next = crate::is_next_version(features);
+                if is_next && next_boot_manager.is_none() {
                     next_boot_manager = Some(build_boot_manager(features, "bootmgr-next-version.efi")?);
                 }
                 let (name, cargo_features) = features_name(features);
+                let copy = folder.join(format!("{name}.efi"));
+                let manager = next_boot_manager.as_ref().filter(|_| is_next).unwrap_or(&boot_manager);
+                to_sign.extend([(copy.clone(), signature), (manager.clone(), signature)]);
                 if kernels.iter().any(|(known, _)| *known == name) {
                     continue;
                 }
                 let efi = crate::build_kernel(paths, cargo_features.as_deref(), &programs)?;
-                let copy = folder.join(format!("{name}.efi"));
                 fs::copy(&efi, &copy).map_err(|e| format!("cannot copy the kernel to {}: {e}", copy.display()))?;
                 let _ = fs::copy(paths.build.join("duffos-kernel.map"), folder.join(format!("{name}.map")));
                 kernels.push((name, copy));
             }
+        }
+        to_sign.retain(|&(_, signature)| signature != Signature::Nobody);
+        to_sign.sort();
+        to_sign.dedup();
+        for (program, signature) in to_sign {
+            let contents = signature
+                .apply(&fs::read(&program)?)
+                .map_err(|e| format!("{} cannot be signed: {e}", program.display()))?;
+            fs::write(signed(&program, signature), contents)?;
         }
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
@@ -121,51 +155,54 @@ impl Built {
     }
 
     /// What a computer starts with that this system is installed on.
-    fn boot_files(&self, features: Option<&str>) -> Result<image::BootFiles> {
+    fn boot_files(&self, wanted: Wanted<'_>) -> Result<image::BootFiles> {
+        let Wanted { features, signature } = wanted;
+        let manager = match &self.next_boot_manager {
+            Some(next) if crate::is_next_version(features) => next,
+            _ => &self.boot_manager,
+        };
         Ok(image::BootFiles {
             version: crate::version_of(features),
-            kernel: self.kernel(features)?.into(),
-            manager: match &self.next_boot_manager {
-                Some(next) if crate::is_next_version(features) => next.clone(),
-                _ => self.boot_manager.clone(),
-            },
+            kernel: signed(self.kernel(features)?, signature),
+            manager: signed(manager, signature),
+            certificate: signature.certificate().map(Vec::from),
         })
     }
 
-    /// An update to the version of the kernel with `features`: what it brings.
-    pub fn update(&self, features: &str) -> Result<disks::Update> {
-        let boot_files = self.boot_files(Some(features))?;
+    /// An update to the version of the kernel that is wanted: what it brings.
+    pub fn update(&self, wanted: Wanted<'_>) -> Result<disks::Update> {
+        let boot_files = self.boot_files(wanted)?;
         let kernel = fs::read(&boot_files.kernel)?;
         let files = self.contents(&boot_files, &image::Added::default()).of_the_version()?;
         Ok(disks::Update { version: boot_files.version, kernel, files })
     }
 
-    /// Writes the disk image of the system with the kernel of `features`
+    /// Writes the disk image of the system with the kernel that is wanted
     /// and what a scenario adds.
     pub fn disk_image(
         &self,
-        features: Option<&str>,
+        wanted: Wanted<'_>,
         added: &image::Added,
         made_for: image::MadeFor,
         out: &Path,
     ) -> Result<()> {
-        let boot_files = self.boot_files(features)?;
+        let boot_files = self.boot_files(wanted)?;
         image::build_image(&boot_files.kernel, &self.contents(&boot_files, added), made_for, out)
     }
 
-    /// Writes the ISO image of the system with the kernel of `features`,
+    /// Writes the ISO image of the system with the kernel that is wanted,
     /// what a scenario adds and what it tells the kernel.
     pub fn iso_image(
         &self,
-        features: Option<&str>,
+        wanted: Wanted<'_>,
         added: &image::Added,
         for_the_kernel: &[disks::ForTheKernel],
         out: &Path,
     ) -> Result<()> {
-        let boot_files = self.boot_files(features)?;
+        let boot_files = self.boot_files(wanted)?;
         let mut boot_volume = image::build_live_boot_volume(&boot_files.kernel, &self.contents(&boot_files, added))?;
         disks::put_for_the_kernel(&mut boot_volume, for_the_kernel)?;
-        iso::build_iso(&boot_volume, out)
+        iso::build_iso(&boot_volume, wanted.signature.owner(), out)
     }
 
     /// The program that plays another system.
