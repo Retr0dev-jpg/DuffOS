@@ -41,12 +41,9 @@
 "a kind of gzip that nobody uses" = "un tipo di gzip che nessuno usa"
 
 # Why a name cannot be used.
-"it is too long" = "è troppo lungo"
-"it is empty" = "è vuoto"
 "it names a drive" = "indica un'unità"
 "it begins at the top of a volume" = "comincia dall'inizio di un volume"
 "it leads out of the folder" = "porta fuori dalla cartella"
-"it lies in too many folders" = "si trova dentro troppe cartelle"
 
 # Why something was not packed or unpacked.
 "it was cancelled" = "è stato annullato"
