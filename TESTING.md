@@ -412,7 +412,7 @@ with the number of the area behind the letter:
 | `k-levels-menu` | a low priority given and taken back in the menu of a row of the Task Manager; a program that asks for one itself, and one that wants to go before the system, which is refused; what a program with a low priority starts has one, too |
 | `e-acpi-table` | further tables of the firmware (`tests/acpi`: a battery, a lid, an embedded controller, devices on I2C, and one that is damaged): the kernel runs what is in them, says which one is damaged and keeps what is whole of it, and is not disturbed otherwise |
 | `e-acpi-start`, `e-acpi-none`, `e-acpi-off` | the programs in the tables of an ordinary machine, run at the start and before the power goes, without a warning; a machine without such tables; and `acpi=off`, after which not even one that never ends is run |
-| `e-acpi-reach` | a table that reaches for the memory of the kernel, both kinds of APIC and the configuration of the disk, by each of the three ways there are: none of it is done, and each attempt is in the log |
+| `e-acpi-reach` | a table that reaches for the memory of the kernel, both kinds of APIC and the configuration of the disk, by each of the three ways there are, and later for the screen, the registers and the ports of the disk's controller and the time of the clock: none of it is done, and each attempt is in the log |
 | `e-acpi-endless` | programs of the firmware that never end, at the start and before the power goes: given up after a while, and all the rest is done |
 | `e-acpi-devices` | what a driver can ask: a touchpad on I2C says where it is and which pin it interrupts by; two devices with one supply switched on and off; the firmware told when the computer is switched off |
 | `u-protected-folders` | the folders of the system by their short names of FAT32: `/APPS~1` is as closed to a program as `/Apps`, also by a roundabout path; a folder that is nobody's is open by both names |
@@ -1079,10 +1079,11 @@ File explorer
 - [ ] A double click (or Enter) opens a folder; the arrows at the top (or
       Backspace) go up and back. A double click on a text file opens it in
       Notepad, one on `Sunrise.bmp` in Pictures.
-- [ ] "New" makes a folder and a text file. The right button on a file offers
-  Open, Cut, Copy, Compress to ZIP, Rename, Delete and Properties, among
-  others; Delete sends the file to the Recycle Bin, and the line at the bottom
-  says so. Shift and Delete ask first, and delete for good.
+- [ ] "New" makes a folder and a text file. The right button on a file
+      offers Open, Cut, Copy, Compress to ZIP, Rename, Delete and
+      Properties, among others; Delete sends the file to the Recycle Bin,
+      and the line at the bottom says so. Shift and Delete ask first, and
+      delete for good.
 - [ ] Ctrl and a click selects one file more, Shift and a click a run,
       Ctrl+A everything. The line at the bottom says how many are
       selected; Delete sends all of them to the Recycle Bin, Alt+Enter
@@ -1391,9 +1392,15 @@ Shutdown
       machine turns off.
 - [ ] The next boot does not say that the volume was not unmounted cleanly.
 
-An installed system (`cargo xtask script` with a file of these lines: `option
-media target`, `option target-disk 600 setup`, `option keep-image`; nothing
-makes such a disk on a computer yet)
+An installed system
+
+Nothing makes such a disk on a computer yet, but the tests do. `cargo xtask
+script` with a file of two lines, `option media target` and `option target-disk
+600 setup`, makes `build/target.img`, starts a machine without a window from it
+and ends it at once. Put that file into a folder as `duffos.img`, with a copy of
+`run.sh` or `run.ps1` from `packaging/qemu` beside it: the copy starts it in a
+window, and what is written to the disk stays from one start to the next. (This
+way is taken from the source of the tools; nobody has gone it.)
 
 - [ ] The first start has `Options of this start: duffos manager ...` in its log
       and, ten seconds after the desktop, `This start counts as good`. Nothing
@@ -1403,15 +1410,16 @@ makes such a disk on a computer yet)
 - [ ] The machine switched off twice before the desktop is there: the third
       start shows the list by itself and says why.
 
-DuffFS (`cargo xtask run --file-system duff`)
+DuffFS (`cargo xtask vmware --file-system duff`; `cargo xtask run` would make
+the disk anew for every start)
 
 - [ ] The log has `Mounted DuffFS volume "DUFFOS" as /`, and everything above
       works as it does without the option.
 - [ ] A long copy, and the machine switched off in the middle of it: the next
       start completes what is in the journal, checks nothing, and takes no
       longer than others.
-- [ ] After that, `cargo xtask volume check build/duffos.img --partition
-      DuffOS` finds nothing.
+- [ ] After that, with the machine off, `cargo xtask volume check
+      build/vmware/DuffOS-flat.vmdk` finds nothing.
 
 Panic screen (needs `cargo xtask vmware --features crash-test`)
 
@@ -1809,12 +1817,13 @@ computer is one that nobody has tried, so all of this is worth a note)
 - [ ] `Found network adapter at ... (...)` with the right name and an address
       (MAC) that is the one other systems show; after it the line that says
       that the driver has not been tried on a real machine.
-- [ ] `Started network adapter`, and how it interrupts: by a message (MSI or
-  MSI-X), or, if the adapter is one for the old PCI bus or one of the first of
-  Realtek's for PCI Express, by a line. A `[ WARN ]` that an interrupt did not
-  arrive is worth a note, and the network has to run all the same. At the
-  shutdown `Released the interrupts of ... devices (...)` says how many each
-  device had: the number behind the adapter has to be more than 1.
+- [ ] `Started network adapter`, and how it interrupts: by a message (MSI
+      or MSI-X), or, if the adapter is one for the old PCI bus or one of
+      the first of Realtek's for PCI Express, by a line. A `[ WARN ]` that
+      an interrupt did not arrive is worth a note, and the network has to
+      run all the same. At the shutdown `Released the interrupts of ...
+      devices (...)` says how many each device had: the number behind the
+      adapter has to be more than 1.
 - [ ] `Network link is up` with the speed of the cable, and an address from
       the DHCP server. The cable out and in: both noticed.
 - [ ] `ipconfig /all` (link, speed, dropped frames), `ping` with the gateway,
@@ -2043,7 +2052,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 253 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its 254 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are

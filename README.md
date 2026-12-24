@@ -224,7 +224,7 @@ The disk image is a raw 128 MiB disk with a GUID partition table:
 On the second one, in `/System/Versions/0.6.0`, are the kernel once more, the
 boot manager, and a list of their sums. An installer is to take them from
 there: a system that runs has no other way to them, because the first
-partition is not mounted. They take 3.5 MB of the room on every image, for
+partition is not mounted. They take 3.5 MiB of the room on every image, for
 something that does not exist yet.
 
 Both file systems are made by the build tool with the `fatfs` crate (and one
@@ -1177,8 +1177,8 @@ does not go into the archive, and a program has to be unpacked before it is
 started. *New...* in its menu makes an archive.
 
 It reads and writes ZIP (with the sizes and the names of today, but without a
-password), tar, and tar packed with gzip; a `.gz` has one file and is only
-unpacked. Before it unpacks anything it knows how much room that takes and
+password), tar, and tar packed with gzip; a `.gz` holds one file, and nothing is
+added to it. Before it unpacks anything it knows how much room that takes and
 says if there is not as much. **No name in an archive leads out of the folder
 that was chosen**, and nothing is unpacked into `/System` or `/Apps`: a file
 with such a name, or with one that a volume cannot have, is left out and
@@ -1296,8 +1296,8 @@ at the end. A line that is not finished goes on at the prompt `>`.
   questions, reports, and what went wrong. What a command finds is the same in
   every language, so that a script does the same everywhere: the names of the
   commands and their letters, numbers with a point, and what `ls`, `cat`,
-  `reg`, `set`, `wc` and `netstat` print. A question of yes or no takes `y` in
-  every language.
+  `reg`, `set` and `wc` print, and `netstat` below its headings. A question of
+  yes or no takes `y` in every language.
 
 `/docs/shell.txt` on the volume has all of it, with examples and with what
 differs from other systems.
@@ -2124,12 +2124,11 @@ kernel/              the kernel: the UEFI application that is the system without
                        of the taskbar, painting (with the background the program Desktop
                        draws its icons into)
   src/user/            programs: loading a file into an address space of its own, each time
-                       at other addresses,
-                       running it in ring 3, ending it; its threads (thread.rs) and how
-                       they wait for one another (futex.rs), how urgent each is
-                       (level.rs); its windows (windows.rs); the disks as such, and who has
-                       claimed which part of them (disks.rs); the test of all that at boot;
-                       the kernel's copy of the Command Prompt
+                       at other addresses, running it in ring 3, ending it; its threads
+                       (thread.rs) and how they wait for one another (futex.rs), how
+                       urgent each is (level.rs); its windows (windows.rs); the disks as
+                       such, and who has claimed which part of them (disks.rs); the test
+                       of all that at boot; the kernel's copy of the Command Prompt
   src/user/syscall/    the system calls, a file for each group of sixteen numbers
   src/net/             the network: what it needs from an adapter and which one is used,
                        the interrupt of the adapter, the rings the adapters share, the
@@ -3024,8 +3023,8 @@ test fails, user space stays closed and the log says why.
   its EEPROM (the older ones of Intel's) or as the firmware had left it, and
   gives it a ring of 64 descriptors for receiving and one for sending, each
   with a buffer of 2048 bytes in DMA memory (`net/rings.rs`, which all three
-  share). An adapter that interrupts by message wakes the task of the
-  network itself (`net/interrupt.rs`, for all three drivers). For the others
+  share). The interrupt of the adapter wakes the task of the network
+  (`net/interrupt.rs`, for all three drivers). If none arrives from it,
   the timer looks, a hundred times a second, at one byte of the receive ring
   that the adapter writes when a frame has come in. An adapter that was left
   asleep is woken, and on PCI Express it is kept from saving power on the
@@ -3138,31 +3137,30 @@ included, has one `unsafe` block, the one that maps the registers of a
 controller; the rings, the contexts and the data it shares with the controller
 lie in `DmaBuffer`s. `crates/bootui` has two, for the question whether the
 firmware has a console and for the files it reads through it, and the boot
-manager has two, one of which hands the kernel its options. The network has two: the one that maps the registers of
-the adapter, for all three drivers, and the read of the one byte by which the
-timer sees that a frame waits. The interrupts of devices and the random
-numbers have none outside `arch/`. Assembly appears in eleven files of the
-kernel: `arch/port.rs` (port input and output), `arch/cpu.rs` (flags,
-control registers, model-specific registers, CPUID, halting), `arch/gdt.rs`
-(loading the GDT and the task register), `arch/percpu.rs` (reading the task
-register, which says which processor this is), `arch/fpu.rs` (saving and
-loading the registers for floating-point numbers and vectors),
-`arch/interrupts.rs` (the interrupt entry stubs, the gate of the system
-calls, the way into ring 3, loading the IDT), `arch/trampoline.rs` (the
-first instructions of a further processor), `arch/speculation.rs` (filling
-the return buffer), `task/switch.rs` (the task switch), `panic.rs`
-(capturing the registers for the report) and `user/selftest.rs` (the small
-program the kernel tests user space with); and one instruction, the barrier
-`lfence`, is in `crates/kcore/src/speculation.rs`. An instruction that
-changes what the CPU does with memory or with interrupts, or that starts a
-device (`cli`, `sti`, `hlt`, a load of CR0, CR3 or CR4, `invlpg`, `wrmsr`,
-`out`), must not say `options(nomem)`: that would allow the compiler to move
-reads and writes of memory across it. Only the functions that read a
-register may say it. No run shows such a mistake reliably, so a test of the
-build tool (`xtask/tests/barriers.rs`) reads the source of the kernel and
-holds it against a list of both kinds. The registry, the program manager,
-the loader and the Installer's part of the kernel contain no `unsafe` at
-all.
+manager has two, one of which hands the kernel its options. The network has
+two: the one that maps the registers of the adapter, for all three drivers, and
+the read of the one byte by which the timer sees that a frame waits. The
+interrupts of devices and the random numbers have none outside `arch/`.
+Assembly appears in eleven files of the kernel: `arch/port.rs` (port input and
+output), `arch/cpu.rs` (flags, control registers, model-specific registers,
+CPUID, halting), `arch/gdt.rs` (loading the GDT and the task register),
+`arch/percpu.rs` (reading the task register, which says which processor this
+is), `arch/fpu.rs` (saving and loading the registers for floating-point numbers
+and vectors), `arch/interrupts.rs` (the interrupt entry stubs, the gate of the
+system calls, the way into ring 3, loading the IDT), `arch/trampoline.rs` (the
+first instructions of a further processor), `arch/speculation.rs` (filling the
+return buffer), `task/switch.rs` (the task switch), `panic.rs` (capturing the
+registers for the report) and `user/selftest.rs` (the small program the kernel
+tests user space with); and one instruction, the barrier `lfence`, is in
+`crates/kcore/src/speculation.rs`. An instruction that changes what the CPU
+does with memory or with interrupts, or that starts a device (`cli`, `sti`,
+`hlt`, a load of CR0, CR3 or CR4, `invlpg`, `wrmsr`, `out`), must not say
+`options(nomem)`: that would allow the compiler to move reads and writes of
+memory across it. Only the functions that read a register may say it. No run
+shows such a mistake reliably, so a test of the build tool
+(`xtask/tests/barriers.rs`) reads the source of the kernel and holds it against
+a list of both kinds. The registry, the program manager, the loader and the
+Installer's part of the kernel contain no `unsafe` at all.
 
 The programs and the SDK are a different matter: a program is ordinary safe
 Rust, and the SDK's `unsafe` is in the system call itself (one `int 0x80` in
@@ -3260,7 +3258,7 @@ Physical memory:
   computer starts, or to turn it off when nothing else works), the processor
   has page tables of the firmware's own, in which its code runs and its data
   can be written.
-* The kernel image is about 3.5 MiB, the copy of the Command Prompt in it
+* The kernel image is about 3.6 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 456 MiB are free
   before the first program is started.
 * A program's memory is page frames of its own: the parts of its file,
@@ -4260,7 +4258,7 @@ and a system that starts with no program open) was planned in
   the task. That costs up to ten milliseconds on the way in, which `ping`
   shows, and saves an interrupt line, its routing on every kind of machine,
   and a handler that would do nothing but the same wake-up. It is still the
-  way for the few adapters that cannot interrupt by message.
+  way for an adapter whose interrupts do not arrive.
 * **The address is applied where it is set.** Settings and `reg set`
   write the registry; the task of the network sees the change and acts
   on it once the values have stood still for 150 ms, because an address
@@ -5049,7 +5047,7 @@ In short:
   make sense; every day of four centuries to seconds and back, and the zone
   a clock stands for; the SNTP packet; HTTP as far as `curl` goes, with
   heads and bodies in pieces; the registers and descriptors of the network
-  adapter; the six commands of the network against a made-up network in
+  adapter; the five commands of the network against a made-up network in
   every state; and the network of the scenarios itself, which a guest made
   of `smoltcp` asks for an address, names, the time and files, on a clock
   the test moves. For phase 7: the power cut at every moment while files are
@@ -5097,9 +5095,10 @@ In short:
   and broken in turn; and every message of the shell, in Italian. The ten crates
   that are written ahead have 997 tests more: the examples of the standards for
   the ciphers, an installation whose power is cut at every write beside other
-  systems, and all of them fed with damaged data. (`cargo test` counts 2892, because 33 of them, for the ciphers, run
-  once more in the form that the kernel would use.) Another 49 take long, or
-  need a program that not everybody has, and are run by hand.
+  systems, and all of them fed with damaged data. (`cargo test` counts 2892,
+  because 33 of them, for the ciphers, run once more in the form that the
+  kernel would use.) Another 49 take long, or need a program that not everybody
+  has, and are run by hand.
 * `cargo xtask test`: 398 scripted sessions that boot the real images in
   QEMU and drive the system with keyboard and mouse, covering every
   milestone from the first log line to shutdown, panics, bad input, full,
@@ -5664,12 +5663,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   has eight sockets at most and all programs twenty-four; a listening socket
   takes one connection at a time, and the next machine can connect when the
   program listens again. A datagram carries 1472 bytes at most. An adapter
-  that does not interrupt by message is polled a hundred times a second,
-  which adds up to ten milliseconds to every answer. With 64 buffers in each
-  direction an adapter of 2.5 Gb/s is far below what its cable could do.
-  `ping` cannot be asked for another size or interval. `arp` says when a
-  machine last announced itself on the cable (ARP), not when it last sent
-  anything.
+  whose interrupts do not arrive is polled a hundred times a second, which adds
+  up to ten milliseconds to every answer. With 64 buffers in each direction an
+  adapter of 2.5 Gb/s is far below what its cable could do. `ping` cannot be
+  asked for another size or interval. `arp` says when a machine last announced
+  itself on the cable (ARP), not when it last sent anything.
 * **HTTPS**: TLS 1.3 and 1.2, as a client. Most of the cryptography was never
   audited. A certificate that was taken back is not noticed, one of
   `/System/Certificates` for signing others is believed also after its day,

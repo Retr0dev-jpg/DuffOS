@@ -6369,8 +6369,8 @@ branches, each step was reviewed, and what the reviews found is below.
   in them gets at the memory of the kernel, the interrupts, the screen or the
   disks, and one that does not end is given up. `acpi=off` in the options of a
   start leaves them out, and safe mode does so by itself. So far they are asked
-  two things: by which line a device interrupts, and what is to be done before
-  the power goes.
+  three things: that the devices they describe get ready, by which line a device
+  interrupts, and what is to be done before the power goes.
 * **A device without messages interrupts by its line**, which up to four can
   share: the old network adapters of virtual machines and the first ones of
   Realtek's for PCI Express, which were looked at a hundred times a second. A
@@ -6577,7 +6577,7 @@ How large it is now:
 
 | File | Bytes | After the first part of wave 3 |
 |---|---|---|
-| the kernel, plain | 3,272,192 | 2,439,680 |
+| the kernel that most scenarios run, with `start-windows` and `test-mirror` | 3,594,240 | 2,482,176 |
 | the boot manager | 154,112 | new |
 | `curl` | 1,401,712 | 1,307,872 |
 | `pictures` | 1,046,144 | new |
@@ -6590,10 +6590,12 @@ How large it is now:
 | `taskmgr` | 309,952 | 278,608 |
 
 The programs are as they are on the volume, without the names of their
-functions. Of the kernel 784,136 bytes are its copy of the Command Prompt, and
-about 270 KB what runs the tables of the firmware. The root volume has 68.5 MiB
-free (75.9 after the first part of wave 3), of which the second copy of the
-kernel in `/System/Versions` takes the most.
+functions. The plain kernel was not measured; after the first part of wave 3 it
+was 42 KB smaller than the one in the table. Of the kernel 784,136 bytes are its
+copy of the Command Prompt, and about 270 KB what runs the tables of the
+firmware. The root volume has about 68.6 MiB free (75.9 after the first part of
+wave 3), of which the second copy of the kernel in `/System/Versions` takes the
+most.
 
 **The performance was not measured**, and will be at the end of the phase on the
 user's own computer.
@@ -6628,9 +6630,10 @@ user's own computer.
 * **On a disk that is gone the search for a free name still never ends in three
   older places**: a copy beside its original, *New folder* and *New text file*,
   in the File Explorer and on the desktop.
-* **Archive opens no archive with a password**, and none packed with anything
-  but Deflate; what it has unpacked into `/tmp` to show it stays there. A file
-  that is unpacked has the time of now (9.24).
+* **Archive unpacks nothing that has a password**, and nothing packed with
+  anything but Deflate: it shows what is in there and no more. What it has
+  unpacked into `/tmp` to show it stays there. A file that is unpacked has the
+  time of now (9.24).
 * **Pictures reads the next picture when it is asked for**, and not before. A
   photograph of 100 million pixels does not fit into the memory a program may
   have on a computer with 1 GB.
