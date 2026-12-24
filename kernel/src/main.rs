@@ -103,6 +103,7 @@ fn kernel_main() -> ! {
     // the desktop, which shows how the network stands.
     net::start();
     audio::start();
+    let power_devices = start::acpi::find_devices();
     start::desktop::start_input();
     let desktop_task = start::desktop::start_desktop();
     if desktop_task.is_none() {
@@ -111,7 +112,7 @@ fn kernel_main() -> ! {
         // leaving the reader to wonder why nothing more happens.
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
-    start::acpi::start_events();
+    start::acpi::start_events(power_devices);
     serial::flush();
     look_after_the_system(desktop_task, &mut log_file)
 }

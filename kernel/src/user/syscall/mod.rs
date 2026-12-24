@@ -25,8 +25,9 @@
 //! [`speculation_barrier`](cpu::speculation_barrier). That is so for the number of
 //! the call here, for every copy out of and into the memory of a program
 //! ([`crate::mm::user`]), for the programs it has started, its threads, its windows and its
-//! sockets, for the place in a file (`duffos-fs`), for the parts of an executable (`duffos-exe`), for
-//! the texts of a menu (`duffos-gfx`) and for the place of a picture in a window.
+//! sockets, for the batteries, for the place in a file (`duffos-fs`), for the parts of an
+//! executable (`duffos-exe`), for the texts of a menu (`duffos-gfx`) and for the place of a
+//! picture in a window.
 //! Whatever is found by comparing names, is only counted, or is the length of a copy
 //! that has its own end needs none. A new call that takes a number of something looks
 //! at this once more.
@@ -50,6 +51,7 @@ mod desktop;
 mod files;
 mod general;
 mod network;
+mod power;
 mod programs;
 mod registry;
 mod sockets;
@@ -160,7 +162,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 224: users, their rights, the lock of the disk.
         14 => not_built(),
         // 240: power, batteries.
-        15 => not_built(),
+        15 => power::call(process, number, a),
         // 256: the network with addresses of both kinds, the firewall.
         16 => not_built(),
         // 272: sound.

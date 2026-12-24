@@ -44,6 +44,13 @@
 "What is known about it is in the file /System/Logs/failure.txt." = "Quello che se ne sa è nel file /System/Logs/failure.txt."
 "The report about it could not be saved. Is there room on the disk?" = "Il resoconto non è stato salvato. C'è spazio sul disco?"
 
+"The battery is at {percent} %" = "Carica della batteria: {percent} %"
+"The battery is almost empty" = "La batteria è quasi scarica"
+"Plug the computer in." = "Collega il computer alla presa."
+"The battery is empty" = "La batteria è scarica"
+"The computer is too hot" = "Il computer è troppo caldo"
+"The computer is shut down." = "Il computer si spegne."
+
 "{name} cannot be opened: {error}." = "{name} non si può aprire: {error}."
 "The Task Manager cannot be opened: {error}." = "Gestione attività non si può aprire: {error}."
 "Settings cannot be opened: {error}." = "Le Impostazioni non si possono aprire: {error}."

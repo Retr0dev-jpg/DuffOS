@@ -19,8 +19,9 @@ pub use duffos_aml::Line;
 
 use alloc::vec::Vec;
 
-use duffos_aml::PciRoot;
+use duffos_aml::{Error as TableError, Kind, Machine, NodeId, PciRoot, Value};
 
+use super::host::KernelHost;
 use super::interpreter::{Firmware, ask};
 use crate::drivers::pci;
 use crate::klog::log_warn;
@@ -41,6 +42,45 @@ impl Firmware {
         let root = self.roots.iter().find(|root| root.segment == 0 && root.bus == bus)?;
         Some((*root, way))
     }
+
+    /// What has to be switched on for a device to work (`_PR0`), in this order.
+    fn needs(&mut self, device: NodeId) -> Result<Vec<NodeId>, TableError> {
+        let needed = self.machine.evaluate_at(&mut self.host, device, "_PR0", &[])?;
+        let Some(Value::Package(needed)) = needed else {
+            return Ok(Vec::new());
+        };
+        let nodes = needed.iter().filter_map(|resource| match resource {
+            Value::Name(node) => Some(*node),
+            _ => None,
+        });
+        Ok(nodes.collect())
+    }
+
+    /// Switches a device on: first what it needs for that, then itself.
+    pub(super) fn switch_on(&mut self, device: NodeId) -> Result<(), TableError> {
+        for resource in self.needs(device)? {
+            // It is on if somebody else needs it, and doing it again can be a reset.
+            if !self.users.iter().any(|&(used, _)| used == resource) {
+                self.machine.evaluate_at(&mut self.host, resource, "_ON", &[])?;
+            }
+            self.users.insert((resource, device));
+        }
+        self.machine.evaluate_at(&mut self.host, device, "_PS0", &[]).map(|_| ())
+    }
+
+    /// Switches a device off, and then what it needed, unless somebody else needs it still.
+    /// What nobody has switched on by [`Self::switch_on`] stays on: nobody knows then who
+    /// uses it.
+    pub(super) fn switch_off(&mut self, device: NodeId) -> Result<(), TableError> {
+        self.machine.evaluate_at(&mut self.host, device, "_PS3", &[])?;
+        for resource in self.needs(device)?.into_iter().rev() {
+            let was_used = self.users.remove(&(resource, device));
+            if was_used && !self.users.iter().any(|&(used, _)| used == resource) {
+                self.machine.evaluate_at(&mut self.host, resource, "_OFF", &[])?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The interrupt line that a function of a PCI device pulls with its pin `pin`, 1 for
@@ -56,6 +96,28 @@ pub fn pci_interrupt(location: pci::Location, pin: u8) -> Option<Line> {
     })
 }
 
+/// Bits of what a device says about itself (`_STA`): it is there; it works, so that
+/// what is behind it does.
+const PRESENT: u32 = 1 << 0;
+const WORKS: u32 = 1 << 3;
+
+/// Whether a device is there, with all it is behind.
+pub(super) fn is_there(machine: &mut Machine, host: &mut KernelHost, device: NodeId) -> bool {
+    machine.status(host, device) & PRESENT != 0 && is_reached(machine, host, device)
+}
+
+/// Whether all that a device is behind works.
+pub(super) fn is_reached(machine: &mut Machine, host: &mut KernelHost, device: NodeId) -> bool {
+    let mut next = machine.parent(device);
+    while let Some(node) = next {
+        if machine.kind(node) == Some(Kind::Device) && machine.status(host, node) & (PRESENT | WORKS) == 0 {
+            return false;
+        }
+        next = machine.parent(node);
+    }
+    true
+}
+
 /// The devices that the tables describe. So far only the tests ask for them (`crash
 /// acpi`), so they are in no other build; the first driver of such a device takes the
 /// condition away, here and above.
@@ -65,15 +127,9 @@ mod devices {
     use alloc::vec::Vec;
     use core::fmt;
 
-    use duffos_aml::{Kind, Machine, NodeId, Resource, Uuid, Value};
+    use duffos_aml::{Kind, NodeId, Resource, Uuid, Value};
 
-    use super::super::host::KernelHost;
-    use super::{Firmware, ask, pci};
-
-    /// Bits of what a device says about itself (`_STA`): it is there; it works, so that
-    /// what is behind it does.
-    const PRESENT: u32 = 1 << 0;
-    const WORKS: u32 = 1 << 3;
+    use super::{Firmware, ask, is_there, pci};
 
     /// Why there is no answer.
     #[derive(Debug, Clone)]
@@ -103,21 +159,6 @@ mod devices {
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct DeviceRef(NodeId);
 
-    /// Whether a device is there, with all it is behind.
-    fn is_there(machine: &mut Machine, host: &mut KernelHost, device: NodeId) -> bool {
-        if machine.status(host, device) & PRESENT == 0 {
-            return false;
-        }
-        let mut next = machine.parent(device);
-        while let Some(node) = next {
-            if machine.kind(node) == Some(Kind::Device) && machine.status(host, node) & (PRESENT | WORKS) == 0 {
-                return false;
-            }
-            next = machine.parent(node);
-        }
-        true
-    }
-
     /// The devices that go by the name `id`, their own or one of those they can be used
     /// as (`PNP0C50`), and are there.
     pub fn find(id: &str) -> Vec<DeviceRef> {
@@ -136,19 +177,6 @@ mod devices {
             let (root, way) = firmware.way_to(location)?;
             firmware.machine.pci_node(&mut firmware.host, &root, &way).map(DeviceRef)
         })?
-    }
-
-    /// What has to be switched on for a device to work (`_PR0`), in this order.
-    fn needs(machine: &mut Machine, host: &mut KernelHost, device: NodeId) -> Result<Vec<NodeId>, Error> {
-        let needed = machine.evaluate_at(host, device, "_PR0", &[])?;
-        let Some(Value::Package(needed)) = needed else {
-            return Ok(Vec::new());
-        };
-        let nodes = needed.iter().filter_map(|resource| match resource {
-            Value::Name(node) => Some(*node),
-            _ => None,
-        });
-        Ok(nodes.collect())
     }
 
     impl DeviceRef {
@@ -197,40 +225,17 @@ mod devices {
                 .ok_or(Error::NotRunning)??)
         }
 
-        /// Switches it on: first what it needs for that, then itself. That is for a driver
-        /// to do before it touches the device, whatever the firmware has left on.
+        /// Switches it on, with what it needs for that. That is for a driver to do before it
+        /// touches the device, whatever the firmware has left on.
         pub fn power_on(&self) -> Result<(), Error> {
             let node = self.0;
-            ask(move |Firmware { machine, host, users, .. }| {
-                for resource in needs(machine, host, node)? {
-                    // It is on if somebody else needs it, and doing it again can be a reset.
-                    if !users.iter().any(|&(used, _)| used == resource) {
-                        machine.evaluate_at(host, resource, "_ON", &[])?;
-                    }
-                    users.insert((resource, node));
-                }
-                machine.evaluate_at(host, node, "_PS0", &[])?;
-                Ok(())
-            })
-            .ok_or(Error::NotRunning)?
+            Ok(ask(move |firmware| firmware.switch_on(node)).ok_or(Error::NotRunning)??)
         }
 
-        /// Switches it off, and then what it needed, unless somebody else needs it still.
-        /// What nobody has switched on by [`Self::power_on`] stays on: nobody knows then who
-        /// uses it.
+        /// Switches it off, and what it needed ([`Firmware::switch_off`]).
         pub fn power_off(&self) -> Result<(), Error> {
             let node = self.0;
-            ask(move |Firmware { machine, host, users, .. }| {
-                machine.evaluate_at(host, node, "_PS3", &[])?;
-                for resource in needs(machine, host, node)?.into_iter().rev() {
-                    let was_used = users.remove(&(resource, node));
-                    if was_used && !users.iter().any(|&(used, _)| used == resource) {
-                        machine.evaluate_at(host, resource, "_OFF", &[])?;
-                    }
-                }
-                Ok(())
-            })
-            .ok_or(Error::NotRunning)?
+            Ok(ask(move |firmware| firmware.switch_off(node)).ok_or(Error::NotRunning)??)
         }
     }
 }

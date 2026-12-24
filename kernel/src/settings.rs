@@ -40,6 +40,7 @@ use duffos_registry::Value;
 use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Theme, other_layouts};
 pub use duffos_registry::system::{PowerAction, SCREEN_SIZE_IN_FILE, Settings};
 
+use crate::acpi::devices;
 use crate::boot;
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
@@ -188,5 +189,6 @@ pub fn refresh() {
     drop(told);
     if changed {
         desktop::settings_changed();
+        devices::settings_changed();
     }
 }

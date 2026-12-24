@@ -60,6 +60,9 @@ pub struct Registers {
 }
 
 impl Registers {
+    /// Those of a computer without any.
+    const NONE: Registers = Registers { pm1: Vec::new(), blocks: Vec::new() };
+
     /// Finds them. `None` if the firmware says of none where it is.
     pub fn find(fadt: &Fadt) -> Option<Self> {
         let pm1_pair = |block: Pm1Block| Some(Pair { status: Reached::wide(&block.status)?, enable: Reached::wide(&block.enable)? });
@@ -214,6 +217,11 @@ pub(super) fn tell_the_task() {
     NEWS.raise();
 }
 
+/// Somebody wants something of the task.
+pub(super) fn wake_the_task() {
+    NEWS.raise();
+}
+
 /// Whether one has since the last time this was asked.
 pub(super) fn was_told() -> bool {
     TOLD.swap(false, Ordering::AcqRel)
@@ -345,10 +353,22 @@ pub fn listen(number: u16, listened: &[u16], work: impl FnOnce(Interrupts) + Sen
     Ok(mode)
 }
 
+/// Starts the task on a computer that has no events, or none that anybody could listen to:
+/// what it does by itself is to be done there as well.
+pub fn listen_to_none(work: impl FnOnce(Interrupts) + Send + 'static) -> Result<(), task::TaskError> {
+    // Before the task, which ends when they are gone.
+    *EVENTS.lock() = Some(Events { registers: Registers::NONE, books: Books::default(), before: 0, irq: None, task: None });
+    let task = task::spawn("power", || work(Interrupts::NONE)).inspect_err(|_| *EVENTS.lock() = None)?;
+    if let Some(events) = EVENTS.lock().as_mut() {
+        events.task = Some(task);
+    }
+    Ok(())
+}
+
 /// What has become of the events when the system stops.
 pub struct Stopped {
-    /// How many there were.
-    pub count: u64,
+    /// How many there were. `None` if there were none to listen to.
+    pub count: Option<u64>,
     /// Whether the task is over.
     pub task_ended: bool,
 }
@@ -357,12 +377,13 @@ pub struct Stopped {
 /// has listened.
 pub fn stop() -> Option<Stopped> {
     let events = EVENTS.lock().take()?;
+    let has_registers = !events.registers.pm1.is_empty();
     events.registers.silence();
     events.registers.set_pm1_enable(events.before);
     events.irq.into_iter().for_each(irq::detach);
     NEWS.raise();
     let task_ended = events.task.is_none_or(|task| task::join(task, STOP_TIMEOUT_MS));
-    Some(Stopped { count: COUNT.load(Ordering::Relaxed), task_ended })
+    Some(Stopped { count: has_registers.then(|| COUNT.load(Ordering::Relaxed)), task_ended })
 }
 
 /// Test builds only: what `crash event` does.

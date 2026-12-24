@@ -14,7 +14,7 @@
 
 use alloc::string::String;
 use core::fmt::Write;
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
@@ -124,6 +124,8 @@ const REQUEST_REBOOT: u8 = 2;
 
 /// The shutdown that was asked for, as one of the `REQUEST_` values.
 static REQUEST: AtomicU8 = AtomicU8::new(REQUEST_NONE);
+/// It cannot wait for anybody to be asked.
+static IS_URGENT: AtomicBool = AtomicBool::new(false);
 
 /// Asks for the system to be shut down. Only the first request counts;
 /// returns whether this was the first one.
@@ -137,6 +139,21 @@ pub fn request(action: Action) -> bool {
         .is_ok();
     task::wake_soon(TaskId::KERNEL);
     first
+}
+
+/// Asks for the system to be shut down without asking anybody about work that
+/// is not saved: in a moment there is no power for it any more. A question that
+/// is on the screen already is not waited for.
+pub fn request_now(action: Action) {
+    // In this order: whoever calls a shutdown off looks at the first again after
+    // the second is gone.
+    IS_URGENT.store(true, Ordering::SeqCst);
+    request(action);
+}
+
+/// Whether a shutdown cannot wait.
+fn is_urgent() -> bool {
+    IS_URGENT.load(Ordering::SeqCst)
 }
 
 /// The shutdown that has been asked for, if any. The kernel's own task,
@@ -160,7 +177,8 @@ pub fn is_requested() -> bool {
 ///
 /// Programs that hold unsaved work ask the user about it first. If the
 /// user decides to go on working, the shutdown is called off and this
-/// function returns; otherwise it does not.
+/// function returns; otherwise it does not. One that cannot wait
+/// ([`request_now`]) asks nobody.
 pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Option<LogFile>) {
     log_info!(
         "{} requested; shutting down",
@@ -169,9 +187,14 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
             Action::Reboot => "Restart",
         }
     );
-    if !apps::close_unsaved() {
-        REQUEST.store(REQUEST_NONE, Ordering::Release);
-        return;
+    if !apps::close_unsaved(&is_urgent) {
+        REQUEST.store(REQUEST_NONE, Ordering::SeqCst);
+        if !is_urgent() {
+            return;
+        }
+    }
+    if is_urgent() {
+        log_warn!("Shutdown — it cannot wait: nobody is asked about unsaved work any more");
     }
     stop_programs(desktop_task);
     // When no program uses the partition that the computer starts from any more.
@@ -263,6 +286,7 @@ fn stop_programs(desktop_task: Option<TaskId>) {
     // Whoever was asked what to do with their work may have changed the layout of
     // the keyboard to type the name of a file.
     crate::settings::keep_layout();
+    acpi::devices::keep_brightness();
     registry::stop();
     // From here on the log is on the screen again, including the lines
     // above, which the console takes from the log buffer.
@@ -382,17 +406,18 @@ fn stop_usb() {
     }
 }
 
-/// Stops listening to the firmware. Late, so that whoever presses the button once more
+/// Stops listening to the firmware, and looking after the battery. Late, so that whoever presses the button once more
 /// while the system stops finds that in the log.
 fn stop_events() {
     let Some(events::Stopped { count, task_ended }) = events::stop() else {
         return;
     };
-    if task_ended {
-        log_ok!("Stopped ACPI events ({count} since boot)");
-    } else {
-        log_warn!("Stopping ACPI events — a method of the firmware is still running; it is left alone");
+    match count {
+        _ if !task_ended => log_warn!("Stopping ACPI events — a method of the firmware is still running; it is left alone"),
+        Some(count) => log_ok!("Stopped ACPI events ({count} since boot)"),
+        None => {}
     }
+    acpi::devices::log_stop();
 }
 
 /// The embedded controller is asked nothing more. Behind the last word to the firmware,

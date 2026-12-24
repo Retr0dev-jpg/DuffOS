@@ -1,7 +1,8 @@
 //! The start of what the firmware says about the board with programs: the tables
 //! DSDT and SSDT are read, and the devices they describe are got ready
-//! ([`start_acpi`]). Much later, when there is somebody to do something about it, the
-//! system listens to what the firmware has to tell ([`start_events`]).
+//! ([`start_acpi`]). Once the settings are there, the battery and what else a laptop has is
+//! looked for ([`find_devices`]). And at the end, when there is somebody to do something
+//! about it, the system listens to what the firmware has to tell ([`start_events`]).
 //!
 //! Nothing here can end the start. What fails is in the log, and whoever would have
 //! asked the tables does what the kernel did before it could.
@@ -13,6 +14,7 @@ use core::fmt::Write;
 use duffos_aml::Started;
 use duffos_kcore::acpi_events::{PM1_POWER_BUTTON, PM1_SLEEP_BUTTON, pm1_buttons, pm1_number};
 
+use crate::acpi::devices::{self, Devices};
 use crate::acpi::ec::Found;
 use crate::acpi::events::{self, Registers};
 use crate::acpi::{self, interpreter, task};
@@ -116,22 +118,43 @@ fn log_faults(started: &Started) {
     }
 }
 
+/// Finds the battery, the plug, the lid, what tells the temperature, and the brightness of
+/// the screen. After the registry, which says how bright it is to be, and before the desktop,
+/// which has a sign for the battery.
+pub fn find_devices() -> Devices {
+    devices::find()
+}
+
 /// Listens to the events of the firmware: the power button, and whatever its tables have
 /// a method for. After the desktop: what comes of a press is for its programs to
 /// answer, and memory that is short is better spent on it. A press before that is
 /// forgotten, as is the one that has switched the computer on.
-pub fn start_events() {
+///
+/// The task behind it looks after the `devices` as well. Where there is nothing to listen
+/// to, it does that alone.
+pub fn start_events(devices: Devices) {
+    let Some(devices) = listen(devices) else { return };
+    if devices.need_looking_after()
+        && let Err(error) = events::listen_to_none(move |interrupts| task::run(interrupts, task::Methods::default(), devices))
+    {
+        log_warn!("The battery and the temperatures — {error}; what is shown of them is what they were at the start");
+    }
+}
+
+/// Starts the task for the events. Gives the devices back if there is none to listen to, or
+/// if it cannot be done.
+fn listen(mut devices: Devices) -> Option<Devices> {
     let Some(fadt) = acpi::get().and_then(|acpi| acpi.fadt.as_ref()) else {
         log_info!("ACPI events: the firmware says of none; the power button is not listened to");
-        return;
+        return Some(devices);
     };
     let Some(registers) = Registers::find(fadt) else {
         log_info!("ACPI events: this computer has no registers for them; the power button is not listened to");
-        return;
+        return Some(devices);
     };
     if let Err(reason) = power::enable_acpi_mode(fadt) {
         log_warn!("ACPI events — {reason}; the power button is not listened to");
-        return;
+        return Some(devices);
     }
     let mut methods = task::methods();
     let buttons = pm1_buttons(fadt);
@@ -141,7 +164,7 @@ pub fn start_events() {
     if listened.is_empty() {
         events::stop();
         log_info!("ACPI events: this computer has neither a button that is one of them nor a method for any");
-        return;
+        return Some(devices);
     }
     methods.listened.retain(|number, _| listened.contains(number));
     methods.controller = methods.controller.filter(|number| listened.contains(number));
@@ -161,8 +184,13 @@ pub fn start_events() {
     if methods.waking > 0 {
         let _ = write!(shown_methods, ", {} more only wake the computer", methods.waking);
     }
+    let button = has(PM1_POWER_BUTTON);
+    let work = move |interrupts| {
+        devices.listened(button, count > 0);
+        task::run(interrupts, methods, devices);
+    };
     let number = fadt.sci_interrupt;
-    match events::listen(number, &listened, move |interrupts| task::run(interrupts, methods)) {
+    match events::listen(number, &listened, work) {
         Err(error) => log_warn!("ACPI events — {error}; the power button is not listened to"),
         Ok(Ok(Mode::Line(line))) => {
             log_ok!("Started ACPI events (interrupt {number} on interrupt line {line}; {shown_buttons}; {shown_methods})");
@@ -174,4 +202,5 @@ pub fn start_events() {
             log_ok!("Started ACPI events (no interrupt, they are looked at twice a second; {shown_buttons}; {shown_methods})");
         }
     }
+    None
 }

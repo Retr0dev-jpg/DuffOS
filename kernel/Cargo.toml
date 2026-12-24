@@ -33,6 +33,8 @@ duffos-bootui = { path = "../crates/bootui" }
 duffos-desk = { path = "../crates/desk" }
 # Addresses, the state of the network, dates, SNTP.
 duffos-net = { path = "../crates/net" }
+# How things stand with the battery, the plug and the temperature, and the words for it.
+duffos-power = { path = "../crates/power" }
 # Random numbers: how they are made from what the kernel collects.
 duffos-random = { path = "../crates/random" }
 # The TCP/IP stack. Pinned to one version: the kernel reads frames with it,

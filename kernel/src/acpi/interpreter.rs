@@ -9,12 +9,13 @@
 //! seconds at most ([`duffos_aml::Limits`]). So the lock is a mutex, and nobody asks
 //! from an interrupt or with a spin lock held.
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use duffos_aml::{Error, Limits, Loaded, Machine, PciRoot, Started, Value};
+use duffos_aml::{Error, Limits, Loaded, Machine, NodeId, PciRoot, Started, Value};
 use duffos_kcore::acpi::SleepType;
 
 use super::ec::{self, Found};
@@ -48,8 +49,7 @@ pub struct Firmware {
     /// Where the PCI buses begin.
     pub roots: Vec<PciRoot>,
     /// What was switched on for a device, and for which.
-    #[cfg(feature = "crash-test")]
-    pub users: alloc::collections::BTreeSet<(duffos_aml::NodeId, duffos_aml::NodeId)>,
+    pub users: BTreeSet<(NodeId, NodeId)>,
 }
 
 static FIRMWARE: Mutex<Option<Firmware>> = Mutex::new("acpi", None);
@@ -131,13 +131,7 @@ pub fn load(acpi: &'static Acpi, dsdt: &'static Table) -> Option<Namespace> {
         }
         log_remarks(&mut machine);
         let namespace = Namespace { tables, objects: machine.objects(), devices: machine.devices().count(), bytes: machine.held_bytes() };
-        *FIRMWARE.lock() = Some(Firmware {
-            machine,
-            host,
-            roots: Vec::new(),
-            #[cfg(feature = "crash-test")]
-            users: Default::default(),
-        });
+        *FIRMWARE.lock() = Some(Firmware { machine, host, roots: Vec::new(), users: BTreeSet::new() });
         Some(namespace)
     })?
 }

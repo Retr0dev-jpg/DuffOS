@@ -14,12 +14,14 @@
 //! When something happens that the firmware has to tell, a button is pressed for one,
 //! there is an interrupt ([`events`]), and a task that does what has to be done
 //! ([`task`]). On a laptop much of it comes from a small computer of its own on the
-//! board ([`ec`]).
+//! board ([`ec`]). The battery, the temperatures and the brightness of the screen are
+//! looked after by the same task ([`devices`]).
 //!
 //! This module finds the tables in physical memory, validates them and keeps
 //! the parsed results for the rest of the kernel. [`registers`] reads and
 //! writes the hardware registers the tables point to.
 
+pub mod devices;
 pub mod ec;
 pub mod events;
 pub mod firmware;

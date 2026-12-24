@@ -6,17 +6,23 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
 use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
+use crate::acpi::devices;
 use crate::gui::window::WindowEvent;
 use crate::input::Control;
 use crate::settings;
 
 impl Desktop {
     /// A key that is there for the whole computer, whatever window has the
-    /// keyboard. There is no sound, no brightness and no sleep to turn it on
-    /// yet: whoever brings one of them answers its keys here.
+    /// keyboard. There is no sound and no sleep to turn it on yet: whoever
+    /// brings one of them answers its keys here.
     pub(super) fn on_control(&mut self, control: Control) {
         self.system_key.used();
         mirror!("key for the computer: {control:?}");
+        match control {
+            Control::BrightnessUp => devices::brightness_key(true),
+            Control::BrightnessDown => devices::brightness_key(false),
+            _ => {}
+        }
     }
 
     pub(super) fn on_key(&mut self, event: KeyEvent) {

@@ -1038,9 +1038,10 @@ fn is_running(id: u32) -> bool {
 
 /// First part of a shutdown: every program that holds unsaved work is asked
 /// to close the windows that have it, the main window last, which makes it ask
-/// the user what to do with the work. Returns `false` if the user chose to go on working instead: the
-/// shutdown is off then.
-pub fn close_unsaved() -> bool {
+/// the user what to do with the work. Returns `false` if the user chose to go on
+/// working instead: the shutdown is off then. Once it `cannot_wait` nobody is asked
+/// any more, and what was not answered by then is lost.
+pub fn close_unsaved(cannot_wait: &dyn Fn() -> bool) -> bool {
     let unsaved: Vec<(Arc<Identity>, Arc<Window>)> = PROGRAMS
         .lock()
         .iter()
@@ -1048,9 +1049,10 @@ pub fn close_unsaved() -> bool {
         .filter(|(_, window)| window.has_unsaved())
         .collect();
     // Behind a lock nobody can be asked, and nobody but the one who has locked the computer is
-    // to decide about the work.
+    // to decide about the work. A battery at its end asks nobody.
     if let Some((program, window)) = unsaved.first()
         && desktop::guard::is_locked()
+        && !cannot_wait()
     {
         let (title, id) = (program.title.as_str(), window.id());
         log_info!("Shutdown cancelled: the computer is locked, and {title} (window {id}) holds unsaved work");
@@ -1058,6 +1060,9 @@ pub fn close_unsaved() -> bool {
         return false;
     }
     for (program, window) in unsaved {
+        if cannot_wait() {
+            break;
+        }
         let (name, title) = (program.name.as_str(), program.title.as_str());
         let id = window.id();
         // What the program did for one of its windows may have been for another, too.
@@ -1075,7 +1080,7 @@ pub fn close_unsaved() -> bool {
         loop {
             reap();
             user::reap();
-            if !is_running(id) {
+            if !is_running(id) || cannot_wait() {
                 break;
             }
             match window.close_answer() {
