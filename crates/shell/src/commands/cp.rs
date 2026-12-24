@@ -57,8 +57,10 @@ pub(super) struct Wish<'a> {
 /// Where things go.
 pub(super) struct Destination<'a> {
     shown: &'a str,
-    /// Normalized absolute path.
+    /// Normalized absolute path, as far as it is there as it is stored.
     path: String,
+    /// The last name in it as it was typed.
+    name: String,
     /// It is a folder, and the things go into it.
     is_folder: bool,
     /// What went there already, in small letters.
@@ -103,11 +105,19 @@ pub(super) fn read_wish<'a>(
         return Err(wrong(output, format_args!("missing the path that \"{to}\" is to go to")));
     }
     let path = shell.resolve(to).map_err(|error| failed(output, to, error))?;
-    let is_folder = match output.env().metadata(&path) {
-        Ok(entry) if entry.is_dir => true,
-        Err(FsError::NotFound) if sources.len() == 1 => false,
-        Ok(_) if sources.len() == 1 && !to.ends_with(path::SEPARATOR) => false,
+    let name = String::from(path::file_name(&path).unwrap_or_default());
+    // Only as they are stored do two paths say whether one of the things is
+    // in the other.
+    let (path, is_folder) = match stored_path(output.env(), &path) {
+        Ok((path, true)) => (path, true),
+        Ok((_, false)) if sources.len() == 1 && !to.ends_with(path::SEPARATOR) => (path, false),
         Ok(_) => return Err(failed(output, to, FsError::NotAFolder)),
+        Err(FsError::NotFound) if sources.len() == 1 => match stored_path(output.env(), path::parent(&path)) {
+            Ok((folder, true)) => (path::join(&folder, &name), false),
+            // Otherwise it would seem as if what is to go there was missing.
+            Ok(_) => return Err(failed(output, to, FsError::NotAFolder)),
+            Err(error) => return Err(failed(output, to, error)),
+        },
         Err(error) => return Err(failed(output, to, error)),
     };
     Ok(Wish {
@@ -115,6 +125,7 @@ pub(super) fn read_wish<'a>(
         to: Destination {
             shown: to,
             path,
+            name,
             is_folder,
             taken: BTreeSet::new(),
         },
@@ -125,26 +136,22 @@ pub(super) fn read_wish<'a>(
 }
 
 impl Destination<'_> {
-    /// Finds out where a thing comes from and where it goes. `None` if that
-    /// leads nowhere, which has been told then.
+    /// Finds out where a thing comes from and where it goes. If that leads
+    /// nowhere, it has been told why.
     pub fn way(&mut self, shell: &Shell, shown: &str, output: &mut Output<'_>) -> Result<Way, Told> {
         let found = shell.resolve(shown).and_then(|path| stored_path(output.env(), &path));
         let (from, is_folder) = found.map_err(|error| failed(output, shown, error))?;
-        // "folder/." is what is in the folder. And a folder that is to go to
-        // itself, written with other letters perhaps, does not go into it.
-        let only_inside = matches!(shown.rsplit(path::SEPARATOR).next(), Some("." | ".."))
-            || is_folder && stored_path(output.env(), &self.path).is_ok_and(|(path, _)| path == from);
-        let name = path::file_name(&from).filter(|_| self.is_folder && !only_inside);
-        let (to, to_shown) = match name {
-            Some(name) => (path::join(&self.path, name), path::join(self.shown, name)),
-            None => (self.path.clone(), self.shown.into()),
+        // "folder/." is what is in the folder.
+        let only_inside = matches!(shown.rsplit(path::SEPARATOR).next(), Some("." | ".."));
+        let (to, to_shown) = match path::file_name(&from) {
+            // A folder does not go into itself: it gets another name, in which
+            // some letters are large that were small.
+            Some(_) if is_folder && self.path == from => (path::join(path::parent(&from), &self.name), self.shown.into()),
+            Some(name) if self.is_folder && !only_inside => (path::join(&self.path, name), path::join(self.shown, name)),
+            _ => (self.path.clone(), self.shown.into()),
         };
-        if !self.is_folder {
-            // Otherwise it would seem as if what is to go there was missing.
-            let folder = output.env().metadata(path::parent(&to)).map(|entry| entry.is_dir);
-            if folder != Ok(true) || !is_folder && self.shown.ends_with(path::SEPARATOR) {
-                return Err(failed(output, self.shown, folder.err().unwrap_or(FsError::NotFound)));
-            }
+        if !self.is_folder && !is_folder && self.shown.ends_with(path::SEPARATOR) {
+            return Err(failed(output, self.shown, FsError::NotFound));
         }
         // The second of two files with one name would take the place of the
         // first, which nobody can have meant.
@@ -298,7 +305,8 @@ fn copy_one(
 }
 
 /// Copies what is in a folder into one that is there already, and what is in
-/// the folders in it that are on both sides.
+/// the folders in it that are on both sides. What does not work with one
+/// thing is no reason to leave out the others.
 fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_>) -> Result<(), Told> {
     if !way.there.as_ref().is_some_and(|entry| entry.is_dir) {
         return Err(failed(output, &way.to_shown, FsError::NotAFolder));
@@ -310,7 +318,13 @@ fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_
     while let Some(inside) = pending.pop() {
         let at = |folder: &str, name: &str| if name.is_empty() { String::from(folder) } else { path::join(folder, name) };
         let shown_folder = at(shown, &inside);
-        let entries = output.env().list(&at(&way.from, &inside)).map_err(|error| failed(output, &shown_folder, error))?;
+        let entries = match output.env().list(&at(&way.from, &inside)) {
+            Ok(entries) => entries,
+            Err(error) => {
+                output.error(&shown_folder, error);
+                continue;
+            }
+        };
         for entry in entries {
             if output.stopped() {
                 return Ok(());
@@ -328,10 +342,13 @@ fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_
                 }
                 Ok(there) => Some(there),
                 Err(FsError::NotFound) => None,
-                Err(error) => return Err(failed(output, &to_shown, error)),
+                Err(error) => {
+                    output.error(&to_shown, error);
+                    continue;
+                }
             };
             let shown = path::join(shown, &inside);
-            copy_one(&path::join(&way.from, &inside), &to, &to_shown, there.as_ref(), wish, output, &shown)?;
+            let _ = copy_one(&path::join(&way.from, &inside), &to, &to_shown, there.as_ref(), wish, output, &shown);
         }
     }
     Ok(())

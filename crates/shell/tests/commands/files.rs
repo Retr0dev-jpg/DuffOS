@@ -51,12 +51,20 @@ fn copies_say_why_they_are_not_made() {
         ("cp a.txt b.txt/x", "b.txt/x: not a folder"),
         ("cp -r sub sub/deep/x", "sub: a folder cannot be copied into itself"),
         ("cp -r sub sub/deep", "sub: a folder cannot be copied into itself"),
+        ("cp -r sub SUB/Deep", "sub: a folder cannot be copied into itself"),
+        ("cp -r Sub/. SUB/Deep", "Sub/.: a folder cannot be copied into itself"),
+        ("cp -r sub SUB/Deep/x", "sub: a folder cannot be copied into itself"),
+        ("cp -r / x", "/: a folder cannot be copied into itself"),
+        ("cp -r / sub", "/: a folder cannot be copied into itself"),
+        ("cp -r /WORK .", "/WORK: a copy of it cannot have the same name"),
         ("cp -r sub SUB", "sub: a copy of it cannot have the same name"),
         ("cp -r . sub", ".: a folder cannot be copied into itself"),
         ("cp -r sub a.txt", "a.txt: not a folder"),
         ("cp a.txt 'x?'", "x?: invalid name"),
         ("mv a.txt a.txt", "a.txt: is there already"),
         ("mv sub sub/deep/x", "sub: a folder cannot be moved into itself"),
+        ("mv sub SUB/Deep", "sub: a folder cannot be moved into itself"),
+        ("mv a.txt b.txt/x", "b.txt/x: not a folder"),
         ("mv a.txt none/x", "none/x: no such file or folder"),
         ("mv sub a.txt", "a.txt: not a folder"),
         ("mv a.txt 'x?'", "x?: invalid name"),
@@ -141,13 +149,14 @@ fn a_folder_is_added_to_one_that_is_there() {
     env.put("/work/to/sub/deep/c.txt", b"old\n");
     env.put("/work/to/sub/other.txt", b"other\n");
     env.put("/work/sub/new.txt", b"new\n");
-    // The file is where the folder is: that one stays, the others come.
-    assert_eq!(env.run(&mut shell, "cp -rv sub to"), "cp: to/sub/a.txt: is a folder\n");
-    env.quiet(&mut shell, "rm to/sub/a.txt");
+    // Where a folder is in the way of a file, that one stays, and the others
+    // come all the same.
     assert_eq!(
         env.run(&mut shell, "cp -rv sub to"),
-        "sub/a.txt -> to/sub/a.txt\nsub/new.txt -> to/sub/new.txt\nsub/deep/c.txt -> to/sub/deep/c.txt\n"
+        "cp: to/sub/a.txt: is a folder\nsub/new.txt -> to/sub/new.txt\nsub/deep/c.txt -> to/sub/deep/c.txt\n"
     );
+    assert_eq!(env.run(&mut shell, "echo $?; rm to/sub/a.txt"), "1\n");
+    env.quiet(&mut shell, "cp -r SUB To");
     assert_eq!(env.run(&mut shell, "cat to/sub/a.txt to/sub/deep/c.txt to/sub/other.txt"), "three\nfour\nother\n");
     // The other way round.
     env.quiet(&mut shell, "rm -rf to/sub/deep; echo x > to/sub/deep");
@@ -303,6 +312,9 @@ fn find_removes_what_is_in_a_folder_first() {
     assert_eq!(env.run(&mut shell, "find . -delete"), "find: .: is the current folder\n");
     assert!(env.volume.list("/work").unwrap().is_empty());
     assert_eq!(env.run(&mut shell, "find / -name work -delete"), "find: /work: is the current folder\n");
+    assert_eq!(env.run(&mut shell, "find /WORK -delete"), "find: /WORK: is the current folder\n");
+    env.quiet(&mut shell, "mkdir sub; cd sub");
+    assert_eq!(env.run(&mut shell, "find /WORK -delete"), "find: /WORK/sub: is the current folder\nfind: /WORK: contains the current folder\n");
     env.check();
 }
 

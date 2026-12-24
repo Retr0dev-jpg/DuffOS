@@ -10,6 +10,7 @@ use alloc::vec::Vec;
 use duffos_fs::{FsError, Metadata, path};
 
 use crate::Shell;
+use crate::commands::stored_path;
 use crate::output::Output;
 
 /// Folders nested deeper than this are not gone into. Sound volumes never get
@@ -37,7 +38,7 @@ pub(crate) struct Thing {
 }
 
 impl Thing {
-    /// Normalized absolute path.
+    /// Normalized absolute path, as it is stored.
     pub fn path(&self) -> String {
         match &self.folder {
             Some(folder) => path::join(&folder.path, &self.entry.name),
@@ -75,6 +76,7 @@ impl Walk {
     /// folder, which nobody wants to see in front of every name.
     pub fn new(shell: &Shell, shown: &str, folders_last: bool, output: &mut Output<'_>) -> Result<Self, FsError> {
         let path = shell.resolve(if shown.is_empty() { "." } else { shown })?;
+        let (path, _) = stored_path(output.env(), &path)?;
         let mut entry = output.env().metadata(&path)?;
         entry.name = path;
         let thing = Thing {
