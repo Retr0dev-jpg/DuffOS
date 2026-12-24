@@ -18,9 +18,9 @@ line "ping -n 2 10.77.0.1"
 wait-serial "shell| Sent 2, answered 2, lost 0 (0%)." 30
 wait-serial "shell? /> " 10
 
-line "crash acpi on 00:06.0"
+line "crash acpi on TEST0040"
 wait-serial "[ WARN ] Interrupt line 22 — no device on it says that it interrupted, 1000 times in a row; it is masked, and the devices are looked at instead" 20
-wait-log "[ INFO ] Device \\_SB.PCI0.EDUC is switched on" 20
+wait-log "[ INFO ] Device \\_SB.STRY is switched on" 20
 line "ping -n 4 10.77.0.1"
 wait-serial "shell| Sent 4, answered 4, lost 0 (0%)." 30
 wait-serial "shell? /> " 10

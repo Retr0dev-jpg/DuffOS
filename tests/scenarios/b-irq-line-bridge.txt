@@ -1,0 +1,29 @@
+# Phase 7, step 3.5: the lines of devices behind bridges. A bridge has no table _PRT of
+# its own here, so the way of a line is worked out: it goes on at another pin at each
+# bridge, by the slot of the device. One USB controller is behind a port of PCI Express
+# in slot 5, the other in slot 1 behind a bridge to an old PCI bus in slot 6. Keyboard and
+# mouse hang on them, and both controllers are asked for an interrupt at the start.
+option features test-mirror,start-windows
+option qemu -machine i8042=off
+option qemu -device pcie-root-port,id=socket,chassis=1,addr=5 -device nec-usb-xhci,msi=off,msix=off,id=one,bus=socket -device usb-kbd,bus=one.0
+option qemu -device pci-bridge,id=bridge,chassis_nr=2,addr=6 -device nec-usb-xhci,msi=off,msix=off,id=two,bus=bridge,addr=1 -device usb-mouse,bus=two.0
+wait-log "[  OK  ] Routed the interrupt of the USB controller at 01:00.0 (line 21, vector 0x50)" 120
+wait-log "[  OK  ] Routed the interrupt of the USB controller at 02:01.0 (line 23, vector 0x51)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo typed behind a bridge"
+wait-serial "shell| typed behind a bridge" 20
+mouse-to 325 194
+mouse-click
+wait-log "explorer| /Home: 3 items, selected Pictures" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Released the interrupts of 3 devices (01:00.0 {n}, 02:01.0 {n}, 00:1f.2 {n})" 60
+wait-exit 60
+reject-serial "is looked at"
+reject-serial "did not arrive"
+reject-serial "no device on it says"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -10,7 +10,7 @@
 
 use crate::arch::cpu;
 use crate::drivers::pci;
-use crate::irq::{self, Irq, IrqHandler, Kinds};
+use crate::irq::{self, Irq, IrqHandler, Kinds, Mode};
 use crate::klog::{log_info, log_warn};
 use crate::sync::Signal;
 
@@ -63,9 +63,12 @@ pub fn has_arrived(what: &'static str, device: &pci::Device, irq: Irq, arrived: 
     }
     let mode = irq.mode();
     irq::detach(irq);
-    log_warn!(
-        "{what} at {} — an interrupt by {mode} that it was asked for did not arrive; whoever waits for it asks it again and again instead",
-        device.location
-    );
+    // If it was on a line that had to be given up meanwhile, the log says so already.
+    if mode != Mode::Polled {
+        log_warn!(
+            "{what} at {} — an interrupt by {mode} that it was asked for did not arrive; whoever waits for it asks it again and again instead",
+            device.location
+        );
+    }
     None
 }

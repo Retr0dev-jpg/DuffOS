@@ -7,10 +7,10 @@ option features test-mirror,start-windows
 option network lab
 option qemu -machine i8042=off
 option qemu -device nec-usb-xhci,msi=off,msix=off,id=one,addr=6 -device usb-kbd,bus=one.0
-option qemu -device nec-usb-xhci,msi=off,msix=off,id=two,addr=10 -device usb-mouse,bus=two.0
-wait-log "[  OK  ] Routed the interrupt of the USB controller at 00:06.0 (line 22, vector 0x51)" 120
-wait-log "[  OK  ] Routed the interrupt of the USB controller at 00:0a.0 (line 22, vector 0x51)" 20
-wait-log "[  OK  ] Routed the interrupt of the network adapter at 00:02.0 (line 22, vector 0x51)" 20
+option qemu -device nec-usb-xhci,msi=off,msix=off,id=two,addr=a -device usb-mouse,bus=two.0
+wait-log "[  OK  ] Routed the interrupt of the USB controller at 00:06.0 (line 22, vector 0x50)" 120
+wait-log "[  OK  ] Routed the interrupt of the USB controller at 00:0a.0 (line 22, vector 0x50)" 20
+wait-log "[  OK  ] Routed the interrupt of the network adapter at 00:02.0 (line 22, vector 0x50)" 20
 wait-log "[  OK  ] Started network adapter (64 receive and 64 transmit descriptors, interrupts by line 22)" 20
 wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 20
 wait-serial "shell? /> " 120
@@ -27,11 +27,11 @@ line "echo typed beside the network"
 wait-serial "shell| typed beside the network" 20
 
 line "shutdown"
-wait-serial "[  OK  ] Released the interrupts of 4 devices (00:1f.2 {n}, 00:0{n}.0 {n}, 00:0a.0 {n}, 00:0{n}.0 {n})" 60
+wait-serial "[  OK  ] Released the interrupts of 4 devices (00:06.0 {n}, 00:0a.0 {n}, 00:02.0 {n}, 00:1f.2 {n})" 60
 wait-exit 60
 reject-serial "(00:06.0 0,"
 reject-serial " 00:0a.0 0,"
-reject-serial " 00:02.0 0)"
+reject-serial " 00:02.0 0,"
 reject-serial "is looked at"
 reject-serial "is wired to it in another way"
 reject-serial "no device on it says"
