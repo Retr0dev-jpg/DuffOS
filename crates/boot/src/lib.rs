@@ -11,6 +11,7 @@
 //! * [`record`]: the *boot record*, a small file that says which version of
 //!   DuffOS is started and how the last starts went, and every decision that
 //!   is made from it,
+//! * [`manager`]: what the boot manager does with it, step by step,
 //! * [`proof`]: when a start counts as good, and when a new version has had
 //!   its chance,
 //! * [`entry`]: the list of systems the firmware can start,
@@ -30,6 +31,7 @@
 extern crate alloc;
 
 pub mod entry;
+pub mod manager;
 pub mod options;
 pub mod origin;
 mod path;

@@ -383,7 +383,7 @@ fn the_other_systems_one_can_choose() {
     write_order(&mut firmware, &[3, 5, 2, 0, 1, 4, 6, 7, 8, 9, 10, 11, 2]).unwrap();
     let mut own = drive().guid;
     let systems = |firmware: &mut Firmware, own| -> Vec<String> {
-        other_systems(firmware, own).unwrap().into_iter().map(|(number, name)| format!("{number} {name}")).collect()
+        other_systems(firmware, own, true).unwrap().into_iter().map(|(number, name)| format!("{number} {name}")).collect()
     };
     assert_eq!(systems(&mut firmware, own), ["2 ubuntu", "1 Windows Boot Manager", "6 DuffOS on the stick"]);
     // One that the firmware does not give out does not hide the others.
@@ -393,8 +393,43 @@ fn the_other_systems_one_can_choose() {
     own = None;
     assert_eq!(systems(&mut firmware, own), ["3 DuffOS", "1 Windows Boot Manager", "6 DuffOS on the stick"]);
     firmware.hides = Some(ORDER.into());
-    assert!(other_systems(&mut firmware, own).is_err());
-    assert_eq!(other_systems(&mut Firmware::default(), own), Ok(Vec::new()));
+    assert!(other_systems(&mut firmware, own, true).is_err());
+    assert_eq!(other_systems(&mut Firmware::default(), own, true), Ok(Vec::new()));
+}
+
+#[test]
+fn an_entry_of_the_board_for_our_own_disk_is_not_another_system() {
+    let without_entry = |guid, name| LoadOption::file(&HardDrive { guid: Some(guid), ..drive() }, volume::WITHOUT_ENTRY, name).bytes();
+    let mut firmware = Firmware::with(
+        &[(0, without_entry(drive().guid.unwrap(), "UEFI OS")), (1, without_entry(Guid([9; 16]), "UEFI OS on the stick"))],
+        &[0, 1],
+    );
+    let own = drive().guid;
+    assert_eq!(other_systems(&mut firmware, own, true), Ok(vec![(1, "UEFI OS on the stick".into())]));
+    // The file there is somebody else's.
+    assert_eq!(other_systems(&mut firmware, own, false).unwrap().len(), 2);
+}
+
+#[test]
+fn the_firmware_is_asked_for_something_at_its_next_start() {
+    let mut firmware = with_others();
+    firmware.writes.clear();
+    start_next(&mut firmware, 0x102).unwrap();
+    assert_eq!(firmware.variables["BootNext"], [2, 1]);
+
+    // Only where the firmware says that it can. It may have been asked for
+    // something else already.
+    assert!(!has_settings(&mut firmware));
+    for (offered, can) in [(&[0x41, 0, 0, 0, 0, 0, 0, 0][..], true), (&[0x40, 0, 0, 0, 0, 0, 0, 0], false), (&[1, 0, 0, 0], false)] {
+        firmware.variables.insert("OsIndicationsSupported".into(), offered.into());
+        assert_eq!(has_settings(&mut firmware), can);
+    }
+    firmware.variables.insert("OsIndications".into(), vec![4, 0, 0, 0, 0, 0, 0, 0]);
+    show_settings(&mut firmware).unwrap();
+    assert_eq!(firmware.variables["OsIndications"], [5, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(firmware.writes, ["BootNext", "OsIndications"]);
+    firmware.refuses = Some("OsIndications".into());
+    assert_eq!(show_settings(&mut firmware), Err(EntryError::Write("OsIndications".into(), "OUT_OF_RESOURCES".into())));
 }
 
 #[test]

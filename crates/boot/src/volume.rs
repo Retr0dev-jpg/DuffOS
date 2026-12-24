@@ -62,6 +62,13 @@ pub fn firmware_path(path: &str) -> String {
     path.replace('/', "\\")
 }
 
+/// Whether a program, or a part of it, says somewhere that it is of DuffOS. Every
+/// program that starts DuffOS does, as text or as the firmware writes text.
+pub fn names_duffos(contents: &[u8]) -> bool {
+    const NAMES: [&[u8]; 2] = [b"DuffOS", b"D\0u\0f\0f\0O\0S\0"];
+    NAMES.iter().any(|name| contents.windows(name.len()).any(|text| text == *name))
+}
+
 /// Why there is no record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoRecord {

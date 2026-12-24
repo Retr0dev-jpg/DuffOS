@@ -3,20 +3,25 @@
 //!
 //! The story is taken once on a disk that writes down what it is told. Then the
 //! power goes after each thing the disk was told, and what may be on the medium
-//! at that moment is started: by a boot manager that does what the record says,
+//! at that moment is started: by the boot manager as it is in `duffos_boot::manager`,
 //! and by kernels that work or do not. Wherever the cut was, a kernel that works
 //! runs after two starts, without a question to anybody.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
+use std::fmt;
 use std::rc::Rc;
 
-use duffos_boot::record::{AskWhy, Next, Record, Start};
+use duffos_boot::entry::Variables;
+use duffos_boot::manager::{Computer, End, Manager, Question};
+use duffos_boot::options::Options;
+use duffos_boot::origin::HardDrive;
+use duffos_boot::record::{RECORD_BYTES, Record, Start};
 use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::fat32::{Fat32, Format, format};
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, Timestamp};
+use duffos_fs::{FileSystem, FsError, Timestamp};
 
 type Sector = [u8; SECTOR_SIZE];
 
@@ -133,33 +138,90 @@ fn names_what_is_there(disk: &Disk) -> bool {
     [record.current(), record.trying()].iter().flatten().all(|version| kernels.iter().any(|kernel| kernel == version))
 }
 
-/// The boot manager: what it finds, and what comes of it. A question nobody
-/// answers is an answer, too.
-fn boot(disk: &Disk) -> (Option<AskWhy>, Option<Start>) {
-    let mut volume = Fat32::mount(disk.clone(), clock).unwrap();
-    // A folder that was just being made may not be whole. Then there is nothing
-    // in it either.
-    let kernels = volume::kernels(&mut volume).unwrap_or_default();
-    let before = volume::read_record(&mut volume).ok();
-    let mut record = before.clone().unwrap_or_else(Record::lost);
-    let (why, start) = match record.next(false, &kernels) {
-        Next::Start(start) => (None, Some(start)),
-        Next::Ask { why, otherwise, .. } => (Some(why), record.choose(&otherwise, &kernels)),
-    };
-    if start.is_some() && before.as_ref() != Some(&record) {
-        // If it cannot be written, the kernel is started all the same.
-        let written = volume::write_record(&mut volume, &record);
-        assert!(written.is_ok() || before.is_none(), "{written:?}");
+/// The computer as the boot manager sees it, with nobody in front of it.
+struct Machine {
+    volume: Fat32<Disk>,
+    /// The list was shown.
+    has_asked: bool,
+}
+
+/// Its firmware has nothing to say.
+impl Variables for Machine {
+    fn read(&mut self, _name: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(None)
     }
-    if let Some(start) = &start {
+
+    fn write(&mut self, _name: &str, _data: &[u8]) -> Result<(), String> {
+        Err("UNSUPPORTED".into())
+    }
+}
+
+impl Computer for Machine {
+    type Kernel = Options;
+
+    fn read_record(&mut self) -> Result<Option<Vec<u8>>, String> {
+        match self.volume.metadata(volume::RECORD) {
+            Err(FsError::NotFound) => Ok(None),
+            Err(error) => Err(error.to_string()),
+            Ok(file) => {
+                let mut bytes = vec![0; file.size as usize];
+                let read = self.volume.read_at(volume::RECORD, 0, &mut bytes).map_err(|error| error.to_string())?;
+                bytes.truncate(read);
+                Ok(Some(bytes))
+            }
+        }
+    }
+
+    fn write_record(&mut self, bytes: &[u8; RECORD_BYTES]) -> Result<(), String> {
+        volume::write_record(&mut self.volume, &Record::parse(bytes).unwrap()).map_err(|error| error.to_string())
+    }
+
+    fn kernels(&mut self) -> Result<Vec<String>, String> {
+        // A folder that was just being made may not be whole. Then there is nothing
+        // in it either.
+        volume::kernels(&mut self.volume).map_err(|error| error.to_string())
+    }
+
+    fn partition(&self) -> Option<HardDrive> {
+        None
+    }
+
+    fn starts_us_without_entry(&mut self) -> bool {
+        false
+    }
+
+    fn is_key_pressed(&mut self) -> bool {
+        false
+    }
+
+    fn ask(&mut self, _question: &Question<'_>) -> Option<usize> {
+        self.has_asked = true;
+        None
+    }
+
+    fn load(&mut self, version: &str, options: &Options) -> Result<Options, String> {
         // What has the name of a kernel is a whole one.
-        let path = volume::kernel_path(&start.version);
-        let expected = kernel_of(&start.version);
+        let path = volume::kernel_path(version);
+        let expected = kernel_of(version);
         let mut found = vec![0; expected.len() + 1];
-        assert_eq!(volume.read_at(&path, 0, &mut found).unwrap(), expected.len(), "{path}");
+        assert_eq!(self.volume.read_at(&path, 0, &mut found).unwrap(), expected.len(), "{path}");
         assert_eq!(found[..expected.len()], expected, "{path}");
+        Ok(options.clone())
     }
-    (why, start)
+
+    fn say(&mut self, _line: fmt::Arguments<'_>) {}
+}
+
+/// The boot manager: whether it asks, and what it starts. A question nobody
+/// answers is an answer, too.
+fn boot(disk: &Disk) -> (bool, Option<Start>) {
+    let mut machine = Machine { volume: Fat32::mount(disk.clone(), clock).unwrap(), has_asked: false };
+    let mut manager = Manager::new(&mut machine);
+    let start = match manager.run(&mut machine) {
+        End::Start { version, kernel } => Some(Start { version, options: kernel }),
+        _ => None,
+    };
+    (machine.has_asked, start)
 }
 
 /// The kernel that was started, if it gets that far.
@@ -182,8 +244,8 @@ fn change(disk: &Disk, change: impl FnOnce(&mut Record, &[String]) -> bool) {
 
 /// One start as it is, to the desktop or not that far.
 fn start(disk: &Disk) {
-    let (why, start) = boot(disk);
-    assert_eq!(why, None);
+    let (has_asked, start) = boot(disk);
+    assert!(!has_asked);
     run(disk, &start.unwrap());
 }
 
@@ -211,8 +273,8 @@ fn update(disk: &Disk, version: &str) {
 fn outcome(disk: &Disk, may_ask: bool) -> Option<(String, usize)> {
     let mut failed = BTreeSet::new();
     for starts in 1..=3 {
-        let (why, start) = boot(disk);
-        assert!(why.is_none() || may_ask, "it asks: {why:?}");
+        let (has_asked, start) = boot(disk);
+        assert!(!has_asked || may_ask, "it asks");
         let start = start?;
         run(disk, &start);
         if works(&start.version) {

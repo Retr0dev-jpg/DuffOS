@@ -18,6 +18,7 @@ use duffos_fs::gpt::Guid;
 
 use crate::origin::HardDrive;
 use crate::path::{self, kind};
+use crate::variables::OS_INDICATION_SETTINGS;
 use crate::volume;
 
 /// The variable with the order of the entries.
@@ -276,12 +277,18 @@ fn is_duffos_on(option: &LoadOption, partition: Guid) -> bool {
 }
 
 /// The other systems the firmware can start, in its order: the number and the
-/// name of each. `own` is the partition the boot manager was started from.
+/// name of each. `own` is the partition the boot manager was started from, and
+/// `without_entry` says that what the firmware starts from there without an entry
+/// is the boot manager as well: some boards make an entry of their own for it.
 ///
 /// It is what the entries say that start a file on a partition. What the
 /// firmware makes up by itself for a disk or a network is left out, and so is an
 /// entry that cannot be read: the others are of use without it.
-pub fn other_systems(variables: &mut impl Variables, own: Option<Guid>) -> Result<Vec<(u16, String)>, EntryError> {
+pub fn other_systems(
+    variables: &mut impl Variables,
+    own: Option<Guid>,
+    without_entry: bool,
+) -> Result<Vec<(u16, String)>, EntryError> {
     let mut systems: Vec<(u16, String)> = Vec::new();
     for number in read_order(variables)? {
         let Ok(Some(bytes)) = variables.read(&name_of(number)) else {
@@ -290,12 +297,40 @@ pub fn other_systems(variables: &mut impl Variables, own: Option<Guid>) -> Resul
         let Some(option) = LoadOption::parse(&bytes).filter(LoadOption::is_system) else {
             continue;
         };
-        let is_own = own.is_some_and(|own| is_duffos_on(&option, own));
+        let is_own = own.is_some_and(|own| {
+            is_duffos_on(&option, own)
+                || without_entry && option.starts(own, &volume::firmware_path(volume::WITHOUT_ENTRY))
+        });
         if option.target().is_some() && !is_own && systems.iter().all(|(known, _)| *known != number) {
             systems.push((number, option.description));
         }
     }
     Ok(systems)
+}
+
+/// Has the firmware start the entry with this number at the next start, once. So
+/// another system is started by the firmware and by nobody else, and finds
+/// everything as if DuffOS were not there; one whose disk is encrypted looks at
+/// that.
+pub fn start_next(variables: &mut impl Variables, number: u16) -> Result<(), EntryError> {
+    write(variables, "BootNext", &number.to_le_bytes())
+}
+
+/// A variable that is a row of wishes, a bit for each.
+fn read_wishes(variables: &mut impl Variables, name: &str) -> Result<Option<u64>, EntryError> {
+    Ok(read(variables, name)?.and_then(|bytes| Some(u64::from_le_bytes(bytes.try_into().ok()?))))
+}
+
+/// Whether the firmware shows its settings if it is asked to.
+pub fn has_settings(variables: &mut impl Variables) -> bool {
+    let offered = read_wishes(variables, "OsIndicationsSupported");
+    matches!(offered, Ok(Some(offered)) if offered & OS_INDICATION_SETTINGS != 0)
+}
+
+/// Has the firmware show its settings at the next start.
+pub fn show_settings(variables: &mut impl Variables) -> Result<(), EntryError> {
+    let asked = read_wishes(variables, "OsIndications")?.unwrap_or(0);
+    write(variables, "OsIndications", &(asked | OS_INDICATION_SETTINGS).to_le_bytes())
 }
 
 #[cfg(test)]

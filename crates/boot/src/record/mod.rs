@@ -56,6 +56,7 @@ mod text;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
+use core::fmt;
 
 use duffos_fs::gpt::Guid;
 use duffos_pack::{compare_versions, is_version};
@@ -148,6 +149,20 @@ pub enum AskWhy {
     /// The version that is used cannot be started: its kernel is not there, or
     /// it cannot read the volume of the system any more.
     CannotStart(String),
+}
+
+/// For the log.
+impl fmt::Display for AskWhy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AskWhy::Key => f.write_str("a key was pressed"),
+            AskWhy::AskedBefore => f.write_str("it was asked for before the restart"),
+            AskWhy::Always => f.write_str("they are shown at every start"),
+            AskWhy::Unfinished(starts) => write!(f, "the last {starts} starts did not get to the desktop"),
+            AskWhy::NoRecord => f.write_str("the boot record does not say which version is used"),
+            AskWhy::CannotStart(version) => write!(f, "DuffOS {version} cannot be started"),
+        }
+    }
 }
 
 /// What can be chosen. Other systems, the setup of the computer and turning it

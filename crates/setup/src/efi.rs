@@ -187,9 +187,6 @@ fn own_files(volume: &mut dyn FileSystem, without_entry: WithoutEntry) -> Result
 }
 
 fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsError> {
-    /// What every program that starts DuffOS says somewhere, as text or as the
-    /// firmware writes text.
-    const NAMES: [&[u8]; 2] = [b"DuffOS", b"D\0u\0f\0f\0O\0S\0"];
     /// Bytes that are looked at again with the next piece, so that a name
     /// which is cut in two is found.
     const AGAIN: usize = 11;
@@ -203,8 +200,7 @@ fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsError> {
     let mut at = 0;
     while at < MOST {
         let read = volume.read_at(WITHOUT_ENTRY, at, &mut piece)?;
-        let found = &piece[..read];
-        if NAMES.iter().any(|name| found.windows(name.len()).any(|text| text == *name)) {
+        if volume::names_duffos(&piece[..read]) {
             return Ok(WithoutEntry::DuffOs);
         }
         if read < piece.len() {
