@@ -250,7 +250,8 @@ fn no_version_is_tried_if_that_cannot_be_written() {
     let mut machine = Machine::with_update();
     machine.writes_left = Some(0);
     for _ in 0..4 {
-        assert_eq!(machine.start(), "0.7.0: refused=0.8.0");
+        // It has not failed.
+        assert_eq!(machine.start(), "0.7.0: ");
         assert_eq!(machine.done, ["load 0.7.0"]);
         assert_eq!(
             machine.log[..2],

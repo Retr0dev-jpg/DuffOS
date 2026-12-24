@@ -320,8 +320,13 @@ impl Manager {
                     }
                 }
             };
-            let Start { version, options } = start;
+            let Start { version, mut options } = start;
             let is_new = options.trial.is_some();
+            if let Some(Notice::NotTried(update)) = &self.notice {
+                // It has not failed, and goes on waiting.
+                record.try_version(update);
+                options.refused = None;
+            }
             if !self.write(computer, &record) && is_new {
                 // Nobody would know at the next start that it was tried, and if it
                 // does not work, the computer would try it for ever.
