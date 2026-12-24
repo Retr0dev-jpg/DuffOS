@@ -28,6 +28,20 @@ wait-serial "page 3 of 3," 20
 wait-log "pdf| page 3 has {n} characters" 60
 wait-idle
 shot a9-pdf-harm-02-behind-it
+# It cannot be printed either: the thread that prints ends in the middle, and nothing is left
+# of the file that it had begun.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key ret
+wait-serial "picker| Save as in /Home/Documents" 10
+type "Printed"
+key ret
+wait-serial "print| 1 of 3 pages of Printed.pdf" 60
+wait-serial "dialog| The document was not printed: Printed.pdf could not be written. " 120
+wait-idle
+shot a9-pdf-harm-02-not-printed
+key ret
+wait-idle
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
 
@@ -84,5 +98,10 @@ line "/System/Apps/pdf.app /Home/Documents/Gone.pdf"
 wait-serial "pdf| cannot show /Home/Documents/Gone.pdf: Gone.pdf could not be read. It is not there any more." 60
 key alt-f4
 wait-serial "[  OK  ] Stopped PDF Viewer (program {n}, {n} threads; it ended with code 0; " 10
+line "shutdown"
+wait-serial "Stopped desktop" 60
+wait-exit 60
+host-missing "/Home/Documents/Printed.pdf"
+host-missing "/Home/Documents/Printed.pdf.part"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
