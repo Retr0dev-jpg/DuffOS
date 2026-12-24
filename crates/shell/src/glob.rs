@@ -87,12 +87,17 @@ impl fmt::Display for TooManySigns {
 /// A pattern, taken apart.
 #[derive(Debug, PartialEq)]
 pub(crate) struct Pattern {
+    /// The one text it describes, if nothing in it has a meaning. That can be
+    /// as long as a variable, and would take many times as much as signs.
+    fixed: String,
+    /// All of it, if something has: there are never many.
     signs: Vec<Sign>,
     letters: Letters,
 }
 
 /// Reads what stands behind a `[`. Returns the set and what is left behind
-/// the `]`; `None` if there is none, and the `[` stands for itself.
+/// the `]`; `None` if there is none, and the `[` stands for itself. A set
+/// that is too long is `Some` as well: whoever asks looks at that.
 fn read_set(text: &str) -> Option<(Sign, &str)> {
     let mut chars = text.chars();
     let not = matches!(chars.clone().next(), Some('!' | '^'));
@@ -111,6 +116,9 @@ fn read_set(text: &str) -> Option<(Sign, &str)> {
             chars = rest.chars();
             first = false;
             continue;
+        }
+        if ranges.len() > MAX_SIGNS {
+            return Some((Sign::Set { not, ranges }, ""));
         }
         let from = match chars.next()? {
             ']' if !first => return Some((Sign::Set { not, ranges }, chars.as_str())),
@@ -133,14 +141,18 @@ fn read_set(text: &str) -> Option<(Sign, &str)> {
 
 impl Pattern {
     pub fn new(text: &str, letters: Letters) -> Result<Self, TooManySigns> {
+        let mut fixed = String::new();
         let mut signs = Vec::new();
         let mut rest = text;
+        // Behind the last `]` no `[` has to look for its own.
+        let sets_end = text.rfind(']').unwrap_or(0);
         while let Some(ch) = rest.chars().next() {
             rest = &rest[ch.len_utf8()..];
             let sign = match ch {
                 '?' => Sign::Anything,
                 '*' => Sign::Many,
-                '[' => match read_set(rest) {
+                '[' if text.len() - rest.len() <= sets_end => match read_set(rest) {
+                    Some((Sign::Set { ranges, .. }, _)) if ranges.len() > MAX_SIGNS => return Err(TooManySigns),
                     Some((set, behind)) => {
                         rest = behind;
                         set
@@ -154,39 +166,48 @@ impl Pattern {
                 }
                 ch => Sign::One(ch),
             };
+            if signs.is_empty() {
+                if let Sign::One(ch) = sign {
+                    fixed.push(ch);
+                    continue;
+                }
+                // It is a pattern after all.
+                signs.extend(fixed.chars().take(MAX_SIGNS + 1).map(Sign::One));
+                fixed.clear();
+            }
             // Two `*` are one.
             if sign != Sign::Many || signs.last() != Some(&Sign::Many) {
                 signs.push(sign);
             }
+            if signs.len() > MAX_SIGNS {
+                return Err(TooManySigns);
+            }
         }
-        let pattern = Self { signs, letters };
-        if pattern.signs.len() > MAX_SIGNS && pattern.fixed().is_none() {
-            return Err(TooManySigns);
-        }
-        Ok(pattern)
+        Ok(Self { fixed, signs, letters })
     }
 
     /// The one text the pattern describes, if nothing in it has a meaning,
     /// with the letters it was written with.
-    pub fn fixed(&self) -> Option<String> {
-        self.signs
-            .iter()
-            .map(|sign| match sign {
-                Sign::One(ch) => Some(*ch),
-                _ => None,
-            })
-            .collect()
+    pub fn fixed(&self) -> Option<&str> {
+        self.signs.is_empty().then_some(&*self.fixed)
     }
 
     /// Whether the pattern begins with this very character.
     pub fn begins_with(&self, ch: char) -> bool {
-        self.signs.first() == Some(&Sign::One(ch))
+        match self.fixed() {
+            Some(fixed) => fixed.starts_with(ch),
+            None => self.signs.first() == Some(&Sign::One(ch)),
+        }
+    }
+
+    fn is_the_same(&self, wanted: char, ch: char) -> bool {
+        wanted == ch || self.letters == Letters::Any && small(wanted) == small(ch)
     }
 
     fn fits(&self, sign: &Sign, ch: char) -> bool {
         let any = self.letters == Letters::Any;
         match sign {
-            Sign::One(wanted) => *wanted == ch || any && small(*wanted) == small(ch),
+            Sign::One(wanted) => self.is_the_same(*wanted, ch),
             Sign::Anything | Sign::Many => true,
             Sign::Set { not, ranges } => {
                 let within = |ch: char| ranges.iter().any(|&(from, to)| (from..=to).contains(&ch));
@@ -244,11 +265,9 @@ impl Pattern {
 
     /// Whether the pattern describes the whole text.
     pub fn matches(&self, text: &str) -> bool {
-        // Such a pattern can be as long as the text, and there is only one
-        // way through it.
-        if self.signs.iter().all(|sign| matches!(sign, Sign::One(_))) {
+        if let Some(fixed) = self.fixed() {
             let mut chars = text.chars();
-            let fit = self.signs.iter().all(|sign| chars.next().is_some_and(|ch| self.fits(sign, ch)));
+            let fit = fixed.chars().all(|wanted| chars.next().is_some_and(|ch| self.is_the_same(wanted, ch)));
             return fit && chars.next().is_none();
         }
         let length = text.chars().count();
@@ -265,7 +284,7 @@ impl Pattern {
     /// longest. The whole text if there is none.
     pub fn cut<'a>(&self, text: &'a str, end: bool, longest: bool) -> &'a str {
         if let (Some(fixed), Letters::Exact) = (self.fixed(), self.letters) {
-            let left = if end { text.strip_suffix(&*fixed) } else { text.strip_prefix(&*fixed) };
+            let left = if end { text.strip_suffix(fixed) } else { text.strip_prefix(fixed) };
             return left.unwrap_or(text);
         }
         let mut taken = 0;
@@ -393,13 +412,28 @@ mod tests {
         assert!(matches(&"*".repeat(100_000), "x"));
     }
 
+    /// A pattern can come out of a variable, which can hold a million of them.
+    #[test]
+    fn long_texts_are_read_at_once() {
+        let text = "[".repeat(1 << 20);
+        assert!(matches(&text, &text));
+        assert!(!matches(&text, &text[1..]));
+        assert_eq!(Pattern::new(&(text.clone() + "]"), Letters::Exact), Err(TooManySigns));
+        assert_eq!(Pattern::new(&(text + "*"), Letters::Exact), Err(TooManySigns));
+        assert!(matches("[]", "[]") && matches("[a][", "a["));
+        // Before the first sign that means something there can be as many.
+        let text = "a".repeat(MAX_SIGNS - 1);
+        assert!(matches(&(text.clone() + "*"), &text) && matches(&(text.clone() + "*"), &text.repeat(2)));
+        assert_eq!(Pattern::new(&(text + "a*"), Letters::Exact), Err(TooManySigns));
+    }
+
     #[test]
     fn escaped_text_stands_for_itself() {
         for text in ["a*b", "[x]", r"a\b", "a-b!^", "plain", ""] {
             let mut pattern = String::new();
             escape_into(&mut pattern, text);
             let pattern = Pattern::new(&pattern, Letters::Exact).unwrap();
-            assert_eq!(pattern.fixed().as_deref(), Some(text));
+            assert_eq!(pattern.fixed(), Some(text));
         }
     }
 }

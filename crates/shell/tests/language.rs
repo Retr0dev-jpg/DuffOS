@@ -747,6 +747,9 @@ fn greedy() -> Vec<String> {
         ]
         .map(|body| format!("{long} f() {{ {body}; }}; f").replace("\n;", "\n")),
     );
+    // A pattern that is as long as a variable can be.
+    scripts.push(format!("{long} case a in $x) ;; [$x) ;; $x*) ;; esac"));
+    scripts.push(format!("{long} : ${{y%$x}} ${{y#[$x}}; case a in $x*) ;; esac"));
     scripts.extend(["for i in $a; do f; done", "f $a", "eval \": $a; f\""].map(|body| format!("{words} f() {{ {body}; }}; f")));
     scripts
 }

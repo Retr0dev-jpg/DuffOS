@@ -430,7 +430,7 @@ impl Run<'_> {
             let piece = Pattern::new(piece, Letters::Any).map_err(|error| self.fail(io, error))?;
             if let Some(fixed) = piece.fixed() {
                 for name in &mut found {
-                    name.push_str(&fixed);
+                    name.push_str(fixed);
                     if !last {
                         name.push(path::SEPARATOR);
                     }
