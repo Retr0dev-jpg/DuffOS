@@ -47,5 +47,7 @@ line "crash programs 50 /samples/faults.app windows-leave"
 wait-serial "/samples/faults.app was started 50 times: 50 ended with code 0, 0 in another way, 0 did not start." 300
 wait-serial "(0 lost). The kernel's heap grew by 0 KiB." 20
 wait-serial "shell? /> " 20
+# The windows of the last one go a moment after it, and until then the keys are for them.
+wait-idle
 line "shutdown"
 wait-serial "[  OK  ] Stopped scheduler" 60
