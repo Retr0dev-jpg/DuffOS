@@ -204,41 +204,43 @@ struct Events {
 }
 
 impl Events {
-    /// Takes what the port has to report out of its register. Returns whether that
-    /// was anything, and all of it since the last [`Self::forget`].
+    /// Takes what the port has to report out of its register, and returns all of it
+    /// since the last [`Self::forget`]. `by_who_waits` is whether the task that waits
+    /// does it, and not the handler.
     ///
     /// The controller sends the next interrupt only when both registers are clear,
     /// first that of the port, and pulls its line until then.
-    fn take(&self) -> (bool, u32) {
+    fn take(&self, by_who_waits: bool) -> u32 {
         let mut seen = self.seen.lock();
         let new = self.regs.read32(PORT_IS);
         if new != 0 {
+            if by_who_waits {
+                // Before the registers are clear: on another processor the handler can
+                // look at them the moment they are, and has to know why.
+                self.was_faster.store(true, Ordering::SeqCst);
+            }
             self.regs.write32(PORT_IS, new);
             self.host.write32(HOST_IS, self.bit);
             *seen |= new;
         }
-        (new != 0, *seen)
+        *seen
     }
 
     /// What the port has reported since the last [`Self::forget`], for whoever waits:
     /// it looks at the port itself, so that nothing is lost with an interrupt that
     /// does not arrive.
     fn collect(&self) -> u32 {
-        let (any, seen) = self.take();
-        if any {
-            self.was_faster.store(true, Ordering::Relaxed);
-        }
-        seen
+        self.take(true)
     }
 
     /// The controller may have interrupted, and says whether it was for this port.
     /// Returns whether it was, also if nothing is left of it.
     fn on_interrupt(&self, reported: bool) -> bool {
         if reported {
-            self.take();
+            self.take(false);
             self.happened.raise();
         }
-        self.was_faster.swap(false, Ordering::Relaxed) || reported
+        self.was_faster.swap(false, Ordering::SeqCst) || reported
     }
 
     /// Nothing that was reported until now is about the next command.

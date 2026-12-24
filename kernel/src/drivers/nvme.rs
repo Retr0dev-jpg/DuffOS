@@ -103,7 +103,7 @@ impl Interrupting {
                     let _ = self.regs.read32(register::STATUS);
                     self.kept_back.store(true, Ordering::Release);
                 }
-                self.was_faster.swap(false, Ordering::Relaxed) || pulls
+                self.was_faster.swap(false, Ordering::SeqCst) || pulls
             }
         };
         if interrupted {
@@ -112,10 +112,11 @@ impl Interrupting {
         interrupted
     }
 
-    /// An answer has been taken, and with it the reason for the interrupt.
+    /// An answer is about to be taken, and with it the reason for the interrupt. The
+    /// handler can be called the moment it is, and has to know by then.
     fn is_answered(&self) {
         if !self.kept_back.load(Ordering::Acquire) {
-            self.was_faster.store(true, Ordering::Relaxed);
+            self.was_faster.store(true, Ordering::SeqCst);
         }
     }
 
@@ -250,8 +251,9 @@ impl Queues {
         regs.write32(capabilities.submission_doorbell(self.number), self.next_command.advance());
     }
 
-    /// Takes the next answer, if there is one.
-    fn take_answer(&mut self, regs: &MmioRegion, capabilities: &Capabilities) -> Option<Answer> {
+    /// Takes the next answer, if there is one. The controller lets go of its line
+    /// then, which `interrupting` hears of before.
+    fn take_answer(&mut self, regs: &MmioRegion, capabilities: &Capabilities, interrupting: &Interrupting) -> Option<Answer> {
         let at = self.next_answer.next() * ANSWER_BYTES;
         // The word that arrives last is read first.
         let mut last_word = [0; 4];
@@ -261,6 +263,7 @@ impl Queues {
         }
         let mut entry = [0; ANSWER_BYTES];
         self.answers.read(at, &mut entry);
+        interrupting.is_answered();
         regs.write32(capabilities.completion_doorbell(self.number), self.next_answer.advance());
         Some(Answer::parse(&entry))
     }
@@ -504,10 +507,9 @@ impl Engine {
             let late = deadline.expired();
             // An answer to another command than this one is none of a controller
             // that is in its right mind. It is passed over.
-            if let Some(answer) = queues.take_answer(regs, capabilities)
+            if let Some(answer) = queues.take_answer(regs, capabilities, &self.interrupting)
                 && answer.id == self.last_id
             {
-                self.interrupting.is_answered();
                 return answer.outcome.map_err(CommandError::Failed);
             }
             // One that has gone says so as well: it answers with nothing but ones.
