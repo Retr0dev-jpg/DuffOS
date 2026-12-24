@@ -483,7 +483,7 @@ mod tests {
     /// The controller of these tests has the same names for the bits as the code,
     /// so only the numbers themselves show that they are the right ones.
     #[test]
-    fn the_bits_and_the_time_are_those_of_the_specification_and_the_design() {
+    fn the_bits_are_those_of_the_specification_and_the_times_are_meant_so() {
         assert_eq!(READY, Step::ReadStatusUntil { set: 0, clear: 0x02 });
         assert_eq!(ANSWERED, Step::ReadStatusUntil { set: 0x01, clear: 0 });
         assert_eq!((status::BURST, status::EVENT), (0x10, 0x20));
@@ -532,8 +532,8 @@ mod tests {
         assert_eq!(controller.run(Transaction::read(8)), Some(in_memory(8)));
         assert_eq!(controller.sleeps, 0);
         assert!(controller.now_us < 400, "{}", controller.now_us);
-        // One that needs a while for each step, as many do: a whole battery is read before
-        // the clock has ticked a few times, and nobody has slept.
+        // One that needs a while for each step: sixty bytes take as long as half a dozen
+        // ticks of the clock, and nobody has slept.
         let mut controller = Controller::new(300);
         for address in 0..60 {
             assert_eq!(controller.run(Transaction::read(address)), Some(in_memory(address)));
