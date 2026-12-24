@@ -1,0 +1,32 @@
+# A stick is pulled out while the volume on it is open, and somebody copies to it. Whoever
+# wants something of it is told why it cannot be had, the volume can be closed, and nothing
+# else notices.
+option features test-mirror,start-windows
+option disk-bus sata
+option usb
+option target-disk 48 fat32:STICK usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; echo kept > /Volumes/STICK/kept.txt; sync"
+wait-serial "shell? /> " 30
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+line "cp -r /samples /Volumes/STICK"
+sleep 3000
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 60
+line "cat /Volumes/STICK/kept.txt; echo more > /Volumes/STICK/more.txt; ls /samples | wc -l"
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+line "eject STICK; ls /Volumes; disks"
+wait-serial "[ WARN ] Closed /Volumes/STICK, whose disk was removed; what was changed last may not be on it" 20
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "    /\nshell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "kernel panic"
+host-on target
+host-file "/kept.txt" "kept"

@@ -1,0 +1,70 @@
+# The disks of a computer with a past: two volumes with the same name, one of them in a
+# partition and one that is all of its disk, one without a name, and a disk with another
+# system on it. Every volume gets a name of its own, what is for a system or in a format
+# that DuffOS cannot read stays closed, and nothing is written to a disk that nobody has
+# asked for.
+option features test-mirror,start-windows
+# The numbers of the disks go by how they are connected.
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 160 windows
+option target-disk 48 whole/fat32:STICK usb
+option target-disk 48 whole/fat32: nvme
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks"
+wait-serial "shell| Name                Format     Size       Free       Folder" 20
+wait-serial "shell| STICK               FAT32      46.0 MB    -          (not open)" 5
+wait-serial "shell| Disk 2 partition 3  NTFS       32.0 MB    -          (cannot be opened)" 5
+wait-serial "shell| Disk 3              FAT32      48.0 MB    -          (not open)" 5
+wait-serial "shell| STICK 2             FAT32      48.0 MB    -          (not open)" 5
+wait-serial "shell? /> " 20
+# Where the computer starts from, and what another system keeps for itself, is not for files.
+line "disks -a"
+wait-serial "shell| DUFFOS-EFI          FAT32      40.0 MB    -          (cannot be opened)" 20
+wait-serial "shell| SYSTEM              FAT32      100 MB     -          (cannot be opened)" 5
+wait-serial "shell| Disk 2 partition 2  -          16.0 MB    -          (cannot be opened)" 5
+wait-serial "shell? /> " 20
+line "disks -o SYSTEM; disks -o DUFFOS-EFI; disks -o \"Disk 2 partition 3\"; disks -o Nobody"
+wait-serial "shell| disks: SYSTEM: not allowed (this part of the disk is not for files)" 20
+wait-serial "shell| disks: DUFFOS-EFI: not allowed (this part of the disk is not for files)" 5
+wait-serial "shell| disks: Disk 2 partition 3: unsupported volume (DuffOS cannot read its format)" 5
+wait-serial "shell| disks: Nobody: there is no such volume" 5
+wait-serial "shell? /> " 20
+
+line "disks -o STICK; disks -o \"STICK 2\"; disks -o \"Disk 3\""
+wait-serial "shell| STICK is open: /Volumes/STICK" 20
+wait-serial "shell| STICK 2 is open: /Volumes/STICK 2" 20
+wait-serial "shell| Disk 3 is open: /Volumes/Disk 3" 20
+wait-serial "shell? /> " 20
+line "echo first > /Volumes/STICK/which.txt; echo second > \"/Volumes/STICK 2/which.txt\"; echo third > \"/Volumes/Disk 3/which.txt\""
+wait-serial "shell? /> " 20
+line "cat /Volumes/*/which.txt"
+wait-serial "shell| third" 20
+wait-serial "shell| second" 5
+wait-serial "shell| first" 5
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-names
+line "eject \"STICK 2\"; disks"
+wait-serial "[  OK  ] Disk 4 can be taken out (write cache flushed, stopped)" 20
+wait-serial "shell| STICK 2 can be taken out now." 20
+wait-serial "/Volumes/STICK\n" 20
+wait-serial "/Volumes/Disk 3\nshell? /> " 20
+line "shutdown"
+wait-log "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-log "[  OK  ] Closed /Volumes/Disk 3 (volume marked clean)" 10
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/which.txt" "first"
+# Nobody has written anything to the disk of the other system.
+host-on target2
+host-same
+host-on target3
+host-file "/which.txt" "second"
+host-on target4
+host-file "/which.txt" "third"

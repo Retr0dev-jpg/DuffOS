@@ -1,0 +1,67 @@
+# Disks from a stranger. One has a FAT32 volume with a folder that leads back into itself
+# and a file whose chain comes back to its beginning, and a volume that says of itself
+# that it is larger than any disk. The other one has partitions that lie over each other
+# and behind its end. Nothing of that is believed: every command comes to an end and says
+# what is wrong, and what is in order can be read.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 80 strange
+option target-disk 80 strange-table usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -a"
+wait-serial "shell| TRAP                FAT32      39.0 MB    -          (not open)" 20
+wait-serial "shell| Disk 1 partition 2  FAT32      1.0 MB     -          (not open)" 5
+wait-serial "shell| Disk 2              ?          80.0 MB    -          (cannot be opened)" 5
+wait-serial "shell? /> " 20
+line "disks -o TRAP; disks -o \"Disk 1 partition 2\"; disks -o \"Disk 2\""
+wait-serial "shell| TRAP is open: /Volumes/TRAP" 30
+wait-serial "[ WARN ] /Volumes/Disk 1 partition 2 was not opened: file system is damaged (volume is larger than its partition)" 20
+wait-serial "shell| disks: Disk 1 partition 2: file system is damaged (volume is larger than its partition)" 5
+wait-serial "shell| disks: Disk 2: unsupported volume (DuffOS cannot read its format)" 5
+wait-serial "shell? /> " 20
+line "cat /Volumes/TRAP/hello.txt; ls /Volumes/TRAP/Round/Again/Again"
+wait-serial "shell| Hello from TRAP." 20
+wait-serial "shell| ls: /Volumes/TRAP/Round/Again/Again: file system is damaged (a folder is inside itself)" 5
+wait-serial "shell? /> " 20
+line "find /Volumes/TRAP"
+wait-serial "shell| /Volumes/TRAP/Letters/anna.txt" 20
+wait-serial "shell| find: /Volumes/TRAP/Round/Again/Again: file system is damaged (a folder is inside itself)" 20
+wait-serial "shell? /> " 20
+line "cat /Volumes/TRAP/endless.bin | wc -c"
+wait-serial "shell| cat: /Volumes/TRAP/endless.bin: file system is damaged (cluster chain loops)" 60
+wait-serial "shell? /> " 20
+line "cp -r /Volumes/TRAP/Round /tmp; cp /Volumes/TRAP/endless.bin /tmp; ls /tmp"
+wait-serial "shell| cp: /Volumes/TRAP/Round: file system is damaged (a folder is inside itself)" 60
+wait-serial "shell| cp: /Volumes/TRAP/endless.bin: file system is damaged (cluster chain loops)" 60
+wait-serial "shell? /> " 20
+line "rm -rf /Volumes/TRAP/Round"
+wait-serial "shell| rm: /Volumes/TRAP/Round/Again/Again: file system is damaged (a folder is inside itself)" 30
+wait-serial "shell? /> " 20
+
+# A check says what is wrong. FAT32 cannot be repaired, and from then on nothing is changed
+# on the volume any more: two files may think that one place is theirs.
+line "check TRAP; echo $?; check --repair TRAP"
+wait-serial "[ WARN ] /Volumes/TRAP check — two chains share a cluster; nothing was repaired and the volume stays marked for checking" 60
+wait-serial "shell| The volume is damaged (two chains share a cluster)." 20
+wait-serial "shell| Nothing was changed on it. Copy the files that can still be read to another disk." 5
+wait-serial "shell| 1" 5
+wait-serial "shell| DuffOS cannot repair a volume of this format. Copy the files that can still be read to another disk." 60
+wait-serial "shell? /> " 20
+line "disks; echo new > /Volumes/TRAP/new.txt; cat /Volumes/TRAP/hello.txt"
+wait-serial "/Volumes/TRAP (damaged)" 20
+wait-serial "shell| echo: /Volumes/TRAP/new.txt: file system is damaged (the volume needs a check)" 20
+wait-serial "shell| Hello from TRAP." 20
+wait-serial "shell? /> " 20
+line "eject TRAP; disks -o TRAP"
+wait-serial "[ WARN ] Closed /Volumes/TRAP — the volume stays marked for checking" 20
+wait-serial "shell| TRAP is open: /Volumes/TRAP" 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/endless.bin"
+host-on target2
+host-same

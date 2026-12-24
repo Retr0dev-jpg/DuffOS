@@ -1,0 +1,134 @@
+# Volumes beside the root: a USB stick with the partition table of older computers, and
+# on it a FAT32 volume and one with DuffFS.
+#
+# Nothing says so at the start but that there is a disk: "/" is as it always was, and no
+# volume is opened before somebody asks for it. Then its files are in /Volumes, and every
+# command works with them as with all others. What is moved from one volume to another is
+# copied, safe on its disk, and only then removed.
+option features test-mirror,start-windows
+option target-disk 96 mbr/fat32:STICK+duff:Data usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+expect-serial "[  OK  ] Started storage driver ("
+reject-serial "/Volumes"
+line "ls /; ls /Volumes; cd /Volumes"
+wait-serial "<DIR>  System" 20
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "shell| cd: /Volumes: no such file or folder" 20
+wait-serial "shell? /> " 20
+reject-serial "<DIR>  Volumes"
+# The name is kept for the volumes, so that nothing disappears behind them later.
+line "mkdir /Volumes"
+wait-serial "shell| mkdir: /Volumes: not allowed (this folder is for the other volumes)" 20
+wait-serial "shell? /> " 20
+
+line "disks"
+wait-serial "shell| Name    Format     Size       Free       Folder" 20
+on-fat32 wait-serial "shell| DUFFOS  FAT32      {n:size} MB    {n:free} MB    /" 5
+on-duff wait-serial "shell| DUFFOS  DuffFS     {n:size} MB    {n:free} MB    /" 5
+wait-serial "shell| STICK   FAT32      47.0 MB    -          (not open)" 5
+wait-serial "shell| Data    DuffFS     47.0 MB    -          (not open)" 5
+wait-serial "shell? /> " 20
+reject-serial "[  OK  ] Opened FAT32"
+line "disks -o STICK"
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; {n} MiB total, {n} MiB free, 512-byte clusters)" 20
+wait-serial "shell| STICK is open: /Volumes/STICK" 10
+wait-serial "shell? /> " 20
+line "disks -o data"
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; {n} MiB total, {n} MiB free, 4096-byte blocks)" 20
+wait-serial "shell| Data is open: /Volumes/Data" 10
+wait-serial "shell? /> " 20
+line "ls /; ls /Volumes; ls /volumes/stick"
+wait-serial "<DIR>  Volumes" 20
+wait-serial "<DIR>  Data" 20
+wait-serial "<DIR>  STICK" 20
+wait-serial "<DIR>  Letters" 20
+wait-serial "  hello.txt" 20
+wait-serial "shell? /> " 20
+
+# Every command works there.
+line "cd /Volumes/STICK; cat hello.txt; cat ../Data/Letters/anna.txt"
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "shell? /Volumes/STICK> " 20
+line "cp -r Letters /tmp; mkdir New; cp /docs/*.txt New; ls New | wc -l"
+wait-serial "shell| 9" 60
+wait-serial "shell? /Volumes/STICK> " 20
+line "find /Volumes -name anna.txt | sort; grep -l Anna /Volumes/*/Letters/*"
+wait-serial "shell| /Volumes/Data/Letters/anna.txt\nshell| /Volumes/STICK/Letters/anna.txt" 20
+wait-serial "shell| /Volumes/Data/Letters/anna.txt\nshell| /Volumes/STICK/Letters/anna.txt" 20
+wait-serial "shell? /Volumes/STICK> " 20
+# From one volume to another, and within one.
+line "mv -v New /Volumes/Data; mv hello.txt goodbye.txt; ls ../Data/New | wc -l; ls"
+wait-serial "shell| New -> /Volumes/Data/New" 60
+wait-serial "shell| 9" 20
+wait-serial "  goodbye.txt" 20
+wait-serial "shell? /Volumes/STICK> " 20
+line "mv /tmp/Letters /Volumes/STICK/Back; ls /tmp/Letters; ls Back"
+wait-serial "shell| ls: /tmp/Letters: no such file or folder" 60
+wait-serial "  anna.txt" 20
+wait-serial "shell? /Volumes/STICK> " 20
+# A program is started from there, and a package installed.
+line "cp /samples/hello.app /samples/clock-2.0.0.duff /Volumes/Data; cd /Volumes/Data; ./hello.app; sync ."
+wait-serial "shell| Hello from " 60
+wait-serial "shell? /Volumes/Data> " 60
+line "/System/Apps/installer.app clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 30
+key ret
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 60
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+key ret
+wait-serial "shell? /Volumes/Data> " 20
+
+# A volume is not removed like a folder, and not renamed.
+line "cd /; rm -rf /Volumes/Data /Volumes; mv /Volumes/Data /Volumes/Other; mv /Volumes/Data /tmp"
+wait-serial "shell| rm: /Volumes/Data: not allowed (this folder is for the other volumes)" 20
+wait-serial "shell| rm: /Volumes: not allowed (this folder is for the other volumes)" 5
+wait-serial "shell| mv: /Volumes/Data: not allowed (this folder is for the other volumes)" 5
+wait-serial "shell| mv: /Volumes/Data: not allowed (this folder is for the other volumes)" 5
+wait-serial "shell? /> " 20
+# No way around what is protected leads over another volume.
+line "/samples/faults.app volumes"
+wait-serial "faults: every answer was the expected one, and I am still here." 60
+wait-serial "shell? /> " 20
+
+# It is settled after a while without a change, sooner than the root: somebody may pull it
+# out.
+wait-log "fs| /Volumes/STICK is marked as clean" 60
+wait-idle
+shot s2-vol-stick
+line "cd /Volumes/STICK; eject STICK"
+wait-serial "shell| eject: STICK: is the current folder" 20
+wait-serial "shell? /Volumes/STICK> " 20
+line "cd /; check STICK; eject STICK; ls /Volumes/STICK"
+wait-serial "[ INFO ] Checking /Volumes/STICK" 20
+wait-serial "shell| No errors were found (files: 3, folders: 2)." 60
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "shell| STICK is closed." 20
+wait-serial "shell| ls: /Volumes/STICK: no such file or folder" 20
+wait-serial "shell? /> " 20
+# With the last of them the stick itself is stopped.
+line "eject Data; ls /Volumes; disks"
+wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "[  OK  ] Disk 1 can be taken out (write cache flushed, stopped)" 20
+wait-serial "shell| Data can be taken out now." 20
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "    /\nshell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped background sync of the other volumes ({n} syncs since boot, {n} of them marked one clean)" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Apps/Clock/clock.app" ""
+host-missing "/tmp/Letters"
+host-missing "/Volumes"
+host-on target
+host-file "/goodbye.txt" "Hello from STICK."
+host-file "/Back/anna.txt" "Dear Anna"
+host-missing "/hello.txt"
+host-missing "/New"
+host-on target Data
+host-file "/New/shell.txt" "Command Prompt"
+host-missing "/faults.txt"

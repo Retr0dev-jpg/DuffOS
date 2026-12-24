@@ -1,0 +1,35 @@
+# From the live medium the system is in memory, and the disks of the computer are left
+# alone until somebody asks for one. Then the files of the system that is installed there
+# can be read and saved to a stick: that is what one does with a computer that does not
+# start any more.
+option features test-mirror,start-windows
+option media iso
+option file-system fat32
+option target-disk 160 installed
+option target-disk 48 duff:STICK usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+reject-serial "/Volumes"
+line "disks -a"
+wait-serial "shell| DUFFOS      FAT32 " 20
+wait-serial "    /" 5
+wait-serial "shell| DUFFOS-EFI  FAT32      40.0 MB    -          (cannot be opened)" 5
+wait-serial "shell| DUFFOS 2    FAT32 " 5
+wait-serial "(not open)" 5
+wait-serial "shell| STICK       DuffFS     46.0 MB    -          (not open)" 5
+wait-serial "shell? /> " 20
+line "disks -o \"DUFFOS 2\"; disks -o STICK; cp -r \"/Volumes/DUFFOS 2/Home\" /Volumes/STICK"
+wait-serial "shell| STICK is open: /Volumes/STICK" 20
+wait-serial "shell? /> " 60
+line "ls /Volumes/STICK/Home; eject \"DUFFOS 2\" STICK"
+wait-serial "<DIR>  Documents" 20
+wait-serial "shell| DUFFOS 2 is closed." 20
+wait-serial "shell| STICK can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target2
+host-file "/Home/Documents/Welcome.txt" ""

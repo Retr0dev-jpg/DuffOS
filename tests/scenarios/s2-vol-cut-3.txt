@@ -1,0 +1,31 @@
+# Part 3 of 3: the start after the panic, in safe mode. Volumes are opened there as
+# always, by whoever asks for them, and put in order: a copy of the files on another disk
+# may be the reason for such a start.
+option keep-image
+option features test-mirror,crash-test,start-windows
+option boot-options safe
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 48 duff:Data usb
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+reject-serial "/Volumes"
+line "disks -o STICK; disks -o Data"
+wait-serial "[ WARN ] /Volumes/STICK — it was not unmounted cleanly; checking it" 20
+wait-serial "[  OK  ] Checked /Volumes/STICK (" 60
+wait-serial "shell| Data is open: /Volumes/Data" 20
+wait-serial "shell? /> " 20
+line "cat /Volumes/STICK/panic.txt /Volumes/Data/panic.txt; cp -r /Home /Volumes/STICK; check Data"
+wait-serial "shell| before the panic\nshell| before the panic" 20
+wait-serial "shell| No errors were found (files: 4, folders: 0)." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-log "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-log "[  OK  ] Closed /Volumes/Data (volume marked clean)" 10
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Home/Documents/Welcome.txt" ""

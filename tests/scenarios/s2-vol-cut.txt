@@ -1,0 +1,36 @@
+# The power goes while volumes beside the root are open, part 1 of 3. A session with a
+# FAT32 volume on one disk and one with DuffFS on another, where QEMU writes down all that
+# the second one is told; then the machine is switched off without a shutdown.
+#
+# What "sync" has waited for is on the disk. And wherever the power goes, the DuffFS volume
+# is as it was after one of its changes, without a check and without a repair, as the root
+# is (s2-duff-cuts).
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 48 duff:Data usb
+option record-writes target2
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; disks -o Data"
+wait-serial "shell| Data is open: /Volumes/Data" 20
+wait-serial "shell? /> " 20
+line "cp -r /docs /Volumes/Data; echo this one is safe > /Volumes/Data/safe.txt; sync /Volumes/Data"
+wait-serial "shell? /> " 60
+host-synced "/safe.txt" "this one is safe"
+host-synced "/docs/shell.txt" "Command Prompt"
+# What is moved is safe there before it is removed here.
+line "mv /samples/numbers.txt /Volumes/Data/moved.txt"
+wait-serial "shell? /> " 60
+host-synced "/moved.txt" "line 1000: the quick brown fox"
+line "rm -rf /Volumes/Data/Letters; mv /Volumes/Data/docs /Volumes/STICK"
+wait-serial "shell? /> " 60
+line "echo and one more line >> /Volumes/Data/safe.txt; echo last > /Volumes/STICK/last.txt"
+wait-serial "shell? /> " 20
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+quit
+host-cuts
+host-missing "/samples/numbers.txt"
+host-on target
+host-file "/docs/shell.txt" "Command Prompt"

@@ -1,0 +1,62 @@
+# A DuffFS volume on a second disk that is damaged at two places: its first superblock
+# (sector 2048 of the disk) and the block with the names in /Letters (sector 7104) are
+# filled with zeros before the machine starts.
+#
+# The superblock is written again from the second one when the volume is opened. The
+# folder is only missed when somebody looks into it, or by a check. From then on nothing
+# is changed on the volume until somebody has it repaired: that is not done unasked, for
+# what cannot be saved is lost then. The system itself is not concerned.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 duff:Data
+option zero-sector 2048 target
+option zero-sector 7104 target
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o Data"
+wait-serial "[ WARN ] /Volumes/Data — one of its two superblocks was damaged; it was written again from the other one" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (" 20
+wait-serial "shell? /> " 20
+line "ls /Volumes/Data/Letters"
+wait-log "[ WARN ] /Volumes/Data — it is damaged (folder): nothing can be changed on it until it was repaired" 20
+wait-log "notice: Data is damaged. Your files can be read, but nothing can be saved on it." 20
+wait-serial "shell? /> " 20
+line "check Data; echo $?"
+wait-serial "[ INFO ] Checking /Volumes/Data" 20
+wait-serial "shell| The volume is damaged (" 60
+wait-serial "shell| Nothing can be saved on it until it was repaired. A repair would do this:" 5
+wait-serial "shell| No file is concerned." 5
+wait-serial "shell| 1" 5
+wait-serial "shell? /> " 20
+line "disks; cat /Volumes/Data/hello.txt; echo new > /Volumes/Data/new.txt; echo new > /tmp/new.txt; cat /tmp/new.txt"
+wait-serial "/Volumes/Data (damaged)" 20
+wait-serial "shell| Hello from Data." 20
+wait-serial "shell| echo: /Volumes/Data/new.txt: " 20
+wait-serial "shell| new" 20
+wait-serial "shell? /> " 20
+# Closed and opened again it is as it was, and can be read.
+line "eject Data; disks -o Data"
+wait-serial "] Closed /Volumes/Data" 20
+wait-serial "[ WARN ] /Volumes/Data — it is damaged (the volume needs a check); it can only be read until it was repaired" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-check
+
+line "check --repair Data; echo $?"
+wait-serial "[ INFO ] Repairing /Volumes/Data" 20
+wait-serial "shell| The volume was damaged and has been repaired." 60
+wait-serial "shell| 0" 5
+wait-serial "shell? /> " 20
+line "cat /Volumes/Data/Letters/anna.txt; echo new > /Volumes/Data/new.txt; check Data"
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "shell| No errors were found (files: 3, folders: 1)." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/new.txt" "new"
+host-file "/Letters/anna.txt" "Dear Anna"

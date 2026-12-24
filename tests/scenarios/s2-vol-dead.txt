@@ -1,0 +1,55 @@
+# A disk beside the one of the system stops answering, with a volume on it that is open and
+# has changes. Only who wants something of that disk waits, and no longer than a disk has
+# for an answer: the root, the desktop and other volumes go on meanwhile, and the shutdown
+# comes to its end.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 24 duff:Data usb
+option target-disk 48 fat32:LAST nvme
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; disks -o LAST; disks -o Data; cp -r /docs /Volumes/STICK"
+wait-serial "shell| Data is open: /Volumes/Data" 20
+wait-serial "shell? /> " 60
+wait-serial "fs| /Volumes/STICK is marked as clean" 60
+
+monitor "block_set_io_throttle target 0 16 16 0 0 0"
+line "echo changed > /Volumes/STICK/changed.txt"
+sleep 1000
+# The prompt waits. The desktop does not, and neither does the root: the list of the
+# explorer follows a click, and Notepad saves a file.
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 10
+wait-serial "[ WARN ] Disk 1 — could not " 90
+wait-serial "device did not respond" 5
+wait-serial "shell? /> " 90
+key alt-tab
+line "echo the root works > /tmp/root.txt; sync /; cat /tmp/root.txt"
+wait-serial "shell| the root works" 10
+wait-serial "shell? /> " 10
+line "echo and the other volume > /Volumes/Data/other.txt; sync /Volumes/Data; cat /Volumes/Data/other.txt"
+wait-serial "shell| and the other volume" 10
+wait-serial "shell? /> " 10
+line "disks"
+wait-serial "/Volumes/STICK" 20
+wait-serial "/Volumes/Data" 20
+wait-serial "shell? /> " 20
+# One dies when it is about to be closed, with a mark on it that says that it was changed.
+# The others are closed at the same time, and the root after them.
+line "echo last > /Volumes/LAST/last.txt"
+wait-serial "shell? /> " 20
+monitor "block_set_io_throttle target3 0 1 1 0 0 0"
+line "shutdown"
+wait-log "[  OK  ] Closed /Volumes/Data (volume marked clean)" 60
+wait-log "] Closed /Volumes/STICK" 60
+wait-log "[FAILED] Closing /Volumes/LAST — disk error (device did not respond); what was changed last may not be on it" 60
+wait-log "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "kernel panic"
+host-file "/tmp/root.txt" "the root works"
+host-on target2
+host-file "/other.txt" "and the other volume"
+host-on target3
+host-file "/last.txt" "last"

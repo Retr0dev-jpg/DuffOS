@@ -1,0 +1,39 @@
+# A sector of a second disk fails when it is written to, in the middle of what is moved
+# there. The move ends with the reason, the thing is still where it was, and the volume
+# goes on.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option disk-fault write free+3000 target
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; mkdir /tmp/Trip; cp /samples/*.app /docs/*.txt /tmp/Trip; ls /tmp/Trip | wc -l"
+wait-serial "shell| {n:things}" 60
+wait-serial "shell? /> " 20
+line "mv /tmp/Trip /Volumes/STICK"
+wait-serial "[ WARN ] Disk 1 — could not write " 60
+wait-serial "shell| mv: /tmp/Trip: disk error (device reported an error)" 60
+wait-serial "shell? /> " 20
+line "ls /tmp/Trip | wc -l; ls /Volumes/STICK"
+wait-serial "shell| {n:things}" 20
+wait-serial "hello.txt" 20
+wait-serial "shell? /> " 20
+reject-serial "<DIR>  Trip"
+line "echo it still works > /Volumes/STICK/works.txt; sync; cat /Volumes/STICK/works.txt; eject STICK"
+wait-serial "shell| it still works" 20
+wait-serial "[ WARN ] Closed /Volumes/STICK — the volume stays marked for checking" 20
+wait-serial "shell| STICK is closed." 20
+wait-serial "shell? /> " 20
+line "disks -o STICK; cat /Volumes/STICK/works.txt"
+wait-serial "[ WARN ] /Volumes/STICK — it was not unmounted cleanly; checking it" 20
+wait-serial "[  OK  ] Checked /Volumes/STICK (" 60
+wait-serial "shell| it still works" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-log "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/works.txt" "it still works"

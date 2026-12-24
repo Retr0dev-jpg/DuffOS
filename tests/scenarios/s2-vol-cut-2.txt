@@ -1,0 +1,32 @@
+# Part 2 of 3: the machine is switched on again. Nobody looks at the other disks at the
+# start. The one who opens a volume has it put in order first: FAT32 is checked, DuffFS
+# completes what was under way. Then the kernel panics with both open and changed.
+option keep-image
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 48 duff:Data usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+reject-serial "/Volumes"
+line "disks -o STICK"
+wait-serial "[ WARN ] /Volumes/STICK — it was not unmounted cleanly; checking it" 20
+wait-serial "[  OK  ] Checked /Volumes/STICK ({n} files, {n} folders; freed {n} lost clusters," 60
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (" 20
+wait-serial "shell| STICK is open: /Volumes/STICK" 10
+wait-serial "shell? /> " 20
+line "disks -o Data; cat /Volumes/Data/safe.txt; cat /Volumes/STICK/docs/shell.txt | head -n 1"
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (" 20
+wait-serial "shell| this one is safe" 20
+wait-serial "shell| Command Prompt" 20
+wait-serial "shell? /> " 20
+line "echo before the panic > /Volumes/STICK/panic.txt; echo before the panic > /Volumes/Data/panic.txt; sync"
+wait-serial "shell? /> " 20
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit
+host-on target2
+host-file "/panic.txt" "before the panic"

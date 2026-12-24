@@ -1,0 +1,56 @@
+# The commands about volumes in Italian: the list of the commands, the columns, what is
+# asked, what goes wrong, and the report of a check. What another command can take on is
+# what it always was: the names of the formats and the paths.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 80 strange
+option target-disk 48 duff:Data usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "help"
+wait-serial "shell|   disks [-a] [-o <nome>]\nshell|                        elenca i volumi, o ne apre uno (-o)" 20
+wait-serial "shell|   eject <nome>...      chiude un volume, per poter togliere il suo disco" 20
+wait-serial "shell|   check [--repair] <nome>\nshell|                        controlla se un volume è danneggiato" 20
+wait-serial "shell? /> " 20
+line "clear; help disks; help eject"
+wait-serial "shell|   -o  apre il volume con questo nome" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-it-1
+line "clear; help check; help mv"
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-it-2
+line "clear; disks -o TRAP; disks -o Data; disks"
+wait-serial "shell| Data è aperto: /Volumes/Data" 20
+wait-serial "shell| Nome                Formato    Dimensione Liberi     Cartella" 20
+wait-serial "shell| Disk 1 partition 2  FAT32      1,0 MB     -          (chiuso)" 20
+wait-serial "shell? /> " 20
+line "check Data; check TRAP; check --repair TRAP"
+wait-serial "shell| Nessun errore trovato (file: 2, cartelle: 1)." 60
+wait-serial "shell| Il volume è danneggiato (due catene hanno un cluster in comune)." 20
+wait-serial "shell| Non è stato modificato niente. Copia su un altro disco i file che si possono ancora leggere." 20
+wait-serial "shell| DuffOS non può riparare un volume di questo formato. Copia su un altro disco i file che si possono ancora leggere." 60
+wait-serial "shell? /> " 20
+line "eject Data; eject Data; eject"
+wait-serial "shell| Ora si può togliere Data." 20
+wait-serial "shell| eject: Data: questo volume non esiste" 20
+wait-serial "shell| eject: manca il nome di un volume (uso: eject <nome>...)" 20
+wait-serial "shell? /> " 20
+line "rm -r /Volumes; mv /docs/shell.txt /Volumes/TRAP; disks; disks -o \"Disk 1 partition 2\""
+wait-serial "shell| rm: /Volumes: non è permesso (questa cartella è per gli altri volumi)" 20
+wait-serial "shell| mv: /docs/shell.txt: il file system è danneggiato (il volume va controllato)" 20
+wait-serial "/Volumes/TRAP (danneggiato)" 20
+wait-serial "shell| disks: Disk 1 partition 2: il file system è danneggiato (il volume è più grande della sua partizione)" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-vol-it-3
+line "shutdown"
+wait-serial "[ WARN ] Closed /Volumes/TRAP — the volume stays marked for checking" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

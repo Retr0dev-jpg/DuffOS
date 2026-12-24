@@ -1,0 +1,57 @@
+# Moving to a volume that has no room for it: nothing is lost, and nothing half stays
+# there. Then something else goes there after all, over a file of the same name.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK
+option target-disk 24 duff:Data usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o STICK; disks -o Data"
+wait-serial "shell| Data is open: /Volumes/Data" 20
+wait-serial "shell? /> " 20
+line "mkdir /tmp/Trip /tmp/Trip/Deep; cp /samples/*.app /tmp/Trip; cp /docs/*.txt /tmp/Trip/Deep; ls /tmp/Trip | wc -l"
+wait-serial "shell| {n:things}" 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app fill /Volumes/STICK/full.bin 600; /samples/faults.app fill /Volumes/Data/full.bin 600"
+wait-serial "faults: " 120
+wait-serial "shell? /> " 120
+line "mv /tmp/Trip /Volumes/STICK; mv /tmp/Trip /Volumes/Data"
+wait-serial "shell| mv: /tmp/Trip: no space left" 60
+wait-serial "shell| mv: /tmp/Trip: no space left" 60
+wait-serial "shell? /> " 20
+line "ls /Volumes/STICK; ls /Volumes/Data"
+wait-serial "full.bin" 20
+wait-serial "hello.txt" 20
+wait-serial "full.bin" 20
+wait-serial "hello.txt" 20
+wait-serial "shell? /> " 20
+reject-serial "<DIR>  Trip"
+reject-serial ".copy"
+line "ls /tmp/Trip | wc -l; ls /tmp/Trip/Deep | wc -l"
+wait-serial "shell| {n:things}" 20
+wait-serial "shell| 9" 20
+wait-serial "shell? /> " 20
+# The same as copies, which says why as well.
+line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.0.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"
+wait-serial "no space left" 60
+wait-serial "shell? /> " 60
+line "rm /Volumes/STICK/full.bin; rm -rf /Volumes/STICK/Trip; echo old > /Volumes/STICK/a.bin; mv /tmp/Trip /tmp/a.bin /Volumes/STICK"
+wait-serial "shell? /> " 60
+line "ls /Volumes/STICK/Trip | wc -l; ls /tmp"
+wait-serial "shell| {n:things}" 20
+wait-serial "shell? /> " 20
+reject-serial "<DIR>  Trip"
+line "shutdown"
+wait-log "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-log "[  OK  ] Closed /Volumes/Data (volume marked clean)" 10
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/Trip"
+host-missing "/tmp/a.bin"
+host-on target
+host-file "/Trip/Deep/shell.txt" "Command Prompt"
+host-on target2
+host-missing "/Trip"

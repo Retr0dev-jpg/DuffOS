@@ -1,0 +1,62 @@
+# Volumes past the shell. Every answer to what nobody gets: numbers there are not, memory
+# of the kernel, a disk that a program has for itself and a volume on it at once, in both
+# directions. And what the memory looks like after a hundred times opening a volume,
+# writing to it and closing it again.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK+duff:Data
+option target-disk 160 windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash volumes"
+wait-serial "shell| Volume 1 \"DUFFOS-EFI\": disk 0, partition 1, Fat32, 40960 KiB, of a system" 30
+wait-serial "shell| Volume 2 \"STICK\": disk 1, partition 1, Fat32, 48128 KiB" 5
+wait-serial "shell| Volume 3 \"Data\": disk 1, partition 2, Duff, 48128 KiB" 5
+wait-serial "shell| Volume 4 \"SYSTEM\": disk 2, partition 1, Fat32, 102400 KiB, of a system" 5
+wait-serial "shell| Volume 5 \"Disk 2 partition 2\": disk 2, partition 2, Empty, 16384 KiB, of a system" 5
+wait-serial "shell| Volume 6 \"Disk 2 partition 3\": disk 2, partition 3, Ntfs, 32768 KiB" 5
+wait-serial "shell? /> " 20
+line "crash volumes refused STICK"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "crash volumes refused Data"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+
+line "crash volumes 100 STICK"
+wait-serial "shell| STICK was opened and closed 100 times." 300
+wait-serial "The kernel's heap grew by 0 KiB." 10
+wait-serial "shell? /> " 20
+line "crash volumes 100 Data"
+wait-serial "shell| Data was opened and closed 100 times." 300
+wait-serial "The kernel's heap grew by 0 KiB." 10
+wait-serial "shell? /> " 20
+
+# A volume that is open keeps its place on the disk, and only that: what lies beside it
+# another program can have.
+line "disks -o STICK"
+wait-serial "shell? /> " 20
+line "crash disks write 1 4096 8"
+wait-serial "shell| crash disks: it is in use" 20
+wait-serial "shell? /> " 20
+line "crash disks write 1 0 196608"
+wait-serial "shell| crash disks: it is in use" 20
+wait-serial "shell? /> " 20
+# The system looks again at a disk that a program has written to: it may have put anything
+# there, as here over the beginning of the volume of Windows.
+line "crash disks write 2 239616 8"
+wait-serial "shell| 8 sectors from 239616 on disk 2 hold what was written." 20
+wait-serial "shell? /> " 20
+line "disks -a"
+wait-serial "/Volumes/STICK" 20
+wait-serial "shell| Disk 2 partition 3  ?          32.0 MB    -          (cannot be opened)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/crash.txt"
