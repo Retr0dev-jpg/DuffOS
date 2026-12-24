@@ -1,0 +1,34 @@
+# F8 is held down on a computer of today: a USB keyboard, and a stick that the image of
+# the CD was written to as it is. Nothing is slowed down here: a key that is held down is
+# found however fast the medium is. The stick is one of the disks, and the one that the
+# system was started from, although the firmware takes it for a CD.
+option features test-mirror,crash-test,start-windows
+option media iso-as-disk
+option disk-bus usb
+option usb keyboard mouse
+option qemu -machine i8042=off
+# Not before: when the firmware finds a keyboard, the one of QEMU forgets which of its keys
+# are down.
+wait-serial "BdsDxe: loading" 60
+monitor "sendkey f8 5000"
+wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
+wait-serial " > Start DuffOS" 10
+sleep 6000
+key down
+wait-serial " > Safe mode" 10
+key ret
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
+wait-serial "[ INFO ] Started from a CD or the image of one, on USB port 1" 60
+wait-serial "[ INFO ] Options of this start: duffos safe (from the choices of this start)" 10
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "crash disks"
+wait-serial "shell| Disk 0: \"RAM disk\" (\"\"), memory, {n} sectors, 512 bytes each on the disk, with the system" 20
+wait-serial "shell| Disk 1: \"QEMU QEMU HARDDISK\" (\"\"), USB, {n} sectors, 512 bytes each on the disk, started from here" 5
+wait-serial "shell| Started from disk 1; the system is on partition 1 of disk 0 (" 5
+wait-serial "shell| Secure Boot: not offered; live: true; safe: true." 5
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -35,18 +35,36 @@ fn next_key() -> Option<text::Key> {
     system::with_stdin(|keys| keys.read_key().ok().flatten())
 }
 
-/// Whether F8 is among the keys that the firmware has kept. This waits for nothing, and
-/// all other keys are forgotten.
+/// Whether F8 is pressed, or was since the firmware began to read what it has started.
+/// All other keys are forgotten.
+///
+/// This takes [`LOOKS`] times [`POLL`], an eighth of a second, if it is not. The firmware
+/// fetches keys from the keyboard now and then, and does not come to it while it reads
+/// from a disk: what was pressed meanwhile arrives up to 35 ms after that. And a keyboard
+/// that somebody holds a key down on says so again and again, the slowest ones 11 times a
+/// second. So a key that is held down is always found, however fast the disk is.
 pub fn is_asked_for() -> bool {
+    is_there() && is_among(next_key, || boot::stall(POLL), text::Key::Special(ScanCode::FUNCTION_8))
+}
+
+/// How often the keyboard is asked for F8, besides the first time.
+const LOOKS: u32 = 6;
+
+/// Whether `wanted` is among the keys that `next` has, or that come while this waits.
+fn is_among(mut next: impl FnMut() -> Option<text::Key>, mut wait: impl FnMut(), wanted: text::Key) -> bool {
     /// More keys than the firmware keeps. One that never runs out of them does not work.
     const MOST_KEYS: usize = 256;
-    if !is_there() {
-        return false;
+    for look in 0..=LOOKS {
+        if look > 0 {
+            wait();
+        }
+        // All keys are taken and not only those up to the first that is wanted: what is
+        // left would choose something in the list.
+        if core::iter::from_fn(&mut next).take(MOST_KEYS).filter(|key| *key == wanted).count() > 0 {
+            return true;
+        }
     }
-    // All keys are taken and not only those up to the first F8: what is left would
-    // choose something in the list.
-    let pressed = core::iter::from_fn(next_key).take(MOST_KEYS);
-    pressed.filter(|key| *key == text::Key::Special(ScanCode::FUNCTION_8)).count() > 0
+    false
 }
 
 /// The console of the firmware, for as long as something is asked there.
@@ -117,5 +135,47 @@ impl Console for FirmwareConsole {
             boot::stall(POLL);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use core::cell::Cell;
+
+    use super::*;
+
+    const F8: text::Key = text::Key::Special(ScanCode::FUNCTION_8);
+    const F9: text::Key = text::Key::Special(ScanCode::FUNCTION_9);
+
+    /// Looks for F8 where the firmware has these keys, each after so many waits. Says
+    /// whether it was found, how often was waited, and how many keys are left.
+    fn looked(keys: &[(u32, text::Key)]) -> (bool, u32, usize) {
+        let (waits, taken) = (Cell::new(0), Cell::new(0));
+        let next = || {
+            let (_, key) = keys.get(taken.get()).filter(|(at, _)| *at <= waits.get())?;
+            taken.set(taken.get() + 1);
+            Some(*key)
+        };
+        let found = is_among(next, || waits.set(waits.get() + 1), F8);
+        (found, waits.get(), keys.len() - taken.get())
+    }
+
+    #[test]
+    fn a_key_that_is_there_or_on_its_way_is_found() {
+        // At once, with all that came with it.
+        assert_eq!(looked(&[(0, F9), (0, F8), (0, text::Key::Printable(ENTER))]), (true, 0, 0));
+        assert_eq!(looked(&[(0, F9), (2, F8), (4, F9)]), (true, 2, 1));
+        assert_eq!(looked(&[(LOOKS, F8)]), (true, LOOKS, 0));
+        // Later than that nobody waits for it.
+        assert_eq!(looked(&[(0, F9), (LOOKS + 1, F8)]), (false, LOOKS, 1));
+        assert_eq!(looked(&[]), (false, LOOKS, 0));
+        // Somebody who holds the key down on a slow keyboard: once in 92 ms.
+        assert!(POLL * LOOKS > Duration::from_millis(92 + 20));
+    }
+
+    #[test]
+    fn a_keyboard_that_never_runs_out_of_keys_ends_nothing() {
+        assert!(!is_among(|| Some(F9), || {}, F8));
+        assert!(is_among(|| Some(F8), || {}, F8));
     }
 }
