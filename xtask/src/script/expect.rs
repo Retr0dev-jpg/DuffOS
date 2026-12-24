@@ -366,6 +366,32 @@ impl SerialLog {
     fn text(&self) -> String {
         String::from_utf8_lossy(&fs::read(&self.file).unwrap_or_default()).replace("\r\n", "\n")
     }
+
+    /// Waits until the Command Prompt that was opened last has the keyboard. It asks for its
+    /// first line before its window is there, and what is typed in between goes to whoever
+    /// had the keyboard before. One that is opened where it does not get it is not waited for
+    /// long.
+    pub(super) fn wait_for_the_prompt(&self) {
+        let end = Instant::now() + Duration::from_millis(PROMPT_OPENS_MS);
+        while is_a_prompt_opening(&self.text()) && Instant::now() < end {
+            pause(BETWEEN_LOOKS_MS);
+        }
+    }
+}
+
+/// How long a Command Prompt may take from its start until it has the keyboard, on a
+/// computer that does much else.
+const PROMPT_OPENS_MS: u64 = 10_000;
+
+/// Whether the Command Prompt that was started last has not had the keyboard yet. Only a
+/// system that says so for the tests can be asked.
+fn is_a_prompt_opening(log: &str) -> bool {
+    const STARTED: &str = "Started command prompt (window ";
+    let Some((_, rest)) = log.rsplit_once(STARTED) else {
+        return false;
+    };
+    let number: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    log.contains("desktop| focus ") && !rest.contains(&format!("desktop| focus {number} "))
 }
 
 /// Waits for a text on the serial port, where `look` says.
@@ -564,6 +590,18 @@ mod tests {
     /// What of `log` the text `expected` stands for.
     fn found<'a>(expected: &str, log: &'a str) -> Option<&'a str> {
         Expected::new(expected).find(log, &Numbers::new()).map(|found| &log[found.place])
+    }
+
+    #[test]
+    fn a_prompt_is_opening_until_it_has_the_keyboard() {
+        let started = "desktop| focus desktop\n[  OK  ] Started command prompt (window 1)\nshell? /> ";
+        assert!(is_a_prompt_opening(started));
+        assert!(is_a_prompt_opening(&format!("{started}\ndesktop| focus 12 Notepad\n")));
+        let opened = format!("{started}\ndesktop| focus 1 Command Prompt\n");
+        assert!(!is_a_prompt_opening(&opened));
+        assert!(is_a_prompt_opening(&format!("{opened}[  OK  ] Started command prompt (window 2, opening -c)\n")));
+        assert!(!is_a_prompt_opening("[  OK  ] Started command prompt (window 1)\nshell? /> "), "no tests, no focus");
+        assert!(!is_a_prompt_opening(""));
     }
 
     #[test]

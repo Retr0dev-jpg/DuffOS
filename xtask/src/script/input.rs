@@ -33,7 +33,8 @@
 //!                               makes of the keys is set there, with `reg set` or
 //!                               System+Space
 //! type "<text>"                 type text, on a US keyboard if nothing else was said
-//! line "<text>"                 type text and press Enter
+//! line "<text>"                 type text and press Enter. If a Command Prompt was just
+//!                               started, this waits until it has the keyboard
 //!                               (a window keeps 64 keys for a program that is busy and
 //!                               loses the rest: between commands at the prompt, wait
 //!                               for the prompt)
@@ -286,6 +287,7 @@ fn type_words(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn line(runner: &mut Runner, words: &Words) -> Result<()> {
+    runner.log.wait_for_the_prompt();
     type_words(runner, words)?;
     send_key(runner, "ret")
 }
