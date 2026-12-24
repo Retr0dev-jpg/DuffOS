@@ -127,7 +127,7 @@ wait-log "[  OK  ] Stopped Faults (program 27; it was ended from outside; " 20
 line "faults.app loop"
 wait-serial "shell| faults: from here on I never end and never call the system." 30
 key ctrl-shift-esc
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), Faults (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), Faults (no window); system: kernel, idle, desktop{more}; on Home - File Explorer (window 1); keyboard on List" 20
 key down
 key down
 key down
@@ -135,7 +135,7 @@ key down
 wait-serial "; on Faults (no window); keyboard on List" 10
 key delete
 wait-serial "[ INFO ] Ending Faults (program 28) at the request of the user" 20
-wait-aside "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on " 20
+wait-aside "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop{more}; on " 20
 wait-serial "shell| faults.app: was ended from outside" 20
 wait-idle
 shot p4-faults

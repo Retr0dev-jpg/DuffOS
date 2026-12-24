@@ -53,6 +53,10 @@
 //! `{n:<name>}` is a number as well, and remembered: the same name stands
 //! for the same number from then on. "{n:free} MiB free" before and after
 //! something says that it takes no room, whatever room there is.
+//!
+//! `{more}` behind a name in a list stands for further names, each behind a
+//! comma and a blank, or for none: "system: kernel, idle, desktop{more}; on"
+//! is also the list of a system that has tasks of its own besides these.
 
 use std::collections::HashMap;
 use std::fs;
@@ -131,6 +135,8 @@ enum Piece {
     Text(String),
     /// `{n}`, or `{n:<name>}` with its name.
     Number(Option<String>),
+    /// `{more}`.
+    MoreNames,
 }
 
 /// Where an expected text is, and the numbers that got a name there.
@@ -149,12 +155,14 @@ impl Expected {
         while let Some(at) = rest.find('{') {
             let (before, from_brace) = rest.split_at(at);
             plain.push_str(before);
-            match number_piece(from_brace) {
-                Some((name, length)) => {
+            // A list begins with a name, so `{more}` is never the first piece.
+            let more = (!plain.is_empty() && from_brace.starts_with(MORE)).then_some((Piece::MoreNames, MORE.len()));
+            match more.or_else(|| number_piece(from_brace)) {
+                Some((piece, length)) => {
                     if !plain.is_empty() {
                         pieces.push(Piece::Text(std::mem::take(&mut plain)));
                     }
-                    pieces.push(Piece::Number(name));
+                    pieces.push(piece);
                     rest = &from_brace[length..];
                 }
                 None => {
@@ -188,6 +196,7 @@ impl Expected {
                     let at = rest.find(|ch: char| ch.is_ascii_digit())?;
                     (at, number_at(&rest[at..])?.len())
                 }
+                Piece::MoreNames => return None,
             };
             let start = from + at;
             if let Some((end, numbers)) = self.fits(log, start, known) {
@@ -222,6 +231,7 @@ impl Expected {
                     }
                     number.len()
                 }
+                Piece::MoreNames => more_names(rest),
             };
         }
         Some((at, numbers))
@@ -235,17 +245,33 @@ impl Expected {
     }
 }
 
-/// Reads `{n}` or `{n:<name>}` at the start of `text`: the name, and how
-/// long it is.
-fn number_piece(text: &str) -> Option<(Option<String>, usize)> {
+/// Further names in a list.
+const MORE: &str = "{more}";
+
+/// How much of `text` is further names: letters, digits and dashes behind a comma
+/// and a blank, as often as there are any.
+fn more_names(text: &str) -> usize {
+    let mut end = 0;
+    while let Some(rest) = text[end..].strip_prefix(", ") {
+        let name = rest.find(|ch: char| !ch.is_ascii_alphanumeric() && ch != '-').unwrap_or(rest.len());
+        if name == 0 {
+            break;
+        }
+        end += ", ".len() + name;
+    }
+    end
+}
+
+/// Reads `{n}` or `{n:<name>}` at the start of `text`, and says how long it is.
+fn number_piece(text: &str) -> Option<(Piece, usize)> {
     let inside = text.strip_prefix("{n")?;
     if inside.starts_with('}') {
-        return Some((None, "{n}".len()));
+        return Some((Piece::Number(None), "{n}".len()));
     }
     let name = inside.strip_prefix(':')?;
     let name = &name[..name.find('}')?];
     let good = !name.is_empty() && name.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-');
-    good.then(|| (Some(name.to_string()), "{n:}".len() + name.len()))
+    good.then(|| (Piece::Number(Some(name.to_string())), "{n:}".len() + name.len()))
 }
 
 /// The number `text` begins with: digits, with a point or a comma between
@@ -657,6 +683,20 @@ mod tests {
         assert!(!Expected::new("{n:free} MiB free").is_in("81.0 MiB free", &known));
         assert!(!Expected::new("{n:all} of {n:all}").is_in("15 of 5", &Numbers::new()));
         assert!(Expected::new("{n:all} of {n:all}").is_in("15 of 5, 5 of 5", &Numbers::new()));
+    }
+
+    #[test]
+    fn a_list_can_have_more_names() {
+        let tasks = "system: kernel, idle, desktop{more}; on ";
+        for more in ["", ", power", ", power, memory-2, usb"] {
+            let log = format!("programs: Clock; system: kernel, idle, desktop{more}; on Clock");
+            assert_eq!(found(tasks, &log), Some(format!("system: kernel, idle, desktop{more}; on ").as_str()));
+        }
+        for log in ["system: kernel, idle, desktop, ; on ", "system: kernel, idle, desktops; on ", "system: kernel, idle; on "] {
+            assert_eq!(found(tasks, log), None, "{log}");
+        }
+        // Without a name before it there is no list.
+        assert_eq!(Expected::new("{more}"), Expected(vec![Piece::Text("{more}".into())]));
     }
 
     #[test]

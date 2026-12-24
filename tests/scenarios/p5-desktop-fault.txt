@@ -28,7 +28,7 @@ wait-serial "shell| before the desktop went" 20
 # ends it like any other. The system starts it again.
 key ctrl-shift-esc
 wait-serial "Started task manager (window 2)" 20
-wait-serial "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop; on Command Prompt (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop{more}; on Command Prompt (window 1); keyboard on List" 20
 key down
 key down
 wait-serial "; on Desktop (no window); keyboard on List" 10
@@ -42,7 +42,7 @@ key delete
 wait-serial "[ INFO ] Ending desktop icons (window 0) at the request of the user" 10
 wait-serial "[  OK  ] Stopped Desktop (program 7; it ended with code 0; " 20
 wait-serial "[  OK  ] Stopped desktop icons (window 0)" 10
-wait-aside "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop; on " 30
+wait-aside "taskmgr| programs: Command Prompt (window 1), Task Manager (window 2), Desktop (no window); system: kernel, idle, desktop{more}; on " 30
 wait-serial "[ INFO ] The Desktop has ended, and the system goes on: it is started again" 10
 wait-serial "[  OK  ] Started Desktop (program 10, /System/Apps/desktop.app, a program of the system; " 10
 wait-serial "[  OK  ] Started desktop icons (window 0)" 10
@@ -108,7 +108,7 @@ wait-log "notepad| title: Untitled - Notepad" 10
 # The Task Manager does not list a Desktop any more.
 key ctrl-shift-esc
 wait-serial "Started task manager (window 4)" 20
-wait-serial "taskmgr| programs: Command Prompt (window 1), Untitled - Notepad (window 3), Task Manager (window 4); system: kernel, idle, desktop; on " 20
+wait-serial "taskmgr| programs: Command Prompt (window 1), Untitled - Notepad (window 3), Task Manager (window 4); system: kernel, idle, desktop{more}; on " 20
 wait-idle
 shot p5-desktop-fault-goes-on
 

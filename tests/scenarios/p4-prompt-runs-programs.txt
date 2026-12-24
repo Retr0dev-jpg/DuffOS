@@ -62,7 +62,7 @@ line "test.app l"
 wait-serial "[  OK  ] Started self-test (program 16, /tmp/test.app; " 20
 key ctrl-shift-esc
 wait-serial "Started task manager (window 3)" 20
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), self-test (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window), self-test (no window); system: kernel, idle, desktop{more}; on Home - File Explorer (window 1); keyboard on List" 20
 key down
 key down
 key down
@@ -75,7 +75,7 @@ key delete
 wait-serial "[ INFO ] Ending self-test (program 16) at the request of the user" 10
 wait-serial "shell| test.app: was ended from outside" 20
 wait-log "[  OK  ] Stopped self-test (program 16; it was ended from outside; " 20
-wait-log "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on " 20
+wait-log "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop{more}; on " 20
 # The Task Manager goes; a click gives the prompt the keyboard again.
 key alt-f4
 wait-serial "desktop| window 3 closed" 10

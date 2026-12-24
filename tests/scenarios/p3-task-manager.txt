@@ -12,7 +12,7 @@ expect-serial "Started program manager (Notepad, File Explorer, Command Prompt, 
 # Ctrl+Shift+Esc opens it.
 key ctrl-shift-esc
 wait-serial "Started task manager (window 3)" 20
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Home - File Explorer (window 1); keyboard on List" 20
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Command Prompt (window 2), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop{more}; on Home - File Explorer (window 1); keyboard on List" 20
 # (The Task Manager measures once a second. The first time it finds itself, being
 # started; the pixel is a quarter along the bar of the processor, which is empty
 # there when the machine is at rest, and before the first time as well.)
@@ -60,7 +60,7 @@ wait-serial "[  OK  ] Stopped Command Prompt (program 8; it was ended from outsi
 wait-serial "[  OK  ] Stopped command prompt (window 2)" 10
 # (The desktop and the Task Manager both speak now, and either may be first.)
 wait-aside "desktop| window 2 closed" 10
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Task Manager (window 3); keyboard on List" 10
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop{more}; on Task Manager (window 3); keyboard on List" 10
 
 # A program with unsaved work is ended only after a question. It ends by
 # itself then, without asking again.
@@ -120,7 +120,7 @@ wait-serial "desktop| menu chose End task" 10
 wait-serial "[ INFO ] Ending command prompt (window 5) at the request of the user; it does not answer, so it is not asked" 10
 wait-serial "[  OK  ] Stopped command prompt (window 5)" 10
 wait-serial "desktop| window 5 closed" 10
-wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop; on Desktop (no window); keyboard on List" 10
+wait-serial "taskmgr| programs: Home - File Explorer (window 1), Task Manager (window 3), Desktop (no window); system: kernel, idle, desktop{more}; on Desktop (no window); keyboard on List" 10
 mouse-to 180 211
 mouse-click
 wait-serial "on Home - File Explorer (window 1); keyboard on List" 10
