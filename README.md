@@ -1579,7 +1579,7 @@ wrapped again at the new width.
 | Notifications | *Do not disturb*: what is told goes only to the list above the clock |
 | Date and time | the time from the network, on or off. With it off there are fields for the date and the time, and **Set** writes what they hold into the clock of the computer. The time zone: one from a list, or *Automatic*, which is the one the clock of the computer stands in |
 | Power | what the computer has of this: the battery, with how full it is, how long it lasts and how much it still holds of what it once did; the brightness of the screen; what the power button does, and closing the lid; the per cent beside the sign of the battery; the temperature. A computer on a desk has the line for the button only |
-| Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Play a test**, a tone at the left and one at the right |
+| Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Test**, a tone at the left and one at the right |
 
 Everything takes effect at once and is kept for the next start, in the
 registry, with two exceptions. The number of processors holds from the next
@@ -3391,17 +3391,18 @@ test fails, user space stays closed and the log says why.
   tables. One that does not answer half a second, three times, is given up,
   with a line in the log; the start does not wait for it any further.
 * **The battery, the heat and the brightness** (`kernel/src/acpi/devices/`,
-  `crates/aml/src/devices/`): found before the desktop comes, and looked after
-  by the task `power`. Batteries and the plug are read every 30 seconds, at once
-  and again after three when the firmware reports something, and every second at
-  3 % and below; the temperatures as often as the tables want it. Whoever wants
-  to know gets a copy of what was read last and never waits for a method. A
-  battery that gives nothing of use three times in a row has a line in the log
-  and no values, and holds warnings about the others up for a minute at most;
-  whether the computer runs from its plug is believed before what a battery says
-  of itself. The brightness goes to the nearest level of `_BCL`, by `_BCM`, and
-  `_BQC` is asked whether it is so; a screen that does not follow twice is left
-  alone. Nothing here was ever asked of a real computer.
+  `battery.rs`, `heat.rs` and `power.rs` in `crates/aml/src/`): found before the
+  desktop comes, and looked after by the task `power`. Batteries and the plug
+  are read every 30 seconds, at once and again after three when the firmware
+  reports something, and every second at 3 % and below; the temperatures as
+  often as the tables want it. Whoever wants to know gets a copy of what was
+  read last and never waits for a method. A battery that gives nothing of use
+  three times in a row has a line in the log and no values, and holds warnings
+  about the others up for a minute at most; whether the computer runs from its
+  plug is believed before what a battery says of itself. The brightness goes to
+  the nearest level of `_BCL`, by `_BCM`, and `_BQC` is asked whether it is so;
+  a screen that does not follow twice is left alone. Nothing here was ever asked
+  of a real computer.
 * **What those programs are kept from** (`crates/kcore/src/acpi_reach.rs`). They
   run with the rights of the kernel, and nobody here has seen those of a real
   computer. So the memory of the kernel and of the programs, the controllers of
@@ -3797,15 +3798,15 @@ Physical memory:
   window, a file that a program writes in one go) has pages of its own, and they
   are free again in the moment it is given back. The heap, where everything
   smaller goes, keeps what it has grown by, and uses it again.
-* The kernel image is about 3.6 MiB, the copy of the Command Prompt in it
+* The kernel image is about 4.3 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 456 MiB are free
   before the first program is started.
 * A program's memory is page frames of its own: the parts of its file,
   its stacks, what it asks for (the SDK takes it in pieces of 256 KiB), and
   its page tables. All of it goes back to the frame allocator when the
   program has ended; the Task Manager shows the count for each program.
-  The Desktop, which the system starts by itself, has about 1 MiB, a
-  File Explorer and a Command Prompt about 2 MiB together. With QEMU's
+  The Desktop, which the system starts by itself, has about 1.2 MiB, a
+  File Explorer and a Command Prompt about 3 MiB together. With QEMU's
   firmware DuffOS 0.6.0 needed 76 MiB of memory for those three at work,
   at 1280x800 (see [Known limitations](#known-limitations)).
 
@@ -4273,9 +4274,9 @@ without anybody. It undoes the boot in reverse, with a log line per step:
    restart, the firmware) uses for something else; then the events of the
    firmware, with how many there were (one of its methods that still runs is
    waited for, two seconds at most), and how often the battery and the
-   temperatures were read, if there are any; before a power-off the tables of
-   the firmware are asked how the chipset is switched off, and told that it will
-   be; the embedded controller;
+   temperatures were asked for, which is once where there are none; before a
+   power-off the tables of the firmware are asked how the chipset is switched
+   off, and told that it will be; the embedded controller;
 8. the memory keeper, with how many programs it had to end; the further
    processors, which are halted; the scheduler, the timer, the
    interrupts of the devices that had one, with how many each had, all
@@ -4322,6 +4323,7 @@ do with it`, and the shutdown waits for the answer.)
 [  OK  ] Stopped disk 0 (QEMU HARDDISK on AHCI port 0; write cache flushed, put on standby)
 [  OK  ] Stopped storage driver (1 disk)
 [  OK  ] Stopped ACPI events (0 since boot)
+[  OK  ] Stopped looking after the battery and the temperatures (read since boot: 1 and 1 times)
 [  OK  ] Stopped memory keeper (it had no program to end)
 [  OK  ] Stopped 3 further processors
 [  OK  ] Stopped scheduler (983 task switches since boot)
@@ -6236,12 +6238,13 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 
 * **Processors**: at most 64. All interrupts of devices go to the first one. Of
   the programs of the system only the PDF Viewer and Player have more than one
-  thread, and Notepad while it prints; each of the others runs on one processor
-  at a time. A program or a task is moved to any processor that is free, without
-  regard to which cores are fast and which are slow, or which two are threads of
-  one core. A processor with nothing to do is halted; nothing makes it use less
-  power beyond that, and nothing changes its speed. How much faster anything is
-  with several was not measured yet.
+  thread, Notepad while it prints, and Settings while it plays the test of the
+  sound; each of the others runs on one processor at a time. A program or a task
+  is moved to any processor that is free, without regard to which cores are fast
+  and which are slow, or which two are threads of one core. A processor with
+  nothing to do is halted; nothing makes it use less power beyond that, and
+  nothing changes its speed. How much faster anything is with several was not
+  measured yet.
 * **Who goes first**: the levels are strict. On a computer with one processor
   a program in front that never rests leaves the others 10 of every 500
   milliseconds. The user can give a program a low priority until it ends, and

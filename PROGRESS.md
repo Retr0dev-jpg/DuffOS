@@ -7114,7 +7114,7 @@ at the end of the phase, the latter on the user's own computer.
 
 ## What was built (phase 7, wave 5, first part)
 
-Eight steps, five of them left over from wave 4: 66 commits in `DuffOS` and 18
+Eight steps, six of them left over from wave 4: 66 commits in `DuffOS` and 18
 in `DuffOS Apps`, without those of the documents. They were made on four
 branches, each step was reviewed, and what the reviews found is below.
 
@@ -7412,8 +7412,9 @@ Run along the way, on the parts, and not again on the merged source:
 * **Every picture of the new scenarios was looked at**, in both languages, both
   themes, at 1280x800 and at 640x480.
 
-**The size of the kernel and the performance were not measured**, and will be
-at the end of the phase, the latter on the user's own computer.
+**The size of the plain kernel and the performance were not measured**, and will
+be at the end of the phase, the latter on the user's own computer. The kernels
+of the test builds say at their start that they are 4.4 MiB.
 
 ## Missing / open (phase 7, wave 5, first part)
 
