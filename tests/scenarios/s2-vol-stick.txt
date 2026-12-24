@@ -73,7 +73,7 @@ line "cp /samples/hello.app /samples/clock-2.0.0.duff /Volumes/Data; cd /Volumes
 wait-serial "shell| Hello from " 60
 wait-serial "shell? /Volumes/Data> " 60
 line "/System/Apps/installer.app clock-2.0.0.duff"
-wait-serial "installer| asks: Install Clock 2.0.0? Packages are not signed: nothing says who made this one. [Install | Cancel]" 30
+wait-serial "installer| asks: Install Clock 2.0.0? It is not signed: nothing says who made it. [Install | Cancel]" 30
 key ret
 wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 60
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10

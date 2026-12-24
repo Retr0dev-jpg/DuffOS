@@ -43,7 +43,8 @@ noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = 
 # Makes the package of a program that goes on the volume as one, and signs
 # packages.
 duffos-pack = { path = "../crates/pack", features = ["std", "sign"] }
-# The file that the secret half of a signing key is kept in.
+# The file that the secret half of a signing key is kept in, and how the
+# passwords of the users of a scenario are kept.
 duffos-secrets = { path = "../crates/secrets" }
 # Reads a catalogue before it is signed, the way DuffOS will.
 duffos-catalogue = { path = "../crates/catalogue" }
@@ -52,9 +53,8 @@ duffos-desk = { path = "../crates/desk" }
 # Installs the system onto the disks of the scenarios that start with the boot
 # manager, as the program for that does.
 duffos-setup = { path = "../crates/setup" }
-# The users of the computer of a scenario, and how their passwords are kept.
+# The users of the computer of a scenario.
 duffos-guard = { path = "../crates/guard" }
-duffos-secrets = { path = "../crates/secrets" }
 # Holds the texts of the system and its programs against their translations.
 duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the
