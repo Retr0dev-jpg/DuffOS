@@ -3,6 +3,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
+use duffos_lang::{t, tf, tr};
 use duffos_net::{State, words};
 
 use super::Command;
@@ -13,7 +14,8 @@ use crate::{Outcome, Shell};
 pub(super) const ARP: Command = Command {
     name: "arp",
     arguments: "[-a]",
-    summary: "list the machines heard on the cable",
+    summary: t!("list the machines heard on the cable"),
+    more: &[],
     run: arp,
 };
 
@@ -22,7 +24,7 @@ fn arp(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome 
         [] => {}
         [word] if word == "-a" || word == "/a" => {}
         [word, ..] => {
-            output.usage_error(format_args!("unexpected argument \"{word}\""));
+            output.unexpected(word);
             return Outcome::Continue;
         }
     }
@@ -33,16 +35,16 @@ fn arp(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome 
     }
     let neighbours = output.env().net_neighbours();
     if neighbours.is_empty() {
-        output.text("No machine on the cable has been heard from yet.\n");
+        output.line(tr("No machine on the cable has been heard from yet."));
         return Outcome::Continue;
     }
-    output.text(&format!("{:<17}{:<19}{}\n", "Address", "MAC address", "Heard"));
+    output.line(&format!("{:<17}{:<19}{}", tr("Address"), tr("MAC address"), tr("Heard")));
     for neighbour in neighbours {
-        output.text(&format!(
-            "{:<17}{:<19}{} ago\n",
+        output.line(&format!(
+            "{:<17}{:<19}{}",
             neighbour.address.to_string(),
             neighbour.mac.to_string(),
-            words::span(neighbour.age_seconds)
+            tf!("{time} ago", time = words::span_shown(neighbour.age_seconds))
         ));
     }
     Outcome::Continue

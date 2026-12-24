@@ -63,6 +63,7 @@ use duffos_net::{Ipv4, Status};
 use io::Io;
 use memory::{Memory, Room};
 use net::NetError;
+use output::About;
 use run::{Function, Leave, Request, Run, State, Switches};
 use stack::Stack;
 pub use vars::typed_path;
@@ -216,27 +217,6 @@ pub trait Env {
     fn net_sockets(&mut self) -> Result<Vec<SocketInfo>, NetError> {
         Err(NetError::NoNetwork)
     }
-
-    /// Opens a connection to a port of a machine. Answers a number that
-    /// names the connection to the three functions below.
-    fn net_connect(&mut self, _address: Ipv4, _port: u16, _timeout_ms: u64) -> Result<u32, NetError> {
-        Err(NetError::NoNetwork)
-    }
-
-    /// Sends bytes over a connection; answers how many were taken.
-    fn net_send(&mut self, _connection: u32, _bytes: &[u8], _timeout_ms: u64) -> Result<usize, NetError> {
-        Err(NetError::Closed)
-    }
-
-    /// Receives bytes from a connection. Zero says that the other side
-    /// has closed it and everything was read; [`NetError::TimedOut`] that
-    /// nothing came in time.
-    fn net_receive(&mut self, _connection: u32, _buffer: &mut [u8], _timeout_ms: u64) -> Result<usize, NetError> {
-        Err(NetError::Closed)
-    }
-
-    /// Closes a connection.
-    fn net_close(&mut self, _connection: u32) {}
 
     /// Lets this much time pass.
     fn wait_ms(&mut self, _milliseconds: u64) {}
@@ -479,7 +459,7 @@ impl Shell {
             words.extend_from_slice(arguments);
             match run.shell.resolve(name) {
                 Ok(path) => run.script(&path, &words, io),
-                Err(error) => Err(run.fail(io, format_args!("{name}: {error}"))),
+                Err(error) => Err(run.fail(io, &About(name, &error))),
             }
         })
     }

@@ -6,8 +6,9 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::{FsError, path};
+use duffos_lang::{Say, Speaker, Word, say, t, tf};
 
-use super::{Command, LINES_PER_CHECK, ended, stored_path};
+use super::{Command, More, LINES_PER_CHECK, ended, stored_path};
 use crate::Shell;
 use crate::options::{Options, Told, wrong};
 use crate::output::Output;
@@ -15,13 +16,19 @@ use crate::walk::{MAX_DEPTH, TOO_DEEP};
 
 pub(super) const RM: Command = Command {
     name: "rm",
-    arguments: "[-rf] <path>...",
-    summary: "remove files and empty folders (-r: also non-empty ones)
-  -r  remove folders with everything in them; at the prompt you are asked
-      whether you mean it
-  -f  do not ask, and say nothing about what is not there, or if there is
-      nothing to remove
-  What is removed is gone: it does not come to the Recycle Bin.",
+    arguments: t!("[-rf] <path>..."),
+    summary: t!("remove files and empty folders (-r: also non-empty ones)"),
+    more: &[
+        More::Option(
+            "-r",
+            t!("remove folders with everything in them; at the prompt you are asked whether you mean it"),
+        ),
+        More::Option(
+            "-f",
+            t!("do not ask, and say nothing about what is not there, or if there is nothing to remove"),
+        ),
+        More::Text(t!("What is removed is gone: it does not come to the Recycle Bin.")),
+    ],
     run: |shell, arguments, output| ended(rm(shell, arguments, output)),
 };
 
@@ -35,14 +42,14 @@ pub(super) enum RemoveError {
     TooDeep,
 }
 
-impl fmt::Display for RemoveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for RemoveError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            RemoveError::Fs(error) => error.fmt(f),
-            RemoveError::CurrentFolder => f.write_str("is the current folder"),
-            RemoveError::ContainsCurrentFolder => f.write_str("contains the current folder"),
-            RemoveError::NoName => f.write_str("it has to be called by its name"),
-            RemoveError::TooDeep => f.write_str(TOO_DEEP),
+            RemoveError::Fs(error) => error.say(to),
+            RemoveError::CurrentFolder => say!(to, "is the current folder"),
+            RemoveError::ContainsCurrentFolder => say!(to, "contains the current folder"),
+            RemoveError::NoName => say!(to, "it has to be called by its name"),
+            RemoveError::TooDeep => TOO_DEEP.say(to),
         }
     }
 }
@@ -144,7 +151,7 @@ fn remove(shell: &Shell, output: &mut Output<'_>, shown: &str, way: &Way) -> Res
         if way.recursive {
             let asks = !way.force && output.can_ask();
             let is_empty = asks && output.env().list(&path).is_ok_and(|entries| entries.is_empty());
-            if asks && !is_empty && !output.ask(format_args!("remove \"{shown}\" with everything in it?")) {
+            if asks && !is_empty && !output.ask(&tf!("remove \"{path}\" with everything in it?", path = shown)) {
                 return Ok(());
             }
             return remove_tree(output, &path);
@@ -169,14 +176,14 @@ fn rm(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
     // A script can have a list of files that is empty: with -f that is not
     // worth a word either.
     if options.words.is_empty() && !way.force {
-        return Err(wrong(output, "missing path"));
+        return Err(wrong(output, &Word(t!("missing path"))));
     }
     for target in options.words {
         if output.stopped() {
             break;
         }
         if let Err((subject, error)) = remove(shell, output, target, &way) {
-            output.error(&subject, error);
+            output.error(&subject, &error);
         }
     }
     Ok(())

@@ -3,17 +3,20 @@
 use alloc::string::String;
 
 use duffos_fs::{FsError, WriteMode};
+use duffos_lang::{Word, t};
 
-use super::{Command, ended};
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::options::{Options, Told, wrong};
 use crate::output::Output;
 
 pub(super) const TOUCH: Command = Command {
     name: "touch",
-    arguments: "[-c] <file>...",
-    summary: "make empty files; one that is there gets the time of now
-  -c  make no files",
+    arguments: t!("[-c] <file>..."),
+    summary: t!("make empty files; one that is there gets the time of now"),
+    more: &[
+        More::Option("-c", t!("make no files")),
+    ],
     run: |shell, arguments, output| ended(touch(shell, arguments, output)),
 };
 
@@ -24,7 +27,7 @@ fn touch(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
         only_old = true;
     }
     if options.words.is_empty() {
-        return Err(wrong(output, "missing file name"));
+        return Err(wrong(output, &Word(t!("missing file name"))));
     }
     for name in options.words {
         // Adding nothing to a file is a change all the same: the volume
@@ -35,7 +38,7 @@ fn touch(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
             _ => output.env().write(&path, &[], WriteMode::Append),
         });
         if let Err(error) = touched {
-            output.error(name, error);
+            output.error(name, &error);
         }
     }
     Ok(())

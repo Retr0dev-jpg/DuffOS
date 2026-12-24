@@ -6,8 +6,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::FsError;
+use duffos_lang::{Word, t, tr};
 
-use super::{Command, LINES_PER_CHECK, ended};
+use super::{Command, More, LINES_PER_CHECK, ended};
 use crate::Shell;
 use crate::glob::Letters;
 use crate::input::{self, GIVEN, Input, write_line};
@@ -19,28 +20,33 @@ use crate::walk::Walk;
 
 pub(super) const GREP: Command = Command {
     name: "grep",
-    arguments: "[-ivnrlc] <pattern> [file]...",
-    summary: "print the lines that a pattern fits
-  -i          large and small letters are the same
-  -v          the lines that it does not fit
-  -n          with the numbers of the lines
-  -r          look through all files in a folder, and in those in it
-  -l, -L      only the names of the files with such lines, or without
-  -c          only how many such lines there are
-  -o          only what fits, each on a line of its own
-  -q          print nothing: how the command ends is the answer
-  -w, -x      a whole word, or a whole line, has to fit
-  -F, -E      the pattern is only text; or +, ? | ( ) { } mean something
-              without a \\ in front of them
-  -e <pattern>  one of several; also for one that begins with a -
-  -A, -B, -C <count>  so many lines behind it, before it, or both too
-  -m <count>  stop after so many lines
-  -h, -H      never print the names of the files, or always
-  -s          say nothing about files that cannot be read
-  . is any character, a* any number of a, ^ the beginning and $ the end of a
-  line, [a-z] one of these, \\w a letter or digit, \\b the end of a word.
-  It ends well if there was such a line, with 1 if not, with 2 if something
-  was wrong.",
+    arguments: t!("[-ivnrlc] <pattern> [file]..."),
+    summary: t!("print the lines that a pattern fits"),
+    more: &[
+        More::Option("-i", t!("large and small letters are the same")),
+        More::Option("-v", t!("the lines that it does not fit")),
+        More::Option("-n", t!("with the numbers of the lines")),
+        More::Option("-r", t!("look through all files in a folder, and in those in it")),
+        More::Option("-l, -L", t!("only the names of the files with such lines, or without")),
+        More::Option("-c", t!("only how many such lines there are")),
+        More::Option("-o", t!("only what fits, each on a line of its own")),
+        More::Option("-q", t!("print nothing: how the command ends is the answer")),
+        More::Option("-w, -x", t!("a whole word, or a whole line, has to fit")),
+        More::Option(
+            "-F, -E",
+            t!("the pattern is only text; or +, ? | ( ) { } mean something without a \\ in front of them"),
+        ),
+        More::Option(t!("-e <pattern>"), t!("one of several; also for one that begins with a -")),
+        More::Option(t!("-A, -B, -C <count>"), t!("so many lines behind it, before it, or both too")),
+        More::Option(t!("-m <count>"), t!("stop after so many lines")),
+        More::Option("-h, -H", t!("never print the names of the files, or always")),
+        More::Option("-s", t!("say nothing about files that cannot be read")),
+        More::Text(t!(
+            ". is any character, a* any number of a, ^ the beginning and $ the end of a line, [a-z] one of these, \
+             \\w a letter or digit, \\b the end of a word."
+        )),
+        More::Text(t!("It ends well if there was such a line, with 1 if not, with 2 if something was wrong.")),
+    ],
     run: |shell, arguments, output| ended(grep(shell, arguments, output)),
 };
 
@@ -133,12 +139,12 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     let mut files = options.words;
     if patterns.is_empty() {
         if files.is_empty() {
-            return Err(wrong(output, "missing pattern"));
+            return Err(wrong(output, &Word(t!("missing pattern"))));
         }
         patterns.push(files.remove(0));
     }
     let regex = Regex::new(&patterns, way, letters, around).map_err(|error| {
-        output.failure(error);
+        output.failure(&error);
         output.set_status(WRONG_CALL);
         Told
     })?;
@@ -177,7 +183,7 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
                     continue;
                 }
                 Err(error) => {
-                    output.error(name, error);
+                    output.error(name, &error);
                     continue;
                 }
             };
@@ -188,7 +194,7 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
                 }
                 match Input::open(shell, &thing.path(), output) {
                     Ok(input) => found |= search.file(shell, input, &thing.shown(), output)?,
-                    Err(error) => output.error(&thing.shown(), error),
+                    Err(error) => output.error(&thing.shown(), &error),
                 }
                 if found && shown == Shown::Nothing {
                     break;
@@ -202,8 +208,8 @@ fn grep(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
                 found |= search.file(shell, input, shown, output)?;
             }
             Err(_) if silent => trouble = true,
-            Err(FsError::IsAFolder) => output.error(name, "is a folder (-r looks through all files in it)"),
-            Err(error) => output.error(name, error),
+            Err(FsError::IsAFolder) => output.error(name, &Word(t!("is a folder (-r looks through all files in it)"))),
+            Err(error) => output.error(name, &error),
         }
     }
     trouble |= output.status() != 0;
@@ -304,7 +310,8 @@ impl Search {
                 return Ok(shown);
             }
             Shown::Lines | Shown::Matches if binary && count > 0 => {
-                output.remark(&format!("grep: {name}: it is no text, but there is what you look for\n"));
+                let why = tr("it is no text, but there is what you look for");
+                output.remark(&format!("grep: {name}: {why}\n"));
             }
             _ => {}
         }
@@ -364,7 +371,7 @@ impl Before {
             drop(self.room.split(first.len() + size_of::<Vec<u8>>()));
         }
         if !self.room.take(line.len() + size_of::<Vec<u8>>()) {
-            return Err(failed(output, "-B", NO_MEMORY));
+            return Err(failed(output, "-B", &NO_MEMORY));
         }
         self.lines.push_back((number, line));
         Ok(())

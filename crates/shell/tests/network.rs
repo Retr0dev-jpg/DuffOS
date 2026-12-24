@@ -69,20 +69,9 @@ struct Lab {
     pinged: Vec<(Ipv4, u16)>,
     neighbours: Vec<Neighbour>,
     sockets: Vec<SocketInfo>,
-    /// What connecting comes to.
-    connect: Result<(), NetError>,
-    connected_to: Vec<(Ipv4, u16)>,
-    /// What the server sends, piece by piece; after the last piece it
-    /// closes the connection.
-    pieces: VecDeque<Result<Vec<u8>, NetError>>,
-    /// What was sent to the server.
-    sent: Vec<u8>,
-    closed: Vec<u32>,
     files: BTreeMap<String, Vec<u8>>,
     /// The programs that were started, with their words.
     started: Vec<String>,
-    /// Whether writing to a file fails.
-    disk_full: bool,
     waited_ms: u64,
     now_ms: u64,
     /// How many more times `interrupted` answers "no" before it answers
@@ -103,14 +92,8 @@ impl Lab {
             pinged: Vec::new(),
             neighbours: Vec::new(),
             sockets: Vec::new(),
-            connect: Ok(()),
-            connected_to: Vec::new(),
-            pieces: VecDeque::new(),
-            sent: Vec::new(),
-            closed: Vec::new(),
             files: BTreeMap::new(),
             started: Vec::new(),
-            disk_full: false,
             waited_ms: 0,
             now_ms: 0,
             interrupt_after: None,
@@ -124,11 +107,6 @@ impl Lab {
         let shown = std::mem::take(&mut self.screen);
         assert!(shown.is_empty() || shown.ends_with('\n'), "{line:?} left the terminal in the middle of a line");
         shown
-    }
-
-    /// The server answers with these pieces, then closes.
-    fn serves(&mut self, pieces: &[&str]) {
-        self.pieces = pieces.iter().map(|piece| Ok(piece.as_bytes().to_vec())).collect();
     }
 }
 
@@ -178,9 +156,6 @@ impl Env for Lab {
     }
 
     fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-        if self.disk_full && !data.is_empty() {
-            return Err(FsError::NoSpace);
-        }
         let file = self.files.entry(path.into()).or_default();
         if mode == WriteMode::Replace {
             file.clear();
@@ -284,49 +259,6 @@ impl Env for Lab {
         Ok(self.sockets.clone())
     }
 
-    fn net_connect(&mut self, address: Ipv4, port: u16, _: u64) -> Result<u32, NetError> {
-        self.connect.clone()?;
-        self.connected_to.push((address, port));
-        Ok(7)
-    }
-
-    fn net_send(&mut self, connection: u32, bytes: &[u8], _: u64) -> Result<usize, NetError> {
-        assert_eq!(connection, 7);
-        // Takes a part, as a connection may.
-        let taken = bytes.len().min(16);
-        self.sent.extend_from_slice(&bytes[..taken]);
-        Ok(taken)
-    }
-
-    fn net_receive(&mut self, connection: u32, buffer: &mut [u8], timeout_ms: u64) -> Result<usize, NetError> {
-        assert_eq!(connection, 7);
-        match self.pieces.pop_front() {
-            None => Ok(0),
-            Some(Err(error)) => {
-                if error == NetError::TimedOut {
-                    self.waited_ms += timeout_ms;
-                    self.now_ms += timeout_ms;
-                    // Silent from here on.
-                    self.pieces.push_front(Err(NetError::TimedOut));
-                }
-                Err(error)
-            }
-            Some(Ok(piece)) => {
-                self.now_ms += 125;
-                let taken = piece.len().min(buffer.len());
-                buffer[..taken].copy_from_slice(&piece[..taken]);
-                if taken < piece.len() {
-                    self.pieces.push_front(Ok(piece[taken..].to_vec()));
-                }
-                Ok(taken)
-            }
-        }
-    }
-
-    fn net_close(&mut self, connection: u32) {
-        self.closed.push(connection);
-    }
-
     fn wait_ms(&mut self, milliseconds: u64) {
         self.waited_ms += milliseconds;
         self.now_ms += milliseconds;
@@ -348,15 +280,14 @@ fn every_command_says_when_there_is_no_adapter() {
     assert_eq!(lab.run("nslookup files.lab"), format!("nslookup: {none}"));
     assert_eq!(lab.run("arp"), format!("arp: {none}"));
     assert_eq!(lab.run("netstat"), format!("netstat: {none}"));
-    assert_eq!(lab.run("curl http://files.lab/"), format!("curl: {none}"));
-    assert!(lab.pinged.is_empty() && lab.connected_to.is_empty());
+    assert!(lab.pinged.is_empty());
 }
 
 #[test]
 fn in_safe_mode_the_commands_say_why_there_is_no_network() {
     let mut lab = Lab::new(Status { safe_mode: true, ..Status::default() });
     assert_eq!(lab.run("ipconfig /all"), "The network is not started in safe mode.\n");
-    for command in ["ipconfig /renew", "ping 10.77.0.1", "nslookup files.lab", "arp", "netstat", "curl http://files.lab/"] {
+    for command in ["ipconfig /renew", "ping 10.77.0.1", "nslookup files.lab", "arp", "netstat"] {
         let name = command.split(' ').next().unwrap();
         assert_eq!(lab.run(command), format!("{name}: The network is not started in safe mode\n"));
     }
@@ -391,7 +322,7 @@ fn without_a_cable_or_an_address_nothing_is_sent() {
     status.state = State::NoAddress;
     status.link.up = true;
     let mut lab = Lab::new(status);
-    assert_eq!(lab.run("curl http://10.77.0.80/"), "curl: The computer has no address on the network yet\n");
+    assert_eq!(lab.run("ping 10.77.0.80"), "ping: The computer has no address on the network yet\n");
     let shown = lab.run("ipconfig");
     assert!(shown.contains("State             no address yet: a DHCP server is being asked\n"), "{shown}");
     lab.status.released = true;
@@ -637,184 +568,25 @@ fn netstat_lists_the_sockets() {
 }
 
 #[test]
-fn curl_prints_what_a_server_sends() {
-    let mut lab = Lab::new(connected());
-    lab.names.insert("files.lab", Ok(vec![SERVER]));
-    // The head comes in two pieces, and the body begins in the second.
-    lab.serves(&["HTTP/1.1 200 OK\r\nContent-Le", "ngth: 12\r\n\r\nhello ", "world\n", "what follows is not the body"]);
-    assert_eq!(lab.run("curl http://files.lab/hello.txt"), "hello world\n");
-    assert_eq!(lab.connected_to, [(SERVER, 80)]);
-    let request = String::from_utf8(std::mem::take(&mut lab.sent)).unwrap();
-    assert!(request.starts_with("GET /hello.txt HTTP/1.1\r\nHost: files.lab\r\n"), "{request}");
-    assert!(request.contains("\r\nUser-Agent: curl (DuffOS "), "{request}");
-    assert!(request.ends_with("\r\nConnection: close\r\n\r\n"), "{request}");
-    assert_eq!(lab.closed, [7]);
-
-    // By its numbers and with a port; "http://" may be left out; a body
-    // that does not end with a line gets one in the terminal.
-    lab.serves(&["HTTP/1.0 200 OK\r\n\r\nuntil the server closes"]);
-    assert_eq!(lab.run("curl 10.77.0.80:8080/"), "until the server closes\n");
-    assert_eq!(lab.connected_to.last(), Some(&(SERVER, 8080)));
-
-    lab.serves(&["HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nin ch\r\n5\r\nunks\n\r\n0\r\n\r\n"]);
-    assert_eq!(lab.run("curl http://files.lab/"), "in chunks\n");
-}
-
-#[test]
-fn curl_says_what_a_server_answers_that_is_not_the_page() {
-    let mut lab = Lab::new(connected());
-    lab.names.insert("files.lab", Ok(vec![SERVER]));
-    lab.serves(&["HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n\r\nnot here\n"]);
-    assert_eq!(lab.run("curl http://files.lab/none"), "curl: files.lab: the server answered 404 Not Found\n");
-    lab.serves(&["HTTP/1.1 301 Moved Permanently\r\nLocation: https://files.lab/new\r\nContent-Length: 0\r\n\r\n"]);
-    assert_eq!(
-        lab.run("curl http://files.lab/old"),
-        "curl: https://files.lab/new: an encrypted connection needs the program curl.app, which is not in \
-         /System/Apps\n"
-    );
-    lab.serves(&["SSH-2.0-OpenSSH\r\n"]);
-    assert_eq!(
-        lab.run("curl http://files.lab:22/"),
-        "curl: files.lab:22: what the server sent is not the answer of a web server\n"
-    );
-    lab.serves(&[]);
-    assert_eq!(
-        lab.run("curl http://files.lab/"),
-        "curl: files.lab: the server closed the connection before the answer was whole\n"
-    );
-    lab.serves(&["HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nonly this"]);
-    assert_eq!(
-        lab.run("curl http://files.lab/"),
-        "only this\ncurl: files.lab: the server closed the connection before the answer was whole\n"
-    );
-    assert_eq!(lab.closed.len(), 5);
-}
-
-#[test]
-fn curl_does_no_https_without_its_program_and_says_so() {
-    let mut lab = Lab::new(connected());
-    assert_eq!(
-        lab.run("curl https://files.lab/"),
-        "curl: https://files.lab/: an encrypted connection needs the program curl.app, which is not in /System/Apps\n"
-    );
-    assert_eq!(
-        lab.run("curl ftp://files.lab/"),
-        "curl: ftp://files.lab/: only addresses that begin with http:// or https:// can be fetched\n"
-    );
-    assert!(lab.connected_to.is_empty());
-    assert_eq!(lab.run("curl"), "curl: missing address (usage: curl [-I] [-C] [-o <file>] <address>)\n");
-    assert_eq!(
-        lab.run("curl -o"),
-        "curl: -o takes the name of a file, once (usage: curl [-I] [-C] [-o <file>] <address>)\n"
-    );
-    assert!(lab.run("curl http://a.lab/ http://b.lab/").starts_with("curl: unexpected argument \"http://b.lab/\""));
-}
-
-#[test]
-fn curl_says_why_it_reached_no_server() {
-    let mut lab = Lab::new(connected());
-    assert_eq!(lab.run("curl http://nowhere.lab/"), "curl: nowhere.lab: no computer of that name is known\n");
-    lab.connect = Err(NetError::Refused);
-    assert_eq!(
-        lab.run("curl http://10.77.0.80:81/"),
-        "curl: 10.77.0.80:81: the other computer refused the connection\n"
-    );
-    lab.connect = Err(NetError::TimedOut);
-    assert_eq!(lab.run("curl http://10.77.0.80/"), "curl: 10.77.0.80: the server does not answer\n");
-    assert!(lab.closed.is_empty());
-}
-
-#[test]
-fn curl_writes_a_file() {
-    let mut lab = Lab::new(connected());
-    lab.names.insert("files.lab", Ok(vec![SERVER]));
-    lab.files.insert("/page.txt".into(), b"what was there before".to_vec());
-    lab.serves(&["HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nhello ", "world\n"]);
-    assert_eq!(
-        lab.run("curl -o page.txt http://files.lab/hello.txt"),
-        "Wrote 12 bytes to page.txt in 250 ms (48 bytes/s).\n"
-    );
-    assert_eq!(lab.files["/page.txt"], b"hello world\n");
-
-    // An answer that is not the page leaves the file as it was.
-    lab.serves(&["HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"]);
-    assert_eq!(
-        lab.run("curl http://files.lab/none -o page.txt"),
-        "curl: files.lab: the server answered 404 Not Found\n"
-    );
-    assert_eq!(lab.files["/page.txt"], b"hello world\n");
-
-    // What is cut short does not take the place of what is there, and is gone
-    // on with: the server says by a tag that it still has the same.
-    let head = "HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: 18\r\n\r\n";
-    lab.serves(&[head, "only this"]);
-    assert_eq!(
-        lab.run("curl -o page.txt http://files.lab/long"),
-        "curl: files.lab: the server closed the connection before the answer was whole; page.txt.part holds the \
-         first 9 bytes, and curl -C goes on from there\n"
-    );
-    assert_eq!(lab.files["/page.txt"], b"hello world\n");
-    assert_eq!(lab.files["/page.txt.part"], b"only this");
-    lab.sent.clear();
-    lab.serves(&[
-        "HTTP/1.1 206 Partial Content\r\nETag: \"1\"\r\nContent-Range: bytes 9-17/18\r\nContent-Length: 9\r\n\r\n",
-        ", but all",
-    ]);
-    assert_eq!(
-        lab.run("curl -C -o page.txt http://files.lab/long"),
-        "Wrote 18 bytes to page.txt in 250 ms (36 bytes/s); the first 9 bytes were there already.\n"
-    );
-    let request = String::from_utf8(std::mem::take(&mut lab.sent)).unwrap();
-    assert!(request.contains("\r\nRange: bytes=9-\r\nIf-Range: \"1\"\r\n"), "{request}");
-    assert_eq!(lab.files["/page.txt"], b"only this, but all");
-    assert_eq!(lab.files.len(), 1, "{:?}", lab.files);
-
-    lab.disk_full = true;
-    lab.serves(&["HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"]);
-    assert_eq!(
-        lab.run("curl -o full.txt http://files.lab/hello.txt"),
-        format!("curl: the file cannot be written ({})\n", FsError::NoSpace)
-    );
-    assert_eq!(lab.files.len(), 1, "{:?}", lab.files);
-}
-
-#[test]
-fn curl_stops_on_ctrl_c_and_when_the_server_falls_silent() {
-    let mut lab = Lab::new(connected());
-    let silent = || {
-        VecDeque::from([
-            Ok(b"HTTP/1.1 200 OK\r\nETag: \"1\"\r\nContent-Length: 100\r\n\r\nthe first part".to_vec()),
-            Err(NetError::TimedOut),
-        ])
-    };
-    lab.pieces = silent();
-    assert_eq!(
-        lab.run("curl -o part.txt http://10.77.0.80/slow"),
-        "curl: 10.77.0.80: the server sent nothing for 30 s; part.txt.part holds the first 14 bytes, and curl -C \
-         goes on from there\n"
-    );
-    assert_eq!(lab.files["/part.txt.part"], b"the first part");
-    assert_eq!(lab.waited_ms, 30_000);
-
-    lab.pieces = silent();
-    lab.interrupt_after = Some(4);
-    assert_eq!(
-        lab.run("curl -o part.txt http://10.77.0.80/slow"),
-        "curl: stopped; part.txt.part holds the first 14 bytes, and curl -C goes on from there\n^C\n"
-    );
-    // The system itself can end a wait for Ctrl+C.
-    lab.pieces = VecDeque::from([Err(NetError::Interrupted)]);
-    lab.interrupt_after = Some(0);
-    assert_eq!(lab.run("curl http://10.77.0.80/slow"), "^C\n");
-    assert_eq!(lab.closed, [7, 7, 7]);
-}
-
-#[test]
-fn curl_is_a_program_where_there_is_one() {
+fn curl_is_a_program() {
     let mut lab = Lab::new(connected());
     lab.files.insert("/System/Apps/curl.app".into(), Vec::new());
     // How it ended the program has said itself; whoever asks gets the number.
     assert_eq!(lab.run("curl -o \"a b\" http://10.77.0.80/; echo $?"), "1\n");
-    assert_eq!(lab.started, [r#"/System/Apps/curl.app ["-o", "a b", "http://10.77.0.80/"] in /"#]);
-    assert!(lab.connected_to.is_empty());
+    // What is wrong with the words is for the program to say as well.
+    assert_eq!(lab.run("curl"), "");
+    assert_eq!(
+        lab.started,
+        [r#"/System/Apps/curl.app ["-o", "a b", "http://10.77.0.80/"] in /"#, "/System/Apps/curl.app [] in /"]
+    );
+}
+
+#[test]
+fn curl_says_when_its_program_is_not_there() {
+    let mut lab = Lab::new(connected());
+    assert_eq!(
+        lab.run("curl http://files.lab/; echo $?"),
+        "curl: /System/Apps/curl.app: the program that does this is not on this computer\n1\n"
+    );
+    assert!(lab.started.is_empty());
 }

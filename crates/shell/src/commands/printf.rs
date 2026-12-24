@@ -4,7 +4,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::{Command, ended};
+use duffos_lang::{Plain, Word, said, t};
+
+use super::{Command, More, ended};
 use crate::arith;
 use crate::decimal::Decimal;
 use crate::input::PIECE_BYTES;
@@ -13,17 +15,23 @@ use crate::output::Output;
 
 pub(super) const PRINTF: Command = Command {
     name: "printf",
-    arguments: "<form> [word]...",
-    summary: "print words in a form: printf '%s is %d\\n' x 5
-  %s  a word as it is          %b  a word in which \\n and so on count too
-  %d  a whole number           %x, %X, %o  hexadecimal, octal
-  %f  a number with a point    %c  the first letter of a word
-  %%  a percent sign
-  Behind the % can stand how long it has to be: %5d, with zeros in front
-  %05d, on the left %-5s; and how many places or letters: %.2f, %.3s. A *
-  takes that from the next word. If more words are there, the form is used
-  again. \\n is a new line, \\t a tab, \\\\ a \\, \\x41 and \\101 are an A,
-  \\c is the end.",
+    arguments: t!("<form> [word]..."),
+    summary: t!("print words in a form: printf '%s is %d\\n' x 5"),
+    more: &[
+        More::Option("%s", t!("a word as it is")),
+        More::Option("%b", t!("a word in which \\n and so on count too")),
+        More::Option("%d", t!("a whole number")),
+        More::Option("%x, %X, %o", t!("hexadecimal, octal")),
+        More::Option("%f", t!("a number with a point")),
+        More::Option("%c", t!("the first letter of a word")),
+        More::Option("%%", t!("a percent sign")),
+        More::Text(t!(
+            "Behind the % can stand how long it has to be: %5d, with zeros in front %05d, on the left %-5s; and \
+             how many places or letters: %.2f, %.3s. A * takes that from the next word. If more words are there, \
+             the form is used again."
+        )),
+        More::Text(t!("\\n is a new line, \\t a tab, \\\\ a \\, \\x41 and \\101 are an A, \\c is the end.")),
+    ],
     run: |_, arguments, output| ended(printf(arguments, output)),
 };
 
@@ -261,7 +269,7 @@ fn printf(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
                 arguments = rest;
                 form.as_str()
             }
-            None => return Err(wrong(output, "missing form")),
+            None => return Err(wrong(output, &Word(t!("missing form")))),
         },
     };
     let all: Vec<&str> = arguments.iter().map(String::as_str).collect();
@@ -295,7 +303,7 @@ fn print_once(form: &str, words: &mut Words<'_>, output: &mut Output<'_>) -> Res
         }
         let Some((form, behind)) = read_form(&behind[1..], words) else {
             output.bytes(&to);
-            return Err(wrong(output, format_args!("no word is made longer than {MAX_WIDTH} characters")));
+            return Err(wrong(output, &said!("no word is made longer than {max_width} characters", max_width = Plain(MAX_WIDTH))));
         };
         let mut signs = behind.chars();
         let kind = signs.next();
@@ -325,16 +333,16 @@ fn print_once(form: &str, words: &mut Words<'_>, output: &mut Output<'_>) -> Res
                 if !is_number {
                     // What comes in front of it stands there already.
                     output.bytes(&core::mem::take(&mut to));
-                    output.error(word, "is no number of this kind");
+                    output.error(word, &Word(t!("is no number of this kind")));
                 }
             }
             Some(kind) => {
                 output.bytes(&to);
-                return Err(wrong(output, format_args!("%{kind} is not known here")));
+                return Err(wrong(output, &said!("%{kind} is not known here", kind = Plain(kind))));
             }
             None => {
                 output.bytes(&to);
-                return Err(wrong(output, "nothing stands behind the last %"));
+                return Err(wrong(output, &Word(t!("nothing stands behind the last %"))));
             }
         }
     }

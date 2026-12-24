@@ -16,22 +16,27 @@ use duffos_explorer::names;
 use duffos_explorer::ops::{self, Halt};
 use duffos_explorer::Files;
 use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_lang::{Plain, Word, said, t, tf};
 
 use super::rm::has_no_name;
-use super::{Command, ended, stored_path};
+use super::{Command, More, ended, stored_path};
 use crate::Shell;
 use crate::options::{Options, Told, failed, wrong};
 use crate::output::Output;
 
 pub(super) const CP: Command = Command {
     name: "cp",
-    arguments: "[-rinv] <path>... <to>",
-    summary: "copy files (-r: also folders with everything in them)
-  If the last path is a folder, the copies go into it. A file that is there
-  already is replaced.
-  -r  copy folders too; what is in one that is there already is added to it
-  -i  ask before a file is replaced        -n  replace none
-  -v  print what is copied",
+    arguments: t!("[-rinv] <path>... <to>"),
+    summary: t!("copy files (-r: also folders with everything in them)"),
+    more: &[
+        More::Text(t!(
+            "If the last path is a folder, the copies go into it. A file that is there already is replaced."
+        )),
+        More::Option("-r", t!("copy folders too; what is in one that is there already is added to it")),
+        More::Option("-i", t!("ask before a file is replaced")),
+        More::Option("-n", t!("replace none")),
+        More::Option("-v", t!("print what is copied")),
+    ],
     run: |shell, arguments, output| ended(cp(shell, arguments, output)),
 };
 
@@ -100,26 +105,26 @@ pub(super) fn read_wish<'a>(
     }
     let mut sources = options.words;
     let Some(to) = sources.pop() else {
-        return Err(wrong(output, "missing path"));
+        return Err(wrong(output, &Word(t!("missing path"))));
     };
     if sources.is_empty() {
-        return Err(wrong(output, format_args!("missing the path that \"{to}\" is to go to")));
+        return Err(wrong(output, &said!("missing the path that \"{to}\" is to go to", to = Plain(to))));
     }
-    let path = shell.resolve(to).map_err(|error| failed(output, to, error))?;
+    let path = shell.resolve(to).map_err(|error| failed(output, to, &error))?;
     let name = String::from(path::file_name(&path).unwrap_or_default());
     // Only as they are stored do two paths say whether one of the things is
     // in the other.
     let (path, is_folder) = match stored_path(output.env(), &path) {
         Ok((path, true)) => (path, true),
         Ok((_, false)) if sources.len() == 1 && !to.ends_with(path::SEPARATOR) => (path, false),
-        Ok(_) => return Err(failed(output, to, FsError::NotAFolder)),
+        Ok(_) => return Err(failed(output, to, &FsError::NotAFolder)),
         Err(FsError::NotFound) if sources.len() == 1 => match stored_path(output.env(), path::parent(&path)) {
             Ok((folder, true)) => (path::join(&folder, &name), false),
             // Otherwise it would seem as if what is to go there was missing.
-            Ok(_) => return Err(failed(output, to, FsError::NotAFolder)),
-            Err(error) => return Err(failed(output, to, error)),
+            Ok(_) => return Err(failed(output, to, &FsError::NotAFolder)),
+            Err(error) => return Err(failed(output, to, &error)),
         },
-        Err(error) => return Err(failed(output, to, error)),
+        Err(error) => return Err(failed(output, to, &error)),
     };
     Ok(Wish {
         sources,
@@ -141,7 +146,7 @@ impl Destination<'_> {
     /// nowhere, it has been told why.
     pub fn way(&self, shell: &Shell, shown: &str, output: &mut Output<'_>) -> Result<Way, Told> {
         let found = shell.resolve(shown).and_then(|path| stored_path(output.env(), &path));
-        let (from, is_folder) = found.map_err(|error| failed(output, shown, error))?;
+        let (from, is_folder) = found.map_err(|error| failed(output, shown, &error))?;
         // "folder/." is what is in the folder.
         let only_inside = has_no_name(shown);
         let (to, to_shown) = match path::file_name(&from) {
@@ -154,12 +159,12 @@ impl Destination<'_> {
         // Both ways to write a path say that it is a folder.
         let is_meant_as_folder = has_no_name(self.shown) || self.shown.ends_with(path::SEPARATOR) && !is_folder;
         if !self.is_folder && is_meant_as_folder {
-            return Err(failed(output, self.shown, FsError::NotFound));
+            return Err(failed(output, self.shown, &FsError::NotFound));
         }
         let there = match output.env().metadata(&to) {
             Ok(entry) => Some(entry),
             Err(FsError::NotFound) => None,
-            Err(error) => return Err(failed(output, &to_shown, error)),
+            Err(error) => return Err(failed(output, &to_shown, &error)),
         };
         let is_the_same = there.is_some() && stored_path(output.env(), &to).is_ok_and(|(path, _)| path == from);
         Ok(Way {
@@ -180,7 +185,7 @@ impl Wish<'_> {
         if self.replace == Replace::No || !self.to.taken.contains(&way.to.to_lowercase()) {
             return Ok(());
         }
-        Err(failed(output, shown, format_args!("something else has just become {}", way.to_shown)))
+        Err(failed(output, shown, &said!("something else has just become {path}", path = Plain(&way.to_shown))))
     }
 
     /// Remembers what has got to its place.
@@ -194,7 +199,7 @@ pub(super) fn may_replace(replace: Replace, to: &str, output: &mut Output<'_>) -
     match replace {
         Replace::Yes => true,
         Replace::No => false,
-        Replace::Ask => output.ask(format_args!("replace \"{to}\"?")),
+        Replace::Ask => output.ask(&tf!("replace \"{path}\"?", path = to)),
     }
 }
 
@@ -202,9 +207,9 @@ pub(super) fn may_replace(replace: Replace, to: &str, output: &mut Output<'_>) -
 /// words.
 fn tell(shown: &str, to: &str, halt: Halt, output: &mut Output<'_>) -> Told {
     match halt {
-        Halt::Error(FsError::InvalidName) => output.error(to, FsError::InvalidName),
-        Halt::Error(FsError::IntoItself) => output.error(shown, "a folder cannot be copied into itself"),
-        Halt::Error(error) => output.error(shown, error),
+        Halt::Error(FsError::InvalidName) => output.error(to, &FsError::InvalidName),
+        Halt::Error(FsError::IntoItself) => output.error(shown, &Word(t!("a folder cannot be copied into itself"))),
+        Halt::Error(error) => output.error(shown, &error),
         Halt::Stopped => {}
     }
     Told
@@ -284,13 +289,13 @@ fn cp(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
 fn copy(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output<'_>) -> Result<(), Told> {
     let way = wish.to.way(shell, shown, output)?;
     if way.is_folder && !wish.recursive {
-        return Err(failed(output, shown, "is a folder (-r copies it with everything in it)"));
+        return Err(failed(output, shown, &Word(t!("is a folder (-r copies it with everything in it)"))));
     }
     if way.is_the_same && wish.replace == Replace::No {
         return Ok(());
     }
     if way.is_the_same {
-        return Err(failed(output, shown, "a copy of it cannot have the same name"));
+        return Err(failed(output, shown, &Word(t!("a copy of it cannot have the same name"))));
     }
     // Two folders with one name become one. What is in the second one takes
     // the place of what is in the first: whoever writes "cp -r all/. mine/. to"
@@ -320,7 +325,7 @@ fn copy_one(
 ) -> Result<bool, Told> {
     let copied = match there {
         None => copy_new(from, to, output),
-        Some(entry) if entry.is_dir => return Err(failed(output, to_shown, FsError::IsAFolder)),
+        Some(entry) if entry.is_dir => return Err(failed(output, to_shown, &FsError::IsAFolder)),
         Some(_) if !may_replace(wish.replace, to_shown, output) => return Ok(false),
         Some(_) => copy_over(from, to, output),
     };
@@ -336,7 +341,7 @@ fn copy_one(
 /// thing is no reason to leave out the others.
 fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_>) -> Result<(), Told> {
     if !way.there.as_ref().is_some_and(|entry| entry.is_dir) {
-        return Err(failed(output, &way.to_shown, FsError::NotAFolder));
+        return Err(failed(output, &way.to_shown, &FsError::NotAFolder));
     }
     if way.to.strip_prefix(&*way.from).is_some_and(|rest| rest.starts_with(path::SEPARATOR)) || way.from == path::ROOT {
         return Err(tell(shown, &way.to_shown, FsError::IntoItself.into(), output));
@@ -348,7 +353,7 @@ fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_
         let entries = match output.env().list(&at(&way.from, &inside)) {
             Ok(entries) => entries,
             Err(error) => {
-                output.error(&shown_folder, error);
+                output.error(&shown_folder, &error);
                 continue;
             }
         };
@@ -364,13 +369,13 @@ fn add_to_folder(way: &Way, shown: &str, wish: &Wish<'_>, output: &mut Output<'_
                     continue;
                 }
                 Ok(_) if entry.is_dir => {
-                    output.error(&to_shown, FsError::NotAFolder);
+                    output.error(&to_shown, &FsError::NotAFolder);
                     continue;
                 }
                 Ok(there) => Some(there),
                 Err(FsError::NotFound) => None,
                 Err(error) => {
-                    output.error(&to_shown, error);
+                    output.error(&to_shown, &error);
                     continue;
                 }
             };

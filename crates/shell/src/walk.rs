@@ -8,6 +8,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, path};
+use duffos_lang::{Word, t};
 
 use crate::Shell;
 use crate::commands::stored_path;
@@ -17,7 +18,7 @@ use crate::output::Output;
 /// there; a damaged one whose folders form a circle has no end otherwise.
 pub(crate) const MAX_DEPTH: usize = 64;
 /// Why not.
-pub(crate) const TOO_DEEP: &str = "folders are nested too deeply";
+pub(crate) const TOO_DEEP: Word = Word(t!("folders are nested too deeply"));
 
 /// A folder that is gone through: its path, and the same as it is shown.
 struct Folder {
@@ -128,13 +129,13 @@ impl Walk {
             shown: thing.shown(),
         });
         if thing.depth >= MAX_DEPTH {
-            output.error(&folder.shown, TOO_DEEP);
+            output.error(&folder.shown, &TOO_DEEP);
             return;
         }
         let mut entries = match output.env().list(&folder.path) {
             Ok(entries) => entries,
             Err(error) => {
-                output.error(&folder.shown, error);
+                output.error(&folder.shown, &error);
                 return;
             }
         };

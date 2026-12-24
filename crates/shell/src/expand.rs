@@ -13,12 +13,14 @@ use alloc::vec::Vec;
 use core::mem;
 
 use duffos_fs::path;
+use duffos_lang::{self as lang, Plain, Say, t};
 
 use crate::arith::{self, SumError};
 use crate::glob::{Letters, Pattern, escape_into, makes_a_pattern};
 use crate::io::{Io, Target};
 use crate::lex::{How, Name, Part, Word};
 use crate::memory::{Memory, Room};
+use crate::output::About;
 use crate::run::{Leave, Run};
 use crate::syntax::Node;
 use crate::vars::{FOLDER, MAX_TEXT};
@@ -28,6 +30,8 @@ const MAX_WORDS: usize = 64 * 1024;
 const MAX_WORDS_TEXT: usize = 4 * MAX_TEXT;
 /// What values are taken apart at, unless `IFS` says something else.
 const BLANKS: &str = " \t\n";
+/// What is said of a variable that is needed and not there.
+const NO_VALUE: lang::Word = lang::Word(t!("it has no value"));
 
 /// A word that is being put together.
 #[derive(Default)]
@@ -223,11 +227,11 @@ impl Run<'_> {
     pub fn pattern(&mut self, word: &Word, io: &Io) -> Result<Pattern, Leave> {
         let mut fields = Fields::new(None, &self.shell.memory);
         self.word(word, &mut fields, io)?;
-        Pattern::new(&fields.whole().into_pattern(), Letters::Exact).map_err(|error| self.fail(io, error))
+        Pattern::new(&fields.whole().into_pattern(), Letters::Exact).map_err(|error| self.fail(io, &error))
     }
 
     fn too_long(&mut self, io: &Io) -> Leave {
-        self.fail(io, "the words of the command are too long")
+        self.fail(io, &lang::Word(t!("the words of the command are too long")))
     }
 
     fn word(&mut self, word: &Word, fields: &mut Fields, io: &Io) -> Result<(), Leave> {
@@ -266,7 +270,7 @@ impl Run<'_> {
                         Ok(sum) => fields.add(&sum.to_string(), *quoted),
                         Err(error) => {
                             let shown: String = term.trim().chars().take(60).collect();
-                            let leave = self.fail(io, format_args!("{shown}: {error}"));
+                            let leave = self.fail(io, &About(&shown, &error));
                             // What starts itself in a sum would go on
                             // trying, as in `deeper`.
                             return Err(if error == SumError::TooDeep { Leave::Stopped } else { leave });
@@ -279,7 +283,7 @@ impl Run<'_> {
             if fields.too_much() {
                 return Err(match fields.apart_at {
                     Some(_) => self.too_long(io),
-                    None => self.fail(io, "the text is too long (more than 1 MiB)"),
+                    None => self.fail(io, &lang::Word(t!("the text is too long (more than 1 MiB)"))),
                 });
             }
         }
@@ -308,22 +312,24 @@ impl Run<'_> {
             How::Assign { empty, word } if !there(*empty) => {
                 let new = self.text(word, io)?;
                 let Name::Variable(name) = of else {
-                    return Err(self.fail(io, "only a variable can be given a value with := and ="));
+                    let why = lang::Word(t!("only a variable can be given a value with := and ="));
+                    return Err(self.fail(io, &why));
                 };
                 self.set(name, new.clone(), io)?;
                 added(fields, &new);
             }
             How::Complain { empty, word } if !there(*empty) => {
                 let words = self.text(word, io)?;
-                let words = if words.is_empty() { "it has no value" } else { &words };
-                return Err(self.fail(io, format_args!("{}: {words}", shown(of))));
+                let words = Plain(words);
+                let why: &dyn Say = if words.0.is_empty() { &NO_VALUE } else { &words };
+                return Err(self.fail(io, &About(&shown(of), why)));
             }
             How::Default { .. } | How::Assign { .. } | How::Complain { .. } => {
                 added(fields, value.as_deref().unwrap_or(""));
             }
             _ => {
                 if value.is_none() && self.shell.switches.unset_is_an_error {
-                    return Err(self.fail(io, format_args!("{}: it has no value", shown(of))));
+                    return Err(self.fail(io, &About(&shown(of), &NO_VALUE)));
                 }
                 let value = value.as_deref().unwrap_or("");
                 match how {
@@ -427,7 +433,7 @@ impl Run<'_> {
         let mut looked_up = false;
         while let Some(piece) = pieces.next() {
             let last = pieces.peek().is_none();
-            let piece = Pattern::new(piece, Letters::Any).map_err(|error| self.fail(io, error))?;
+            let piece = Pattern::new(piece, Letters::Any).map_err(|error| self.fail(io, &error))?;
             if let Some(fixed) = piece.fixed() {
                 for name in &mut found {
                     name.push_str(fixed);

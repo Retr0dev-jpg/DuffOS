@@ -1,0 +1,143 @@
+# The Command Prompt in Italian, on a machine in the lab of the runner. What a
+# command tells the user is Italian: the list of the commands and all there is
+# to say about one, what went wrong, a question and the letter that answers it,
+# the reports of the commands of the network, the line below a script that is
+# over. What another command or a script can take on is what it always was: the
+# lists of "ls" and "netstat", numbers with a point, the codes. The language is
+# changed while the prompt is open, and again when a script runs.
+#
+# The pictures are there to be looked at: no line may be wider than the window.
+option features test-mirror
+option network lab
+option lab file /hello.txt "Hello from the lab.\n"
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1, lease 2 h; gateway 10.77.0.1; DNS 10.77.0.1)" 120
+wait-serial "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "mkdir work; cd work; echo one > a.txt; frobnicate"
+wait-serial "shell| frobnicate: unknown command (type \"help\" for the list)" 20
+wait-serial "shell? /work> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /work> " 20
+
+line "help"
+wait-serial "shell| Per gli script e le righe con più comandi (vedi /docs/shell.txt, in inglese):" 20
+wait-serial "shell| Per file e testo (\"help sort\" dice di più su \"sort\"):" 20
+wait-serial "shell| Comandi:" 20
+wait-serial "shell|   ls [percorso]        elenca una cartella" 20
+wait-serial "shell|   shutdown             spegne il computer" 20
+wait-serial "shell? /work> " 20
+wait-idle
+shot d8-prompt-it-01-help
+line "help grep"
+wait-serial "shell| grep [-ivnrlc] <modello> [file]..." 20
+wait-serial "shell? /work> " 20
+wait-idle
+shot d8-prompt-it-02-one-command
+
+# What goes wrong: in the shell, in a command, in what the system and the
+# registry say, in a term.
+line "clear; frobnicate"
+wait-serial "shell| frobnicate: comando sconosciuto (scrivi \"help\" per l'elenco)" 20
+wait-serial "shell? /work> " 20
+line "cat nothing.txt; cat; sort -y a.txt"
+wait-serial "shell| cat: nothing.txt: nessun file o cartella con questo nome" 20
+wait-serial "shell| cat: manca il nome del file (uso: cat <file>...)" 20
+wait-serial "shell| sort: opzione sconosciuta -y (uso: sort [-nrufb] [-k <parola>] [file]...)" 20
+wait-serial "shell? /work> " 20
+line "reg rm apps/x; reg set apps//x = 1"
+wait-serial "shell| reg: apps/x: in questa chiave non c'è niente" 20
+wait-serial "shell| reg: apps//x: manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave" 20
+wait-serial "shell? /work> " 20
+line "calc '2 * (3 + 4'; calc '1 / 8'"
+wait-serial "shell| calc: Manca una parentesi" 20
+wait-serial "shell| 0.125" 20
+wait-serial "shell? /work> " 20
+line "/samples/faults.app divide"
+wait-serial "shell| /samples/faults.app: il sistema l'ha terminato: " 30
+wait-serial "shell? /work> " 20
+line "zip a.zip a.txt"
+wait-serial "shell| zip: /System/Apps/archive.app: su questo computer non c'è il programma che lo fa" 20
+wait-serial "shell? /work> " 20
+
+# A question, and what it takes for an answer.
+line "mkdir sub; cp a.txt sub; rm -r sub"
+wait-serial "shell| rm: eliminare \"sub\" con tutto il contenuto? (s/n)" 20
+wait-serial "shell? " 20
+line "no"
+wait-serial "shell? /work> " 20
+line "rm -r sub; ls"
+wait-serial "shell| rm: eliminare \"sub\" con tutto il contenuto? (s/n)" 20
+wait-serial "shell? " 20
+line "sì"
+wait-serial "  a.txt" 20
+wait-serial "shell? /work> " 20
+reject-serial "  sub"
+wait-idle
+shot d8-prompt-it-03-mistakes
+
+# The network.
+line "clear; ipconfig /all"
+wait-serial "shell| Nome del computer" 20
+wait-serial "shell| Stato " 10
+wait-serial "shell| Indirizzo " 10
+wait-serial "shell? /work> " 20
+wait-idle
+shot d8-prompt-it-04-ipconfig
+line "clear; ping -n 1 files.lab"
+wait-serial "shell| Ping di files.lab [10.77.0.1] con 32 byte:" 20
+wait-serial "shell| Risposta da 10.77.0.1: byte=32 tempo=" 20
+wait-serial "shell| Inviati 1, con risposta 1, persi 0 (0%)." 20
+wait-serial "shell? /work> " 20
+line "nslookup nowhere.lab; arp; netstat"
+wait-serial "shell| nslookup: nowhere.lab: " 30
+wait-serial "shell| 10.77.0.1        02:4c:41:42:00:01  " 20
+wait-serial " fa" 5
+wait-serial "shell| Nessun programma ha un socket aperto." 20
+wait-serial "shell? /work> " 20
+line "curl http://files.lab/hello.txt; curl"
+wait-serial "shell| Hello from the lab." 30
+wait-serial "shell| curl: " 20
+wait-serial "shell? /work> " 20
+wait-idle
+shot d8-prompt-it-05-network
+
+# The menu of the right button is Italian, too.
+mouse-to 640 300
+mouse-right-click
+wait-serial ": Copia | Incolla | Seleziona tutto" 10
+wait-idle
+shot d8-prompt-it-06-menu
+key esc
+
+# A script in a window of its own says that it is over. The names of the days
+# are those of the language, the date for a script is the same everywhere.
+line "echo 'cat nothing.txt; date +%A > day.txt; exit 3' > s.sh; clear"
+wait-serial "shell? /work> " 20
+line "/System/Apps/prompt.app s.sh"
+wait-serial "shell| s.sh: riga 1: cat: nothing.txt: nessun file o cartella con questo nome" 20
+wait-serial "shell| \"s.sh\" è terminato con il codice 3. Premi Invio per chiudere la finestra." 20
+wait-idle
+shot d8-prompt-it-07-script
+key ret
+wait-serial "shell| /System/Apps/prompt.app: terminato con il codice 3" 20
+wait-serial "shell? /work> " 20
+
+# English again, in the same window.
+line "reg set system/language = en"
+wait-log "[  OK  ] Changed the language of the desktop (English" 10
+wait-serial "shell? /work> " 20
+line "cat nothing.txt"
+wait-serial "shell| cat: nothing.txt: no such file or folder" 20
+wait-serial "shell? /work> " 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

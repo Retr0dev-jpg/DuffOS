@@ -9,6 +9,8 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 use crate::stack::{Stack, TOO_DEEP};
 use crate::vars::{TooLong, Variables};
 
@@ -25,15 +27,15 @@ pub(crate) enum SumError {
     NoRoom(TooLong),
 }
 
-impl fmt::Display for SumError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for SumError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            SumError::DivisionByZero => f.write_str("a number cannot be divided by zero"),
-            SumError::NoNumber(text) => write!(f, "\"{text}\" is no number"),
-            SumError::Unexpected(text) => write!(f, "\"{text}\" is not expected here"),
-            SumError::Unfinished => f.write_str("the term is not finished"),
-            SumError::TooDeep => f.write_str(TOO_DEEP),
-            SumError::NoRoom(error) => error.fmt(f),
+            SumError::DivisionByZero => say!(to, "a number cannot be divided by zero"),
+            SumError::NoNumber(text) => say!(to, "\"{text}\" is no number", text = Plain(text)),
+            SumError::Unexpected(text) => say!(to, "\"{text}\" is not expected here", text = Plain(text)),
+            SumError::Unfinished => say!(to, "the term is not finished"),
+            SumError::TooDeep => TOO_DEEP.say(to),
+            SumError::NoRoom(error) => error.say(to),
         }
     }
 }

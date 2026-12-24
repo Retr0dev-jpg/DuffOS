@@ -61,6 +61,8 @@ For files and text:
                        words in a form: printf '%05.1f %s\n' 3.14159 pi
   seq [first [step]] <last>
                        numbers, one in a line
+  calc [-d] <term>     work out a term: calc '2 * (3 + 4)'; -d is for
+                       angles in degrees. "help calc" lists the functions
   date [+<form>]       the date and the time: date +%d.%m.%Y
   sleep <seconds>      wait: 0.5, 5m, 2h
   which, type <name>...
@@ -82,6 +84,8 @@ For files and text:
     that such a file has at the end of its lines. It knows no \1.
   - Characters are counted where others count bytes: sort -k 1.3, uniq -w.
   - A command that was called the wrong way ends with 2.
+  - calc works with numbers that have a point, as sin and sqrt need them;
+    the shell itself, in $(( )), only with whole ones.
 
   Without a file they read what the command in front of the "|" writes:
 
@@ -127,6 +131,16 @@ Several commands in one line:
   The commands of a line with "|" run one after the other, and what one
   writes is kept in memory for the next. A program can stand in front of
   a "|", but it cannot read what comes out of one yet.
+
+The language:
+
+  What a command tells you is in the language that is chosen in Settings:
+  help, questions, reports, and what went wrong. What a command finds is
+  the same in every language, so that a script does the same everywhere:
+  the names of the commands and their letters, numbers with a point, and
+  what ls, cat, reg, set, wc and netstat print. So let a script ask how a
+  command ended, with "if" or "$?", and not what it said. A question that
+  is answered with yes or no takes "y" in every language.
 
 Names of many files:
 

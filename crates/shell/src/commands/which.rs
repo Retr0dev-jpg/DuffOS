@@ -4,6 +4,7 @@ use alloc::format;
 use alloc::string::String;
 
 use duffos_fs::FsError;
+use duffos_lang::{Word, t, tf};
 
 use super::{Command, by_name, ended, stored_path};
 use crate::options::{Options, Told, wrong};
@@ -14,15 +15,17 @@ use crate::{Shell, names_a_program};
 
 pub(super) const WHICH: Command = Command {
     name: "which",
-    arguments: "<name>...",
-    summary: "print the path of the file that a name would start",
+    arguments: t!("<name>..."),
+    summary: t!("print the path of the file that a name would start"),
+    more: &[],
     run: |shell, arguments, output| ended(which(shell, arguments, output)),
 };
 
 pub(super) const TYPE: Command = Command {
     name: "type",
-    arguments: "<name>...",
-    summary: "say what a name would start",
+    arguments: t!("<name>..."),
+    summary: t!("say what a name would start"),
+    more: &[],
     run: |shell, arguments, output| ended(type_of(shell, arguments, output)),
 };
 
@@ -60,8 +63,8 @@ fn meaning(shell: &Shell, name: &str, output: &mut Output<'_>) -> Result<Meaning
     }
     .map_err(|error| {
         match error {
-            FsError::NotFound => output.error(name, "nothing is started by this name"),
-            error => output.error(name, error),
+            FsError::NotFound => output.error(name, &Word(t!("nothing is started by this name"))),
+            error => output.error(name, &error),
         }
         Told
     })
@@ -70,7 +73,7 @@ fn meaning(shell: &Shell, name: &str, output: &mut Output<'_>) -> Result<Meaning
 fn names<'a>(arguments: &'a [String], output: &mut Output<'_>) -> Result<alloc::vec::Vec<&'a str>, Told> {
     let mut options = Options::new(arguments, "");
     while options.next(output)?.is_some() {}
-    if options.words.is_empty() { Err(wrong(output, "missing name")) } else { Ok(options.words) }
+    if options.words.is_empty() { Err(wrong(output, &Word(t!("missing name")))) } else { Ok(options.words) }
 }
 
 fn which(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
@@ -81,7 +84,7 @@ fn which(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
         match meaning {
             Meaning::Script(path) | Meaning::Program(path) => output.text(&format!("{path}\n")),
             // There is no file, and nothing is wrong either.
-            _ => output.text(&format!("{name}: belongs to the shell\n")),
+            _ => output.line(&tf!("{name}: belongs to the shell", name = name)),
         }
     }
     Ok(())
@@ -91,13 +94,13 @@ fn type_of(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> 
     for name in names(arguments, output)? {
         let words = match meaning(shell, name, output) {
             Err(Told) => continue,
-            Ok(Meaning::Reserved) => format!("{name} is a word of the language\n"),
-            Ok(Meaning::Function) => format!("{name} is a function\n"),
-            Ok(Meaning::Command(command)) => format!("{command} is a command of the shell\n"),
-            Ok(Meaning::Script(path)) => format!("{name} is the script {path}\n"),
-            Ok(Meaning::Program(path)) => format!("{name} is the program {path}\n"),
+            Ok(Meaning::Reserved) => tf!("{name} is a word of the language", name = name),
+            Ok(Meaning::Function) => tf!("{name} is a function", name = name),
+            Ok(Meaning::Command(command)) => tf!("{name} is a command of the shell", name = command),
+            Ok(Meaning::Script(path)) => tf!("{name} is the script {path}", name = name, path = path),
+            Ok(Meaning::Program(path)) => tf!("{name} is the program {path}", name = name, path = path),
         };
-        output.text(&words);
+        output.line(&words);
     }
     Ok(())
 }

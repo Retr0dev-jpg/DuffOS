@@ -14,8 +14,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, path};
+use duffos_lang::{Word, t, tr};
 
-use crate::options::Told;
+use crate::options::{Told, failed};
 use crate::output::Output;
 use crate::run::Request;
 use crate::{Env, Outcome, Shell};
@@ -28,27 +29,34 @@ use crate::{Env, Outcome, Shell};
 /// it, such as leaving a loop, it leaves in `Shell::request`.
 pub(crate) type Run = fn(&mut Shell, &[String], &mut Output<'_>) -> Outcome;
 
-/// One entry of the command table.
+/// One entry of the command table. What it says about the command is marked
+/// for translation, but for the name and the letters of the options: these
+/// are the same in every language.
 pub(crate) struct Command {
     pub name: &'static str,
     /// The arguments, the way `help` and usage messages show them.
     pub arguments: &'static str,
-    /// One line for `help`. What stands in further lines, such as what the
-    /// options mean, is for whoever asks about this very command.
+    /// One line for `help`.
     pub summary: &'static str,
+    /// What else there is to say to whoever asks about this very command.
+    pub more: &'static [More],
     pub run: Run,
+}
+
+/// What `help <command>` says beyond the first line. How it is made into lines
+/// is not for here, nor for the translations.
+pub(crate) enum More {
+    /// What can stand behind the name of the command, and what it does.
+    Option(&'static str, &'static str),
+    /// Something about the command as a whole.
+    Text(&'static str),
 }
 
 impl Command {
     /// How the command is called.
     pub fn call(&self) -> String {
         let blank = if self.arguments.is_empty() { "" } else { " " };
-        format!("{}{blank}{}", self.name, self.arguments)
-    }
-
-    /// All there is to say about it.
-    pub fn help(&self) -> String {
-        format!("{}\n{}\n", self.call(), self.summary)
+        format!("{}{blank}{}", self.name, tr(self.arguments))
     }
 }
 
@@ -59,14 +67,26 @@ fn start_program<'a>(
     name: &'a str,
     path: &'static str,
     words: impl Iterator<Item = &'a str>,
-) {
+    output: &mut Output<'_>,
+) -> Result<(), Told> {
+    match output.env().metadata(path) {
+        Ok(_) => {}
+        Err(FsError::NotFound) => {
+            return Err(failed(output, path, &Word(t!("the program that does this is not on this computer"))));
+        }
+        // Nothing can be started then, and this says why.
+        Err(error) => return Err(failed(output, path, &error)),
+    }
     let words: Vec<String> = core::iter::once(name).chain(words).map(String::from).collect();
     shell.request = Some(Request::Program {
         path,
         _room: shell.memory.hold_words(&words),
         words,
     });
+    Ok(())
 }
+
+pub(crate) use help::all_about;
 
 /// The end of a command that leaves with [`Told`] when it goes no further.
 fn ended(_: Result<(), Told>) -> Outcome {
@@ -126,6 +146,7 @@ TOOLS {
     basename: BASENAME, DIRNAME;
     printf: PRINTF;
     seq: SEQ;
+    calc: CALC;
     date: DATE;
     sleep: SLEEP;
     which: WHICH, TYPE;
@@ -163,7 +184,7 @@ pub(crate) const LINES_PER_CHECK: usize = 32;
 fn no_arguments(arguments: &[String], output: &mut Output<'_>) -> bool {
     match arguments.first() {
         Some(argument) => {
-            output.usage_error(format_args!("unexpected argument \"{argument}\""));
+            output.unexpected(argument);
             false
         }
         None => true,

@@ -2,14 +2,17 @@
 
 use alloc::string::String;
 
+use duffos_lang::t;
+
 use super::Command;
 use crate::output::Output;
 use crate::{Outcome, Shell};
 
 pub(super) const ECHO: Command = Command {
     name: "echo",
-    arguments: "[text]",
-    summary: "print text",
+    arguments: t!("[text]"),
+    summary: t!("print text"),
+    more: &[],
     run: echo,
 };
 

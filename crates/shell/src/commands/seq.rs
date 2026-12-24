@@ -3,17 +3,21 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::{Command, LINES_PER_CHECK, ended};
+use duffos_lang::{Plain, Word, said, t};
+
+use super::{Command, More, LINES_PER_CHECK, ended};
 use crate::decimal::Decimal;
-use crate::options::{Numbers, Options, Told, wrong};
+use crate::options::{Numbers, Options, Told, unexpected, wrong};
 use crate::output::Output;
 
 pub(super) const SEQ: Command = Command {
     name: "seq",
-    arguments: "[-w] [-s <text>] [first [step]] <last>",
-    summary: "print the numbers up to the last one
-  -w         all with the same number of digits: 08, 09, 10
-  -s <text>  put this between them instead of a new line",
+    arguments: t!("[-w] [-s <text>] [first [step]] <last>"),
+    summary: t!("print the numbers up to the last one"),
+    more: &[
+        More::Option("-w", t!("all with the same number of digits: 08, 09, 10")),
+        More::Option(t!("-s <text>"), t!("put this between them instead of a new line")),
+    ],
     run: |_, arguments, output| ended(seq(arguments, output)),
 };
 
@@ -28,15 +32,15 @@ fn seq(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
         }
     }
     let (first, step, last) = match options.words[..] {
-        [] => return Err(wrong(output, "missing number")),
+        [] => return Err(wrong(output, &Word(t!("missing number")))),
         [last] => ("1", "1", last),
         [first, last] => (first, "1", last),
         [first, step, last] => (first, step, last),
-        [_, _, _, extra, ..] => return Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
+        [_, _, _, extra, ..] => return Err(unexpected(output, extra)),
     };
     let mut numbers = [Decimal { digits: 0, places: 0 }; 3];
     for (number, text) in numbers.iter_mut().zip([first, step, last]) {
-        *number = Decimal::parse(text).ok_or_else(|| wrong(output, format_args!("\"{text}\" is no number")))?;
+        *number = Decimal::parse(text).ok_or_else(|| wrong(output, &said!("\"{text}\" is no number", text = Plain(text))))?;
     }
     // Everything is counted in the smallest unit that stands anywhere.
     let shown = numbers[0].places.max(numbers[1].places);
@@ -44,11 +48,11 @@ fn seq(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
     let mut digits = [0; 3];
     for (digits, number) in digits.iter_mut().zip(numbers) {
         let scaled = number.with_places(places);
-        *digits = scaled.ok_or_else(|| wrong(output, "the numbers are too long"))?.digits;
+        *digits = scaled.ok_or_else(|| wrong(output, &Word(t!("the numbers are too long"))))?.digits;
     }
     let [first, step, last] = digits;
     if step == 0 {
-        return Err(wrong(output, "the step cannot be zero"));
+        return Err(wrong(output, &Word(t!("the step cannot be zero"))));
     }
 
     let text = |digits: i128| {

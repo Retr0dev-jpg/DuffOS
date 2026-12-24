@@ -3,7 +3,9 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::{Command, ended};
+use duffos_lang::t;
+
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::input::{self, Input, PIECE_BYTES};
 use crate::memory::NO_MEMORY;
@@ -12,12 +14,14 @@ use crate::output::Output;
 
 pub(super) const HEAD: Command = Command {
     name: "head",
-    arguments: "[-n <count>] [file]...",
-    summary: "print the first ten lines of files
-  -n <count>  so many lines instead of ten; \"-5\" is the same as \"-n 5\"
-  -n -<count> all but the last so many
-  -c <count>  bytes instead of lines; 4k is 4 KiB, 2M is 2 MiB
-  -q, -v      never print the names of the files, or always",
+    arguments: t!("[-n <count>] [file]..."),
+    summary: t!("print the first ten lines of files"),
+    more: &[
+        More::Option(t!("-n <count>"), t!("so many lines instead of ten; \"-5\" is the same as \"-n 5\"")),
+        More::Option(t!("-n -<count>"), t!("all but the last so many")),
+        More::Option(t!("-c <count>"), t!("bytes instead of lines; 4k is 4 KiB, 2M is 2 MiB")),
+        More::Option("-q, -v", t!("never print the names of the files, or always")),
+    ],
     run: |shell, arguments, output| ended(head(shell, arguments, output)),
 };
 
@@ -70,7 +74,7 @@ pub(super) fn start_of_last_lines(file: &input::File, count: u64, output: &mut O
             // back from any more.
             Ok(_) => return Some(start),
             Err(error) => {
-                output.error(&file.shown, error);
+                output.error(&file.shown, &error);
                 return None;
             }
         }
@@ -196,7 +200,7 @@ fn all_of(shell: &Shell, input: &mut Input, output: &mut Output<'_>) -> Result<a
             return Ok(bytes);
         }
         if !room.take(read) {
-            return Err(failed(output, input::GIVEN, NO_MEMORY));
+            return Err(failed(output, input::GIVEN, &NO_MEMORY));
         }
         bytes.extend_from_slice(&buffer[..read]);
     }

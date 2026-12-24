@@ -3,6 +3,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::{Plain, Word, said, t};
+
 use super::Command;
 use crate::arith;
 use crate::output::{Output, WRONG_CALL};
@@ -11,29 +13,33 @@ use crate::{Outcome, Shell};
 
 pub(super) const EXIT: Command = Command {
     name: "exit",
-    arguments: "[number]",
-    summary: "end the script, or close the prompt",
+    arguments: t!("[number]"),
+    summary: t!("end the script, or close the prompt"),
+    more: &[],
     run: exit,
 };
 
 pub(super) const RETURN: Command = Command {
     name: "return",
-    arguments: "[number]",
-    summary: "end the function",
+    arguments: t!("[number]"),
+    summary: t!("end the function"),
+    more: &[],
     run: leave_function,
 };
 
 pub(super) const BREAK: Command = Command {
     name: "break",
-    arguments: "[count]",
-    summary: "end the loop, or so many loops",
+    arguments: t!("[count]"),
+    summary: t!("end the loop, or so many loops"),
+    more: &[],
     run: end_loop,
 };
 
 pub(super) const CONTINUE: Command = Command {
     name: "continue",
-    arguments: "[count]",
-    summary: "go on with the next turn of the loop",
+    arguments: t!("[count]"),
+    summary: t!("go on with the next turn of the loop"),
+    more: &[],
     run: next_turn,
 };
 
@@ -45,12 +51,12 @@ fn number(arguments: &[String], output: &mut Output<'_>) -> Result<Option<i64>, 
         [text] => match arith::number(text) {
             Some(number) => Ok(Some(number)),
             None => {
-                output.usage_error(format_args!("\"{text}\" is no number"));
+                output.usage_error(&said!("\"{text}\" is no number", text = Plain(text)));
                 Err(())
             }
         },
         [_, extra, ..] => {
-            output.usage_error(format_args!("unexpected argument \"{extra}\""));
+            output.unexpected(extra);
             Err(())
         }
     }
@@ -85,7 +91,7 @@ fn leave_function(shell: &mut Shell, arguments: &[String], output: &mut Output<'
 fn loops(arguments: &[String], output: &mut Output<'_>) -> Option<u32> {
     let wanted = number(arguments, output).ok()?.unwrap_or(1);
     if wanted < 1 {
-        output.usage_error("the count begins at 1");
+        output.usage_error(&Word(t!("the count begins at 1")));
         return None;
     }
     let around = output.loops();

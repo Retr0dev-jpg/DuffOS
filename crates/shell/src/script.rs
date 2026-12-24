@@ -4,6 +4,7 @@ use alloc::string::String;
 use core::fmt;
 
 use duffos_fs::FsError;
+use duffos_lang::{Say, Speaker, say};
 
 use crate::{Env, SCRIPT_ENDING, has_ending};
 
@@ -22,12 +23,12 @@ pub(crate) enum ScriptError {
     NoText,
 }
 
-impl fmt::Display for ScriptError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for ScriptError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            ScriptError::Fs(error) => error.fmt(f),
-            ScriptError::TooLong => f.write_str("is too long for a script (more than 1 MiB)"),
-            ScriptError::NoText => f.write_str("is no text, so it is no script"),
+            ScriptError::Fs(error) => error.say(to),
+            ScriptError::TooLong => say!(to, "is too long for a script (more than 1 MiB)"),
+            ScriptError::NoText => say!(to, "is no text, so it is no script"),
         }
     }
 }

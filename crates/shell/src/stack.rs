@@ -11,13 +11,20 @@
 use core::hint::black_box;
 use core::ptr;
 
+use duffos_lang::{Word, t};
+
 /// The most that reading and running commands takes, in bytes. A program
 /// has 256 KiB; the rest is for the command at the bottom of it all, and
 /// for what the system does for that.
 const MAX_BYTES: usize = 168 * 1024;
 
+/// What a command that takes more than others can go up to, for the same
+/// reasons.
+const ALL_BYTES: usize = 244 * 1024;
+
 /// What is said when nothing more is to be started inside of what runs.
-pub(crate) const TOO_DEEP: &str = "too many things stand inside of each other: does something start itself?";
+pub(crate) const TOO_DEEP: Word =
+    Word(t!("too many things stand inside of each other: does something start itself?"));
 
 /// Where the stack stood when a line of the prompt began.
 #[derive(Debug, Clone, Copy)]
@@ -32,6 +39,11 @@ impl Stack {
     /// Whether nothing more is to be started inside of what runs.
     pub fn is_full(self) -> bool {
         self.0.abs_diff(place()) > MAX_BYTES
+    }
+
+    /// Whether a command can take so many bytes of what is left.
+    pub fn has_room_for(self, bytes: usize) -> bool {
+        self.0.abs_diff(place()) + bytes <= ALL_BYTES
     }
 }
 

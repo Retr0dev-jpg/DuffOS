@@ -4,6 +4,8 @@ use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
 
+use duffos_lang::{Word, t};
+
 use super::Command;
 use crate::lex::is_name;
 use crate::output::Output;
@@ -12,20 +14,22 @@ use crate::{Outcome, Shell};
 
 pub(super) const EXPORT: Command = Command {
     name: "export",
-    arguments: "[name=value]",
-    summary: "hand variables on to the scripts that are started",
+    arguments: t!("[name=value]"),
+    summary: t!("hand variables on to the scripts that are started"),
+    more: &[],
     run: export,
 };
 
 pub(super) const UNSET: Command = Command {
     name: "unset",
-    arguments: "[-f] <name>...",
-    summary: "take variables away (-f: functions)",
+    arguments: t!("[-f] <name>..."),
+    summary: t!("take variables away (-f: functions)"),
+    more: &[],
     run: unset,
 };
 
 /// What is wrong with a word that is no name.
-const NO_NAME: &str = "this cannot be the name of a variable";
+const NO_NAME: Word = Word(t!("this cannot be the name of a variable"));
 
 fn export(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     if arguments.is_empty() {
@@ -40,7 +44,7 @@ fn export(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> O
             None => (argument.as_str(), None),
         };
         if !is_name(name) {
-            output.error(name, NO_NAME);
+            output.error(name, &NO_NAME);
             continue;
         }
         // Every script knows the folder it is in. A value that is stored for
@@ -54,7 +58,7 @@ fn export(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> O
             None => Ok(()),
         };
         if let Err(error) = stored.and_then(|()| variables.export(name)) {
-            output.error(name, error);
+            output.error(name, &error);
         }
     }
     Outcome::Continue
@@ -67,11 +71,11 @@ fn unset(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Ou
         names => (false, names),
     };
     if names.is_empty() {
-        output.usage_error("missing name");
+        output.usage_error(&Word(t!("missing name")));
     }
     for name in names {
         if !is_name(name) {
-            output.error(name, NO_NAME);
+            output.error(name, &NO_NAME);
         } else if functions {
             Rc::make_mut(&mut shell.functions).remove(name);
         } else {

@@ -4,22 +4,28 @@ use alloc::format;
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
+use duffos_lang::{Word, t};
 
 use super::cp::{Wish, may_replace, read_wish};
 use super::rm::{RemoveError, has_no_name, must_stay};
-use super::{Command, ended};
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::options::{Told, failed};
 use crate::output::Output;
 
 pub(super) const MV: Command = Command {
     name: "mv",
-    arguments: "[-inv] <path>... <to>",
-    summary: "give files and folders another name or another place
-  If the last path is a folder, they go into it. A file that is there
-  already is replaced; a folder never is.
-  -i  ask before a file is replaced        -n  replace none
-  -v  print what is moved",
+    arguments: t!("[-inv] <path>... <to>"),
+    summary: t!("give files and folders another name or another place"),
+    more: &[
+        More::Text(t!(
+            "If the last path is a folder, they go into it. A file that is there already is replaced; a folder \
+             never is."
+        )),
+        More::Option("-i", t!("ask before a file is replaced")),
+        More::Option("-n", t!("replace none")),
+        More::Option("-v", t!("print what is moved")),
+    ],
     run: |shell, arguments, output| ended(mv(shell, arguments, output)),
 };
 
@@ -38,10 +44,10 @@ fn mv(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Resul
 fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output<'_>) -> Result<(), Told> {
     let way = wish.to.way(shell, shown, output)?;
     if let Some(why) = must_stay(shell, &way.from).filter(|_| way.is_folder) {
-        return Err(failed(output, shown, why));
+        return Err(failed(output, shown, &why));
     }
     if has_no_name(shown) {
-        return Err(failed(output, shown, RemoveError::NoName));
+        return Err(failed(output, shown, &RemoveError::NoName));
     }
     wish.refuse_second(&way, shown, output)?;
     let moved = match &way.there {
@@ -49,7 +55,7 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
         // and there is nothing in its way.
         Some(entry) if way.is_the_same => {
             if path::file_name(&way.to) == Some(&entry.name) {
-                return Err(failed(output, shown, "is there already"));
+                return Err(failed(output, shown, &Word(t!("is there already"))));
             }
             output.env().rename(&way.from, &way.to)
         }
@@ -64,7 +70,7 @@ fn move_one(shell: &Shell, shown: &str, wish: &mut Wish<'_>, output: &mut Output
         // What is in the way is not what was to be moved, nor is it the name.
         let there = way.there.is_some() || error == FsError::InvalidName;
         let subject = if there { way.to_shown.as_str() } else { shown };
-        failed(output, subject, error)
+        failed(output, subject, &error)
     })?;
     wish.done(&way);
     if wish.verbose {

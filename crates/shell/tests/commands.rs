@@ -36,7 +36,7 @@ fn help_lists_every_command() {
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
-        "seq", "date", "sleep", "which", "type", "zip", "unzip",
+        "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip",
     ] {
         assert!(
             help.lines().any(|line| line.starts_with(&format!("  {name} "))),
@@ -68,7 +68,7 @@ fn help_says_more_about_a_command() {
     // What every one of the new ones knows, no matter what else is there.
     for name in [
         "cp", "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
-        "seq", "date", "sleep", "which", "type", "zip", "unzip", "rm",
+        "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "rm",
     ] {
         let help = env.run(&mut shell, &format!("help {name}"));
         assert_eq!(env.run(&mut shell, &format!("{name} --help")), help, "{name}");

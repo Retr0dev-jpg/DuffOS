@@ -5,50 +5,47 @@
 
 use alloc::string::String;
 
-use super::{Command, ended, start_program};
+use duffos_lang::{Word, t};
+
+use super::{Command, More, ended, start_program};
 use crate::Shell;
-use crate::options::{Options, Told, failed, wrong};
+use crate::options::{Options, Told, unexpected, wrong};
 use crate::output::Output;
 
 pub(super) const ZIP: Command = Command {
     name: "zip",
-    arguments: "<archive> <path>...",
-    summary: "put files and folders into a ZIP archive
-  Folders go into it with everything in them, with -r and without.",
+    arguments: t!("<archive> <path>..."),
+    summary: t!("put files and folders into a ZIP archive"),
+    more: &[
+        More::Text(t!("Folders go into it with everything in them, with -r and without.")),
+    ],
     run: |shell, arguments, output| ended(zip(shell, arguments, output)),
 };
 
 pub(super) const UNZIP: Command = Command {
     name: "unzip",
-    arguments: "[-l] <archive> [-d <folder>]",
-    summary: "take everything out of a ZIP archive (-l: only list it)
-  -d <folder>  put it into this folder, and not into the current one",
+    arguments: t!("[-l] <archive> [-d <folder>]"),
+    summary: t!("take everything out of a ZIP archive (-l: only list it)"),
+    more: &[
+        More::Option(t!("-d <folder>"), t!("put it into this folder, and not into the current one")),
+    ],
     run: |shell, arguments, output| ended(unzip(shell, arguments, output)),
 };
 
 /// Where the program is.
 const ARCHIVE: &str = "/System/Apps/archive.app";
 
-/// Starts the program with these words when the command is over.
-fn start(shell: &mut Shell, name: &str, words: &[&str], output: &mut Output<'_>) -> Result<(), Told> {
-    if output.env().metadata(ARCHIVE).is_err() {
-        return Err(failed(output, ARCHIVE, "the program that does this is not on this computer"));
-    }
-    start_program(shell, name, ARCHIVE, words.iter().copied());
-    Ok(())
-}
-
 fn zip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
     let mut options = Options::new(arguments, "r");
     while options.next(output)?.is_some() {}
     match options.words[..] {
-        [] => return Err(wrong(output, "missing archive")),
-        [_] => return Err(wrong(output, "missing path")),
+        [] => return Err(wrong(output, &Word(t!("missing archive")))),
+        [_] => return Err(wrong(output, &Word(t!("missing path")))),
         _ => {}
     }
     let mut words = alloc::vec!["-c"];
     words.append(&mut options.words);
-    start(shell, ZIP.name, &words, output)
+    start_program(shell, ZIP.name, ARCHIVE, words.into_iter(), output)
 }
 
 fn unzip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
@@ -62,9 +59,9 @@ fn unzip(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Re
         }
     }
     match options.words[..] {
-        [] => Err(wrong(output, "missing archive")),
-        [archive] if only_list => start(shell, UNZIP.name, &["-l", archive], output),
-        [archive] => start(shell, UNZIP.name, &["-x", archive, folder], output),
-        [_, extra, ..] => Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
+        [] => Err(wrong(output, &Word(t!("missing archive")))),
+        [archive] if only_list => start_program(shell, UNZIP.name, ARCHIVE, ["-l", archive].into_iter(), output),
+        [archive] => start_program(shell, UNZIP.name, ARCHIVE, ["-x", archive, folder].into_iter(), output),
+        [_, extra, ..] => Err(unexpected(output, extra)),
     }
 }

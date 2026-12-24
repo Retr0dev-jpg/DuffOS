@@ -15,6 +15,8 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use core::cell::Cell;
 
+use duffos_lang::{Word, t};
+
 /// The part of the memory of the program that the shell may count: one in
 /// this many bytes. The rest is for what is not counted: a text that grows
 /// is there twice while it is moved, and what was freed in small pieces is
@@ -30,7 +32,7 @@ const QUARTERS_TO_KEEP: usize = 3;
 const WORD_BYTES: usize = 48;
 
 /// What is said when there is no more.
-pub(crate) const NO_MEMORY: &str = "this takes more memory than there is for it";
+pub(crate) const NO_MEMORY: Word = Word(t!("this takes more memory than there is for it"));
 
 /// What all shells of a prompt hold together, and the most they may.
 #[derive(Clone, Debug, PartialEq)]

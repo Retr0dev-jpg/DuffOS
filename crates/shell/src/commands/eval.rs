@@ -4,6 +4,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::{Word, t};
+
 use super::Command;
 use crate::output::Output;
 use crate::run::Request;
@@ -11,22 +13,25 @@ use crate::{Outcome, Shell};
 
 pub(super) const EVAL: Command = Command {
     name: "eval",
-    arguments: "[word]...",
-    summary: "run the words as commands",
+    arguments: t!("[word]..."),
+    summary: t!("run the words as commands"),
+    more: &[],
     run: eval,
 };
 
 pub(super) const DOT: Command = Command {
     name: ".",
-    arguments: "<file>",
-    summary: "run the commands in a file in this shell",
+    arguments: t!("<file>"),
+    summary: t!("run the commands in a file in this shell"),
+    more: &[],
     run: source,
 };
 
 pub(super) const SOURCE: Command = Command {
     name: "source",
-    arguments: "<file>",
-    summary: "the same as \".\"",
+    arguments: t!("<file>"),
+    summary: t!("the same as \".\""),
+    more: &[],
     run: source,
 };
 
@@ -39,7 +44,7 @@ fn eval(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
 
 fn source(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome {
     match arguments {
-        [] => output.usage_error("missing file name"),
+        [] => output.usage_error(&Word(t!("missing file name"))),
         [file] => match shell.resolve(file) {
             Ok(path) => {
                 output.set_status(shell.status);
@@ -48,9 +53,9 @@ fn source(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> O
                     shown: file.clone(),
                 });
             }
-            Err(error) => output.error(file, error),
+            Err(error) => output.error(file, &error),
         },
-        [_, extra, ..] => output.usage_error(format_args!("unexpected argument \"{extra}\"")),
+        [_, extra, ..] => output.unexpected(extra),
     }
     Outcome::Continue
 }

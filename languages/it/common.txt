@@ -353,6 +353,13 @@
 "full duplex" = "full duplex"
 "half duplex" = "half duplex"
 
+# The state in a word or two, in a list or beside a drawing.
+"no adapter" = "nessuna scheda"
+"no cable" = "nessun cavo"
+"no address" = "nessun indirizzo"
+"connected" = "connesso"
+"DuffOS has no driver for Wi-Fi; it reaches a network over a cable only" = "DuffOS non ha un driver per il Wi-Fi; raggiunge una rete soltanto con un cavo"
+
 # --- The layouts of the keyboard --------------------------------------------------
 
 "US" = "Stati Uniti"
@@ -504,6 +511,7 @@
 "The network is connected" = "La rete è collegata"
 
 # What the command curl says.
+"[-I] [-C] [-o <file>] <address>" = "[-I] [-C] [-o <file>] <indirizzo>"
 "missing address" = "manca l'indirizzo"
 "unexpected argument \"{word}\"" = "argomento imprevisto \"{word}\""
 "-o takes the name of a file, once" = "-o vuole il nome di un file, una volta sola"

@@ -8,14 +8,15 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
-use duffos_lang::{shown, tf, tr};
+use duffos_lang::{shown, t, tf, tr};
 use duffos_net::http::Url;
 use duffos_net::words;
 
 use crate::{About, Begun, Done, FetchError, Sink, Stop, Store, Trouble, Wanted, Wire, begun, fetch, to_file};
 
-/// What is typed behind the name of the command.
-pub const ARGUMENTS: &str = "[-I] [-C] [-o <file>] <address>";
+/// What is typed behind the name of the command. The Command Prompt has the
+/// same text in its help.
+const ARGUMENTS: &str = t!("[-I] [-C] [-o <file>] <address>");
 
 /// How the command ends: all is well, it could not be done, or it was called
 /// in a way it does not know.
@@ -105,7 +106,7 @@ pub fn run(
     let asked = match Asked::read(arguments) {
         Ok(asked) => asked,
         Err(problem) => {
-            place.complain(&tf!("{problem} (usage: {usage})", problem = problem, usage = format!("curl {ARGUMENTS}")));
+            place.complain(&tf!("{problem} (usage: {usage})", problem = problem, usage = format!("curl {}", tr(ARGUMENTS))));
             return WRONG;
         }
     };
@@ -120,7 +121,7 @@ pub fn run(
             "{error}; {part} holds the first {bytes}, and curl -C goes on from there",
             error = shown(&error),
             part = begun.part,
-            bytes = words::amount(begun.bytes)
+            bytes = shown(&words::Amount(begun.bytes))
         )),
         // Whoever stopped it knows that.
         Some(Failure { error: FetchError::Stopped, begun: None }) => {}
@@ -211,20 +212,26 @@ fn is_worth_going_on(error: &FetchError, begun: &Begun, address: &str) -> bool {
 
 /// The line about a file that is whole.
 fn wrote(done: &Done, file: &str, passed_ms: u64) -> String {
-    let time = if passed_ms < 1000 { format!("{passed_ms} ms") } else { words::span((passed_ms / 1000) as u32) };
+    let time = if passed_ms < 1000 { format!("{passed_ms} ms") } else { words::span_shown((passed_ms / 1000) as u32) };
     let came = done.bytes.saturating_sub(done.from);
-    let rate = words::rate(came.saturating_mul(1000) / passed_ms);
-    let bytes = words::amount(done.bytes);
+    let rate = words::Rate(came.saturating_mul(1000) / passed_ms);
+    let bytes = words::Amount(done.bytes);
     if done.from == 0 {
-        tf!("Wrote {bytes} to {file} in {time} ({rate}).", bytes = bytes, file = file, time = time, rate = rate)
+        tf!(
+            "Wrote {bytes} to {file} in {time} ({rate}).",
+            bytes = shown(&bytes),
+            file = file,
+            time = time,
+            rate = shown(&rate)
+        )
     } else {
         tf!(
             "Wrote {bytes} to {file} in {time} ({rate}); the first {before} were there already.",
-            bytes = bytes,
+            bytes = shown(&bytes),
             file = file,
             time = time,
-            rate = rate,
-            before = words::amount(done.from)
+            rate = shown(&rate),
+            before = shown(&words::Amount(done.from))
         )
     }
 }
@@ -255,11 +262,11 @@ impl Meter {
         Some(match total {
             Some(total) => tf!(
                 "{done} of {total} ({percent}%)",
-                done = words::amount(done),
-                total = words::amount(total),
+                done = shown(&words::Amount(done)),
+                total = shown(&words::Amount(total)),
                 percent = u128::from(done) * 100 / u128::from(total)
             ),
-            None => tf!("{done} so far", done = words::amount(done)),
+            None => tf!("{done} so far", done = shown(&words::Amount(done))),
         })
     }
 }

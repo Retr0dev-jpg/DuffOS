@@ -5,6 +5,8 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::{Say, Speaker, say};
+
 use crate::memory::{Memory, Room, size_of_words};
 
 /// The most one variable, and everything else that is made of words, can
@@ -63,9 +65,9 @@ impl Variable {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TooLong;
 
-impl fmt::Display for TooLong {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("there is no room for a value of this length")
+impl Say for TooLong {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        say!(to, "there is no room for a value of this length")
     }
 }
 

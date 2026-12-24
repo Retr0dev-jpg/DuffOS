@@ -6,13 +6,14 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_fs::Timestamp;
+use duffos_lang::{Plain, Word, said, t};
 use duffos_net::time::Date;
 
 use super::rm::{self, RemoveError};
-use super::{Command, ended};
+use super::{Command, More, ended};
 use crate::glob::{Letters, Pattern};
 use crate::memory::{NO_MEMORY, Room, size_of_words};
-use crate::options::{Told, count, failed, wrong};
+use crate::options::{Told, count, failed, lacks_a_value, wrong};
 use crate::output::{FAILED, Output};
 use crate::run::{Leave, Request};
 use crate::walk::{Thing, Walk};
@@ -20,28 +21,35 @@ use crate::{Shell, names_a_program};
 
 pub(super) const FIND: Command = Command {
     name: "find",
-    arguments: "[path]... [question]...",
-    summary: "find files and folders: find /docs -name '*.txt'
-  -name <pattern>     the name fits: *.txt, in any letters, large or small
-  -path <pattern>     the whole path fits, as it is printed
-  -type f, -type d    it is a file, a folder
-  -size <n>           it is so large: 10k, 2M, 100c for bytes; +10k is
-                      larger than that and -10k is smaller
-  -empty              there is nothing in it
-  -newer <file>       it was changed later than this one
-  -mtime, -mmin <n>   it was changed so many days or minutes ago; -5 is
-                      less, +5 is more
-  -maxdepth, -mindepth <n>  go no deeper than this, begin so deep
-  -prune              yes, and what is in this folder is left out
-  ! a, a -o b, ( a )  not, or, brackets; without a word between two, both
-                      have to be true
-  What is done with what was found, where nothing is printed otherwise:
-  -print              print the path
-  -delete             delete it for good
-  -exec <command> {} \\;  run a command for it, {} is the path; that it ends
-                      well is the answer, so -exec grep -q a {} \\; -print
-                      prints the files with an a in them. With + for \\;
-                      there is one command for all, when all are found",
+    arguments: t!("[path]... [question]..."),
+    summary: t!("find files and folders: find /docs -name '*.txt'"),
+    more: &[
+        More::Option(t!("-name <pattern>"), t!("the name fits: *.txt, in any letters, large or small")),
+        More::Option(t!("-path <pattern>"), t!("the whole path fits, as it is printed")),
+        More::Option("-type f, -type d", t!("it is a file, a folder")),
+        More::Option(
+            t!("-size <n>"),
+            t!("it is so large: 10k, 2M, 100c for bytes; +10k is larger than that and -10k is smaller"),
+        ),
+        More::Option("-empty", t!("there is nothing in it")),
+        More::Option(t!("-newer <file>"), t!("it was changed later than this one")),
+        More::Option(
+            t!("-mtime, -mmin <n>"),
+            t!("it was changed so many days or minutes ago; -5 is less, +5 is more"),
+        ),
+        More::Option(t!("-maxdepth, -mindepth <n>"), t!("go no deeper than this, begin so deep")),
+        More::Option("-prune", t!("yes, and what is in this folder is left out")),
+        More::Option("! a, a -o b, ( a )", t!("not, or, brackets; without a word between two, both have to be true")),
+        More::Text(t!("What is done with what was found, where nothing is printed otherwise:")),
+        More::Option("-print", t!("print the path")),
+        More::Option("-delete", t!("delete it for good")),
+        More::Option(
+            t!("-exec <command> {} \\;"),
+            t!("run a command for it, {} is the path; that it ends well is the answer, so -exec grep -q a {} \\; \
+                -print prints the files with an a in them. With + for \\; there is one command for all, when all \
+                are found"),
+        ),
+    ],
     run: |shell, arguments, output| ended(find(shell, arguments, output)),
 };
 
@@ -157,7 +165,7 @@ impl Reader<'_, '_> {
 
     fn one(&mut self) -> Result<Question, Told> {
         if self.depth == MAX_DEPTH {
-            return Err(wrong(self.output, "too many brackets stand inside of each other"));
+            return Err(wrong(self.output, &Word(t!("too many brackets stand inside of each other"))));
         }
         self.depth += 1;
         let question = self.one_question();
@@ -171,10 +179,10 @@ impl Reader<'_, '_> {
         }
         if self.take(&["("]) {
             let question = self.either()?;
-            return if self.take(&[")"]) { Ok(question) } else { Err(wrong(self.output, "missing )")) };
+            return if self.take(&[")"]) { Ok(question) } else { Err(wrong(self.output, &Word(t!("missing )")))) };
         }
         let [word, rest @ ..] = self.words else {
-            return Err(wrong(self.output, "something is missing at the end"));
+            return Err(wrong(self.output, &Word(t!("something is missing at the end"))));
         };
         self.words = rest;
         Ok(match word.as_str() {
@@ -200,15 +208,15 @@ impl Reader<'_, '_> {
             "-name" | "-iname" | "-path" | "-ipath" | "-type" | "-size" | "-newer" | "-mtime" | "-mmin" | "-maxdepth"
             | "-mindepth" => {
                 let [value, rest @ ..] = self.words else {
-                    return Err(wrong(self.output, format_args!("something has to stand behind {word}")));
+                    return Err(lacks_a_value(self.output, word));
                 };
                 self.words = rest;
                 match self.with_value(word, value)? {
                     Some(question) => question,
-                    None => return Err(wrong(self.output, format_args!("{word} \"{value}\" means nothing"))),
+                    None => return Err(wrong(self.output, &said!("{word} \"{value}\" means nothing", word = Plain(word), value = Plain(value)))),
                 }
             }
-            word => return Err(wrong(self.output, format_args!("unknown question \"{word}\""))),
+            word => return Err(wrong(self.output, &said!("unknown question \"{word}\"", word = Plain(word)))),
         })
     }
 
@@ -218,7 +226,7 @@ impl Reader<'_, '_> {
         let number = |text: &str| text.parse().ok().filter(|_| text.bytes().all(|byte| byte.is_ascii_digit()));
         Ok(match word {
             "-name" | "-iname" | "-path" | "-ipath" => {
-                let pattern = Pattern::new(value, Letters::Any).map_err(|error| failed(self.output, word, error))?;
+                let pattern = Pattern::new(value, Letters::Any).map_err(|error| failed(self.output, word, &error))?;
                 Some(if word.ends_with("name") { Question::Name(pattern) } else { Question::Path(pattern) })
             }
             "-type" => match value {
@@ -240,7 +248,7 @@ impl Reader<'_, '_> {
             }
             "-newer" => {
                 let entry = self.shell.resolve(value).and_then(|path| self.output.env().metadata(&path));
-                let entry = entry.map_err(|error| failed(self.output, value, error))?;
+                let entry = entry.map_err(|error| failed(self.output, value, &error))?;
                 Some(Question::Newer(entry.modified))
             }
             "-mtime" => Than::read(value, number).map(Question::Days),
@@ -262,7 +270,7 @@ impl Reader<'_, '_> {
             word == ";" || word == "+" && index > 0 && self.words[index - 1] == "{}"
         });
         let Some(end) = end.filter(|&end| end > 0) else {
-            return Err(wrong(self.output, "-exec needs a command, and a \\; at the end of it"));
+            return Err(wrong(self.output, &Word(t!("-exec needs a command, and a \\; at the end of it"))));
         };
         let once = self.words[end] == "+";
         let words = self.words[..if once { end - 1 } else { end }].to_vec();
@@ -319,7 +327,7 @@ impl Search<'_> {
             Question::Empty if entry.is_dir => match output.env().list(&thing.path()) {
                 Ok(inside) => inside.is_empty(),
                 Err(error) => {
-                    output.error(&thing.shown(), error);
+                    output.error(&thing.shown(), &error);
                     false
                 }
             },
@@ -344,7 +352,7 @@ impl Search<'_> {
                     None => output.env().remove(&path).map_err(RemoveError::from),
                 };
                 if let Err(error) = &deleted {
-                    output.error(&thing.shown(), error);
+                    output.error(&thing.shown(), &error);
                 }
                 deleted.is_ok()
             }
@@ -390,7 +398,7 @@ impl Search<'_> {
         // One more for the end of the word.
         command.bytes += shown.len() + 1;
         if !command.room.take(size_of_words(core::slice::from_ref(&shown))) {
-            output.failure(NO_MEMORY);
+            output.failure(&NO_MEMORY);
             return Err(Told);
         }
         command.paths.push(shown);
@@ -427,7 +435,7 @@ impl Search<'_> {
             let mut walk = match Walk::new(self.shell, Some(path), limits.folders_last, output) {
                 Ok(walk) => walk,
                 Err(error) => {
-                    output.error(path, error);
+                    output.error(path, &error);
                     continue;
                 }
             };
@@ -484,7 +492,7 @@ fn find(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     };
     let mut question = if words.is_empty() { Question::Both(Vec::new()) } else { reader.either()? };
     if let Some(extra) = reader.words.first() {
-        return Err(wrong(reader.output, format_args!("unexpected word \"{extra}\"")));
+        return Err(wrong(reader.output, &said!("unexpected word \"{word}\"", word = Plain(extra))));
     }
     if !reader.does_something {
         question = Question::Both(alloc::vec![question, Question::Print]);

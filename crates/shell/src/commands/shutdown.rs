@@ -2,6 +2,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::t;
+
 use super::{Command, no_arguments};
 use crate::output::Output;
 use crate::{Outcome, Shell};
@@ -9,14 +11,16 @@ use crate::{Outcome, Shell};
 pub(super) const REBOOT: Command = Command {
     name: "reboot",
     arguments: "",
-    summary: "restart the computer",
+    summary: t!("restart the computer"),
+    more: &[],
     run: reboot,
 };
 
 pub(super) const SHUTDOWN: Command = Command {
     name: "shutdown",
     arguments: "",
-    summary: "turn the computer off",
+    summary: t!("turn the computer off"),
+    more: &[],
     run: shutdown,
 };
 

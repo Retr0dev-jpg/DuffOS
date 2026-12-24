@@ -32,9 +32,9 @@ wait-serial "shell? /> " 20
 line "/more/hello.app"
 wait-serial "shell| Ciao da un file accanto al programma: è più vicino." 30
 wait-serial "shell? /> " 20
-# What the log and the tests are told does not change.
+# What a command says is Italian: about a file, and about a key.
 line "cat /nothing"
-wait-serial "shell| cat: /nothing: no such file or folder" 10
+wait-serial "shell| cat: /nothing: nessun file o cartella con questo nome" 10
 wait-serial "shell? /> " 20
 line "reg set apps//x = 1"
 wait-serial "shell| reg: apps//x: manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave" 10

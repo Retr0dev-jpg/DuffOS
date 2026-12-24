@@ -4,6 +4,7 @@
 use alloc::string::String;
 
 use duffos_fs::Metadata;
+use duffos_lang::{Plain, Word, said, t};
 
 use super::Command;
 use crate::output::{FAILED, Output, WRONG_CALL};
@@ -11,15 +12,17 @@ use crate::{Outcome, Shell};
 
 pub(super) const TEST: Command = Command {
     name: "test",
-    arguments: "<question>",
-    summary: "compare texts and numbers, look at files",
+    arguments: t!("<question>"),
+    summary: t!("compare texts and numbers, look at files"),
+    more: &[],
     run: test,
 };
 
 pub(super) const BRACKET: Command = Command {
     name: "[",
-    arguments: "<question> ]",
-    summary: "the same as \"test\"",
+    arguments: t!("<question> ]"),
+    summary: t!("the same as \"test\""),
+    more: &[],
     run: bracket,
 };
 
@@ -84,14 +87,14 @@ impl Question<'_, '_> {
                 [open, _, ..] if open == "(" => {
                     self.words = &self.words[1..];
                     if self.depth == MAX_DEPTH {
-                        self.output.failure("too many brackets stand inside of each other");
+                        self.output.failure(&Word(t!("too many brackets stand inside of each other")));
                         return Err(NoAnswer);
                     }
                     self.depth += 1;
                     let answer = self.any()?;
                     self.depth -= 1;
                     if !self.take(")") {
-                        self.output.failure("missing )");
+                        self.output.failure(&Word(t!("missing )")));
                         return Err(NoAnswer);
                     }
                     return Ok(answer != not);
@@ -105,7 +108,7 @@ impl Question<'_, '_> {
                     return Ok(word.is_empty() == not);
                 }
                 [] => {
-                    self.output.failure("something is missing at the end");
+                    self.output.failure(&Word(t!("something is missing at the end")));
                     return Err(NoAnswer);
                 }
             }
@@ -126,7 +129,7 @@ impl Question<'_, '_> {
             "-d" => self.entry(word).is_some_and(|entry| entry.is_dir),
             "-s" => self.entry(word).is_some_and(|entry| entry.is_dir || entry.size > 0),
             _ => {
-                self.output.error(sign, "there is no such test");
+                self.output.error(sign, &Word(t!("there is no such test")));
                 return Err(NoAnswer);
             }
         })
@@ -159,7 +162,7 @@ impl Question<'_, '_> {
     fn number(&mut self, text: &str) -> Result<i64, NoAnswer> {
         // Here a number is decimal, also with a zero in front of it.
         text.trim().parse().map_err(|_| {
-            self.output.failure(format_args!("\"{text}\" is no number"));
+            self.output.failure(&said!("\"{text}\" is no number", text = Plain(text)));
             NoAnswer
         })
     }
@@ -180,7 +183,7 @@ fn answer(words: &[String], shell: &Shell, output: &mut Output<'_>) {
     };
     let mut answer = question.any();
     if let (Ok(_), Some(extra)) = (&answer, question.words.first()) {
-        question.output.failure(format_args!("unexpected word \"{extra}\""));
+        question.output.failure(&said!("unexpected word \"{word}\"", word = Plain(extra)));
         answer = Err(NoAnswer);
     }
     output.set_status(match answer {
@@ -199,7 +202,7 @@ fn bracket(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> 
     match arguments.split_last() {
         Some((last, words)) if last == "]" => answer(words, shell, output),
         _ => {
-            output.failure("missing ]");
+            output.failure(&Word(t!("missing ]")));
             output.set_status(WRONG_CALL);
         }
     }

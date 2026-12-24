@@ -1,9 +1,10 @@
 //! Amounts and spans of time, said the way people say them.
 
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
+use core::fmt;
 
-use duffos_lang::tr;
+use duffos_lang::{Plain, Say, Speaker, Word, say, shown, t};
 
 const KB: u64 = 1024;
 const MB: u64 = 1024 * KB;
@@ -12,59 +13,90 @@ const GB: u64 = 1024 * MB;
 /// An amount of bytes: "0 bytes", "1 byte", "812 bytes", "20 KB",
 /// "1.4 MB", "2.0 GB". One digit behind the point from a megabyte on,
 /// left out from a hundred on.
-pub fn amount(bytes: u64) -> String {
-    fn in_units(bytes: u64, unit: u64, name: &str) -> String {
-        let tenths = (bytes as u128 * 10 + unit as u128 / 2) / unit as u128;
+#[derive(Clone, Copy, Debug)]
+pub struct Amount(pub u64);
+
+impl Say for Amount {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let (unit, name) = match self.0 {
+            1 => return say!(to, "1 byte"),
+            bytes if bytes < KB => return say!(to, "{count} bytes", count = Plain(bytes)),
+            bytes if bytes < MB => return Plain(format_args!("{} KB", (bytes + KB / 2) / KB)).say(to),
+            bytes if bytes < GB => (MB, "MB"),
+            _ => (GB, "GB"),
+        };
+        let tenths = (u128::from(self.0) * 10 + u128::from(unit) / 2) / u128::from(unit);
         if tenths >= 1000 {
-            format!("{} {name}", (tenths + 5) / 10)
+            Plain(format_args!("{} {name}", (tenths + 5) / 10)).say(to)
         } else {
-            format!("{}.{} {name}", tenths / 10, tenths % 10)
+            let number = to.locale().decimal(tenths as u64);
+            Plain(format_args!("{number} {name}")).say(to)
         }
-    }
-    match bytes {
-        1 => String::from("1 byte"),
-        bytes if bytes < KB => format!("{bytes} bytes"),
-        bytes if bytes < MB => format!("{} KB", (bytes + KB / 2) / KB),
-        bytes if bytes < GB => in_units(bytes, MB, "MB"),
-        bytes => in_units(bytes, GB, "GB"),
     }
 }
 
-/// What went over the cable in a second: "0 bytes/s", "35 KB/s".
-pub fn rate(bytes_a_second: u64) -> String {
-    format!("{}/s", amount(bytes_a_second))
+impl fmt::Display for Amount {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}
+
+/// What goes over the cable in a second: "0 bytes/s", "35 KB/s".
+#[derive(Clone, Copy, Debug)]
+pub struct Rate(pub u64);
+
+impl Say for Rate {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        Amount(self.0).say(to)?;
+        Plain("/s").say(to)
+    }
 }
 
 /// A span of time from its seconds, in its two largest parts: "45 s",
 /// "5 min", "1 h", "1 h 30 min", "2 d 3 h".
-pub fn span(seconds: u32) -> String {
-    in_parts(seconds, "d")
-}
+#[derive(Clone, Copy, Debug)]
+pub struct Span(pub u32);
 
-/// The same in the language in use. Hours, minutes and seconds have signs that
-/// are the same everywhere; a day has none.
-pub fn span_shown(seconds: u32) -> String {
-    in_parts(seconds, tr("d|days"))
-}
-
-fn in_parts(seconds: u32, day: &str) -> String {
-    let (days, hours, minutes) = (seconds / 86_400, seconds % 86_400 / 3600, seconds % 3600 / 60);
-    let two = |large: u32, large_name: &str, small: u32, small_name: &str| {
-        if small == 0 {
-            format!("{large} {large_name}")
-        } else {
-            format!("{large} {large_name} {small} {small_name}")
+impl Say for Span {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        let seconds = self.0;
+        // Hours, minutes and seconds have signs that are the same everywhere;
+        // a day has none.
+        let parts = [
+            (seconds / 86_400, t!("d|days")),
+            (seconds % 86_400 / 3600, "h"),
+            (seconds % 3600 / 60, "min"),
+            (seconds % 60, "s"),
+        ];
+        let first = parts.iter().position(|(number, _)| *number > 0).unwrap_or(parts.len() - 1);
+        for (index, (number, sign)) in parts.into_iter().enumerate().skip(first).take(2) {
+            if index > first {
+                if number == 0 {
+                    break;
+                }
+                Plain(" ").say(to)?;
+            }
+            Plain(format_args!("{number} ")).say(to)?;
+            Word(sign).say(to)?;
         }
-    };
-    if days > 0 {
-        two(days, day, hours, "h")
-    } else if hours > 0 {
-        two(hours, "h", minutes, "min")
-    } else if minutes > 0 {
-        two(minutes, "min", seconds % 60, "s")
-    } else {
-        format!("{seconds} s")
+        Ok(())
     }
+}
+
+impl fmt::Display for Span {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}
+
+/// A [`Span`] in English, for the log.
+pub fn span(seconds: u32) -> String {
+    Span(seconds).to_string()
+}
+
+/// The same in the language in use.
+pub fn span_shown(seconds: u32) -> String {
+    shown(&Span(seconds)).to_string()
 }
 
 /// A count with its thing: "1 frame", "3 frames".
@@ -78,6 +110,8 @@ mod tests {
 
     #[test]
     fn amounts() {
+        let amount = |bytes| Amount(bytes).to_string();
+        let rate = |bytes| shown(&Rate(bytes)).to_string();
         assert_eq!(amount(0), "0 bytes");
         assert_eq!(amount(1), "1 byte");
         assert_eq!(amount(812), "812 bytes");
@@ -107,7 +141,6 @@ mod tests {
         assert_eq!(span(2 * 86_400 + 3 * 3600 + 59), "2 d 3 h");
         assert_eq!(span(u32::MAX), "49710 d 6 h");
         assert_eq!(span_shown(2 * 86_400 + 3 * 3600), "2 d 3 h");
-        assert_eq!(in_parts(2 * 86_400 + 3 * 3600, "g"), "2 g 3 h");
     }
 
     #[test]

@@ -12,7 +12,7 @@ wait-serial "shell? /> " 20
 # More about one command, the way there and by the command itself.
 line "help sort"
 wait-serial "shell| sort [-nrufb] [-k <word>] [file]..." 20
-wait-serial "shell|   -n          in the order of the numbers they begin with" 20
+wait-serial "shell|   -n                in the order of the numbers they begin with" 20
 wait-serial "shell? /> " 20
 line "touch --help"
 wait-serial "shell| touch [-c] <file>..." 20

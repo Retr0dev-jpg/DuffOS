@@ -673,6 +673,25 @@ fn nothing_goes_past_the_end_of_the_stack() {
     std::thread::Builder::new().stack_size(192 * 1024).spawn(check).unwrap().join().unwrap();
 }
 
+/// The command that takes the most stack of all, at every depth something
+/// that starts itself can come to: here the program has what it really has.
+#[test]
+fn a_term_with_many_brackets_has_room_wherever_it_is_worked_out() {
+    let check = || {
+        let mut env = TestEnv::new();
+        let mut shell = Shell::new();
+        let term = nested("(", "2^0.5", ")", 98);
+        env.quiet(&mut shell, &format!("f() {{ calc '{term}' > last; f; }}"));
+        // It says so where there is not enough any more, and a function that
+        // goes on to call itself comes to its end a little later.
+        let shown = env.run(&mut shell, "f");
+        assert!(shown.starts_with("calc: too many things stand inside of each other"), "{shown:.200}");
+        env.quiet(&mut shell, &format!("g() {{ [ $1 = 0 ] && calc '{term}' > last || g $(($1-1)); }}; g 10"));
+        assert!(env.run(&mut shell, "cat last").starts_with("1.4142"));
+    };
+    std::thread::Builder::new().stack_size(256 * 1024).spawn(check).unwrap().join().unwrap();
+}
+
 #[test]
 fn what_grows_comes_to_an_end() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());

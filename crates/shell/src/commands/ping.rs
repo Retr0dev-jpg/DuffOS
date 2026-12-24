@@ -3,7 +3,8 @@
 use alloc::format;
 use alloc::string::String;
 
-use duffos_net::{Ipv4, words};
+use duffos_lang::{Word, t, tf};
+use duffos_net::{Ipv4, PING_BYTES, words};
 
 use super::Command;
 use crate::net::{NetError, STEP_MS, address_of, connected, interrupted};
@@ -19,8 +20,9 @@ const PING_COUNT: u32 = 4;
 
 pub(super) const PING: Command = Command {
     name: "ping",
-    arguments: "[-n <count>] [-t] <name or address>",
-    summary: "ask a computer whether it answers (-t: until Ctrl+C)",
+    arguments: t!("[-n <count>] [-t] <name or address>"),
+    summary: t!("ask a computer whether it answers (-t: until Ctrl+C)"),
+    more: &[],
     run: ping,
 };
 
@@ -48,19 +50,19 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             "-n" | "/n" => match rest.next().and_then(|number| number.parse::<u32>().ok()) {
                 Some(number) if (1..=10_000).contains(&number) => count = Some(number),
                 _ => {
-                    output.usage_error("-n takes a number from 1 to 10000");
+                    output.usage_error(&Word(t!("-n takes a number from 1 to 10000")));
                     return Outcome::Continue;
                 }
             },
             word if target.is_none() && !word.starts_with('-') => target = Some(word),
             word => {
-                output.usage_error(format_args!("unexpected argument \"{word}\""));
+                output.unexpected(word);
                 return Outcome::Continue;
             }
         }
     }
     let Some(target) = target else {
-        output.usage_error("missing name or address");
+        output.usage_error(&Word(t!("missing name or address")));
         return Outcome::Continue;
     };
     let status = output.env().net_status();
@@ -71,9 +73,14 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
         return Outcome::Continue;
     };
     if Ipv4::parse(target).is_some() {
-        output.text(&format!("Pinging {address} with {} bytes:\n", duffos_net::PING_BYTES));
+        output.line(&tf!("Pinging {address} with {count} bytes:", address = address, count = PING_BYTES));
     } else {
-        output.text(&format!("Pinging {target} [{address}] with {} bytes:\n", duffos_net::PING_BYTES));
+        output.line(&tf!(
+            "Pinging {name} [{address}] with {count} bytes:",
+            name = target,
+            address = address,
+            count = PING_BYTES
+        ));
     }
 
     let (mut sent, mut answered) = (0u32, 0u32);
@@ -92,33 +99,37 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
                 fastest = fastest.min(pong.micros);
                 slowest = slowest.max(pong.micros);
                 sum += pong.micros as u64;
-                output.text(&format!(
-                    "Reply from {}: bytes={} time={} TTL={}\n",
-                    pong.from,
-                    pong.bytes,
-                    pong.time(),
-                    pong.ttl
+                output.line(&tf!(
+                    "Reply from {address}: bytes={count} time={time} TTL={left}",
+                    address = pong.from,
+                    count = pong.bytes,
+                    time = pong.time(),
+                    left = pong.ttl
                 ));
             }
             Err(NetError::TimedOut) => {
                 sent += 1;
-                output.text(&format!("No answer in {}\n", words::span((PING_MS / 1000) as u32)));
+                output.line(&tf!("No answer in {time}", time = words::span_shown((PING_MS / 1000) as u32)));
             }
             Err(NetError::Interrupted) => {
                 interrupted(output);
                 break;
             }
             Err(error) => {
-                output.failure(error);
+                output.failure(&error);
                 break;
             }
         }
     }
     if sent > 0 {
         let lost = sent - answered;
-        output.text(&format!(
-            "\nSent {sent}, answered {answered}, lost {lost} ({}%).\n",
-            lost as u64 * 100 / sent as u64
+        output.line("");
+        output.line(&tf!(
+            "Sent {sent}, answered {answered}, lost {lost} ({percent}%).",
+            sent = sent,
+            answered = answered,
+            lost = lost,
+            percent = lost as u64 * 100 / sent as u64
         ));
     }
     if answered == 0 {
@@ -129,11 +140,11 @@ fn ping(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outcome
             0 => String::from("<1 ms"),
             millis => format!("{millis} ms"),
         };
-        output.text(&format!(
-            "Fastest {}, slowest {}, average {}.\n",
-            time(fastest),
-            time(slowest),
-            time((sum / answered as u64) as u32)
+        output.line(&tf!(
+            "Fastest {fastest}, slowest {slowest}, average {average}.",
+            fastest = time(fastest),
+            slowest = time(slowest),
+            average = time((sum / answered as u64) as u32)
         ));
     }
     Outcome::Continue

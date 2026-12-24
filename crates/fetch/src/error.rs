@@ -70,8 +70,8 @@ pub(crate) fn short(text: &str) -> String {
 }
 
 /// This many milliseconds in words.
-fn span(ms: u64) -> Plain<String> {
-    Plain(words::span(u32::try_from(ms.div_ceil(1000)).unwrap_or(u32::MAX)))
+fn span(ms: u64) -> words::Span {
+    words::Span(u32::try_from(ms.div_ceil(1000)).unwrap_or(u32::MAX))
 }
 
 impl Say for Trouble {
@@ -94,7 +94,7 @@ impl Say for Trouble {
             Trouble::NotSecure => say!(to, "the connection to this address would not be encrypted"),
             Trouble::OtherPart => say!(to, "the server sent another part than the one it was asked for"),
             Trouble::TooLong(limit) => {
-                say!(to, "it is longer than the {limit} that are allowed", limit = Plain(words::amount(*limit)))
+                say!(to, "it is longer than the {limit} that are allowed", limit = words::Amount(*limit))
             }
         }
     }

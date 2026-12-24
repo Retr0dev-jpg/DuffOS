@@ -3,6 +3,12 @@
 //!
 //! Both go to the terminal unless the command line sends them elsewhere:
 //! to a file, or to the next command.
+//!
+//! What a command tells the user is in the language of the user: what is
+//! wrong, what it has done, what it asks. An error is therefore handed over
+//! as something that says itself ([`Say`]), and not as a text, which nobody
+//! could see whether it was translated. What a command finds is written as it
+//! is, in every language: the next command, or a script, may read it.
 
 use alloc::format;
 use alloc::rc::Rc;
@@ -12,8 +18,9 @@ use core::cell::RefCell;
 use core::fmt;
 
 use duffos_fs::FsError;
+use duffos_lang::{Plain, Say, Speaker, Word, said, shown, t, tf, tr};
 
-use crate::commands::Command;
+use crate::commands::{Command, all_about};
 use crate::io::{Io, Lost, Source, Target};
 use crate::run::{Leave, State, run_inside};
 use crate::{Env, Shell};
@@ -79,6 +86,24 @@ impl Utf8Decoder {
     }
 }
 
+/// What is wrong, behind the name of the thing it is wrong with.
+pub(crate) struct About<'a>(pub &'a str, pub &'a dyn Say);
+
+impl Say for About<'_> {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        Plain(self.0).say(to)?;
+        Plain(": ").say(to)?;
+        self.1.say(to)
+    }
+}
+
+/// Whether what was typed is a yes. The one that people know from other
+/// systems is one in every language.
+fn is_a_yes(answer: &str) -> bool {
+    let answer = answer.trim().to_lowercase();
+    ["y", "yes"].contains(&answer.as_str()) || tr("y yes|answers").split(' ').any(|yes| yes == answer)
+}
+
 /// The output of one command, and what else it works with.
 pub(crate) struct Output<'a> {
     env: &'a mut dyn Env,
@@ -126,6 +151,11 @@ impl<'a> Output<'a> {
     /// error message does it by itself.
     pub fn set_status(&mut self, status: i32) {
         self.status = status;
+    }
+
+    /// Whether the command can take so many bytes of the stack.
+    pub fn has_room_for(&self, bytes: usize) -> bool {
+        self.state.stack.has_room_for(bytes)
     }
 
     /// How many loops are around the command, as far as it can leave them.
@@ -195,16 +225,16 @@ impl<'a> Output<'a> {
 
     /// Asks the user, and takes the answer from what is typed even if the
     /// command was given something else to read. Everything but a yes is a no.
-    pub fn ask(&mut self, question: impl fmt::Display) -> bool {
+    pub fn ask(&mut self, question: &str) -> bool {
         let name = self.name().unwrap_or_default();
-        let question = format!("{name}: {question} (y/n) ");
+        let question = format!("{name}: {question} {} ", tr("(y/n)"));
         if !self.state.at_line_start {
             self.terminal("\n");
         }
         self.terminal(&question);
         self.state.at_line_start = true;
         match self.env.read_line() {
-            Some(answer) => matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"),
+            Some(answer) => is_a_yes(&answer),
             None => {
                 self.state.interrupted = true;
                 false
@@ -221,7 +251,7 @@ impl<'a> Output<'a> {
     }
 
     fn unreadable<T: Default>(&mut self, (shown, error): (String, FsError)) -> T {
-        self.error(&shown, error);
+        self.error(&shown, &error);
         T::default()
     }
 
@@ -262,6 +292,11 @@ impl<'a> Output<'a> {
         }
     }
 
+    /// Writes a line of text.
+    pub fn line(&mut self, text: &str) {
+        self.text(&format!("{text}\n"));
+    }
+
     /// Writes what was collected for a file.
     pub fn flush(&mut self) {
         for target in [self.io.out.clone(), self.io.err.clone()] {
@@ -288,8 +323,8 @@ impl<'a> Output<'a> {
     /// Says that output did not get where it was to go.
     fn lost(&mut self, lost: Lost) {
         match lost {
-            Lost::File(shown, error) => self.error(&shown, error),
-            Lost::TooLong => self.failure("the output is too long to be handed on"),
+            Lost::File(shown, error) => self.error(&shown, &error),
+            Lost::TooLong => self.failure(&Word(t!("the output is too long to be handed on"))),
         }
     }
 
@@ -302,16 +337,17 @@ impl<'a> Output<'a> {
     /// Shows `<command>: <subject>: <reason>` in the terminal; without a
     /// command or a program (a line that is only a redirection) the subject
     /// comes first.
-    pub fn error(&mut self, subject: &str, reason: impl fmt::Display) {
+    pub fn error(&mut self, subject: &str, reason: &dyn Say) {
         // An empty name is shown as a pair of quotes, so that the message
         // does not look as if a word were missing.
         let subject = if subject.is_empty() { "\"\"" } else { subject };
-        self.failure(format_args!("{subject}: {reason}"));
+        self.failure(&About(subject, reason));
     }
 
     /// Shows `<program>: <reason>` in the terminal: something about the
     /// program itself, not about one of the things it was called with.
-    pub fn failure(&mut self, reason: impl fmt::Display) {
+    pub fn failure(&mut self, reason: &dyn Say) {
+        let reason = shown(reason);
         let message = match self.name() {
             Some(name) => format!("{name}: {reason}\n"),
             None => format!("{reason}\n"),
@@ -322,19 +358,24 @@ impl<'a> Output<'a> {
 
     /// Shows an error about the way the command was called, together with
     /// the right way.
-    pub fn usage_error(&mut self, problem: impl fmt::Display) {
+    pub fn usage_error(&mut self, problem: &dyn Say) {
         let Some(command) = self.command else {
             return;
         };
-        let message = format!("{}: {problem} (usage: {})\n", command.name, command.call());
-        self.message(&message);
+        let problem = tf!("{problem} (usage: {usage})", problem = shown(problem), usage = command.call());
+        self.message(&format!("{}: {problem}\n", command.name));
         self.status = WRONG_CALL;
+    }
+
+    /// The same for a word that is one too many, or that means nothing.
+    pub fn unexpected(&mut self, word: &str) {
+        self.usage_error(&said!("unexpected argument \"{word}\"", word = Plain(word)));
     }
 
     /// Shows what the command can do.
     pub fn help(&mut self) {
         if let Some(command) = self.command {
-            self.text(&command.help());
+            self.text(&all_about(command));
         }
     }
 
@@ -342,7 +383,7 @@ impl<'a> Output<'a> {
     /// front of it.
     fn message(&mut self, message: &str) {
         let place = match &self.state.file {
-            Some(file) => format!("{file}: line {}: ", self.state.line),
+            Some(file) => tf!("{file}: line {line}: ", file = file, line = self.state.line),
             None => String::new(),
         };
         self.remark(&format!("{place}{message}"));

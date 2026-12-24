@@ -2,6 +2,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::t;
+
 use super::{Command, LINES_PER_CHECK, no_arguments};
 use crate::output::Output;
 use crate::{Outcome, Shell};
@@ -9,7 +11,8 @@ use crate::{Outcome, Shell};
 pub(super) const DMESG: Command = Command {
     name: "dmesg",
     arguments: "",
-    summary: "print the kernel log",
+    summary: t!("print the kernel log"),
+    more: &[],
     run: dmesg,
 };
 

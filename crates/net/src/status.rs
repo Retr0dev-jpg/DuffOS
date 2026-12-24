@@ -45,17 +45,17 @@ impl State {
         })
     }
 
-    /// The state in a word or two, for a list.
+    /// The state in a word or two, for a list, marked for translation.
     pub const fn words(self) -> &'static str {
         match self {
-            State::NoAdapter => "no adapter",
-            State::NoCable => "no cable",
-            State::NoAddress => "no address",
-            State::Connected => "connected",
+            State::NoAdapter => t!("no adapter"),
+            State::NoCable => t!("no cable"),
+            State::NoAddress => t!("no address"),
+            State::Connected => t!("connected"),
         }
     }
 
-    /// The state in a sentence, without the stop at its end, for somebody who
+    /// The state in a sentence, marked for translation, without the stop at its end, for somebody who
     /// asked for the network and cannot have it.
     pub const fn sentence(self) -> &'static str {
         match self {
@@ -68,8 +68,8 @@ impl State {
 }
 
 /// Why an adapter for Wi-Fi is not used. The log says it, and so does
-/// whatever shows a computer that has no other adapter.
-pub const NO_WIFI: &str = "DuffOS has no driver for Wi-Fi; it reaches a network over a cable only";
+/// whatever shows a computer that has no other adapter, in the language in use.
+pub const NO_WIFI: &str = t!("DuffOS has no driver for Wi-Fi; it reaches a network over a cable only");
 
 /// Who gave the computer its address.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -4,23 +4,28 @@
 use alloc::format;
 use alloc::string::String;
 
-use super::{Command, ended};
-use crate::options::{Options, Told, wrong};
+use duffos_lang::{Word, t};
+
+use super::{Command, More, ended};
+use crate::options::{Options, Told, unexpected, wrong};
 use crate::output::Output;
 
 pub(super) const BASENAME: Command = Command {
     name: "basename",
-    arguments: "<path> [ending]",
-    summary: "print the last part of a path, without an ending
-  -s <ending>  take this ending away; every word is a path then
-  -a           every word is a path, and none is an ending",
+    arguments: t!("<path> [ending]"),
+    summary: t!("print the last part of a path, without an ending"),
+    more: &[
+        More::Option(t!("-s <ending>"), t!("take this ending away; every word is a path then")),
+        More::Option("-a", t!("every word is a path, and none is an ending")),
+    ],
     run: |_, arguments, output| ended(basename(arguments, output)),
 };
 
 pub(super) const DIRNAME: Command = Command {
     name: "dirname",
-    arguments: "<path>...",
-    summary: "print what stands in front of the last part of a path",
+    arguments: t!("<path>..."),
+    summary: t!("print what stands in front of the last part of a path"),
+    more: &[],
     run: |_, arguments, output| ended(dirname(arguments, output)),
 };
 
@@ -52,12 +57,12 @@ fn basename(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
         }
     }
     let paths = match options.words[..] {
-        [] => return Err(wrong(output, "missing path")),
+        [] => return Err(wrong(output, &Word(t!("missing path")))),
         [path, last] if !all => {
             ending = Some(last);
             alloc::vec![path]
         }
-        [_, _, extra, ..] if !all => return Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
+        [_, _, extra, ..] if !all => return Err(unexpected(output, extra)),
         _ => options.words,
     };
     for path in paths {
@@ -72,7 +77,7 @@ fn dirname(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
     let mut options = Options::new(arguments, "");
     while options.next(output)?.is_some() {}
     if options.words.is_empty() {
-        return Err(wrong(output, "missing path"));
+        return Err(wrong(output, &Word(t!("missing path"))));
     }
     for path in options.words {
         output.text(&format!("{}\n", apart(path).0));

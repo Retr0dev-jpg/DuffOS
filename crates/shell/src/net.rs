@@ -10,6 +10,7 @@
 use alloc::string::String;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 use duffos_net::{Ipv4, State, Status};
 
 use crate::output::Output;
@@ -38,19 +39,19 @@ pub enum NetError {
     Other(String),
 }
 
-impl fmt::Display for NetError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            NetError::NoNetwork => "the network is not connected",
-            NetError::NameNotKnown => "no computer of that name is known",
-            NetError::NoNameServer => "the computer knows no name server to ask",
-            NetError::TimedOut => "no answer came in time",
-            NetError::Refused => "the other computer refused the connection",
-            NetError::Closed => "the connection was closed",
-            NetError::Interrupted => "stopped",
-            NetError::NotAllowed => "the system does not allow it",
-            NetError::Other(words) => words,
-        })
+impl Say for NetError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            NetError::NoNetwork => say!(to, "the network is not connected"),
+            NetError::NameNotKnown => say!(to, "no computer of that name is known"),
+            NetError::NoNameServer => say!(to, "the computer knows no name server to ask"),
+            NetError::TimedOut => say!(to, "no answer came in time"),
+            NetError::Refused => say!(to, "the other computer refused the connection"),
+            NetError::Closed => say!(to, "the connection was closed"),
+            NetError::Interrupted => say!(to, "stopped"),
+            NetError::NotAllowed => say!(to, "the system does not allow it"),
+            NetError::Other(words) => Plain(words).say(to),
+        }
     }
 }
 
@@ -66,7 +67,7 @@ pub(crate) fn connected(status: &Status, output: &mut Output<'_>) -> bool {
     if status.state == State::Connected {
         return true;
     }
-    output.failure(status.sentence());
+    output.failure(&Word(status.sentence()));
     false
 }
 
@@ -87,7 +88,7 @@ pub(crate) fn address_of(name: &str, output: &mut Output<'_>) -> Option<Ipv4> {
         Ok(addresses) => match addresses.first() {
             Some(&address) => Some(address),
             None => {
-                output.error(name, NetError::NameNotKnown);
+                output.error(name, &NetError::NameNotKnown);
                 None
             }
         },
@@ -96,11 +97,11 @@ pub(crate) fn address_of(name: &str, output: &mut Output<'_>) -> Option<Ipv4> {
             None
         }
         Err(NetError::TimedOut) => {
-            output.error(name, "no name server answered");
+            output.error(name, &Word(t!("no name server answered")));
             None
         }
         Err(error) => {
-            output.error(name, error);
+            output.error(name, &error);
             None
         }
     }

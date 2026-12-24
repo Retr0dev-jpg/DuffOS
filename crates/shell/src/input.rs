@@ -8,6 +8,7 @@ use core::cell::RefCell;
 use core::ops::Range;
 
 use duffos_fs::FsError;
+use duffos_lang::{Word, t};
 
 use crate::Shell;
 use crate::commands::LINES_PER_CHECK;
@@ -28,14 +29,12 @@ pub(crate) fn names<'a>(words: &[&'a str], output: &mut Output<'_>) -> Result<Ve
     if !names.contains(&GIVEN) || output.has_input() {
         return Ok(names);
     }
-    Err(wrong(
-        output,
-        if words.is_empty() {
-            "missing file name"
-        } else {
-            "\"-\" is what a \"|\" or a \"<\" hands over, and nothing does"
-        },
-    ))
+    let problem = if words.is_empty() {
+        t!("missing file name")
+    } else {
+        t!("\"-\" is what a \"|\" or a \"<\" hands over, and nothing does")
+    };
+    Err(wrong(output, &Word(problem)))
 }
 
 /// A file that can be read from any place.
@@ -85,7 +84,7 @@ impl Input {
 
     /// The same, and an error is told. `None` then.
     pub fn open_or_tell(shell: &Shell, name: &str, output: &mut Output<'_>) -> Option<Self> {
-        Self::open(shell, name, output).map_err(|error| output.error(name, error)).ok()
+        Self::open(shell, name, output).map_err(|error| output.error(name, &error)).ok()
     }
 
     /// A part of a file that was named.
@@ -123,7 +122,7 @@ impl Input {
         let most = self.memory.left().clamp(1, MAX_KEPT);
         let line = self.piece_of_a_line(most, output)?;
         if line.len() == most && line.last() != Some(&b'\n') {
-            output.failure(NO_MEMORY);
+            output.failure(&NO_MEMORY);
             return None;
         }
         Some(line)

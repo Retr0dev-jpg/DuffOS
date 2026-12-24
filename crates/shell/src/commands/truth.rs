@@ -2,6 +2,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::t;
+
 use super::Command;
 use crate::output::{FAILED, Output};
 use crate::{Outcome, Shell};
@@ -9,21 +11,24 @@ use crate::{Outcome, Shell};
 pub(super) const TRUE: Command = Command {
     name: "true",
     arguments: "",
-    summary: "do nothing, and end well",
+    summary: t!("do nothing, and end well"),
+    more: &[],
     run: end_well,
 };
 
 pub(super) const FALSE: Command = Command {
     name: "false",
     arguments: "",
-    summary: "do nothing, and do not end well",
+    summary: t!("do nothing, and do not end well"),
+    more: &[],
     run: end_badly,
 };
 
 pub(super) const COLON: Command = Command {
     name: ":",
-    arguments: "[word]...",
-    summary: "do nothing; the words are still worked out",
+    arguments: t!("[word]..."),
+    summary: t!("do nothing; the words are still worked out"),
+    more: &[],
     run: end_well,
 };
 

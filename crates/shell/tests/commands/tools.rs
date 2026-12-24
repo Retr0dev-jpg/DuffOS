@@ -896,3 +896,40 @@ fn large_files_do_not_take_all_memory() {
     assert_eq!(env.run(&mut shell, "wc -l copy; head -n 1 sorted; grep -c 9 line"), "500000 copy\n00000000000\n1\n");
     env.check();
 }
+
+#[test]
+fn calc_works_out_a_term() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    for (term, result) in [
+        ("1+2", "3"),
+        ("'2 * (3 + 4)'", "14"),
+        // The words are one term.
+        ("2 + 3", "5"),
+        ("0.1 + 0.2", "0.3"),
+        ("200 + 10%", "220"),
+        ("7 mod 4", "3"),
+        // A term can begin with a "-", and so can what follows "-d".
+        ("-3 + 5", "2"),
+        ("-d 'sin(30)'", "0.5"),
+        ("-d -3", "-3"),
+        ("'2^0.5'", "1.414213562373095048801688724209698"),
+        ("'cos(pi)'", "-1"),
+        // In no language the point is anything else.
+        ("1/4", "0.25"),
+    ] {
+        assert_eq!(env.run(&mut shell, &format!("calc {term}")), format!("{result}\n"), "{term}");
+    }
+    assert_eq!(env.run(&mut shell, "x=$(calc 6 / 4); echo \"<$x>\" $?"), "<1.5> 0\n");
+    for (term, words) in [
+        ("5 / 0", "calc: Division by zero: \"/ 0\""),
+        ("'5 +'", "calc: A number is missing"),
+        ("2 + apples and pears and plums", "calc: Unknown word: \"apples and pears and\""),
+        ("'(1'", "calc: A bracket is missing"),
+        ("''", "calc: Nothing to calculate"),
+    ] {
+        assert_eq!(env.run(&mut shell, &format!("calc {term}; echo $?")), format!("{words}\n1\n"), "{term}");
+    }
+    assert_eq!(env.run(&mut shell, "calc; echo $?"), "calc: missing term (usage: calc [-d] <term>)\n2\n");
+    assert_eq!(env.run(&mut shell, "calc -d; echo $?"), "calc: missing term (usage: calc [-d] <term>)\n2\n");
+    assert_eq!(env.run(&mut shell, "calc --hex 5"), "calc: unknown option --hex (usage: calc [-d] <term>)\n");
+}

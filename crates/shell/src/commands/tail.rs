@@ -4,8 +4,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_lang::{t, tr};
+
 use super::head::{LINES, Titles, Unit, start_of_last, start_of_last_lines};
-use super::{Command, ended};
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::input::{self, Input, PIECE_BYTES};
 use crate::memory::NO_MEMORY;
@@ -14,13 +16,15 @@ use crate::output::Output;
 
 pub(super) const TAIL: Command = Command {
     name: "tail",
-    arguments: "[-f] [-n <count>] [file]...",
-    summary: "print the last ten lines of files
-  -n <count>  so many lines instead of ten; \"-5\" is the same as \"-n 5\"
-  -n +<count> everything from this line on
-  -c <count>  bytes instead of lines; 4k is 4 KiB, 2M is 2 MiB
-  -f          go on when something is added to the files, until Ctrl+C
-  -q, -v      never print the names of the files, or always",
+    arguments: t!("[-f] [-n <count>] [file]..."),
+    summary: t!("print the last ten lines of files"),
+    more: &[
+        More::Option(t!("-n <count>"), t!("so many lines instead of ten; \"-5\" is the same as \"-n 5\"")),
+        More::Option(t!("-n +<count>"), t!("everything from this line on")),
+        More::Option(t!("-c <count>"), t!("bytes instead of lines; 4k is 4 KiB, 2M is 2 MiB")),
+        More::Option("-f", t!("go on when something is added to the files, until Ctrl+C")),
+        More::Option("-q, -v", t!("never print the names of the files, or always")),
+    ],
     run: |shell, arguments, output| ended(tail(shell, arguments, output)),
 };
 
@@ -131,7 +135,7 @@ fn print_last(shell: &Shell, wanted: &Wanted, input: &mut Input, output: &mut Ou
             room = shell.memory.hold(kept.len());
         }
         if !room.take(read) {
-            return Err(failed(output, input::GIVEN, NO_MEMORY));
+            return Err(failed(output, input::GIVEN, &NO_MEMORY));
         }
         kept.extend_from_slice(&buffer[..read]);
     }
@@ -160,12 +164,12 @@ fn print_what_comes(
             let size = match output.env().metadata(&file.path) {
                 Ok(entry) => entry.size,
                 Err(error) => {
-                    output.error(&file.shown, error);
+                    output.error(&file.shown, &error);
                     return false;
                 }
             };
             if size < file.size {
-                output.remark(&format!("tail: {}: it was written anew\n", file.shown));
+                output.remark(&format!("tail: {}: {}\n", file.shown, tr("it was written anew")));
                 file.size = 0;
             }
             if size > file.size {

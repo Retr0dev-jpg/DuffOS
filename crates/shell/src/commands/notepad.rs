@@ -3,6 +3,7 @@
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
+use duffos_lang::{Plain, t};
 
 use super::{Command, stored_path};
 use crate::output::Output;
@@ -10,8 +11,9 @@ use crate::{Outcome, Shell};
 
 pub(super) const NOTEPAD: Command = Command {
     name: "notepad",
-    arguments: "[file]",
-    summary: "open Notepad, with a file if one is named",
+    arguments: t!("[file]"),
+    summary: t!("open Notepad, with a file if one is named"),
+    more: &[],
     run: notepad,
 };
 
@@ -34,18 +36,18 @@ fn notepad(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> 
             match resolved {
                 Ok(path) => Some(path),
                 Err(error) => {
-                    output.error(file, error);
+                    output.error(file, &error);
                     return Outcome::Continue;
                 }
             }
         }
         [_, extra, ..] => {
-            output.usage_error(format_args!("unexpected argument \"{extra}\""));
+            output.unexpected(extra);
             return Outcome::Continue;
         }
     };
     if let Err(reason) = output.env().open_notepad(path.as_deref()) {
-        output.error("Notepad", reason);
+        output.error("Notepad", &Plain(reason));
     }
     Outcome::Continue
 }

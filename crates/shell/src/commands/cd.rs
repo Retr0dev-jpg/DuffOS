@@ -5,6 +5,7 @@ use alloc::rc::Rc;
 use alloc::string::String;
 
 use duffos_fs::{FsError, path};
+use duffos_lang::{Word, t};
 
 use super::{Command, no_arguments, stored_path};
 use crate::output::Output;
@@ -13,15 +14,17 @@ use crate::{Outcome, Shell};
 
 pub(super) const CD: Command = Command {
     name: "cd",
-    arguments: "[path]",
-    summary: "change the current folder (\"cd\" alone goes to \"/\")",
+    arguments: t!("[path]"),
+    summary: t!("change the current folder (\"cd\" alone goes to \"/\")"),
+    more: &[],
     run: cd,
 };
 
 pub(super) const PWD: Command = Command {
     name: "pwd",
     arguments: "",
-    summary: "print the current folder",
+    summary: t!("print the current folder"),
+    more: &[],
     run: pwd,
 };
 
@@ -30,7 +33,7 @@ fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
         [] => path::ROOT,
         [path] => path.as_str(),
         _ => {
-            output.usage_error("too many arguments");
+            output.usage_error(&Word(t!("too many arguments")));
             return Outcome::Continue;
         }
     };
@@ -42,8 +45,8 @@ fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
                 Rc::make_mut(&mut shell.variables).remove(FOLDER);
             }
         }
-        Ok((_, false)) => output.error(target, FsError::NotAFolder),
-        Err(error) => output.error(target, error),
+        Ok((_, false)) => output.error(target, &FsError::NotAFolder),
+        Err(error) => output.error(target, &error),
     }
     Outcome::Continue
 }

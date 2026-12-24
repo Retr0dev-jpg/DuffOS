@@ -4,14 +4,17 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 
+use duffos_lang::{Word, t};
+
 use super::{Command, LINES_PER_CHECK};
 use crate::output::Output;
 use crate::{Outcome, Shell};
 
 pub(super) const LS: Command = Command {
     name: "ls",
-    arguments: "[path]",
-    summary: "list a folder",
+    arguments: t!("[path]"),
+    summary: t!("list a folder"),
+    more: &[],
     run: ls,
 };
 
@@ -20,7 +23,7 @@ fn ls(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
         [] => ".",
         [path] => path.as_str(),
         _ => {
-            output.usage_error("too many arguments");
+            output.usage_error(&Word(t!("too many arguments")));
             return Outcome::Continue;
         }
     };
@@ -34,7 +37,7 @@ fn ls(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
     let mut entries = match listing {
         Ok(entries) => entries,
         Err(error) => {
-            output.error(target, error);
+            output.error(target, &error);
             return Outcome::Continue;
         }
     };

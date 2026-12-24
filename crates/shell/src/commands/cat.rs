@@ -4,6 +4,7 @@ use alloc::string::String;
 use alloc::vec;
 
 use duffos_fs::FsError;
+use duffos_lang::{Word, t};
 
 use super::Command;
 use crate::output::Output;
@@ -14,8 +15,9 @@ const READ_BYTES: usize = 4096;
 
 pub(super) const CAT: Command = Command {
     name: "cat",
-    arguments: "<file>...",
-    summary: "print the contents of files",
+    arguments: t!("<file>..."),
+    summary: t!("print the contents of files"),
+    more: &[],
     run: cat,
 };
 
@@ -23,7 +25,7 @@ fn cat(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
     let mut buffer = vec![0u8; READ_BYTES];
     if arguments.is_empty() {
         if !output.has_input() {
-            output.usage_error("missing file name");
+            output.usage_error(&Word(t!("missing file name")));
             return Outcome::Continue;
         }
         while !output.stopped() {
@@ -39,7 +41,7 @@ fn cat(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
         let path = match shell.resolve(argument) {
             Ok(path) => path,
             Err(error) => {
-                output.error(argument, error);
+                output.error(argument, &error);
                 continue;
             }
         };
@@ -48,12 +50,12 @@ fn cat(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
         // fast as it is read.
         let size = match output.env().metadata(&path) {
             Ok(entry) if entry.is_dir => {
-                output.error(argument, FsError::IsAFolder);
+                output.error(argument, &FsError::IsAFolder);
                 continue;
             }
             Ok(entry) => entry.size,
             Err(error) => {
-                output.error(argument, error);
+                output.error(argument, &error);
                 continue;
             }
         };
@@ -70,7 +72,7 @@ fn cat(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
                     offset += count as u64;
                 }
                 Err(error) => {
-                    output.error(argument, error);
+                    output.error(argument, &error);
                     break;
                 }
             }

@@ -2,17 +2,22 @@
 
 use alloc::string::String;
 
-use super::{Command, ended};
+use duffos_lang::{Plain, Word, said, t};
+
+use super::{Command, More, ended};
 use crate::decimal::Decimal;
 use crate::options::{Options, Told, wrong};
 use crate::output::Output;
 
 pub(super) const SLEEP: Command = Command {
     name: "sleep",
-    arguments: "<seconds>",
-    summary: "wait, until Ctrl+C at the longest
-  0.5 is half a second, 5m are five minutes, 2h two hours, 1d is a day.
-  Several times are added up.",
+    arguments: t!("<seconds>"),
+    summary: t!("wait, until Ctrl+C at the longest"),
+    more: &[
+        More::Text(t!(
+            "0.5 is half a second, 5m are five minutes, 2h two hours, 1d is a day. Several times are added up."
+        )),
+    ],
     run: |_, arguments, output| ended(sleep(arguments, output)),
 };
 
@@ -40,11 +45,11 @@ fn sleep(arguments: &[String], output: &mut Output<'_>) -> Result<(), Told> {
     let mut options = Options::new(arguments, "");
     while options.next(output)?.is_some() {}
     if options.words.is_empty() {
-        return Err(wrong(output, "missing time"));
+        return Err(wrong(output, &Word(t!("missing time"))));
     }
     let mut total = 0u64;
     for word in options.words {
-        let time = milliseconds(word).ok_or_else(|| wrong(output, format_args!("\"{word}\" is no time")))?;
+        let time = milliseconds(word).ok_or_else(|| wrong(output, &said!("\"{word}\" is no time", word = Plain(word))))?;
         total = total.saturating_add(time);
     }
     let start = output.env().now_ms();

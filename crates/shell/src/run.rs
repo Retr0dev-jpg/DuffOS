@@ -11,16 +11,16 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
-use core::fmt;
 use core::mem;
 
 use duffos_fs::FsError;
+use duffos_lang::{self as lang, Plain, Said, Say, said, t};
 
 use crate::commands::{self, Command};
 use crate::io::{self, Io, MAX_KEPT, NOWHERE, Source, Target};
 use crate::lex::Word;
 use crate::memory::{Memory, NO_MEMORY, Room};
-use crate::output::{FAILED, Output, WRONG_CALL};
+use crate::output::{About, FAILED, Output, WRONG_CALL};
 use crate::script::{self, is_script};
 use crate::stack::{Stack, TOO_DEEP};
 use crate::syntax::{self, Join, Kind, Move, Node, Simple, SyntaxError, Tree, What};
@@ -176,23 +176,23 @@ impl Run<'_> {
     /// too deep and there is memory for it.
     pub fn deeper<T>(&mut self, io: &Io, work: impl FnOnce(&mut Self) -> Result<T, Leave>) -> Result<T, Leave> {
         if self.state.stack.is_full() {
-            return Err(self.give_up(io, TOO_DEEP));
+            return Err(self.give_up(io, &TOO_DEEP));
         }
         if self.shell.memory.is_full() {
-            return Err(self.give_up(io, NO_MEMORY));
+            return Err(self.give_up(io, &NO_MEMORY));
         }
         work(self)
     }
 
     /// Shows an error that ends everything that runs. With `Failed` a script
     /// that starts itself twice would try all ways to come down here again.
-    fn give_up(&mut self, io: &Io, reason: impl fmt::Display) -> Leave {
+    fn give_up(&mut self, io: &Io, reason: &dyn Say) -> Leave {
         self.fail(io, reason);
         Leave::Stopped
     }
 
     /// Shows an error that ends the script, or at the prompt the line.
-    pub fn fail(&mut self, io: &Io, reason: impl fmt::Display) -> Leave {
+    pub fn fail(&mut self, io: &Io, reason: &dyn Say) -> Leave {
         self.output(io, None).failure(reason);
         self.shell.status = WRONG_CALL;
         Leave::Failed
@@ -205,7 +205,7 @@ impl Run<'_> {
     /// Stores a value in a variable.
     pub fn set(&mut self, name: &str, value: String, io: &Io) -> Result<(), Leave> {
         let stored = Rc::make_mut(&mut self.shell.variables).set(name, value);
-        stored.map_err(|error| self.fail(io, format_args!("{name}: {error}")))
+        stored.map_err(|error| self.fail(io, &About(name, &error)))
     }
 
     /// Ends everything if Ctrl+C was pressed.
@@ -238,7 +238,7 @@ impl Run<'_> {
             // The text can be fine, and what is around it too much.
             return self.give_up(io, &error.what);
         }
-        self.fail(io, format_args!("syntax error: {}", error.what))
+        self.fail(io, &said!("syntax error: {what}", what = error.what))
     }
 
     /// Runs a command and whatever is in it. `tested` says that somebody
@@ -274,7 +274,7 @@ impl Run<'_> {
             Kind::Function { name, body } => {
                 // A loop can make one after the other.
                 if !self.shell.memory.can_keep(0) {
-                    return Err(self.give_up(io, NO_MEMORY));
+                    return Err(self.give_up(io, &NO_MEMORY));
                 }
                 let function = Function {
                     body: body.clone(),
@@ -577,7 +577,7 @@ impl Run<'_> {
                 // It goes where it went.
                 Move::SameAs { .. } => continue,
             };
-            self.output(io, command).error(&shown, error);
+            self.output(io, command).error(&shown, &error);
             self.shell.status = FAILED;
             return Ok(None);
         }
@@ -663,7 +663,7 @@ impl Run<'_> {
 
     /// Finds out what the first word of a command names. The error is how
     /// the command ends, and why.
-    fn find(&mut self, name: &str) -> Result<Found, (i32, String)> {
+    fn find(&mut self, name: &str) -> Result<Found, (i32, Said)> {
         if let Some(function) = self.shell.functions.get(name) {
             return Ok(Found::Function(function.clone()));
         }
@@ -671,15 +671,15 @@ impl Run<'_> {
             return Ok(Found::Command(command));
         }
         if !names_a_program(name) {
-            return Err((NOT_FOUND, "unknown command (type \"help\" for the list)".into()));
+            return Err((NOT_FOUND, said!("unknown command (type \"help\" for the list)")));
         }
         // Whether the file is a program at all is for the system to say.
         let found = self.shell.resolve(name).and_then(|path| commands::stored_path(self.env, &path));
         match found {
-            Ok((_, true)) => Err((NOT_STARTED, format!("{}", FsError::IsAFolder))),
+            Ok((_, true)) => Err((NOT_STARTED, Said::of(&FsError::IsAFolder))),
             Ok((path, false)) if is_script(name) => Ok(Found::Script(path)),
             Ok((path, false)) => Ok(Found::Program(path)),
-            Err(error) => Err((NOT_FOUND, format!("{error}"))),
+            Err(error) => Err((NOT_FOUND, Said::of(&error))),
         }
     }
 
@@ -695,7 +695,7 @@ impl Run<'_> {
             Ok(found) => found,
             Err((status, reason)) => {
                 let io = self.streams_of_the_unknown(moves, io)?;
-                self.output(&io, None).failure(format_args!("{name}: {reason}"));
+                self.output(&io, None).failure(&About(name, &reason));
                 self.flush(&io, None, None);
                 self.shell.status = status;
                 return Ok(());
@@ -781,7 +781,7 @@ impl Run<'_> {
         match script::read(path, self.env) {
             Ok(text) => Some(text),
             Err(reason) => {
-                self.output(io, None).error(shown, reason);
+                self.output(io, None).error(shown, &reason);
                 self.shell.status = NOT_STARTED;
                 None
             }
@@ -810,7 +810,7 @@ impl Run<'_> {
     fn program(&mut self, path: &str, words: &[String], io: &Io, tested: bool) -> Result<(), Leave> {
         let name = &words[0];
         if io.fed {
-            self.output(io, None).error(name, "a program cannot be given input yet");
+            self.output(io, None).error(name, &lang::Word(t!("a program cannot be given input yet")));
             self.shell.status = NOT_STARTED;
             return Ok(());
         }
@@ -822,7 +822,7 @@ impl Run<'_> {
             if script::says_so(path, self.env) {
                 return self.script(path, words, io);
             }
-            self.output(io, None).error(name, reason);
+            self.output(io, None).error(name, &Plain(reason));
             self.shell.status = NOT_STARTED;
             return Ok(());
         }
@@ -897,17 +897,17 @@ fn watch(output: &mut Output<'_>, tested: bool) -> i32 {
         ProgramEnd::Exited(code) => {
             // Whoever asks how it ended gets the number.
             if !tested {
-                output.failure(format_args!("ended with code {code}"));
+                output.failure(&said!("ended with code {code}", code = Plain(code)));
             }
             return code;
         }
         ProgramEnd::Faulted(reason) => {
-            output.failure(format_args!("the system ended it: {reason}"));
+            output.failure(&said!("the system ended it: {reason}", reason = Plain(reason)));
             return FAULTED;
         }
         // What was asked for here needs no words.
         ProgramEnd::Killed if told_to_end => {}
-        ProgramEnd::Killed => output.failure("was ended from outside"),
+        ProgramEnd::Killed => output.failure(&lang::Word(t!("was ended from outside"))),
     }
     KILLED
 }

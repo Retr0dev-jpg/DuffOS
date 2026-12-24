@@ -22,7 +22,7 @@ wait-log "[ INFO ] The look that was chosen in Settings is not used (safe mode)"
 wait-log "[  OK  ] Started desktop (1024x768, 2 windows)" 20
 screen 1024 768
 line "ipconfig"
-wait-serial "shell| The network is not started in safe mode." 20
+wait-serial "shell| In modalità provvisoria la rete non viene avviata." 20
 wait-serial "shell? /> " 20
 line "crash disks"
 wait-serial "shell| Secure Boot: not offered; live: false; safe: true." 20

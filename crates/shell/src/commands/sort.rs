@@ -5,32 +5,37 @@ use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::ops::Range;
 
-use super::{Command, ended};
+use duffos_lang::{Plain, said, t};
+
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::chars::{Chars, compare_any_case};
 use crate::input::{self, Input, without_end};
 use crate::io::open_output;
 use crate::memory::NO_MEMORY;
-use crate::options::{Options, Told, failed, wrong};
+use crate::options::{Options, Told, failed, unexpected, wrong};
 use crate::output::{FAILED, Output, WRONG_CALL};
 
 pub(super) const SORT: Command = Command {
     name: "sort",
-    arguments: "[-nrufb] [-k <word>] [file]...",
-    summary: "print the lines of files in the order of the alphabet
-  -n          in the order of the numbers they begin with
-  -r          the other way round
-  -u          lines that are the same only once
-  -f          large and small letters are the same
-  -b          blanks at the beginning do not count
-  -k <from>[,<to>]
-              look at these words only: -k 2 from the second on, -k 2,2 at
-              the second alone, -k 2.3 from its third character on; with n,
-              r, f or b behind it, that is for this one: -k 3nr
-  -t <sign>   what stands between two words: -t , (blanks otherwise)
-  -s          lines that count as the same stay in the order they had
-  -c          only say whether the lines are in order
-  -o <file>   write to this file, which may be one of those that are read",
+    arguments: t!("[-nrufb] [-k <word>] [file]..."),
+    summary: t!("print the lines of files in the order of the alphabet"),
+    more: &[
+        More::Option("-n", t!("in the order of the numbers they begin with")),
+        More::Option("-r", t!("the other way round")),
+        More::Option("-u", t!("lines that are the same only once")),
+        More::Option("-f", t!("large and small letters are the same")),
+        More::Option("-b", t!("blanks at the beginning do not count")),
+        More::Option(
+            t!("-k <from>[,<to>]"),
+            t!("look at these words only: -k 2 from the second on, -k 2,2 at the second alone, -k 2.3 from its \
+                third character on; with n, r, f or b behind it, that is for this one: -k 3nr"),
+        ),
+        More::Option(t!("-t <sign>"), t!("what stands between two words: -t , (blanks otherwise)")),
+        More::Option("-s", t!("lines that count as the same stay in the order they had")),
+        More::Option("-c", t!("only say whether the lines are in order")),
+        More::Option(t!("-o <file>"), t!("write to this file, which may be one of those that are read")),
+    ],
     run: |shell, arguments, output| ended(sort(shell, arguments, output)),
 };
 
@@ -260,12 +265,12 @@ fn sort(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         match letter {
             'k' => match read_part(value) {
                 Some(part) => order.parts.push(part),
-                None => return Err(wrong(output, format_args!("-k: \"{value}\" names no words"))),
+                None => return Err(wrong(output, &said!("-k: \"{value}\" names no words", value = Plain(value)))),
             },
             't' => match value.as_bytes() {
                 [sign] => order.apart = Some(*sign),
                 b"\\t" => order.apart = Some(b'\t'),
-                _ => return Err(wrong(output, format_args!("-t: \"{value}\" is not one sign"))),
+                _ => return Err(wrong(output, &said!("-t: \"{value}\" is not one sign", value = Plain(value)))),
             },
             'u' => order.unique = true,
             's' => order.stable = true,
@@ -298,11 +303,11 @@ fn sort(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     let mut text: Vec<u8> = Vec::new();
     let mut lines: Vec<Range<usize>> = Vec::new();
     for name in names {
-        let mut input = Input::open(shell, name, output).map_err(|error| failed(output, name, error))?;
+        let mut input = Input::open(shell, name, output).map_err(|error| failed(output, name, &error))?;
         while let Some(line) = input.line(output) {
             let line = without_end(&line);
             if !room.take(line.len() + LINE_BYTES) {
-                return Err(failed(output, name, NO_MEMORY));
+                return Err(failed(output, name, &NO_MEMORY));
             }
             let start = text.len();
             text.extend_from_slice(line);
@@ -319,7 +324,7 @@ fn sort(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     }
 
     if let Some(to) = to {
-        let target = open_output(shell, to, false, output.env()).map_err(|error| failed(output, to, error))?;
+        let target = open_output(shell, to, false, output.env()).map_err(|error| failed(output, to, &error))?;
         output.send_to(target);
     }
     for (index, line) in lines.into_iter().enumerate() {
@@ -336,9 +341,9 @@ fn sort(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
 /// Says which line is the first that is not where it belongs.
 fn check(shell: &Shell, order: &Order, names: &[&str], output: &mut Output<'_>) -> Result<(), Told> {
     let [name] = names else {
-        return Err(wrong(output, format_args!("unexpected argument \"{}\"", names[1])));
+        return Err(unexpected(output, names[1]));
     };
-    let mut input = Input::open(shell, name, output).map_err(|error| failed(output, name, error))?;
+    let mut input = Input::open(shell, name, output).map_err(|error| failed(output, name, &error))?;
     let mut before: Option<Vec<u8>> = None;
     let mut number = 0;
     while let Some(line) = input.line(output) {
@@ -352,7 +357,7 @@ fn check(shell: &Shell, order: &Order, names: &[&str], output: &mut Output<'_>) 
             };
             if !right {
                 let line = String::from_utf8_lossy(line);
-                output.error(name, format_args!("line {number} is not in order: {line}"));
+                output.error(name, &said!("line {number} is not in order: {line}", number = Plain(number), line = Plain(line)));
                 output.set_status(FAILED);
                 return Ok(());
             }

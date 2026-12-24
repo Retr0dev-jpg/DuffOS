@@ -4,6 +4,8 @@ use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_lang::{Plain, Word, said, t};
+
 use super::Command;
 use crate::lex::is_name;
 use crate::output::{FAILED, Output};
@@ -12,8 +14,9 @@ use crate::{Outcome, Shell};
 
 pub(super) const READ: Command = Command {
     name: "read",
-    arguments: "[-r] <name>...",
-    summary: "read a line into variables, one word into each",
+    arguments: t!("[-r] <name>..."),
+    summary: t!("read a line into variables, one word into each"),
+    more: &[],
     run: read,
 };
 
@@ -127,11 +130,11 @@ fn read(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
         names => (true, names),
     };
     if names.is_empty() {
-        output.usage_error("missing name");
+        output.usage_error(&Word(t!("missing name")));
         return Outcome::Continue;
     }
     if let Some(name) = names.iter().find(|name| !is_name(name)) {
-        output.usage_error(format_args!("\"{name}\" cannot be the name of a variable"));
+        output.usage_error(&said!("\"{name}\" cannot be the name of a variable", name = Plain(name)));
         return Outcome::Continue;
     }
     let line = read_line(joins, output);
@@ -142,7 +145,7 @@ fn read(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Out
     let apart_at = String::from(shell.variables.get("IFS").unwrap_or(" \t\n"));
     for (name, word) in names.iter().zip(words(&line, &apart_at, names.len())) {
         if let Err(error) = Rc::make_mut(&mut shell.variables).set(name, word.into()) {
-            output.error(name, error);
+            output.error(name, &error);
         }
     }
     Outcome::Continue

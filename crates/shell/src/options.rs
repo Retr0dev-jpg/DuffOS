@@ -7,10 +7,12 @@
 //! Behind `--` everything is a word. `--help` shows what `help` knows about
 //! the command.
 
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
-use core::fmt;
 use core::slice::Iter;
+
+use duffos_lang::{Plain, Say, said};
 
 use crate::output::Output;
 
@@ -19,13 +21,29 @@ use crate::output::Output;
 pub(crate) struct Told;
 
 /// Says that the command was called the wrong way.
-pub(crate) fn wrong(output: &mut Output<'_>, problem: impl fmt::Display) -> Told {
+pub(crate) fn wrong(output: &mut Output<'_>, problem: &dyn Say) -> Told {
     output.usage_error(problem);
     Told
 }
 
+/// Says that a word is one too many.
+pub(crate) fn unexpected(output: &mut Output<'_>, word: &str) -> Told {
+    output.unexpected(word);
+    Told
+}
+
+/// Says that there is no option that is written like this.
+pub(crate) fn unknown(output: &mut Output<'_>, option: &str) -> Told {
+    wrong(output, &said!("unknown option {option}", option = Plain(option)))
+}
+
+/// Says that an option ends where what belongs to it should follow.
+pub(crate) fn lacks_a_value(output: &mut Output<'_>, option: &str) -> Told {
+    wrong(output, &said!("something has to stand behind {option}", option = Plain(option)))
+}
+
 /// Says that something did not work with one of the things it was called with.
-pub(crate) fn failed(output: &mut Output<'_>, subject: &str, reason: impl fmt::Display) -> Told {
+pub(crate) fn failed(output: &mut Output<'_>, subject: &str, reason: &dyn Say) -> Told {
     output.error(subject, reason);
     Told
 }
@@ -92,7 +110,7 @@ impl<'a> Options<'a> {
                 output.help();
                 return Err(Told);
             } else if behind.starts_with('-') {
-                return Err(wrong(output, format_args!("unknown option {argument}")));
+                return Err(unknown(output, argument));
             } else if is_number && self.numbers == Numbers::Count {
                 return Ok(Some((COUNT, behind)));
             } else {
@@ -104,7 +122,7 @@ impl<'a> Options<'a> {
         let behind = letters.as_str();
         let known = self.known.split_once(letter).filter(|_| letter != ':');
         let Some((_, after)) = known else {
-            return Err(wrong(output, format_args!("unknown option -{letter}")));
+            return Err(unknown(output, &format!("-{letter}")));
         };
         if !after.starts_with(':') {
             self.open = behind;
@@ -116,7 +134,7 @@ impl<'a> Options<'a> {
         }
         match self.rest.next() {
             Some(value) => Ok(Some((letter, value))),
-            None => Err(wrong(output, format_args!("something has to stand behind -{letter}"))),
+            None => Err(lacks_a_value(output, &format!("-{letter}"))),
         }
     }
 }
@@ -142,8 +160,8 @@ pub(crate) fn count(text: &str) -> Option<u64> {
 /// The same for what stands behind an option.
 pub(crate) fn count_of(letter: char, text: &str, output: &mut Output<'_>) -> Result<u64, Told> {
     count(text).ok_or_else(|| match letter {
-        COUNT => wrong(output, format_args!("unknown option -{text}")),
-        letter => wrong(output, format_args!("-{letter}: \"{text}\" is no count")),
+        COUNT => unknown(output, &format!("-{text}")),
+        letter => wrong(output, &said!("-{letter}: \"{text}\" is no count", letter = Plain(letter), text = Plain(text))),
     })
 }
 

@@ -4,25 +4,29 @@ use alloc::format;
 use alloc::string::String;
 use core::cmp::Ordering;
 
-use super::{Command, ended, stored_path};
+use duffos_lang::{Word, t};
+
+use super::{Command, More, ended, stored_path};
 use crate::Shell;
 use crate::chars::{Chars, compare_any_case};
 use crate::input::{self, GIVEN, Input, without_end, write_line};
 use crate::io::open_output;
-use crate::options::{Options, Told, count_of, failed, wrong};
+use crate::options::{Options, Told, count_of, failed, unexpected};
 use crate::output::Output;
 
 pub(super) const UNIQ: Command = Command {
     name: "uniq",
-    arguments: "[-cdui] [file [to]]",
-    summary: "print lines without those that repeat the one before
-  -c          with the number of times each was there
-  -d, -u      only those that were there several times, or only once
-  -i          large and small letters are the same
-  -f <count>  do not compare the first so many words
-  -s <count>  nor so many characters behind them
-  -w <count>  compare no more than so many characters
-  Lines that do not follow each other are found with \"sort | uniq\".",
+    arguments: t!("[-cdui] [file [to]]"),
+    summary: t!("print lines without those that repeat the one before"),
+    more: &[
+        More::Option("-c", t!("with the number of times each was there")),
+        More::Option("-d, -u", t!("only those that were there several times, or only once")),
+        More::Option("-i", t!("large and small letters are the same")),
+        More::Option(t!("-f <count>"), t!("do not compare the first so many words")),
+        More::Option(t!("-s <count>"), t!("nor so many characters behind them")),
+        More::Option(t!("-w <count>"), t!("compare no more than so many characters")),
+        More::Text(t!("Lines that do not follow each other are found with \"sort | uniq\".")),
+    ],
     run: |shell, arguments, output| ended(uniq(shell, arguments, output)),
 };
 
@@ -94,19 +98,19 @@ fn uniq(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         [] => (None, None),
         [from] => (Some(from), None),
         [from, to] => (Some(from), Some(to)),
-        [_, _, extra, ..] => return Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
+        [_, _, extra, ..] => return Err(unexpected(output, extra)),
     };
     let from = input::names(from.as_slice(), output)?[0];
-    let mut input = Input::open(shell, from, output).map_err(|error| failed(output, from, error))?;
+    let mut input = Input::open(shell, from, output).map_err(|error| failed(output, from, &error))?;
     if let Some(to) = to.filter(|to| *to != GIVEN) {
         // Opening it to write would empty it.
         let path = shell.resolve(to).and_then(|path| stored_path(output.env(), &path));
         if let (Some(file), Ok((path, _))) = (&input.file, path)
             && stored_path(output.env(), &file.path).is_ok_and(|(read, _)| read == path)
         {
-            return Err(failed(output, to, "a file cannot be written while it is read"));
+            return Err(failed(output, to, &Word(t!("a file cannot be written while it is read"))));
         }
-        let target = open_output(shell, to, false, output.env()).map_err(|error| failed(output, to, error))?;
+        let target = open_output(shell, to, false, output.env()).map_err(|error| failed(output, to, &error))?;
         output.send_to(target);
     }
     let mut last = input.line(output);

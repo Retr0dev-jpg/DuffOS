@@ -2,6 +2,8 @@
 
 use alloc::string::String;
 
+use duffos_lang::t;
+
 use super::{Command, no_arguments};
 use crate::output::Output;
 use crate::{Outcome, Shell};
@@ -9,7 +11,8 @@ use crate::{Outcome, Shell};
 pub(super) const CLEAR: Command = Command {
     name: "clear",
     arguments: "",
-    summary: "clear the window",
+    summary: t!("clear the window"),
+    more: &[],
     run: clear,
 };
 

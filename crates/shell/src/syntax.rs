@@ -17,6 +17,8 @@ use alloc::vec::Vec;
 use core::cell::OnceCell;
 use core::fmt;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 use crate::lex::{Awaited, MoveSign, Token, Word, is_name};
 use crate::memory::{Memory, NO_MEMORY, Room};
 use crate::stack::{Stack, TOO_DEEP};
@@ -172,28 +174,38 @@ pub(crate) enum What {
     Inside(Box<What>),
 }
 
-impl fmt::Display for What {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for What {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            What::NotClosed(sign) => write!(f, "missing closing {sign}"),
-            What::NothingFollows => f.write_str("nothing follows the final \\"),
-            What::NoFile(sign) => write!(f, "missing file name after {sign}"),
-            What::Twice(0) => f.write_str("the input can only be redirected once"),
-            What::Twice(1) => f.write_str("the output can only be redirected once"),
-            What::Twice(_) => f.write_str("the error messages can only be redirected once"),
-            What::Unexpected(text) => write!(f, "\"{text}\" is not expected here"),
-            What::LineEnds => f.write_str("the line ends too early"),
-            What::Open { open, line, close } => write!(f, "\"{open}\" in line {line} has no \"{close}\""),
-            What::NoCommand(sign) => write!(f, "a command is missing after {sign}"),
-            What::NoHereEnd(end) => write!(f, "the text after << is not ended by a line \"{end}\""),
-            What::NotUnderstood(text) => write!(f, "{text} is not understood"),
-            What::NoName(text) => write!(f, "\"{text}\" cannot be a name"),
-            What::NoBody => f.write_str("the commands of a function stand between { and }"),
-            What::Stream(number) => write!(f, "only 0, 1 and 2 can stand in front of < and >, not {number}"),
-            What::Background => f.write_str("nothing can run in the background yet"),
-            What::TooDeep => f.write_str(TOO_DEEP),
-            What::NoMemory => f.write_str(NO_MEMORY),
-            What::Inside(what) => what.fmt(f),
+            What::NotClosed(sign) => say!(to, "missing closing {sign}", sign = Plain(sign)),
+            What::NothingFollows => say!(to, "nothing follows the final \\"),
+            What::NoFile(sign) => say!(to, "missing file name after {sign}", sign = Plain(sign)),
+            What::Twice(0) => say!(to, "the input can only be redirected once"),
+            What::Twice(1) => say!(to, "the output can only be redirected once"),
+            What::Twice(_) => say!(to, "the error messages can only be redirected once"),
+            What::Unexpected(text) => say!(to, "\"{text}\" is not expected here", text = Plain(text)),
+            What::LineEnds => say!(to, "the line ends too early"),
+            What::Open { open, line, close } => say!(
+                to,
+                "\"{open}\" in line {line} has no \"{close}\"",
+                open = Plain(open),
+                line = Plain(line),
+                close = Plain(close)
+            ),
+            What::NoCommand(sign) => say!(to, "a command is missing after {sign}", sign = Plain(sign)),
+            What::NoHereEnd(end) => {
+                say!(to, "the text after << is not ended by a line \"{end}\"", end = Plain(end))
+            }
+            What::NotUnderstood(text) => say!(to, "{text} is not understood", text = Plain(text)),
+            What::NoName(text) => say!(to, "\"{text}\" cannot be a name", text = Plain(text)),
+            What::NoBody => say!(to, "the commands of a function stand between {{ and }}"),
+            What::Stream(number) => {
+                say!(to, "only 0, 1 and 2 can stand in front of < and >, not {number}", number = Plain(number))
+            }
+            What::Background => say!(to, "nothing can run in the background yet"),
+            What::TooDeep => TOO_DEEP.say(to),
+            What::NoMemory => NO_MEMORY.say(to),
+            What::Inside(what) => what.say(to),
         }
     }
 }
@@ -980,7 +992,7 @@ mod tests {
     fn a_mistake_is_told_with_its_line() {
         let found = |text: &str| {
             let error = read(text).unwrap_err();
-            (error.line, format!("{}", error.what))
+            (error.line, format!("{}", duffos_lang::shown(&error.what)))
         };
         assert_eq!(found("a\nb\nfi"), (3, "\"fi\" is not expected here".into()));
         assert_eq!(found("a\nif b\nthen c\n"), (4, "\"if\" in line 2 has no \"fi\"".into()));

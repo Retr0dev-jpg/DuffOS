@@ -4,46 +4,35 @@ use alloc::format;
 use alloc::string::String;
 
 use duffos_fs::Timestamp;
+use duffos_lang::{Plain, Word, locale, said, t};
 use duffos_net::time::{Date, Zone};
 
-use super::{Command, ended};
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::input::PIECE_BYTES;
-use crate::options::{Options, Told, failed, wrong};
+use crate::options::{Options, Told, failed, unexpected, wrong};
 use crate::output::Output;
 
 pub(super) const DATE: Command = Command {
     name: "date",
-    arguments: "[-u] [-r <file>] [+<form>]",
-    summary: "print the date and the time: date +%Y-%m-%d
-  -u         in universal time
-  -r <file>  when the file was changed
-  In the form: %Y %m %d year, month, day; %H %M %S hour, minute, second;
-  %F and %T the two together; %y the last two digits of the year; %j the
-  day of the year, %V the week; %a %A %b %B names of day and month, short
-  and long; %e and %k day and hour with a blank in front; %I %p hours up to
-  12, AM or PM; %s seconds since 1970; %z the zone; %n a new line; %% a %.
-  A - behind the % leaves out zeros: %-d.",
+    arguments: t!("[-u] [-r <file>] [+<form>]"),
+    summary: t!("print the date and the time: date +%Y-%m-%d"),
+    more: &[
+        More::Option("-u", t!("in universal time")),
+        More::Option(t!("-r <file>"), t!("when the file was changed")),
+        More::Text(t!(
+            "In the form: %Y %m %d year, month, day; %H %M %S hour, minute, second; %F and %T the two together; %y \
+             the last two digits of the year; %j the day of the year, %V the week; %a %A %b %B names of day and \
+             month, short and long; %e and %k day and hour with a blank in front; %I %p hours up to 12, AM or PM; \
+             %s seconds since 1970; %z the zone; %n a new line; %% a %."
+        )),
+        More::Text(t!("A - behind the % leaves out zeros: %-d.")),
+    ],
     run: |shell, arguments, output| ended(date(shell, arguments, output)),
 };
 
 /// How the date is printed if nobody says how.
 const FORM: &str = "%F %T";
-const DAYS: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
 const DAY_SECONDS: i64 = 24 * 60 * 60;
 
 /// A moment, as a clock on the wall shows it.
@@ -141,8 +130,11 @@ impl Moment {
             };
             let hour = date.hour as i64;
             let hour_of_12 = if hour % 12 == 0 { 12 } else { hour % 12 };
-            let day = DAYS[self.day_of_week() as usize];
-            let month = MONTHS[date.month as usize - 1];
+            // Only the names are in the language of the user. A script that
+            // looks at the date asks for the numbers.
+            let names = locale();
+            let day = (self.day_of_week() as usize + 6) % 7;
+            let month = date.month as usize - 1;
             let half = if hour < 12 { "AM" } else { "PM" };
             let whole = |form: &str| {
                 let mut text = String::new();
@@ -171,10 +163,10 @@ impl Moment {
                 Some('U') => number((self.day_of_year() + 7 - self.day_of_week()) / 7, 2, "0"),
                 Some('W') => number((self.day_of_year() + 7 - (self.day_of_week() + 6) % 7) / 7, 2, "0"),
                 Some('s') => number(self.seconds - self.zone.seconds(), 1, "0"),
-                Some('a') => day[..3].into(),
-                Some('A') => day.into(),
-                Some('b' | 'h') => month[..3].into(),
-                Some('B') => month.into(),
+                Some('a') => names.short_day_name(day).into(),
+                Some('A') => names.day_name(day).into(),
+                Some('b' | 'h') => names.short_month_name(month).into(),
+                Some('B') => names.month_name(month).into(),
                 Some('p') => half.into(),
                 Some('P') => half.to_lowercase(),
                 Some('F') => whole("%Y-%m-%d"),
@@ -244,8 +236,8 @@ fn date(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
     let form = match options.words[..] {
         [] => FORM,
         [word] if word.starts_with('+') => &word[1..],
-        [word] => return Err(wrong(output, format_args!("\"{word}\" is no form: one begins with a \"+\""))),
-        [_, extra, ..] => return Err(wrong(output, format_args!("unexpected argument \"{extra}\""))),
+        [word] => return Err(wrong(output, &said!("\"{word}\" is no form: one begins with a \"+\"", word = Plain(word)))),
+        [_, extra, ..] => return Err(unexpected(output, extra)),
     };
 
     let clock = output.env().clock().map(date_of);
@@ -257,8 +249,8 @@ fn date(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         None => clock,
         Some(name) => {
             let entry = shell.resolve(name).and_then(|path| output.env().metadata(&path));
-            let entry = entry.map_err(|error| failed(output, name, error))?;
-            Some(entry.modified.map(date_of).ok_or_else(|| failed(output, name, "nobody knows when it was changed"))?)
+            let entry = entry.map_err(|error| failed(output, name, &error))?;
+            Some(entry.modified.map(date_of).ok_or_else(|| failed(output, name, &Word(t!("nobody knows when it was changed"))))?)
         }
     };
     let moment = time.and_then(|time| {
@@ -269,7 +261,7 @@ fn date(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Res
         Moment::new(Date::from_seconds(seconds?)?, Zone::UTC)
     });
     let Some(moment) = moment else {
-        output.failure("the clock of the computer cannot be read");
+        output.failure(&Word(t!("the clock of the computer cannot be read")));
         return Err(Told);
     };
     moment.print(form, output);

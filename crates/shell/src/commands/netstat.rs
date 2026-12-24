@@ -3,6 +3,7 @@
 use alloc::format;
 use alloc::string::{String, ToString};
 
+use duffos_lang::{t, tr};
 use duffos_net::State;
 use duffos_net::peers::End;
 
@@ -14,7 +15,8 @@ use crate::{Outcome, Shell};
 pub(super) const NETSTAT: Command = Command {
     name: "netstat",
     arguments: "",
-    summary: "list the sockets of the programs",
+    summary: t!("list the sockets of the programs"),
+    more: &[],
     run: netstat,
 };
 
@@ -30,17 +32,23 @@ fn netstat(_: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outc
     let sockets = match output.env().net_sockets() {
         Ok(sockets) => sockets,
         Err(error) => {
-            output.failure(error);
+            output.failure(&error);
             return Outcome::Continue;
         }
     };
     if sockets.is_empty() {
-        output.text("No program has a socket open.\n");
+        output.line(tr("No program has a socket open."));
         return Outcome::Continue;
     }
-    output.text(&format!(
-        "{:<6}{:<23}{:<23}{:<12}{}\n",
-        "Kind", "Local", "Remote", "State", "Program"
+    // What the rows say of a socket is the same in every language, as its
+    // address is: a script can look for "listening".
+    output.line(&format!(
+        "{:<6}{:<23}{:<23}{:<12}{}",
+        tr("Kind"),
+        tr("Local"),
+        tr("Remote"),
+        tr("State"),
+        tr("Program")
     ));
     for socket in sockets {
         let remote = socket.remote.map_or(String::from("-"), |(address, port)| End(address, port).to_string());

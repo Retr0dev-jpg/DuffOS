@@ -30,7 +30,7 @@ line "ls /System/Languages/it"
 wait-serial "  installer.txt" 10
 wait-serial "shell? /> " 20
 line "cat /System/Languages/it/clock.txt"
-wait-serial "shell| cat: /System/Languages/it/clock.txt: no such file or folder" 10
+wait-serial "shell| cat: /System/Languages/it/clock.txt: nessun file o cartella con questo nome" 10
 wait-serial "shell? /> " 20
 
 # Without a package it asks for one.

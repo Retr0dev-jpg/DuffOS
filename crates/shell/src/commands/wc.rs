@@ -4,7 +4,9 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::{Command, ended};
+use duffos_lang::t;
+
+use super::{Command, More, ended};
 use crate::Shell;
 use crate::chars::Chars;
 use crate::input::{self, Input, PIECE_BYTES};
@@ -13,10 +15,14 @@ use crate::output::Output;
 
 pub(super) const WC: Command = Command {
     name: "wc",
-    arguments: "[-lwmc] [file]...",
-    summary: "count the lines, the words and the bytes of files
-  -l  only the lines        -m  only the characters
-  -w  only the words        -c  only the bytes",
+    arguments: t!("[-lwmc] [file]..."),
+    summary: t!("count the lines, the words and the bytes of files"),
+    more: &[
+        More::Option("-l", t!("only the lines")),
+        More::Option("-w", t!("only the words")),
+        More::Option("-m", t!("only the characters")),
+        More::Option("-c", t!("only the bytes")),
+    ],
     run: |shell, arguments, output| ended(wc(shell, arguments, output)),
 };
 

@@ -19,6 +19,8 @@ use core::fmt;
 use core::ops::Range;
 use core::str::Chars as Signs;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 use crate::chars::{Chars, last_character};
 use crate::glob::{Letters, small};
 
@@ -75,17 +77,17 @@ pub(crate) enum PatternError {
     TooLong,
 }
 
-impl fmt::Display for PatternError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl Say for PatternError {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
-            PatternError::Alone(sign) => write!(f, "\"{sign}\" stands alone in the pattern"),
-            PatternError::NotInTheOrder => f.write_str("a range in [ ] has its end in front of its beginning"),
-            PatternError::NoSuchClass(name) => write!(f, "there is no [:{name}:]"),
-            PatternError::NoCount => f.write_str("what stands in { } is no count"),
-            PatternError::NothingBehind => f.write_str("nothing stands behind the \"\\\" at the end of the pattern"),
-            PatternError::SameAgain(digit) => write!(f, "\"\\{digit}\" is not known here"),
-            PatternError::TooDeep => f.write_str("too many brackets stand inside of each other in the pattern"),
-            PatternError::TooLong => f.write_str("the pattern is too long"),
+            PatternError::Alone(sign) => say!(to, "\"{sign}\" stands alone in the pattern", sign = Plain(sign)),
+            PatternError::NotInTheOrder => say!(to, "a range in [ ] has its end in front of its beginning"),
+            PatternError::NoSuchClass(name) => say!(to, "there is no [:{name}:]", name = Plain(name)),
+            PatternError::NoCount => say!(to, "what stands in {{ }} is no count"),
+            PatternError::NothingBehind => say!(to, "nothing stands behind the \"\\\" at the end of the pattern"),
+            PatternError::SameAgain(digit) => say!(to, "\"\\{digit}\" is not known here", digit = Plain(digit)),
+            PatternError::TooDeep => say!(to, "too many brackets stand inside of each other in the pattern"),
+            PatternError::TooLong => say!(to, "the pattern is too long"),
         }
     }
 }
@@ -843,7 +845,7 @@ mod tests {
             ("a".repeat(100_000), "the pattern is too long"),
         ] {
             let error = Regex::new(&[&pattern], Way::Extended, Letters::Exact, Around::Anything).err().unwrap();
-            assert_eq!(error.to_string(), words);
+            assert_eq!(duffos_lang::shown(&error).to_string(), words);
         }
     }
 }

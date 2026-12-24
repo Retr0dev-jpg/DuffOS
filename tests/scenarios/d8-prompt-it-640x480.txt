@@ -1,0 +1,38 @@
+# The Command Prompt in Italian on the smallest screen, 640x480, where a line
+# has fewer than the 80 characters it is written for: a longer one goes on in
+# the next, and nothing of it is lost. The pictures are there to be looked at.
+option features test-mirror,small-screen
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "help"
+wait-serial "shell|   shutdown             spegne il computer" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-prompt-small-it-01-help
+line "help find"
+wait-serial "shell| find [percorso]... [domanda]..." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-prompt-small-it-02-one-command
+line "clear; ipconfig; zip; cp a"
+wait-serial "shell| Questo computer non ha una scheda di rete che DuffOS conosca." 20
+wait-serial "shell| zip: " 20
+wait-serial "shell| cp: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot d8-prompt-small-it-03-mistakes
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

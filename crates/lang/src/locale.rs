@@ -243,6 +243,16 @@ impl Locale {
         nth(&self.short_days, weekday)
     }
 
+    /// The name of a month, 0 for January.
+    pub fn month_name(&self, month: usize) -> &str {
+        nth(&self.months, month)
+    }
+
+    /// Its short name: "Jan".
+    pub fn short_month_name(&self, month: usize) -> &str {
+        nth(&self.short_months, month)
+    }
+
     fn write(&self, date: &str, months: &str, moment: &Moment) -> String {
         let month = nth(months, usize::from(moment.month).wrapping_sub(1));
         fill(

@@ -9,6 +9,8 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::mem;
 
+use duffos_lang::{Plain, Say, Speaker, say};
+
 /// Characters that mean something in a pattern, some only inside of `[ ]`.
 const WITH_MEANING: [char; 8] = ['*', '?', '[', ']', '!', '^', '-', '\\'];
 /// The most signs a pattern can have. How long it takes to compare a text
@@ -78,9 +80,9 @@ enum Sign {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct TooManySigns;
 
-impl fmt::Display for TooManySigns {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the pattern is too long (more than {MAX_SIGNS} characters)")
+impl Say for TooManySigns {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        say!(to, "the pattern is too long (more than {count} characters)", count = Plain(MAX_SIGNS))
     }
 }
 
