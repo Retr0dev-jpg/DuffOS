@@ -121,6 +121,7 @@ COMMANDS {
     clear: CLEAR;
     dmesg: DMESG;
     reg: REG;
+    admin: ADMIN;
     ipconfig: IPCONFIG;
     ping: PING;
     nslookup: NSLOOKUP;

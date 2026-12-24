@@ -21,6 +21,12 @@ Commands:
   clear                clear the window
   dmesg                print the kernel log (boot messages included)
   reg [key]            show the registry (see below)
+  admin                ask an administrator for the right to change what is
+                       everybody's: /docs, /Apps, the settings below
+                       "system/" and so on. It holds for the commands of
+                       this window until it is closed, and not for the
+                       programs it starts. On a computer without accounts
+                       nobody is asked, and nothing needs it
   ipconfig [/all | /renew | /release]
                        show the network; renew the address or give it back
   ping [-n <count>] [-t] <name or address>

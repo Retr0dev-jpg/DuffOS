@@ -34,7 +34,8 @@ fn help_lists_every_command() {
     let (mut env, mut shell) = (TestEnv::new(), Shell::new());
     let help = env.run(&mut shell, "help");
     for name in [
-        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear", "dmesg", "reg", "ipconfig",
+        "help", "ls", "cd", "pwd", "cat", "mkdir", "rm", "sync", "disks", "eject", "check", "echo", "notepad", "clear",
+        "dmesg", "reg", "admin", "ipconfig",
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
         "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
@@ -554,6 +555,20 @@ fn dmesg_prints_the_kernel_log() {
     env.log.clear();
     env.quiet(&mut shell, "dmesg");
     env.check();
+}
+
+#[test]
+fn admin_asks_once_and_says_who_has_not_allowed_it() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.quiet(&mut shell, "admin");
+    assert_eq!(env.asked_for_an_administrator, 1);
+    env.no_administrator = Some("no administrator has allowed it");
+    assert_eq!(env.run(&mut shell, "admin"), "admin: no administrator has allowed it\n");
+    // A script can go by it.
+    assert_eq!(env.run(&mut shell, "admin && echo yes || echo no"), "admin: no administrator has allowed it\nno\n");
+    assert_eq!(env.asked_for_an_administrator, 3);
+    assert_eq!(env.run(&mut shell, "admin Anna"), "admin: unexpected argument \"Anna\" (usage: admin)\n");
+    assert_eq!(env.asked_for_an_administrator, 3);
 }
 
 #[test]

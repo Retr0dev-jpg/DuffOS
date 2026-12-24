@@ -210,6 +210,14 @@ pub trait Env {
     /// Takes a value out of the registry. `Ok(false)`: there was none.
     fn registry_remove(&mut self, key: &str) -> Result<bool, String>;
 
+    /// Has an administrator asked whether the commands may change what is not the user's alone:
+    /// the folders of the system, the settings of the whole computer. A yes holds as long as this
+    /// environment is there. The error is a sentence that says why not. An environment that says
+    /// nothing about it has nobody to ask, and everything that can be done may be done.
+    fn as_administrator(&mut self) -> Result<(), String> {
+        Ok(())
+    }
+
     // The network. An environment that says nothing about it has none:
     // every command for the network then says that the computer has no
     // adapter.

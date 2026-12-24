@@ -157,6 +157,7 @@
 "clear the window" = "svuota la finestra"
 "print the kernel log" = "mostra il log del kernel"
 "show the registry: settings of system and programs" = "mostra il Registro, dove stanno le impostazioni"
+"ask an administrator for the right to change the system" = "chiede a un amministratore di poter cambiare il sistema"
 "show the network; renew the address or give it back" = "mostra la rete; rinnova l'indirizzo o lo restituisce"
 "ask a computer whether it answers (-t: until Ctrl+C)" = "chiede a un computer se risponde (-t: fino a Ctrl+C)"
 "ask the name servers for the addresses of a name" = "chiede ai server DNS gli indirizzi di un nome"

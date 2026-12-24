@@ -79,6 +79,9 @@ pub struct TestEnv {
     pub registry_unsaved: bool,
     /// How often everything was to be on the disk for good.
     pub syncs: usize,
+    /// How often an administrator was to be asked, and what comes back if he does not allow it.
+    pub asked_for_an_administrator: usize,
+    pub no_administrator: Option<&'static str>,
     /// The lines the user types when a command asks for one, the last one
     /// first.
     pub typed: Vec<String>,
@@ -143,6 +146,8 @@ impl TestEnv {
             registry: Registry::new(),
             registry_unsaved: false,
             syncs: 0,
+            asked_for_an_administrator: 0,
+            no_administrator: None,
             typed: Vec::new(),
             memory: usize::MAX,
             clock: Some(START),
@@ -227,6 +232,11 @@ impl Env for TestEnv {
 
     fn kernel_log(&mut self) -> String {
         self.log.clone()
+    }
+
+    fn as_administrator(&mut self) -> Result<(), String> {
+        self.asked_for_an_administrator += 1;
+        self.no_administrator.map_or(Ok(()), |why| Err(why.into()))
     }
 
     fn open_notepad(&mut self, path: Option<&str>) -> Result<(), String> {
