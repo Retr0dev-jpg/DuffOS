@@ -3338,7 +3338,8 @@ two: the one that maps the registers of the adapter, for all three drivers, and
 the read of the one byte by which the timer sees that a frame waits. The
 sound has five, all of them in the file of its controller: mapping the registers,
 the handler of the interrupt finding its own device again, and a register of the
-bus for the chipsets of Intel and of AMD. The interrupts of devices and the random numbers have none outside `arch/`.
+bus for the chipsets of Intel and of AMD. The interrupts of devices and the
+random numbers have none outside `arch/`.
 Assembly appears in twelve files of the kernel: `arch/port.rs` (port input and
 output), `arch/cpu.rs` (flags, control registers, model-specific registers,
 CPUID, halting), `arch/gdt.rs` (loading the GDT and the task register),
@@ -3348,7 +3349,8 @@ and vectors), `arch/interrupts.rs` (the interrupt entry stubs, the gate of the
 system calls, the way into ring 3, loading the IDT), `arch/gate.rs` (the careful
 way into the kernel and out of it), `arch/trampoline.rs` (the
 first instructions of a further processor), `arch/speculation.rs` (filling the
-return buffer, emptying the buffers before a processor halts), `task/switch.rs` (the task switch), `panic.rs` (capturing the
+return buffer, emptying the buffers before a processor halts), `task/switch.rs`
+(the task switch), `panic.rs` (capturing the
 registers for the report) and `user/selftest.rs` (the small program the kernel
 tests user space with); and one instruction, the barrier `lfence`, is in
 `crates/kcore/src/speculation.rs`. An instruction that changes what the CPU
@@ -3359,7 +3361,8 @@ memory across it. Only the functions that read a register may say it. No run
 shows such a mistake reliably, so a test of the build tool
 (`xtask/tests/barriers.rs`) reads the source of the kernel and holds it against
 a list of both kinds. It also reads the careful way into the kernel, in which nothing
-may lead on by a register or by memory: that is where a processor would guess. The registry, the program manager, the loader and the
+may lead on by a register or by memory: that is where a processor would guess.
+The registry, the program manager, the loader and the
 Installer's part of the kernel contain no `unsafe` at all.
 
 The programs and the SDK are a different matter: a program is ordinary safe
@@ -5318,259 +5321,254 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 2386 tests of the hardware-independent crates, of the SDK
-  and of the build tool on the build machine (and 9 of the tool in `DuffOS
-  Apps`), among them the FAT32 driver against an independent implementation,
-  with power loss and disk failures at every single write (renaming
-  included); the text behind Notepad and every text field; what the File
-  Explorer shows of a folder and how it copies, moves and removes; the size
-  a screen names in its EDID, the choice among the sizes on offer, and the
-  settings text; and everything about USB that can be said without a
-  controller: requests, descriptors, the structures of xHCI, the reports of
-  keyboards and mice, SCSI commands. For phase 4: the reader of executables
-  with every way a header or a part can be wrong and a file cut at every
-  length; the registry, with its text cut at every place; the package
-  format, and an installation, an update and an undoing cut off after every
-  single step. For phase 5: the text of a shortcut, with every text that is
-  none; the grid the icons stand in, and which icon keeps which cell on
-  screens of every size; where icons that are dragged or stepped together
-  come to stand; several things chosen at once, with the words for them; and
-  the Recycle Bin on a volume in memory whose power goes after every single
-  write: whatever was being deleted, brought back or removed is then in one
-  place, listed or gone, and tidying takes away what is left over and
-  nothing that was deleted; and the rules of a drag: the pointer over a
-  window and off it again, an answer that counts only while the pointer is
-  over its window, letting go with an answer and without, Ctrl on the way,
-  Escape, a window that closes under what is carried, and the buttons of the
-  taskbar. For phase 6: addresses, masks and an address by hand that has to
-  make sense; every day of four centuries to seconds and back, and the zone
-  a clock stands for; the SNTP packet; HTTP as far as `curl` goes, with
-  heads and bodies in pieces; the registers and descriptors of the network
-  adapter; the five commands of the network against a made-up network in
-  every state; and the network of the scenarios itself, which a guest made
-  of `smoltcp` asks for an address, names, the time and files, on a clock
-  the test moves. For phase 7: the power cut at every moment while files are
-  written, and replaced, on a disk that writes in any order until it is told
-  to empty its cache; when a volume is written out; partition tables written
-  and held against those of `sgdisk`, FAT32 file systems made in many sizes,
-  sectors of 512 to 4096 bytes; who gets which interrupt; the order of
-  locks; whose turn it is to show the log; what a processor says about its
-  registers; the queues, commands and answers of NVMe; the registers and
-  descriptors of 110 network adapters, and the steps of Realtek's against a
-  made-up chip in 19 versions; what random numbers are made from and when
-  that is enough; the font files; the contrast of the two palettes; the
-  texts of a language, with every text of the system that has none; what a
-  USB device and a hub say about themselves, right, wrong and cut off; which
-  disk is the root, for every way a firmware can name it; the record of the
-  last starts and the files of the EFI partition, whose power is cut at
-  every moment too; a volume whose boot sector, partition table or file
-  allocation table is damaged, put in order with the power cut at every
+* `cargo test`: 1633 tests of the hardware-independent crates, of the SDK and
+  of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
+  among them the FAT32 driver against an independent implementation, with power
+  loss and disk failures at every single write (renaming included); the text
+  behind Notepad and every text field; what the File Explorer shows of a folder
+  and how it copies, moves and removes; the size a screen names in its EDID,
+  the choice among the sizes on offer, and the settings text; and everything
+  about USB that can be said without a controller: requests, descriptors, the
+  structures of xHCI, the reports of keyboards and mice, SCSI commands. For
+  phase 4: the reader of executables with every way a header or a part can be
+  wrong and a file cut at every length; the registry, with its text cut at
+  every place; the package format, and an installation, an update and an
+  undoing cut off after every single step. For phase 5: the text of a shortcut,
+  with every text that is none; the grid the icons stand in, and which icon
+  keeps which cell on screens of every size; where icons that are dragged or
+  stepped together come to stand; several things chosen at once, with the words
+  for them; and the Recycle Bin on a volume in memory whose power goes after
+  every single write: whatever was being deleted, brought back or removed is
+  then in one place, listed or gone, and tidying takes away what is left over
+  and nothing that was deleted; and the rules of a drag: the pointer over a
+  window and off it again, an answer that counts only while the pointer is over
+  its window, letting go with an answer and without, Ctrl on the way, Escape, a
+  window that closes under what is carried, and the buttons of the taskbar. For
+  phase 6: addresses, masks and an address by hand that has to make sense;
+  every day of four centuries to seconds and back, and the zone a clock stands
+  for; the SNTP packet; HTTP as far as `curl` goes, with heads and bodies in
+  pieces; the registers and descriptors of the network adapter; the five
+  commands of the network against a made-up network in every state; and the
+  network of the scenarios itself, which a guest made of `smoltcp` asks for an
+  address, names, the time and files, on a clock the test moves. For phase 7:
+  the power cut at every moment while files are written, and replaced, on a
+  disk that writes in any order until it is told to empty its cache; when a
+  volume is written out; partition tables written and held against those of
+  `sgdisk`, FAT32 file systems made in many sizes, sectors of 512 to 4096
+  bytes; who gets which interrupt; the order of locks; whose turn it is to show
+  the log; what a processor says about its registers; the queues, commands and
+  answers of NVMe; the registers and descriptors of 110 network adapters, and
+  the steps of Realtek's against a made-up chip in 19 versions; what random
+  numbers are made from and when that is enough; the font files; the contrast
+  of the two palettes; the texts of a language, with every text of the system
+  that has none; what a USB device and a hub say about themselves, right, wrong
+  and cut off; which disk is the root, for every way a firmware can name it;
+  the record of the last starts and the files of the EFI partition, whose power
+  is cut at every moment too; a volume whose boot sector, partition table or
+  file allocation table is damaged, put in order with the power cut at every
   moment; when the log goes to the disk; who gets a mutex next, and how many
   ticks were lost; the places of a window; which notifications are on the
   screen; what each kind of processor needs because it guesses; whose turn it
-  is among tasks of five levels, with mutexes that are lent and handed on,
-  also in 650,000 steps that are thrown with dice; the seven layouts; how 1
-  MiB is cut into pieces for a USB controller, and the packets of a stream;
-  what 13 devices say about their reports, and what comes of nonsense; what is
-  done with the memory of a firmware; the report of a panic, with the power
-  cut at every moment; the registers of the clock in all their kinds; the
-  threads of a program in every order of beginning and ending, and where their
-  stacks lie; what waits in a window; the locks and the channels of the SDK;
-  the list of the choices, on a console made of letters; the disk a start came
-  from, also a stick with the image of a CD; the language of the shell, with
-  322 scripts that `dash` agrees with and 40,000 random texts, and its
-  commands for files and text, with 537 calls held against the programs of
-  GNU, a disk that is full and memory that runs out; DuffFS, whose power is
-  cut at every moment, whose disk fails at every request, and which is damaged
-  in every kind of block and repaired, with a second reader written from the
-  description alone, which has to find the same on 10,000 damaged volumes; going
-  along to another address and going on with a file; a certificate with
-  every mistake the lab can make, against a server of other people's
-  cryptography; what other programs make of the same archives, pictures and
-  terms; what the interpreter of ACPICA answers to 733 questions about ACPI
-  tables, and what those tables are kept from; a program put right for any
-  address, and one that wants an address where it has no data; the boot manager
-  over the whole life of a computer that is updated, switched off at every write
-  and broken in turn; every message of the shell, in Italian; which events the
-  firmware can report, which of them comes too often, and an embedded controller that
-  is slow, silent or lies; what is heard of a program that is late, stops or throws
-  away what it has written, the sounds of several mixed and compared with the same
-  calculated with floating point, the way of a sound through codecs that were made up
-  for it, and a device that plays and says what cannot be; which question of the system comes
-  first, and what comes of an answer to one that is gone; and that the careful way into
-  the kernel goes nowhere by a register or by memory. The eight crates
-  that are written ahead have 660 tests more: the examples of the standards for
-  the ciphers, an installation whose power is cut at every write beside other
-  systems, and all of them fed with damaged data. (`cargo test` counts 3079,
-  because 33 of them, for the ciphers, run once more in the form that the
-  kernel would use.) Another 53 take long, or need a program that not everybody
-  has, and are run by hand.
-* `cargo xtask test`: 441 scripted sessions that boot the real images in
-  QEMU and drive the system with keyboard and mouse, covering every
-  milestone from the first log line to shutdown, panics, bad input, full,
-  failing, silent and damaged disks, unusual machines, the live system from
-  the ISO image as a CD, a USB stick and a disk, and USB: twelve sessions
-  with a USB keyboard, mouse and disk, among them devices that are plugged
-  in and pulled out while the system runs and a USB disk that fails, stops
-  answering or disappears. Fourteen of them are about the desktop: windows
-  moved, resized, maximized, minimized and closed with the mouse and the
-  keyboard, the taskbar and its menu, every menu of the right button,
-  Notepad and the File Explorer with both, the clipboard between the three
-  programs, twelve windows at once, and a screen of 640x480; the Task
-  Manager with programs that stop answering, ended at once by the key and by
-  the mouse, and one with unsaved work, ended after a question; the buttons
-  of the taskbar with the small pictures of their windows; Settings with the
-  mouse; and restarts into four other sizes of the screen, from 800x600 to
-  1920x1080, with the pointer checked at the new size. Twenty are about
-  phase 4: programs started from the prompt and ended; every thing a program
-  may not do, each ended with its line and nothing else disturbed; damaged
-  program files; fifty starts that leave no memory behind; the registry at
-  the prompt, in the desktop, across restarts, written badly by hand and cut
-  short; a program with a window that faults; the kinds of files and "Open
-  with"; the Menu from the registry; and the Installer: a program installed
-  by double click, started from the Menu, replaced by a newer version, taken
-  off in Settings with nothing left; packages with a wrong sum, with `..` in
-  a name, cut in half or larger than the room on the volume, each refused
-  before anything is written; and the machine switched off in the middle of
-  an installation, after which the next start leaves nothing of it.
+  is among tasks of five levels, with mutexes that are lent and handed on, also
+  in 650,000 steps that are thrown with dice; the seven layouts; how 1 MiB is
+  cut into pieces for a USB controller, and the packets of a stream; what 13
+  devices say about their reports, and what comes of nonsense; what is done
+  with the memory of a firmware; the report of a panic, with the power cut at
+  every moment; the registers of the clock in all their kinds; the threads of a
+  program in every order of beginning and ending, and where their stacks lie;
+  what waits in a window; the locks and the channels of the SDK; the list of
+  the choices, on a console made of letters; the disk a start came from, also a
+  stick with the image of a CD; the language of the shell, with 322 scripts
+  that `dash` agrees with and 40,000 random texts, and its commands for files
+  and text, with 537 calls held against the programs of GNU, a disk that is
+  full and memory that runs out; DuffFS, whose power is cut at every moment,
+  whose disk fails at every request, and which is damaged in every kind of
+  block and repaired, with a second reader written from the description alone,
+  which has to find the same on 10,000 damaged volumes; going along to another
+  address and going on with a file; a certificate with every mistake the lab
+  can make, against a server of other people's cryptography; what other
+  programs make of the same archives, pictures and terms; what the interpreter
+  of ACPICA answers to 733 questions about ACPI tables, and what those tables
+  are kept from; a program put right for any address, and one that wants an
+  address where it has no data; the boot manager over the whole life of a
+  computer that is updated, switched off at every write and broken in turn;
+  every message of the shell, in Italian; which events the firmware can report,
+  which of them comes too often, and an embedded controller that is slow,
+  silent or lies; what is heard of a program that is late, stops or throws away
+  what it has written, the sounds of several mixed and compared with the same
+  calculated with floating point, the way of a sound through codecs that were
+  made up for it, and a device that plays and says what cannot be; which
+  question of the system comes first, and what comes of an answer to one that
+  is gone; and that the careful way into the kernel goes nowhere by a register
+  or by memory. The eight crates that are written ahead have 660 tests more:
+  the examples of the standards for the ciphers, an installation whose power is
+  cut at every write beside other systems, and all of them fed with damaged
+  data. (`cargo test` counts 2892, because 33 of them, for the ciphers, run
+  once more in the form that the kernel would use.) Another 49 take long, or
+  need a program that not everybody has, and are run by hand.
+* `cargo xtask test`: 441 scripted sessions that boot the real images in QEMU
+  and drive the system with keyboard and mouse, covering every milestone from
+  the first log line to shutdown, panics, bad input, full, failing, silent and
+  damaged disks, unusual machines, the live system from the ISO image as a CD,
+  a USB stick and a disk, and USB: twelve sessions with a USB keyboard, mouse
+  and disk, among them devices that are plugged in and pulled out while the
+  system runs and a USB disk that fails, stops answering or disappears.
+  Fourteen of them are about the desktop: windows moved, resized, maximized,
+  minimized and closed with the mouse and the keyboard, the taskbar and its
+  menu, every menu of the right button, Notepad and the File Explorer with
+  both, the clipboard between the three programs, twelve windows at once, and a
+  screen of 640x480; the Task Manager with programs that stop answering, ended
+  at once by the key and by the mouse, and one with unsaved work, ended after a
+  question; the buttons of the taskbar with the small pictures of their
+  windows; Settings with the mouse; and restarts into four other sizes of the
+  screen, from 800x600 to 1920x1080, with the pointer checked at the new size.
+  Twenty are about phase 4: programs started from the prompt and ended; every
+  thing a program may not do, each ended with its line and nothing else
+  disturbed; damaged program files; fifty starts that leave no memory behind;
+  the registry at the prompt, in the desktop, across restarts, written badly by
+  hand and cut short; a program with a window that faults; the kinds of files
+  and "Open with"; the Menu from the registry; and the Installer: a program
+  installed by double click, started from the Menu, replaced by a newer
+  version, taken off in Settings with nothing left; packages with a wrong sum,
+  with `..` in a name, cut in half or larger than the room on the volume, each
+  refused before anything is written; and the machine switched off in the
+  middle of an installation, after which the next start leaves nothing of it.
   Twenty-two are about phase 5: the start with no window, with a prompt from
   the Menu and a program from an icon; the icons as the files of
-  `/Home/Desktop`, marked, opened, hidden and shown, appearing and going
-  with their files; shortcuts of every kind, good and bad, on the desktop
-  and in the File Explorer; a volume of 0.4, which gets its desktop at the
-  first start; the Desktop ended four times, by the Task Manager and by a
-  fault, with everything else going on; the smallest screen, also with more
-  icons than it has cells; icons chosen one and several at a time and moved,
-  once with the keys alone and once with the mouse, a frame and a drop onto
-  a folder among it; the places kept over a restart, on a smaller screen and
-  back on the larger one; files and folders made, named, copied, moved and
-  deleted on the desktop itself; several things at once in the File
-  Explorer; and the Recycle Bin: things deleted on the desktop and in the
-  File Explorer, listed with where they were, brought back to their place,
-  to a folder that is gone and beside a namesake, deleted for good, and the
-  bin emptied from its list and from its icon; a volume without room for it;
-  what a cut of the power leaves in the bin, tidied at the next start; and
-  the shortcuts that are made for the user: a program installed with its
-  icon and without, its icon gone with it when it is uninstalled, a shortcut
-  made from the menu of a file, a folder and a program, with *Paste
-  shortcut*, and in Settings, and the standard icons put back after they
-  were deleted; and dragging, in four of them: files between two File
-  Explorers, moved, copied with Ctrl, three together, onto a folder, a place
-  and the bin, refused where a name is taken, and carried into a list that
-  moves at its edge; between a File Explorer and the desktop, both ways,
-  onto the icons of a folder, of the bin and of a program, with the icon
-  still in its cell after a restart; onto Notepad, with its question about
-  unsaved changes and each answer, onto the Command Prompt, where the path
-  is written, and onto Settings, which takes nothing; and windows that are
-  covered or put away, reached by resting on their buttons on the taskbar,
-  with Alt+Tab calling a drag off. Sixteen are about phase 6, the network,
-  and need no internet: the other end of the cable is the build tool itself
-  (see [TESTING.md](TESTING.md)). They show the start with each of the three
-  adapters, the lines of the log in their order and the shutdown; two
-  adapters DuffOS has no driver for, and a machine with none; the cable
-  pulled and put back, also under a connection; a DHCP server that is
-  silent, a lease renewed and a lease lost; QEMU's own network; the time of
-  a server with the zone told by the clock of the machine, the switch, a
-  zone that is set and a time server that is silent; the sample `knock` over
-  TCP and UDP, listening, held and ended with Ctrl+C, and ended by the
-  system with a connection open; every command of the prompt with what it
-  says when something is wrong, a file of 300 KB and one of 2.5 MB fetched
-  and compared byte for byte on the disk afterwards; the address given back
-  and renewed, set by hand and back; the sign of the taskbar in each of its
-  states and the click on it; the page of Settings with the keyboard; and
-  the box of the Task Manager. Forty-two came with phase 7 so far: programs
-  of 0.6.0, as they were released, started and used on the system of today;
-  a machine with four disks, of which two hold DuffOS, and then the second
-  of them alone in a machine; an adapter that interrupts by message, one
-  whose messages get lost and one that has none; the vector registers of two
-  programs kept apart, on five kinds of processors; a lock taken twice or in
-  the wrong order, and a panic in the middle of a line of the log; a
-  computer whose power goes after a file was replaced, after a value of the
-  registry was set and after half a minute of rest; a USB disk pulled out in
-  the middle of a request; each driver of a network adapter with a cable
-  that is pulled, 2.5 MB fetched and a restart; two adapters of which one
-  has the cable, one that cannot be started, and an adapter for Wi-Fi;
+  `/Home/Desktop`, marked, opened, hidden and shown, appearing and going with
+  their files; shortcuts of every kind, good and bad, on the desktop and in the
+  File Explorer; a volume of 0.4, which gets its desktop at the first start;
+  the Desktop ended four times, by the Task Manager and by a fault, with
+  everything else going on; the smallest screen, also with more icons than it
+  has cells; icons chosen one and several at a time and moved, once with the
+  keys alone and once with the mouse, a frame and a drop onto a folder among
+  it; the places kept over a restart, on a smaller screen and back on the
+  larger one; files and folders made, named, copied, moved and deleted on the
+  desktop itself; several things at once in the File Explorer; and the Recycle
+  Bin: things deleted on the desktop and in the File Explorer, listed with
+  where they were, brought back to their place, to a folder that is gone and
+  beside a namesake, deleted for good, and the bin emptied from its list and
+  from its icon; a volume without room for it; what a cut of the power leaves
+  in the bin, tidied at the next start; and the shortcuts that are made for the
+  user: a program installed with its icon and without, its icon gone with it
+  when it is uninstalled, a shortcut made from the menu of a file, a folder and
+  a program, with *Paste shortcut*, and in Settings, and the standard icons put
+  back after they were deleted; and dragging, in four of them: files between
+  two File Explorers, moved, copied with Ctrl, three together, onto a folder, a
+  place and the bin, refused where a name is taken, and carried into a list
+  that moves at its edge; between a File Explorer and the desktop, both ways,
+  onto the icons of a folder, of the bin and of a program, with the icon still
+  in its cell after a restart; onto Notepad, with its question about unsaved
+  changes and each answer, onto the Command Prompt, where the path is written,
+  and onto Settings, which takes nothing; and windows that are covered or put
+  away, reached by resting on their buttons on the taskbar, with Alt+Tab
+  calling a drag off. Sixteen are about phase 6, the network, and need no
+  internet: the other end of the cable is the build tool itself (see
+  [TESTING.md](TESTING.md)). They show the start with each of the three
+  adapters, the lines of the log in their order and the shutdown; two adapters
+  DuffOS has no driver for, and a machine with none; the cable pulled and put
+  back, also under a connection; a DHCP server that is silent, a lease renewed
+  and a lease lost; QEMU's own network; the time of a server with the zone told
+  by the clock of the machine, the switch, a zone that is set and a time server
+  that is silent; the sample `knock` over TCP and UDP, listening, held and
+  ended with Ctrl+C, and ended by the system with a connection open; every
+  command of the prompt with what it says when something is wrong, a file of
+  300 KB and one of 2.5 MB fetched and compared byte for byte on the disk
+  afterwards; the address given back and renewed, set by hand and back; the
+  sign of the taskbar in each of its states and the click on it; the page of
+  Settings with the keyboard; and the box of the Task Manager. Forty-two came
+  with phase 7 so far: programs of 0.6.0, as they were released, started and
+  used on the system of today; a machine with four disks, of which two hold
+  DuffOS, and then the second of them alone in a machine; an adapter that
+  interrupts by message, one whose messages get lost and one that has none; the
+  vector registers of two programs kept apart, on five kinds of processors; a
+  lock taken twice or in the wrong order, and a panic in the middle of a line
+  of the log; a computer whose power goes after a file was replaced, after a
+  value of the registry was set and after half a minute of rest; a USB disk
+  pulled out in the middle of a request; each driver of a network adapter with
+  a cable that is pulled, 2.5 MB fetched and a restart; two adapters of which
+  one has the cable, one that cannot be started, and an adapter for Wi-Fi;
   random numbers from the processor, from the firmware, from a seed and from
-  nothing; universal time; the folders of the system by their short names;
-  the two themes, the accents, and a program of 0.6.0 in the dark; letters
-  the font file is needed for, and a font file that is damaged. Sixty more
-  came with the second wave of phase 7: SATA and NVMe disks and USB
-  controllers that interrupt by message, whose messages get lost, and that
-  have none; an NVMe disk as the only one, two of them, one that takes small
-  requests only, one that fails a write and one that stops answering; hubs,
-  one and five in a row, with the system on a stick behind one, and one that
-  is pulled out in the middle of a request; four processors that work on the
-  same things for half a minute, two that are not alike, places without one,
-  a panic on one of four; the start from the second of two copies, from a
-  stick beside an installed system, from the partition that is named in a
-  file, and beside a disk with another system, over several starts and two
-  computers; Secure Boot with keys and without; the log on the disk over
-  four starts, one of them cut off; a boot sector, a partition table and a
-  file allocation table that are damaged, put right and used once more;
-  programs that calculate with floating-point numbers beside each other, on
-  processors with AVX and without; what is guarded against processors that
-  guess, on four kinds of them; an adapter that was left asleep; the desktop
-  in Italian; windows in halves and quarters, with the mouse and the keys;
-  notifications, on two sizes of the screen; and a Menu that stays open
-  while something changes. Sixty-five more came with the first part of
-  the third wave: keys, menus and the pointer beside three programs that
-  compute, each held to a time; the report of a panic, saved from a
-  prompt, a page fault, a stack that ran over, a lock that is held and a
-  file that is being written, one start after the other on the same disk,
-  and four machines on which it cannot be saved; the variables of the
-  firmware read and written, and a firmware that crashes or stands still;
-  disks with sectors of 4096 bytes on NVMe and USB, and volumes that were
-  made for the other size; a mouse with buttons at its side and a tablet;
-  an Italian keyboard on PS/2 and USB, and the change between layouts in
-  the middle of a line; streams from and to USB devices, also behind a hub
-  and without interrupts; a keyboard, a touchpad and a device that lies,
-  all of them played by the build tool; a machine with ACPI tables of a
-  laptop; the new pages of Settings with the keyboard and the mouse, on
-  two sizes of the screen, and the clock set by hand; every program that
-  speaks Italian, at two sizes of the screen; `curl` along three addresses
-  and on with a file that was cut off; and HTTPS with every certificate
-  that is good, damaged, expired or somebody else's. Twenty-five more came
-  with the second part: the list of the choices, called by the file and by F8,
-  on PS/2 and USB keyboards, from a disk, a stick and a CD, in Italian, on a
-  computer without a screen, and with nobody there; a start in safe mode on a
-  volume where everything is set otherwise, and the start after it; the disks as
-  such, with everything that is refused, two programs that want the same
-  sectors, one that is ended while it writes and a disk that is pulled out;
-  threads, all they can do and all of it at once, and what they may not do;
-  several windows of a program, on two sizes of the screen, with a dialog in one
-  of them, closed together, and asked one by one at the shutdown; and the
-  language of the prompt, scripts, files let go on its window, and each of its
-  new commands. Sixty-one more came with the first part of the fourth wave: the
-  Calculator, Archive and Pictures, with the keys and the mouse, in both
-  languages, with archives that go to other programs and back, and work that is
-  cancelled; the tables of the firmware, with ones that reach for what is not
-  theirs and ones that never end; devices that interrupt by a line, alone,
-  together, behind a bridge, and one whose line is pulled without end; programs
-  that are somewhere else each time; the system on a DuffFS volume, whole, cut
-  off, damaged in several places and made by a version to come, and the power
-  cut at every write of what four sessions have written; a computer that rests
-  and writes nothing; the boot manager on an installed disk, with a new version
-  that works and with four that do not, and beside another system; and the
-  Command Prompt and the Task Manager in Italian. Forty-three more came with the
-  second part: the power button, pressed once, ten times, at the wrong moment, with
-  work that is not saved and on a computer without a screen; a lid; events of
-  the firmware that have a method, that never end and that nobody has a method for, and
-  a line that is pulled for ever; an embedded controller that answers, one that is
-  silent, one that has too much to say and one at the wrong ports; a program that reads
-  the kernel from its own side and finds no page, on a processor that is open to
-  Meltdown and on one that is not, with interrupts that nothing can mask at every step of the
-  way between the two, and panics on it; tones that a program plays, listened to in
-  what the machine has played, alone and together, on four controllers, without any, in safe
-  mode, up to a panic and through a controller that disappears; and the panel in which
-  the system asks for passwords, every question of it, over busy programs, over a desktop
-  that is not to notice anything, on two sizes of the screen, in both languages, and
-  with the memory of the machine searched for the password. Three hundred and seventy-one of
-  all run with a test build that opens the two windows of
-  the old start, so that they test what they tested. Several machines run
-  at once, each in a folder of its own, and each can have several
-  processors (`--smp 4`). How long all of them take is in
-  [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at hand
-  does not have is skipped, and the reason is printed.
+  nothing; universal time; the folders of the system by their short names; the
+  two themes, the accents, and a program of 0.6.0 in the dark; letters the font
+  file is needed for, and a font file that is damaged. Sixty more came with the
+  second wave of phase 7: SATA and NVMe disks and USB controllers that
+  interrupt by message, whose messages get lost, and that have none; an NVMe
+  disk as the only one, two of them, one that takes small requests only, one
+  that fails a write and one that stops answering; hubs, one and five in a row,
+  with the system on a stick behind one, and one that is pulled out in the
+  middle of a request; four processors that work on the same things for half a
+  minute, two that are not alike, places without one, a panic on one of four;
+  the start from the second of two copies, from a stick beside an installed
+  system, from the partition that is named in a file, and beside a disk with
+  another system, over several starts and two computers; Secure Boot with keys
+  and without; the log on the disk over four starts, one of them cut off; a
+  boot sector, a partition table and a file allocation table that are damaged,
+  put right and used once more; programs that calculate with floating-point
+  numbers beside each other, on processors with AVX and without; what is
+  guarded against processors that guess, on four kinds of them; an adapter that
+  was left asleep; the desktop in Italian; windows in halves and quarters, with
+  the mouse and the keys; notifications, on two sizes of the screen; and a Menu
+  that stays open while something changes. Sixty-five more came with the first
+  part of the third wave: keys, menus and the pointer beside three programs
+  that compute, each held to a time; the report of a panic, saved from a
+  prompt, a page fault, a stack that ran over, a lock that is held and a file
+  that is being written, one start after the other on the same disk, and four
+  machines on which it cannot be saved; the variables of the firmware read and
+  written, and a firmware that crashes or stands still; disks with sectors of
+  4096 bytes on NVMe and USB, and volumes that were made for the other size; a
+  mouse with buttons at its side and a tablet; an Italian keyboard on PS/2 and
+  USB, and the change between layouts in the middle of a line; streams from and
+  to USB devices, also behind a hub and without interrupts; a keyboard, a
+  touchpad and a device that lies, all of them played by the build tool; a
+  machine with ACPI tables of a laptop; the new pages of Settings with the
+  keyboard and the mouse, on two sizes of the screen, and the clock set by
+  hand; every program that speaks Italian, at two sizes of the screen; `curl`
+  along three addresses and on with a file that was cut off; and HTTPS with
+  every certificate that is good, damaged, expired or somebody else's.
+  Twenty-five more came with the second part: the list of the choices, called
+  by the file and by F8, on PS/2 and USB keyboards, from a disk, a stick and a
+  CD, in Italian, on a computer without a screen, and with nobody there; a
+  start in safe mode on a volume where everything is set otherwise, and the
+  start after it; the disks as such, with everything that is refused, two
+  programs that want the same sectors, one that is ended while it writes and a
+  disk that is pulled out; threads, all they can do and all of it at once, and
+  what they may not do; several windows of a program, on two sizes of the
+  screen, with a dialog in one of them, closed together, and asked one by one
+  at the shutdown; and the language of the prompt, scripts, files let go on its
+  window, and each of its new commands. Sixty-one more came with the first part
+  of the fourth wave: the Calculator, Archive and Pictures, with the keys and
+  the mouse, in both languages, with archives that go to other programs and
+  back, and work that is cancelled; the tables of the firmware, with ones that
+  reach for what is not theirs and ones that never end; devices that interrupt
+  by a line, alone, together, behind a bridge, and one whose line is pulled
+  without end; programs that are somewhere else each time; the system on a
+  DuffFS volume, whole, cut off, damaged in several places and made by a
+  version to come, and the power cut at every write of what four sessions have
+  written; a computer that rests and writes nothing; the boot manager on an
+  installed disk, with a new version that works and with four that do not, and
+  beside another system; and the Command Prompt and the Task Manager in
+  Italian. Forty-three more came with the second part: the power button,
+  pressed once, ten times, at the wrong moment, with work that is not saved and
+  on a computer without a screen; a lid; events of the firmware that have a
+  method, that never end and that nobody has a method for, and a line that is
+  pulled for ever; an embedded controller that answers, one that is silent, one
+  that has too much to say and one at the wrong ports; a program that reads the
+  kernel from its own side and finds no page, on a processor that is open to
+  Meltdown and on one that is not, with interrupts that nothing can mask at
+  every step of the way between the two, and panics on it; tones that a program
+  plays, listened to in what the machine has played, alone and together, on
+  four controllers, without any, in safe mode, up to a panic and through a
+  controller that disappears; and the panel in which the system asks for
+  passwords, every question of it, over busy programs, over a desktop that is
+  not to notice anything, on two sizes of the screen, in both languages, and
+  with the memory of the machine searched for the password. Three hundred and
+  seventy-one of all run with a test build that opens the two windows of the
+  old start, so that they test what they tested. Several machines run at once,
+  each in a folder of its own, and each can have several processors (`--smp
+  4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A scenario
+  that needs something the QEMU at hand does not have is skipped, and the
+  reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as it
