@@ -323,6 +323,12 @@ fn an_archive_is_not_replaced_by_what_is_in_it() {
     let contents = read(&mut disk, "/Home/all.zip");
     let names: Vec<&str> = contents.entries.iter().map(|entry| entry.name.as_str()).collect();
     assert_eq!(names, ["Home", "Home/a 2.zip", "Home/a.zip", "Home/b.txt", "docs"]);
+    // Whoever has typed its name may have done it in other letters.
+    put(&mut disk, "/docs/caff\u{e8}/x.txt", b"x");
+    for _ in 0..2 {
+        let (_, end) = pack_things(&mut disk, "/docs/CAFF\u{c8}/all.zip", &["/docs/caff\u{e8}"], &mut watching(&[Answer::Replace]));
+        assert_eq!((end, read(&mut disk, "/docs/caff\u{e8}/all.zip").entries.len()), (Ok(()), 2));
+    }
 }
 
 #[test]
@@ -527,7 +533,8 @@ fn some_of_it_can_be_unpacked_and_seen_from_a_folder() {
         let contents = read(&mut disk, &archive);
         let volume = info(&mut disk);
         let mut some = |folder: &str, names_in: &[&str], into: &str| {
-            let chosen = contents.chosen(folder, names_in);
+            let (chosen, missing) = contents.chosen(folder, names_in);
+            assert_eq!(missing, names_in.iter().copied().filter(|name| *name == "Things").collect::<Vec<_>>());
             let unpacking =
                 Unpacking { contents: &contents, chosen: Some(&chosen), from: folder, into, volume: &volume, zone: Zone::UTC };
             let (done, end) = unpack(&mut disk, &unpacking, &mut watching(&[]));
@@ -537,6 +544,10 @@ fn some_of_it_can_be_unpacked_and_seen_from_a_folder() {
         assert_eq!(some("things", &["photos", "empty.txt"], "/docs/1"), ["empty.txt", "photos/", "photos/2026/", "photos/2026/perch\u{e9} no.txt", "photos/sea.jpg"]);
         assert_eq!(some("things/photos/", &["2026"], "/docs/2"), ["2026/", "2026/perch\u{e9} no.txt"]);
         assert_eq!(some("", &["things/nothing in it", "Things"], "/docs/3"), ["things/", "things/nothing in it/"]);
+        // A folder and something in it, and the folder that is shown.
+        assert_eq!(some("things", &["photos/2026/", "./photos"], "/docs/4").len(), 4);
+        assert_eq!(some("things/photos", &["."], "/docs/5").len(), 3);
+        assert_eq!(some("", &["."], "/docs/6").len(), 10);
     }
 }
 
@@ -565,7 +576,11 @@ fn an_archive_is_shown_folder_by_folder() {
         ("photos", b"a file"),
     ];
     put(&mut disk, "/Home/a.zip", &zip_of(&files));
-    let mut inside = Inside::new(&read(&mut disk, "/Home/a.zip"));
+    let contents = read(&mut disk, "/Home/a.zip");
+    // What is opened is what is shown.
+    assert_eq!((contents.file_in("", "notes.txt"), contents.file_in("photos/sea", "2.jpg")), (Some(4), Some(2)));
+    assert_eq!((contents.file_in("", "photos"), contents.file_in("photos", "sea")), (Some(5), None));
+    let mut inside = Inside::new(&contents);
     let mut told = |path: &str| {
         let found = inside.list(path)?;
         Ok(found.iter().map(|thing| format!("{}{} {}", thing.name, if thing.is_dir { "/" } else { "" }, thing.size)).collect::<Vec<_>>())
@@ -723,4 +738,179 @@ fn the_places_in_a_tar_are_right() {
             assert_eq!((&found.name, found.size, found.modified), (&entry.name, entry.size, entry.modified));
         }
     }
+}
+
+/// A volume that fails when it is told to: the function gets what is asked for
+/// and the path.
+struct Failing<F>(Disk, F);
+
+impl<F: FnMut(&str, &str) -> Option<FsError>> Failing<F> {
+    fn ask<R>(&mut self, what: &str, path: &str, act: impl FnOnce(&mut Disk) -> Result<R, FsError>) -> Result<R, FsError> {
+        match self.1(what, path) {
+            Some(error) => Err(error),
+            None => act(&mut self.0),
+        }
+    }
+}
+
+impl<F: FnMut(&str, &str) -> Option<FsError>> Files for Failing<F> {
+    fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.ask("list", path, |disk| disk.list(path))
+    }
+    fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        self.ask("metadata", path, |disk| disk.metadata(path))
+    }
+    fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        self.ask("read", path, |disk| disk.read_at(path, offset, buffer))
+    }
+    fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        self.ask("write", path, |disk| disk.write(path, data, mode))
+    }
+    fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.ask("create", path, |disk| disk.create_dir(path))
+    }
+    fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.ask("remove", path, |disk| disk.remove(path))
+    }
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.ask("rename", from, |disk| disk.rename(from, to))
+    }
+    fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+        self.ask("replace", from, |disk| disk.replace(from, to))
+    }
+}
+
+/// Beside a name that is as long as a name can be, there is no room for a
+/// number: what is written beside it for a while, and what is kept beside it,
+/// is called by a part of it then.
+#[test]
+fn the_longest_names_are_replaced_and_kept_like_others() {
+    for name in ["n".repeat(251) + ".txt", "\u{e8}".repeat(255), "n".to_string() + &"\u{1F600}".repeat(125) + ".bin"] {
+        let mut disk = disk();
+        put(&mut disk, &format!("/Home/{name}"), b"new");
+        packed(&mut disk, "/Home/a.zip", &[&format!("/Home/{name}")]);
+        put(&mut disk, &format!("/docs/{name}"), b"old");
+        let (done, end) = unpack_all(&mut disk, "/Home/a.zip", "/docs", &mut watching(&[Answer::KeepBoth]));
+        assert_eq!((done.files, done.told(9), end), (1, vec![], Ok(())), "{name}");
+        let found = tree(&mut disk, "/docs");
+        assert_eq!((found.len(), &found[&name][..]), (2, &b"old"[..]));
+        let (done, end) = unpack_all(&mut disk, "/Home/a.zip", "/docs", &mut watching(&[Answer::Replace]));
+        assert_eq!((done.files, done.told(9), end), (1, vec![], Ok(())), "{name}");
+        let found = tree(&mut disk, "/docs");
+        assert_eq!((found.len(), &found[&name][..]), (2, &b"new"[..]));
+    }
+    let mut disk = disk();
+    let archive = format!("/Home/{}.zip", "a".repeat(251));
+    put(&mut disk, "/docs/one.txt", b"one");
+    put(&mut disk, "/docs/two.txt", b"two");
+    packed(&mut disk, &archive, &["/docs/one.txt"]);
+    packed(&mut disk, &archive, &["/docs/two.txt"]);
+    assert_eq!(read(&mut disk, &archive).entries.len(), 2);
+    assert_eq!(tree(&mut disk, "/Home").len(), 1);
+}
+
+/// A disk that is gone answers every question with an error. That is no name
+/// that is taken: whoever looks for a free one would look for ever.
+#[test]
+fn nobody_looks_for_a_name_on_a_disk_that_is_gone() {
+    let gone = FsError::Disk(duffos_fs::block::BlockError::Removed);
+    let mut asked = 0;
+    let mut disk = Failing(disk(), |what: &str, path: &str| {
+        asked += 1;
+        assert!(asked < 1000, "{what} {path}");
+        (what == "metadata" && (path.contains(".part") || path.contains(" 2"))).then_some(gone)
+    });
+    put(&mut disk.0, "/Home/a.txt", b"a");
+    put(&mut disk.0, "/Home/a.zip", &zip_of(&[("a.txt", b"new"), ("b.txt", b"new")]));
+    let (_, end) = pack(&mut disk, "/Home/b.zip", "", &[String::from("/Home/a.txt")], Zone::UTC, &mut watching(&[]));
+    assert_eq!(end, Err(Failure::Disk(gone)));
+    let contents = read(&mut disk.0, "/Home/a.zip");
+    let volume = info(&mut disk.0);
+    for answer in [Answer::Replace, Answer::KeepBoth] {
+        let unpacking = Unpacking { contents: &contents, chosen: None, from: "", into: "/Home", volume: &volume, zone: Zone::UTC };
+        let (done, end) = unpack(&mut disk, &unpacking, &mut watching(&[answer]));
+        assert_eq!((done.files, end), (0, Err(Failure::Disk(gone))));
+    }
+}
+
+/// Whether a name leads into a folder of the system is for the volume to say. If
+/// it cannot, nothing is written.
+#[test]
+fn a_volume_that_does_not_answer_lets_nothing_through() {
+    let broken = FsError::Disk(duffos_fs::block::BlockError::DeviceError);
+    let mut disk = Failing(disk(), |what: &str, path: &str| (what == "metadata" && path == "/SYSTEM~1").then_some(broken));
+    put(&mut disk.0, "/Home/a.txt", b"a");
+    let things = [String::from("/Home/a.txt")];
+    let (_, end) = pack(&mut disk, "/SYSTEM~1/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
+    assert_eq!(end, Err(Failure::Disk(broken)));
+}
+
+/// What was not read is not taken for a piece of zeros the next time.
+#[test]
+fn a_piece_that_could_not_be_read_is_read_again() {
+    let mut fails = 1;
+    let refused = FsError::NotAllowed("not now");
+    let mut disk = Failing(disk(), |what: &str, _: &str| {
+        let now = what == "read" && fails > 0;
+        fails -= usize::from(now);
+        now.then_some(refused)
+    });
+    put(&mut disk.0, "/Home/a.txt", b"some words");
+    let mut watch = watching(&[]);
+    let work = Work::new(&mut disk, &mut watch);
+    let mut file = File::open(&work, "/Home/a.txt", false).unwrap();
+    let mut words = [0; 10];
+    assert_eq!(file.read_at(0, &mut words), Err(Stop));
+    assert_eq!((file.read_at(0, &mut words), &words), (Ok(10), b"some words"));
+}
+
+#[test]
+fn a_gzip_is_made_of_the_one_file_that_is_there() {
+    let mut disk = disk();
+    put(&mut disk, "/Home/a.txt", b"some words");
+    let (done, end) = pack_things(&mut disk, "/Home/a.txt.gz", &["/Home/nothing", "/Home/a.txt"], &mut watching(&[]));
+    assert_eq!((end, done.files, done.told(9)), (Ok(()), 1, vec!["/Home/nothing: no such file or folder".to_string()]));
+    assert_eq!(read(&mut disk, "/Home/a.txt.gz").entries[0].size, 10);
+}
+
+/// The archive is not made then, whatever was read for it.
+#[test]
+fn nothing_was_packed_if_it_ends_with_an_error() {
+    let mut disk = disk();
+    things(&mut disk);
+    let mut watch = watching(&[]);
+    watch.left = 14;
+    let (done, end) = pack_things(&mut disk, "/Home/a.zip", &["/Home/things"], &mut watch);
+    assert_eq!((end, done.files, done.folders, done.bytes), (Err(Failure::Cancelled), 0, 0, 0));
+}
+
+/// Of a folder of the archive, only what is in it is unpacked, and only that is
+/// missing.
+#[test]
+fn bad_names_elsewhere_are_not_missing_from_a_folder() {
+    let mut disk = disk();
+    put(&mut disk, "/Home/a.zip", &zip_of(&[("../out.txt", b"1"), ("in/good.txt", b"2")]));
+    let contents = read(&mut disk, "/Home/a.zip");
+    let volume = info(&mut disk);
+    let unpacking = Unpacking { contents: &contents, chosen: None, from: "in", into: "/docs", volume: &volume, zone: Zone::UTC };
+    let (done, end) = unpack(&mut disk, &unpacking, &mut watching(&[]));
+    assert_eq!((end, done.files, done.told(9)), (Ok(()), 1, vec![]));
+}
+
+/// Of a large archive everything can be chosen, name by name. Looking for each
+/// of them in all of it would take minutes.
+#[test]
+fn a_hundred_thousand_names_are_looked_for_in_one_go() {
+    let mut disk = disk();
+    put(&mut disk, "/Home/a.zip", &zip_of(&[("one.jpg", b"one")]));
+    let mut contents = read(&mut disk, "/Home/a.zip");
+    let one = contents.entries[0].clone();
+    let names: Vec<String> = (0..100_000).map(|number| format!("{number}.jpg")).collect();
+    contents.entries = names.iter().map(|name| Entry { name: format!("photos/{name}"), ..one.clone() }).collect();
+    contents.ways = contents.entries.iter().map(|entry| Some(entry.name.clone())).collect();
+    let all: Vec<&str> = names.iter().map(String::as_str).chain(["nothing.jpg"]).collect();
+    let begun = std::time::Instant::now();
+    let (chosen, missing) = contents.chosen("photos", &all);
+    assert_eq!((chosen.len(), missing), (100_000, vec!["nothing.jpg"]));
+    assert!(begun.elapsed().as_secs() < 10, "{:?}", begun.elapsed());
 }

@@ -48,6 +48,10 @@ pub fn pack(
     let mut done = Done::default();
     let work = Work::new(files, watch);
     let end = pack_with(&work, &path::normalize(path::ROOT, archive), folder, things, zone, &mut done);
+    if end.is_err() {
+        // What was packed until then went away with the archive.
+        done = Done { skipped: done.skipped, failed: done.failed, ..Done::default() };
+    }
     (done, end)
 }
 
@@ -73,7 +77,7 @@ fn pack_with(work: &Work<'_>, archive: &str, folder: &str, things: &[String], zo
         return Ok(());
     };
     // The new archive is called as nothing is that is there.
-    let part = work.with(|files| free_path(files, &alloc::format!("{archive}.part")));
+    let part = work.with(|files| free_path(files, &alloc::format!("{archive}.part")))?;
     let mut written = Written::new(work, part);
     let total = things.iter().map(|thing| thing.size).sum::<u64>() + old.as_ref().map_or(0, |old| old.size);
     let mut packing = Packing { work, kind, things, old: old.as_ref().map(|old| (old, replaced)), zone, done, behind: 0, total };
@@ -102,6 +106,8 @@ fn pack_with(work: &Work<'_>, archive: &str, folder: &str, things: &[String], zo
 /// archive itself is not, if it lies in one of the folders.
 fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done: &mut Done) -> Result<Vec<Thing>, Failure> {
     let folder = folder.trim_matches('/');
+    // The volume does not tell large letters from small ones.
+    let own = folded(archive);
     let mut things = Vec::new();
     let mut tops: Vec<String> = Vec::new();
     for wanted in wanted {
@@ -115,7 +121,7 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
                 continue;
             }
         };
-        if wanted.eq_ignore_ascii_case(archive) {
+        if folded(&wanted) == own {
             continue;
         }
         // Two things of one name can come from two folders.
@@ -133,7 +139,7 @@ fn gather(work: &Work<'_>, archive: &str, folder: &str, wanted: &[String], done:
                         inside.sort_by(|a, b| b.name.cmp(&a.name));
                         for found in inside {
                             let path = path::join(&path, &found.name);
-                            if !path.eq_ignore_ascii_case(archive) {
+                            if folded(&path) != own {
                                 pending.push((path, alloc::format!("{name}/{}", found.name), found));
                             }
                         }
@@ -405,6 +411,8 @@ impl Packing<'_, '_> {
 
     fn gzip(&mut self, written: &mut Written<'_, '_>) -> Result<(), Failure> {
         let (work, zone) = (self.work, self.zone);
+        // What was not there when it was looked for is named already.
+        let missing = self.done.failed.len();
         let mut out = |piece: &[u8]| written.write(piece);
         self.all(&mut |thing, reading| {
             // Whoever calls has looked that it is one file.
@@ -422,7 +430,7 @@ impl Packing<'_, '_> {
             result.map_err(|error| Cost::All(work.failure(error)))
         })?;
         // The only one could not be read.
-        self.done.failed.pop().map_or(Ok(()), |(_, failure)| Err(failure))
+        self.done.failed.drain(missing..).next().map_or(Ok(()), |(_, failure)| Err(failure))
     }
 }
 

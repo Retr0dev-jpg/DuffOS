@@ -197,6 +197,24 @@ fn names_for_new_things() {
     assert_eq!(names::free("New text file.txt", &mut is_taken), "New text file.txt");
     assert_eq!(names::free("New folder", &mut is_taken), "New folder 3");
     assert_eq!(names::free("welcome.txt", &mut is_taken), "welcome 2.txt");
+    // The longest names have no room for a number, and lose as much as it takes.
+    for (name, number, expected) in [
+        ("notes.txt", 1, "notes.txt".to_string()),
+        ("notes.txt", 2, "notes 2.txt".to_string()),
+        ("notes", 12, "notes 12".to_string()),
+        ("a.very long ending of it", 2, "a 2.very long ending of it".to_string()),
+        (&("n".repeat(251) + ".txt"), 1, "n".repeat(251) + ".txt"),
+        (&("n".repeat(251) + ".txt"), 2, "n".repeat(249) + " 2.txt"),
+        (&("n".repeat(255) + ".part"), 1, "n".repeat(250) + ".part"),
+        // No half of a character that takes two units.
+        (&"\u{1F600}".repeat(127), 3, "\u{1F600}".repeat(126) + " 3"),
+        // There is no room for an ending like that.
+        (&("v1.".to_string() + &"x".repeat(252)), 2, "v1.".to_string() + &"x".repeat(250) + " 2"),
+    ] {
+        let found = names::numbered(name, number);
+        assert_eq!(found, expected);
+        assert!(found.encode_utf16().count() <= 255);
+    }
     assert_eq!(names::copy_of("Welcome.txt", &mut is_taken), "Welcome - copy 2.txt");
     assert_eq!(names::copy_of("thing", &mut is_taken), "thing - copy");
 }

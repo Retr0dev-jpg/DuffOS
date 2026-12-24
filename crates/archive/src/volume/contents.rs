@@ -70,11 +70,39 @@ impl Contents {
 
     /// The entries that lie at one of these ways, or in the folders there: what
     /// somebody has chosen in a list. All of them have to be in `folder`, a way
-    /// as well, and an empty one means the top.
-    pub fn chosen(&self, folder: &str, names: &[&str]) -> Vec<usize> {
-        let wanted: Vec<String> = names.iter().map(|name| below(folder, name)).collect();
-        let is_wanted = |way: &str| wanted.iter().any(|wanted| rest_of(way, wanted).is_some());
-        (0..self.entries.len()).filter(|&index| self.ways[index].as_deref().is_some_and(is_wanted)).collect()
+    /// as well, and an empty one means the top. Behind them, the names at which
+    /// there is nothing.
+    ///
+    /// All names are looked for in one go: of a large archive a hundred thousand
+    /// can be chosen, and each of them can be one of as many entries.
+    pub fn chosen<'a>(&self, folder: &str, names: &[&'a str]) -> (Vec<usize>, Vec<&'a str>) {
+        // Whether something was found there.
+        let mut wanted: BTreeMap<String, bool> = names.iter().map(|name| (below(folder, name), false)).collect();
+        let mut chosen = Vec::new();
+        for (index, way) in self.ways.iter().enumerate() {
+            let Some(way) = way else { continue };
+            // The top, the folders it lies in, and the thing itself.
+            let ends = way.match_indices('/').map(|(at, _)| at);
+            let mut is_chosen = false;
+            for end in [0].into_iter().chain(ends).chain([way.len()]) {
+                if let Some(found) = wanted.get_mut(&way[..end]) {
+                    (*found, is_chosen) = (true, true);
+                }
+            }
+            if is_chosen {
+                chosen.push(index);
+            }
+        }
+        let missing = names.iter().copied().filter(|name| !wanted[&below(folder, name)]).collect();
+        (chosen, missing)
+    }
+
+    /// The entry of a file of a folder, as [`Inside`] shows it: of several with
+    /// one name the last one, and never a folder that is called so too.
+    pub fn file_in(&self, folder: &str, name: &str) -> Option<usize> {
+        let wanted = below(folder, name);
+        let is_it = |&index: &usize| !self.entries[index].is_dir && self.ways[index].as_ref() == Some(&wanted);
+        (0..self.entries.len()).rev().find(is_it)
     }
 
     /// How many of the entries have a name that cannot be used.
@@ -85,12 +113,7 @@ impl Contents {
 
 /// A name in a folder of the archive.
 fn below(folder: &str, name: &str) -> String {
-    let mut whole = way(folder);
-    if !whole.is_empty() {
-        whole.push('/');
-    }
-    whole.push_str(&way(name));
-    whole
+    way(&alloc::format!("{folder}/{name}"))
 }
 
 /// What is left of a way behind this one: "b/c" of "a/b/c" behind "a", nothing

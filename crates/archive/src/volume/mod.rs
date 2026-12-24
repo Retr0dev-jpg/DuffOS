@@ -17,8 +17,9 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 use core::fmt;
 
+use duffos_explorer::Files;
+use duffos_explorer::ops::free_path;
 use duffos_explorer::words::Size;
-use duffos_explorer::{Files, names};
 use duffos_fs::path::LeadsTo;
 use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{Plain, Say, Speaker, say};
@@ -248,9 +249,13 @@ impl<'a> Work<'a> {
     fn may_write(&self, folder: &str) -> Result<(), Failure> {
         let Some(top) = path::components(folder).next() else { return Ok(()) };
         // What can be a short name is asked for on the volume: it knows what
-        // the folder is called in truth.
+        // the folder is called in truth. If it cannot say, nothing is written.
         let real = match path::leads_to(top, KEPT[0]) {
-            LeadsTo::AskTheVolume => self.with(|files| files.metadata(&path::join(path::ROOT, top))).ok().map(|found| found.name),
+            LeadsTo::AskTheVolume => match self.with(|files| files.metadata(&path::join(path::ROOT, top))) {
+                Ok(found) => Some(found.name),
+                Err(FsError::NotFound) => None,
+                Err(error) => return Err(error.into()),
+            },
             _ => None,
         };
         let top = real.as_deref().unwrap_or(top);
@@ -305,7 +310,9 @@ impl Bytes for File<'_, '_> {
                 self.piece.resize(bytes, 0);
                 self.from = at;
                 let read = self.work.with(|files| files.read_at(self.path, at, &mut self.piece));
-                self.piece.truncate(read.map_err(|error| self.work.stop(error))?);
+                // What was not read is nothing, and not so many zeros.
+                self.piece.truncate(*read.as_ref().unwrap_or(&0));
+                read.map_err(|error| self.work.stop(error))?;
                 0
             }
         };
@@ -367,14 +374,6 @@ impl<'a, 'w> Written<'a, 'w> {
             let _ = self.work.with(|files| files.remove(&self.path));
         }
     }
-}
-
-/// A path like `wanted` at which there is nothing.
-fn free_path(files: &mut dyn Files, wanted: &str) -> String {
-    let folder = path::parent(wanted);
-    let name = path::file_name(wanted).unwrap_or_default();
-    let name = names::free(name, &mut |name| duffos_explorer::ops::exists(files, &path::join(folder, name)));
-    path::join(folder, &name)
 }
 
 /// What a listing says of a file, for a question about it.

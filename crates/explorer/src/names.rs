@@ -52,17 +52,39 @@ pub fn with_text_ending(name: &str) -> String {
     }
 }
 
+/// The name with a number in front of its ending: "notes 2.txt", and without one
+/// below two. A name that has no room for that loses letters in front of it, as
+/// many as it takes.
+pub fn numbered(name: &str, number: u32) -> String {
+    // Behind a dot can be half a sentence. Where room is short that is no ending.
+    const LONGEST_ENDING: usize = 16;
+    let units = |text: &str| text.encode_utf16().count();
+    let put = |stem: &str, ending: &str| {
+        if number < 2 { format!("{stem}{ending}") } else { format!("{stem} {number}{ending}") }
+    };
+    let (stem, ending) = split(name);
+    let whole = put(stem, ending);
+    if units(&whole) <= MAX_LENGTH {
+        return whole;
+    }
+    let (stem, ending) = if ending.len() > LONGEST_ENDING { (name, "") } else { (stem, ending) };
+    let mut room = MAX_LENGTH - units(&put("", ending));
+    let fits = |ch: &char| {
+        let left = room.checked_sub(ch.len_utf16());
+        room = left.unwrap_or(0);
+        left.is_some()
+    };
+    put(&stem.chars().take_while(fits).collect::<String>(), ending)
+}
+
 /// A name like `wanted` that is not taken: `wanted` itself, or else with a
 /// number in front of its ending: "New folder 2", "New text file 2.txt".
-/// `taken` says whether a name is in use.
+/// `taken` says whether a name is in use. For names on a volume, which can fail
+/// to answer, there is [`crate::ops::free_path`].
 pub fn free(wanted: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
-    if !taken(wanted) {
-        return String::from(wanted);
-    }
-    let (stem, ending) = split(wanted);
-    let mut number = 2;
+    let mut number = 1;
     loop {
-        let name = format!("{stem} {number}{ending}");
+        let name = numbered(wanted, number);
         if !taken(&name) {
             return name;
         }

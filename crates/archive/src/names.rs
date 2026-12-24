@@ -18,11 +18,10 @@
 //! what can be such a short name has a `_` for its `~`.
 
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_explorer::names::{check, split};
+use duffos_explorer::names::{check, numbered};
 use duffos_lang::t;
 
 use crate::{ArchiveError, MAX_ENTRIES, MAX_NAME_BYTES};
@@ -146,24 +145,20 @@ struct Folder {
 impl Folder {
     /// Gives a name to something new: `wanted`, or if that is taken, one with
     /// a number: "notes 2.txt".
-    fn give(&mut self, wanted: &str) -> Result<String, &'static str> {
+    fn give(&mut self, wanted: &str) -> String {
         let key = folded(wanted);
         if self.given.insert(key.clone()) {
-            return Ok(String::from(wanted));
+            return String::from(wanted);
         }
         // Counting goes on where it stopped the last time. If it began anew, an
         // archive with one name a hundred thousand times would keep this busy
         // for hours.
         let number = self.numbers.entry(key).or_insert(1);
-        let (stem, ending) = split(wanted);
         loop {
             *number += 1;
-            let name = format!("{stem} {number}{ending}");
-            if name.encode_utf16().count() > MAX_PART_UNITS {
-                return Err(t!("it is too long"));
-            }
+            let name = numbered(wanted, *number);
             if self.given.insert(folded(&name)) {
-                return Ok(name);
+                return name;
             }
         }
     }
@@ -200,7 +195,6 @@ impl Names {
     /// not there. Ask in the order of the archive, and once for each thing.
     pub fn add(&mut self, name: &str, is_dir: bool) -> Result<String, ArchiveError> {
         let safe = safe_name(name)?;
-        let refused = |why| ArchiveError::Name { name: String::from(name), why };
         let mut path = String::new();
         let mut at = 0;
         let mut parts = safe.split('/').peekable();
@@ -209,7 +203,7 @@ impl Names {
                 path.push('/');
             }
             if parts.peek().is_none() && !is_dir {
-                path.push_str(&self.folders[at].give(part).map_err(refused)?);
+                path.push_str(&self.folders[at].give(part));
                 break;
             }
             let key = folded(part);
@@ -222,7 +216,7 @@ impl Names {
             if place > MAX_ENTRIES {
                 return Err(ArchiveError::TooMany);
             }
-            let name = self.folders[at].give(part).map_err(refused)?;
+            let name = self.folders[at].give(part);
             path.push_str(&name);
             self.folders[at].folders.insert(key, (name, place));
             self.folders.push(Folder::default());
@@ -247,6 +241,15 @@ mod tests {
             Err(ArchiveError::Name { why, .. }) => why,
             other => panic!("{name:?}: {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_longest_name_can_come_twice() {
+        let mut names = Names::new();
+        let longest = "\u{e9}".repeat(255);
+        assert_eq!(names.add(&longest, false).unwrap(), longest);
+        assert_eq!(names.add(&longest, false).unwrap(), "\u{e9}".repeat(253) + " 2");
+        assert_eq!(names.add(&"\u{c9}".repeat(255), true).unwrap(), "\u{c9}".repeat(253) + " 3");
     }
 
     #[test]

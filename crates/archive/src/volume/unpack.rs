@@ -152,6 +152,12 @@ impl Job<'_, '_> {
                         continue;
                     }
                 },
+                // Whether it would be in this folder nobody can say, and whoever
+                // has asked for the folder has seen that it is not.
+                None if !from.is_empty() => {
+                    plans.push(Plan::Not);
+                    continue;
+                }
                 // The crate says what is wrong with it.
                 None => &entry.name,
             };
@@ -249,7 +255,7 @@ impl Job<'_, '_> {
         self.work.with(|files| match files.metadata(&wanted) {
             Ok(found) if found.is_dir => Ok(wanted),
             Ok(_) if or_another => {
-                let free = free_path(files, &wanted);
+                let free = free_path(files, &wanted)?;
                 files.create_dir(&free)?;
                 Ok(free)
             }
@@ -304,13 +310,13 @@ impl Job<'_, '_> {
                         self.behind += entry.size;
                         return Ok(());
                     }
-                    Answer::KeepBoth => target = self.work.with(|files| free_path(files, &target)),
+                    Answer::KeepBoth => target = self.work.with(|files| free_path(files, &target))?,
                     Answer::Cancel => return Err(Failure::Cancelled),
                 }
             }
         }
         // What is replaced stays until the new one is whole.
-        let path = if replaces { self.work.with(|files| free_path(files, &target)) } else { target.clone() };
+        let path = if replaces { self.work.with(|files| free_path(files, &target))? } else { target.clone() };
         let mut written = Written::new(self.work, path);
         let mut done = 0;
         let result = extract(&mut |piece| {

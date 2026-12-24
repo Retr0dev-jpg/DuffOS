@@ -40,6 +40,25 @@ pub fn exists(files: &mut dyn Files, path: &str) -> bool {
     !matches!(files.metadata(path), Err(FsError::NotFound))
 }
 
+/// A path like `wanted` at which there is nothing: the name gets a number if it
+/// is taken. An error of the volume ends the search. Behind a name it says
+/// nothing about there could be anything, and a disk that is gone says nothing
+/// about any name: whoever took that for a name that is taken would look for
+/// ever.
+pub fn free_path(files: &mut dyn Files, wanted: &str) -> Result<String, FsError> {
+    let folder = path::parent(wanted);
+    let name = path::file_name(wanted).ok_or(FsError::RootFolder)?;
+    let mut number = 1;
+    loop {
+        let path = path::join(folder, &names::numbered(name, number));
+        match files.metadata(&path) {
+            Ok(_) => number += 1,
+            Err(FsError::NotFound) => return Ok(path),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 /// The memory that a file of `size` bytes is copied through.
 fn room_for_a_piece(size: u64) -> Result<Vec<u8>, FsError> {
     let mut bytes = PIECE.min(size as usize).max(1);
