@@ -12,7 +12,7 @@ use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, VolumeInfo, Volum
 use duffos_pack::{SUMS_FILE, Sums};
 use duffos_setup::{
     Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Run, Tools, Volumes, Way,
-    Why, Wish, look, plan, survey, version_file,
+    Why, Wish, least_beside, look, plan, survey, version_file,
 };
 
 use super::disk::{Contents, Fails, Recorder, Rng};
@@ -64,7 +64,11 @@ fn has_the_system(disk: &Contents, number: u32, medium: &Medium, along: bool) {
     }
     let text = String::from_utf8(found["/system/registry/system.txt"].clone()).unwrap();
     assert!(text.contains("\nfirst start = pending\n"), "{text}");
-    assert_eq!(text.contains("\nlanguage = it\n") && text.contains("\nclock/zone = Rome\n"), along, "{text}");
+    // What it takes to read, to type and to know the time is there in any case.
+    for line in ["language = it", "keyboard/layout = it", "network/time zone = Rome"] {
+        assert!(text.contains(&format!("\n{line}\n")), "{line}: {text}");
+    }
+    assert_eq!(text.contains("\nmouse/speed = 7\n"), along, "{text}");
     let more: Vec<&String> = found.keys().filter(|path| !wanted.contains_key(*path)).collect();
     assert_eq!(more, ["/system/registry/system.txt"]);
 
@@ -149,16 +153,12 @@ fn the_plan_beside_windows_in_words() {
          Every partition that is on the disk stays as it is, with all its files.\n\
          The files that start DuffOS go to the EFI partition that is there. Nothing else on it changes.\n\
          A new partition of 23.0 GB is made for DuffOS 0.7.0 and your files.\n\
-         The new DuffOS begins without files and settings of yours.\n\
+         The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one.\n\
          The computer starts DuffOS first from then on.\n\
          At every start you have 5 seconds to choose another system (Windows).\n\
          Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n"
     );
 
-    let mut locked = windows(64, 40, 512);
-    let volume = partition(&mut locked, 3).first_lba;
-    mark(&mut locked, volume, 3, b"-FVE-FS-");
-    let view = look_at(&locked);
     let run = Run { first: view.largest_free().unwrap().first, sectors: 10 * GIB };
     let words = Wish { way: Way::Beside(run), swap: Some(4 << 30), ..wish(Way::Erase) };
     let along = Medium::new(VERSION).load(true);
@@ -172,9 +172,95 @@ fn the_plan_beside_windows_in_words() {
          Your files, your programs and your settings are taken along.\n\
          The computer starts DuffOS first from then on.\n\
          At every start you have 5 seconds to choose another system (Windows).\n\
-         Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n\
-         Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it.\n"
+         Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n"
     );
+}
+
+/// Windows with its volume encrypted by BitLocker.
+fn locked_windows() -> Contents {
+    let mut locked = windows(64, 40, 512);
+    let volume = partition(&mut locked, 3).first_lba;
+    mark(&mut locked, volume, 3, b"-FVE-FS-");
+    locked
+}
+
+#[test]
+fn nothing_goes_beside_what_bitlocker_has_encrypted() {
+    let load = Medium::new(VERSION).load(false);
+    let locked = look_at(&locked_windows());
+    let refused = plan(&locked, &wish(Way::Beside(locked.largest_free().unwrap())), Some(&load), &fat());
+    assert_eq!(refused, Err(Obstacle::BitLocker));
+    assert_eq!(
+        english(&refused.unwrap_err()),
+        "A part of this disk is encrypted with BitLocker, and Windows can ask for the recovery key when another system starts first. \
+         Turn BitLocker off in Windows, and install DuffOS when Windows has finished decrypting."
+    );
+    // Whoever gives the whole disk to DuffOS needs no key any more. Somebody with
+    // such a Windows on another disk does.
+    const KEY: &str = "Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it.\n";
+    let words = all_english(&plan(&locked, &wish(Way::Erase), Some(&load), &fat()).unwrap().in_words());
+    assert!(!words.contains(KEY), "{words}");
+    let empty = look_at(&Contents::new(64 * GIB, 512));
+    let words = Wish { others: &[locked], ..wish(Way::Erase) };
+    let words = all_english(&plan(&empty, &words, Some(&load), &fat()).unwrap().in_words());
+    assert!(words.ends_with(KEY), "{words}");
+}
+
+#[test]
+fn a_disk_that_windows_uses_together_with_others_is_left_alone() {
+    /// The partition with the notes about all of them, and one with volumes.
+    const NOTES: Guid = Guid::from_fields(0x5808C8AA, 0x7E8F, 0x42E0, [0x85, 0xD2, 0xE1, 0xE9, 0x04, 0x34, 0xCF, 0xB3]);
+    const VOLUMES: Guid = Guid::from_fields(0xAF9B60A0, 0x1431, 0x4F62, [0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD]);
+    const POOL: Guid = Guid::from_fields(0xE75CAF8F, 0xF680, 0x4CEE, [0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D]);
+    let load = Medium::new(VERSION).load(false);
+    let mut disks = Vec::new();
+    for parts in [&[(NOTES, MIB, "LDM metadata partition"), (VOLUMES, 4 * GIB, "LDM data partition")][..], &[(POOL, 4 * GIB, "")]] {
+        let mut disk = Contents::new(8 * GIB, 512);
+        divide(&mut disk, parts);
+        disks.push(disk);
+    }
+    // In a table of the older kind it is one partition for all of the disk.
+    let mut older = old_table(false);
+    let mut sector = older.sector(0);
+    sector[446 + 4] = 0x42;
+    older.put_sector(0, &sector);
+    disks.push(older);
+    for disk in &disks {
+        let view = look_at(disk);
+        assert_eq!((view.closed, view.free.len(), view.has_windows()), (Some(Closed::Spread), 0, true));
+        for way in [Way::Erase, Way::Beside(Run { first: 6 * GIB, sectors: GIB }), Way::Repair(1)] {
+            assert_eq!(plan(&view, &wish(way), Some(&load), &fat()), Err(Obstacle::Closed(Closed::Spread)), "{way:?}");
+        }
+    }
+    assert_eq!(
+        english(&Obstacle::Closed(Closed::Spread)),
+        "Windows uses this disk as a dynamic disk or for a storage space. \
+         What is on it can be spread over several disks, so DuffOS leaves it alone."
+    );
+}
+
+#[test]
+fn the_size_that_was_chosen_is_the_size_that_is_used() {
+    for before in [windows(64, 40, 512), windows(64, 40, 4096)] {
+        let mut medium = Medium::new(VERSION);
+        let load = medium.load(true);
+        let view = look_at(&before);
+        let free = view.largest_free().unwrap();
+        // The smallest there can be, at the end of the free room, and one that is
+        // smaller still.
+        let least = least_beside(&view, &wish(Way::Erase), &load);
+        let run = Run { first: free.end() - least, sectors: least };
+        let less = Run { first: run.first, sectors: least - MIB };
+        assert!(matches!(plan(&view, &wish(Way::Beside(less)), Some(&load), &fat()), Err(Obstacle::PieceTooSmall { .. })));
+        let plan = plan(&view, &wish(Way::Beside(run)), Some(&load), &fat()).unwrap();
+        let mut firmware = Firmware::with_windows();
+        let after = installed(&before, &plan, &mut medium, &mut firmware);
+        others_are_untouched(&before, &after, true);
+        // What was not chosen is still free, in one piece.
+        assert!(look_at(&after).free.contains(&Run::between(free.first, run.first)));
+        assert_eq!(before.differences(&after, free.first, free.sectors - least), [0u64; 0]);
+        assert_eq!(start(&after, Some(&firmware)).as_deref(), Ok(VERSION));
+    }
 }
 
 #[test]
@@ -241,7 +327,7 @@ fn erasing_in_words() {
         "Everything on this disk is erased: volume of Windows (40.0 GB), volume of Windows (512 MB), EFI partition (100 MB), 1 more partition.\n\
          A new EFI partition of 200 MB is made for the files that start DuffOS.\n\
          A new partition of 63.8 GB is made for DuffOS 0.7.0 and your files.\n\
-         The new DuffOS begins without files and settings of yours.\n\
+         The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one.\n\
          The computer starts DuffOS first from then on.\n"
     );
 
@@ -256,7 +342,7 @@ fn erasing_in_words() {
          A new EFI partition of 200 MB is made for the files that start DuffOS.\n\
          A new partition of 2048 GB is made for DuffOS 0.7.0 and your files.\n\
          2048 GB stay unused, because the volume cannot be larger than 2048 GB.\n\
-         The new DuffOS begins without files and settings of yours.\n\
+         The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one.\n\
          The computer starts DuffOS first from then on.\n\
          At every start you have 5 seconds to choose another system (Windows).\n"
     );
@@ -611,7 +697,7 @@ fn a_firmware_that_takes_no_entry_does_not_stop_anything() {
     // The same without a way to the firmware.
     let mut disk = Recorder::new(before);
     let (mut volumes, mut random) = (fat(), || [0x5A; 16]);
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let done = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
     assert_eq!(done.entry, Entry::NotOffered);
 }
@@ -629,7 +715,7 @@ fn entries_for_a_duffos_that_was_erased_are_taken_away() {
     let mut disk = Recorder::new(old);
     let (mut volumes, mut rng) = (fat(), Rng::new(3));
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: Some(&mut firmware), say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: Some(&mut firmware), say: &mut |_, _, _| {}, stop: &mut || false };
     duffos_setup::install(&mut disk, &second, &mut medium, &mut tools).unwrap();
     let names: Vec<String> = firmware.entries().into_iter().map(|entry| entry.description).collect();
     assert_eq!(names, ["DuffOS", "Windows Boot Manager"]);
@@ -644,7 +730,7 @@ fn identifiers_that_are_not_random_are_refused() {
     for number in [0, 0x5A] {
         let mut disk = Recorder::new(before.clone());
         let (mut volumes, mut random) = (fat(), || [number; 16]);
-        let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+        let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
         let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
         assert_eq!((failed, disk.writes()), (Failed { why: Why::NoRandom, left: Left::Untouched }, 0));
     }
@@ -678,7 +764,7 @@ fn a_disk_that_gives_back_something_else_is_not_trusted() {
     let mut disk = Forgetful(before.clone());
     let (mut volumes, mut rng) = (fat(), Rng::new(1));
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
     assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::NothingLost });
     others_are_untouched(&before, &disk.0, false);
@@ -754,7 +840,7 @@ fn nothing_depends_on_the_file_system_of_the_volume() {
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut volumes = Disguised;
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
 
     others_are_untouched(&before, &disk.contents, true);
@@ -855,7 +941,7 @@ fn files_stay_with_whom_they_belong_to() {
     let rights = volumes.0.clone();
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let install = |disk: &mut Contents, way, medium: &mut Medium, tools: &mut Tools<'_>| {
         let plan = plan(&look_at(disk), &wish(way), Some(&load), &fat()).unwrap();
         duffos_setup::install(disk, &plan, medium, tools).unwrap();
@@ -932,4 +1018,61 @@ fn a_disk_that_other_tools_have_made() {
     others_are_untouched(&before, &after, true);
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
     after.save(&path("DUFFOS_SETUP_IMAGES").join("after.img")).unwrap();
+}
+
+#[test]
+fn somebody_who_changes_their_mind() {
+    let mut medium = Medium::new(VERSION);
+    let load = medium.load(false);
+    let (before, empty) = (windows(64, 40, 512), windows(64, 40, 512));
+    let view = look_at(&before);
+    let run = view.largest_free().unwrap();
+    for way in [Way::Beside(run), Way::Erase] {
+        let plan = plan(&view, &wish(way), Some(&load), &fat()).unwrap();
+        // How often it is asked when nobody stops it.
+        let mut asked = 0;
+        let mut disk = Recorder::new(empty.clone());
+        install_until(&mut disk, &plan, &mut medium, &mut Firmware::with_windows(), &mut || {
+            asked += 1;
+            false
+        })
+        .unwrap();
+        assert!(asked > 20, "{asked}");
+        for at in 1..=asked {
+            let mut disk = Recorder::new(before.clone());
+            let mut firmware = Firmware::with_windows();
+            let mut count = 0;
+            let failed = install_until(&mut disk, &plan, &mut medium, &mut firmware, &mut || {
+                count += 1;
+                count == at
+            })
+            .unwrap_err();
+            let left = match way {
+                _ if at == 1 => Left::Untouched,
+                Way::Erase => Left::Erased,
+                _ => Left::NothingLost,
+            };
+            assert_eq!(failed, Failed { why: Why::Stopped, left }, "{at}");
+            assert_eq!(firmware.variables, Firmware::with_windows().variables);
+            if at == 1 {
+                assert_eq!(disk.writes(), 0);
+            }
+            if way != Way::Erase {
+                // Nothing but free room was written to, and the disk is seen as
+                // it was: the same plan can be carried out after all.
+                let changed = before.differences(&disk.contents, 0, before.sectors);
+                assert!(changed.iter().all(|lba| run.first <= *lba && *lba < run.end()), "{changed:?}");
+                assert_eq!(look_at(&disk.contents), view);
+            }
+        }
+        // A repair asks nobody: what was begun there is finished.
+        let installed = installed(&before, &plan, &mut medium, &mut Firmware::with_windows());
+        let root = look_at(&installed).parts.iter().find(|part| matches!(part.kind, Kind::DuffOs(_))).unwrap().number;
+        let mend = repair(&installed, root, Some(&load)).unwrap();
+        install_until(&mut Recorder::new(installed), &mend, &mut medium, &mut Firmware::default(), &mut || panic!("asked")).unwrap();
+    }
+    assert_eq!(
+        Failed { why: Why::Stopped, left: Left::NothingLost }.to_string(),
+        "The installation was stopped. Nothing that was on the disk is lost. You can start the installation again."
+    );
 }

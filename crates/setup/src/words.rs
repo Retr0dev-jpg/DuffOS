@@ -124,7 +124,7 @@ impl Part {
             (Kind::Efi(_), _) => said!("EFI partition"),
             (Kind::DuffOs(view), _) => Said::of(&System::DuffOs(view.version.clone())),
             (Kind::DuffOsSwap, _) => said!("room for memory"),
-            (Kind::Windows | Kind::WindowsReserved, _) | (_, Content::Ntfs) => said!("volume of Windows"),
+            (Kind::Windows | Kind::WindowsReserved | Kind::Spread, _) | (_, Content::Ntfs) => said!("volume of Windows"),
             (Kind::Linux, _) => said!("volume of Linux"),
             // Every tool gives its partitions this name, whatever is in them.
             (Kind::Other, _) if !self.name.is_empty() && self.name != "Basic data partition" => {

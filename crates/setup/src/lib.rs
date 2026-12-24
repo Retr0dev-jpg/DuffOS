@@ -49,6 +49,6 @@ pub use device::{MIB, Run};
 pub use efi::{BootError, BootFiles, EfiView, NoBootFiles, OwnFiles, Unusable, WithoutEntry, write_boot_files};
 pub use install::{Done, Entry, Failed, Left, Step, Tools, Why, install};
 pub use look::{Closed, DiskView, Division, Kind, Part, RootView, System, look};
-pub use plan::{Obstacle, Plan, Way, Wish, plan};
+pub use plan::{Obstacle, Plan, Way, Wish, least_beside, plan};
 pub use source::{KERNEL_FILE, Load, MANAGER_FILE, NoLoad, NoSource, Source, survey, version_file};
 pub use volumes::{FatVolumes, NewVolume, Volumes};

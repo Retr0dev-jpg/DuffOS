@@ -79,6 +79,6 @@ fn install_from(medium: &Path, file: &Path, index: usize, sector_bytes: u32, bes
         made += 1;
         [0xD0 + index as u8, made, 0x1F, 0x4D, 0x05, 0xFF, 0x1F, 0x4D, 0x80, 0x01, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]
     };
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {} };
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     install(&mut disk, &plan, &mut source, &mut tools).map(drop).map_err(|failed| english(&failed).into())
 }

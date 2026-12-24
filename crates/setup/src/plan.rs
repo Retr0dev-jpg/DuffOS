@@ -54,6 +54,13 @@ pub struct Wish<'a> {
     pub in_use: &'a [Run],
 }
 
+impl Wish<'_> {
+    /// Whether some of these sectors belong to a volume that is mounted.
+    fn is_in_use(&self, run: Run) -> bool {
+        self.in_use.iter().any(|used| used.first < run.end() && run.first < used.end())
+    }
+}
+
 /// Why a wish cannot be granted. Nothing has been written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Obstacle {
@@ -71,6 +78,8 @@ pub enum Obstacle {
     /// A volume on the disk is in use, by the system that is running.
     InUse,
     Closed(Closed),
+    /// Windows has encrypted a part of the disk, and nothing can go beside it.
+    BitLocker,
     /// There is no such file system for the volume.
     NoSuchVolume,
     /// This file is too large for the file system.
@@ -115,9 +124,14 @@ impl Say for Obstacle {
             Obstacle::Closed(why @ Closed::Unreadable(_)) => {
                 say!(to, "{why} It may be about to fail. Copy your files to another disk before you do anything else.", why = why)
             }
+            Obstacle::Closed(why @ Closed::Spread) => why.say(to),
             Obstacle::Closed(why) => {
                 say!(to, "{why} DuffOS can only be installed on it if everything on it is erased.", why = why)
             }
+            Obstacle::BitLocker => say!(
+                to,
+                "A part of this disk is encrypted with BitLocker, and Windows can ask for the recovery key when another system starts first. Turn BitLocker off in Windows, and install DuffOS when Windows has finished decrypting."
+            ),
             Obstacle::NoSuchVolume => say!(to, "This DuffOS cannot make a volume of that kind."),
             Obstacle::FileTooLarge(path) => {
                 say!(to, "{path} is larger than 4 GB, which the new volume cannot hold.", path = Plain(path))
@@ -215,6 +229,9 @@ pub struct Plan {
     pub(crate) neighbours: Vec<System>,
     /// Whether the clock of the computer has the local time.
     pub(crate) local_clock: bool,
+    /// Whether Windows has encrypted something that is there afterwards, on this
+    /// disk or on another one.
+    has_bitlocker: bool,
 }
 
 /// Why a second EFI partition is made.
@@ -255,10 +272,30 @@ fn whose(own: &OwnFiles, view: &DiskView, others: &[DiskView]) -> Whose {
     }
 }
 
+/// The sectors that a piece of free room must have for DuffOS to go there. With a
+/// new EFI partition, if the one that is there cannot be used, they are more.
+/// Which way the wish names does not matter.
+pub fn least_beside(view: &DiskView, wish: &Wish<'_>, load: &Load) -> u64 {
+    let is_in_use = |run: Run| wish.is_in_use(run);
+    let new_efi = match choose_efi(view, wish, None, load.boot, false, &is_in_use) {
+        Ok(_) => 0,
+        Err(_) => efi_partition_bytes(view.sector_bytes) / 512,
+    };
+    LEAST.max(root_sectors(load)) + new_efi
+}
+
+/// The sectors a volume must have for what is copied, in whole mebibytes.
+fn root_sectors(load: &Load) -> u64 {
+    load.room().div_ceil(512).next_multiple_of(MIB)
+}
+
 /// Works out what would be done to the disk. `load` is what would be copied;
 /// a repair can do without.
 pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn Volumes) -> Result<Plan, Obstacle> {
-    let is_in_use = |run: Run| wish.in_use.iter().any(|used| used.first < run.end() && run.first < used.end());
+    let is_in_use = |run: Run| wish.is_in_use(run);
+    if view.closed == Some(Closed::Spread) {
+        return Err(Obstacle::Closed(Closed::Spread));
+    }
     if let Way::Repair(number) = wish.way {
         return repair(view, wish, number, load, volumes, &is_in_use);
     }
@@ -269,7 +306,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
     }
 
     let new_efi = efi_partition_bytes(view.sector_bytes) / 512;
-    let load_sectors = load.room().div_ceil(512).next_multiple_of(MIB);
+    let load_sectors = root_sectors(load);
     let mut plan = Plan {
         view: view.clone(),
         way: wish.way,
@@ -288,21 +325,21 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         kept_wait: None,
         neighbours: Vec::new(),
         local_clock: wish.others.iter().any(DiskView::has_windows),
+        has_bitlocker: wish.others.iter().any(DiskView::has_bitlocker),
     };
     let (room, least_root) = match wish.way {
         Way::Beside(run) => {
             if let Some(why) = view.closed {
                 return Err(Obstacle::Closed(why));
             }
-            let least = LEAST.max(load_sectors);
-            let mut wanted = least;
+            if view.has_bitlocker() {
+                return Err(Obstacle::BitLocker);
+            }
             match choose_efi(view, wish, None, load.boot, false, &is_in_use) {
                 Ok(part) => plan.efi = Place::Part(part.number, part.run),
-                Err(why) => {
-                    plan.new_efi = Some(why);
-                    wanted += new_efi;
-                }
+                Err(why) => plan.new_efi = Some(why),
             }
+            let wanted = least_beside(view, wish, load);
             if !view.free.iter().any(|free| free.first <= run.first && run.end() <= free.end())
                 || !run.first.is_multiple_of(MIB)
                 || !run.sectors.is_multiple_of(MIB)
@@ -320,7 +357,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
             }
             plan.neighbours = view.systems();
             plan.local_clock |= view.has_windows();
-            (run, least)
+            (run, LEAST.max(load_sectors))
         }
         _ => {
             if wish.in_use.iter().any(|used| used.sectors > 0) {
@@ -559,7 +596,7 @@ impl Plan {
             words.push(if self.along {
                 said!("Your files, your programs and your settings are taken along.")
             } else {
-                said!("The new DuffOS begins without files and settings of yours.")
+                said!("The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one.")
             });
         }
         words.push(said!("The computer starts DuffOS first from then on."));
@@ -581,7 +618,7 @@ impl Plan {
                 "Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there."
             ));
         }
-        if self.way != Way::Erase && self.view.has_bitlocker() {
+        if self.has_bitlocker {
             words.push(said!(
                 "Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it."
             ));
@@ -681,6 +718,7 @@ fn repair(
         kept_wait: None,
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
+        has_bitlocker: wish.others.iter().chain([view]).any(DiskView::has_bitlocker),
     };
     let efi = |at_last| choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), at_last, is_in_use);
     let sectors = efi_partition_bytes(view.sector_bytes) / 512;

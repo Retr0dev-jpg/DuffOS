@@ -303,7 +303,7 @@ impl Medium {
         add("/System/Apps/version.txt", b"0.0.1\n".to_vec());
         add("/System/Fonts/OFL.txt", b"the licence of the letters".to_vec());
         add("/System/Languages/it/common.txt", "\"Close\" = \"Chiudi\"\n".into());
-        add("/System/Registry/system.txt", b"language = it\nclock/zone = Rome\n# End of the branch.\n".to_vec());
+        add("/System/Registry/system.txt", b"language = it\nkeyboard/layout = it\nmouse/speed = 7\nnetwork/time zone = Rome\n# End of the branch.\n".to_vec());
         add("/System/Registry/apps.notepad.txt", b"wrap = yes\n# End of the branch.\n".to_vec());
         add("/System/Users/users.txt", b"somebody".to_vec());
         add("/System/Users/anna/Recycle/old.txt", b"thrown away".to_vec());
@@ -483,11 +483,27 @@ pub fn install_on(
     medium: &mut dyn Source,
     firmware: &mut Firmware,
 ) -> Result<Done, duffos_setup::Failed> {
+    install_until(disk, plan, medium, firmware, &mut || false)
+}
+
+/// The same for somebody who may change their mind: `stop` is asked on the way.
+pub fn install_until(
+    disk: &mut Recorder,
+    plan: &Plan,
+    medium: &mut dyn Source,
+    firmware: &mut Firmware,
+    stop: &mut dyn FnMut() -> bool,
+) -> Result<Done, duffos_setup::Failed> {
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut volumes = fat();
-    let mut tools =
-        Tools { volumes: &mut volumes, random: &mut random, firmware: Some(firmware), say: &mut |_, done, all| assert!(done <= all) };
+    let mut tools = Tools {
+        volumes: &mut volumes,
+        random: &mut random,
+        firmware: Some(firmware),
+        say: &mut |_, done, all| assert!(done <= all),
+        stop,
+    };
     let mut disk = Whole::new(disk).unwrap();
     duffos_setup::install(&mut disk, plan, medium, &mut tools)
 }

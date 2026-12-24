@@ -27,6 +27,16 @@ pub(crate) const ROOT_NAME: &str = "DuffOS";
 /// What Windows keeps on a disk for itself, and its partition for repairs.
 const MICROSOFT_RESERVED: Guid = Guid::from_fields(0xE3C9E316, 0x0B5C, 0x4DB8, [0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE]);
 const MICROSOFT_RECOVERY: Guid = Guid::from_fields(0xDE94BBA4, 0x06D1, 0x4D40, [0xA1, 0x6A, 0xBF, 0xD5, 0x01, 0x79, 0xD6, 0xAC]);
+/// What is on a disk that Windows divides in a way of its own: a dynamic disk, its
+/// notes about all of them and its volumes, and one that is a part of a storage
+/// space. A volume there can lie on several disks.
+const SPREAD: [Guid; 3] = [
+    Guid::from_fields(0x5808C8AA, 0x7E8F, 0x42E0, [0x85, 0xD2, 0xE1, 0xE9, 0x04, 0x34, 0xCF, 0xB3]),
+    Guid::from_fields(0xAF9B60A0, 0x1431, 0x4F62, [0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD]),
+    Guid::from_fields(0xE75CAF8F, 0xF680, 0x4CEE, [0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D]),
+];
+/// The same in a table of the older kind.
+const SPREAD_MBR: PartitionKind = PartitionKind(0x42);
 /// The types Linux gives its partitions: a file system, the root of a PC,
 /// `/home`, `/boot`, volumes that are divided further, RAID and swap.
 const LINUX: [Guid; 7] = [
@@ -103,6 +113,8 @@ pub enum Kind {
     /// What Windows sets aside on each disk that it divides, whether or not it
     /// is itself on that disk.
     WindowsReserved,
+    /// A part of volumes of Windows that can lie on several disks.
+    Spread,
     Linux,
     Other,
 }
@@ -154,6 +166,9 @@ pub enum Closed {
     /// There is something at the end of the disk, where the second copy of the
     /// table has to go.
     EndInUse,
+    /// Windows uses it together with other disks. Erasing it could take files
+    /// that a person knows to be on another disk, so that is refused as well.
+    Spread,
     /// A part of it cannot be read.
     Unreadable(BlockError),
 }
@@ -174,6 +189,10 @@ impl Say for Closed {
             Closed::EndInUse => {
                 say!(to, "The end of the disk, where the copy of the partition table goes, is used by something else.")
             }
+            Closed::Spread => say!(
+                to,
+                "Windows uses this disk as a dynamic disk or for a storage space. What is on it can be spread over several disks, so DuffOS leaves it alone."
+            ),
             Closed::Unreadable(error) => say!(to, "A part of the disk cannot be read: {error}.", error = error),
         }
     }
@@ -225,6 +244,10 @@ pub fn look(disk: &mut dyn BlockDevice, volumes: &mut dyn Volumes) -> Result<Dis
     }
     if view.division == Division::Mbr {
         find_windows(disk, &mut view.parts)?;
+    }
+    if view.parts.iter().any(|part| part.kind == Kind::Spread) {
+        view.closed = Some(Closed::Spread);
+        view.free.clear();
     }
     view.name_versions();
     view.sum = sum_of(disk, &view.table)?;
@@ -411,6 +434,8 @@ fn part_of_gpt(partition: &GptPartition) -> Part {
         Kind::WindowsReserved
     } else if partition.type_guid == MICROSOFT_RECOVERY {
         Kind::Windows
+    } else if SPREAD.contains(&partition.type_guid) {
+        Kind::Spread
     } else if LINUX.contains(&partition.type_guid) {
         Kind::Linux
     } else {
@@ -433,7 +458,7 @@ fn part_of_mbr(partition: &mbr::MbrPartition) -> Part {
         id: None,
         name: String::new(),
         content: Content::Unknown,
-        kind: Kind::Other,
+        kind: if partition.kind == SPREAD_MBR { Kind::Spread } else { Kind::Other },
     }
 }
 
@@ -531,7 +556,7 @@ pub(crate) fn systems_of<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<Syste
     let mut systems = Vec::new();
     for part in parts {
         let system = match &part.kind {
-            Kind::Windows => System::Windows,
+            Kind::Windows | Kind::Spread => System::Windows,
             Kind::Efi(view) if view.windows => System::Windows,
             Kind::Linux => System::Linux,
             Kind::DuffOs(view) => System::DuffOs(view.version.clone()),

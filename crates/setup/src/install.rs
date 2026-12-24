@@ -17,6 +17,8 @@ use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, Ta
 use duffos_fs::{FileSystem, FsError, WriteMode, path};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
+use duffos_registry::network::TIME_ZONE;
+use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
 use duffos_registry::{Registry, Value};
 
 use crate::device::{Guarded, InOrder, MIB, Run};
@@ -36,6 +38,11 @@ pub struct Tools<'a> {
     pub firmware: Option<&'a mut dyn Variables>,
     /// Hears how far each step is: how much is done, and how much there is.
     pub say: &'a mut dyn FnMut(Step, u64, u64),
+    /// Whether the person wants no more of it. It is asked as long as giving up
+    /// costs nothing but what was agreed to: a few times a second while files are
+    /// copied and compared, for the last time before the boot files are written,
+    /// and never during a repair.
+    pub stop: &'a mut dyn FnMut() -> bool,
 }
 
 /// What is being done.
@@ -152,6 +159,8 @@ pub enum Why {
     Boot(BootError),
     /// There are no random numbers to make identifiers of.
     NoRandom,
+    /// The person has stopped it ([`Tools::stop`]).
+    Stopped,
 }
 
 /// What an installation that was given up has left on the disk.
@@ -193,6 +202,7 @@ impl Say for Why {
             Why::NoBootFiles(error) => say!(to, "The files that start DuffOS are missing: {error}.", error = error),
             Why::Boot(error) => say!(to, "The files that start DuffOS cannot be written: {error}.", error = error),
             Why::NoRandom => say!(to, "The system gave no random numbers, which the new partitions need."),
+            Why::Stopped => say!(to, "The installation was stopped."),
         }
     }
 }
@@ -261,6 +271,7 @@ impl From<CopyError> for Why {
             CopyError::From(path, error) => Why::From(path, error),
             CopyError::To(path, error) => Why::To(path, error),
             CopyError::Differs(path) => Why::Differs(path),
+            CopyError::Stopped => Why::Stopped,
         }
     }
 }
@@ -332,7 +343,13 @@ impl Work<'_, '_> {
         }
 
         let copied = match self.plan.mend {
-            None => self.make_root(disk, partitions.root)?,
+            None => {
+                let kept = self.kept_settings()?;
+                self.go_on()?;
+                let files = self.make_root(disk, partitions.root, kept)?;
+                self.go_on()?;
+                files
+            }
             Some(mend) => self.mend(disk, mend)?,
         };
         let is_new = self.plan.renews_efi || self.plan.efi.new_run().is_some();
@@ -357,6 +374,36 @@ impl Work<'_, '_> {
 
     fn say(&mut self, step: Step, done: u64, all: u64) {
         (self.tools.say)(step, done, all);
+    }
+
+    /// Ends the installation here if the person wants that.
+    fn go_on(&mut self) -> Result<(), Why> {
+        if (self.tools.stop)() { Err(Why::Stopped) } else { Ok(()) }
+    }
+
+    /// The settings that every new system gets from the one it is copied from:
+    /// all of them if they are wanted, else those that say how to read and type
+    /// what comes next, and what time it is.
+    fn kept_settings(&mut self) -> Result<Registry, Why> {
+        let mut found = Registry::new();
+        match efi::whole(self.source, REGISTRY) {
+            Ok(text) => {
+                found.load_branch(BRANCH, &String::from_utf8_lossy(&text));
+            }
+            Err(FsError::NotFound) => {}
+            Err(error) => return Err(Why::From(REGISTRY.into(), error)),
+        }
+        if self.plan.along {
+            return Ok(found);
+        }
+        let mut kept = Registry::new();
+        for key in ALWAYS_KEPT {
+            if let Ok(Some(entry)) = found.get(key) {
+                // It has been in a registry until now.
+                let _ = kept.set(key, entry.value.clone());
+            }
+        }
+        Ok(kept)
     }
 
     /// Reads the files that start the version, from the system that is copied
@@ -445,7 +492,7 @@ impl Work<'_, '_> {
 
     /// Makes the volume of the system and fills it. As long as the partition
     /// table does not say so, nobody knows that it is there.
-    fn make_root(&mut self, disk: &mut Disk<'_>, id: Guid) -> Result<u64, Why> {
+    fn make_root(&mut self, disk: &mut Disk<'_>, id: Guid, settings: Registry) -> Result<u64, Why> {
         let plan = self.plan;
         self.say(Step::Prepare, 0, 0);
         if plan.way == Way::Erase {
@@ -470,8 +517,8 @@ impl Work<'_, '_> {
 
         let mut root = self.open(partition, false)?;
         let which = Which::of(&plan.version, plan.along);
-        let files = source::copy(self.source, which, &mut *root, self.tools.say)?;
-        begin(&mut *root, plan)?;
+        let files = source::copy(self.source, which, &mut *root, self.tools.say, self.tools.stop)?;
+        begin(&mut *root, plan, settings)?;
         root.unmount().map_err(|error| Why::To("/".into(), error))?;
         Ok(files)
     }
@@ -643,7 +690,7 @@ fn clear_ends(disk: &mut Disk<'_>, run: Run) -> Result<(), BlockError> {
 
 /// What a new system has that the one it was copied from does not: its own
 /// beginning. The version comes last, when everything else is on the disk.
-fn begin(root: &mut dyn FileSystem, plan: &Plan) -> Result<(), Why> {
+fn begin(root: &mut dyn FileSystem, plan: &Plan, settings: Registry) -> Result<(), Why> {
     let to = |path: &str, error| Why::To(path.into(), error);
     if !plan.along {
         for folder in NEW_HOME {
@@ -654,23 +701,13 @@ fn begin(root: &mut dyn FileSystem, plan: &Plan) -> Result<(), Why> {
         Ok(()) | Err(FsError::AlreadyExists) => {}
         Err(error) => return Err(to(source::REGISTRY_FOLDER, error)),
     }
-    let text = settings(root, plan).map_err(|error| to(REGISTRY, error))?;
-    write_text(root, REGISTRY, &text)?;
+    write_text(root, REGISTRY, &first_settings(settings, plan))?;
     write_version(root, &plan.version)
 }
 
-/// The registry of the system: what has come along, and what the first start has
-/// to know.
-fn settings(root: &mut dyn FileSystem, plan: &Plan) -> Result<String, FsError> {
-    const BRANCH: &str = "system";
-    let mut registry = Registry::new();
-    match efi::whole(&mut Volume(root), REGISTRY) {
-        Ok(text) => {
-            registry.load_branch(BRANCH, &String::from_utf8_lossy(&text));
-        }
-        Err(FsError::NotFound) => {}
-        Err(error) => return Err(error),
-    }
+/// The registry of the new system: what it gets from the other one, and what the
+/// first start has to know.
+fn first_settings(mut registry: Registry, plan: &Plan) -> String {
     let mut set = |key: &str, value: &str| {
         // Both are written here and are fine; a test sees to that.
         let _ = registry.set(key, Value::Text(value.into()));
@@ -682,9 +719,14 @@ fn settings(root: &mut dyn FileSystem, plan: &Plan) -> Result<String, FsError> {
     let mut text = String::new();
     // Writing to a `String` does not fail.
     let _ = registry.write_branch(BRANCH, &mut text);
-    Ok(text)
+    text
 }
 
+/// The part of the registry that belongs to the system.
+const BRANCH: &str = "system";
+/// What a new system has from the one it is copied from, also if it is to begin
+/// without anybody's settings.
+const ALWAYS_KEPT: [&str; 3] = [LANGUAGE, KEYBOARD_LAYOUT, TIME_ZONE];
 /// Asks the first start to greet the person who uses the computer.
 const FIRST_START: &str = "system/first start";
 /// What time the clock of the computer has. Windows keeps the local time in it

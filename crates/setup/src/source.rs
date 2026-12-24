@@ -185,6 +185,8 @@ pub(crate) enum CopyError {
     To(String, FsError),
     /// The disk gives back something else than was written.
     Differs(String),
+    /// The person wants no more of it.
+    Stopped,
 }
 
 /// Everything that is copied, each folder before what is in it. The error has
@@ -332,18 +334,23 @@ fn hand_over(source: &mut dyn Source, path: &str, target: &mut dyn FileSystem, n
 }
 
 /// Writes a file of the source as `new` and returns the sum of what was read.
+/// `stop` is asked before each piece of it.
 fn copy_file(
     source: &mut dyn Source,
     item: &Item,
     target: &mut dyn FileSystem,
     new: &str,
     piece: &mut [u8],
+    stop: &mut dyn FnMut() -> bool,
 ) -> Result<Sum, CopyError> {
     let from = |error| CopyError::From(item.path.clone(), error);
     let to = |error| CopyError::To(item.path.clone(), error);
     let mut sum = Sha256::new();
     let mut at = 0;
     loop {
+        if stop() {
+            return Err(CopyError::Stopped);
+        }
         let bytes = source.read(&item.path, at, piece).map_err(from)?;
         if bytes > 0 || at == 0 {
             let mode = if at == 0 { WriteMode::Replace } else { WriteMode::Append };
@@ -368,12 +375,13 @@ fn copy_file(
 }
 
 /// Copies everything onto a new volume, reads it back, and says how many files
-/// there were.
+/// there were. Ends early when `stop` says so.
 pub(crate) fn copy(
     source: &mut dyn Source,
     which: Which<'_>,
     target: &mut dyn FileSystem,
     say: &mut dyn FnMut(Step, u64, u64),
+    stop: &mut dyn FnMut() -> bool,
 ) -> Result<u64, CopyError> {
     let items = items(source, which).map_err(|(path, error)| CopyError::From(path, error))?;
     let total = items.iter().map(|item| item.bytes).sum();
@@ -388,7 +396,7 @@ pub(crate) fn copy(
             hand_over(source, &item.path, target, &item.path).map_err(to)?;
             continue;
         }
-        match copy_file(source, item, target, &item.path, &mut piece) {
+        match copy_file(source, item, target, &item.path, &mut piece, stop) {
             Ok(sum) => sums.push((item, sum)),
             // People go on working while this runs, and have removed it.
             Err(CopyError::From(path, FsError::NotFound)) if !is_in(&path, SYSTEM) => {}
@@ -402,6 +410,9 @@ pub(crate) fn copy(
     done = 0;
     say(Step::Compare, 0, total);
     for (item, sum) in &sums {
+        if stop() {
+            return Err(CopyError::Stopped);
+        }
         let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
         if found.map_err(|error| CopyError::To(item.path.clone(), error))? != *sum {
             return Err(CopyError::Differs(item.path.clone()));
@@ -514,7 +525,8 @@ pub(crate) fn renew(
         let found = sum_of(&mut piece, |at, into| target.read_at(place, at, into));
         if found != Ok(wanted) {
             let new = [place, ".new"].concat();
-            if let Err(error) = copy_file(source, item, target, &new, &mut piece) {
+            // A repair that was begun is finished.
+            if let Err(error) = copy_file(source, item, target, &new, &mut piece, &mut || false) {
                 // What is there of it takes room, and there may be none left.
                 let _ = target.remove(&new);
                 return Err(error);
