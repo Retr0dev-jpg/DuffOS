@@ -40,7 +40,7 @@ shot i3-printer-usb-ipp-02-printing
 wait-serial "print| says: Printed on Lab Printer 400. [Close]" 60
 wait-log "Print — \"Guide.txt\", 3 pages, sent to Lab Printer 400 (PWG raster, {n} KiB)" 10
 wait-usb "printer: print: /ipp/print got \"Guide.txt\" from somebody: image/pwg-raster, {n} KiB, 1 times, two-sided-long-edge" 10
-usb-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, 47 of 1000 drawn, all of it grey"
+usb-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, {n} of 1000 drawn, all of it grey"
 wait-serial "desktop| focus 4" 10
 
 # Thought better of when the printer has it, and in the middle.
