@@ -1,0 +1,56 @@
+# Phase 7, steps 4.12 and 4.13: a dialog in one of several windows. The user has to answer it before
+# anything goes on in the others. What a thread posts to the window meanwhile is not for the dialog,
+# and the program gets all of it afterwards, before what happened later.
+#
+# And "Close all windows" for a program with several: each window is asked, and the main window
+# last, because everything else goes with it. There is no "New window", since this program opens
+# none when it is started without a word.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "/samples/hello.app --windows"
+wait-serial "shell| Tool 5: a thread has counted to 4." 30
+wait-aside "shell| Tool 5: a thread has counted to 5." 10
+wait-aside "shell| The thread is done." 10
+key alt-tab
+wait-serial "desktop| focus 4 Hello, another window" 10
+key d
+wait-serial "dialog| The user has the word: A thread counts meanwhile. I show how far it has come when you have closed this. [OK]" 10
+wait-log "shell| Window 4: d was typed." 10
+wait-serial "shell| The thread is done." 20
+# The other windows have to wait.
+mouse-to 85 250
+mouse-click
+wait-serial "desktop| focus 3 Hello, the main window" 10
+key c
+key alt-tab
+wait-serial "desktop| focus 4 Hello, another window" 10
+wait-idle
+shot k-windows-dialog-1-open
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-serial "shell| Window 4: a thread has counted to 1." 10
+wait-serial "shell| Window 4: a thread has counted to 2." 10
+wait-serial "shell| Window 4: a thread has counted to 5." 10
+wait-serial "shell| The main window: a click at 12, 169." 10
+wait-serial "shell| The main window: c was typed." 10
+wait-idle
+shot k-windows-dialog-2-answered
+
+mouse-to 600 779
+mouse-right-click
+wait-serial "desktop| menu at {n} {n}: Close all windows\n" 10
+wait-idle
+shot k-windows-dialog-3-menu
+key down
+key ret
+wait-serial "desktop| menu chose Close all windows" 10
+wait-serial "shell| Window 4 is closed; I have 2 now." 10
+wait-serial "shell| Tool 5 is closed; I have 1 now." 10
+wait-serial "shell| The main window is closed, and with it 0 more." 10
+wait-serial "shell? /> " 10
+wait-log "[  OK  ] Stopped hello (window 3)" 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped scheduler" 60
