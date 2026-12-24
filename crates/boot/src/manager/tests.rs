@@ -7,6 +7,8 @@ use crate::record::Once;
 use crate::variables;
 
 const ROOT: Guid = Guid([7; 16]);
+/// The version of the boot manager.
+const MANAGER: &str = "0.6.5";
 
 fn partition() -> HardDrive {
     HardDrive { number: 1, first: 2048, sectors: 0x32000, guid: Some(Guid([5; 16])) }
@@ -57,6 +59,10 @@ impl Variables for Machine {
 
 impl Computer for Machine {
     type Kernel = Options;
+
+    fn version(&self) -> &str {
+        MANAGER
+    }
 
     fn read_record(&mut self) -> Result<Option<Vec<u8>>, String> {
         if self.unreadable { Err("DEVICE_ERROR".into()) } else { Ok(self.file.clone()) }
@@ -170,7 +176,7 @@ fn words(end: &End<Options>) -> String {
     match end {
         End::Start { version, kernel } => {
             let root = format!(" root={ROOT}");
-            format!("{version}: {}", kernel.text().trim_start_matches("duffos manager").replace(&root, "").trim())
+            format!("{version}: {}", kernel.text().trim_start_matches("duffos manager").replace(&root, "").replace(" by=0.6.5", "").trim())
         }
         End::Restart => "restart".into(),
         End::TurnOff => "off".into(),
@@ -182,7 +188,7 @@ fn words(end: &End<Options>) -> String {
 fn a_start_as_every_day() {
     let mut machine = Machine::new();
     assert_eq!(machine.start(), "0.7.0: ");
-    assert_eq!(machine.log, [format!("Starting DuffOS 0.7.0 (duffos manager root={ROOT})")]);
+    assert_eq!(machine.log, [format!("Starting DuffOS 0.7.0 (duffos manager root={ROOT} by=0.6.5)")]);
     assert_eq!(machine.done, ["record", "load 0.7.0"]);
     assert!(machine.shown.is_empty());
     // It counts, and after two that did not get to the desktop it asks. Nobody is

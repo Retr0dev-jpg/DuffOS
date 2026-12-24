@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::{FileSystem, FsError, WriteMode};
-use duffos_pack::is_version;
+use duffos_pack::{MAX_VERSION_BYTES, is_version};
 
 use crate::record::{RECORD_BYTES, Record, RecordError};
 
@@ -32,8 +32,9 @@ const FOLDERS: [&str; 2] = ["/EFI", "/EFI/DUFFOS"];
 pub const BOOT_MANAGER: &str = "/EFI/DUFFOS/bootmgr.efi";
 /// The boot record.
 pub const RECORD: &str = "/EFI/DUFFOS/start.txt";
-/// What the firmware starts from a disk it has no entry for.
+/// What the firmware starts from a disk it has no entry for, and the folder it is in.
 pub const WITHOUT_ENTRY: &str = "/EFI/BOOT/BOOTX64.EFI";
+const BOOT_FOLDER: &str = "/EFI/BOOT";
 /// The file with `Options::from_file`.
 pub const OPTIONS: &str = "/DUFFOS/OPTIONS.TXT";
 
@@ -42,6 +43,9 @@ const NEW_KERNEL: &str = "/EFI/DUFFOS/kernel.new";
 
 /// What the name of a kernel has around its version.
 const KERNEL: (&str, &str) = ("kernel-", ".efi");
+
+/// Bytes that are read at once.
+const PIECE: usize = 64 * 1024;
 
 /// The path of the kernel of a version.
 pub fn kernel_path(version: &str) -> String {
@@ -121,13 +125,15 @@ pub fn write_record(volume: &mut dyn FileSystem, record: &Record) -> Result<(), 
 }
 
 fn make_folder(volume: &mut dyn FileSystem) -> Result<(), FsError> {
-    for folder in FOLDERS {
-        match volume.create_dir(folder) {
-            Ok(()) | Err(FsError::AlreadyExists) => {}
-            Err(error) => return Err(error),
-        }
+    FOLDERS.into_iter().try_for_each(|folder| create_dir(volume, folder))
+}
+
+/// Makes a folder unless it is there.
+fn create_dir(volume: &mut dyn FileSystem, folder: &str) -> Result<(), FsError> {
+    match volume.create_dir(folder) {
+        Err(FsError::AlreadyExists) => Ok(()),
+        done => done,
     }
-    Ok(())
 }
 
 /// The versions whose kernel is there, in the order of the folder. None at all
@@ -140,9 +146,59 @@ pub fn kernels(volume: &mut dyn FileSystem) -> Result<Vec<String>, FsError> {
     Ok(files.iter().filter(|file| !file.is_dir).filter_map(|file| kernel_version(&file.name)).map(String::from).collect())
 }
 
-/// Why a kernel could not be written.
+/// Whose `\EFI\BOOT\BOOTX64.EFI` is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum KernelError {
+pub enum WithoutEntry {
+    Nobody,
+    DuffOs,
+    Another,
+}
+
+/// Looks whose the program is that the firmware starts from the disk when it has no
+/// entry for it.
+pub fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsError> {
+    /// Bytes that are looked at again with the next piece, so that a name
+    /// which is cut in two is found.
+    const AGAIN: usize = 11;
+    /// No boot program is larger than this, and nobody wants to wait for more.
+    const MOST: u64 = 64 * 1024 * 1024;
+
+    match volume.metadata(WITHOUT_ENTRY) {
+        Ok(found) if !found.is_dir => {}
+        Ok(_) | Err(FsError::NotFound | FsError::NotAFolder) => return Ok(WithoutEntry::Nobody),
+        Err(error) => return Err(error),
+    }
+    let mut piece = vec![0; PIECE];
+    let mut at = 0;
+    while at < MOST {
+        let read = volume.read_at(WITHOUT_ENTRY, at, &mut piece)?;
+        if names_duffos(&piece[..read]) {
+            return Ok(WithoutEntry::DuffOs);
+        }
+        if read < piece.len() {
+            break;
+        }
+        at += (read - AGAIN) as u64;
+    }
+    Ok(WithoutEntry::Another)
+}
+
+/// What a boot manager has in itself in front of its version. The version ends with
+/// the line.
+const MANAGER_LINE: &[u8] = b"DuffOS boot manager ";
+
+/// The version of a boot manager. `None` for a program that is none.
+pub fn manager_version(contents: &[u8]) -> Option<&str> {
+    contents.windows(MANAGER_LINE.len()).enumerate().filter(|(_, text)| *text == MANAGER_LINE).find_map(|(at, _)| {
+        let rest = &contents[at + MANAGER_LINE.len()..];
+        let version = &rest[..rest.iter().take(MAX_VERSION_BYTES + 1).position(|&byte| byte == b'\n')?];
+        str::from_utf8(version).ok().filter(|version| is_version(version))
+    })
+}
+
+/// Why a kernel or a boot manager could not be written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgramError {
     File(FsError),
     /// The disk gives back something else than was written.
     Differs,
@@ -150,18 +206,18 @@ pub enum KernelError {
     NoVersion,
 }
 
-impl From<FsError> for KernelError {
+impl From<FsError> for ProgramError {
     fn from(error: FsError) -> Self {
-        KernelError::File(error)
+        ProgramError::File(error)
     }
 }
 
-impl fmt::Display for KernelError {
+impl fmt::Display for ProgramError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            KernelError::File(error) => error.fmt(f),
-            KernelError::Differs => f.write_str("the disk gives back something else than was written"),
-            KernelError::NoVersion => f.write_str("the name of the version cannot be used"),
+            ProgramError::File(error) => error.fmt(f),
+            ProgramError::Differs => f.write_str("the disk gives back something else than was written"),
+            ProgramError::NoVersion => f.write_str("the name of the version cannot be used"),
         }
     }
 }
@@ -169,59 +225,95 @@ impl fmt::Display for KernelError {
 /// Puts the kernel of a version there. It gets its name when it is whole and
 /// has been read back, so a file with the name of a kernel is one, whatever
 /// happens in between. The record is written only after this.
-pub fn write_kernel(volume: &mut dyn FileSystem, version: &str, contents: &[u8]) -> Result<(), KernelError> {
+pub fn write_kernel(volume: &mut dyn FileSystem, version: &str, contents: &[u8]) -> Result<(), ProgramError> {
     if !is_version(version) {
-        return Err(KernelError::NoVersion);
+        return Err(ProgramError::NoVersion);
     }
     make_folder(volume)?;
-    let written = write_and_compare(volume, contents);
-    if let Err(error) = written {
+    put(volume, NEW_KERNEL, &kernel_path(version), contents)
+}
+
+/// Puts a boot manager there, as [`BOOT_MANAGER`] or as [`WITHOUT_ENTRY`]. At every
+/// moment there is one that is whole: the one before, until the new one has been read
+/// back. One that is the same already is left alone.
+pub fn write_program(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<(), ProgramError> {
+    if is_same(volume, path, contents)? {
+        return Ok(());
+    }
+    make_folder(volume)?;
+    if path == WITHOUT_ENTRY {
+        create_dir(volume, BOOT_FOLDER)?;
+    }
+    let new = [path.rsplit_once('.').map_or(path, |(name, _)| name), ".new"].concat();
+    put(volume, &new, path, contents)
+}
+
+/// Writes a file as `new`, reads it back, and has it take the place of `path`.
+fn put(volume: &mut dyn FileSystem, new: &str, path: &str, contents: &[u8]) -> Result<(), ProgramError> {
+    if let Err(error) = write_and_compare(volume, new, contents) {
         // It is of no use and may take the last room of a small partition. If
-        // it cannot be removed, the next kernel is written over it.
-        let _ = volume.remove(NEW_KERNEL);
+        // it cannot be removed, the next one is written over it.
+        let _ = volume.remove(new);
         return Err(error);
     }
-    volume.replace(NEW_KERNEL, &kernel_path(version))?;
+    volume.replace(new, path)?;
     volume.sync()?;
     Ok(())
 }
 
-fn write_and_compare(volume: &mut dyn FileSystem, contents: &[u8]) -> Result<(), KernelError> {
-    volume.write(NEW_KERNEL, contents, WriteMode::Replace)?;
+fn write_and_compare(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<(), ProgramError> {
+    volume.write(path, contents, WriteMode::Replace)?;
     volume.sync()?;
-    if volume.metadata(NEW_KERNEL)?.size != contents.len() as u64 {
-        return Err(KernelError::Differs);
-    }
-    let mut piece = vec![0; 64 * 1024];
-    for (index, expected) in contents.chunks(piece.len()).enumerate() {
-        let found = &mut piece[..expected.len()];
-        let read = volume.read_at(NEW_KERNEL, (index * 64 * 1024) as u64, found)?;
-        if read != expected.len() || found != expected {
-            return Err(KernelError::Differs);
-        }
-    }
-    Ok(())
+    if is_same(volume, path, contents)? { Ok(()) } else { Err(ProgramError::Differs) }
 }
 
-/// Removes the kernels the record does not name, to make room for another, and
-/// what is left of one that was not finished. Says how many files there were.
-///
-/// The kernel of `running`, the version that runs now, stays in any case. The
-/// record does not name it if it was started because the one that is used
-/// cannot be; it may then be the only one that works.
-pub fn remove_other_kernels(volume: &mut dyn FileSystem, record: &Record, running: &str) -> Result<usize, FsError> {
-    let mut removed = 0;
-    match volume.remove(NEW_KERNEL) {
-        Ok(()) => removed += 1,
-        Err(FsError::NotFound) => {}
+/// Whether a file has exactly these contents. `false` if there is none.
+pub fn is_same(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<bool, FsError> {
+    match volume.metadata(path) {
+        Ok(found) if !found.is_dir && found.size == contents.len() as u64 => {}
+        Ok(_) | Err(FsError::NotFound | FsError::NotAFolder) => return Ok(false),
         Err(error) => return Err(error),
     }
-    for version in kernels(volume)?.iter().filter(|version| !record.needs(version) && !version.eq_ignore_ascii_case(running)) {
-        volume.remove(&kernel_path(version))?;
-        removed += 1;
+    let mut piece = vec![0; PIECE];
+    let mut at = 0;
+    for expected in contents.chunks(PIECE) {
+        let read = volume.read_at(path, at, &mut piece[..expected.len()])?;
+        if piece[..read] != *expected {
+            return Ok(false);
+        }
+        at += read as u64;
+    }
+    Ok(true)
+}
+
+/// The files of kernels that nobody needs, each with its size: those the record does
+/// not name, and what is left of one that was not finished.
+///
+/// The kernel of `running`, the version that runs now, is not among them. The
+/// record does not name it if it was started because the one that is used
+/// cannot be; it may then be the only one that works.
+pub(crate) fn removable(volume: &mut dyn FileSystem, record: &Record, running: &str) -> Result<Vec<(String, u64)>, FsError> {
+    let files = match volume.list(FOLDERS[1]) {
+        Err(FsError::NotFound) => return Ok(Vec::new()),
+        files => files?,
+    };
+    let is_removable = |name: &str| match kernel_version(name) {
+        Some(version) => !record.needs(version) && !version.eq_ignore_ascii_case(running),
+        None => NEW_KERNEL.rsplit('/').next().is_some_and(|new| new.eq_ignore_ascii_case(name)),
+    };
+    let files = files.into_iter().filter(|file| !file.is_dir && is_removable(&file.name));
+    Ok(files.map(|file| (format!("{}/{}", FOLDERS[1], file.name), file.size)).collect())
+}
+
+/// Removes the kernels that nobody needs, to make room for another. Says how many
+/// files there were.
+pub fn remove_other_kernels(volume: &mut dyn FileSystem, record: &Record, running: &str) -> Result<usize, FsError> {
+    let files = removable(volume, record, running)?;
+    for (path, _) in &files {
+        volume.remove(path)?;
     }
     volume.sync()?;
-    Ok(removed)
+    Ok(files.len())
 }
 
 #[cfg(test)]

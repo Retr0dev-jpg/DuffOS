@@ -713,7 +713,7 @@ fn repair(
     plan.add_neighbours(wish.others);
     if let Place::Part(number, _) = plan.efi {
         let record = view.efi_parts().find(|(part, _)| part.number == number).and_then(|(_, efi)| efi.own.as_ref()?.record.as_ref());
-        plan.kept_wait = record.filter(|record| plan.keeps(record, id)).map(Record::wait);
+        plan.kept_wait = record.filter(|record| plan.keeps(record, id)).map(|record| record.wait());
     }
     Ok(plan)
 }

@@ -69,13 +69,14 @@ fn the_record_is_text_of_one_sector() {
          previous =\n\
          trying =\n\
          tried =\n\
+         failed =\n\
          unfinished = 0\n\
          once =\n\
          wait = 0\n\
          entry = wanted\n\
          root = EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n\
          oldest =\n\
-         check = 8D63708B"
+         check = 114DDF25"
     );
     assert!(text.ends_with(' '));
     assert_eq!(Record::new("0.7/0", ROOT), None);
@@ -89,6 +90,7 @@ fn every_field_comes_back() {
         previous: Some("0.7.0".into()),
         trying: Some("0.9.0-beta".into()),
         tried: Some("0.8.1+7".into()),
+        failed: Some("0.8.0-rc1".into()),
         unfinished: 255,
         once: Some(Once::Choices),
         wait: 60,
@@ -115,6 +117,7 @@ fn the_longest_record_fits() {
         previous: long.clone(),
         trying: long.clone(),
         tried: long.clone(),
+        failed: long.clone(),
         unfinished: 255,
         once: Some(Once::Recovery),
         wait: 60,
@@ -262,10 +265,10 @@ fn lines_of_a_later_version_are_kept() {
     let line = "y".repeat(48);
     let many: String = (0..8).map(|number| format!("{number}{line}\n")).collect();
     let mut record = Record::parse(&with_lines(&many)).unwrap();
-    assert_eq!(record.unknown.lines().count(), 4);
+    assert_eq!(record.unknown.lines().count(), 3);
     let long = Some("9".repeat(24));
     (record.current, record.previous, record.trying) = (long.clone(), long.clone(), long.clone());
-    (record.tried, record.oldest, record.root) = (long.clone(), long, Some(ROOT));
+    (record.tried, record.failed, record.oldest, record.root) = (long.clone(), long.clone(), long, Some(ROOT));
     assert_eq!(Record::parse(&record.bytes()), Ok(record));
 }
 
@@ -376,7 +379,7 @@ fn an_update_that_does_not() {
     // It never says that it is there, and the next start is here again.
     let start = started(record.next(false, &kernels));
     assert_eq!(start, Start { version: "0.7.0".into(), options: Options { refused: Some("0.8.0".into()), ..plain() } });
-    assert_eq!(record, Record { unfinished: 1, ..daily() });
+    assert_eq!(record, Record { unfinished: 1, failed: Some("0.8.0".into()), ..daily() });
     record.started_well("0.7.0", false);
     // The user is told once.
     assert_eq!(started(record.next(false, &kernels)).options, plain());
@@ -415,7 +418,7 @@ fn what_has_worked_comes_before_what_has_not() {
     // It has failed. Its kernel stays until there is another update.
     started(record.next(false, &all));
     record.started_well("0.7.0", false);
-    assert_eq!(record, daily());
+    assert_eq!(record, Record { failed: Some("0.8.0".into()), ..daily() });
     // The kernel of 0.7.0 cannot be read any more, and nobody is there.
     let left = kernels(&["0.6.0", "0.8.0"]);
     let next = record.next(false, &left);
@@ -472,13 +475,59 @@ fn a_record_that_cannot_be_written() {
 }
 
 #[test]
+fn what_was_brought_waits_and_what_has_failed_goes() {
+    let mut record = daily();
+    let left = |record: &Record| ["0.5.0", "0.6.0", "0.7.0", "0.8.0"].map(|version| record.may_use(version, "0.7.0"));
+    assert_eq!(left(&record), [false, true, true, true]);
+    record.try_version("0.8.0");
+    assert_eq!(left(&record), [false, true, true, true]);
+    record.failed = Some("0.8.0".into());
+    record.trying = None;
+    assert_eq!(left(&record), [false, true, true, false]);
+    // It is not needed for a start, so its kernel goes at once.
+    assert!(!daily().needs("0.8.0"));
+}
+
+#[test]
 fn an_update_without_a_kernel_has_failed() {
     let kernels = kernels(&["0.6.0", "0.7.0"]);
     let mut record = daily();
     record.try_version("0.8.0");
     let start = started(record.next(false, &kernels));
     assert_eq!(start, Start { version: "0.7.0".into(), options: Options { refused: Some("0.8.0".into()), ..plain() } });
-    assert_eq!(record, Record { unfinished: 1, ..daily() });
+    assert_eq!(record, Record { unfinished: 1, failed: Some("0.8.0".into()), ..daily() });
+}
+
+#[test]
+fn what_has_failed_can_be_looked_up() {
+    let kernels = kernels(&["0.6.0", "0.7.0", "0.8.0", "0.9.0"]);
+    let mut record = daily();
+    assert_eq!(record.failed(), None);
+    record.try_version("0.8.0");
+    started(record.next(false, &kernels));
+    // Its first start is under way: nothing has failed yet.
+    assert_eq!(record.failed(), None);
+    // From the next start on, whatever comes then, going back as well.
+    for _ in 0..3 {
+        started(record.next(false, &kernels));
+        record.started_well("0.7.0", false);
+        assert_eq!(record.failed(), Some("0.8.0"));
+    }
+    assert!(record.go_back(&kernels));
+    assert_eq!(record.failed(), Some("0.8.0"));
+    // Until another one is tried, or the same.
+    assert!(!record.clone().try_version("0.6.0"));
+    let mut again = record.clone();
+    for (record, version) in [(&mut again, "0.8.0"), (&mut record, "0.9.0")] {
+        assert!(record.try_version(version));
+        assert_eq!(record.failed(), None);
+    }
+    // One that is started by hand and works has not failed.
+    let mut lost = Record { current: None, failed: Some("0.8.0".into()), ..daily() };
+    assert_eq!(lost.choose(&Choice::Version("0.8.0".into()), &kernels).unwrap().version, "0.8.0");
+    assert!(!lost.clone().started_well("0.8.0", true));
+    assert!(lost.started_well("0.8.0", false));
+    assert_eq!(lost.failed(), None);
 }
 
 #[test]

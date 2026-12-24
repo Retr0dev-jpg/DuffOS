@@ -56,6 +56,24 @@ fn the_names_of_kernels() {
 }
 
 #[test]
+fn a_boot_manager_says_its_version() {
+    for (contents, version) in [
+        (&b"MZ..DuffOS boot manager 0.7.0\nThe firmware"[..], Some("0.7.0")),
+        // The words alone come first, or something else.
+        (b"DuffOS boot manager \0DuffOS boot manager is\0..DuffOS boot manager 0.8.0-rc1\n", Some("0.8.0-rc1")),
+        (b"DuffOS boot manager 0.7.0", None),
+        (b"DuffOS boot manager 0.7.0The firmware\n", None),
+        (b"DuffOS boot manager \n", None),
+        (b"DuffOS boot manager 1234567890123456789012345\n", None),
+        (b"DuffOS boot manager 123456789012345678901234\n", Some("123456789012345678901234")),
+        (b"DuffOS", None),
+        (b"", None),
+    ] {
+        assert_eq!(manager_version(contents), version, "{}", contents.escape_ascii());
+    }
+}
+
+#[test]
 fn a_record_is_written_and_read() {
     let mut volume = empty();
     assert_eq!(read_record(&mut volume), Err(NoRecord::File(FsError::NotFound)));
@@ -135,7 +153,7 @@ fn kernels_come_and_go() {
     assert_eq!(names(&mut volume), ["kernel-0.1.0.efi", "kernel-0.6.0.efi", "kernel-0.7.0.efi", "notes.txt"]);
     assert_eq!(remove_other_kernels(&mut volume, &record, "0.7.0"), Ok(0));
     for nonsense in ["", "..", "../../x", "0 7"] {
-        assert_eq!(write_kernel(&mut volume, nonsense, b"x"), Err(KernelError::NoVersion));
+        assert_eq!(write_kernel(&mut volume, nonsense, b"x"), Err(ProgramError::NoVersion));
     }
     assert_eq!(volume.check().unwrap().damage, None);
 }
@@ -158,7 +176,7 @@ fn a_kernel_there_is_no_room_for_leaves_nothing_behind() {
     write_kernel(&mut volume, "0.6.0", &[1; 10_000]).unwrap();
     let free = volume.info().unwrap().free_bytes;
     let large = vec![2; free as usize + 1];
-    assert_eq!(write_kernel(&mut volume, "0.7.0", &large), Err(KernelError::File(FsError::NoSpace)));
+    assert_eq!(write_kernel(&mut volume, "0.7.0", &large), Err(ProgramError::File(FsError::NoSpace)));
     assert_eq!(names(&mut volume), ["kernel-0.6.0.efi"]);
     assert_eq!(volume.info().unwrap().free_bytes, free);
 }
@@ -217,7 +235,7 @@ impl BlockDevice for Broken {
 fn a_kernel_the_disk_does_not_give_back_is_not_used() {
     let (mut volume, fault) = Broken::mount(empty());
     fault.set(Fault::Forgets);
-    assert_eq!(write_kernel(&mut volume, "0.7.0", &[7; 100_000]), Err(KernelError::Differs));
+    assert_eq!(write_kernel(&mut volume, "0.7.0", &[7; 100_000]), Err(ProgramError::Differs));
     assert_eq!(kernels(&mut volume), Ok(Vec::new()));
     assert_eq!(volume.metadata(NEW_KERNEL), Err(FsError::NotFound));
 }
@@ -234,16 +252,16 @@ fn an_error_of_the_disk_is_passed_on() {
     assert_eq!(kernels(&mut volume), Err(error));
     fault.set(Fault::Writes);
     assert_eq!(write_record(&mut volume, &Record::lost()), Err(error));
-    assert_eq!(write_kernel(&mut volume, "0.8.0", b"x"), Err(KernelError::File(error)));
+    assert_eq!(write_kernel(&mut volume, "0.8.0", b"x"), Err(ProgramError::File(error)));
     fault.set(Fault::None);
     assert_eq!(read_record(&mut volume), Ok(record()));
 
     for (text, expected) in [
         (NoRecord::File(error).to_string(), "disk error (device did not respond)"),
         (NoRecord::Contents(RecordError::Checksum).to_string(), "its checksum is wrong"),
-        (KernelError::Differs.to_string(), "the disk gives back something else than was written"),
-        (KernelError::File(FsError::NoSpace).to_string(), "no space left"),
-        (KernelError::NoVersion.to_string(), "the name of the version cannot be used"),
+        (ProgramError::Differs.to_string(), "the disk gives back something else than was written"),
+        (ProgramError::File(FsError::NoSpace).to_string(), "no space left"),
+        (ProgramError::NoVersion.to_string(), "the name of the version cannot be used"),
     ] {
         assert_eq!(text, expected);
     }

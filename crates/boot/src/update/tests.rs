@@ -1,0 +1,202 @@
+use duffos_fs::block::MemoryDisk;
+use duffos_fs::fat32::{Fat32, Format, format};
+use duffos_fs::gpt::Guid;
+use duffos_fs::{Timestamp, WriteMode};
+
+use super::*;
+use crate::volume::{BOOT_MANAGER, WITHOUT_ENTRY, kernels, read_record, write_kernel, write_program, write_record};
+
+fn clock() -> Timestamp {
+    Timestamp::EPOCH
+}
+
+fn kernel(byte: u8) -> Vec<u8> {
+    alloc::vec![byte; 1_000_000]
+}
+
+fn manager(version: &str) -> Vec<u8> {
+    format!("MZ, and: DuffOS boot manager \nDuffOS boot manager {version}\nThe firmware").into_bytes()
+}
+
+/// An EFI partition of a system on which 0.7.0 runs and 0.6.0 is kept.
+fn partition() -> Fat32<MemoryDisk> {
+    let mut disk = MemoryDisk::new(34 * 2048);
+    let wanted = Format { label: "EFI", serial: 1, hidden_sectors: 0, cluster_bytes: Some(512), made: clock() };
+    format(&mut disk, &wanted, &mut |_, _| {}).unwrap();
+    let mut volume = Fat32::mount(disk, clock).unwrap();
+    let mut record = Record::new("0.6.0", Guid::DUFFOS_DATA).unwrap();
+    write_kernel(&mut volume, "0.6.0", &kernel(6)).unwrap();
+    write_kernel(&mut volume, "0.7.0", &kernel(7)).unwrap();
+    assert!(record.try_version("0.7.0"));
+    record.next(false, &["0.6.0".into(), "0.7.0".into()]);
+    assert!(record.started_well("0.7.0", false));
+    write_record(&mut volume, &record).unwrap();
+    volume
+}
+
+/// Leaves only so many bytes free, by a file of somebody else.
+fn fill(volume: &mut Fat32<MemoryDisk>, left: u64) {
+    let free = volume.info().unwrap().free_bytes;
+    volume.write("/filler", &alloc::vec![0; (free - left) as usize], WriteMode::Replace).unwrap();
+}
+
+fn sorted(volume: &mut Fat32<MemoryDisk>) -> Vec<String> {
+    let mut versions = kernels(volume).unwrap();
+    versions.sort();
+    versions
+}
+
+#[test]
+fn an_update_is_entered() {
+    let mut volume = partition();
+    assert_eq!(enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)), Ok(Plan::default()));
+    let record = read_record(&mut volume).unwrap();
+    assert_eq!((record.current(), record.previous(), record.trying()), (Some("0.7.0"), Some("0.6.0"), Some("0.8.0")));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0", "0.8.0"]);
+    assert!(volume::is_same(&mut volume, &volume::kernel_path("0.8.0"), &kernel(8)).unwrap());
+
+    // A later one that comes before that was tried takes its place, and one can take
+    // the same once more.
+    for (byte, version) in [(9, "0.9.0"), (10, "0.9.0")] {
+        assert_eq!(enter(&mut volume, "0.7.0", version, &kernel(byte)), Ok(Plan::default()));
+        assert_eq!(read_record(&mut volume).unwrap().trying(), Some("0.9.0"));
+        assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0", "0.9.0"]);
+    }
+    // So does the one before: it comes back as an update.
+    assert_eq!(enter(&mut volume, "0.7.0", "0.6.0", &kernel(6)), Ok(Plan::default()));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0"]);
+}
+
+#[test]
+fn what_cannot_be_entered_changes_nothing() {
+    let mut volume = partition();
+    let mut record = read_record(&mut volume).unwrap();
+    record.root_needs("0.7.0");
+    write_record(&mut volume, &record).unwrap();
+    for (version, why) in [("0.7.0", NoUpdate::Used), ("0.6.9", NoUpdate::CannotRead), ("0/8", NoUpdate::NoVersion)] {
+        assert_eq!(enter(&mut volume, "0.7.0", version, &kernel(0)), Err(why), "{version}");
+    }
+    let too_large = alloc::vec![0; 40_000_000];
+    let info = volume.info().unwrap();
+    match enter(&mut volume, "0.7.0", "0.8.0", &too_large) {
+        Err(NoUpdate::Room { needs, free }) => {
+            assert!(needs > 40_000_000 && free < needs);
+            // The version before would have gone, too.
+            assert_eq!(free, info.free_bytes + 1_000_000u64.next_multiple_of(512));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(read_record(&mut volume), Ok(record));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0"]);
+
+    volume.remove(volume::RECORD).unwrap();
+    assert_eq!(enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)), Err(NoUpdate::Record(NoRecord::File(FsError::NotFound))));
+    write_record(&mut volume, &Record::lost()).unwrap();
+    assert_eq!(enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)), Err(NoUpdate::Used));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0"]);
+}
+
+#[test]
+fn a_partition_with_little_room_gives_up_what_it_can() {
+    // What nobody needs goes first: a kernel of nobody, one that was not finished, and
+    // the update that waits.
+    let mut volume = partition();
+    enter(&mut volume, "0.7.0", "0.7.5", &kernel(75)).unwrap();
+    write_kernel(&mut volume, "0.5.0", &kernel(5)).unwrap();
+    volume.write("/EFI/DUFFOS/kernel.new", &kernel(1), WriteMode::Replace).unwrap();
+    fill(&mut volume, 10_000);
+    let large = alloc::vec![8; 2_900_000];
+    assert_eq!(prepare(&mut volume, "0.7.0", "0.8.0", large.len() as u64), Ok(Plan::default()));
+    assert_eq!(enter(&mut volume, "0.7.0", "0.8.0", &large), Ok(Plan::default()));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0", "0.8.0"]);
+
+    // Then the version before.
+    let mut volume = partition();
+    fill(&mut volume, 10_000);
+    let plan = Plan { gives_up: Some("0.6.0".into()) };
+    assert_eq!(prepare(&mut volume, "0.7.0", "0.8.0", 1_000_000), Ok(plan.clone()));
+    assert_eq!(read_record(&mut volume).unwrap().previous(), Some("0.6.0"));
+    assert_eq!(enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)), Ok(plan));
+    let record = read_record(&mut volume).unwrap();
+    assert_eq!((record.current(), record.previous(), record.trying()), (Some("0.7.0"), None, Some("0.8.0")));
+    assert_eq!(sorted(&mut volume), ["0.7.0", "0.8.0"]);
+
+    // The one that runs stays, also if the record gives it up: it was started because
+    // the one that is used cannot be.
+    let mut volume = partition();
+    fill(&mut volume, 10_000);
+    assert!(matches!(enter(&mut volume, "0.6.0", "0.8.0", &kernel(8)), Err(NoUpdate::Room { .. })));
+    assert_eq!(sorted(&mut volume), ["0.6.0", "0.7.0"]);
+    assert_eq!(read_record(&mut volume).unwrap().previous(), Some("0.6.0"));
+}
+
+#[test]
+fn a_volume_that_an_older_version_cannot_read() {
+    assert_eq!(oldest_reader(VolumeKind::Fat32, "0.8.0"), None);
+    assert_eq!(oldest_reader(VolumeKind::Duff, "0.8.0"), Some("0.7.0"));
+    assert_eq!(oldest_reader(VolumeKind::Duff, "0.7.0"), Some("0.7.0"));
+    // Never one that comes after the one that runs: nothing could be started any more.
+    assert_eq!(oldest_reader(VolumeKind::Duff, "0.6.0"), Some("0.6.0"));
+}
+
+#[test]
+fn a_newer_boot_manager_takes_the_place_of_the_older_one() {
+    let versions = |volume: &mut Fat32<MemoryDisk>| {
+        [BOOT_MANAGER, WITHOUT_ENTRY].map(|path| manager_on(volume, path).unwrap().unwrap_or_default())
+    };
+    let mut volume = partition();
+    for path in [BOOT_MANAGER, WITHOUT_ENTRY] {
+        write_program(&mut volume, path, &manager("0.6.0")).unwrap();
+    }
+    let nobody_asks = || panic!("it is not wanted");
+    let start = |running, by| Start { running, by };
+    // The first good start of the new version, which the old one has started.
+    assert_eq!(renew_manager(&mut volume, &start("0.7.0", Some("0.6.0")), || Some(manager("0.7.0"))), Ok(Some(Replaced::Usual)));
+    assert_eq!(versions(&mut volume), ["0.7.0", "0.6.0"]);
+    // It is started by the old one once more, because the firmware could not start the
+    // new one or has no entry for it: then that one stays.
+    for by in [Some("0.6.0"), None] {
+        assert_eq!(renew_manager(&mut volume, &start("0.7.0", by), nobody_asks), Ok(None));
+    }
+    assert_eq!(renew_manager(&mut volume, &start("0.7.0", Some("0.7.0")), || Some(manager("0.7.0"))), Ok(Some(Replaced::WithoutEntry)));
+    assert_eq!(versions(&mut volume), ["0.7.0", "0.7.0"]);
+    // From then on, and after going back, there is nothing to be done.
+    for running in ["0.7.0", "0.6.0"] {
+        assert_eq!(renew_manager(&mut volume, &start(running, Some("0.7.0")), nobody_asks), Ok(None));
+    }
+
+    // What is read is not there, is none, or is an old one.
+    for wrong in [None, Some(b"MZ".to_vec()), Some(manager("0.7.0"))] {
+        assert_eq!(renew_manager(&mut volume, &start("0.8.0", Some("0.7.0")), || wrong), Ok(None));
+    }
+    // The one of another system stays whoever has started this one, and where there is
+    // none, none is made.
+    volume.write(WITHOUT_ENTRY, b"MZ, of somebody else", WriteMode::Replace).unwrap();
+    write_program(&mut volume, BOOT_MANAGER, &manager("0.8.0")).unwrap();
+    assert_eq!(renew_manager(&mut volume, &start("0.8.0", Some("0.8.0")), nobody_asks), Ok(None));
+    volume.remove(WITHOUT_ENTRY).unwrap();
+    assert_eq!(renew_manager(&mut volume, &start("0.8.0", Some("0.8.0")), nobody_asks), Ok(None));
+    // One that does not say its version is from before they did.
+    write_program(&mut volume, BOOT_MANAGER, b"MZ, DuffOS").unwrap();
+    assert_eq!(renew_manager(&mut volume, &start("0.8.0", None), || Some(manager("0.8.0"))), Ok(Some(Replaced::Usual)));
+
+    // There is no room for it: the one that is there stays, whole.
+    fill(&mut volume, 100);
+    let mut large = manager("0.9.0");
+    large.resize(200_000, 0);
+    let full = Err(NoUpdate::Kernel(ProgramError::File(FsError::NoSpace)));
+    assert_eq!(renew_manager(&mut volume, &start("0.9.0", None), || Some(large)), full);
+    assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.8.0"));
+}
+
+#[test]
+fn why_in_words() {
+    let error = NoUpdate::Room { needs: 1_000_001, free: 1023 };
+    assert_eq!(
+        error.to_string(),
+        "the partition the computer starts from has not enough room: 977 KB are needed, and 0 KB can be made free"
+    );
+    assert_eq!(NoUpdate::File(FsError::NoSpace).to_string(), "no space left");
+    let error = NoUpdate::Record(NoRecord::File(FsError::NotFound));
+    assert!(error.to_string().starts_with("the boot record cannot be used: "), "{error}");
+}

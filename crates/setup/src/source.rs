@@ -8,6 +8,7 @@ use core::fmt;
 
 use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{Plain, Say, Speaker, say};
+use duffos_pack::versions::{self, VERSION_FILE, VERSIONS};
 use duffos_pack::{Sha256, Sum};
 
 use crate::efi;
@@ -85,8 +86,12 @@ pub(crate) const VERSION: &str = "/System/Apps/version.txt";
 pub(crate) const REGISTRY: &str = "/System/Registry/system.txt";
 pub(crate) const REGISTRY_FOLDER: &str = "/System/Registry";
 
-/// What a version needs to be started, a folder for each.
-const VERSIONS: &str = "/System/Versions";
+/// What says of the folders that belong to a version which one that is, where there is
+/// such a folder. [`VERSION`] is the last one: whoever writes them in this order writes
+/// that one when all others are there.
+pub(crate) fn version_files() -> impl Iterator<Item = String> {
+    versions::FOLDERS.iter().rev().map(|folder| path::join(&versions::place(folder), VERSION_FILE))
+}
 
 /// The kernel and the boot manager in the folder of a version.
 pub const KERNEL_FILE: &str = "kernel.efi";
@@ -102,14 +107,13 @@ pub fn version_file(version: &str, name: &str) -> String {
 /// packages speak of the system they are from, and what lies in the bin is not
 /// wanted any more. The two secrets tell one system from every other. What the
 /// firmware has done was done to the system that asked it.
-const NEVER: [&str; 7] = [
+const NEVER: [&str; 6] = [
     "/System/Logs",
     "/System/Installer",
     "/System/Recycle",
     "/System/random seed",
     "/System/network secret",
     "/System/firmware.txt",
-    VERSION,
 ];
 /// The folder in which each user has an own bin, and what that is called.
 const USERS: &str = "/System/Users";
@@ -146,7 +150,8 @@ impl Which<'_> {
             Which::System(version) => (version, false),
             Which::Everything(version) => (version, true),
         };
-        if NEVER.iter().any(|never| is_in(path, never)) {
+        // Which version it is will be said when all of it is there.
+        if NEVER.iter().any(|never| is_in(path, never)) || version_files().any(|file| is_in(path, &file)) {
             return false;
         }
         if is_in(path, USERS) && path.split('/').nth(4).is_some_and(|name| name.eq_ignore_ascii_case(BIN)) {

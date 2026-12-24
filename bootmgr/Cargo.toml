@@ -5,6 +5,11 @@ edition.workspace = true
 publish.workspace = true
 description = "The boot manager of DuffOS: a UEFI application on the EFI partition of an installed system that starts its kernel, and the version before if a new one does not work."
 
+[features]
+# Test builds only: says that it is a version later than this one, as the boot
+# manager of an update does.
+next-version = []
+
 # Built for the firmware of a computer and for nothing else (see `src/main.rs`).
 [target.'cfg(target_os = "uefi")'.dependencies]
 # What the firmware can do. The heap is the one the firmware has.

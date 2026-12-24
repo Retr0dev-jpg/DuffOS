@@ -54,7 +54,9 @@ fn has_the_system(disk: &Contents, number: u32, medium: &Medium, along: bool) {
     let found = files_by_fatfs(disk, number);
     let mut wanted: BTreeMap<String, &[u8]> =
         medium.copied(along).iter().map(|path| (path.to_lowercase(), medium.files[*path].as_slice())).collect();
-    wanted.insert("/system/apps/version.txt".into(), b"0.7.0\n");
+    for folder in ["apps", "languages", "fonts"] {
+        wanted.insert(format!("/system/{folder}/version.txt"), b"0.7.0\n");
+    }
     let registry = wanted.remove("/system/registry/system.txt");
     assert_eq!(registry.is_some(), along);
     for (path, contents) in &wanted {

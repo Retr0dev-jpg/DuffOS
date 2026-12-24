@@ -42,6 +42,8 @@ pub trait Computer: Variables {
     /// A kernel that is in memory and can be started.
     type Kernel;
 
+    /// The version of the boot manager. The kernel is told of it.
+    fn version(&self) -> &str;
     /// The boot record, whatever is in the file. `None` if there is none.
     fn read_record(&mut self) -> Result<Option<Vec<u8>>, String>;
     /// Writes the boot record in place. It is on the medium afterwards: what is
@@ -326,6 +328,7 @@ impl Manager {
             };
             let Start { version, mut options } = start;
             let is_new = options.trial.is_some();
+            options.by = Some(computer.version().into());
             if let Some(update) = &self.waiting {
                 // It has not failed, and goes on waiting.
                 record.try_version(update);

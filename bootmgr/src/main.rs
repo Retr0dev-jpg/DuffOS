@@ -14,6 +14,23 @@
 #[cfg(target_os = "uefi")]
 extern crate alloc;
 
+/// The version of the boot manager, as a literal.
+#[cfg(all(target_os = "uefi", not(feature = "next-version")))]
+macro_rules! version {
+    () => {
+        env!("CARGO_PKG_VERSION")
+    };
+}
+/// Test builds only: a version that comes after it, for an update.
+#[cfg(all(target_os = "uefi", feature = "next-version"))]
+macro_rules! version {
+    () => {
+        concat!(env!("CARGO_PKG_VERSION"), ".1")
+    };
+}
+#[cfg(target_os = "uefi")]
+use version;
+
 #[cfg(target_os = "uefi")]
 mod computer;
 #[cfg(target_os = "uefi")]
@@ -37,9 +54,14 @@ mod on_the_firmware {
 
     use crate::computer::Firmware;
 
+    /// What it says first. Whoever has its file before them finds its version by this
+    /// line (`duffos_boot::volume::manager_version`), so it is in there as it stands.
+    #[used]
+    static FIRST_LINE: &str = concat!("DuffOS boot manager ", crate::version!(), "\n");
+
     #[uefi::entry]
     fn start() -> Status {
-        console::say(format_args!("DuffOS boot manager {}", env!("CARGO_PKG_VERSION")));
+        console::say(format_args!("{}", FIRST_LINE.trim_end()));
         // The firmware starts the computer again if nothing has started within five
         // minutes. Somebody may stand in front of the list for longer than that.
         let _ = boot::set_watchdog_timer(0, 0, None);

@@ -18,6 +18,8 @@
 //! * [`variables`]: which variables of the firmware a program may use for that,
 //! * [`runtime`]: what the memory of the firmware is used for when it is asked
 //!   while the system runs,
+//! * [`update`]: having the next start try a new version, and what a good start
+//!   puts in order after it,
 //! * [`volume`]: where all that is on the EFI partition, and how it is written
 //!   so that a power cut leaves the old or the new.
 //!
@@ -39,5 +41,6 @@ pub mod proof;
 pub mod record;
 pub mod runtime;
 pub mod secure;
+pub mod update;
 pub mod variables;
 pub mod volume;

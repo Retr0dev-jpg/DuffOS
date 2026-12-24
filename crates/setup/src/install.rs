@@ -5,23 +5,25 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use core::fmt::{self, Write};
+use core::fmt;
 
 use duffos_boot::entry::{self, EntryError, LoadOption, Variables};
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::Record;
+use duffos_boot::update::oldest_reader;
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, TableError};
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError, WriteMode, path};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
+use duffos_pack::versions;
 use duffos_registry::{Registry, Value};
 
 use crate::device::{Guarded, InOrder, MIB, Run};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
-use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, VERSION, Volume, Which};
+use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, Volume, Which};
 use crate::swap;
 use crate::volumes::{NewVolume, Volumes, make_fat32, open_fat32};
 
@@ -323,6 +325,10 @@ impl Work<'_, '_> {
         let partitions = self.partitions(disk)?;
         let mut record = Record::new(&self.plan.version, partitions.root).ok_or(Why::Changed)?;
         record.set_wait(self.plan.wait());
+        // An older version that cannot read the volume is never offered for going back.
+        if let Some(oldest) = oldest_reader(self.plan.kind, &self.plan.version) {
+            record.root_needs(oldest);
+        }
 
         let copied = match self.plan.mend {
             None => self.make_root(disk, partitions.root)?,
@@ -493,9 +499,11 @@ impl Work<'_, '_> {
                 return Err(Why::To("/".into(), FsError::NoSpace));
             }
             // Until all of them are there, the files are of no version.
-            match root.remove(VERSION) {
-                Ok(()) | Err(FsError::NotFound | FsError::NotAFolder) => {}
-                Err(error) => return Err(Why::To(VERSION.into(), error)),
+            for file in source::version_files() {
+                match root.remove(&file) {
+                    Ok(()) | Err(FsError::NotFound | FsError::NotAFolder) => {}
+                    Err(error) => return Err(Why::To(file, error)),
+                }
             }
             root.sync().map_err(|error| Why::To("/".into(), error))?;
         }
@@ -684,9 +692,13 @@ const CLOCK: &str = "system/clock/hardware";
 
 fn write_version(root: &mut dyn FileSystem, version: &str) -> Result<(), Why> {
     root.sync().map_err(|error| Why::To("/".into(), error))?;
-    let mut text = String::new();
-    let _ = writeln!(text, "{version}");
-    write_text(root, VERSION, &text)
+    for file in source::version_files() {
+        let folder = path::parent(&file);
+        if efi::exists(root, folder).map_err(|error| Why::To(folder.into(), error))? {
+            write_text(root, &file, &versions::version_text(version))?;
+        }
+    }
+    Ok(())
 }
 
 /// Writes a small file and reads it back.

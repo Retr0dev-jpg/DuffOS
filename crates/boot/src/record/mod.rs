@@ -11,6 +11,7 @@
 //! previous = 0.6.0         the one before it, to which one can go back
 //! trying =                 an update that has not been started yet
 //! tried =                  a version whose first start is under way, or failed
+//! failed =                 the last one that failed, until another is tried
 //! unfinished = 0           starts in a row that did not get to the desktop
 //! once =                   for one start: safe, recovery, choices, previous, check
 //! wait = 0                 seconds the choices are shown at every start
@@ -86,6 +87,7 @@ pub struct Record {
     previous: Option<String>,
     trying: Option<String>,
     tried: Option<String>,
+    failed: Option<String>,
     unfinished: u8,
     once: Option<Once>,
     wait: u8,
@@ -226,9 +228,21 @@ impl Record {
         self.current.as_deref()
     }
 
+    /// The version that was used before the one that is, whether it can be started
+    /// or not.
+    pub fn previous(&self) -> Option<&str> {
+        self.previous.as_deref()
+    }
+
     /// An update that is tried at the next start.
     pub fn trying(&self) -> Option<&str> {
         self.trying.as_deref()
+    }
+
+    /// The last update whose first start did not get to the desktop. It is said
+    /// until another one is tried.
+    pub fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
     }
 
     /// The version the running system can go back to, if there is one: its
@@ -237,7 +251,7 @@ impl Record {
         match self.first_start() {
             // It has not taken the place of the one before it yet.
             Some(_) => self.current.as_deref().filter(|current| self.can_start(current, kernels)),
-            None => self.previous(kernels),
+            None => self.startable_previous(kernels),
         }
     }
 
@@ -249,7 +263,7 @@ impl Record {
     }
 
     /// The version that was used before the one that is, if it can be started.
-    fn previous(&self, kernels: &[String]) -> Option<&str> {
+    fn startable_previous(&self, kernels: &[String]) -> Option<&str> {
         self.previous.as_deref().filter(|previous| !is(&self.current, previous) && self.can_start(previous, kernels))
     }
 
@@ -271,6 +285,14 @@ impl Record {
     /// Whether the kernel of a version may be needed again.
     pub fn needs(&self, version: &str) -> bool {
         [&self.current, &self.previous, &self.trying, &self.tried].into_iter().any(|field| is(field, version))
+    }
+
+    /// Whether what lies on the volume of the system of a version may be of use yet, while
+    /// `running` is the one that is used. That is what may be needed again, and a later
+    /// version as well that was brought and is not entered yet, as long as it has not
+    /// failed: whoever has brought it may be waiting for the word of the user.
+    pub fn may_use(&self, version: &str, running: &str) -> bool {
+        self.needs(version) || compare_versions(version, running) == Ordering::Greater && !is(&self.failed, version)
     }
 
     /// Whether a version can read the volume of the system.
@@ -305,7 +327,7 @@ impl Record {
     /// or that is still to be tried, comes last.
     fn usual<'a>(&'a self, kernels: &'a [String]) -> Option<&'a str> {
         self.current.as_deref().filter(|current| self.can_start(current, kernels)).or_else(|| {
-            let others: Vec<&str> = self.previous(kernels).into_iter().chain(self.startable(kernels)).collect();
+            let others: Vec<&str> = self.startable_previous(kernels).into_iter().chain(self.startable(kernels)).collect();
             let is_update = |version: &str| is(&self.trying, version) || is(&self.tried, version);
             others.iter().find(|other| !is_update(other)).or(others.first()).copied()
         })
@@ -397,7 +419,7 @@ impl Record {
         // As long as the record knows which version is used, there is one
         // other. If it does not, or if that one cannot be started, any of the
         // others may be the one that helps.
-        let others = match self.previous(kernels) {
+        let others = match self.startable_previous(kernels) {
             Some(previous) if is(&self.current, usual) => Vec::from([previous]),
             None if is(&self.current, usual) => Vec::new(),
             _ => self.startable(kernels),
@@ -456,6 +478,10 @@ impl Record {
         // Where there is no other kernel than the one that has failed, it runs
         // again, and has not been left for another one.
         options.refused = options.refused.filter(|refused| !is_same(refused, &version));
+        // The user is told at this start, and can look it up at any later one.
+        if options.refused.is_some() {
+            self.failed.clone_from(&options.refused);
+        }
         // Only what is started as every day is counted: safe mode and the
         // version before do not show whether the usual start works, and a new
         // version has only one start.
@@ -480,6 +506,9 @@ impl Record {
         } else if !safe && is(&self.current, version) {
             self.unfinished = 0;
         }
+        if !safe && is(&self.failed, version) {
+            self.failed = None;
+        }
         *self != before
     }
 
@@ -497,7 +526,15 @@ impl Record {
             return false;
         };
         self.trying = Some(version);
+        self.failed = None;
         true
+    }
+
+    /// Does not try the update that waits: another one is to take its place on the
+    /// EFI partition. The record is written before its kernel is removed. `true` if
+    /// it has changed.
+    pub fn forget_update(&mut self) -> bool {
+        self.trying.take().is_some()
     }
 
     /// Goes back to [`Self::version_before`] for good: the two change places.

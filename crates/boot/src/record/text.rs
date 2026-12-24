@@ -21,7 +21,7 @@ const CHECK: &str = "check =";
 
 /// How many bytes of lines this version does not know are kept. Together with
 /// all others at their longest they fit into the file.
-pub(super) const UNKNOWN_BYTES: usize = 200;
+pub(super) const UNKNOWN_BYTES: usize = 166;
 
 /// Why a record cannot be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,6 +109,7 @@ impl Record {
             "previous" => self.previous = version_of(value),
             "trying" => self.trying = version_of(value),
             "tried" => self.tried = version_of(value),
+            "failed" => self.failed = version_of(value),
             "unfinished" => self.unfinished = value.parse().unwrap_or(0),
             "once" => self.once = Once::from_word(value),
             "wait" => self.wait = value.parse().map_or(0, |seconds: u8| seconds.min(LONGEST_WAIT)),
@@ -136,6 +137,7 @@ impl Record {
             ("previous", or_nothing(&self.previous)),
             ("trying", or_nothing(&self.trying)),
             ("tried", or_nothing(&self.tried)),
+            ("failed", or_nothing(&self.failed)),
             ("unfinished", &format!("{}", self.unfinished)),
             ("once", self.once.map_or("", Once::word)),
             ("wait", &format!("{}", self.wait)),

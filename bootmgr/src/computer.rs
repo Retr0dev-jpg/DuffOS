@@ -178,6 +178,10 @@ impl Variables for Firmware {
 impl Computer for Firmware {
     type Kernel = Kernel;
 
+    fn version(&self) -> &str {
+        crate::version!()
+    }
+
     fn read_record(&mut self) -> Result<Option<Vec<u8>>, String> {
         // A byte more than a record has is enough to see that it is none.
         self.read_file(RECORD, RECORD_BYTES as u64 + 1).map_err(word)

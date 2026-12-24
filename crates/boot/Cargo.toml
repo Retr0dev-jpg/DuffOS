@@ -11,3 +11,5 @@ description = "How DuffOS starts: what the kernel came from, which volume belong
 duffos-fs = { path = "../fs" }
 # What a version is, and which of two is the later one.
 duffos-pack = { path = "../pack" }
+# Why an update is not taken, in the language of the user.
+duffos-lang = { path = "../lang" }

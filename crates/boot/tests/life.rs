@@ -17,7 +17,7 @@ use duffos_boot::manager::{Computer, End, Manager, Question, Refusal};
 use duffos_boot::options::Options;
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::{RECORD_BYTES, Record, Start};
-use duffos_boot::volume;
+use duffos_boot::{update, volume};
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::fat32::{Fat32, Format, format};
 use duffos_fs::gpt::Guid;
@@ -110,6 +110,11 @@ fn kernel_of(version: &str) -> Vec<u8> {
     (0..20_000u32).map(|at| (at.wrapping_mul(seed) >> 9) as u8).collect()
 }
 
+/// The boot manager of a version.
+fn manager_of(version: &str) -> Vec<u8> {
+    [kernel_of(version).as_slice(), format!("DuffOS boot manager {version}\n").as_bytes(), &[0; 700]].concat()
+}
+
 /// Versions with a zero at the end work; others do not get to the desktop.
 fn works(version: &str) -> bool {
     version.ends_with('0')
@@ -127,6 +132,16 @@ fn mount(disk: &Disk) -> Fat32<Disk> {
     volume
 }
 
+/// The version of a boot manager that is there, and whole.
+fn manager_on(volume: &mut Fat32<Disk>, path: &str) -> String {
+    let size = volume.metadata(path).unwrap_or_else(|error| panic!("{path}: {error}")).size;
+    let mut contents = vec![0; size as usize];
+    assert_eq!(volume.read_at(path, 0, &mut contents).unwrap(), contents.len(), "{path}");
+    let version = volume::manager_version(&contents).unwrap_or_else(|| panic!("{path} is none"));
+    assert_eq!(contents, manager_of(version), "{path}");
+    version.into()
+}
+
 /// What the record names is there: an update is entered only when its kernel is
 /// on the medium, or the user would hear that it has failed.
 fn names_what_is_there(disk: &Disk) -> bool {
@@ -141,6 +156,8 @@ fn names_what_is_there(disk: &Disk) -> bool {
 /// The computer as the boot manager sees it, with nobody in front of it.
 struct Machine {
     volume: Fat32<Disk>,
+    /// The version of the boot manager.
+    manager: String,
     /// The list was shown.
     has_asked: bool,
 }
@@ -158,6 +175,10 @@ impl Variables for Machine {
 
 impl Computer for Machine {
     type Kernel = Options;
+
+    fn version(&self) -> &str {
+        &self.manager
+    }
 
     fn read_record(&mut self) -> Result<Option<Vec<u8>>, String> {
         match self.volume.metadata(volume::RECORD) {
@@ -215,7 +236,13 @@ impl Computer for Machine {
 /// The boot manager: whether it asks, and what it starts. A question nobody
 /// answers is an answer, too.
 fn boot(disk: &Disk) -> (bool, Option<Start>) {
-    let mut machine = Machine { volume: Fat32::mount(disk.clone(), clock).unwrap(), has_asked: false };
+    let mut volume = Fat32::mount(disk.clone(), clock).unwrap();
+    // Before the system is installed there may be none yet.
+    let manager = match volume.metadata(volume::BOOT_MANAGER) {
+        Ok(_) => manager_on(&mut volume, volume::BOOT_MANAGER),
+        Err(_) => "0.6.0".into(),
+    };
+    let mut machine = Machine { volume, manager, has_asked: false };
     let mut manager = Manager::new(&mut machine);
     let start = match manager.run(&mut machine) {
         End::Start { version, kernel } => Some(Start { version, options: kernel }),
@@ -224,11 +251,22 @@ fn boot(disk: &Disk) -> (bool, Option<Start>) {
     (machine.has_asked, start)
 }
 
-/// The kernel that was started, if it gets that far.
+/// The kernel that was started, if it gets that far: it has the start entered as a good
+/// one, and puts in order what an update has left.
 fn run(disk: &Disk, start: &Start) {
-    if works(&start.version) {
-        change(disk, |record, _| record.started_well(&start.version, start.options.safe));
+    let Start { version, options } = start;
+    if !works(version) {
+        return;
     }
+    let mut volume = mount(disk);
+    let mut record = volume::read_record(&mut volume).unwrap();
+    if record.started_well(version, options.safe) {
+        volume::write_record(&mut volume, &record).unwrap();
+    }
+    let start = update::Start { running: version, by: options.by.as_deref() };
+    update::renew_manager(&mut volume, &start, || Some(manager_of(version))).unwrap();
+    volume::remove_other_kernels(&mut volume, &record, version).unwrap();
+    volume.unmount().unwrap();
 }
 
 /// Changes the record from the running system.
@@ -253,17 +291,17 @@ fn install(disk: &Disk) {
     let mut volume = mount(disk);
     volume::write_kernel(&mut volume, "0.6.0", &kernel_of("0.6.0")).unwrap();
     volume::write_record(&mut volume, &Record::new("0.6.0", ROOT).unwrap()).unwrap();
+    volume::write_program(&mut volume, volume::BOOT_MANAGER, &manager_of("0.6.0")).unwrap();
+    volume::write_program(&mut volume, volume::WITHOUT_ENTRY, &manager_of("0.6.0")).unwrap();
     volume.unmount().unwrap();
 }
 
+/// The update brings its kernel and enters it. The volume of the system has the rest
+/// already.
 fn update(disk: &Disk, version: &str) {
     let mut volume = mount(disk);
-    let mut record = volume::read_record(&mut volume).unwrap();
-    let running = String::from(record.current().unwrap());
-    volume::remove_other_kernels(&mut volume, &record, &running).unwrap();
-    volume::write_kernel(&mut volume, version, &kernel_of(version)).unwrap();
-    assert!(record.try_version(version));
-    volume::write_record(&mut volume, &record).unwrap();
+    let running = String::from(volume::read_record(&mut volume).unwrap().current().unwrap());
+    assert_eq!(update::enter(&mut volume, &running, version, &kernel_of(version)), Ok(update::Plan::default()));
     volume.unmount().unwrap();
 }
 
@@ -281,8 +319,9 @@ fn outcome(disk: &Disk, may_ask: bool) -> Option<(String, usize)> {
             let mut volume = mount(disk);
             let record = volume::read_record(&mut volume).unwrap();
             assert_eq!(record.current(), Some(start.version.as_str()));
-            // The user hears of the one that failed.
+            // The user hears of the one that failed, and can look it up later.
             assert!(failed.is_empty() || start.options.refused.as_ref() == failed.first());
+            assert!(failed.is_empty() || record.failed() == failed.first().map(String::as_str));
             return Some((start.version, starts));
         }
         assert!(start.options.trial.as_deref().is_some_and(works), "{start:?}");
@@ -293,7 +332,7 @@ fn outcome(disk: &Disk, may_ask: bool) -> Option<(String, usize)> {
 
 type Act = (&'static str, fn(&Disk));
 
-const STORY: [Act; 13] = [
+const STORY: [Act; 14] = [
     ("install", install),
     ("the first start", start),
     ("an update that does not work", |disk| update(disk, "0.7.1")),
@@ -302,6 +341,8 @@ const STORY: [Act; 13] = [
     ("an update that works", |disk| update(disk, "0.7.0")),
     ("it is tried, too", start),
     ("every day", start),
+    // It is forgotten for the one that comes after it.
+    ("an update nobody waits for", |disk| update(disk, "0.7.1")),
     ("another update", |disk| update(disk, "0.8.0")),
     ("it is tried as well", start),
     ("going back", |disk| change(disk, Record::go_back)),
@@ -330,9 +371,15 @@ fn the_power_goes_at_any_moment() {
         versions,
         [
             ("0.6.0", 1), ("0.6.0", 1), ("0.6.0", 2), ("0.6.0", 1), ("0.6.0", 1), ("0.7.0", 1), ("0.7.0", 1), ("0.7.0", 1),
-            ("0.8.0", 1), ("0.8.0", 1), ("0.7.0", 1), ("0.7.0", 1), ("0.7.0", 2)
+            ("0.7.0", 2), ("0.8.0", 1), ("0.8.0", 1), ("0.7.0", 1), ("0.7.0", 1), ("0.7.0", 2)
         ]
     );
+
+    // The boot manager of the last version that has worked starts it, and the other one
+    // has followed since that one was seen to work.
+    let mut volume = mount(&Disk::new(&empty, disk.changed.borrow().clone()));
+    assert_eq!(manager_on(&mut volume, volume::BOOT_MANAGER), "0.8.0");
+    assert_eq!(manager_on(&mut volume, volume::WITHOUT_ENTRY), "0.7.0");
 
     let told = disk.told.borrow().clone();
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
@@ -372,6 +419,12 @@ fn the_power_goes_at_any_moment() {
                 continue;
             }
             assert!(names_what_is_there(&left), "{what}, after {count} of {} (loss {loss})", told.len());
+            // What the firmware starts is there, by either way, and whole.
+            if act > 0 {
+                let mut volume = Fat32::mount(left.clone(), clock).unwrap();
+                manager_on(&mut volume, volume::BOOT_MANAGER);
+                manager_on(&mut volume, volume::WITHOUT_ENTRY);
+            }
             let found = outcome(&left, act == 0).map(|(version, _)| version);
             let version = |at: usize| outcomes.get(at).cloned().flatten().map(|(version, _)| version);
             // Who switches off in the middle of the first start of a new

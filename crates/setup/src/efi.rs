@@ -5,17 +5,19 @@
 //! it is damaged. So it is used only if there is nothing at all wrong with it,
 //! and nothing on it is changed but files that are DuffOS's own.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_boot::record::Record;
-use duffos_boot::volume::{self, BOOT_MANAGER, KernelError, WITHOUT_ENTRY};
+pub use duffos_boot::volume::WithoutEntry;
+use duffos_boot::volume::{self, BOOT_MANAGER, ProgramError, WITHOUT_ENTRY};
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use duffos_fs::fat32::{Clock, Fat32};
 use duffos_fs::probe::Content;
-use duffos_fs::{FileSystem, FsError, WriteMode};
+use duffos_fs::{FileSystem, FsError};
 use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::{SUMS_FILE, Sha256, Sums};
 
@@ -55,19 +57,11 @@ pub struct EfiView {
     pub own: Option<OwnFiles>,
 }
 
-/// Whose `\EFI\BOOT\BOOTX64.EFI` is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WithoutEntry {
-    Nobody,
-    DuffOs,
-    Another,
-}
-
 /// The files of DuffOS on an EFI partition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OwnFiles {
     /// The boot record, if there is one that can be read.
-    pub record: Option<Record>,
+    pub record: Option<Box<Record>>,
     /// The versions whose kernel is there.
     pub kernels: Vec<String>,
     /// Whether the boot manager is there.
@@ -154,7 +148,7 @@ fn examine<D: BlockDevice>(mut disk: D, clock: Clock, view: &mut EfiView) -> Res
     // The check has put right what it found, in memory. The files are those that
     // are left then: a cut can leave one with two names, and whoever checks the
     // partition the next time takes one of them away.
-    view.without_entry = without_entry(&mut volume)?;
+    view.without_entry = volume::without_entry(&mut volume)?;
     view.own = own_files(&mut volume, view.without_entry)?;
     view.free = volume.info()?.free_bytes;
     // Clusters that belong to nothing do not matter to whoever adds a file. The
@@ -181,35 +175,10 @@ fn own_files(volume: &mut dyn FileSystem, without_entry: WithoutEntry) -> Result
         return Ok(None);
     }
     Ok(Some(OwnFiles {
-        record: volume::read_record(volume).ok(),
+        record: volume::read_record(volume).ok().map(Box::new),
         kernels: volume::kernels(volume)?,
         manager: is_file(volume, BOOT_MANAGER)?,
     }))
-}
-
-fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsError> {
-    /// Bytes that are looked at again with the next piece, so that a name
-    /// which is cut in two is found.
-    const AGAIN: usize = 11;
-    /// No boot program is larger than this, and nobody wants to wait for more.
-    const MOST: u64 = 64 * 1024 * 1024;
-
-    if !is_file(volume, WITHOUT_ENTRY)? {
-        return Ok(WithoutEntry::Nobody);
-    }
-    let mut piece = vec![0; 256 * 1024];
-    let mut at = 0;
-    while at < MOST {
-        let read = volume.read_at(WITHOUT_ENTRY, at, &mut piece)?;
-        if volume::names_duffos(&piece[..read]) {
-            return Ok(WithoutEntry::DuffOs);
-        }
-        if read < piece.len() {
-            break;
-        }
-        at += (read - AGAIN) as u64;
-    }
-    Ok(WithoutEntry::Another)
 }
 
 pub(crate) fn exists(volume: &mut dyn FileSystem, path: &str) -> Result<bool, FsError> {
@@ -330,12 +299,12 @@ impl From<FsError> for BootError {
     }
 }
 
-impl From<KernelError> for BootError {
-    fn from(error: KernelError) -> Self {
+impl From<ProgramError> for BootError {
+    fn from(error: ProgramError) -> Self {
         match error {
-            KernelError::File(error) => BootError::File(error),
-            KernelError::Differs => BootError::Differs,
-            KernelError::NoVersion => BootError::File(FsError::InvalidName),
+            ProgramError::File(error) => BootError::File(error),
+            ProgramError::Differs => BootError::Differs,
+            ProgramError::NoVersion => BootError::File(FsError::InvalidName),
         }
     }
 }
@@ -360,7 +329,7 @@ impl Say for BootError {
 /// `\EFI\BOOT\BOOTX64.EFI` is written only if there is none, or if it is
 /// DuffOS's own.
 pub fn write_boot_files(volume: &mut dyn FileSystem, files: &BootFiles, record: &Record) -> Result<(), BootError> {
-    if !is_same(volume, &volume::kernel_path(&files.version), &files.kernel)? {
+    if !volume::is_same(volume, &volume::kernel_path(&files.version), &files.kernel)? {
         volume::write_kernel(volume, &files.version, &files.kernel)?;
     }
     if volume::read_record(volume).as_ref() != Ok(record) {
@@ -369,57 +338,12 @@ pub fn write_boot_files(volume: &mut dyn FileSystem, files: &BootFiles, record: 
             return Err(BootError::Differs);
         }
     }
-    put(volume, BOOT_MANAGER, &files.manager)?;
-    if without_entry(volume)? != WithoutEntry::Another {
-        match volume.create_dir("/EFI/BOOT") {
-            Ok(()) | Err(FsError::AlreadyExists) => {}
-            Err(error) => return Err(error.into()),
-        }
-        put(volume, WITHOUT_ENTRY, &files.manager)?;
+    volume::write_program(volume, BOOT_MANAGER, &files.manager)?;
+    if volume::without_entry(volume)? != WithoutEntry::Another {
+        volume::write_program(volume, WITHOUT_ENTRY, &files.manager)?;
     }
     // Only now is it certain that nobody needs the others.
     volume::remove_other_kernels(volume, record, &files.version)?;
     volume.sync()?;
     Ok(())
-}
-
-/// Puts a file in its place when it is whole and has been read back.
-pub(crate) fn put(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<(), BootError> {
-    if is_same(volume, path, contents)? {
-        return Ok(());
-    }
-    let new = match path.rfind('.') {
-        Some(end) => [&path[..end], ".new"].concat(),
-        None => [path, ".new"].concat(),
-    };
-    volume.write(&new, contents, WriteMode::Replace)?;
-    volume.sync()?;
-    if !is_same(volume, &new, contents)? {
-        // It is of no use to anybody. If it stays, the next attempt writes over
-        // it.
-        let _ = volume.remove(&new);
-        return Err(BootError::Differs);
-    }
-    volume.replace(&new, path)?;
-    volume.sync()?;
-    Ok(())
-}
-
-/// Whether a file has exactly these contents. `false` if there is none.
-fn is_same(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<bool, FsError> {
-    match volume.metadata(path) {
-        Ok(found) if !found.is_dir && found.size == contents.len() as u64 => {}
-        Ok(_) | Err(FsError::NotFound | FsError::NotAFolder) => return Ok(false),
-        Err(error) => return Err(error),
-    }
-    let mut piece = vec![0; 256 * 1024];
-    let mut at = 0;
-    for expected in contents.chunks(piece.len()) {
-        let read = volume.read_at(path, at, &mut piece[..expected.len()])?;
-        if piece[..read] != *expected {
-            return Ok(false);
-        }
-        at += read as u64;
-    }
-    Ok(true)
 }

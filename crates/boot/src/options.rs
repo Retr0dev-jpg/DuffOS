@@ -88,6 +88,9 @@ pub fn trial_in_load_options(bytes: &[u8], mut take: impl FnMut(&str)) {
 pub struct Options {
     /// The boot manager has started the kernel, so there is a boot record.
     pub manager: bool,
+    /// The version of that boot manager. A newer one that is put in its place is
+    /// known to work once it has started a system.
+    pub by: Option<String>,
     /// See [`Wish::safe`].
     pub safe: bool,
     /// See [`Wish::recovery`].
@@ -183,6 +186,7 @@ impl Options {
             }
             match word.split_once('=') {
                 None if word == "manager" => options.manager = true,
+                Some(("by", version)) => options.by = version_of(version),
                 Some(("trial", version)) => options.trial = version_of(version),
                 Some(("refused", version)) => options.refused = version_of(version),
                 _ => {}
@@ -250,6 +254,9 @@ impl Options {
         if let Some(version) = &self.refused {
             text.push_str(&format!(" refused={version}"));
         }
+        if let Some(version) = &self.by {
+            text.push_str(&format!(" by={version}"));
+        }
         text
     }
 
@@ -277,6 +284,7 @@ mod tests {
     fn full() -> Options {
         Options {
             manager: true,
+            by: Some("0.7.0-rc.1".into()),
             safe: true,
             recovery: true,
             choices: true,
@@ -293,7 +301,8 @@ mod tests {
         let full = full();
         assert_eq!(
             full.text(),
-            "duffos manager safe recovery choices check acpi=off trial=0.7.0 root=A3A2A1A0-A5A4-A7A6-A8A9-AAABACADAEAF refused=0.8.0-beta"
+            "duffos manager safe recovery choices check acpi=off trial=0.7.0 root=A3A2A1A0-A5A4-A7A6-A8A9-AAABACADAEAF refused=0.8.0-beta \
+             by=0.7.0-rc.1"
         );
         for options in [
             Options::default(),
@@ -330,7 +339,7 @@ mod tests {
             "duffos",
             "duffos dance manage SAFE saferoom =safe manager=yes safe=1 =",
             "duffos root= root=6F1C root=/dev/sda1",
-            "duffos trial trial= trial=../.. refused refused=1/2 refused=a_b refused=1234567890123456789012345",
+            "duffos trial trial= trial=../.. refused refused=1/2 by by=x_y refused=a_b refused=1234567890123456789012345",
         ] {
             assert_eq!(Options::parse(text), Some(Options::default()), "{text}");
         }
@@ -424,6 +433,6 @@ mod tests {
         assert_eq!(root, Some(Guid::BASIC_DATA));
         // There is no boot manager because a file says so, and nothing to go
         // back to.
-        assert_eq!(Options::from_file(b"manager trial=0.7.0 refused=0.8.0").text(), "duffos");
+        assert_eq!(Options::from_file(b"manager by=0.7.0 trial=0.7.0 refused=0.8.0").text(), "duffos");
     }
 }
