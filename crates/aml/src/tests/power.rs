@@ -112,6 +112,12 @@ fn what_a_battery_does_not_know_is_not_known() {
     assert_eq!(state(&[3, 30_000, 41_040, 12_000]).state, Charge::Discharging);
     let nearly_empty = state(&[5, 8_000, 0, 9_000]);
     assert_eq!((nearly_empty.state, nearly_empty.critical, nearly_empty.percent), (Charge::Discharging, true, Some(0)));
+    // Many hold more than they say they do when they are new. How full they are goes
+    // by what they hold.
+    let mut generous = GOOD;
+    generous[2] = 60_000;
+    let found = battery(&[("_BIF", bif(generous, NAMES)), ("_BST", list(&numbers(&[1, 8_500, 45_000, 12_000])))]).unwrap();
+    assert_eq!((found.design_mwh, found.full_mwh, found.percent), (Some(57_000), Some(60_000), Some(75)));
     // The numbers that stand for "I do not know", with 32 bits and with 64.
     for nothing in [UNKNOWN, u64::MAX] {
         let found = state(&[1, nothing, nothing, nothing]);

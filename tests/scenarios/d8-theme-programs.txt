@@ -9,7 +9,12 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
+# The line that turns the theme dark stands in the third row, see below.
+line "clear"
+wait-serial "shell? /> " 20
 line "reg set system/appearance/accent = Teal"
+wait-serial "shell? /> " 20
+line "cd /"
 wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-log "window| 2 is told of change 2 in how things are to look: dark, Teal, 100 %, en" 10
@@ -25,7 +30,7 @@ mouse-drag-to 860 484
 # The h of "the" in "print the contents of files". The line that turned the
 # theme dark had the same three letters in this place, and what the prompt
 # drew before it had heard of the change was once lost.
-wait-pixel 848 392 e0e6ea
+wait-pixel 848 360 e0e6ea
 wait-idle
 shot d8-dark-01-prompt
 

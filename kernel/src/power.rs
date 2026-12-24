@@ -406,8 +406,9 @@ fn stop_usb() {
     }
 }
 
-/// Stops listening to the firmware, and looking after the battery. Late, so that whoever presses the button once more
-/// while the system stops finds that in the log.
+/// Stops listening to the firmware, and looking after the battery. Late, so
+/// that whoever presses the button once more while the system stops finds
+/// that in the log.
 fn stop_events() {
     let Some(events::Stopped { count, task_ended }) = events::stop() else {
         return;

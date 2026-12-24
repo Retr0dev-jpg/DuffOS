@@ -77,7 +77,7 @@ impl Place {
         self.now = temperature.ok().flatten();
     }
 
-    /// The limit it is above of, for the log: "41.0 degrees; critical at 100.0".
+    /// How warm it is and when it is too hot, for the log: "41.0 degrees; critical at 100.0".
     fn describe(&self) -> String {
         let degrees = self.now.map_or(String::from("?"), |now| in_degrees(celsius(now)));
         match self.zone.limits.critical {
@@ -86,7 +86,7 @@ impl Place {
         }
     }
 
-    /// Whether it says that it is too hot, once or for the second time.
+    /// Whether it says now that it is too hot. That is only believed when it says so twice.
     fn is_over(&self) -> bool {
         self.now.zip(self.zone.limits.critical).is_some_and(|(now, critical)| now >= critical)
     }

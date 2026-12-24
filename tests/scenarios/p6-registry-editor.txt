@@ -46,7 +46,7 @@ shot p6-registry-editor
 key down
 wait-serial "regedit| system/notifications: 1 value; chosen system/notifications/show = yes (Yes or no, default); keyboard on Folders" 10
 key down
-wait-serial "regedit| system/power: 2 values; chosen system/power/lid = nothing (Text, default); keyboard on Folders" 10
+wait-serial "regedit| system/power: 4 values; chosen system/power/battery percentage = no (Yes or no, default); keyboard on Folders" 10
 key down
 wait-serial "regedit| system/processors: 1 value; chosen system/processors/use = 0 (Number, default); keyboard on Folders" 10
 key down
