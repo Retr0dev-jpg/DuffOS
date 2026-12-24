@@ -13,7 +13,7 @@ use crate::drivers::{framebuffer, serial};
 use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::util::{FixedString, Mib};
-use crate::{VERSION, display, mm, random};
+use crate::{VERSION, display, mm, proof, random};
 
 /// Collects everything that only UEFI boot services can provide, then leaves
 /// the firmware behind.
@@ -39,6 +39,7 @@ pub fn take_over_from_firmware() -> Handoff {
         None => log_warn!("Kernel image location — Loaded Image Protocol unavailable"),
     }
     let (mut said, unread) = origin::ask();
+    proof::prepare(said.load_options());
     log_info!("Secure Boot is {}", said.secure_boot);
     if let Some(status) = unread {
         log_warn!("Options of this start — the firmware cannot read {} ({status:?})", origin::OPTIONS_NAME);
@@ -211,6 +212,9 @@ pub fn report_origin(handoff: &Handoff) {
             start.options.text(),
             start.said_by
         );
+    }
+    if let Some(refused) = &start.options.refused {
+        log_warn!("DuffOS {refused} did not get to the desktop; the computer went back to {VERSION}");
     }
 }
 

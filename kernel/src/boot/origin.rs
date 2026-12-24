@@ -25,7 +25,7 @@ use crate::sync::InitCell;
 
 /// Where a person can say something to a kernel that the firmware has started
 /// by itself: on the volume it was started from.
-const OPTIONS_PATH: &CStr16 = cstr16!("\\DUFFOS\\OPTIONS.TXT");
+pub const OPTIONS_PATH: &CStr16 = cstr16!("\\DUFFOS\\OPTIONS.TXT");
 /// The same path, for the log.
 pub const OPTIONS_NAME: &str = "\\DUFFOS\\OPTIONS.TXT";
 
@@ -242,5 +242,11 @@ impl Answers {
     /// Empty if the firmware does not say.
     pub fn path(&self) -> &[u8] {
         self.path.as_slice()
+    }
+
+    /// What the kernel was started with, for whoever may have to know it before
+    /// [`understand`].
+    pub fn load_options(&self) -> &[u8] {
+        self.load_options.as_slice()
     }
 }

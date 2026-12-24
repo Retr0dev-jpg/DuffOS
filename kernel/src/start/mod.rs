@@ -10,9 +10,12 @@ use crate::boot::{ImageInfo, LiveImage, RsdpLocation};
 use crate::drivers::serial;
 use crate::klog::log_fail;
 use crate::mm::memmap::PhysicalMemoryMap;
+use crate::proof;
 
 pub mod acpi;
 pub mod desktop;
+#[cfg(feature = "fails-at-start")]
+pub mod failure;
 pub mod firmware;
 pub mod memory;
 pub mod processor;
@@ -35,6 +38,10 @@ pub struct Handoff {
 
 /// Stops the boot after a step has failed that the kernel cannot do without.
 fn boot_halt(missing: &str) -> ! {
+    if proof::goes_back_to().is_some() {
+        // The computer goes back to the version before, which gets further.
+        panic!("the start cannot continue without {missing}");
+    }
     log_fail!("Boot — cannot continue without {missing}; system halted");
     if percpu::running_count() > 1 {
         smp::park_others();

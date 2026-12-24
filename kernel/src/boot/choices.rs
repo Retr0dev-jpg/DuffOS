@@ -23,7 +23,9 @@ use uefi::runtime::{self, ResetType, VariableAttributes, VariableVendor};
 use uefi::{CStr16, Status, cstr16};
 
 use super::origin::{Answers, SaidBy};
+use crate::VERSION;
 use crate::klog::{log_info, log_warn};
+use crate::util::FixedString;
 
 /// What the firmware can be asked to do at its next start, and what it was asked.
 const OFFERED: &CStr16 = cstr16!("OsIndicationsSupported");
@@ -57,8 +59,10 @@ pub fn ask(said: &mut Answers, language: Language) {
     for (entry, choice) in entries.iter_mut().zip(choices) {
         *entry = choice.entry(words);
     }
+    let mut title = FixedString::<48>::from("DuffOS ");
+    title.push_str(VERSION);
     let mut frame = Frame {
-        title: concat!("DuffOS ", env!("CARGO_PKG_VERSION")),
+        title: title.as_str(),
         notice: "",
         marked: 0,
         seconds: Some(PATIENCE_SECONDS),

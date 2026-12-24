@@ -72,6 +72,17 @@ impl Wish {
     }
 }
 
+/// Hands `take` the version that the computer goes back to if this start fails, where
+/// it is the first one of a new version: see [`Options::trial`]. Like [`Wish`] for a
+/// kernel without a heap, which can fail as well.
+pub fn trial_in_load_options(bytes: &[u8], mut take: impl FnMut(&str)) {
+    words_for_duffos(path::chars(bytes), |word| {
+        if let Some(version) = word.strip_prefix("trial=").filter(|version| is_version(version)) {
+            take(version);
+        }
+    });
+}
+
 /// What the kernel is told.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Options {
@@ -291,7 +302,11 @@ mod tests {
             full,
         ] {
             assert_eq!(Options::parse(&options.text()).as_ref(), Some(&options));
-            assert_eq!(Options::from_load_options(&bytes_of(&options.load_options())), Some(options));
+            let bytes = bytes_of(&options.load_options());
+            let mut trial = None;
+            trial_in_load_options(&bytes, |version| trial = Some(String::from(version)));
+            assert_eq!(trial, options.trial);
+            assert_eq!(Options::from_load_options(&bytes), Some(options));
         }
         assert_eq!(Options::default().text(), "duffos");
     }

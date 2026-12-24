@@ -15,6 +15,9 @@
 //! start ([`crate::crash`]). That takes a driver, and with it much more of the
 //! kernel than the screen does. If it fails, by a second panic too, the report is on
 //! the screen all the same, and says so.
+//!
+//! That is the end, but for the first start of a new version: then the computer
+//! restarts after a moment, with the version before ([`crate::proof`]).
 
 use core::arch::asm;
 use core::fmt::{self, Write};
@@ -31,9 +34,9 @@ use crate::gui::font::{CELL_H, CELL_W, TextStyle};
 use crate::mm::{image, paging, stacks};
 use crate::sync::{self, HardwareCell};
 use crate::task;
-use crate::time::Deadline;
+use crate::time::{self, Deadline};
 use crate::util::FixedString;
-use crate::{crash, firmware, klog};
+use crate::{VERSION, crash, firmware, klog, power, proof};
 
 /// The number of the processor that is handling a panic, plus one; zero while
 /// none is. There is one panic screen: a second panic, on whichever processor,
@@ -49,6 +52,8 @@ static REPORT: HardwareCell<Report> = HardwareCell::new(Report {
 });
 /// It is complete but for its last lines, and is being saved.
 static SAVING: AtomicBool = AtomicBool::new(false);
+/// The computer is about to restart by itself.
+static LEAVING: AtomicBool = AtomicBool::new(false);
 
 /// How long the other processors are waited for to stop. They stop within
 /// microseconds, unless one is broken.
@@ -58,6 +63,9 @@ const STOP_TIMEOUT_MS: u64 = 100;
 /// firmware that the interrupt cannot get at holds it, or the computer is a virtual one
 /// and its processors do not all have their turn at the same time.
 const LATE_TIMEOUT_MS: u64 = 2_000;
+
+/// How long the report is shown before the computer goes back to the version before.
+const GOING_BACK_SECONDS: u64 = 10;
 
 const BACKGROUND: Color = Color::hex(0x101018);
 const TEXT: Color = Color::hex(0xE0E0E0);
@@ -252,9 +260,15 @@ impl Report {
         }
     }
 
-    /// The last line there is.
+    /// The last lines there are.
     fn say_that_it_is_over(&mut self) {
-        let _ = writeln!(self, "The system is halted. Power the machine off or reset it.");
+        let _ = match proof::goes_back_to() {
+            Some(before) => writeln!(
+                self,
+                "This was the first start of version {VERSION}. The computer restarts in {GOING_BACK_SECONDS} seconds and goes back to {before}."
+            ),
+            None => writeln!(self, "The system is halted. Power the machine off or reset it."),
+        };
     }
 
     fn flush_line(&mut self) {
@@ -443,7 +457,23 @@ fn finish(report: &'static mut Report) -> ! {
         Err(reason) => writeln!(report, "The report could not be saved: {reason}."),
     };
     report.say_that_it_is_over();
-    cpu::halt_forever();
+    halt_or_go_back()
+}
+
+/// What a panic ends with, after everything has been said. The first start of a new
+/// version is over then, and the computer restarts, for which the boot manager has the
+/// version before. Otherwise it stands still: the same would only happen again, and
+/// nobody would ever read what it was.
+fn halt_or_go_back() -> ! {
+    if proof::goes_back_to().is_none() {
+        cpu::halt_forever();
+    }
+    if LEAVING.swap(true, Ordering::SeqCst) {
+        // Something on the way out has failed as well.
+        cpu::triple_fault();
+    }
+    time::delay_us(GOING_BACK_SECONDS * 1_000_000);
+    power::restart_after_panic()
 }
 
 /// Marks the start of panic handling and stops the other processors: what the
@@ -471,7 +501,7 @@ fn enter(what: &str) {
             serial::emergency_write("\n*** ");
             serial::emergency_write(what);
             serial::emergency_write(" while handling a panic; halting ***\n");
-            cpu::halt_forever();
+            halt_or_go_back();
         }
         // Somebody else was first. That one waits for this one to stop.
         Err(_) => stop(),

@@ -15,7 +15,7 @@ use alloc::string::String;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicU8, Ordering};
 
-use duffos_kcore::acpi::{Fadt, SleepType};
+use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
 use crate::acpi::{self, interpreter, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
@@ -27,7 +27,7 @@ use crate::logfile::LogFile;
 use crate::mm::tlb;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, crash, firmware, fs, input, irq, klog, registry, sync, user};
+use crate::{apps, crash, firmware, fs, input, irq, klog, proof, registry, sync, user};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -173,6 +173,8 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
         return;
     }
     stop_programs(desktop_task);
+    // When no program uses the partition that the computer starts from any more.
+    proof::stop();
     // After the programs, whose sockets it closes; before the disks.
     crate::net::stop();
     // While there is a volume to leave a seed on.
@@ -554,12 +556,30 @@ fn power_off(sleep_type: Option<SleepType>) -> ! {
     give_up("Power-off")
 }
 
+/// The register that restarts the machine, and what is to be written into it.
+fn reset_register() -> Option<(&'static GenericAddress, u8)> {
+    let fadt = acpi::get()?.fadt.as_ref()?;
+    Some((fadt.reset_register.as_ref()?, fadt.reset_value))
+}
+
+/// Restarts the computer after a panic, in the same ways as [`reboot`], one after the
+/// other. Nothing is logged, and nobody is waited for: the caller is alone.
+pub fn restart_after_panic() -> ! {
+    if let Some((register, value)) = reset_register()
+        && registers::write8(register, value)
+    {
+        time::delay_us(EFFECT_TIMEOUT_US);
+    }
+    ps2::pulse_reset();
+    if firmware::reset(firmware::Reset::Restart) {
+        time::delay_us(EFFECT_TIMEOUT_US);
+    }
+    cpu::triple_fault()
+}
+
 /// Restarts the computer.
 fn reboot() -> ! {
-    let reset_register = acpi::get()
-        .and_then(|acpi| acpi.fadt.as_ref())
-        .and_then(|fadt| Some((fadt.reset_register.as_ref()?, fadt.reset_value)));
-    match reset_register {
+    match reset_register() {
         _ if passed_over("ACPI reset") => {}
         Some((register, value)) => {
             log_info!("Restarting: writing {value:#04x} to the ACPI reset register");

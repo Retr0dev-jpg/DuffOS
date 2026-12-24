@@ -1,0 +1,79 @@
+//! Test builds only: a new version that does not get to the desktop, in one of the ways
+//! there are. Which one it is the file with the options says (`boot-options` in a
+//! scenario): `fails=die`, `fails=stall`, `fails=panic` or `fails=hang`.
+//!
+//! The version before is not such a build, and passes over the word.
+
+use duffos_bootui::files;
+use uefi::boot;
+
+use crate::arch::cpu;
+use crate::boot::origin::OPTIONS_PATH;
+use crate::klog::log_warn;
+use crate::sync::InitCell;
+
+/// What a start does instead of going on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// The processor gives up before there is a line in the log, as with a kernel that
+    /// was damaged or was made for another computer.
+    Die,
+    /// Nothing happens any more before there is a line in the log, but the firmware
+    /// still looks after the computer.
+    Stall,
+    /// A panic, once the volume of the system is there.
+    Panic,
+    /// The start does not go on from there.
+    Hang,
+}
+
+const WAYS: [(&str, How); 4] = [
+    ("fails=die", How::Die),
+    ("fails=stall", How::Stall),
+    ("fails=panic", How::Panic),
+    ("fails=hang", How::Hang),
+];
+
+static HOW: InitCell<How> = InitCell::new();
+
+/// Finds out how this start is to fail, and does it if that is to be at once.
+pub fn fail_before_the_first_line() {
+    /// The file is a line that a scenario has written.
+    const MOST_BYTES: usize = 256;
+    let mut text = [0; MOST_BYTES];
+    let mut length = 0;
+    let mut take = |piece: &[u8]| {
+        for (into, byte) in text[length..].iter_mut().zip(piece) {
+            *into = *byte;
+            length += 1;
+        }
+    };
+    let read = files::own_volume().map(|volume| files::read_pieces(volume, OPTIONS_PATH, MOST_BYTES, &mut take));
+    let text = str::from_utf8(&text[..length]).unwrap_or_default();
+    let how = WAYS.into_iter().find(|(word, _)| text.split_whitespace().any(|found| found == *word));
+    let (Some(Ok(true)), Some((_, how))) = (read, how) else {
+        return;
+    };
+    let _ = HOW.set(how);
+    match how {
+        How::Die => cpu::triple_fault(),
+        How::Stall => loop {
+            boot::stall(core::time::Duration::from_secs(1));
+        },
+        How::Panic | How::Hang => {}
+    }
+}
+
+/// Fails between the volume of the system and the desktop.
+pub fn fail_before_the_desktop() {
+    match HOW.get() {
+        Some(How::Panic) => panic!("this start was told to fail with a panic"),
+        Some(How::Hang) => {
+            log_warn!("This start was told to go no further");
+            loop {
+                cpu::pause();
+            }
+        }
+        _ => {}
+    }
+}

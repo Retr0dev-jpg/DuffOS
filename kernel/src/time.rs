@@ -213,6 +213,7 @@ pub fn correct_counter(cpu: usize, ahead: i64) {
 }
 
 fn on_tick(_frame: &mut InterruptFrame) {
+    crate::proof::end_failed_trial();
     if percpu::index() != 0 {
         // The time of the running task is up. The clock, and everything that
         // goes by it, is the affair of the first processor.

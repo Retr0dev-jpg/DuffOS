@@ -89,6 +89,12 @@ fixed-places = []
 # Test builds only: uses no more than 640x480 pixels of the screen, to try the
 # desktop on the smallest screen it is meant for.
 small-screen = []
+# Test builds only: says that it is a version later than this one, as the kernel
+# of an update does.
+next-version = []
+# Test builds only: does not get to the desktop if the file with the options on the
+# EFI partition says `fails=` and how (see `src/start/failure.rs`).
+fails-at-start = []
 # Test builds only: opens a File Explorer and a Command Prompt before the
 # desktop shows, as DuffOS did up to 0.4, for the test scenarios that were
 # written while it did. A system for a user starts with no window open.

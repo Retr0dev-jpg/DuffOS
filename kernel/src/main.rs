@@ -19,6 +19,7 @@ mod clipboard;
 mod crash;
 mod display;
 mod drivers;
+mod esp;
 mod firmware;
 mod fs;
 mod gui;
@@ -32,6 +33,7 @@ mod mm;
 mod net;
 mod panic;
 mod power;
+mod proof;
 mod random;
 mod registry;
 mod settings;
@@ -48,7 +50,11 @@ use crate::logfile::LogFile;
 use crate::task::TaskId;
 
 /// Kernel version, taken from the crate manifest.
+#[cfg(not(feature = "next-version"))]
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Test builds only: a version that comes after it, for an update.
+#[cfg(feature = "next-version")]
+pub const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), ".1");
 
 #[uefi::entry]
 fn efi_main() -> uefi::Status {
@@ -58,6 +64,8 @@ fn efi_main() -> uefi::Status {
 /// The boot sequence: its phases, in their order. Each step of a phase logs
 /// its real outcome once it has finished.
 fn kernel_main() -> ! {
+    #[cfg(feature = "fails-at-start")]
+    start::failure::fail_before_the_first_line();
     let handoff = start::firmware::take_over_from_firmware();
     start::processor::set_up_cpu();
     start::memory::set_up_memory(&handoff);
@@ -80,6 +88,11 @@ fn kernel_main() -> ! {
         // What is written to a live medium is gone at the next start.
         random::load_seed();
     }
+    // After the log on the disk and the place for the report of a panic, so that what
+    // is wrong with a new version can be read when it has been left again.
+    proof::start();
+    #[cfg(feature = "fails-at-start")]
+    start::failure::fail_before_the_desktop();
     firmware::start();
     registry::load();
     installer::recover();
@@ -122,7 +135,9 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let volume = fs::tick();
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
-        match ending.then_some(apps::END_POLL_MS).into_iter().chain(volume).chain(log).chain(firmware).min() {
+        let proof = proof::tick();
+        let ending = ending.then_some(apps::END_POLL_MS);
+        match ending.into_iter().chain(volume).chain(log).chain(firmware).chain(proof).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),
         }
