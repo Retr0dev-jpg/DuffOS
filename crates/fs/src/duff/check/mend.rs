@@ -4,16 +4,15 @@
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use super::super::folder::{PLACES, entries, entry, put_entry};
 use super::super::layout::{
-    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, Layout, MAP_BITS, MAP_HEAD, ROOT, empty_block,
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, Layout, MAP_BITS, MAP_HEAD, ROOT, copy_of, empty_block,
 };
 use super::super::maps::{BLOCKS, NODES, fill};
 use super::super::node::{ALL_RIGHTS, Found, Kind, Node};
-use super::super::store::{Change, Part, map_block};
+use super::super::store::{Change, Part, make_map_block};
 use super::super::Duff;
 #[cfg(not(test))]
 use super::super::journal;
@@ -21,6 +20,7 @@ use super::Progress;
 use super::survey::{Survey, Thing};
 use crate::block::BlockDevice;
 use crate::bytes::{put_u32, u32_at};
+use crate::memory::{self, filled};
 use crate::{Access, FsError};
 
 /// How many blocks a repair writes with one record: as many as the log has room
@@ -44,11 +44,11 @@ struct Work {
 }
 
 /// A block of a folder with nothing in it.
-fn empty_folder_block(folder: u32) -> Box<Block> {
-    let mut block = empty_block();
+fn empty_folder_block(folder: u32) -> Result<Box<Block>, FsError> {
+    let mut block = empty_block()?;
     block[4..8].copy_from_slice(b"DFLD");
     put_u32(&mut block[..], 8, folder);
-    block
+    Ok(block)
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -77,14 +77,14 @@ impl<D: BlockDevice> Duff<D> {
         if let Some(recovered) = survey.recovered.and_then(|number| survey.thing(number)).filter(|thing| thing.is_new) {
             let recovered = *recovered;
             let node = self.node_of(survey, &work.change, &recovered)?;
-            self.make_room(&mut work, 1)?;
+            self.make_room(survey, &mut work, 1)?;
             self.store_node(&mut work.change, &node)?;
         }
         // A node and an extent block for each.
-        self.make_room(&mut work, survey.to_extents.len() * 2)?;
-        for number in survey.to_extents.clone() {
-            self.mend_file(survey, &mut work, number)?;
-        }
+        self.make_room(survey, &mut work, survey.to_extents.len() * 2)?;
+        let to_extents = core::mem::take(&mut survey.to_extents);
+        to_extents.iter().try_for_each(|number| self.mend_file(survey, &mut work, *number))?;
+        survey.to_extents = to_extents;
         let count = survey.things.len();
         for index in 0..count {
             progress.at(index as u32 / 2, count as u32);
@@ -102,12 +102,13 @@ impl<D: BlockDevice> Duff<D> {
         for index in 0..survey.nonsense.len() {
             let number = survey.nonsense[index];
             if survey.position(number).is_none() {
-                self.make_room(&mut work, 1)?;
+                self.make_room(survey, &mut work, 1)?;
                 let free = Node::encode_free(number, self.journal.moment(), self.store.id);
                 self.put_node(&mut work.change, number, &free)?;
             }
         }
         self.mend_maps(survey, &mut work)?;
+        survey.most_images = survey.most_images.max(work.change.images.len());
         if for_real && !work.change.images.is_empty() {
             self.commit_any(work.change, None)?;
         }
@@ -116,11 +117,12 @@ impl<D: BlockDevice> Duff<D> {
 
     /// Makes room for so many more blocks. What is there already becomes a
     /// change of its own if there is not enough.
-    fn make_room(&mut self, work: &mut Work, blocks: usize) -> Result<(), FsError> {
+    fn make_room(&mut self, survey: &mut Survey, work: &mut Work, blocks: usize) -> Result<(), FsError> {
         let there = work.change.images.len();
         if there == 0 || there + blocks <= most_images(&self.store.layout) {
             return Ok(());
         }
+        survey.most_images = survey.most_images.max(there);
         let change = core::mem::take(&mut work.change);
         if !work.for_real {
             return Ok(());
@@ -189,7 +191,7 @@ impl<D: BlockDevice> Duff<D> {
         // All of them but the last one were followed to the next.
         let extent_blocks = contents.extent_blocks.len();
         let changed = if thing.is_wrong { extent_blocks.saturating_sub(1) } else { extent_blocks };
-        self.make_room(work, extent_blocks - changed + 1)?;
+        self.make_room(survey, work, extent_blocks - changed + 1)?;
         self.put_contents(&mut work.change, &mut node, &contents, changed)
     }
 
@@ -202,13 +204,13 @@ impl<D: BlockDevice> Duff<D> {
         let (contents, _) = self.contents_until_wrong(&work.change, &node)?;
         let mut blocks = self.folder_blocks_kept(survey, &work.change, number, &contents)?;
         let mut is_changed = thing.is_wrong || thing.is_new || blocks.len() != contents.blocks() as usize;
-        let mut kept = contents.with_only(&blocks);
+        let mut kept = contents.with_only(&blocks)?;
 
         // What is in its blocks, and what is wrong with them.
         let wanted = survey.entries_of(number);
-        let mut is_there = vec![false; wanted.len()];
+        let mut is_there = filled(false, wanted.len())?;
         let mut images: BTreeMap<u32, Box<Block>> = BTreeMap::new();
-        let mut taken = Vec::with_capacity(blocks.len());
+        let mut taken = Vec::new();
         let mut strays = Vec::new();
         let mut damage = None;
         for block in &blocks {
@@ -216,8 +218,8 @@ impl<D: BlockDevice> Duff<D> {
                 Ok(view) => view,
                 Err(FsError::Corrupt(what)) => {
                     damage.get_or_insert(what);
-                    images.insert(*block, empty_folder_block(number));
-                    taken.push(0);
+                    images.insert(*block, empty_folder_block(number)?);
+                    memory::push(&mut taken, 0)?;
                     continue;
                 }
                 Err(error) => return Err(error),
@@ -231,22 +233,22 @@ impl<D: BlockDevice> Duff<D> {
                         right += 1;
                     }
                     _ => {
-                        wrong.push(index);
-                        strays.push(child);
+                        memory::push(&mut wrong, index)?;
+                        memory::push(&mut strays, child)?;
                     }
                 }
             }
             if !wrong.is_empty() || u32_at(view, 12) != right {
                 damage.get_or_insert("a folder leads to what is not in it");
-                let mut image = Box::new(*view);
+                let mut image = copy_of(view)?;
                 wrong.into_iter().for_each(|index| put_entry(&mut image, index, (0, 0)));
                 put_u32(&mut image[..], 12, right);
                 images.insert(*block, image);
             }
-            taken.push(right);
+            memory::push(&mut taken, right)?;
         }
         let missing = wanted.iter().zip(&is_there).filter(|(_, is_there)| !**is_there);
-        let missing: Vec<(u32, u32)> = missing.map(|((_, hash, child), _)| (*hash, *child)).collect();
+        let missing = memory::list(missing.map(|((_, hash, child), _)| (*hash, *child)))?;
         if !missing.is_empty() {
             damage.get_or_insert("something is not in its folder");
         }
@@ -279,16 +281,16 @@ impl<D: BlockDevice> Duff<D> {
             }
             if at == blocks.len() {
                 let block = survey.allocate(&layout)?;
-                images.insert(block, empty_folder_block(number));
-                blocks.push(block);
-                kept.push(block, 1);
-                taken.push(0);
+                images.insert(block, empty_folder_block(number)?);
+                memory::push(&mut blocks, block)?;
+                kept.push(block, 1)?;
+                memory::push(&mut taken, 0)?;
                 is_changed = true;
             }
             let image = match images.get_mut(&blocks[at]) {
                 Some(image) => image,
                 None => {
-                    let copy = Box::new(*self.folder_block(&work.change, number, blocks[at])?);
+                    let copy = copy_of(self.folder_block(&work.change, number, blocks[at])?)?;
                     images.entry(blocks[at]).or_insert(copy)
                 }
             };
@@ -304,24 +306,24 @@ impl<D: BlockDevice> Duff<D> {
             // that is full.
             survey.note("size of a folder");
             let block = survey.allocate(&layout)?;
-            images.insert(block, empty_folder_block(number));
-            blocks.push(block);
-            kept.push(block, 1);
+            images.insert(block, empty_folder_block(number)?);
+            memory::push(&mut blocks, block)?;
+            kept.push(block, 1)?;
             is_changed = true;
         }
 
         if is_changed || thing.is_moved || survey.names.contains_key(&number) {
             for _ in 0..kept.missing_extent_blocks() {
-                kept.extent_blocks.push(survey.allocate(&layout)?);
+                memory::push(&mut kept.extent_blocks, survey.allocate(&layout)?)?;
             }
             node.size = blocks.len() as u64 * BLOCK_BYTES as u64;
-            self.make_room(work, kept.extent_blocks.len() + 1)?;
+            self.make_room(survey, work, kept.extent_blocks.len() + 1)?;
             self.put_contents(&mut work.change, &mut node, &kept, 0)?;
         }
         // Each of them is made again by itself, so they need not come together
         // with the node, nor with each other.
         for (block, image) in images {
-            self.make_room(work, 1)?;
+            self.make_room(survey, work, 1)?;
             work.change.images.insert(block, image);
         }
         Ok(())
@@ -331,7 +333,8 @@ impl<D: BlockDevice> Duff<D> {
     fn mend_maps(&mut self, survey: &mut Survey, work: &mut Work) -> Result<(), FsError> {
         let layout = self.store.layout;
         for index in 0..layout.block_map_blocks {
-            let mut map = map_block(BLOCKS, index, layout.blocks);
+            let mut map = empty_block()?;
+            make_map_block(&mut map, BLOCKS, index, layout.blocks);
             if let Some(used) = survey.used.0.get(&index) {
                 map[MAP_HEAD..].iter_mut().zip(&used[MAP_HEAD..]).for_each(|(map, used)| *map |= used);
             }
@@ -339,7 +342,8 @@ impl<D: BlockDevice> Duff<D> {
         }
         let mut in_use = 0;
         for index in 0..layout.node_map_blocks {
-            let mut map = map_block(NODES, index, layout.nodes);
+            let mut map = empty_block()?;
+            make_map_block(&mut map, NODES, index, layout.nodes);
             if index == 0 {
                 fill(&mut map, 0..1, true);
             }
@@ -364,7 +368,7 @@ impl<D: BlockDevice> Duff<D> {
         let is_right = self.store.view(&work.change, number, Part::Map(which)).map(|there| there[4..] == map[4..]);
         if survey.sound(is_right)? != Some(true) {
             survey.note(if which == BLOCKS { "block map" } else { "node map" });
-            self.make_room(work, 1)?;
+            self.make_room(survey, work, 1)?;
             work.change.images.insert(number, map);
         }
         Ok(())

@@ -18,16 +18,16 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeSet;
-use alloc::vec;
 use alloc::vec::Vec;
 
-use super::layout::{BLOCK_BYTES, Block, Header, Layout, NEEDS_CHECK, VolumeId, empty_block};
-use super::store::{Change, Piece, REQUEST_BYTES, Store};
+use super::layout::{BLOCK_BYTES, Block, Header, Layout, NEEDS_CHECK, VolumeId, copy_of, empty_block};
+use super::store::{Change, Piece, REQUEST_BYTES, Store, room_for_request};
 use super::{Duff, Rule, broken};
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError};
 use crate::bytes::{put_u32, put_u64, u32_at, u64_at};
 use crate::crc::crc32;
+use crate::memory::{self, zeros};
 
 const MARK: &[u8] = b"DJRC";
 const HEAD_BYTES: u64 = 64;
@@ -152,9 +152,9 @@ pub fn most_images_in_log(layout: &Layout) -> usize {
 }
 
 /// The head of a record.
-fn encode_head(journal: &Journal, change: &Change, id: VolumeId, place: u32) -> Vec<u8> {
+fn encode_head(journal: &Journal, change: &Change, id: VolumeId, place: u32) -> Result<Vec<u8>, FsError> {
     let lengths = Lengths::new(change.images.len(), change.pieces.len());
-    let mut head = vec![0u8; lengths.head_blocks as usize * BLOCK_BYTES];
+    let mut head = zeros(lengths.head_blocks as usize * BLOCK_BYTES)?;
     head[4..4 + MARK.len()].copy_from_slice(MARK);
     put_u64(&mut head, 8, journal.epoch);
     put_u32(&mut head, 16, journal.sequence);
@@ -174,7 +174,7 @@ fn encode_head(journal: &Journal, change: &Change, id: VolumeId, place: u32) -> 
     put_u32(&mut head, 24, lengths.images);
     put_u32(&mut head, 28, lengths.pieces);
     id.seal(place, &mut head);
-    head
+    Ok(head)
 }
 
 /// How a place in the log looks where a record would have to be.
@@ -217,19 +217,19 @@ fn head_at<D: BlockDevice>(
     epoch: u64,
     sequence: u32,
     used: u32,
-) -> Result<Option<Head>, BlockError> {
+) -> Result<Option<Head>, FsError> {
     let layout = store.layout;
     let room = layout.log_blocks - used;
     if room == 0 {
         return Ok(None);
     }
     let place = layout.log + used;
-    let mut first = empty_block();
+    let mut first = empty_block()?;
     store.read_blocks(place, &mut first[..])?;
     let Some(lengths) = Lengths::read(&first, epoch, sequence, room) else {
         return Ok(None);
     };
-    let mut head = vec![0u8; lengths.head_blocks as usize * BLOCK_BYTES];
+    let mut head = zeros(lengths.head_blocks as usize * BLOCK_BYTES)?;
     head[..BLOCK_BYTES].copy_from_slice(&first[..]);
     if lengths.head_blocks > 1 {
         store.read_blocks(place + 1, &mut head[BLOCK_BYTES..])?;
@@ -238,31 +238,28 @@ fn head_at<D: BlockDevice>(
         return Ok(None);
     }
     let pieces_at = HEAD_BYTES as usize + lengths.images as usize * 8;
-    let homes: Vec<(u32, u32)> = head[HEAD_BYTES as usize..pieces_at]
-        .as_chunks::<8>()
-        .0
-        .iter()
-        .map(|entry| (u32_at(entry, 0), u32_at(entry, 4)))
-        .collect();
-    let pieces: Vec<Piece> = head[pieces_at..]
-        .as_chunks::<16>()
-        .0
-        .iter()
-        .take(lengths.pieces as usize)
-        .map(|entry| Piece { place: u64_at(entry, 0), bytes: u32_at(entry, 8), sum: u32_at(entry, 12) })
-        .collect();
+    let homes = head[HEAD_BYTES as usize..pieces_at].as_chunks::<8>().0;
+    let homes = memory::list(homes.iter().map(|entry| (u32_at(entry, 0), u32_at(entry, 4))))?;
+    let pieces = head[pieces_at..].as_chunks::<16>().0.iter().take(lengths.pieces as usize);
+    let pieces = memory::list(pieces.map(|entry| Piece {
+        place: u64_at(entry, 0),
+        bytes: u32_at(entry, 8),
+        sum: u32_at(entry, 12),
+    }))?;
     let images = place + lengths.head_blocks;
     Ok(is_possible(&layout, &homes, &pieces).then_some(Head { homes, pieces, lengths, images }))
 }
 
 /// Looks for the record with this epoch and sequence behind `used` blocks of
 /// the log.
-fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, used: u32) -> Result<Found, BlockError> {
+fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, used: u32) -> Result<Found, FsError> {
     let Some(head) = head_at(store, epoch, sequence, used)? else {
         return Ok(Found::Nothing);
     };
-    let mut images = Vec::with_capacity(head.homes.len());
-    let mut buffer = vec![0u8; REQUEST_BYTES.min(head.homes.len() * BLOCK_BYTES)];
+    // One record can be as long as the log.
+    memory::check_room(head.homes.len() * (BLOCK_BYTES + size_of::<(u32, Box<Block>)>()))?;
+    let mut images = Vec::new();
+    let mut buffer = zeros(REQUEST_BYTES.min(head.homes.len() * BLOCK_BYTES))?;
     let mut number = head.images;
     for homes in head.homes.chunks(REQUEST_BYTES / BLOCK_BYTES) {
         let buffer = &mut buffer[..homes.len() * BLOCK_BYTES];
@@ -272,7 +269,7 @@ fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, us
             if crc32(image) != *sum && !broken(Rule::SumsOfImages) {
                 return Ok(Found::Part);
             }
-            images.push((*home, Box::new(*image)));
+            memory::push(&mut images, (*home, copy_of(image)?))?;
         }
     }
     for piece in &head.pieces {
@@ -286,9 +283,9 @@ fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, us
 /// The highest epoch of all records whose head is in the log, and whether all of
 /// the log could be read. A record is only written when the header of its epoch
 /// has arrived, so that epoch has begun even if its header is lost.
-fn epoch_of_log<D: BlockDevice>(store: &mut Store<D>) -> (u64, bool) {
+fn epoch_of_log<D: BlockDevice>(store: &mut Store<D>) -> Result<(u64, bool), FsError> {
     let (mut highest, mut is_all) = (0, true);
-    let mut block = empty_block();
+    let mut block = empty_block()?;
     for used in 0..store.layout.log_blocks {
         if store.read_blocks(store.layout.log + used, &mut block[..]).is_err() {
             is_all = false;
@@ -302,11 +299,12 @@ fn epoch_of_log<D: BlockDevice>(store: &mut Store<D>) -> (u64, bool) {
             match head_at(store, epoch, sequence, used) {
                 Ok(Some(_)) => highest = epoch,
                 Ok(None) => {}
-                Err(_) => is_all = false,
+                Err(FsError::Disk(_)) => is_all = false,
+                Err(error) => return Err(error),
             }
         }
     }
-    (highest, is_all)
+    Ok((highest, is_all))
 }
 
 /// Finds out which epoch counts and what is in the log. The blocks of all
@@ -320,7 +318,7 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
     let mut trouble = None;
     let mut headers = [None; 2];
     for (header, number) in headers.iter_mut().zip([1, 2]) {
-        let mut block = empty_block();
+        let mut block = empty_block()?;
         match store.read_blocks(number, &mut block[..]) {
             Ok(()) => *header = Header::parse(&block, number, store.id),
             Err(error) => trouble = Some(error),
@@ -336,7 +334,7 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
     let mut is_certain = true;
     if is_missing.contains(&true) {
         // The header that is missing may be the one that counted.
-        let (epoch, is_all) = epoch_of_log(store);
+        let (epoch, is_all) = epoch_of_log(store)?;
         (header.epoch, is_certain) = (header.epoch.max(epoch), is_all);
     }
     // The next header goes to one of the two places and the one after it to the
@@ -376,16 +374,18 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
             }
             // One that is there in part was being written when the power went.
             Ok(Found::Part | Found::Nothing) => break,
-            Err(error) => {
+            Err(FsError::Disk(error)) => {
                 trouble = Some(error);
                 break;
             }
+            // That says nothing about what is there.
+            Err(error) => return Err(error),
         }
     }
     if journal.sequence == 0 && trouble.is_none() {
         // The power may have gone just when the log was emptied, so that a record
         // of the epoch before is still there. Or one was being written.
-        let mut first = empty_block();
+        let mut first = empty_block()?;
         let is_left = store.read_blocks(store.layout.log, &mut first[..]).is_ok() && first[4..].starts_with(MARK);
         journal.headers_wait = journal.headers_wait.max(u32::from(is_left));
     }
@@ -504,11 +504,14 @@ impl<D: BlockDevice> Duff<D> {
         if self.journal.state != State::Open || self.journal.used + blocks > self.store.layout.log_blocks {
             self.empty_log()?;
         }
-        if self.write_record(&change).is_err() {
-            // Perhaps it is only this place. The log begins again at its first
-            // block when it was emptied.
-            self.empty_log()?;
-            self.write_record(&change)?;
+        match self.write_record(&change) {
+            Err(FsError::Disk(_)) => {
+                // Perhaps it is only this place. The log begins again at its first
+                // block when it was emptied.
+                self.empty_log()?;
+                self.write_record(&change)?;
+            }
+            result => result?,
         }
 
         // From here on it has happened.
@@ -527,15 +530,17 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
-    /// Writes a record behind the last one.
-    fn write_record(&mut self, change: &Change) -> Result<(), BlockError> {
+    /// Writes a record behind the last one. Without the memory for it nothing has
+    /// happened.
+    fn write_record(&mut self, change: &Change) -> Result<(), FsError> {
         let place = self.store.layout.log + self.journal.used;
-        let mut request = encode_head(&self.journal, change, self.store.id, place);
+        let mut request = encode_head(&self.journal, change, self.store.id, place)?;
+        let most = room_for_request(&mut request)?;
         let mut number = place;
         // If this fails nobody knows what is there now, and nothing may follow.
         self.journal.state = State::Closed;
         for image in change.images.values() {
-            if request.len() >= REQUEST_BYTES {
+            if request.len() >= most {
                 self.store.write_blocks(number, &request)?;
                 number += (request.len() / BLOCK_BYTES) as u32;
                 request.clear();
@@ -573,11 +578,11 @@ impl<D: BlockDevice> Duff<D> {
     /// synced. The new one has the blocks as they are now and no checksums of
     /// contents: those the disk may have lost as well, and a record that does
     /// not count for that would be of no use.
-    fn mend_log(&mut self) -> Result<(), BlockError> {
+    fn mend_log(&mut self) -> Result<(), FsError> {
         // The old second record may still be there, and it would follow the new
         // one if that ends where the old first one did.
         if let Some(second_at) = self.journal.doubt.second_at.filter(|_| !broken(Rule::Clearing)) {
-            self.store.write_blocks(self.store.layout.log + second_at, &empty_block()[..])?;
+            self.store.write_blocks(self.store.layout.log + second_at, &empty_block()?[..])?;
             self.store.flush()?;
         }
         (self.journal.sequence, self.journal.used) = (self.journal.doubt.first, self.journal.doubt.at);
@@ -601,10 +606,10 @@ impl<D: BlockDevice> Duff<D> {
     /// cut or other, and what is behind it with it.
     pub(super) fn heal_log(&mut self) -> Result<(), FsError> {
         let layout = self.store.layout;
-        let mut block = empty_block();
+        let (mut block, zeros) = (empty_block()?, empty_block()?);
         for number in layout.log..layout.log + layout.log_blocks {
             if self.store.read_blocks(number, &mut block[..]).is_err() {
-                self.store.write_blocks(number, &empty_block()[..])?;
+                self.store.write_blocks(number, &zeros[..])?;
             }
         }
         if self.store.is_unsynced() {
@@ -634,6 +639,7 @@ impl<D: BlockDevice> Duff<D> {
             return Err(refusal);
         }
         let epoch = self.journal.epoch.checked_add(1).ok_or(FsError::Corrupt("journal header"))?;
+        let mut block = empty_block()?;
         if matches!(self.journal.state, State::Open | State::Closed) {
             // What was found in the log when the volume was opened may only be
             // in the cache of the disk, if it had power all the time.
@@ -656,9 +662,11 @@ impl<D: BlockDevice> Duff<D> {
         if self.journal.state == State::Old {
             self.journal.state = State::Emptied;
         }
-        self.store.write_blocks(Header::place(header.epoch), &header.encode(self.store.id)[..])?;
+        header.encode(self.store.id, &mut block);
+        self.store.write_blocks(Header::place(header.epoch), &block[..])?;
         if !broken(Rule::FirstBlock) {
-            self.store.write_blocks(self.store.layout.log, &empty_block()[..])?;
+            block.fill(0);
+            self.store.write_blocks(self.store.layout.log, &block[..])?;
         }
         self.store.flush()?;
         self.journal = Journal {

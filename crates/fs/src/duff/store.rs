@@ -8,15 +8,17 @@
 
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::vec;
 use alloc::vec::Vec;
 
+use super::layout::{
+    BLOCK_BYTES, BLOCK_SECTORS, Block, Layout, MAP_BITS, NODES_IN_BLOCK, VolumeId, block_in, copy_of, empty_block,
+};
 use super::maps::BLOCKS;
-use super::layout::{BLOCK_BYTES, BLOCK_SECTORS, Block, Layout, MAP_BITS, NODES_IN_BLOCK, VolumeId, empty_block};
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::bytes::{put_u32, u32_at};
 use crate::crc::Crc32;
+use crate::memory::zeros;
 
 /// How many blocks that are at home are kept: 4 MiB.
 const MOST_AT_HOME: usize = 1024;
@@ -26,6 +28,19 @@ const NODE_BLOCKS_AT_ONCE: u32 = 8;
 /// The most that is asked of the disk with one request where the bytes have to
 /// be put together in memory.
 pub const REQUEST_BYTES: usize = 64 * 1024;
+
+/// Makes room behind what there is of a request, for whole blocks that are put
+/// together there. Says how long the request may become before it is written.
+///
+/// Without the memory for as much as that the blocks go to the disk one by one, in
+/// the room there is for one: bringing them there is what sets memory free.
+pub fn room_for_request(request: &mut Vec<u8>) -> Result<usize, FsError> {
+    if request.try_reserve_exact(REQUEST_BYTES).is_ok() {
+        return Ok(REQUEST_BYTES);
+    }
+    request.try_reserve_exact(BLOCK_BYTES.saturating_sub(request.len()))?;
+    Ok(BLOCK_BYTES)
+}
 
 /// What a block is meant to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,8 +177,13 @@ impl<D: BlockDevice> Store<D> {
         (self.device.native_sector_bytes() as usize).clamp(SECTOR_SIZE, BLOCK_BYTES)
     }
 
+    /// Reads sectors, with nothing between the disk and `buffer`.
+    pub fn read_sectors(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        self.device.read(lba, buffer)
+    }
+
     /// Reads bytes at any place of the volume.
-    pub fn read_bytes(&mut self, mut place: u64, mut buffer: &mut [u8]) -> Result<(), BlockError> {
+    pub fn read_bytes(&mut self, mut place: u64, mut buffer: &mut [u8]) -> Result<(), FsError> {
         let unit = self.unit();
         while !buffer.is_empty() {
             let skip = (place % unit as u64) as usize;
@@ -174,7 +194,7 @@ impl<D: BlockDevice> Store<D> {
             } else {
                 // One request for the whole of it, with what is around it.
                 let taken = buffer.len().min(REQUEST_BYTES - skip);
-                let mut around = vec![0u8; (skip + taken).next_multiple_of(unit)];
+                let mut around = zeros((skip + taken).next_multiple_of(unit))?;
                 self.device.read((place - skip as u64) / SECTOR_SIZE as u64, &mut around)?;
                 buffer[..taken].copy_from_slice(&around[skip..skip + taken]);
                 taken
@@ -186,11 +206,11 @@ impl<D: BlockDevice> Store<D> {
     }
 
     /// The CRC-32 of bytes on the disk.
-    pub fn sum_of(&mut self, place: u64, bytes: u32) -> Result<u32, BlockError> {
+    pub fn sum_of(&mut self, place: u64, bytes: u32) -> Result<u32, FsError> {
         let mut crc = Crc32::new();
         let end = place + bytes as u64;
         let mut at = place;
-        let mut buffer = vec![0u8; (bytes as usize).min(REQUEST_BYTES)];
+        let mut buffer = zeros((bytes as usize).min(REQUEST_BYTES))?;
         while at < end {
             // From the second request on they begin with a block.
             let length = (REQUEST_BYTES as u64 - at % BLOCK_BYTES as u64).min(end - at) as usize;
@@ -215,7 +235,7 @@ impl<D: BlockDevice> Store<D> {
         if matches!(part, Part::Extents | Part::Folder) && !self.layout.is_data(number, 1) {
             return Err(FsError::Corrupt("a block that is not on the volume"));
         }
-        let mut block = empty_block();
+        let mut block = empty_block()?;
         self.read_blocks(number, &mut block[..])?;
         if !self.id.is_whole(number, &block[..]) {
             return Err(part.damaged());
@@ -230,17 +250,19 @@ impl<D: BlockDevice> Store<D> {
         let table = self.layout.node_blocks();
         let first = number - (number - table.start) % NODE_BLOCKS_AT_ONCE;
         let count = (table.end - first).min(NODE_BLOCKS_AT_ONCE);
-        let mut buffer = vec![0u8; count as usize * BLOCK_BYTES];
-        if self.read_blocks(first, &mut buffer).is_err() {
-            // It may be one of the others that cannot be read.
-            let mut block = empty_block();
+        let buffer = zeros(count as usize * BLOCK_BYTES).ok();
+        let buffer = buffer.and_then(|mut buffer| self.read_blocks(first, &mut buffer).is_ok().then_some(buffer));
+        let Some(buffer) = buffer else {
+            // It may be one of the others that cannot be read, or that there is no
+            // memory for.
+            let mut block = empty_block()?;
             self.read_blocks(number, &mut block[..])?;
             self.keep(number, block, false);
             return Ok(());
-        }
+        };
         for (number, block) in (first..).zip(buffer.as_chunks::<BLOCK_BYTES>().0) {
             if !self.kept.contains_key(&number) {
-                self.keep(number, Box::new(*block), false);
+                self.keep(number, copy_of(block)?, false);
             }
         }
         Ok(())
@@ -252,21 +274,30 @@ impl<D: BlockDevice> Store<D> {
         self.forget(number);
         if !away {
             if self.at_home >= MOST_AT_HOME {
-                self.make_room();
+                self.make_room(MOST_AT_HOME / 4 * 3);
             }
             self.at_home += 1;
         }
         self.kept.insert(number, Kept { block, away, used: self.clock });
     }
 
-    /// Drops the quarter of the blocks at home that nobody has asked for the
-    /// longest.
-    fn make_room(&mut self) {
-        let mut used: Vec<u64> = self.kept.values().filter(|kept| !kept.away).map(|kept| kept.used).collect();
-        let quarter = used.len() / 4;
-        let (_, limit, _) = used.select_nth_unstable(quarter);
-        let limit = *limit;
-        self.kept.retain(|_, kept| kept.away || kept.used >= limit);
+    /// Drops blocks that are at home until no more than `stay` of them are left:
+    /// those that nobody has asked for the longest. It takes no memory, for the want
+    /// of that can be the reason.
+    pub fn make_room(&mut self, stay: usize) {
+        let too_many = self.at_home.saturating_sub(stay);
+        if too_many == 0 {
+            return;
+        }
+        // No two blocks were asked for at the same moment. So there is one before
+        // which that was so for as many as have to go, and halving finds it.
+        let (mut early, mut late) = (0, self.clock + 1);
+        while late - early > 1 {
+            let middle = early + (late - early) / 2;
+            let older = self.kept.values().filter(|kept| !kept.away && kept.used < middle).count();
+            *if older < too_many { &mut early } else { &mut late } = middle;
+        }
+        self.kept.retain(|_, kept| kept.away || kept.used >= late);
         self.at_home = self.kept.values().filter(|kept| !kept.away).count();
     }
 
@@ -293,9 +324,15 @@ impl<D: BlockDevice> Store<D> {
         }
     }
 
-    /// A block that the journal has and its place on the disk does not have yet.
+    /// A block that is away: the journal has it, and its place on the disk does not
+    /// have it yet.
     pub fn away(&self, number: u32) -> Option<&Block> {
         self.kept.get(&number).filter(|kept| kept.away).map(|kept| &*kept.block)
+    }
+
+    /// Whether any block is.
+    pub fn is_any_away(&self) -> bool {
+        self.at_home < self.kept.len()
     }
 
     /// Takes those of these blocks that are away out of memory. Some may not be
@@ -316,13 +353,13 @@ impl<D: BlockDevice> Store<D> {
 
     /// Writes everything that is away to its place. It stays away until
     /// [`Self::all_at_home`] is called.
-    pub fn bring_home(&mut self) -> Result<(), BlockError> {
+    pub fn bring_home(&mut self) -> Result<(), FsError> {
         let mut request = Vec::new();
-        let mut first = 0;
-        let away: Vec<u32> = self.kept.iter().filter(|(_, kept)| kept.away).map(|(number, _)| *number).collect();
-        for number in away {
+        let most = room_for_request(&mut request)?;
+        let (mut first, mut next) = (0, 0);
+        while let Some(number) = self.kept.range(next..).find(|(_, kept)| kept.away).map(|(number, _)| *number) {
             let end = first + (request.len() / BLOCK_BYTES) as u32;
-            if number != end || request.len() >= REQUEST_BYTES {
+            if number != end || request.len() >= most {
                 if !request.is_empty() {
                     self.write_blocks(first, &request)?;
                     request.clear();
@@ -330,17 +367,19 @@ impl<D: BlockDevice> Store<D> {
                 first = number;
             }
             request.extend_from_slice(&self.kept[&number].block[..]);
+            next = number + 1;
         }
-        if request.is_empty() { Ok(()) } else { self.write_blocks(first, &request) }
+        if !request.is_empty() {
+            self.write_blocks(first, &request)?;
+        }
+        Ok(())
     }
 
     /// Everything that was away has arrived for good.
     pub fn all_at_home(&mut self) {
         self.kept.values_mut().for_each(|kept| kept.away = false);
         self.at_home = self.kept.len();
-        while self.at_home > MOST_AT_HOME {
-            self.make_room();
-        }
+        self.make_room(MOST_AT_HOME);
     }
 
     /// A block as it is after `change`.
@@ -362,7 +401,7 @@ impl<D: BlockDevice> Store<D> {
     /// The same block, to be changed.
     pub fn image<'c>(&mut self, change: &'c mut Change, number: u32, part: Part) -> Result<&'c mut Block, FsError> {
         if !change.images.contains_key(&number) {
-            let copy = Box::new(*self.view(change, number, part)?);
+            let copy = copy_of(self.view(change, number, part)?)?;
             change.images.insert(number, copy);
         }
         let image = change.images.get_mut(&number).ok_or(part.damaged())?;
@@ -371,11 +410,11 @@ impl<D: BlockDevice> Store<D> {
     }
 
     /// A block that was free until now, with nothing in it but its mark.
-    pub fn new_image<'c>(&self, change: &'c mut Change, number: u32, part: Part) -> &'c mut Block {
-        let image = change.images.entry(number).or_insert_with(empty_block);
+    pub fn new_image<'c>(&self, change: &'c mut Change, number: u32, part: Part) -> Result<&'c mut Block, FsError> {
+        let image = block_in(&mut change.images, number)?;
         image.fill(0);
         image[4..4 + part.mark().len()].copy_from_slice(part.mark());
-        image
+        Ok(image)
     }
 
     /// Puts the sums into the images of a change. Nodes have theirs already.
@@ -402,16 +441,15 @@ fn check_part(block: &Block, part: Part, number: u32, layout: &Layout) -> Result
     if right { Ok(()) } else { Err(part.damaged()) }
 }
 
-/// A block of a map with nothing in use. The bits behind the last of `count`
-/// are set, for they stand for nothing.
-pub fn map_block(which: usize, index: u32, count: u32) -> Box<Block> {
-    let mut block = empty_block();
+/// Makes a block of a map of a block, with nothing in use. The bits behind the last
+/// of `count` are set, for they stand for nothing.
+pub fn make_map_block(block: &mut Block, which: usize, index: u32, count: u32) {
+    block.fill(0);
     block[4..8].copy_from_slice(b"DMAP");
-    put_u32(&mut block[..], 8, index);
-    put_u32(&mut block[..], 12, which as u32);
+    put_u32(block, 8, index);
+    put_u32(block, 12, which as u32);
     let there = count.saturating_sub(index * MAP_BITS).min(MAP_BITS);
-    super::maps::fill(&mut block, there..MAP_BITS, true);
-    block
+    super::maps::fill(block, there..MAP_BITS, true);
 }
 
 const _: () = assert!(MAP_BITS.is_multiple_of(64) && NODES_IN_BLOCK == 8);

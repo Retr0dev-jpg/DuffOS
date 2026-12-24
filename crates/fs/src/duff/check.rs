@@ -37,11 +37,12 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::layout::{ATTIC, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
-use super::store::Memory;
+use super::layout::{ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
+use super::store::{Memory, REQUEST_BYTES};
 use super::{Duff, journal};
 use crate::FsError;
 use crate::block::BlockDevice;
+use crate::memory;
 use crate::path::{self, SEPARATOR};
 use survey::Survey;
 
@@ -126,9 +127,11 @@ impl<D: BlockDevice> Duff<D> {
     /// not be saved is in the report.
     ///
     /// An error means that nothing was repaired: the disk could not read
-    /// something, or there is no room for what has to be made again. Only if the
-    /// disk stops taking writes in the middle is a part of it done. The volume
-    /// says so then, and the next repair does the rest.
+    /// something, there is no room for what has to be made again, or no memory for
+    /// finding out what that is. Only if the disk stops taking writes in the middle
+    /// is a part of it done, or if somebody else takes the memory that was there
+    /// before the first of them. The volume says so then, and the next repair does the
+    /// rest.
     pub fn check(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<DuffReport, FsError> {
         if let Some(refusal @ FsError::Unsupported(_)) = self.read_only.filter(|_| repair) {
             return Err(refusal);
@@ -170,6 +173,8 @@ impl<D: BlockDevice> Duff<D> {
         }
 
         if report.damage.is_some() || was_frozen {
+            // As much as the longest record takes, and a request beside it.
+            memory::check_room(survey.most_images * (BLOCK_BYTES + size_of::<(u32, Box<Block>)>()) + REQUEST_BYTES)?;
             // From here on the volume is written to, by nobody else.
             self.read_only = Some(FsError::Corrupt("the volume needs a check"));
             self.frozen = false;
@@ -196,7 +201,7 @@ impl<D: BlockDevice> Duff<D> {
     fn compare_superblocks(&mut self) -> Result<(), FsError> {
         let last = self.store.layout.blocks - 1;
         let mut read = |number: u32| -> Result<Option<Box<Block>>, FsError> {
-            let mut block = empty_block();
+            let mut block = empty_block()?;
             self.store.read_blocks(number, &mut block[..])?;
             let is_right = Superblock::parse(&block, number, self.store.layout.blocks as u64).is_ok();
             Ok(is_right.then_some(block))
@@ -242,6 +247,9 @@ impl<D: BlockDevice> Duff<D> {
 
     /// Everything is in order: the volume says so and can be changed again.
     fn end_repair(&mut self) -> Result<(), FsError> {
+        // Without the memory for this nobody may change anything: a place would be given
+        // out that is not free.
+        self.count_free()?;
         let before = (self.journal.flags, self.journal.last_check);
         (self.journal.flags, self.journal.last_check) = (0, self.now());
         if let Err(error) = self.empty_log() {
@@ -250,8 +258,6 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.read_only = None;
         self.last_file = None;
-        let counted = self.count_free();
-        self.noted(counted)?;
         self.attic_waits = true;
         self.finish_removal();
         Ok(())
@@ -320,19 +326,19 @@ impl<D: BlockDevice> Duff<D> {
         if there >= MOST_PATHS || survey.has_no_room {
             return Ok(None);
         }
-        let mut names = Vec::new();
+        let mut names: Vec<String> = Vec::new();
         let (mut at, mut bytes) = (number, 0);
         while at != ROOT {
             let Some(thing) = survey.thing(at).filter(|thing| thing.parent != ATTIC) else {
                 return Ok(None);
             };
             if bytes > MOST_PATH_BYTES {
-                names.push("...".into());
+                memory::push(&mut names, "...".into())?;
                 break;
             }
             let name = self.name_of(survey, at)?;
             bytes += name.len();
-            names.push(name);
+            memory::push(&mut names, name)?;
             at = thing.parent;
         }
         let mut path = String::new();

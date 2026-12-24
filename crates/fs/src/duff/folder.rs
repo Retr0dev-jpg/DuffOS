@@ -73,8 +73,8 @@ impl<D: BlockDevice> Duff<D> {
             return Err(FsError::Corrupt("size of a folder"));
         }
         let contents = self.contents(change, folder)?;
-        let mut blocks: Vec<u32> = contents.each_block().collect();
-        let mut sorted = blocks.clone();
+        let mut blocks = memory::list(contents.each_block())?;
+        let mut sorted = memory::list(contents.each_block())?;
         sorted.sort_unstable();
         // Nobody writes a folder with a block that is in it twice, unless it is to look
         // as if there were more in it than there is.
@@ -129,11 +129,8 @@ impl<D: BlockDevice> Duff<D> {
                 }
                 Err(error) => return Err(error),
             };
-            let with_hash: Vec<(usize, u32)> = entries(view)
-                .filter(|(_, (hash, _))| *hash == wanted)
-                .map(|(index, (_, node))| (index, node))
-                .collect();
-            for (index, number) in with_hash {
+            let with_hash = entries(view).filter(|(_, (hash, _))| *hash == wanted);
+            for (index, (_, number)) in memory::list(with_hash)? {
                 let node = self.child(change, folder.number, number)?;
                 if names_equal(&node.name, name) {
                     return Ok(Some((Place { block, index }, node)));
@@ -152,8 +149,8 @@ impl<D: BlockDevice> Duff<D> {
         let mut children = Vec::new();
         let mut seen = BTreeSet::new();
         for block in self.folder_blocks(&none, folder)? {
-            let numbers: Vec<u32> = match self.folder_block(&none, folder.number, block) {
-                Ok(view) => entries(view).map(|(_, (_, node))| node).collect(),
+            let numbers = match self.folder_block(&none, folder.number, block) {
+                Ok(view) => memory::list(entries(view).map(|(_, (_, node))| node))?,
                 Err(FsError::Corrupt(_)) if is_known => continue,
                 Err(error) => return Err(error),
             };
@@ -167,7 +164,7 @@ impl<D: BlockDevice> Duff<D> {
                     return Err(FsError::Corrupt("a folder leads to something twice"));
                 }
                 match self.child(&none, folder.number, number) {
-                    Ok(child) => children.push(describe(&child)),
+                    Ok(child) => memory::push(&mut children, describe(&child))?,
                     Err(FsError::Corrupt(_)) if is_known => {}
                     Err(error) => return Err(error),
                 }
@@ -205,11 +202,11 @@ impl<D: BlockDevice> Duff<D> {
         let mut contents = self.contents(change, &folder)?;
         let goal = contents.goal();
         let block = self.allocate(change, goal, 1)?[0].0;
-        let image = self.store.new_image(change, block, Part::Folder);
+        let image = self.store.new_image(change, block, Part::Folder)?;
         put_u32(image, 8, folder.number);
         put_new(image, 0, new);
         folder.size += BLOCK_BYTES as u64;
-        let from = contents.push(block, 1);
+        let from = contents.push(block, 1)?;
         self.store_contents(change, &mut folder, &mut contents, from)
     }
 

@@ -11,6 +11,7 @@ use super::maps::by_map_block;
 use super::store::{Change, Part};
 use crate::block::BlockDevice;
 use crate::bytes::{put_u16, put_u32, put_u64, u16_at, u32_at, u64_at};
+use crate::memory;
 use crate::name::validate;
 use crate::{Access, FsError};
 
@@ -101,7 +102,7 @@ impl Node {
         put_u32(&mut raw, 52, self.extents);
         raw[56] = self.in_node() as u8;
         raw[57] = self.name.len() as u8;
-        put_extents(&mut raw[EXTENTS_AT..], &self.first_extents[..self.in_node()]);
+        put_extents(&mut raw[EXTENTS_AT..], self.first_extents[..self.in_node()].iter().copied());
         raw[NAME_AT..NAME_AT + self.name.len()].copy_from_slice(self.name.as_bytes());
         id.seal(self.number, &mut raw);
         raw
@@ -175,10 +176,10 @@ impl Found {
     }
 }
 
-fn put_extents(raw: &mut [u8], extents: &[Extent]) {
-    for (index, (start, blocks)) in extents.iter().enumerate() {
-        put_u32(raw, index * 8, *start);
-        put_u32(raw, index * 8 + 4, *blocks);
+fn put_extents(raw: &mut [u8], extents: impl Iterator<Item = Extent>) {
+    for (index, (start, blocks)) in extents.enumerate() {
+        put_u32(raw, index * 8, start);
+        put_u32(raw, index * 8 + 4, blocks);
     }
 }
 
@@ -216,16 +217,16 @@ impl Contents {
     /// If all of them are kept nothing changes at all. The list can have extents
     /// that are neighbours: to make one of them could take one extent block less,
     /// and whoever does not write the list anew still has it.
-    pub fn with_only(self, blocks: &[u32]) -> Self {
+    pub fn with_only(self, blocks: &[u32]) -> Result<Self, FsError> {
         if blocks.len() == self.blocks() as usize {
-            return self;
+            return Ok(self);
         }
         let mut kept = Self { runs: Vec::new(), extent_blocks: self.extent_blocks };
         for block in blocks {
-            kept.push(*block, 1);
+            kept.push(*block, 1)?;
         }
         kept.truncate(blocks.len() as u32);
-        kept
+        Ok(kept)
     }
 
     /// All blocks, in their order.
@@ -244,13 +245,13 @@ impl Contents {
     }
 
     /// Adds blocks at the end. Returns the index of the run they are in.
-    pub fn push(&mut self, start: u32, blocks: u32) -> usize {
+    pub fn push(&mut self, start: u32, blocks: u32) -> Result<usize, FsError> {
         let at = self.blocks();
         match self.runs.last_mut() {
             Some(last) if last.start + last.blocks == start => last.blocks += blocks,
-            _ => self.runs.push(Run { at, start, blocks }),
+            _ => memory::push(&mut self.runs, Run { at, start, blocks })?,
         }
-        self.runs.len() - 1
+        Ok(self.runs.len() - 1)
     }
 
     /// Takes blocks away at the end, no more than the last run has.
@@ -294,11 +295,16 @@ impl Contents {
             .take_while(|(_, bytes)| *bytes > 0)
     }
 
-    /// The blocks of the block map that say something about these contents.
-    fn map_blocks(&self) -> BTreeSet<u32> {
+    /// Whether no more than `most` blocks of the block map say something about these
+    /// contents.
+    fn is_in_few_map_blocks(&self, most: usize) -> bool {
         let runs = self.runs.iter().map(|run| (run.start, run.blocks));
         let all = runs.chain(self.extent_blocks.iter().map(|block| (*block, 1)));
-        all.flat_map(|(start, blocks)| by_map_block(start, blocks).map(|(index, _)| index)).collect()
+        let mut seen = BTreeSet::new();
+        all.flat_map(|(start, blocks)| by_map_block(start, blocks)).all(|(index, _)| {
+            seen.insert(index);
+            seen.len() <= most
+        })
     }
 }
 
@@ -388,8 +394,7 @@ impl<D: BlockDevice> Duff<D> {
             let there = blocks.min(most - at);
             if there > 0 {
                 // There may be as many as there is room for on the disk.
-                contents.runs.try_reserve(1).map_err(|_| FsError::NoMemory)?;
-                contents.runs.push(Run { at, start, blocks: there });
+                memory::push(&mut contents.runs, Run { at, start, blocks: there })?;
             }
             if there == blocks { Ok(()) } else { Err(wrong) }
         };
@@ -404,7 +409,7 @@ impl<D: BlockDevice> Duff<D> {
             if u32_at(block, 8) != node.number || u32_at(block, 12) as usize != index || count != left.min(IN_BLOCK) {
                 return Err(wrong);
             }
-            contents.extent_blocks.push(next);
+            memory::push(&mut contents.extent_blocks, next)?;
             for extent in extents_in(&block[BLOCK_EXTENTS_AT..]).take(count) {
                 add(contents, extent)?;
             }
@@ -440,7 +445,7 @@ impl<D: BlockDevice> Duff<D> {
         }
         let first_new = contents.extent_blocks.len();
         let new = self.allocate(change, None, (needed - first_new) as u32)?;
-        contents.extent_blocks.extend(new.iter().flat_map(|(start, blocks)| *start..start + blocks));
+        memory::add(&mut contents.extent_blocks, new.iter().flat_map(|(start, blocks)| *start..start + blocks))?;
         self.put_contents(change, node, contents, changed)
     }
 
@@ -454,14 +459,13 @@ impl<D: BlockDevice> Duff<D> {
         changed: usize,
     ) -> Result<(), FsError> {
         for index in changed..contents.extent_blocks.len() {
-            let image: &mut Block = self.store.new_image(change, contents.extent_blocks[index], Part::Extents);
+            let image: &mut Block = self.store.new_image(change, contents.extent_blocks[index], Part::Extents)?;
             let runs = contents.runs[IN_NODE + index * IN_BLOCK..].iter().take(IN_BLOCK);
-            let extents: Vec<Extent> = runs.map(|run| (run.start, run.blocks)).collect();
             put_u32(image, 8, node.number);
             put_u32(image, 12, index as u32);
             put_u32(image, 16, contents.extent_blocks.get(index + 1).copied().unwrap_or(0));
-            put_u32(image, 20, extents.len() as u32);
-            put_extents(&mut image[BLOCK_EXTENTS_AT..], &extents);
+            put_u32(image, 20, runs.len() as u32);
+            put_extents(&mut image[BLOCK_EXTENTS_AT..], runs.map(|run| (run.start, run.blocks)));
         }
 
         node.extents = contents.runs.len() as u32;
@@ -476,7 +480,8 @@ impl<D: BlockDevice> Duff<D> {
     fn can_free(&self, change: &Change, contents: &Contents) -> bool {
         // The nodes, their map, folders: what the caller still has to do.
         const OTHERS: usize = 8;
-        contents.map_blocks().len() + OTHERS + change.images.len() <= self.most_images()
+        let most = self.most_images().checked_sub(OTHERS + change.images.len());
+        most.is_some_and(|most| contents.is_in_few_map_blocks(most))
     }
 
     fn free_contents(&mut self, change: &mut Change, contents: &Contents) -> Result<(), FsError> {

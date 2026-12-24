@@ -3,7 +3,10 @@
 //! full; the comments here say only what the code needs.
 
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
+use alloc::collections::btree_map::Entry;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::block::SECTOR_SIZE;
@@ -40,9 +43,28 @@ const MARK: &[u8] = b"DUFFFS01";
 const LABEL: usize = 89;
 pub const MAX_LABEL_BYTES: usize = 64;
 
-/// A block of zeros.
-pub fn empty_block() -> Box<Block> {
-    Box::new([0; BLOCK_BYTES])
+/// A block of zeros. A volume decides how many of them somebody needs, so there may
+/// be no memory for one, and that is an error like any other.
+pub fn empty_block() -> Result<Box<Block>, FsError> {
+    copy_of(&[0; BLOCK_BYTES])
+}
+
+/// A copy of a block.
+pub fn copy_of(block: &Block) -> Result<Box<Block>, FsError> {
+    let mut copy = Vec::new();
+    copy.try_reserve_exact(BLOCK_BYTES)?;
+    copy.extend_from_slice(block);
+    // It has as many bytes as a block, or there would have been no memory.
+    copy.try_into().map_err(|_| FsError::NoMemory)
+}
+
+/// The block with this number among those there are, or one of zeros that is among
+/// them from now on.
+pub fn block_in(blocks: &mut BTreeMap<u32, Box<Block>>, number: u32) -> Result<&mut Block, FsError> {
+    Ok(match blocks.entry(number) {
+        Entry::Occupied(there) => there.into_mut(),
+        Entry::Vacant(place) => place.insert(empty_block()?),
+    })
 }
 
 /// The number that tells a volume from every other one. It goes into every sum,
@@ -207,9 +229,10 @@ impl Superblock {
         })
     }
 
-    /// The superblock for block `number`. The label must not be too long.
-    pub fn encode(&self, number: u32) -> Box<Block> {
-        let mut block = empty_block();
+    /// Makes the superblock for block `number` of a block. The label must not be too
+    /// long.
+    pub fn encode(&self, number: u32, block: &mut Block) {
+        block.fill(0);
         block[4..4 + MARK.len()].copy_from_slice(MARK);
         let layout = &self.layout;
         let fields = [
@@ -226,14 +249,13 @@ impl Superblock {
             layout.data,
         ];
         for (index, field) in fields.into_iter().enumerate() {
-            put_u32(&mut block[..], 20 + index * 4, field);
+            put_u32(block, 20 + index * 4, field);
         }
         block[64..80].copy_from_slice(&self.id);
-        put_u64(&mut block[..], 80, self.made as u64);
+        put_u64(block, 80, self.made as u64);
         block[88] = self.label.len() as u8;
         block[LABEL..LABEL + self.label.len()].copy_from_slice(self.label.as_bytes());
-        VolumeId(self.id).seal(number, &mut block[..]);
-        block
+        VolumeId(self.id).seal(number, block);
     }
 }
 
@@ -269,14 +291,14 @@ impl Header {
         })
     }
 
-    pub fn encode(&self, id: VolumeId) -> Box<Block> {
-        let mut block = empty_block();
+    /// Makes the header of a block.
+    pub fn encode(&self, id: VolumeId, block: &mut Block) {
+        block.fill(0);
         block[4..4 + Self::MARK.len()].copy_from_slice(Self::MARK);
-        put_u64(&mut block[..], 8, self.epoch);
-        put_u32(&mut block[..], 16, self.flags);
-        put_u64(&mut block[..], 24, self.last_check as u64);
-        id.seal(Self::place(self.epoch), &mut block[..]);
-        block
+        put_u64(block, 8, self.epoch);
+        put_u32(block, 16, self.flags);
+        put_u64(block, 24, self.last_check as u64);
+        id.seal(Self::place(self.epoch), block);
     }
 }
 
@@ -368,8 +390,8 @@ mod tests {
 
     #[test]
     fn sums_are_those_of_the_document() {
-        let mut block = empty_block();
-        assert_eq!(ID.sum(5, &block[..]), 0x5E2A_923C);
+        let mut block = [0; BLOCK_BYTES];
+        assert_eq!(ID.sum(5, &block), 0x5E2A_923C);
         block[4..8].copy_from_slice(b"DFLD");
         for (offset, value) in [(8, 1), (12, 1), (16, 0x1234_5678), (20, 3)] {
             put_u32(&mut block[..], offset, value);
@@ -396,12 +418,13 @@ mod tests {
     fn a_superblock_is_read_as_it_was_written() {
         let superblock = superblock();
         for number in [0, 22_015] {
-            let block = superblock.encode(number);
+            let mut block = [0; BLOCK_BYTES];
+            superblock.encode(number, &mut block);
             assert_eq!(Superblock::parse(&block, number, 22_016), Ok(superblock.clone()));
             assert_eq!(Superblock::parse(&block, number + 1, 30_000), Err(FsError::Corrupt("superblock")));
             assert!(matches!(Superblock::parse(&block, number, 22_015), Err(FsError::Unsupported(_))));
             for byte in [0, 4, 11, 24, 70, 100, 4095] {
-                let mut damaged = block.clone();
+                let mut damaged = block;
                 damaged[byte] ^= 4;
                 assert_eq!(Superblock::parse(&damaged, number, 22_016), Err(FsError::Corrupt("superblock")), "{byte}");
             }
@@ -411,14 +434,16 @@ mod tests {
     #[test]
     fn a_superblock_that_makes_no_sense_is_refused() {
         let changed = |offset: usize, value: u32| {
-            let mut block = superblock().encode(0);
-            put_u32(&mut block[..], offset, value);
-            ID.seal(0, &mut block[..]);
+            let mut block = [0; BLOCK_BYTES];
+            superblock().encode(0, &mut block);
+            put_u32(&mut block, offset, value);
+            ID.seal(0, &mut block);
             Superblock::parse(&block, 0, u64::MAX)
         };
         assert!(matches!(changed(12, 1), Err(FsError::Unsupported("made by a newer version of DuffOS"))));
         assert!(changed(16, 0x8000).unwrap().only_to_read);
-        let right = superblock().encode(0);
+        let mut right = [0; BLOCK_BYTES];
+        superblock().encode(0, &mut right);
         for offset in (20..64).step_by(4) {
             for value in [0, 1, 950, 0x7FFF_FFFF, 0x8000_0000, u32::MAX] {
                 let same = u32_at(&right[..], offset) == value;
@@ -431,10 +456,11 @@ mod tests {
     fn journal_headers() {
         let header = Header { epoch: 0x1_0000_0003, flags: NEEDS_CHECK, last_check: -5 };
         assert_eq!((Header::place(header.epoch), Header::place(8)), (2, 1));
-        let block = header.encode(ID);
+        let mut block = [1; BLOCK_BYTES];
+        header.encode(ID, &mut block);
         assert_eq!(Header::parse(&block, 2, ID), Some(header));
         assert_eq!(Header::parse(&block, 1, ID), None);
-        assert_eq!(Header::parse(&empty_block(), 2, ID), None);
+        assert_eq!(Header::parse(&[0; BLOCK_BYTES], 2, ID), None);
     }
 
     #[test]

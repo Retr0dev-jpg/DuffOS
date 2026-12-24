@@ -19,6 +19,10 @@
 //!   that it needs a check, and nothing can be changed on it until
 //!   [`Duff::check`] has repaired it: on a volume whose maps cannot be trusted a
 //!   change can destroy a file that has nothing to do with it.
+//! * **The volume decides how much memory something takes,** and there may be less.
+//!   Then the operation ends with [`FsError::NoMemory`], and nothing has happened:
+//!   what a change is made of is put together before the first of it is written.
+//!   What is kept of the volume goes then as well, so that another attempt has room.
 //!
 //! The parts: [`layout`] where everything is, [`store`] the blocks in memory
 //! and those of a change, [`journal`], [`maps`] what is free, [`node`] files
@@ -41,7 +45,6 @@ pub use format::{Format, FormatError, format};
 
 use alloc::boxed::Box;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use folder::{Child, Place};
@@ -54,10 +57,11 @@ use maps::Space;
 use node::{ALL_RIGHTS, Contents, Kind, MAX_NAME_BYTES, Node};
 use store::{Change, Piece, REQUEST_BYTES, Store};
 
-use crate::block::{BlockDevice, SECTOR_SIZE};
+use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::crc::{Crc32, crc32};
 use crate::fat32::Clock;
 use crate::findings::Findings;
+use crate::memory::{self, zeros};
 use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
@@ -132,6 +136,9 @@ impl<D: BlockDevice> Duff<D> {
     /// other one. If the disk cannot be written to, the volume can be read all
     /// the same. So can a volume with damage, as far as it goes, but for one
     /// without a superblock.
+    ///
+    /// Without the memory for it nothing was written: another attempt finds what this
+    /// one has found.
     pub fn mount(mut device: D, clock: Clock) -> Result<Self, FsError> {
         let (superblock, damaged) = read_superblock(&mut device)?;
         let mut store = Store::new(device, VolumeId(superblock.id), superblock.layout);
@@ -163,6 +170,8 @@ impl<D: BlockDevice> Duff<D> {
         match sound {
             // A disk that cannot read what is there needs a copy and no writes.
             Err(FsError::Disk(_)) => volume.freeze(FsError::Corrupt("a part of the volume cannot be read")),
+            // Then nobody knows what is free, or what is damaged.
+            Err(FsError::NoMemory) => return Err(FsError::NoMemory),
             _ => drop(volume.noted(sound)),
         }
         if !volume.frozen {
@@ -249,15 +258,31 @@ impl<D: BlockDevice> Duff<D> {
     /// Passes a result on. If it says that something is damaged, the volume can
     /// only be read from now on, and says on the disk that it needs a check.
     fn noted<T>(&mut self, result: Result<T, FsError>) -> Result<T, FsError> {
-        if let Err(damage @ FsError::Corrupt(_)) = result {
-            self.read_only.get_or_insert(damage);
-            if !self.needs_check() && !self.frozen {
-                self.journal.mark_damaged();
-                // If the disk refuses, `settle` tries again.
-                while self.journal.has_work() && self.empty_log().is_ok() {}
+        match result {
+            Err(damage @ FsError::Corrupt(_)) => {
+                self.read_only.get_or_insert(damage);
+                if !self.needs_check() && !self.frozen {
+                    self.journal.mark_damaged();
+                    // If the disk refuses, `settle` tries again.
+                    while self.journal.has_work() && self.empty_log().is_ok() {}
+                }
             }
+            Err(FsError::NoMemory) => self.give_memory_back(),
+            _ => {}
         }
         result
+    }
+
+    /// There was no memory for something. What is only in memory to save time goes,
+    /// and what waits there for its place on the disk is brought to it: that can be
+    /// nearly as much as the log is long.
+    fn give_memory_back(&mut self) {
+        self.last_file = None;
+        if self.store.is_any_away() {
+            // Should it fail, those blocks stay, and are still to be written.
+            let _ = self.empty_log();
+        }
+        self.store.make_room(0);
     }
 
     // --- Paths --------------------------------------------------------------
@@ -324,7 +349,7 @@ impl<D: BlockDevice> Duff<D> {
         let needed = all - contents.blocks();
         let mut from = contents.runs.len();
         for (start, blocks) in self.allocate(change, contents.goal(), needed)? {
-            from = from.min(contents.push(start, blocks));
+            from = from.min(contents.push(start, blocks)?);
         }
         let mut left = data;
         for (place, bytes) in contents.places(old, data.len() as u64) {
@@ -332,7 +357,7 @@ impl<D: BlockDevice> Duff<D> {
             for (index, part) in part.chunks(PIECE_BYTES as usize).enumerate() {
                 let place = place + index as u64 * PIECE_BYTES;
                 self.write_new(place, part)?;
-                change.pieces.push(Piece { place, bytes: part.len() as u32, sum: crc32(part) });
+                memory::push(&mut change.pieces, Piece { place, bytes: part.len() as u32, sum: crc32(part) })?;
             }
             left = rest;
         }
@@ -356,7 +381,7 @@ impl<D: BlockDevice> Duff<D> {
                 let written = data.len().min(REQUEST_BYTES - in_block);
                 // From the beginning of the sector to the end of the block.
                 let length = (in_block + written).next_multiple_of(BLOCK_BYTES) - in_block + in_front;
-                let mut around = vec![0u8; length];
+                let mut around = zeros(length)?;
                 if in_front > 0 {
                     self.store.read_bytes(place - in_front as u64, &mut around[..in_front])?;
                 }
@@ -569,15 +594,15 @@ impl<D: BlockDevice> Duff<D> {
         if bytes > 0 {
             let blocks = bytes.div_ceil(BLOCK_BYTES as u32);
             let (start, _) = self.allocate_in_one_piece(&mut change, blocks)?;
-            contents.push(start, blocks);
-            let zeros = vec![0u8; REQUEST_BYTES];
+            contents.push(start, blocks)?;
+            let zeros = zeros(REQUEST_BYTES)?;
             let mut sum = Crc32::new();
             for first in (0..blocks).step_by(REQUEST_BYTES / BLOCK_BYTES) {
                 let length = (bytes - first * BLOCK_BYTES as u32).min(REQUEST_BYTES as u32) as usize;
                 self.store.write_blocks(start + first, &zeros[..length.next_multiple_of(BLOCK_BYTES)])?;
                 sum.add(&zeros[..length]);
             }
-            change.pieces.push(Piece { place: start as u64 * BLOCK_BYTES as u64, bytes, sum: sum.value() });
+            memory::push(&mut change.pieces, Piece { place: start as u64 * BLOCK_BYTES as u64, bytes, sum: sum.value() })?;
             change.contents = bytes as u64;
         }
         self.store_contents(&mut change, &mut node, &mut contents, 0)?;
@@ -597,10 +622,13 @@ impl<D: BlockDevice> Duff<D> {
         }
         self.forget_sums(node.number)?;
         let contents = self.take_contents(&node)?;
+        // The data and what is around it. This is what no journal is kept of: from the
+        // first write on nothing may be missing but the disk.
+        let mut around = zeros((data.len() + 2 * SECTOR_SIZE).min(REQUEST_BYTES))?;
         let mut left = data;
         for (place, bytes) in contents.places(offset, data.len() as u64) {
             let (part, rest) = left.split_at(bytes as usize);
-            self.write_over(place, part)?;
+            self.write_over(place, part, &mut around)?;
             left = rest;
         }
         self.last_file = Some((node.number, contents));
@@ -608,8 +636,9 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// Changes bytes where they are, and nothing else in the sectors they are
-    /// in.
-    fn write_over(&mut self, mut place: u64, mut data: &[u8]) -> Result<(), FsError> {
+    /// in. `room` is for putting together what is written: for all of it, or for as
+    /// much as goes to the disk with one request.
+    fn write_over(&mut self, mut place: u64, mut data: &[u8], room: &mut [u8]) -> Result<(), BlockError> {
         const SECTOR: u64 = SECTOR_SIZE as u64;
         while !data.is_empty() {
             let in_front = (place % SECTOR) as usize;
@@ -620,18 +649,18 @@ impl<D: BlockDevice> Duff<D> {
             } else {
                 let written = data.len().min(REQUEST_BYTES - in_front);
                 let end = in_front + written;
-                let mut around = vec![0u8; end.next_multiple_of(SECTOR_SIZE)];
-                let start = place - in_front as u64;
+                let around = &mut room[..end.next_multiple_of(SECTOR_SIZE)];
+                let start = place / SECTOR;
                 // The first and the last sector may have bytes that stay.
                 if in_front > 0 {
-                    self.store.read_bytes(start, &mut around[..SECTOR_SIZE])?;
+                    self.store.read_sectors(start, &mut around[..SECTOR_SIZE])?;
                 }
                 let last = around.len() - SECTOR_SIZE;
                 if end < around.len() && (last > 0 || in_front == 0) {
-                    self.store.read_bytes(start + last as u64, &mut around[last..])?;
+                    self.store.read_sectors(start + (last / SECTOR_SIZE) as u64, &mut around[last..])?;
                 }
                 around[in_front..end].copy_from_slice(&data[..written]);
-                self.store.write_sectors(start / SECTOR, &around)?;
+                self.store.write_sectors(start, around)?;
                 written
             };
             place += written as u64;
@@ -659,7 +688,7 @@ impl<D: BlockDevice> Duff<D> {
             let mut left = bytes.div_ceil(SECTOR_SIZE as u64);
             while left > 0 {
                 let sectors = left.min(MOST * BLOCK_SECTORS);
-                runs.push((lba, sectors as u32));
+                memory::push(&mut runs, (lba, sectors as u32))?;
                 lba += sectors;
                 left -= sectors;
             }
@@ -760,7 +789,7 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
     if room < LOG_BLOCKS.start as u64 {
         return Err(FsError::Unsupported("too small for a DuffFS volume"));
     }
-    let mut block = empty_block();
+    let mut block = empty_block()?;
     device.read(0, &mut block[..])?;
     match Superblock::parse(&block, SUPERBLOCK, room) {
         Err(FsError::Corrupt(_)) => {}
@@ -768,7 +797,7 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
         Ok(superblock) => {
             let last = superblock.layout.blocks - 1;
             // If the disk cannot read the copy there is nothing to be done.
-            let mut copy = empty_block();
+            let mut copy = empty_block()?;
             let is_damaged = device.read(last as u64 * BLOCK_SECTORS, &mut copy[..]).is_ok()
                 && Superblock::parse(&copy, last, room).as_ref() != Ok(&superblock);
             VolumeId(superblock.id).seal(last, &mut block[..]);

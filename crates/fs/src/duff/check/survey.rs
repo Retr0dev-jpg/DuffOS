@@ -6,14 +6,13 @@ use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::cmp::Reverse;
 
 use super::super::Duff;
 use super::super::folder::{entries, hash, most_blocks};
 use super::super::layout::{
-    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, ROOT, empty_block,
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK, ROOT, block_in,
 };
 use super::super::maps::{NODES, by_map_block, fill, find};
 use super::super::node::{ALL_RIGHTS, Contents, Found, MAX_NAME_BYTES, Node};
@@ -21,9 +20,15 @@ use super::super::store::{Change, Part};
 use super::Progress;
 use crate::FsError;
 use crate::block::BlockDevice;
-use crate::memory;
+use crate::memory::{self, filled};
 use crate::name::{names_equal, validate};
 
+/// Before every so many blocks of nodes it is looked whether there is room for what is
+/// noted of all that are in them, and as how much of it that counts for each.
+const NOTED_TOGETHER: u32 = 512;
+const MOST_NOTED_BYTES: usize = 64;
+/// What a name takes that something without one gets, and a second time to find it by.
+const MOST_NAME_KEPT: usize = 128;
 /// The folder in the root folder for what has lost its own.
 const RECOVERED: &str = "Recovered";
 
@@ -32,10 +37,11 @@ const RECOVERED: &str = "Recovered";
 pub struct Blocks(pub BTreeMap<u32, Box<Block>>);
 
 impl Blocks {
-    fn insert(&mut self, start: u32, blocks: u32) {
+    fn insert(&mut self, start: u32, blocks: u32) -> Result<(), FsError> {
         for (index, bits) in by_map_block(start, blocks) {
-            fill(self.0.entry(index).or_insert_with(empty_block), bits, true);
+            fill(block_in(&mut self.0, index)?, bits, true);
         }
+        Ok(())
     }
 
     fn remove(&mut self, number: u32) {
@@ -57,12 +63,13 @@ impl Blocks {
     }
 
     /// Adds those blocks of a run to `to` that are in this set.
-    fn copy_in(&self, start: u32, blocks: u32, to: &mut Self) {
+    fn copy_in(&self, start: u32, blocks: u32, to: &mut Self) -> Result<(), FsError> {
         let (mut at, end) = (start, start + blocks);
         while let Some((from, count)) = self.first_in(at, end - at) {
-            to.insert(from, count);
+            to.insert(from, count)?;
             at = from + count;
         }
+        Ok(())
     }
 
     fn contains(&self, number: u32) -> bool {
@@ -120,6 +127,8 @@ pub struct Survey {
     /// where the search for the next one goes on.
     pub allocated: Vec<u32>,
     pub next: u32,
+    /// The most blocks that a repair writes with one record.
+    pub most_images: usize,
     /// Whether there was no block for one of them, or no node for `/Recovered`.
     pub has_no_room: bool,
 }
@@ -154,15 +163,14 @@ impl Survey {
     fn claim(&mut self, start: u32, blocks: u32) -> Result<(), FsError> {
         // A bit for each of them, in two sets, and those around them.
         memory::check_room(2 * (blocks as usize / 8 + 2 * BLOCK_BYTES))?;
-        self.used.copy_in(start, blocks, &mut self.shared);
-        self.used.insert(start, blocks);
-        Ok(())
+        self.used.copy_in(start, blocks, &mut self.shared)?;
+        self.used.insert(start, blocks)
     }
 
     /// Adds the blocks that belong to the volume itself.
-    fn claim_fixed(&mut self, layout: &Layout) {
-        self.used.insert(0, layout.data);
-        self.used.insert(layout.blocks - 1, 1);
+    fn claim_fixed(&mut self, layout: &Layout) -> Result<(), FsError> {
+        self.used.insert(0, layout.data)?;
+        self.used.insert(layout.blocks - 1, 1)
     }
 
     /// A free block, for something that is made again.
@@ -178,8 +186,8 @@ impl Survey {
         if at >= end {
             return Err(FsError::NoSpace);
         }
-        self.used.insert(at, 1);
-        self.allocated.push(at);
+        memory::push(&mut self.allocated, at)?;
+        self.used.insert(at, 1)?;
         self.next = at + 1;
         Ok(at)
     }
@@ -193,12 +201,13 @@ impl Survey {
     }
 
     /// Lists again what has to be in the folders.
-    fn sort_entries(&mut self) {
+    fn sort_entries(&mut self) -> Result<(), FsError> {
         let is_entered = |thing: &&Thing| thing.number >= FIRST_FREE_NODE && thing.parent != 0 && !thing.is_nameless;
         self.entries.clear();
         let things = self.things.iter().filter(is_entered);
-        self.entries.extend(things.map(|thing| (thing.parent, thing.hash, thing.number)));
+        memory::add(&mut self.entries, things.map(|thing| (thing.parent, thing.hash, thing.number)))?;
         self.entries.sort_unstable();
+        Ok(())
     }
 
     /// What has to be in a folder.
@@ -266,9 +275,14 @@ impl<D: BlockDevice> Duff<D> {
     ) -> Result<(), FsError> {
         let layout = self.store.layout;
         let none = Change::default();
-        survey.claim_fixed(&layout);
+        survey.claim_fixed(&layout)?;
         let mut damaged_map = 0;
         for block in layout.node_blocks() {
+            // What is noted of the nodes in the next of them is in many small pieces.
+            if (block - layout.node_table).is_multiple_of(NOTED_TOGETHER) {
+                let blocks = (layout.data - block).min(NOTED_TOGETHER);
+                memory::check_room((blocks * NODES_IN_BLOCK) as usize * MOST_NOTED_BYTES)?;
+            }
             progress.at(block - layout.node_table, layout.node_blocks().len() as u32);
             let nodes = layout.nodes_in(block);
             let first = nodes.start;
@@ -296,7 +310,7 @@ impl<D: BlockDevice> Duff<D> {
                     Found::Free => {}
                     Found::Nonsense => {
                         survey.note("node of an unknown kind");
-                        survey.nonsense.push(number);
+                        memory::push(&mut survey.nonsense, number)?;
                         survey.lost.extend(is_marked.then_some((number, None)));
                     }
                     Found::Damaged if is_marked => {
@@ -323,6 +337,7 @@ impl<D: BlockDevice> Duff<D> {
                     is_new: true,
                 };
                 let position = survey.things.partition_point(|thing| thing.number < number);
+                survey.things.try_reserve(1)?;
                 survey.things.insert(position, thing);
             }
         }
@@ -354,8 +369,7 @@ impl<D: BlockDevice> Duff<D> {
             survey.note(what);
         }
         self.claim_contents(survey, node, contents)?;
-        survey.things.try_reserve(1).map_err(|_| FsError::NoMemory)?;
-        survey.things.push(Thing {
+        memory::push(&mut survey.things, Thing {
             number: node.number,
             parent: node.parent,
             hash: hash(&node.name),
@@ -364,8 +378,7 @@ impl<D: BlockDevice> Duff<D> {
             is_nameless,
             is_moved: false,
             is_new: false,
-        });
-        Ok(())
+        })
     }
 
     fn claim_contents(&self, survey: &mut Survey, node: &Node, mut contents: Contents) -> Result<(), FsError> {
@@ -373,8 +386,8 @@ impl<D: BlockDevice> Duff<D> {
             // As in [`Self::contents_kept`]: nobody knows yet of a block that two
             // have.
             let most = most_blocks(self.store.layout.nodes) as usize;
-            let blocks: Vec<u32> = contents.each_block().take(most).collect();
-            contents = contents.with_only(&blocks);
+            let blocks = memory::list(contents.each_block().take(most))?;
+            contents = contents.with_only(&blocks)?;
         }
         contents.runs.iter().try_for_each(|run| survey.claim(run.start, run.blocks))?;
         contents.extent_blocks.iter().try_for_each(|block| survey.claim(*block, 1))
@@ -425,8 +438,8 @@ impl<D: BlockDevice> Duff<D> {
             let node = self.known_node(&none, thing.number)?;
             let (contents, _) = self.contents_until_wrong(&none, &node)?;
             for block in &contents.extent_blocks {
-                survey.shared.copy_in(*block, 1, &mut taken);
-                extent_blocks.insert(*block, 1);
+                survey.shared.copy_in(*block, 1, &mut taken)?;
+                extent_blocks.insert(*block, 1)?;
             }
             let is_shared = contents.runs.iter().any(|run| survey.shared.first_in(run.start, run.blocks).is_some());
             if !is_shared {
@@ -435,7 +448,7 @@ impl<D: BlockDevice> Duff<D> {
             if thing.is_folder {
                 survey.things[index].is_wrong = true;
                 for block in self.folder_blocks_kept(survey, &none, thing.number, &contents)? {
-                    survey.shared.copy_in(block, 1, &mut taken);
+                    survey.shared.copy_in(block, 1, &mut taken)?;
                 }
                 continue;
             }
@@ -446,11 +459,12 @@ impl<D: BlockDevice> Duff<D> {
             let is_in_folder = is_entered(&in_folder.1, thing.number);
             let is_removed = is_in_folder && node.parent == ATTIC;
             let known = u32::from(is_marked) + u32::from(is_in_folder);
-            files.push((is_removed, Reverse(known), Reverse(node.changed), Reverse(node.generation), thing.number));
+            let last = (Reverse(node.changed), Reverse(node.generation), thing.number);
+            memory::push(&mut files, (is_removed, Reverse(known), last))?;
         }
 
         files.sort_unstable();
-        for (.., number) in files {
+        for (.., (.., number)) in files {
             let node = self.known_node(&none, number)?;
             let (contents, _) = self.contents_until_wrong(&none, &node)?;
             let mut kept = 0;
@@ -458,7 +472,7 @@ impl<D: BlockDevice> Duff<D> {
                 let other = taken.first_in(run.start, run.blocks).map(|(other, _)| other);
                 let blocks = other.map_or(run.blocks, |other| other - run.start);
                 if blocks > 0 {
-                    survey.shared.copy_in(run.start, blocks, &mut taken);
+                    survey.shared.copy_in(run.start, blocks, &mut taken)?;
                 }
                 kept += blocks;
                 if let Some(other) = other {
@@ -477,7 +491,7 @@ impl<D: BlockDevice> Duff<D> {
         // Which blocks are in use is another matter now.
         let shared = core::mem::take(&mut survey.shared);
         survey.used = Blocks::default();
-        survey.claim_fixed(&layout);
+        survey.claim_fixed(&layout)?;
         survey.shared = shared;
         for index in 0..survey.things.len() {
             let thing = survey.things[index];
@@ -486,8 +500,8 @@ impl<D: BlockDevice> Duff<D> {
             }
             let node = self.known_node(&none, thing.number)?;
             let contents = self.contents_kept(survey, &none, &node)?;
-            contents.runs.iter().for_each(|run| survey.used.insert(run.start, run.blocks));
-            contents.extent_blocks.iter().for_each(|block| survey.used.insert(*block, 1));
+            contents.runs.iter().try_for_each(|run| survey.used.insert(run.start, run.blocks))?;
+            contents.extent_blocks.iter().try_for_each(|block| survey.used.insert(*block, 1))?;
         }
         Ok(())
     }
@@ -516,7 +530,7 @@ impl<D: BlockDevice> Duff<D> {
         let (contents, _) = self.contents_until_wrong(&none, &node)?;
         for block in contents.each_block().take(most_blocks(self.store.layout.nodes) as usize) {
             match self.folder_block(&none, folder, block) {
-                Ok(view) => entered.extend(entries(view).map(|(_, (hash, number))| (number, hash))),
+                Ok(view) => memory::add(&mut entered, entries(view).map(|(_, (hash, number))| (number, hash)))?,
                 Err(FsError::Corrupt(_)) => {}
                 Err(error) => return Err(error),
             }
@@ -543,7 +557,7 @@ impl<D: BlockDevice> Duff<D> {
                     Err(error) => return Err(error),
                 }
             }
-            kept.push(block);
+            memory::push(&mut kept, block)?;
         }
         Ok(kept)
     }
@@ -553,7 +567,7 @@ impl<D: BlockDevice> Duff<D> {
         let (mut contents, _) = self.contents_until_wrong(change, node)?;
         if node.is_folder() {
             let blocks = self.folder_blocks_kept(survey, change, node.number, &contents)?;
-            contents = contents.with_only(&blocks);
+            contents = contents.with_only(&blocks)?;
         } else if let Some(kept) = survey.kept.get(&node.number) {
             contents.truncate(*kept);
         }
@@ -582,7 +596,7 @@ impl<D: BlockDevice> Duff<D> {
             Attic,
         }
         let removed = self.entered_in(ATTIC)?;
-        let mut ways = vec![Way::Unknown; survey.things.len()];
+        let mut ways = filled(Way::Unknown, survey.things.len())?;
         let mut again = BTreeSet::new();
         let mut moved = Vec::new();
         let mut walked: Vec<usize> = Vec::new();
@@ -592,7 +606,7 @@ impl<D: BlockDevice> Duff<D> {
                 match ways[at] {
                     Way::Right => break,
                     Way::Attic => {
-                        moved.extend(walked.last());
+                        memory::add(&mut moved, walked.last().copied())?;
                         break;
                     }
                     Way::Walked => {
@@ -600,7 +614,7 @@ impl<D: BlockDevice> Duff<D> {
                         // lowest number leaves the circle, and the others are in
                         // it or below it.
                         let begins = walked.iter().position(|other| *other == at).unwrap_or(0);
-                        moved.extend(walked[begins..].iter().min());
+                        memory::add(&mut moved, walked[begins..].iter().min().copied())?;
                         break;
                     }
                     Way::Unknown => {}
@@ -611,7 +625,7 @@ impl<D: BlockDevice> Duff<D> {
                     continue;
                 }
                 ways[at] = Way::Walked;
-                walked.push(at);
+                memory::push(&mut walked, at)?;
                 match survey.position(parent) {
                     Some(folder) if parent != ATTIC && survey.things[folder].is_folder => at = folder,
                     None if (FIRST_FREE_NODE..self.store.layout.nodes).contains(&parent) => {
@@ -619,7 +633,7 @@ impl<D: BlockDevice> Duff<D> {
                         break;
                     }
                     _ => {
-                        moved.push(at);
+                        memory::push(&mut moved, at)?;
                         break;
                     }
                 }
@@ -633,7 +647,7 @@ impl<D: BlockDevice> Duff<D> {
             survey.note("something is in no folder");
             (survey.things[*index].is_moved, survey.things[*index].parent) = (true, 0);
         }
-        survey.sort_entries();
+        survey.sort_entries()?;
         if moved.is_empty() && again.is_empty() {
             return Ok(());
         }
@@ -641,7 +655,7 @@ impl<D: BlockDevice> Duff<D> {
 
         let recovered = self.settle_recovered(survey, &again)?;
         moved.into_iter().for_each(|index| survey.things[index].parent = recovered.number);
-        survey.things.extend(again.iter().map(|number| Thing {
+        let again = again.iter().map(|number| Thing {
             number: *number,
             parent: recovered.number,
             hash: 0,
@@ -650,12 +664,11 @@ impl<D: BlockDevice> Duff<D> {
             is_nameless: true,
             is_moved: false,
             is_new: true,
-        }));
-        survey.things.extend(recovered.is_new.then_some(recovered));
+        });
+        memory::add(&mut survey.things, again.chain(recovered.is_new.then_some(recovered)))?;
         survey.things.sort_unstable_by_key(|thing| thing.number);
         survey.recovered = Some(recovered.number);
-        survey.sort_entries();
-        Ok(())
+        survey.sort_entries()
     }
 
     /// Finds the folder for what has lost its own, or says which node it is to
@@ -715,7 +728,7 @@ impl<D: BlockDevice> Duff<D> {
                 break;
             }
             if names_equal(&self.name_of(survey, *number)?, name) {
-                found.push(*number);
+                memory::push(&mut found, *number)?;
             }
         }
         Ok(found)
@@ -734,6 +747,8 @@ impl<D: BlockDevice> Duff<D> {
             }
             at += same;
         }
+        let nameless = survey.things.iter().filter(|thing| thing.is_nameless).count();
+        memory::check_room(nameless * MOST_NAME_KEPT)?;
         for index in 0..survey.things.len() {
             let thing = survey.things[index];
             if thing.is_nameless {
@@ -748,8 +763,7 @@ impl<D: BlockDevice> Duff<D> {
                 thing.hash = hash(name);
             }
         }
-        survey.sort_entries();
-        Ok(())
+        survey.sort_entries()
     }
 
     /// Looks at the things of a folder whose names have the same hash. Very many
@@ -761,10 +775,12 @@ impl<D: BlockDevice> Duff<D> {
         folder: u32,
         range: core::ops::Range<usize>,
     ) -> Result<(), FsError> {
-        let mut names = Vec::with_capacity(range.len());
+        // One text to compare each of them by, and two for one that gets another name.
+        memory::check_room(range.len() * 3 * (MAX_NAME_BYTES + size_of::<(String, u32)>()))?;
+        let mut names = Vec::new();
         for index in range {
             let number = survey.entries[index].2;
-            names.push((folded(&self.name_of(survey, number)?), number));
+            memory::push(&mut names, (folded(&self.name_of(survey, number)?), number))?;
         }
         names.sort_unstable();
         let mut in_folder = None;

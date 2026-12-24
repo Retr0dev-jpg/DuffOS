@@ -227,7 +227,7 @@ fn is_safe(step: &Step) -> bool {
 /// second reader says of all this is in [`second`].
 fn in_order(medium: &Contents) -> Result<(), String> {
     let read = |number: u32| {
-        let mut block = empty_block();
+        let mut block = empty_block().unwrap();
         for (index, sector) in block.as_chunks_mut().0.iter_mut().enumerate() {
             *sector = medium.sector(number as u64 * BLOCK_SECTORS + index as u64);
         }
@@ -622,7 +622,7 @@ fn free_after_a_start(disk: SparseDisk, look: bool) -> u32 {
     volume.unmount().unwrap();
     let disk = volume.into_device();
     let read = |number: u32| {
-        let mut block = empty_block();
+        let mut block = empty_block().unwrap();
         disk.get(number as u64 * BLOCK_BYTES as u64, &mut block[..]);
         *block
     };
@@ -653,7 +653,7 @@ fn a_file_that_is_scattered_all_over_the_disk_goes_by_way_of_the_attic() {
         let from = contents.runs.len();
         for goal in goals {
             for (start, blocks) in volume.allocate(&mut change, Some(*goal), 1).unwrap() {
-                contents.push(start, blocks);
+                contents.push(start, blocks).unwrap();
             }
         }
         node.size = contents.blocks() as u64 * BLOCK_BYTES as u64;
@@ -724,8 +724,8 @@ fn the_largest_volume_can_be_used_to_its_end() {
     let mut contents = Default::default();
     let data = volume.store.layout.data_blocks();
     volume.store_contents(&mut change, &mut node, &mut contents, 0).unwrap();
-    contents.push(data.start, data.len() as u32);
-    contents.push(data.start, blocks - data.len() as u32);
+    contents.push(data.start, data.len() as u32).unwrap();
+    contents.push(data.start, blocks - data.len() as u32).unwrap();
     node.size = blocks as u64 * BLOCK_BYTES as u64;
     volume.store_contents(&mut change, &mut node, &mut contents, 0).unwrap();
     volume.commit(change, None).unwrap();

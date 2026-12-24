@@ -11,16 +11,17 @@
 
 use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
-use alloc::vec;
+use alloc::collections::btree_map::Entry;
 use alloc::vec::Vec;
 use core::ops::Range;
 
-use super::layout::{BLOCK_BYTES, Block, FIRST_FREE_NODE, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK, empty_block};
+use super::layout::{BLOCK_BYTES, Block, FIRST_FREE_NODE, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK, block_in};
 use super::store::{Change, Part, REQUEST_BYTES, Store};
 use super::{Duff, Rule, broken};
 use crate::FsError;
 use crate::block::{BlockDevice, BlockError};
 use crate::bytes::u64_at;
+use crate::memory::{self, filled, zeros};
 
 /// The two maps.
 pub const BLOCKS: usize = 0;
@@ -124,8 +125,12 @@ impl Space {
             }
         }
         for (index, freed) in core::mem::take(&mut change.freed) {
-            let waiting = self.waiting.entry(index).or_insert_with(empty_block);
-            waiting.iter_mut().zip(&freed[..]).for_each(|(waiting, freed)| *waiting |= freed);
+            match self.waiting.entry(index) {
+                Entry::Vacant(place) => drop(place.insert(freed)),
+                Entry::Occupied(mut waiting) => {
+                    waiting.get_mut().iter_mut().zip(&freed[..]).for_each(|(waiting, freed)| *waiting |= freed);
+                }
+            }
         }
         self.waiting_blocks += change.freed_blocks;
     }
@@ -200,23 +205,20 @@ impl<D: BlockDevice> Duff<D> {
         let layout = self.store.layout;
         self.space.next = layout.data;
         let mut damage = Ok(());
-        let mut buffer = vec![0u8; REQUEST_BYTES];
+        let mut buffer = zeros(REQUEST_BYTES)?;
         for (which, start, blocks) in
             [(BLOCKS, layout.block_map, layout.block_map_blocks), (NODES, layout.node_map, layout.node_map_blocks)]
         {
-            let mut counts = Vec::with_capacity(blocks as usize);
+            let mut counts = filled(0, blocks as usize)?;
             let mut number = start;
             while number < start + blocks {
                 let length = ((start + blocks - number) as usize * BLOCK_BYTES).min(REQUEST_BYTES);
                 self.read_maps(number, &mut buffer[..length])?;
                 for block in buffer[..length].as_chunks::<BLOCK_BYTES>().0 {
-                    counts.push(match self.store.count_in(which, number, block) {
-                        Ok(free) => free,
-                        Err(error) => {
-                            damage = Err(error);
-                            0
-                        }
-                    });
+                    match self.store.count_in(which, number, block) {
+                        Ok(free) => counts[(number - start) as usize] = free,
+                        Err(error) => damage = Err(error),
+                    }
                     number += 1;
                 }
             }
@@ -260,14 +262,14 @@ impl<D: BlockDevice> Duff<D> {
                 && start == goal
             {
                 self.take_run(change, start, blocks)?;
-                runs.push((start, blocks));
+                memory::push(&mut runs, (start, blocks))?;
                 left -= blocks;
             }
         }
         while left > 0 {
             let (start, blocks) = self.find_run(change, left, CANDIDATES)?.ok_or(FsError::NoSpace)?;
             self.take_run(change, start, blocks)?;
-            runs.push((start, blocks));
+            memory::push(&mut runs, (start, blocks))?;
             left -= blocks;
         }
         Ok(runs)
@@ -349,7 +351,7 @@ impl<D: BlockDevice> Duff<D> {
             if !fill(map, bits.clone(), false) {
                 return Err(FsError::Corrupt("a block that is in use is marked as free"));
             }
-            fill(change.freed.entry(index).or_insert_with(empty_block), bits, true);
+            fill(block_in(&mut change.freed, index)?, bits, true);
             change.freed_blocks += count;
             *change.more_free[BLOCKS].entry(index).or_default() += count as i32;
         }
@@ -382,7 +384,7 @@ impl<D: BlockDevice> Duff<D> {
         if alone && !change.images.contains_key(&block) {
             // None of the nodes of this block is in use, so there may never
             // have been any: what is there is not to be read.
-            self.store.new_image(change, block, Part::Nodes);
+            self.store.new_image(change, block, Part::Nodes)?;
         } else {
             let nodes = self.store.image(change, block, Part::Nodes)?;
             nodes[place..place + BLOCK_BYTES / NODES_IN_BLOCK as usize].fill(0);
@@ -418,13 +420,14 @@ impl<D: BlockDevice> Store<D> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::layout::empty_block;
     use super::super::tests::{Rng, clock, new_volume};
     use super::*;
     use crate::block::MemoryDisk;
 
     #[test]
     fn bits_are_set_and_cleared() {
-        let mut block = empty_block();
+        let mut block = empty_block().unwrap();
         let mut plain = vec![false; MAP_BITS as usize];
         let ranges = [(0, 1), (0, 64), (63, 65), (5, 9), (64, 128), (100, 300), (32_639, 32_640), (0, 32_640), (7, 7)];
         for (value, (start, end)) in [true, false].into_iter().cycle().zip(ranges.into_iter().cycle().take(100)) {
