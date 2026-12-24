@@ -4,11 +4,12 @@
 //! (`window: "640x400"` in [`crate::program!`]) finds one made when it
 //! starts ([`window::Window::open`]). It draws what the window shows with
 //! the same code the desktop draws with, which is the `duffos-gfx` crate:
-//! [`canvas`], [`font`], [`painter`], [`theme`] and [`icons`]. The controls
-//! that every program is made of (buttons, text fields, scroll bars,
-//! dialogs, the file picker) are in [`widgets`].
+//! [`canvas`], [`font`], [`painter`], [`theme`] and [`icons`], and [`view`]
+//! and [`resize`] for pictures in any size. The controls that every program
+//! is made of (buttons, text fields, scroll bars, dialogs, the file picker)
+//! are in [`widgets`].
 
-pub use duffos_gfx::{canvas, color, font, grid, icons, painter, theme};
+pub use duffos_gfx::{canvas, color, font, grid, icons, painter, resize, theme, view};
 /// The keys of the keyboard, as a window is told about them.
 pub use duffos_kcore::keyboard;
 /// Text that is being edited: what a text field and an editor are made of.

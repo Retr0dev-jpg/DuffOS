@@ -163,6 +163,15 @@ pub enum Icon {
     History,
     /// An archive: a folder with a zip.
     Archive,
+    /// What was before: the counterpart of [`Icon::ChevronRight`].
+    ChevronLeft,
+    /// A magnifier with a minus and one with a plus: smaller and larger.
+    ZoomOut,
+    ZoomIn,
+    /// Four corners around something: as large as there is room.
+    Fit,
+    /// A sheet, and an arrow that turns it to the right.
+    Turn,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -233,7 +242,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 67] = [
+const ALL: [Icon; 72] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -301,6 +310,11 @@ const ALL: [Icon; 67] = [
     Icon::Backspace,
     Icon::History,
     Icon::Archive,
+    Icon::ChevronLeft,
+    Icon::ZoomOut,
+    Icon::ZoomIn,
+    Icon::Fit,
+    Icon::Turn,
 ];
 
 /// The names of the icons, in the same order.
@@ -372,6 +386,11 @@ const NAMES: [&str; ALL.len()] = [
     "backspace",
     "history",
     "archive",
+    "chevron-left",
+    "zoom-out",
+    "zoom-in",
+    "fit",
+    "turn",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -857,6 +876,29 @@ impl Icon {
                     || at.line(20, 55, 44, 55, LINE)
             }
             (Icon::Search, _) => at.ring(27, 27, 16, LINE) || at.line(39, 39, 54, 54, LINE),
+            (Icon::ZoomOut, _) => {
+                at.ring(27, 27, 18, 5) || at.line(41, 41, 55, 55, LINE) || at.line(19, 27, 35, 27, 5)
+            }
+            (Icon::ZoomIn, _) => {
+                at.ring(27, 27, 18, 5)
+                    || at.line(41, 41, 55, 55, LINE)
+                    || at.line(19, 27, 35, 27, 5)
+                    || at.line(27, 19, 27, 35, 5)
+            }
+            (Icon::Fit, _) => {
+                at.outline(8, 12, 48, 40, 4, 5)
+                    && (at.x <= 20 * FINE || at.x >= 44 * FINE)
+                    && (at.y <= 23 * FINE || at.y >= 41 * FINE)
+                    || at.block(22, 24, 20, 16, 2)
+            }
+            // The arrow comes from the upper left and ends beside the sheet.
+            (Icon::Turn, _) => {
+                at.outline(7, 27, 30, 30, 4, 5)
+                    || (at.ring(31, 32, 22, 5) && at.x >= 31 * FINE && at.y <= 32 * FINE)
+                    || at.line(23, 10, 31, 10, 5)
+                    || at.line(53, 34, 44, 25, 5)
+                    || at.line(53, 34, 61, 25, 5)
+            }
 
             (Icon::Close, _) => at.line(17, 17, 47, 47, 5) || at.line(47, 17, 17, 47, 5),
             (Icon::Maximize, _) => at.outline(15, 15, 34, 34, 4, 5),
@@ -891,6 +933,7 @@ impl Icon {
             }
             (Icon::Plus, _) => at.line(32, 15, 32, 49, LINE) || at.line(15, 32, 49, 32, LINE),
             (Icon::ChevronRight, _) => at.line(26, 19, 39, 32, 5) || at.line(39, 32, 26, 45, 5),
+            (Icon::ChevronLeft, _) => at.line(38, 19, 25, 32, 5) || at.line(25, 32, 38, 45, 5),
             (Icon::ChevronDown, _) => at.line(19, 26, 32, 39, 5) || at.line(32, 39, 45, 26, 5),
             (Icon::ChevronUp, _) => at.line(19, 38, 32, 25, 5) || at.line(32, 25, 45, 38, 5),
 
