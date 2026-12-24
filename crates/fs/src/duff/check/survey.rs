@@ -380,7 +380,8 @@ impl<D: BlockDevice> Duff<D> {
     /// * Of files the one goes first that the map or its folder know of as well:
     ///   a node that is left from something that was removed does not have that.
     ///   Among others it is the one that was changed last. That one was written
-    ///   when the other one had to be out of the way.
+    ///   when the other one had to be out of the way. What is in the attic comes
+    ///   after all others, for it is gone in the end, and the block with it.
     /// * A folder has nothing in its blocks that is not made again. So it lets go
     ///   of all others.
     ///
@@ -421,8 +422,10 @@ impl<D: BlockDevice> Duff<D> {
             if in_folder.0 != node.parent {
                 in_folder = (node.parent, self.entered_in(node.parent)?);
             }
-            let known = u32::from(is_marked) + u32::from(is_entered(&in_folder.1, thing.number));
-            files.push((Reverse(known), Reverse(node.changed), Reverse(node.generation), thing.number));
+            let is_in_folder = is_entered(&in_folder.1, thing.number);
+            let is_removed = is_in_folder && node.parent == ATTIC;
+            let known = u32::from(is_marked) + u32::from(is_in_folder);
+            files.push((is_removed, Reverse(known), Reverse(node.changed), Reverse(node.generation), thing.number));
         }
 
         files.sort_unstable();

@@ -504,8 +504,9 @@ removed after the repair, as ever.
 1. first to a node that has it as an extent block, or a folder that has it as a folder block, if the
    block says so itself, under a right sum;
 2. then to files, one after the other: first those that both the node map and their folder know of,
-   then those that one of them knows of, then the others; among these the one that was changed last,
-   then the one with the higher generation, then the one with the lower number;
+   then those that one of them knows of, then the others, and last those that are in the attic, for
+   they are gone in the end; among these the one that was changed last, then the one with the higher
+   generation, then the one with the lower number;
 3. never to a folder for which the block does not say so. A folder loses nothing by that.
 
 **Nothing is written until all of this is decided.** If the disk cannot read something, or there is no

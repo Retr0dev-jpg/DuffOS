@@ -460,6 +460,35 @@ impl Case {
         }
     }
 
+    /// The change that moves something into the attic. With `is_lost` the disk has
+    /// lost the block of the folder it was in.
+    fn remove(&mut self, path: &str, is_lost: bool) {
+        let number = self.numbers[path];
+        self.change(path, |node| put_u32(node, PARENT, 2));
+        let place = |block: &[u8], number| (16..BLOCK).step_by(8).find(|at| u32_at(block, at + 4) == number).unwrap();
+        let (folder, attic) = (self.folder_block(path::parent(path)), extents_of(&self.raw, 2).0[0].0);
+        let mut entry = [0; 8];
+        self.raw.change_block(folder, |block| {
+            let place = place(block, number);
+            entry.copy_from_slice(&block[place..place + 8]);
+            if !is_lost {
+                block[place..place + 8].fill(0);
+                put_u32(block, 12, u32_at(block, 12) - 1);
+            }
+        });
+        self.raw.change_block(attic, |block| {
+            let place = place(block, 0);
+            block[place..place + 8].copy_from_slice(&entry);
+            put_u32(block, 12, u32_at(block, 12) + 1);
+        });
+    }
+
+    /// Lets the volume say that it needs a check, so that a start leaves it as it
+    /// is.
+    fn mark(&mut self) {
+        [1, 2].into_iter().for_each(|header| self.raw.change_block(header, |block| put_u32(block, 16, 1)));
+    }
+
     /// Repairs the volume, which has to hold what is expected then.
     #[track_caller]
     fn repaired(self) -> DuffReport {
@@ -517,6 +546,22 @@ fn a_block_belongs_to_one_file() {
     });
     case.tree.insert("/stale".into(), ("stale".into(), Node::File(Vec::new())));
     assert_eq!(case.repaired().shortened.first, ["/stale"]);
+
+    // Nor does one that was removed and waits in the attic: it is gone in the end,
+    // and the block with it.
+    let mut case = Case::new(&base);
+    let start = case.start(big);
+    case.change("/hello.txt", |node| {
+        later(node);
+        put_u32(node, FIRST_EXTENT, start + 5);
+    });
+    case.remove("/hello.txt", false);
+    case.mark();
+    case.tree.remove("/hello.txt");
+    let (report, after) = repair_with_attic(&case.raw);
+    assert_eq!((counts(&report), report.damage), ([0; 4], Some("a block that belongs to two files")));
+    let tree = driver_tree(&mut mount(&after));
+    assert!(tree == case.tree, "{}", difference(&case.tree, &tree));
 
     // The same block twice in one file.
     let mut case = Case::new(&base);
@@ -684,31 +729,12 @@ fn what_was_removed_does_not_come_back() {
     // a volume that is not to be changed before a repair.
     for (is_lost, is_marked) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut case = Case::new(&base);
-        for path in ["/Home/a", "/hello.txt"] {
-            let number = case.numbers[path];
-            case.change(path, |node| put_u32(node, PARENT, 2));
-            let mut entry = [0; 8];
-            let (folder, attic) = (case.folder_block(path::parent(path)), extents_of(&case.raw, 2).0[0].0);
-            let mut taken = |block: &mut [u8]| {
-                let place = (16..BLOCK).step_by(8).find(|place| u32_at(block, place + 4) == number).unwrap();
-                entry.copy_from_slice(&block[place..place + 8]);
-                if !is_lost {
-                    block[place..place + 8].fill(0);
-                    put_u32(block, 12, u32_at(block, 12) - 1);
-                }
-            };
-            case.raw.change_block(folder, |block| taken(block));
-            case.raw.change_block(attic, |block| {
-                let place = (16..BLOCK).step_by(8).find(|place| u32_at(block, place + 4) == 0).unwrap();
-                block[place..place + 8].copy_from_slice(&entry);
-                put_u32(block, 12, u32_at(block, 12) + 1);
-            });
-        }
+        ["/Home/a", "/hello.txt"].into_iter().for_each(|path| case.remove(path, is_lost));
         // Nothing is in a folder that is removed. If there is something
         // nevertheless, it does not go with it. The start has removed the folder
         // already if it may write.
         if is_marked {
-            [1, 2].into_iter().for_each(|header| case.raw.change_block(header, |block| put_u32(block, 16, 1)));
+            case.mark();
             case.moves("/Home/a/b", "/Recovered/b");
             case.moves("/Home/a/gaps", "/Recovered/gaps");
             case.tree.remove("/home/a");
