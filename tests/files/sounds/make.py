@@ -88,3 +88,24 @@ put('letter.mp3', b'Dear Eve,\n\nthis is not a song.\n\nBruno\n' * 40)
 put('silent.wav', wave[:data] + bytes(4))
 # The beginning of a film: a kind that is not played.
 put('film.mp3', struct.pack('>I', 24) + b'ftypM4A \0\0\0\0M4A isom' + bytes(400))
+
+# --- What says something about itself that cannot be ------------------------------------
+# A wave with 1,000 frames a second, which is slower than anything that is played.
+put('slow.wav', wave[:24] + struct.pack('<II', 1000, 2000) + wave[32:data] + struct.pack('<I', 2000) + wave[data + 4:data + 2004])
+
+
+def checksum(page):
+    """What the head of a page of an Ogg has, worked out over the page without it."""
+    value = 0
+    for byte in page:
+        value ^= byte << 24
+        for _ in range(8):
+            value = (value << 1 ^ (0x04C11DB7 if value >> 31 else 0)) & 0xFFFFFFFF
+    return value
+
+
+# Its last page says that it ends in more than a million years.
+ogg = open(path('night.ogg'), 'rb').read()
+last = ogg.rindex(b'OggS')
+page = ogg[last:last + 6] + struct.pack('<q', 1 << 61) + ogg[last + 14:last + 22] + bytes(4) + ogg[last + 26:]
+put('endless.ogg', ogg[:last] + page[:22] + struct.pack('<I', checksum(page)) + page[26:])

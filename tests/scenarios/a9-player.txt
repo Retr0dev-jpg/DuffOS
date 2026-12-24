@@ -79,6 +79,8 @@ mouse-drag-to 480 226
 wait-serial "player| paused /Home/Music/5-Walk.flac at 1:0" 10
 key spc
 wait-serial "player| playing /Home/Music/5-Walk.flac, " 10
+# For a while as loud as it is: this is listened for at the end.
+sleep 1200
 
 # Softer with the wheel, with the key and with the slider. Behind the last song comes the
 # first one if all are to be played again; and one song plays again and again if that is
