@@ -3,6 +3,7 @@
 # that DuffOS has made has a short name beside its own, and either leads to it:
 # a program that may not write into /Apps may not write into /APPS~1 either. A
 # folder that belongs to nobody can be written to by both names.
+option file-system fat32
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 line "mkdir /Apps"

@@ -330,8 +330,8 @@ fn look_at(volume: Vec<u8>, first: u64, recording: &Recording, sector_bytes: u32
             window.moment(0).map_err(|e| what("none", &e.to_string()))?;
             window.moment(told).map_err(|e| what("all", &e.to_string()))?;
             let mut dice = Dice(number as u64);
-            // Only what is not certain is left to try: a single write that is missing is
-            // the one before the last, or any of them.
+            // Of a single write that is missing the one before the last is tried, which
+            // is where a flush was forgotten if one was, and any of them.
             let mut ways = Vec::new();
             if told > 1 {
                 ways.extend([told - 2, dice.below(told)].map(|lost| (format!("all but write {}", number + 1 - told + lost), Left::AllBut(lost))));
