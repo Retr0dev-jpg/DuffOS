@@ -185,12 +185,8 @@ pub fn choose(console: &mut dyn Console, frame: Frame<'_>, entries: &[Entry<'_>]
                 1 => t!("DuffOS starts by itself in 1 second."),
                 _ => t!("DuffOS starts by itself in {seconds} seconds."),
             };
-            let text = frame.words.say(text);
-            let (before, after) = text.split_once("{seconds}").unwrap_or((text, ""));
-            let mut digits = [0; 2];
-            let number = if after.is_empty() { "" } else { in_digits(seconds, &mut digits) };
             // The line before it may have been longer by a digit.
-            let line = line().add(" ").add(before).add(number).add(after).fill(layout.width);
+            let line = with_seconds(line().add(" "), frame.words.say(text), seconds).fill(layout.width);
             console.line(layout.time_row, line.text(), Look::Plain);
         }
         let Some(key) = console.key() else {
@@ -234,6 +230,15 @@ fn show_about(console: &mut dyn Console, layout: &Layout, entry: Entry<'_>) {
     if layout.about_column.is_none() {
         let line = Line::new(layout.width).add(PLAIN).add(entry.about).fill(layout.width);
         console.line(layout.about_row, line.text(), Look::Plain);
+    }
+}
+
+/// Adds a text with the number of seconds where it says `{seconds}`, which can be
+/// anywhere: another language may have it at the end.
+fn with_seconds(line: Line, text: &str, seconds: u32) -> Line {
+    match text.split_once("{seconds}") {
+        Some((before, after)) => line.add(before).add(in_digits(seconds, &mut [0; 2])).add(after),
+        None => line.add(text),
     }
 }
 
@@ -381,6 +386,18 @@ mod tests {
         let mut paper = Paper::new(80, &keys.collect::<Vec<_>>());
         assert_eq!(asked(&mut paper, "en", ""), Answer::Chosen(0));
         assert!(paper.shows(2).ends_with("\n Up and Down choose, Enter starts."));
+    }
+
+    #[test]
+    fn the_seconds_can_be_anywhere_in_the_line() {
+        for (text, seconds, line) in [
+            ("in {seconds} seconds.", 30, "in 30 seconds."),
+            ("{seconds} seconds left", 9, "9 seconds left"),
+            ("seconds left: {seconds}", 10, "seconds left: 10"),
+            ("in 1 second.", 1, "in 1 second."),
+        ] {
+            assert_eq!(with_seconds(Line::new(80), text, seconds).text(), line);
+        }
     }
 
     #[test]
