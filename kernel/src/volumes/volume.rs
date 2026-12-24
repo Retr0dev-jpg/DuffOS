@@ -1,0 +1,338 @@
+//! One volume other than the root: what is known about it, and what is done with it while it
+//! is open.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::string::String;
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+
+use duffos_desk::notices::Kind;
+use duffos_fs::block::{BlockError, Partition, SECTOR_SIZE};
+use duffos_fs::parts::Part;
+use duffos_fs::probe::Content;
+use duffos_fs::upkeep::Upkeep;
+use duffos_fs::{FsError, VolumeKind};
+use duffos_lang::{tf, tr};
+
+use super::check::Report;
+use super::{FOLDER, NEXT_ID, OPEN, SETTLES, SYNCS, TABLE, wake_task};
+use crate::drivers::disk::DiskRef;
+use crate::fs::open::{self as opening, Called};
+use crate::fs::{self, BUSY_MS, Done, Mounted};
+use crate::gui::desktop::{self, Notification};
+use crate::klog::{log_fail, log_ok, log_warn};
+use crate::sync::{Mutex, SpinLock};
+use crate::util::Mib;
+
+/// What is known about a volume without asking its disk.
+#[derive(Clone, Copy, Default)]
+struct Facts {
+    total_bytes: u64,
+    free_bytes: u64,
+    cluster_bytes: u32,
+    is_read_only: bool,
+    is_damaged: bool,
+}
+
+/// A volume that is there.
+pub struct Volume {
+    pub(super) id: u32,
+    pub(super) disk: DiskRef,
+    pub(super) part: Part,
+    /// The name of its folder. No other one has it.
+    pub(super) name: String,
+    /// Whether its files can be reached. Is only changed with the table locked.
+    pub(super) is_open: AtomicBool,
+    /// Whether it is open or about to be, and stays in the table. The same goes for this.
+    pub(super) is_held: AtomicBool,
+    /// Whether it is being checked, and how far that is, in thousandths.
+    pub(super) is_busy: AtomicBool,
+    pub(super) progress: AtomicU32,
+    /// Whether the check that was made last has found damage that is still there.
+    pub(super) has_damage: AtomicBool,
+    facts: SpinLock<Facts>,
+    pub(super) report: Mutex<Option<Report>>,
+    /// The volume itself, while it is open. The lock is held for as long as somebody uses it.
+    pub(super) mounted: Mutex<Option<Mounted>>,
+}
+
+/// What there is to know about a volume.
+pub struct Info {
+    pub id: u32,
+    pub disk: usize,
+    pub partition: u32,
+    pub content: Content,
+    pub name: String,
+    /// Where its files are, if it is open.
+    pub path: Option<String>,
+    pub is_removable: bool,
+    pub is_system: bool,
+    pub is_read_only: bool,
+    pub is_damaged: bool,
+    /// How far a check of it is, while there is one.
+    pub progress: Option<u32>,
+    pub total_bytes: u64,
+    pub free_bytes: u64,
+    pub cluster_bytes: u32,
+}
+
+impl Volume {
+    pub(super) fn new(disk: DiskRef, part: Part, name: String) -> Self {
+        Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            disk,
+            part,
+            name,
+            is_open: AtomicBool::new(false),
+            is_held: AtomicBool::new(false),
+            is_busy: AtomicBool::new(false),
+            progress: AtomicU32::new(0),
+            has_damage: AtomicBool::new(false),
+            facts: SpinLock::new("volume-facts", Facts::default()),
+            report: Mutex::new("volume-report", None),
+            mounted: Mutex::new("volume", None),
+        }
+    }
+
+    /// The number that programs know it by.
+    pub fn id(&self) -> u32 {
+        self.id
+    }
+
+    /// The name of its folder.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.is_open.load(Ordering::Acquire)
+    }
+
+    pub(super) fn is_held(&self) -> bool {
+        self.is_held.load(Ordering::Acquire)
+    }
+
+    /// Whether it is being checked.
+    pub(super) fn is_busy(&self) -> bool {
+        self.is_busy.load(Ordering::Acquire)
+    }
+
+    /// Where its files are when it is open.
+    pub fn path(&self) -> String {
+        format!("/{FOLDER}/{}", self.name)
+    }
+
+    /// Opens what is on the disk.
+    pub(super) fn mount(&self) -> Result<Mounted, FsError> {
+        let (number, part) = (self.disk.number(), &self.part);
+        let in_use = self.disk.set_in_use(part.first, part.sectors).ok_or(FsError::InUse)?;
+        let device = Partition::new(self.disk.clone(), part.first, part.sectors)?;
+        let path = self.path();
+        let called = Called { first: &path, inside: &path };
+        let (mut volume, name, units) = if part.content == Content::Duff {
+            let volume = opening::open_duff(device, called)?;
+            if volume.superblock_restored() {
+                opening::log_superblock(called);
+            }
+            if let Some(why) = volume.wants_repair() {
+                log_warn!("{path} — it is damaged ({why}); it can only be read until it was repaired");
+            }
+            let volume: Box<fs::AnyVolume> = Box::new(volume);
+            (volume, "DuffFS", "blocks")
+        } else {
+            let opened = opening::open_fat32(device, called)?;
+            self.has_damage.store(!opened.is_sound, Ordering::Relaxed);
+            (opened.volume, opened.name, opened.units)
+        };
+        let info = volume.info()?;
+        let place = match part.partition {
+            0 => format!("disk {number}"),
+            partition => format!("disk {number}, partition {partition}"),
+        };
+        log_ok!(
+            "Opened {name} volume \"{}\" as {path} ({place}; {} total, {} free, {}-byte {units})",
+            info.label,
+            Mib(info.total_bytes),
+            Mib(info.free_bytes),
+            info.cluster_bytes
+        );
+        let upkeep = if self.disk.can_be_taken_out() { Upkeep::of_a_removable_disk() } else { Upkeep::new() };
+        let mut mounted = Mounted::new(volume, in_use, &path, upkeep);
+        self.note_facts(&mut mounted);
+        Ok(mounted)
+    }
+
+    /// Writes everything out and closes it. If the disk does not take what there is to be
+    /// written, the volume stays open: what is lost with it might still be saved. A disk that
+    /// is gone takes nothing any more, and in the end there is nobody left to save anything
+    /// (`is_the_end`).
+    pub(super) fn close(&self, mounted: &mut Option<Mounted>, is_the_end: bool) -> Result<(), FsError> {
+        let Some(open) = mounted.as_mut() else {
+            return Ok(());
+        };
+        let path = self.path();
+        match open.volume.unmount() {
+            Ok(()) => log_ok!("Closed {path} ({})", how_it_was_left(&*open.volume)),
+            Err(FsError::Disk(BlockError::Removed)) => {
+                log_warn!("Closed {path}, whose disk was removed; what was changed last may not be on it");
+            }
+            Err(error) if is_the_end => {
+                log_fail!("Closing {path} — {error}; what was changed last may not be on it");
+                return Err(error);
+            }
+            Err(error) => {
+                log_warn!("Closing {path} — {error}; it stays open");
+                return Err(error);
+            }
+        }
+        *mounted = None;
+        self.leave(true);
+        Ok(())
+    }
+
+    /// Nobody has the volume any more, which was open or not.
+    pub(super) fn leave(&self, was_open: bool) {
+        let _table = TABLE.lock();
+        if was_open {
+            self.is_open.store(false, Ordering::Release);
+            OPEN.fetch_sub(1, Ordering::Release);
+        }
+        self.is_held.store(false, Ordering::Release);
+    }
+
+    /// Whether it is a FAT32 volume with damage. Nothing repairs that, and every change could
+    /// make it worse: two files may think that the same place is theirs. (The root would be
+    /// used all the same, for there has to be one.)
+    fn is_past_changing(&self) -> bool {
+        self.part.content == Content::Fat32 && self.has_damage.load(Ordering::Relaxed)
+    }
+
+    /// Lets `f` read something on the volume.
+    pub fn read<R>(&self, f: impl FnOnce(&mut fs::AnyVolume) -> Result<R, FsError>) -> Result<R, FsError> {
+        self.with(|mounted| mounted.read(f))
+    }
+
+    /// Lets `f` change something on the volume.
+    pub fn change(&self, f: impl FnOnce(&mut fs::AnyVolume) -> Result<(), FsError>) -> Result<(), FsError> {
+        if self.is_past_changing() {
+            return Err(FsError::Corrupt("the volume needs a check"));
+        }
+        self.with(|mounted| mounted.change(f))
+    }
+
+    /// Puts every change made so far on the medium.
+    pub fn sync(&self) -> Result<(), FsError> {
+        self.with(|mounted| (mounted.write_out(false), false))
+    }
+
+    /// Closes it when there is nobody left who could do anything about what goes wrong.
+    pub(super) fn close_at_the_end(&self) {
+        // What went wrong is in the log.
+        let _ = self.close(&mut self.mounted.lock(), true);
+    }
+
+    /// Lets `f` do something with the volume. It says as well whether the volume has to be
+    /// looked after for that.
+    fn with<R>(&self, f: impl FnOnce(&mut Mounted) -> (Result<R, FsError>, bool)) -> Result<R, FsError> {
+        // A check takes its time, and may begin while this one stands in line.
+        let mut mounted = loop {
+            if self.is_busy() {
+                return Err(FsError::InUse);
+            }
+            if let Some(mounted) = self.mounted.lock_timeout(BUSY_MS) {
+                break mounted;
+            }
+        };
+        // It may have been closed since the path has led to it.
+        let (result, wake) = f(mounted.as_mut().ok_or(FsError::NotFound)?);
+        drop(mounted);
+        if wake {
+            wake_task();
+        }
+        result
+    }
+
+    /// Keeps what can be told about the volume while somebody else uses it.
+    pub(super) fn note_facts(&self, mounted: &mut Mounted) {
+        let health = mounted.volume.health();
+        // DuffFS says on the disk that it needs a check, and FAT32 does so while it is
+        // changed as well.
+        let needs_repair = mounted.volume.kind() == VolumeKind::Duff && health.marked;
+        let mut facts = *self.facts.lock();
+        facts.is_read_only = health.read_only.is_some() || self.is_past_changing();
+        facts.is_damaged = needs_repair || self.has_damage.load(Ordering::Relaxed);
+        if let Ok(info) = mounted.volume.info() {
+            (facts.total_bytes, facts.free_bytes, facts.cluster_bytes) =
+                (info.total_bytes, info.free_bytes, info.cluster_bytes);
+        }
+        *self.facts.lock() = facts;
+    }
+
+    /// What there is to know about it, now if nobody uses it, or else as of the last time.
+    pub fn info(&self) -> Info {
+        if let Some(mounted) = self.mounted.try_lock().as_deref_mut().and_then(Option::as_mut) {
+            self.note_facts(mounted);
+        }
+        let facts = if self.is_open() { *self.facts.lock() } else { Facts::default() };
+        Info {
+            id: self.id,
+            disk: self.disk.number(),
+            partition: self.part.partition,
+            content: self.part.content,
+            name: self.name.clone(),
+            path: self.is_open().then(|| self.path()),
+            is_removable: self.disk.can_be_taken_out(),
+            is_system: self.part.is_system,
+            is_read_only: facts.is_read_only,
+            is_damaged: facts.is_damaged,
+            progress: self.is_busy().then(|| self.progress.load(Ordering::Relaxed)),
+            total_bytes: if self.is_open() { facts.total_bytes } else { self.part.sectors * SECTOR_SIZE as u64 },
+            free_bytes: facts.free_bytes,
+            cluster_bytes: facts.cluster_bytes,
+        }
+    }
+
+    /// Does what is due for the volume, as [`fs::tick`] does for the root.
+    pub(super) fn tick(&self) -> Option<u64> {
+        let (done, news) = {
+            let Some(mut mounted) = self.mounted.try_lock() else {
+                return Some(BUSY_MS);
+            };
+            let mounted = mounted.as_mut()?;
+            (mounted.look_after(), mounted.take_bad_news())
+        };
+        if let Some(damage) = news {
+            self.tell_of_damage(damage);
+        }
+        match done {
+            Done::Nothing(wait) => return wait,
+            Done::Written { is_clean } => {
+                SYNCS.fetch_add(1, Ordering::Relaxed);
+                SETTLES.fetch_add(u64::from(is_clean), Ordering::Relaxed);
+            }
+            Done::Failed => {}
+        }
+        Some(0)
+    }
+
+    /// Tells the user why nothing can be saved on the volume any more.
+    fn tell_of_damage(&self, damage: &str) {
+        log_warn!("{} — it is damaged ({damage}): nothing can be changed on it until it was repaired", self.path());
+        desktop::notify_as(Kind::Problem, Notification {
+            title: &tf!("{name} is damaged", name = self.name),
+            text: tr("Your files can be read, but nothing can be saved on it."),
+        });
+    }
+}
+
+/// How the volume was left behind, for the log.
+fn how_it_was_left(volume: &fs::AnyVolume) -> &'static str {
+    let health = volume.health();
+    if health.marked {
+        "the volume stays marked for checking"
+    } else if health.read_only.is_some() {
+        "nothing was changed on it"
+    } else {
+        "volume marked clean"
+    }
+}

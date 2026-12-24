@@ -187,7 +187,7 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
     };
     if values == 0 {
         remove_if_there(path)?;
-        return fs::sync();
+        return fs::sync(path);
     }
     // That of a user is there from the moment in which he was made one.
     if folder == FOLDER {
@@ -202,7 +202,7 @@ fn save_for(whose: &Whose, branch: &str, path: &mut String) -> Result<(), FsErro
     let unfinished = format!("{folder}/{branch}{UNFINISHED_ENDING}");
     fs::write(&unfinished, text.as_bytes(), WriteMode::Replace)?;
     fs::replace(&unfinished, path)?;
-    fs::sync()
+    fs::sync(path)
 }
 
 /// After a change to `branch`: counts it, writes the branch, says what

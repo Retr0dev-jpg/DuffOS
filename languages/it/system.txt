@@ -42,6 +42,7 @@
 "The repair was interrupted once. Some files may be damaged or gone." = "La riparazione è stata interrotta una volta. Alcuni file potrebbero essere danneggiati o persi."
 "What has lost its folder is in the folder /Recovered." = "Quello che ha perso la sua cartella è nella cartella /Recovered."
 "The disk is damaged" = "Il disco è danneggiato"
+"{name} is damaged" = "{name} è danneggiato"
 "Nothing can be saved until DuffOS has repaired it. Restart the computer." = "Non si può salvare niente finché DuffOS non lo ha riparato. Riavvia il computer."
 "Your files can be read, but nothing can be saved on it." = "I tuoi file si possono leggere, ma sul disco non si può salvare niente."
 "Copy them to another disk." = "Copiali su un altro disco."
@@ -140,6 +141,29 @@
 "it did a floating-point calculation that it had asked to be stopped for (instruction at {at})" = "ha fatto un calcolo in virgola mobile per cui aveva chiesto di essere fermato (istruzione a {at})"
 "it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {at})" = "ha usato un'istruzione o una parte della macchina riservata al kernel (general protection fault all'istruzione {at})"
 "{exception} at instruction {at}" = "{exception} all'istruzione {at}"
+
+# --- What the check of a volume has found -----------------------------------------
+
+"The check was broken off: {error}." = "Il controllo è stato interrotto: {error}."
+"No errors were found (files: {files}, folders: {folders})." = "Nessun errore trovato (file: {files}, cartelle: {folders})."
+"The volume is damaged: {what}." = "Il volume è danneggiato: {what}."
+"DuffOS cannot repair a volume of this format. Copy the files that can still be read to another disk." = "DuffOS non può riparare un volume di questo formato. Copia su un altro disco i file che si possono ancora leggere."
+"Nothing was changed on it. Copy the files that can still be read to another disk." = "Non è stato modificato niente. Copia su un altro disco i file che si possono ancora leggere."
+"Room that belonged to no file is free again (clusters: {count})." = "Lo spazio che non apparteneva a nessun file è di nuovo libero (cluster: {count})."
+"Names that led to nothing, or to a file with another name, are gone ({count})." = "Eliminati i nomi che non portavano a niente, o a un file con un altro nome ({count})."
+"The copies of the file allocation table were not the same, and are now." = "Le copie della tabella di allocazione dei file erano diverse; ora sono uguali."
+"The volume was damaged and has been repaired." = "Il volume era danneggiato ed è stato riparato."
+"Nothing can be saved on it until it was repaired. A repair would do this:" = "Finché non viene riparato non ci si può salvare niente. Ecco che cosa farebbe la riparazione:"
+"{path}: the end is lost." = "{path}: la fine è persa."
+"The end is also lost of files without a name here: {count}." = "Altri file di cui è persa la fine: {count}."
+"{path}: something that was in it is lost." = "{path}: qualcosa del contenuto è perso."
+"Also lost, and nobody knows from where: {count}." = "Altre cose perse, non si sa di quale cartella: {count}."
+"{path}: is here because its folder is gone." = "{path}: è qui perché la sua cartella non c'è più."
+"More things in /Recovered: {count}." = "Altre cose in /Recovered: {count}."
+"{path}: has this name now." = "{path}: ora ha questo nome."
+"More things with another name: {count}." = "Altre cose con un altro nome: {count}."
+"No file is concerned." = "Nessun file è coinvolto."
+"There are {count} lines more than fit here." = "Ci sono altre {count} righe, che qui non ci stanno."
 
 # --- Why a variable of the firmware could not be used ----------------------------
 # In brackets behind "this computer does not offer it" or "the firmware reported an error".

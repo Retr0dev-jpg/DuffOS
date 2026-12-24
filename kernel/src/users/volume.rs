@@ -3,7 +3,7 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{FsError, Metadata, WriteMode};
+use duffos_fs::{FsError, Metadata, WriteMode, path};
 use duffos_guard::homes::Volume;
 
 use crate::fs;
@@ -57,7 +57,7 @@ impl Volume for StepByStep {
     }
 
     fn sync(&mut self) -> Result<(), FsError> {
-        fs::sync()
+        fs::sync(path::ROOT)
     }
 }
 

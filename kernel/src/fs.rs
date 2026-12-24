@@ -1,66 +1,60 @@
 //! The file system service.
 //!
 //! Holds the mounted root volume and is the only way the rest of the kernel
-//! (the command prompt and the file explorer) reaches files. Every call
-//! takes an absolute path; see [`duffos_fs::FileSystem`] for the semantics.
+//! and the programs reach files. Every call takes an absolute path; see
+//! [`duffos_fs::FileSystem`] for the semantics. The files of the other volumes
+//! ([`crate::volumes`]) are below `/Volumes/<name>`, and which volume is meant
+//! is found out here, once for every call. Everything else here means the same
+//! for all of them.
 //!
-//! Calls are serialized by a lock that leaves interrupts enabled, so a slow
-//! disk does not stop the clock.
+//! Calls to one volume are serialized by a lock that leaves interrupts enabled,
+//! so a slow disk does not stop the clock, nor what is on another disk.
 //!
 //! A change is with the disk when the call for it returns, and may still be
 //! in the disk's cache. [`sync`] is for whoever needs it on the medium. For
 //! all others the task `kernel` calls [`tick`], which syncs the volume soon
 //! after a change and marks it as clean once nothing was changed for a while
 //! ([`duffos_fs::upkeep`] says when). Where the changes do not end, one of
-//! them does the syncing now and then.
+//! them does the syncing now and then ([`Mounted`]).
 //!
 //! Which file system the volume has only its opening knows
-//! ([`crate::start`]), and [`quietly`], for which it makes a difference.
+//! ([`open`]), and [`quietly`], for which it makes a difference.
+
+mod mounted;
+pub mod open;
 
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_desk::notices::Kind;
-use duffos_fs::block::BlockError;
-use duffos_fs::upkeep::{self, Due, Room, Upkeep};
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
+use duffos_fs::name::names_equal;
+use duffos_fs::upkeep::Upkeep;
+use duffos_fs::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path, words};
 use duffos_lang::{locale, tf, tr};
+
+pub use mounted::{Done, Mounted};
 
 use crate::drivers::disk::InUse;
 use crate::gui::desktop::{self, Notification};
-use crate::klog::{log_info, log_warn, test_line};
+use crate::klog::log_warn;
 use crate::room;
+use crate::volumes::{self, At};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
-use crate::time;
 
-/// The root volume, whichever file system it has.
-pub type RootVolume = dyn FileSystem + Send;
+/// A volume, whichever file system it has.
+pub type AnyVolume = dyn FileSystem + Send;
 
 /// How long [`tick`] stays away from a volume that is in use at the moment,
 /// in milliseconds.
-const BUSY_MS: u64 = 250;
+pub const BUSY_MS: u64 = 250;
 
-/// The root volume and what goes with it.
-pub struct Root {
-    pub volume: Box<RootVolume>,
-    /// Keeps the sectors of the volume from being used by anybody else.
-    _in_use: InUse,
-    upkeep: Upkeep,
-    room: Room,
-    /// How often the volume was synced without anybody asking for it.
-    pub syncs: u32,
-    /// How often [`tick`] has marked it as clean as well.
-    pub settles: u32,
-    /// Whether it is known that nothing can be changed on it. That can also
-    /// come later, when damage is found.
-    told_of_damage: bool,
-}
-
-static ROOT: Mutex<Option<Root>> = Mutex::new("root-volume", None);
-/// Counts the calls that may have changed something on the volume.
+static ROOT: Mutex<Option<Mounted>> = Mutex::new("root-volume", None);
+/// Counts the calls that may have changed something on a volume, and the volumes that
+/// came and went.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// The time for the time stamps of files: from the network if a time
@@ -81,28 +75,12 @@ pub fn clock() -> Timestamp {
 
 /// Makes `volume`, whose sectors are `in_use`, the root file system. Returns
 /// `false`, and leaves things as they are, if there already is one.
-pub fn set_root(volume: Box<RootVolume>, in_use: InUse) -> bool {
+pub fn set_root(volume: Box<AnyVolume>, in_use: InUse) -> bool {
     let mut root = ROOT.lock();
     if root.is_some() {
         return false;
     }
-    // What a check at the start has put right goes to the medium like any
-    // change, and the volume is clean from then on.
-    let mut upkeep = Upkeep::new();
-    let health = volume.health();
-    if health.marked || health.unsynced {
-        upkeep.changed(time::uptime_ms());
-    }
-    *root = Some(Root {
-        volume,
-        _in_use: in_use,
-        upkeep,
-        room: Room::new(),
-        syncs: 0,
-        settles: 0,
-        // Whoever has opened the volume has said so.
-        told_of_damage: health.read_only.is_some(),
-    });
+    *root = Some(Mounted::new(volume, in_use, path::ROOT, Upkeep::new()));
     true
 }
 
@@ -116,9 +94,9 @@ pub struct StillInUse;
 ///
 /// A call that is under way is waited for, but not for longer than
 /// `timeout_ms` milliseconds.
-pub fn take_root(timeout_ms: u64) -> Result<Option<Root>, StillInUse> {
+pub fn take_root(timeout_ms: u64) -> Result<Option<Mounted>, StillInUse> {
     let root = ROOT.lock_timeout(timeout_ms).ok_or(StillInUse)?.take();
-    GENERATION.fetch_add(1, Ordering::Relaxed);
+    note_change();
     Ok(root)
 }
 
@@ -132,10 +110,20 @@ pub fn kind() -> Option<VolumeKind> {
     ROOT.lock().as_ref().map(|root| root.volume.kind())
 }
 
-/// A number that changes whenever the contents of the volume may have
+/// A number that changes whenever the contents of a volume may have
 /// changed. Lets a view of a folder notice that it is out of date.
 pub fn generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
+}
+
+/// Something may be different now from what it was for whoever has looked at a folder.
+pub fn note_change() {
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Which file system the root volume has, and how it is doing.
+pub fn kind_and_health() -> Result<(VolumeKind, Health), FsError> {
+    read_only(path::ROOT, |root, _| Ok((root.kind(), root.health())))
 }
 
 /// Why nothing can be changed on the root volume, if that is so.
@@ -143,59 +131,58 @@ pub fn only_to_read() -> Option<&'static str> {
     ROOT.lock().as_ref()?.volume.health().read_only
 }
 
-impl Root {
-    /// Whether damage was found on the volume that nobody was told of yet.
-    fn has_bad_news(&self) -> bool {
-        !self.told_of_damage && self.volume.health().read_only.is_some()
-    }
-}
-
-fn read_only<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
-    let (result, wake) = {
-        let mut root = ROOT.lock();
-        let root = root.as_mut().ok_or(FsError::NotMounted)?;
-        (f(&mut *root.volume), root.has_bad_news())
-    };
+/// Wakes the task that looks after the root volume, if `wake` says so.
+fn wake_if(wake: bool) {
     if wake {
         task::wake_soon(TaskId::KERNEL);
     }
-    result
 }
 
-fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result<R, FsError> {
-    // A failed operation counts too, here and below: it may have been carried
-    // out in part.
-    let mut wake = false;
-    let result = match ROOT.lock().as_mut() {
-        Some(root) => {
-            let was_marked = root.volume.health().marked;
-            let result = f(&mut *root.volume);
-            let health = root.volume.health();
-            wake = root.has_bad_news();
-            // One that failed may have got no further than the mark, which
-            // is on the medium at once and has to go again.
-            if health.unsynced || health.marked != was_marked {
-                let now = time::uptime_ms();
-                wake |= root.upkeep.changed(now);
-                // Between changes that follow one another closely `tick` may
-                // never find the volume free. The one that has waited for
-                // too long is synced along with this one then.
-                if root.upkeep.due(now) == Due::Sync {
-                    root.syncs += u32::from(write_out(root, false).is_ok());
-                }
-            }
+/// Lets `f` read something on the volume that `path` leads to. It gets the path as that
+/// volume knows it. What is asked for of the folder that the other volumes are in is for
+/// the caller to answer, who gets an error for it.
+fn read_only<R>(path: &str, f: impl FnOnce(&mut AnyVolume, &str) -> Result<R, FsError>) -> Result<R, FsError> {
+    match volumes::find(path) {
+        At::Root | At::Reserved => {
+            let (result, wake) = ROOT.lock().as_mut().ok_or(FsError::NotMounted)?.read(|root| f(root, path));
+            wake_if(wake);
             result
         }
-        None => Err(FsError::NotMounted),
-    };
-    GENERATION.fetch_add(1, Ordering::Relaxed);
-    if wake {
-        task::wake_soon(TaskId::KERNEL);
+        At::Volume(volume, inside) => volume.read(|volume| f(volume, &inside)),
+        At::Folder => Err(FsError::IsAFolder),
+        At::Nothing => Err(FsError::NotFound),
     }
+}
+
+/// Lets `f` change something on the volume that `path` has led to, which is `at`.
+fn modifying(
+    at: At,
+    path: &str,
+    f: impl FnOnce(&mut AnyVolume, &str) -> Result<(), FsError>,
+) -> Result<(), FsError> {
+    let result = match at {
+        At::Root | At::Reserved => {
+            let (result, wake) = match ROOT.lock().as_mut() {
+                Some(root) => root.change(|root| f(root, path)),
+                None => (Err(FsError::NotMounted), false),
+            };
+            wake_if(wake);
+            result
+        }
+        At::Volume(volume, inside) => volume.change(|volume| f(volume, &inside)),
+        At::Folder => Err(IN_THE_FOLDER_OF_VOLUMES),
+        At::Nothing => Err(FsError::NotFound),
+    };
+    // A failed operation counts too, here and below: it may have been carried
+    // out in part.
+    note_change();
     result
 }
 
-/// Lets `f` change something on the volume that is no news for those who look
+/// What a change right in the folder of the other volumes is refused with.
+const IN_THE_FOLDER_OF_VOLUMES: FsError = FsError::NotAllowed(words::FOLDER_OF_VOLUMES);
+
+/// Lets `f` change something on the root volume that is no news for those who look
 /// at its folders: [`generation`] stays as it is, or every File Explorer would
 /// read its folder again. For the log on the disk, which nobody asks for.
 ///
@@ -209,7 +196,7 @@ fn modifying<R>(f: impl FnOnce(&mut RootVolume) -> Result<R, FsError>) -> Result
 /// `None` if the volume is in use for longer than `timeout_ms` milliseconds.
 pub fn quietly(
     timeout_ms: u64,
-    f: impl FnOnce(&mut RootVolume) -> Result<(), FsError>,
+    f: impl FnOnce(&mut AnyVolume) -> Result<(), FsError>,
 ) -> Option<Result<(), FsError>> {
     let mut root = ROOT.lock_timeout(timeout_ms)?;
     let Some(root) = root.as_mut() else {
@@ -223,46 +210,24 @@ pub fn quietly(
     }
     // After a failure the disk is given the time that [`tick`] gives it.
     let settle = root.volume.kind() == VolumeKind::Fat32 && !was_marked;
-    let result = result.and_then(|()| write_out(root, settle));
+    let result = result.and_then(|()| root.write_out(settle));
     if result.is_err() {
         // What it has left behind is a change like any other. Nobody else may
         // have made one: a volume can also have the mark because it has to be
         // checked, and then nothing is to come for it.
-        root.upkeep.changed(time::uptime_ms());
+        root.was_changed();
     }
     Some(result)
 }
 
-/// Syncs the volume, with `settle` also marks it as clean, and keeps the
-/// books about it. The first failure in a row is logged, and that there are
-/// no more of them.
-fn write_out(root: &mut Root, settle: bool) -> Result<(), FsError> {
-    let result = if settle { root.volume.settle() } else { root.volume.sync() };
-    match result {
-        Ok(()) => {
-            let had_failed = if settle { root.upkeep.settled() } else { root.upkeep.synced() };
-            if had_failed {
-                log_info!("Root file system — its disk has all changes now");
-            }
-        }
-        // That the disk was removed, and what it means, the log says already.
-        Err(FsError::Disk(BlockError::Removed)) => root.upkeep.abandoned(),
-        Err(error) => {
-            if root.upkeep.failed(time::uptime_ms()) {
-                log_warn!(
-                    "Root file system — {error}: the last changes may not be on its disk for good; trying again every {} s",
-                    upkeep::RETRY_AFTER_MS / 1000
-                );
-            }
-        }
+/// Puts every change made so far on the volume that `path` is on, whether something is
+/// there or not, on the medium, where a power cut does not take it away again.
+pub fn sync(path: &str) -> Result<(), FsError> {
+    match volumes::find(path) {
+        At::Root | At::Reserved => ROOT.lock().as_mut().ok_or(FsError::NotMounted)?.write_out(false),
+        At::Volume(volume, _) => volume.sync(),
+        At::Folder | At::Nothing => Err(FsError::NotFound),
     }
-    result
-}
-
-/// Puts every change made so far on the medium, where a power cut does not
-/// take it away again.
-pub fn sync() -> Result<(), FsError> {
-    write_out(ROOT.lock().as_mut().ok_or(FsError::NotMounted)?, false)
 }
 
 /// Looks after the root volume: does what is due for it, and returns how many
@@ -271,36 +236,25 @@ pub fn sync() -> Result<(), FsError> {
 ///
 /// The task `kernel` calls this, which has other things to do: a volume that
 /// is in use is not waited for. Whoever changes something while nothing was
-/// to come wakes that task.
+/// to come wakes that task. The other volumes have a task of their own
+/// ([`crate::volumes`]), so that none of their disks can hold this one up.
 pub fn tick() -> Option<u64> {
-    if let Some(damage) = take_bad_news() {
+    // Nothing if the volume is in use: this is asked again then.
+    let news = ROOT.try_lock().and_then(|mut root| root.as_mut()?.take_bad_news());
+    if let Some(damage) = news {
         tell_of_damage(damage);
     }
-    let mut nearly_full = None;
-    {
+    let nearly_full = {
         let Some(mut root) = ROOT.try_lock() else {
             return Some(BUSY_MS);
         };
         let root = root.as_mut()?;
-        let settle = match root.upkeep.due(time::uptime_ms()) {
-            Due::Nothing => return None,
-            Due::In(wait) => return Some(wait),
-            Due::Sync => false,
-            Due::Settle => true,
-        };
-        if write_out(root, settle).is_ok() {
-            root.syncs += 1;
-            if settle && !root.volume.health().marked {
-                root.settles += 1;
-                test_line!("fs", "/ is marked as clean");
-            }
-            if let Ok(info) = root.volume.info()
-                && root.room.is_news(info.free_bytes, info.total_bytes)
-            {
-                nearly_full = Some(info.free_bytes);
-            }
+        match root.look_after() {
+            Done::Nothing(wait) => return wait,
+            Done::Written { .. } => root.is_nearly_full(),
+            Done::Failed => None,
         }
-    }
+    };
     if let Some(free_bytes) = nearly_full {
         tell_that_it_is_full(free_bytes);
     }
@@ -308,15 +262,6 @@ pub fn tick() -> Option<u64> {
     // for one of its other things was heard by the driver, if by anybody. So
     // the task looks at everything once more before it waits.
     Some(0)
-}
-
-/// What was found to be damaged on the root volume, once. Nothing if the volume is
-/// in use: [`tick`] comes back then.
-fn take_bad_news() -> Option<&'static str> {
-    let mut root = ROOT.try_lock()?;
-    let root = root.as_mut().filter(|root| root.has_bad_news())?;
-    root.told_of_damage = true;
-    root.volume.health().read_only
 }
 
 /// Tells the user why nothing can be saved any more. The next start repairs the
@@ -351,24 +296,44 @@ fn tell_that_it_is_full(free_bytes: u64) {
     }
 }
 
-/// Lists a folder.
+/// Lists a folder. While there are other volumes than the root, the folder they are in
+/// is at its top.
 pub fn list(path: &str) -> Result<Vec<Metadata>, FsError> {
-    read_only(|root| root.list(path))
+    if let At::Folder = volumes::find(path) {
+        return Ok(volumes::names().into_iter().map(folder).collect());
+    }
+    let mut entries = read_only(path, |volume, path| volume.list(path))?;
+    if path::components(path).next().is_none() && volumes::are_open() {
+        entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
+        entries.push(folder(volumes::FOLDER.into()));
+    }
+    Ok(entries)
+}
+
+/// What a listing says about a folder that is on no volume.
+fn folder(name: String) -> Metadata {
+    Metadata { name, is_dir: true, size: 0, modified: None }
 }
 
 /// Describes one file or folder.
 pub fn metadata(path: &str) -> Result<Metadata, FsError> {
-    read_only(|root| root.metadata(path))
+    match volumes::find(path) {
+        At::Folder => return Ok(folder(volumes::FOLDER.into())),
+        // The volume itself has no name for the folder at its top.
+        At::Volume(volume, inside) if inside == path::ROOT => return Ok(folder(volume.name().into())),
+        _ => {}
+    }
+    read_only(path, |volume, path| volume.metadata(path))
 }
 
-/// Says how large the volume is and how much of it is free.
+/// Says how large the root volume is and how much of it is free.
 pub fn info() -> Result<VolumeInfo, FsError> {
-    read_only(|root| root.info())
+    read_only(path::ROOT, |root, _| root.info())
 }
 
 /// Reads from a file starting at `offset`; returns the number of bytes read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-    read_only(|root| root.read_at(path, offset, buffer))
+    read_only(path, |volume, path| volume.read_at(path, offset, buffer))
 }
 
 /// Reads the first `size` bytes of a file, or all of it if it has less. For
@@ -387,27 +352,69 @@ pub fn read_first(path: &str, size: usize) -> Result<Vec<u8>, FsError> {
     Ok(bytes)
 }
 
+/// Where something is to be made. That is nowhere below the folder that the other
+/// volumes are in but on one of them, also while there is none: what goes there is meant
+/// for a volume, and would be on the wrong one, and out of sight as soon as the right one
+/// is opened.
+fn place_for_new(path: &str) -> Result<At, FsError> {
+    match volumes::find(path) {
+        At::Reserved => Err(IN_THE_FOLDER_OF_VOLUMES),
+        // Right in the folder. What is further down would be on a volume that is not there.
+        At::Nothing if path::components(path).count() == 2 => Err(IN_THE_FOLDER_OF_VOLUMES),
+        at => Ok(at),
+    }
+}
+
 /// Writes `data` to a file, creating it if necessary.
 pub fn write(path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-    modifying(|root| root.write(path, data, mode))
+    modifying(place_for_new(path)?, path, |volume, path| volume.write(path, data, mode))
 }
 
 /// Creates an empty folder.
 pub fn create_dir(path: &str) -> Result<(), FsError> {
-    modifying(|root| root.create_dir(path))
+    let at = place_for_new(path)?;
+    if matches!(&at, At::Folder) || matches!(&at, At::Volume(_, inside) if inside == path::ROOT) {
+        return Err(FsError::AlreadyExists);
+    }
+    modifying(at, path, |volume, path| volume.create_dir(path))
 }
 
 /// Removes a file or an empty folder.
 pub fn remove(path: &str) -> Result<(), FsError> {
-    modifying(|root| root.remove(path))
+    modifying(not_a_volume(volumes::find(path))?, path, |volume, path| volume.remove(path))
 }
 
 /// Gives a file or a folder another name, another folder, or both.
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
-    modifying(|root| root.rename(from, to))
+    from_one_to_another(from, to, |volume, from, to| volume.rename(from, to))
 }
 
 /// Puts a file in the place of another one, if there is one at `to`.
 pub fn replace(from: &str, to: &str) -> Result<(), FsError> {
-    modifying(|root| root.replace(from, to))
+    from_one_to_another(from, to, |volume, from, to| volume.replace(from, to))
+}
+
+/// Refuses to do something to a volume as if it was a folder.
+fn not_a_volume(at: At) -> Result<At, FsError> {
+    match at {
+        At::Volume(_, inside) if inside == path::ROOT => Err(IN_THE_FOLDER_OF_VOLUMES),
+        at => Ok(at),
+    }
+}
+
+/// Lets `f` do something with two paths, which have to be on one volume.
+fn from_one_to_another(
+    from: &str,
+    to: &str,
+    f: impl FnOnce(&mut AnyVolume, &str, &str) -> Result<(), FsError>,
+) -> Result<(), FsError> {
+    let (at, target) = (not_a_volume(volumes::find(from))?, not_a_volume(place_for_new(to)?)?);
+    let to = match (&at, &target) {
+        (At::Root | At::Reserved, At::Root) => to,
+        (At::Volume(one, _), At::Volume(other, inside)) if one.id() == other.id() => inside,
+        (At::Folder, _) | (_, At::Folder) => return Err(IN_THE_FOLDER_OF_VOLUMES),
+        (At::Nothing, _) | (_, At::Nothing) => return Err(FsError::NotFound),
+        _ => return Err(FsError::OtherVolume),
+    };
+    modifying(at, from, |volume, from| f(volume, from, to))
 }

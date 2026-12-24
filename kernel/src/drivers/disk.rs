@@ -145,6 +145,18 @@ pub fn take(number: usize, timeout_ms: u64) -> Result<Option<Box<dyn Disk>>, Sto
     Ok(disk.take())
 }
 
+/// Stops a disk that is to be taken out. Every request to it fails from then on, as if it
+/// was gone already. A request that is under way is waited for, but not for longer than
+/// `timeout_ms` milliseconds. The result is what the disk has done.
+pub fn take_out(number: usize, timeout_ms: u64) -> Result<&'static str, StopError> {
+    let taken = take(number, timeout_ms)?;
+    mark_gone(number);
+    match taken {
+        Some(mut disk) => disk.stop(true).map_err(StopError::Disk),
+        None => Err(StopError::Disk(BlockError::Removed)),
+    }
+}
+
 /// Why a disk could not be stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StopError {
@@ -338,6 +350,12 @@ impl DiskRef {
     /// Where the disk is connected.
     pub fn place(&self) -> &Place {
         &self.slot.place
+    }
+
+    /// Whether somebody may take the disk out while the computer is on: it says so, or it is
+    /// on a plug that is made for that.
+    pub fn can_be_taken_out(&self) -> bool {
+        self.about().removable || matches!(self.place(), Place::Usb { .. })
     }
 
     /// Whether it was said that the disk is not there any more ([`mark_gone`]).

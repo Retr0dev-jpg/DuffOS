@@ -37,9 +37,9 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo,
     NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, UserInfo, VolumeInfo, WindowInfo, WindowSpec, boot, call,
-    clipboard, disk, drag, ended, energy, event, layout, level, log, net, note, notify, power, power_control, random,
-    session, sound, task, test, thread, usb, user, window,
+    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo,
+    WindowSpec, boot, call, clipboard, disk, drag, ended, energy, event, layout, level, log, net, note, notify, power,
+    power_control, random, session, sound, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -299,6 +299,14 @@ pub const NUMBERS: &[Number] = numbers! {
         test::REPORT_PLACE, test::REPORT_PLACE_DAMAGED, test::REPORT_PLACE_WRONG,
         test::FIRMWARE, test::FIRMWARE_CRASHES, test::FIRMWARE_HANGS, test::FIRMWARE_WRITTEN_TO, test::FIRMWARE_OUTSIDE,
     ],
+    // Disks and file systems.
+    2 => [
+        volume::ROOT, volume::OPEN, volume::REMOVABLE, volume::READ_ONLY, volume::DAMAGED, volume::LOCKED, volume::BUSY,
+        volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
+        volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
+        volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
+        volume::CONTROL_LOOK_AGAIN,
+    ],
     // The core of the kernel.
     2 => [
         event::POSTED,
@@ -358,6 +366,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [test::GATE_PLACE_COUNT, test::GATE_HIDDEN],
     // Installing and starting the system.
     2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
+    // Disks and file systems.
+    2 => [volume::MAX_REPORT_BYTES],
     // Random numbers.
     2 => [random::MAX_BYTES],
     // Security and users.
@@ -428,6 +438,11 @@ pub const RECORDS: &[Record] = records! {
     },
     // Security and users.
     2 => UserInfo { number: u32, kind: u32, picture: u32, flags: u32, name: [u8; 64], folder: [u8; 8] },
+    // Disks and file systems.
+    2 => VolumeRecord {
+        id: u32, disk: u32, partition: u32, content: u32, flags: u32, progress: u32, total_bytes: u64, free_bytes: u64,
+        cluster_bytes: u32, name_len: u16, path_len: u16,
+    },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },
     // Sound.

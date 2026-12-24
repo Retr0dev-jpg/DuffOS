@@ -337,7 +337,7 @@ fn write_seed(seed: &Seed) -> Result<(), FsError> {
         Err(error) => return Err(error),
     }
     fs::write(SEED_FILE, seed, WriteMode::Replace)?;
-    fs::sync()
+    fs::sync(SEED_FILE)
 }
 
 /// Stirs in the seed that the last run has left on the volume, and puts

@@ -225,7 +225,7 @@ impl LogFile {
     }
 
     /// Adds the lines up to `end` to the file, piece by piece.
-    fn write_to(&mut self, volume: &mut fs::RootVolume, end: Place) -> Result<(), FsError> {
+    fn write_to(&mut self, volume: &mut fs::AnyVolume, end: Place) -> Result<(), FsError> {
         if volume.info()?.free_bytes < ROOM_FOR_OTHERS {
             return Err(FsError::NoSpace);
         }
@@ -264,7 +264,7 @@ impl LogFile {
 /// Gives the files of the last starts their next names, which the oldest one
 /// makes room for, and makes the folder if there is none. `at` is what it is
 /// about at the moment, for the case that it fails.
-fn put_aside(volume: &mut fs::RootVolume, at: &mut &str) -> Result<(), FsError> {
+fn put_aside(volume: &mut fs::AnyVolume, at: &mut &str) -> Result<(), FsError> {
     for folder in FOLDERS {
         *at = folder;
         match volume.metadata(folder) {

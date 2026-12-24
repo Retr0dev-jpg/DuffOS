@@ -12,6 +12,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::Timestamp;
+use crate::FsError;
 use crate::block::{BlockDevice, BlockError, Partition};
 use crate::duff;
 use crate::fat32::Fat32;
@@ -49,22 +50,22 @@ pub struct Part {
 }
 
 /// Finds the parts of a disk. Fails if the disk does not answer: then there is no use in
-/// asking it for more, and each question takes its time.
-pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, BlockError> {
+/// asking it for more, and each question takes its time. Or if there is no memory for a table.
+pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     let mut parts = by_table(device)?;
     parts.truncate(MOST_PARTS);
     for part in &mut parts {
         match look(device, part) {
             // What cannot be read is no reason to leave out the others.
             Ok(()) | Err(BlockError::DeviceError | BlockError::OutOfRange | BlockError::Unsupported) => {}
-            Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error),
+            Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error.into()),
         }
     }
     Ok(parts)
 }
 
 /// What the tables say, and nothing about what is in the parts.
-fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, BlockError> {
+fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     let new = |partition: u32, first: u64, sectors: u64, is_system: bool| Part {
         partition,
         first,
@@ -86,7 +87,8 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, BlockError> {
         Ok(_) | Err(GptError::NoTable) => {}
         // There is one, and it does not say where anything is.
         Err(GptError::Corrupt(_)) => return Ok(whole),
-        Err(GptError::Disk(error)) => return Err(error),
+        Err(GptError::Disk(error)) => return Err(error.into()),
+        Err(GptError::NoMemory) => return Err(FsError::NoMemory),
     }
     // The boot sector of a volume ends with the same mark as the older table. Some volumes
     // leave the first sector alone, and what stands behind it can be older than the table.
@@ -98,7 +100,7 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, BlockError> {
     let table = match mbr::read(device) {
         Ok(table) => table,
         Err(MbrError::NoTable | MbrError::Corrupt(_)) => return Ok(whole),
-        Err(MbrError::Disk(error)) => return Err(error),
+        Err(MbrError::Disk(error)) => return Err(error.into()),
     };
     // One that is there for a table that is gone says nothing.
     let parts: Vec<Part> = table
@@ -286,7 +288,7 @@ mod tests {
         disk.as_mut_slice()[70_000] = 1;
         assert_eq!(seen(&mut disk), [(0, 0, Content::Unknown, "".into(), false)]);
         // A disk without room for a table is none.
-        assert_eq!(find(&mut MemoryDisk::new(1)), Err(BlockError::OutOfRange));
+        assert_eq!(find(&mut MemoryDisk::new(1)), Err(FsError::Disk(BlockError::OutOfRange)));
     }
 
     /// Whoever gives a disk another table leaves most of what was there.

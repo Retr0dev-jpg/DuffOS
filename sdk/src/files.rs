@@ -56,6 +56,8 @@ pub fn error(error: Error) -> FsError {
         Error::Corrupt => FsError::Corrupt(detail()),
         Error::Unsupported => FsError::Unsupported(detail()),
         Error::NotMounted => FsError::NotMounted,
+        Error::OtherVolume => FsError::OtherVolume,
+        Error::InUse => FsError::InUse,
         Error::DiskOutOfRange => FsError::Disk(BlockError::OutOfRange),
         Error::DiskDeviceError => FsError::Disk(BlockError::DeviceError),
         Error::DiskTimeout => FsError::Disk(BlockError::Timeout),

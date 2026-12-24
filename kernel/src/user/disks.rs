@@ -44,6 +44,7 @@ use crate::drivers::disk::{self, DiskRef, InUse};
 use crate::klog::log_info;
 use crate::{rights, room};
 use crate::sync::Mutex;
+use crate::volumes;
 
 /// What goes to a disk or comes from it in one request. Others that need the same disk
 /// get their turn after each.
@@ -276,6 +277,10 @@ fn give_back(process: &Process, entry: Entry) {
         disk.number(),
         written.load(Ordering::Relaxed).div_ceil(1024)
     );
+    // It may have become another disk by that: with other partitions, or with a volume.
+    if written.load(Ordering::Relaxed) != 0 {
+        volumes::disk_has_changed(Some(disk.number()));
+    }
 }
 
 /// Takes the claims of a program back that has ended.

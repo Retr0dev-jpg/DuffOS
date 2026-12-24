@@ -88,6 +88,7 @@ pub mod time;
 pub mod update;
 pub mod usb;
 pub mod users;
+pub mod volumes;
 #[cfg(feature = "web")]
 pub mod web;
 

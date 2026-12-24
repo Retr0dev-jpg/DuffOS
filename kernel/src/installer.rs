@@ -86,7 +86,7 @@ impl System for Kernel {
     }
 
     fn sync(&mut self) -> Result<(), Failure> {
-        fs::sync().map_err(|error| failed("/", error))
+        fs::sync("/").map_err(|error| failed("/", error))
     }
 
     fn room(&mut self) -> Result<Room, Failure> {

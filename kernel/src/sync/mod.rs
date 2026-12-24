@@ -42,9 +42,12 @@
 //!   registry (`registry-file`) before what is in it (`registry`), and before
 //!   that, too, the telling of what has changed in it (`settings-told`); a file
 //!   system (`root-volume`) before a disk (`disk`), and the memory of a program
-//!   before that too. Two disks are never held at once. A disk comes before the
-//!   controller that it shares with others (`nvme`). Whoever asks the firmware for
-//!   something (`firmware`) writes that to a file first.
+//!   before that too. The same goes for the volumes beside that one (`volume`), of which
+//!   nobody has two at once, nor one together with the root; whoever finds out what is
+//!   on the disks (`volume-look`) or uses such a volume may look into the table of them
+//!   (`volume-table`), and nobody goes the other way. Two disks are never held at once. A
+//!   disk comes before the controller that it shares with others (`nvme`). Whoever asks the
+//!   firmware for something (`firmware`) writes that to a file first.
 //! * The users: who looks at a password (`users-check`) counts the wrong ones, which changes the
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
 //!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
@@ -138,12 +141,14 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 21] = [
+const RULES: [&[&str]; 23] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],
+    &["volume-look", "volume", "volume-table"],
+    &["volume-look", "volume", "disk"],
     &["firmware", "root-volume"],
     &["users-check", "users-change", "registry-file", "users"],
     &["users-change", "settings-told"],

@@ -79,6 +79,8 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::Unsupported(_) => t!("The disk is of a kind that cannot be used."),
         FsError::Disk(_) => t!("The disk did not answer. It may have been taken out."),
         FsError::NotMounted => t!("There is no disk to keep files on."),
+        FsError::OtherVolume => t!("That cannot be done from one disk to another."),
+        FsError::InUse => t!("It is in use at the moment."),
     }
 }
 

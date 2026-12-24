@@ -29,7 +29,7 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, crash, firmware, fs, input, irq, klog, proof, registry, sync, user};
+use crate::{apps, crash, firmware, fs, input, irq, klog, proof, registry, sync, user, volumes};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -360,9 +360,10 @@ fn stop_input() {
     }
 }
 
-/// Unmounts the file system and stops the disks.
+/// Closes the volumes, that of the system last, and stops the disks.
 fn stop_storage(action: Action) {
     firmware::stop();
+    volumes::stop();
     match fs::take_root(BUSY_TIMEOUT_MS) {
         Err(fs::StillInUse) => {
             log_fail!("Unmounting / — a program that did not stop is still using the file system");

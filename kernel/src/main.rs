@@ -49,6 +49,7 @@ mod user;
 mod users;
 mod util;
 mod versions;
+mod volumes;
 
 use crate::drivers::{serial, usb};
 use crate::klog::log_warn;

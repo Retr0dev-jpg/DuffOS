@@ -52,6 +52,7 @@ pub mod gate_test;
 mod disks;
 mod ending;
 mod fault;
+pub mod files;
 mod futex;
 mod level;
 pub mod loader;

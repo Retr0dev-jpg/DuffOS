@@ -26,8 +26,8 @@ use crate::klog::{log_info, log_warn};
 /// Where the partition is.
 #[derive(Clone, Copy)]
 pub struct Place {
-    disk: usize,
-    partition: u32,
+    pub disk: usize,
+    pub partition: u32,
 }
 
 impl fmt::Display for Place {
@@ -75,6 +75,11 @@ fn find(described: &HardDrive) -> Option<(Place, u64, u64)> {
     let table = gpt::read(&mut disk::open(disk)?).ok()?;
     let found = table.partitions.iter().find(|partition| described.is(partition, table.sector_bytes))?;
     Some((Place { disk, partition: found.number }, found.first_lba, found.sectors()))
+}
+
+/// Where the partition is, if it is on a disk that DuffOS has a driver for.
+pub fn place() -> Option<Place> {
+    find(&origin::start()?.origin.partition?).map(|(place, ..)| place)
 }
 
 /// Mounts the partition, has `f` do something there, and unmounts it again. What `f` has

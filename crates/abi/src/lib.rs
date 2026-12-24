@@ -85,6 +85,7 @@ mod system;
 mod threads;
 mod time;
 mod users;
+mod volumes;
 
 pub use audio::*;
 pub use battery::*;
@@ -100,6 +101,7 @@ pub use system::*;
 pub use threads::*;
 pub use time::*;
 pub use users::*;
+pub use volumes::*;
 
 /// The version of this contract. It goes up by one with every release of the
 /// system that adds something to it; an executable names the version it was
@@ -129,6 +131,9 @@ mod tests {
         assert_eq!(DirEntry::record_len(0), 24);
         assert_eq!(DirEntry::record_len(1), 32);
         assert_eq!(DirEntry::record_len(8), 32);
+        assert_eq!(VolumeRecord::HEADER, 48);
+        assert_eq!(VolumeRecord::record_len(0), 48);
+        assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 72);
         assert_eq!(core::mem::size_of::<ExitInfo>(), 176);
         assert_eq!(core::mem::size_of::<StartInfo>(), 48);
     }
@@ -163,6 +168,7 @@ mod tests {
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
+        assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 2 * 8 + 4 + 2 * 2);
     }
 
     #[test]
