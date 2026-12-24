@@ -184,11 +184,15 @@ fn send_nmis(milliseconds: u16) -> Result<u64, Error> {
     Ok(programs + kernel + way)
 }
 
-/// Has the processor go on in ring 3 at an address that no processor takes. It refuses that on
-/// the last instruction of the way out, with everything as a program needs it.
-fn leave_for_nowhere() -> ! {
+/// Takes the careful way out, to a segment for code that there is not. The processor refuses it on
+/// the last instruction, with everything as a program needs it.
+fn leave_for_nowhere() -> Result<u64, Error> {
+    if !gate::is_used() {
+        return Err(Error::NotOffered);
+    }
+    let frame = InterruptFrame { rip: USER_END, cs: 3, rflags: 0x202, rsp: USER_END, ss: 3, ..InterruptFrame::default() };
     cpu::disable_interrupts();
-    // SAFETY: not safe at all, on purpose: this address is behind the part of the program, and
-    // the kernel is to stop with a panic.
-    unsafe { task::enter_user(USER_END, USER_END - 16, 0, 0) }
+    // SAFETY: not safe at all, on purpose: there is no program that the frame belongs to, and the
+    // kernel is to stop with a panic.
+    unsafe { gate::leave(&frame) }
 }

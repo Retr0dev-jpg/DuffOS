@@ -1,0 +1,67 @@
+# The same as k-way-nmis with a single processor, which nobody else can send an NMI: the machine
+# does it. They find a program, mostly.
+option cpu Haswell
+option qemu -smp 1
+option features test-mirror,crash-test,start-windows
+wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for 7 pages that lead into it" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash way nmis 8 2"
+sleep 1500
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+monitor "nmi"
+sleep 70
+wait-serial "NMIs came and went, and all 2 programs have their registers." 60
+expect-serial "[ INFO ] NMIs that came back: {n} in programs, {n} in the kernel, {n} on the way in or out, at {n} different instructions"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "shell| 0 NMIs"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

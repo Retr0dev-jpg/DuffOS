@@ -342,6 +342,7 @@ pub mod test {
     /// For [`GATE`], `(milliseconds)`: sends the other processors NMIs that come back, for so
     /// long, and says in the log where they came. Answers how many there were.
     pub const GATE_NMI: u64 = 2;
-    /// For [`GATE`]: the way out leads where the processor refuses to go.
+    /// For [`GATE`]: the careful way out leads where the processor refuses to go. Answers
+    /// [`crate::Error::NotOffered`] if the kernel does not take that way.
     pub const GATE_REFUSED: u64 = 3;
 }

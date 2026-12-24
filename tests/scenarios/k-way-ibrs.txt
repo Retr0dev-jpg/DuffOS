@@ -1,0 +1,24 @@
+# A processor that needs only one of the guards on every way in, as the first of AMD with IBRS do:
+# the kernel stays in the tables of the programs, and takes the careful way all the same. QEMU has
+# none, and the kernel takes another register for the one that IBRS is in.
+option cpu EPYC
+option qemu -smp 2
+option features test-mirror,crash-test,start-windows,stand-in-guards
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected; branches: IBRS on every way in, IBPB, a filled return buffer; buffers: not affected)" 120
+wait-serial "[  OK  ] Verified user space (" 60
+wait-serial "[  OK  ] Started 1 further processor (" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash way places"
+wait-serial "shell| In the page tables of a program: 7 of what it never needs, 5 of the way in." 60
+wait-serial "shell? /> " 20
+line "crash way nmis 5 2"
+wait-serial "NMIs came and went, and all 2 programs have their registers." 60
+expect-serial "[ INFO ] NMIs that came back: {n} in programs, {n} in the kernel, {n} on the way in or out, at {n} different instructions"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Programs run without the kernel in their page tables"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

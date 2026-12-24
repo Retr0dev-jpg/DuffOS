@@ -305,7 +305,7 @@ pub(super) extern "sysv64" fn task_start() -> ! {
 ///
 /// Interrupts must be masked, the address space of the program must be loaded, both addresses
 /// must lie in its part, and nothing on this stack may be needed again.
-pub unsafe fn enter_user(rip: u64, rsp: u64, argument: u64, second: u64) -> ! {
+unsafe fn enter_user(rip: u64, rsp: u64, argument: u64, second: u64) -> ! {
     // SAFETY, for both: guaranteed by the caller.
     if !gate::is_used() {
         unsafe { duffos_enter_user(rip, rsp, argument, second) }

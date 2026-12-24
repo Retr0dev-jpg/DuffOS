@@ -1,0 +1,17 @@
+# The machine reports a fault of its own while a program computes: a machine check, which has a stack
+# of its own like the NMI and the double fault, and finds the page tables of the program loaded.
+option features test-mirror,crash-test,start-windows
+option cpu Haswell
+option qemu -smp 1
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app loop"
+wait-serial "shell| faults: this program never ends and never calls the system." 20
+sleep 500
+monitor "mce 0 1 0xb000000000000000 5 0 0"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   Machine check (#MC) - CPU exception 18, error code 0x0" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 20
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+quit

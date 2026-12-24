@@ -1,0 +1,17 @@
+# The way out of the kernel leads to a segment that there is not. The processor says so on the
+# last instruction, with the page tables of the program loaded already and on a stack of a few
+# hundred bytes. That is a mistake of the kernel, and there is a whole report of it.
+option features test-mirror,crash-test,start-windows
+option cpu Haswell
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash way nowhere"
+wait-serial "*** DuffOS kernel panic ***" 20
+wait-serial "Reason:   General protection fault (#GP) - CPU exception 13, error code 0x0" 10
+wait-serial "(this is on the way into the kernel or out of it)" 10
+wait-serial "Task:     Command Prompt" 10
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 20
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "while handling a panic"
+shot k-way-nowhere
+quit
