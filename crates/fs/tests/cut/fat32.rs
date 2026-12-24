@@ -211,16 +211,16 @@ fn story() -> Vec<Step> {
         Step::Write(format!("/new folder/{long}"), dice.bytes(2000)),
         Step::Settle,
         Step::Write("/big.bin".into(), dice.bytes(6000)),
-        Step::Write(format!("/crowd/{long}"), dice.bytes(100)),
         Step::Rename("/dir/sub".into(), "/new folder/Sub of dir".into()),
+        Step::Write(format!("/crowd/{long}"), dice.bytes(100)),
         Step::Sync,
         Step::Remove("/doomed.bin".into()),
         Step::Rename(format!("/new folder/{long}"), format!("/dir/another {long}")),
         Step::Replace("/new.txt".into(), "/hello.txt".into()),
         Step::Replace(format!("/dir/another {long}"), "/pieces.bin".into()),
         Step::Settle,
-        Step::Rename("/new folder/Sub of dir".into(), "/new folder/SUB OF DIR".into()),
         Step::Replace(format!("/crowd/{long}"), "/dir/free".into()),
+        Step::Rename("/new folder/Sub of dir".into(), "/new folder/SUB OF DIR".into()),
         Step::Remove("/new folder/Sub of dir/deep.txt".into()),
         Step::Remove("/new folder/Sub of dir".into()),
         Step::Write("/hello.txt".into(), Vec::new()),
@@ -330,6 +330,47 @@ fn whole_without_a_check(moment: &Moment<'_>, left: &Contents) -> Result<(), Str
     is_one.then_some(()).ok_or_else(|| format!("{path} holds something else"))
 }
 
+/// What holds on any disk for what gets another name: all of it is there under one of the
+/// two, if it was there before. That is so in the steps of [`story`]. With the last write
+/// of such a step it is not over: what the disk has made of it is seen after that.
+fn moved_and_not_lost(moment: &Moment<'_>, left: &Contents) -> Result<(), String> {
+    let going_on = moment.step().map(|step| (step, moment.before()));
+    for (step, before) in going_on.into_iter().chain(moment.just_done()) {
+        let (Step::Rename(from, to) | Step::Replace(from, to)) = step else {
+            continue;
+        };
+        let mut volume = Fat32::mount(CutDisk::new(left.clone()), running_clock).map_err(|error| error.to_string())?;
+        if ![from, to].iter().any(|name| is_all_there(&mut volume, name, before, from)) {
+            return Err(format!("{from} is not there, and not at {to} either"));
+        }
+    }
+    Ok(())
+}
+
+/// Whether what was at `from`, a file or a folder with everything in it, is at `name`.
+fn is_all_there(volume: &mut dyn FileSystem, name: &str, before: &Tree, from: &str) -> bool {
+    let from = from.to_lowercase();
+    let all = before.iter().filter_map(|(path, (_, node))| Some((path.strip_prefix(&from)?, node)));
+    all.filter(|(rest, _)| rest.is_empty() || rest.starts_with('/')).all(|(rest, node)| {
+        let path = format!("{name}{rest}");
+        match (volume.metadata(&path), node) {
+            (Ok(found), Node::Folder) => found.is_dir,
+            (Ok(found), Node::File(contents)) => {
+                let mut there = vec![0; contents.len()];
+                found.size == contents.len() as u64
+                    && volume.read_at(&path, 0, &mut there) == Ok(contents.len())
+                    && there == *contents
+            }
+            (Err(_), _) => false,
+        }
+    })
+}
+
+#[test]
+fn what_gets_another_name_is_never_lost() {
+    session(story()).each_cut(Order::Any, &mut |moment, left| moved_and_not_lost(moment, &left)).unwrap();
+}
+
 #[test]
 fn a_file_that_takes_the_name_of_another_is_whole_for_who_checks_nothing() {
     session(story()).each_cut(Order::Any, &mut |moment, left| whole_without_a_check(moment, &left)).unwrap();
@@ -339,15 +380,20 @@ fn a_file_that_takes_the_name_of_another_is_whole_for_who_checks_nothing() {
 fn a_flush_that_is_forgotten_is_missed() {
     let session = session(story());
     let flushes = session.flushes();
-    // One for each mark, one for each sync, two for each settling, one for each file that
-    // takes the name of another.
-    assert_eq!(flushes.len(), 3 + 3 + 2 * 2 + 2);
+    // One for each mark, one for each sync, two for each settling, one for each time that
+    // something gets another name.
+    assert_eq!(flushes.len(), 3 + 3 + 2 * 2 + 6);
     for flush in flushes {
         let missed = is_wrong(&session.without_flush(flush), Order::Any, &mut |moment, left| {
             said_to_be_damaged(moment, &left, &mut 0)?;
-            whole_without_a_check(moment, &left)
+            whole_without_a_check(moment, &left)?;
+            moved_and_not_lost(moment, &left)
         });
-        assert!(missed, "nothing is wrong without the flush {flush}, during \"{}\"", session.step_of(flush));
+        // The other spelling of a name stands in the sector the first one is taken out of,
+        // and a disk writes that as a whole. The driver does not go by such luck.
+        let step = session.step_of(flush);
+        let is_needed = !matches!(step, Step::Rename(from, to) if from.eq_ignore_ascii_case(to));
+        assert_eq!(missed, is_needed, "without the flush {flush}, during \"{step}\"");
     }
 }
 

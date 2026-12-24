@@ -31,9 +31,14 @@
 //! cache may carry the writes out in another order, and what a power cut
 //! leaves of them is then a matter of luck, until [`FileSystem::sync`] has
 //! emptied the cache. A cache that is emptied after every write would make a
-//! disk crawl, so the driver does it in one place only: between the mark and
-//! the first change. Whatever the disk made of the changes, the volume says
-//! that it was being changed.
+//! disk crawl, so the driver does it in two places only:
+//!
+//! * between the mark and the first change: whatever the disk made of the
+//!   changes, the volume says that it was being changed;
+//! * where a file or folder gets another name, or a file takes the one of
+//!   another, between the new name and the end of the old one. What was on the
+//!   medium already is there under one name or the other, however large the
+//!   folder is that was moved.
 //!
 //! # Robustness
 //!
@@ -790,7 +795,10 @@ impl<D: BlockDevice> Fat32<D> {
     ) -> Result<(), FsError> {
         // The new name first, the old one last: in between, both lead to
         // the same contents, and nothing is lost if it ends there. The
-        // check then takes one of the two away again (see `check`).
+        // check then takes one of the two away again (see `check`). The
+        // new one is on the medium before the old one goes: a disk that
+        // did the second and not the first would leave contents without
+        // any name, with a folder all that is in it.
         let mut carried = [0u8; SLOT_SIZE];
         carried.copy_from_slice(&source.raw[entry.short_slot * SLOT_SIZE..(entry.short_slot + 1) * SLOT_SIZE]);
         match target {
@@ -817,6 +825,7 @@ impl<D: BlockDevice> Fat32<D> {
                 }
             }
         }
+        self.device.flush()?;
         self.erase_entry(source, entry)
     }
 

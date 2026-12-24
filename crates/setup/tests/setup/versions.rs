@@ -216,11 +216,18 @@ impl BlockDevice for Shared {
 #[test]
 fn the_power_goes_while_the_programs_change_places() {
     /// Some orders in which a disk can bring to the medium what it was told since the
-    /// last flush. A FAT32 volume can come to harm from those that leave something out
-    /// in the middle, whatever is changed on it, so it gets the others.
-    const IN_ORDER: [Lost; 3] = [Lost::Nothing, Lost::Everything, Lost::Last];
-    const ANY: [Lost; 6] =
-        [Lost::Nothing, Lost::Everything, Lost::Last, Lost::One(0), Lost::Some(1), Lost::Some(2)];
+    /// last flush. None of them may cost a folder: there is no other copy of it.
+    const WAYS: [Lost; 9] = [
+        Lost::Nothing,
+        Lost::Everything,
+        Lost::Last,
+        Lost::One(0),
+        Lost::One(1),
+        Lost::One(2),
+        Lost::Some(1),
+        Lost::Some(2),
+        Lost::Some(3),
+    ];
     for kind in KINDS {
         let before = updated(kind, 70 * 2048);
         for (from, to) in [(OLD, NEW), (NEW, OLD)] {
@@ -236,8 +243,7 @@ fn the_power_goes_while_the_programs_change_places() {
             root.start(to);
             let events = shared.0.borrow().events.clone();
             let mut cuts = 0;
-            let ways: &[Lost] = if kind == VolumeKind::Duff { &ANY } else { &IN_ORDER };
-            each_cut(&disk, &events, ways, |_, _, left| {
+            each_cut(&disk, &events, &WAYS, |_, _, left| {
                 for next in [from, to] {
                     let mut root = mount(kind, left.clone());
                     root.start(next);
