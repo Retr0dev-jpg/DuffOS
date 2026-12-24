@@ -11,6 +11,12 @@
 "New window" = "Nuova finestra"
 "Close all windows" = "Chiudi tutte le finestre"
 
+# The keys that a menu names beside an item, as they are printed on the keyboard.
+"Enter" = "Invio"
+"Shift" = "Maiusc"
+"Del" = "Canc"
+"Delete|key" = "Canc"
+
 # --- The sign of the keyboard, in the taskbar -------------------------------------
 
 "Keyboard: {name}" = "Tastiera: {name}"

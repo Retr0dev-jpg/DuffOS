@@ -3,6 +3,7 @@
 //! programs show for their windows.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -51,13 +52,30 @@ pub(super) enum MenuOwner {
     Group(Arc<Identity>),
 }
 
+/// The keys of a shortcut, such as "Ctrl+Shift+N", with the names that are
+/// printed on the keyboards of the language in use. A program names them in
+/// English, whatever it speaks itself.
+fn keys_in_words(keys: &str) -> String {
+    let names: Vec<&str> = keys
+        .split('+')
+        .map(|key| match key {
+            "Enter" => tr("Enter"),
+            "Shift" => tr("Shift"),
+            "Del" => tr("Del"),
+            "Delete" => tr("Delete|key"),
+            other => other,
+        })
+        .collect();
+    names.join("+")
+}
+
 impl Desktop {
     pub(super) fn open_menu(&mut self, owner: MenuOwner, mut items: Vec<MenuItem>, x: i32, y: i32, above: bool) {
         self.close_panels();
         if items.is_empty() {
             return;
         }
-        self.leave_out_keys(&mut items);
+        self.settle_keys(&mut items);
         let bounds = if above { self.work() } else { self.screen() };
         let menu = Menu::new(items, x, y, above, bounds);
         self.add_damage(menu.outer());
@@ -77,17 +95,17 @@ impl Desktop {
     }
 
     /// The keys that do the same as an item are named beside it only if the
-    /// settings say so: in the menus of the desktop and in those of every
-    /// program, which are all shown here.
-    fn leave_out_keys(&self, items: &mut [MenuItem]) {
-        if self.settings.shortcut_hints {
-            return;
-        }
+    /// settings say so, and as they are called in the language in use: in the
+    /// menus of the desktop and in those of every program, which are all shown
+    /// here.
+    fn settle_keys(&self, items: &mut [MenuItem]) {
         for item in items {
-            item.shortcut.clear();
-            for child in &mut item.children {
-                child.shortcut.clear();
+            if self.settings.shortcut_hints {
+                item.shortcut = keys_in_words(&item.shortcut);
+            } else {
+                item.shortcut.clear();
             }
+            self.settle_keys(&mut item.children);
         }
     }
 
@@ -107,7 +125,7 @@ impl Desktop {
             return;
         }
         let mut items = self.launcher_items();
-        self.leave_out_keys(&mut items);
+        self.settle_keys(&mut items);
         if self.menu.as_ref().is_some_and(|(_, menu)| menu.items != items) {
             self.close_menu(None);
         }

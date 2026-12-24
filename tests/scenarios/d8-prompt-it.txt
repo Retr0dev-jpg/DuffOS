@@ -53,8 +53,8 @@ wait-serial "shell| cat: nothing.txt: nessun file o cartella con questo nome" 20
 wait-serial "shell| cat: manca il nome del file (uso: cat <file>...)" 20
 wait-serial "shell| sort: opzione sconosciuta -y (uso: sort [-nrufb] [-k <parola>] [file]...)" 20
 wait-serial "shell? /work> " 20
-line "reg rm apps/x; reg set apps//x = 1"
-wait-serial "shell| reg: apps/x: in questa chiave non c'è niente" 20
+line "reg rm apps/x/y; reg set apps//x = 1"
+wait-serial "shell| reg: apps/x/y: in questa chiave non c'è niente" 20
 wait-serial "shell| reg: apps//x: manca un nome tra due \"/\", oppure all'inizio o alla fine della chiave" 20
 wait-serial "shell? /work> " 20
 line "calc '2 * (3 + 4'; calc '1 / 8'"
@@ -65,7 +65,7 @@ line "/samples/faults.app divide"
 wait-serial "shell| /samples/faults.app: il sistema l'ha terminato: " 30
 wait-serial "shell? /work> " 20
 line "zip a.zip a.txt"
-wait-serial "shell| zip: /System/Apps/archive.app: su questo computer non c'è il programma che lo fa" 20
+wait-serial "shell| zip: /System/Apps/archive.app: il programma che lo fa non è su questo computer" 20
 wait-serial "shell? /work> " 20
 
 # A question, and what it takes for an answer.
@@ -77,7 +77,7 @@ wait-serial "shell? /work> " 20
 line "rm -r sub; ls"
 wait-serial "shell| rm: eliminare \"sub\" con tutto il contenuto? (s/n)" 20
 wait-serial "shell? " 20
-line "sì"
+line "si"
 wait-serial "  a.txt" 20
 wait-serial "shell? /work> " 20
 reject-serial "  sub"

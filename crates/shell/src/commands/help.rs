@@ -90,9 +90,13 @@ fn add_lines(first: &str, column: usize, words: &str, text: &mut String) {
     // What stands in the line so far, and whether words are among it.
     let mut length = first.chars().count();
     let mut has_words = false;
-    for word in words.split(' ') {
+    let mut words = words.split(' ').peekable();
+    while let Some(word) = words.next() {
         let wide = word.chars().count();
-        if has_words && length + 1 + wide > LINE {
+        // An option stays with what belongs to it: "-k 2,2".
+        let next = words.peek().filter(|_| wide == 2 && word.starts_with('-'));
+        let needed = wide + next.map_or(0, |next| 1 + next.chars().count());
+        if has_words && length + 1 + needed > LINE {
             text.push('\n');
             (length, has_words) = (0, false);
         }
