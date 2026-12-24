@@ -1,0 +1,64 @@
+# Phase 7, step 5.6: the lock on a computer whose memory is full. Two programs have taken every
+# page that programs can get. What it takes to look at a password was kept back from them:
+# the lock comes, a wrong password is told from the right one, and the user gets in again.
+option features test-mirror,crash-test
+option memory 128
+option users Anna:Quark-7-Zebra
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+# A password that the system has made itself takes as much work as one should.
+line "crash users password 1"
+wait-serial "guard| new password: Anna, field empty, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key ret
+type "Quark-7-Zebra"
+key ret
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Changed the password of Anna" 60
+wait-serial "shell? /> " 20
+# One program may have half of the memory, and nobody hears what the first one says.
+line "crash detached /samples/faults.app memory-kept"
+wait-serial "[  OK  ] Started Faults (" 20
+wait-serial "shell? /> " 20
+sleep 3000
+line "samples/faults.app memory-kept"
+wait-serial "faults: I keep {n} KiB, and there is no page more for me." 60
+wait-idle
+key meta_l-l
+wait-serial "[ INFO ] Locked the screen" 20
+wait-log "guard| locked: Anna, field empty" 20
+sleep 1500
+line "Wrong-1-Password"
+wait-serial "password| worked through 12288 KiB for {n} ms; {n:free} MiB are free again" 30
+at-most free 19
+wait-serial "[ WARN ] Signing in — wrong password for Anna (1 in a row)" 30
+wait-serial "guard| locked: Anna, field empty; \"That is not the password.\"" 20
+wait-idle
+shot s5-lock-no-memory
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-serial "guard| closed" 20
+wait-idle
+key ctrl-c
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Signed out Anna (the system is shutting down)" 60
+wait-serial "[  OK  ] Stopped users (1 user)" 20
+wait-exit 60
+reject-serial "There is not enough memory"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
