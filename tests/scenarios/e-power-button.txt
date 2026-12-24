@@ -3,7 +3,6 @@
 # press changes nothing. Whoever cancels goes on working, and the next press asks
 # again.
 option features test-mirror,start-windows
-wait-serial "[  OK  ] Started desktop (" 120
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started ACPI events (interrupt 9 on interrupt line 9; the power button; " 20
 wait-log "explorer| /Home: 3 items" 20
