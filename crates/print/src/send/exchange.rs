@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 
 use duffos_fetch::{Wire, WireError};
 use duffos_lang::{Said, said};
-use duffos_net::http::{self, Body, Head, HttpError, Scheme, Url};
+use duffos_net::http::{self, Body, Framing, Head, HttpError, Scheme, Url};
 
 use super::{MOST_ANSWER, Unsent, open};
 use crate::ipp::{CONTENT_TYPE, Message};
@@ -26,14 +26,35 @@ pub fn question(wire: &mut dyn Wire, url: &Url, agent: &str, message: &Message, 
     request.append(&mut body);
 
     open(wire, url.scheme == Scheme::Https, &url.host, url.port)?;
-    let outcome = wire.send(&request).map_err(Unsent::broken).and_then(|()| answer(wire, ms, &mut || {}));
-    if outcome.is_ok() { wire.close() } else { wire.give_up() }
+    if let Err(error) = wire.send(&request) {
+        wire.give_up();
+        return Err(Unsent::broken(error));
+    }
+    let mut late = Late::All;
+    let outcome = read_answer(wire, ms, &mut || {}, &mut late);
+    match late {
+        Late::Nothing => wire.close(),
+        Late::All => wire.leave(),
+        Late::Some => wire.give_up(),
+    }
     outcome
+}
+
+/// What of an answer has not come yet.
+enum Late {
+    All,
+    Some,
+    Nothing,
 }
 
 /// Waits for an answer, which has to begin within so many milliseconds: if it does not, that is
 /// [`Unsent::Silent`]. Every few seconds without a byte `quiet` is called.
 pub fn answer(wire: &mut dyn Wire, ms: u64, quiet: &mut dyn FnMut()) -> Result<Message, Unsent> {
+    read_answer(wire, ms, quiet, &mut Late::All)
+}
+
+/// The same, and `late` hears what is still to come if nobody waits any more.
+fn read_answer(wire: &mut dyn Wire, ms: u64, quiet: &mut dyn FnMut(), late: &mut Late) -> Result<Message, Unsent> {
     let begun_ms = wire.now_ms();
     let mut end_ms = begun_ms.saturating_add(ms);
     let (mut come, mut buffer) = (Vec::new(), vec![0; 4096]);
@@ -68,37 +89,51 @@ pub fn answer(wire: &mut dyn Wire, ms: u64, quiet: &mut dyn FnMut()) -> Result<M
                 break head;
             }
             None => match receive(wire, !come.is_empty())? {
-                Some(bytes) => come.extend(bytes),
+                Some(bytes) => {
+                    *late = Late::Some;
+                    come.extend(bytes);
+                }
                 None if come.is_empty() => return Err(Unsent::Broken(WireError::Failed(said!("it hung up without an answer")))),
                 None => return Err(no_printer(HttpError::CutShort)),
             },
         }
     };
-    if !head.is_ok() {
+    let refusal = (!head.is_ok()).then(|| {
         // The words are those of the printer: there may be anything in them.
         let words: String = head.status_words().chars().filter(|sign| !sign.is_control()).take(MOST_WORDS).collect();
-        return Err(Unsent::Status { status: head.status, words });
+        Unsent::Status { status: head.status, words }
+    });
+    // Behind that there is a page for a browser. It goes with the connection, unless that stays.
+    if let Some(why) = refusal.clone().filter(|_| wire.ends()) {
+        return Err(why);
     }
+    let body = read_body(head.framing, come, &mut || receive(wire, true));
+    if body.is_ok() {
+        *late = Late::Nothing;
+    }
+    match refusal {
+        Some(why) => Err(why),
+        None => Ok(Message::read(&body?).map_err(|error| Unsent::NoPrinter(Said::of(&error)))?.0),
+    }
+}
 
-    let (mut body, mut message) = (Body::new(head.framing), Vec::new());
+/// Reads what is behind the head of an answer, of which `come` is there already. `more` has the next
+/// bytes, or nothing when the printer has closed the connection.
+fn read_body(framing: Framing, mut come: Vec<u8>, more: &mut dyn FnMut() -> Result<Option<Vec<u8>>, Unsent>) -> Result<Vec<u8>, Unsent> {
+    let (mut body, mut message) = (Body::new(framing), Vec::new());
     loop {
         body.feed(&come, &mut |bytes| message.extend_from_slice(bytes)).map_err(no_printer)?;
         if message.len() > MOST_ANSWER {
             return Err(Unsent::NoPrinter(said!("the answer is too long")));
         }
         if body.is_done() {
-            break;
+            return Ok(message);
         }
-        match receive(wire, true)? {
+        match more()? {
             Some(bytes) => come = bytes,
-            None => {
-                body.end().map_err(no_printer)?;
-                break;
-            }
+            None => return body.end().map_err(no_printer).map(|()| message),
         }
     }
-    let (message, _) = Message::read(&message).map_err(|error| Unsent::NoPrinter(Said::of(&error)))?;
-    Ok(message)
 }
 
 fn no_printer(error: HttpError) -> Unsent {

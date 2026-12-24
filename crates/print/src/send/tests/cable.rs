@@ -3,8 +3,11 @@
 
 use std::cell::Cell;
 
+use duffos_fetch::Network;
+use duffos_net::Ipv4;
+
 use super::*;
-use crate::cable::{Cable, Line as OverCable};
+use crate::cable::{Cable, Line as OverCable, Lines};
 use crate::id::Identity;
 
 const READY: u8 = 0x18;
@@ -22,6 +25,10 @@ struct Behind {
     status: fn(u64) -> Option<u8>,
     /// What it says as soon as it has got so many bytes.
     says: RefCell<VecDeque<(usize, &'static [u8])>>,
+    /// It answers at once and without a byte when it has nothing to say, instead of not at all.
+    is_empty_at_once: bool,
+    /// How often it was listened to.
+    heard: Cell<u32>,
     /// It is pulled out when it has got so many.
     pulled_after: usize,
     got: RefCell<Vec<u8>>,
@@ -35,6 +42,8 @@ impl Behind {
             speed: 1_000_000,
             status: |_| Some(READY),
             says: RefCell::default(),
+            is_empty_at_once: false,
+            heard: Cell::new(0),
             pulled_after: usize::MAX,
             got: RefCell::default(),
             resets: Cell::new(0),
@@ -72,6 +81,7 @@ impl Cable for Behind {
         if !self.is_there() {
             return Err(failed("the device is gone"));
         }
+        self.heard.set(self.heard.get() + 1);
         let mut says = self.says.borrow_mut();
         match says.front() {
             Some((from, words)) if self.got.borrow().len() >= *from => {
@@ -80,6 +90,7 @@ impl Cable for Behind {
                 says.pop_front();
                 Ok(count)
             }
+            _ if self.is_empty_at_once => Ok(0),
             _ => {
                 self.wait(ms);
                 Err(WireError::Quiet)
@@ -250,6 +261,16 @@ fn a_printer_that_always_says_the_same_is_not_waited_for() {
         assert_eq!(done.news, [News::Asking, News::Sending { page: 1, pages: 1 }, News::Printing]);
         assert!(done.result.is_ok() && printer.now_ms.get() < 10_000);
     }
+    // Nor when it takes its time: there is nothing to wait for, and nothing to tell.
+    let slow = Behind { status: |_| Some(NOT_READY), speed: 8000, ..Behind::new() };
+    let done = print(&slow, LASER, &pages(1));
+    assert_eq!(done.news, [News::Asking, News::Sending { page: 1, pages: 1 }, News::Printing]);
+    let needed_ms = done.result.unwrap().bytes * 1000 / 8000;
+    assert!(slow.now_ms.get() < needed_ms + 10_000, "{} of {needed_ms} ms", slow.now_ms.get());
+    // One that takes nothing at all may have meant it from the beginning.
+    let stuck = Behind { status: |_| Some(NOT_READY), speed: 0, ..Behind::new() };
+    let done = print_until(&stuck, LASER, None, 1, &pages(1), 60_000);
+    assert_eq!((done.news, done.result), (vec![News::Asking, News::Trouble(Trouble::Other)], Err(Unsent::Cancelled)));
     // One that was ready before means it.
     let printer = Behind { status: |now_ms| Some(if (1500..60_000).contains(&now_ms) { NOT_READY } else { READY }), ..Behind::new() };
     assert!(print(&printer, LASER, &pages(1)).news.contains(&News::Trouble(Trouble::Other)));
@@ -272,6 +293,15 @@ fn what_a_printer_says_is_written_down_and_an_error_of_postscript_is_the_end() {
     let line: (usize, &'static [u8]) = (0, b"all is well\n");
     let printer = Behind { says: RefCell::new([line; 200].into()), ..Behind::new() };
     assert_eq!(print(&printer, LASER, &pages(1)).notes.len(), 20);
+}
+
+#[test]
+fn a_printer_that_answers_without_a_word_is_not_asked_all_the_time() {
+    // It has no paper for a minute when it has everything.
+    let status = |now_ms| Some(if (1500..60_000).contains(&now_ms) { NO_PAPER } else { READY });
+    let printer = Behind { is_empty_at_once: true, status, ..Behind::new() };
+    assert!(print(&printer, LASER, &pages(1)).result.is_ok());
+    assert!(printer.now_ms.get() > 60_000 && printer.heard.get() < 200, "{}", printer.heard.get());
 }
 
 #[test]
@@ -298,12 +328,23 @@ struct IppBehind {
     path: &'static str,
     request: RefCell<Vec<u8>>,
     answer: RefCell<VecDeque<u8>>,
+    /// It takes so long for an answer, and the last one is there at this moment.
+    slow_ms: u64,
+    ready_ms: Cell<u64>,
     resets: Cell<u32>,
 }
 
 impl IppBehind {
     fn new(printer: &Shared, path: &'static str) -> Self {
-        Self { printer: printer.clone(), path, request: RefCell::default(), answer: RefCell::default(), resets: Cell::new(0) }
+        Self {
+            printer: printer.clone(),
+            path,
+            request: RefCell::default(),
+            answer: RefCell::default(),
+            slow_ms: 0,
+            ready_ms: Cell::new(0),
+            resets: Cell::new(0),
+        }
     }
 }
 
@@ -327,16 +368,19 @@ impl Cable for IppBehind {
         let is_here = head.starts_with(&format!("POST {} HTTP/1.1\r\n", self.path));
         let answer = if is_here { printer.answer(&body).unwrap() } else { with_head("404 Not Found", b"nothing") };
         self.answer.borrow_mut().extend(answer);
+        self.ready_ms.set(printer.now_ms + self.slow_ms);
         request.clear();
         Ok(count)
     }
 
     fn read(&self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         let mut answer = self.answer.borrow_mut();
-        if answer.is_empty() {
+        let now_ms = self.printer.borrow().now_ms;
+        if answer.is_empty() || now_ms + ms < self.ready_ms.get() {
             self.printer.borrow_mut().now_ms += ms;
             return Err(WireError::Quiet);
         }
+        self.printer.borrow_mut().now_ms = now_ms.max(self.ready_ms.get());
         let count = answer.len().min(buffer.len()).min(512);
         buffer.iter_mut().zip(answer.drain(..count)).for_each(|(to, from)| *to = from);
         Ok(count)
@@ -364,6 +408,10 @@ impl Cable for IppBehind {
 fn print_with_ipp(manner: Manner, path: &'static str, lines: usize, until_ms: u64) -> (Heard, Shared, u32) {
     let printer = Rc::new(RefCell::new(MadeUp::new(manner)));
     let cables: Vec<_> = (0..lines).map(|_| IppBehind::new(&printer, path)).collect();
+    print_with_cables(printer, &cables, until_ms)
+}
+
+fn print_with_cables(printer: Shared, cables: &[IppBehind], until_ms: u64) -> (Heard, Shared, u32) {
     let lines: Vec<_> = cables.iter().map(|cable| OverCable::new(cable)).collect();
     let wait = |ms| printer.borrow_mut().now_ms += ms;
     let mut watch = AtCable { cable: &cables[0], wait: &wait, until_ms, news: Vec::new(), notes: Vec::new() };
@@ -377,12 +425,12 @@ fn print_with_ipp(manner: Manner, path: &'static str, lines: usize, until_ms: u6
 
 #[test]
 fn ipp_goes_over_a_cable_as_over_a_network() {
-    // What is wrong with the first path is a page for a browser that nobody reads to its end: there the
-    // cable has to begin anew.
-    for (path, lines, anew) in [("/ipp/print", 1, 0), ("/ipp/print", 2, 0), ("/", 1, 1)] {
+    // What is at the first path of the last one is a page for a browser. It is read to its end, and
+    // so the cable need not begin anew.
+    for (path, lines) in [("/ipp/print", 1), ("/ipp/print", 2), ("/", 1)] {
         let (heard, printer, resets) = print_with_ipp(Manner::Good, path, lines, u64::MAX);
         let sent = heard.result.unwrap();
-        assert_eq!((sent.is_printed, sent.language, sent.pages, resets), (true, Language::Pwg, Some(2), anew), "{path}, {lines}");
+        assert_eq!((sent.is_printed, sent.language, sent.pages, resets), (true, Language::Pwg, Some(2), 0), "{path}, {lines}");
         assert_eq!(heard.news.last(), Some(&News::PrintingPage { page: 2, pages: 2 }));
         assert_eq!(read(&printer.borrow().jobs[0].1).len(), 2);
         assert_eq!(printer.borrow().jobs[0].0.text(group::OPERATION, "printer-uri"), Some(format!("ipp://localhost{path}").as_str()));
@@ -401,6 +449,41 @@ fn with_two_lines_one_asks_why_the_other_goes_no_further() {
     // Cancelled when the printer has it: it is told so, and there is nothing to forget.
     let (heard, printer, resets) = print_with_ipp(Manner::StopsWithAll(0, 1_800_000), "/ipp/print", 1, 20_000);
     assert_eq!((heard.result, resets, &printer.borrow().cancelled[..]), (Err(Unsent::Cancelled), 0, &[1][..]));
+}
+
+fn connect<'a>(network: &mut Lines<'a>) -> Option<&'a OverCable<'a>> {
+    network.connect(Ipv4::new(127, 0, 0, 1), 631, 0).ok()
+}
+
+#[test]
+fn an_answer_that_comes_late_is_not_taken_for_the_next_and_no_document_is_forgotten_for_it() {
+    // How it is the printer says after ten seconds only, and it has no paper in the middle of a document.
+    // Nobody waits that long, and nobody tells it to forget anything.
+    let printer = Rc::new(RefCell::new(MadeUp::new(Manner::NoPaper(1100, 120_000))));
+    let cables = [IppBehind::new(&printer, "/ipp/print"), IppBehind { slow_ms: 10_000, ..IppBehind::new(&printer, "/ipp/print") }];
+    let (heard, printer, resets) = print_with_cables(printer, &cables, u64::MAX);
+    assert_eq!((heard.result.map(|sent| sent.is_printed), resets), (Ok(true), 0));
+    assert_eq!(read(&printer.borrow().jobs[0].1).len(), 2);
+
+    // The same line by line. A printer that is asked something and then left has an answer.
+    let cables = [Behind::new(), Behind { says: RefCell::new([(0, &b"HTTP/1.1 "[..]), (0, b"200 OK\r\n")].into()), ..Behind::new() }];
+    let lines: Vec<_> = cables.iter().map(|cable| OverCable::new(cable)).collect();
+    let mut network = Lines(&lines);
+    let resets = || cables.iter().map(|cable| cable.resets.get()).sum::<u32>();
+    let (main, other) = (connect(&mut network).unwrap(), connect(&mut network).unwrap());
+    assert!(connect(&mut network).is_none());
+    network.leave(other);
+    let other = connect(&mut network).unwrap();
+    assert!(cables[1].says.borrow().is_empty() && resets() == 0);
+    // This one never answers. As long as the other line is in use it is left alone.
+    network.leave(other);
+    assert!((0..20).all(|_| connect(&mut network).is_none()) && resets() == 0);
+    // A line on which nothing is late goes first, and only then the printer has to begin anew.
+    network.close(main);
+    let main = connect(&mut network).unwrap();
+    network.leave(main);
+    assert!((0..20).any(|_| connect(&mut network).is_some()));
+    assert_eq!(resets(), 1);
 }
 
 #[test]

@@ -55,7 +55,9 @@ const POSTSCRIPT_ERROR: &str = "%%[ Error:";
 /// Asks a printer that speaks IPP over a cable what it is.
 pub fn ask_by_cable(lines: &[Line<'_>], user: &str, agent: &str, goes_on: &mut dyn FnMut() -> bool) -> Result<Found, Unsent> {
     let mut wire = PatientWire::new(Lines(lines), goes_on);
-    ask(&Address::over_a_cable(), user, agent, &mut wire).map_err(|why| of_a_cable(why, lines))
+    let outcome = ask(&Address::over_a_cable(), user, agent, &mut wire);
+    lines.iter().for_each(Line::settle);
+    outcome.map_err(|why| of_a_cable(why, lines))
 }
 
 /// Brings a document to a printer that speaks IPP over a cable ([`send`]). With two lines it can be
@@ -77,6 +79,7 @@ pub fn by_ipp_cable(
             break;
         }
     }
+    lines.iter().for_each(Line::settle);
     outcome.map_err(|why| of_a_cable(why, lines))
 }
 
@@ -217,8 +220,15 @@ impl Talk<'_> {
         if self.cable.is_there() { Unsent::broken(error) } else { Unsent::Unplugged }
     }
 
-    fn goes_on(&mut self) -> Result<(), Unsent> {
-        if self.watch.pause(0) { Ok(()) } else { Err(Unsent::Cancelled) }
+    /// Waits so long, unless nobody wants the document any more.
+    fn pause(&mut self, ms: u64) -> Result<(), Unsent> {
+        if self.watch.pause(ms) { Ok(()) } else { Err(Unsent::Cancelled) }
+    }
+
+    /// What it lacks, unless it said the same before it got anything. Without paper nothing is printed,
+    /// whenever it said so.
+    fn trouble(&self) -> Option<Trouble> {
+        trouble_of(self.cable).filter(|trouble| *trouble == Trouble::NoPaper || self.usual != Some(*trouble))
     }
 
     /// Sends bytes, however long the printer takes for them. One that is slow is asked why.
@@ -226,7 +236,7 @@ impl Talk<'_> {
         for mut rest in bytes.chunks(PIECE_BYTES) {
             let mut since_ms = self.cable.now_ms();
             while !rest.is_empty() {
-                self.goes_on()?;
+                self.pause(0)?;
                 let begun_ms = self.cable.now_ms();
                 let taken = match self.cable.write(rest, STEP_MS) {
                     Ok(count) => count.min(rest.len()),
@@ -243,8 +253,11 @@ impl Talk<'_> {
                     self.show(self.sending);
                 } else if self.waits_for_it()? {
                     since_ms = self.cable.now_ms();
+                } else if now_ms.saturating_sub(since_ms) >= STALL_MS {
+                    // What it has said from the beginning may be the reason after all.
+                    self.show(trouble_of(self.cable).map_or(News::Stalled, News::Trouble));
                 } else {
-                    self.show(if now_ms.saturating_sub(since_ms) >= STALL_MS { News::Stalled } else { self.sending });
+                    self.show(self.sending);
                 }
                 if self.cable.now_ms().saturating_sub(self.listened_ms) >= LISTEN_EVERY_MS {
                     self.listen(LISTEN_MS)?;
@@ -258,14 +271,12 @@ impl Talk<'_> {
     /// It is not pressed meanwhile.
     fn waits_for_it(&mut self) -> Result<bool, Unsent> {
         let begun_ms = self.cable.now_ms();
-        let Some(mut trouble) = trouble_of(self.cable) else { return Ok(false) };
+        let Some(mut trouble) = self.trouble() else { return Ok(false) };
         while self.cable.now_ms().saturating_sub(begun_ms) < TROUBLE_MS {
             self.show(News::Trouble(trouble));
             self.listen(LISTEN_MS)?;
-            if !self.watch.pause(EVERY_MS) {
-                return Err(Unsent::Cancelled);
-            }
-            let Some(now) = trouble_of(self.cable) else {
+            self.pause(EVERY_MS)?;
+            let Some(now) = self.trouble() else {
                 self.show(self.sending);
                 break;
             };
@@ -279,12 +290,12 @@ impl Talk<'_> {
     fn after(&mut self) -> Result<(), Unsent> {
         let mut end_ms = self.cable.now_ms().saturating_add(AFTER_MS);
         loop {
-            self.goes_on()?;
+            self.pause(0)?;
             self.listen(STEP_MS)?;
             if !self.cable.is_there() {
                 return Err(Unsent::Unplugged);
             }
-            match trouble_of(self.cable).filter(|trouble| *trouble == Trouble::NoPaper || self.usual != Some(*trouble)) {
+            match self.trouble() {
                 Some(trouble) => {
                     self.show(News::Trouble(trouble));
                     end_ms = self.cable.now_ms().saturating_add(AFTER_MS);
@@ -303,9 +314,12 @@ impl Talk<'_> {
     fn listen(&mut self, ms: u64) -> Result<(), Unsent> {
         self.listened_ms = self.cable.now_ms();
         if self.is_silent {
-            return if self.watch.pause(ms) { Ok(()) } else { Err(Unsent::Cancelled) };
+            return self.pause(ms);
         }
         match self.cable.read(&mut self.buffer, ms) {
+            // Some printers do not wait until they have something to say, but answer at once that they
+            // have nothing. Asked again at once they would keep the processor busy.
+            Ok(0) => self.pause(ms),
             Ok(count) => {
                 for at in 0..count {
                     match self.buffer[at] {

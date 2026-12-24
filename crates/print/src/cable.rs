@@ -124,7 +124,9 @@ impl Roads {
 pub trait Cable {
     /// Sends bytes, and says how many the printer has taken in this time.
     fn write(&self, bytes: &[u8], ms: u64) -> Result<usize, WireError>;
-    /// Receives what the printer has to say. The room is for whole packets.
+    /// Receives what the printer has to say. The room is for whole packets. Some printers answer at
+    /// once without a byte while they have nothing to say. Whoever moves the bytes lets a moment pass
+    /// then: here it is asked again.
     fn read(&self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError>;
     /// The answer to [`port_status`], if there is one.
     fn status(&self) -> Option<u8>;
@@ -136,19 +138,66 @@ pub trait Cable {
     fn now_ms(&self) -> u64;
 }
 
+/// So long a line is listened to on which an answer is late, before the next question. When
+/// something has come, it is over after a pause of [`PAUSE_MS`].
+const LATE_MS: u64 = 2000;
+const PAUSE_MS: u64 = 200;
+/// After so many times without an answer the printer is told to begin anew.
+const MOST_LATE: u32 = 4;
+
 /// A cable over which IPP goes. There is one conversation at a time.
 pub struct Line<'a> {
     cable: &'a dyn Cable,
     is_in_use: Cell<bool>,
+    /// An answer is still to come, for which nobody waits any more; and it did not come so many
+    /// times. (Nothing if none is.)
+    late: Cell<u32>,
 }
 
 impl<'a> Line<'a> {
     pub fn new(cable: &'a dyn Cable) -> Self {
-        Self { cable, is_in_use: Cell::new(false) }
+        Self { cable, is_in_use: Cell::new(false), late: Cell::new(0) }
     }
 
     pub(crate) fn is_there(&self) -> bool {
         self.cable.is_there()
+    }
+
+    /// Passes over an answer that comes late. Whether it has come, or there is none.
+    fn pass_over(&self) -> Result<bool, WireError> {
+        if self.late.get() == 0 {
+            return Ok(true);
+        }
+        let (mut buffer, mut has_come) = (vec![0; 4096], false);
+        let begun_ms = self.cable.now_ms();
+        let (mut until_ms, end_ms) = (begun_ms.saturating_add(LATE_MS), begun_ms.saturating_add(2 * LATE_MS));
+        loop {
+            let now_ms = self.cable.now_ms();
+            if now_ms >= until_ms {
+                break;
+            }
+            match self.cable.read(&mut buffer, until_ms - now_ms) {
+                Ok(0) => {}
+                Ok(_) => (has_come, until_ms) = (true, self.cable.now_ms().saturating_add(PAUSE_MS).min(end_ms)),
+                Err(WireError::Quiet) => break,
+                Err(error) => return Err(error),
+            }
+        }
+        self.late.set(if has_come { 0 } else { self.late.get().saturating_add(1) });
+        Ok(has_come)
+    }
+
+    /// Has the printer forget everything that was said over this line.
+    fn begin_anew(&self) {
+        self.cable.reset();
+        self.late.set(0);
+    }
+
+    /// Whoever has the cable next knows nothing of an answer that is late.
+    pub(crate) fn settle(&self) {
+        if matches!(self.pass_over(), Ok(false)) {
+            self.begin_anew();
+        }
     }
 }
 
@@ -168,8 +217,17 @@ impl<'a> Network for Lines<'a> {
     }
 
     fn connect(&mut self, _address: Ipv4, _port: u16, _ms: u64) -> Result<Self::Socket, WireError> {
-        let line = self.0.iter().find(|line| !line.is_in_use.get());
-        let line = line.ok_or_else(|| WireError::Failed(said!("the cable is in use for something else")))?;
+        let in_use = || WireError::Failed(said!("the cable is in use for something else"));
+        // Best is one on which nothing is late.
+        let line = self.0.iter().filter(|line| !line.is_in_use.get()).min_by_key(|line| line.late.get()).ok_or_else(in_use)?;
+        if !line.pass_over()? {
+            // Some printers forget everything they have when they are told to forget what came over one
+            // line. So that has to wait while a document is on its way over another.
+            if line.late.get() <= MOST_LATE || self.0.iter().any(|line| line.is_in_use.get()) {
+                return Err(in_use());
+            }
+            line.begin_anew();
+        }
         line.is_in_use.set(true);
         Ok(line)
     }
@@ -200,8 +258,14 @@ impl<'a> Network for Lines<'a> {
     }
 
     fn give_up(&mut self, line: Self::Socket) {
-        // The printer may wait for the rest of a document, or be about to answer.
-        line.cable.reset();
+        // The printer may wait for the rest of a document.
+        line.begin_anew();
+        line.is_in_use.set(false);
+    }
+
+    fn leave(&mut self, line: Self::Socket) {
+        // It has the question, and is slow, or busy with a document. It is not to forget that one.
+        line.late.set(1);
         line.is_in_use.set(false);
     }
 

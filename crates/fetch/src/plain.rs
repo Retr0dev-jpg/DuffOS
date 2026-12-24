@@ -40,6 +40,10 @@ pub trait Network {
     fn give_up(&mut self, socket: Self::Socket) {
         self.close(socket);
     }
+    /// Ends it before the answer has come ([`Wire::leave`]).
+    fn leave(&mut self, socket: Self::Socket) {
+        self.close(socket);
+    }
     /// The answer to [`Wire::ends`].
     fn ends(&self) -> bool {
         true
@@ -147,6 +151,12 @@ impl<N: Network> Wire for PlainWire<N> {
     fn give_up(&mut self) {
         if let Some(socket) = self.socket.take() {
             self.network.give_up(socket);
+        }
+    }
+
+    fn leave(&mut self) {
+        if let Some(socket) = self.socket.take() {
+            self.network.leave(socket);
         }
     }
 

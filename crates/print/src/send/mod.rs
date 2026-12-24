@@ -527,14 +527,15 @@ impl Sender<'_> {
         self.early = None;
         open(self.main, self.errand.printer.is_secure(), &url.host, url.port)?;
         let outcome = self.bring(url, &message, original, way, both_sides);
-        let outcome = outcome.and_then(|answer| Refusal::read(&answer).map_err(Unsent::from).map(|()| answer));
-        // A printer that does not want a document need not have taken all of it.
+        // Without an answer to all of it the printer may still wait for the rest.
         if outcome.is_ok() { self.main.close() } else { self.main.give_up() }
         let answer = outcome?;
+        Refusal::read(&answer)?;
         Job::read(&answer).map_err(|error| Unsent::NoPrinter(Said::of(&error)))
     }
 
-    /// Sends a message with the document behind it, and waits for the answer.
+    /// Sends a message with the document behind it, and waits for the answer. The printer has
+    /// all of both then.
     fn bring(&mut self, url: &Url, message: &[u8], original: &mut dyn Original, way: &Way, both_sides: bool) -> Result<Message, Unsent> {
         let sent = self
             .deliver(http::post(url, self.agent, ipp::CONTENT_TYPE, None, self.main.ends()).as_bytes())
@@ -549,8 +550,8 @@ impl Sender<'_> {
             // A printer that wants no more of a document says so before the end of it, and may
             // hang up then.
             Err(Unsent::Broken(why)) => match exchange::answer(self.main, LOOK_MS, &mut || {}) {
-                Ok(answer) if Refusal::read(&answer).is_err() => Ok(answer),
-                _ => Err(Unsent::Broken(why)),
+                Ok(answer) => Err(Refusal::read(&answer).err().map_or(Unsent::Broken(why), Unsent::from)),
+                Err(_) => Err(Unsent::Broken(why)),
             },
             Err(why) => Err(why),
         }

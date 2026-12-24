@@ -40,6 +40,13 @@ pub trait Wire {
         self.close();
     }
 
+    /// Ends it although the answer is still to come: nobody waits for that any more, but nothing is
+    /// wrong. On a network that is the same. Over a cable the answer may come late, and is not to be
+    /// taken for that to the next question.
+    fn leave(&mut self) {
+        self.close();
+    }
+
     /// Whether a connection ends with the answer to the request it was made for. If not,
     /// nobody asks the other side to hang up.
     fn ends(&self) -> bool {
