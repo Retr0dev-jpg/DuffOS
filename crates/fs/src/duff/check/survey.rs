@@ -104,6 +104,8 @@ pub struct Survey {
     pub shared: Blocks,
     /// Files that lose their end to another one: how many blocks they keep.
     pub kept: BTreeMap<u32, u32>,
+    /// Those of them that lose it to an extent block.
+    pub to_extents: BTreeSet<u32>,
     /// Nodes that were in use and are damaged, and the folder each was in.
     pub lost: BTreeMap<u32, Option<u32>>,
     /// Nodes with a right sum that are nothing, in their order.
@@ -386,7 +388,9 @@ impl<D: BlockDevice> Duff<D> {
     ///   of all others.
     ///
     /// None of what this goes by is changed by a repair as long as there is a
-    /// block that belongs to two.
+    /// block that belongs to two, but for the extent blocks: a file that is
+    /// shorter may not need all of them any more, and then nobody says that it is
+    /// one. So the files that lose a block to one of them are written first.
     pub(super) fn divide(&mut self, survey: &mut Survey) -> Result<(), FsError> {
         if survey.shared.0.is_empty() {
             return Ok(());
@@ -395,6 +399,7 @@ impl<D: BlockDevice> Duff<D> {
         let none = Change::default();
         let layout = self.store.layout;
         let mut taken = Blocks::default();
+        let mut extent_blocks = Blocks::default();
         let mut files = Vec::new();
         let mut in_folder = (0, Vec::new());
         for index in 0..survey.things.len() {
@@ -406,6 +411,7 @@ impl<D: BlockDevice> Duff<D> {
             let (contents, _) = self.contents_until_wrong(&none, &node)?;
             for block in &contents.extent_blocks {
                 survey.shared.copy_in(*block, 1, &mut taken);
+                extent_blocks.insert(*block, 1);
             }
             let is_shared = contents.runs.iter().any(|run| survey.shared.first_in(run.start, run.blocks).is_some());
             if !is_shared {
@@ -434,13 +440,17 @@ impl<D: BlockDevice> Duff<D> {
             let (contents, _) = self.contents_until_wrong(&none, &node)?;
             let mut kept = 0;
             for run in &contents.runs {
-                let blocks = taken.first_in(run.start, run.blocks).map_or(run.blocks, |(other, _)| other - run.start);
+                let other = taken.first_in(run.start, run.blocks).map(|(other, _)| other);
+                let blocks = other.map_or(run.blocks, |other| other - run.start);
                 if blocks > 0 {
                     survey.shared.copy_in(run.start, blocks, &mut taken);
                 }
                 kept += blocks;
-                if blocks < run.blocks {
+                if let Some(other) = other {
                     survey.kept.insert(number, kept);
+                    if extent_blocks.contains(other) {
+                        survey.to_extents.insert(number);
+                    }
                     break;
                 }
             }

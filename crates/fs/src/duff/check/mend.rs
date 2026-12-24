@@ -62,7 +62,9 @@ impl<D: BlockDevice> Duff<D> {
     ///    it, or it would be taken for a folder that is gone.
     /// 2. The nodes of files. They give up the blocks that belong to others, and
     ///    what decides who has to is in the folders and the node map, which are
-    ///    still as they were ([`Duff::divide`]).
+    ///    still as they were ([`Duff::divide`]). Those that give up what is an
+    ///    extent block come first, and all at once if there is room: it may be one
+    ///    no longer when the others are written.
     /// 3. Folders, each with its node and its blocks.
     /// 4. Nodes that are nothing, and the maps.
     pub(super) fn mend(
@@ -78,13 +80,17 @@ impl<D: BlockDevice> Duff<D> {
             self.make_room(&mut work, 1)?;
             self.store_node(&mut work.change, &node)?;
         }
+        // A node and an extent block for each.
+        self.make_room(&mut work, survey.to_extents.len() * 2)?;
+        for number in survey.to_extents.clone() {
+            self.mend_file(survey, &mut work, number)?;
+        }
         let count = survey.things.len();
         for index in 0..count {
             progress.at(index as u32 / 2, count as u32);
             let thing = survey.things[index];
-            if !thing.is_folder && (thing.is_wrong || thing.is_moved || survey.names.contains_key(&thing.number)) {
-                let node = self.node_of(survey, &work.change, &thing)?;
-                self.mend_file(survey, &mut work, node, thing.is_wrong)?;
+            if !thing.is_folder && !survey.to_extents.contains(&thing.number) {
+                self.mend_file(survey, &mut work, thing.number)?;
             }
         }
         for index in 0..count {
@@ -166,18 +172,23 @@ impl<D: BlockDevice> Duff<D> {
         Ok(Access { mode: access.mode & ALL_RIGHTS, ..access })
     }
 
-    /// Writes the node of a file, and the end of the list of its extents if that
-    /// is another one.
-    fn mend_file(&mut self, survey: &mut Survey, work: &mut Work, mut node: Node, is_cut: bool) -> Result<(), FsError> {
+    /// Writes the node of a file if it has to be another one, and the end of the
+    /// list of its extents.
+    fn mend_file(&mut self, survey: &mut Survey, work: &mut Work, number: u32) -> Result<(), FsError> {
+        let Some(thing) = survey.thing(number).copied() else { return Ok(()) };
+        if !(thing.is_wrong || thing.is_moved || survey.names.contains_key(&number)) {
+            return Ok(());
+        }
+        let mut node = self.node_of(survey, &work.change, &thing)?;
         let contents = self.contents_kept(survey, &work.change, &node)?;
         let bytes = contents.blocks() as u64 * BLOCK_BYTES as u64;
         if bytes < node.size {
             node.size = bytes;
-            survey.shortened.insert(node.number);
+            survey.shortened.insert(number);
         }
         // All of them but the last one were followed to the next.
         let extent_blocks = contents.extent_blocks.len();
-        let changed = if is_cut { extent_blocks.saturating_sub(1) } else { extent_blocks };
+        let changed = if thing.is_wrong { extent_blocks.saturating_sub(1) } else { extent_blocks };
         self.make_room(work, extent_blocks - changed + 1)?;
         self.put_contents(&mut work.change, &mut node, &contents, changed)
     }

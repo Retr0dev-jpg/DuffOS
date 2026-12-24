@@ -514,12 +514,13 @@ free block or node for what has to be made again, the volume stays as it is. Onl
 that cannot be read is given up and overwritten with zeros, because what it had cannot be brought
 back by waiting.
 
-**What is written goes through the log.** A repair whose images fit into the log is one record, which
-counts or does not. A longer one is several, after a header with flag 2. It can end after any of them,
-and the next repair has to come to the same end. That is so if the order is this: first the node of
-`/Recovered`, before anything is in it; then the files, while the folders and the node map still say
-who was known to them; then the folders, each node before its blocks; then nodes of an unknown kind;
-the maps last, for they know what was in use.
+**What is written goes through the log.** A repair whose images fit into the log is one record,
+which counts or does not. A longer one is several, after a header with flag 2. It can end after any
+of them, and the next repair has to come to the same end. That is so if the order is this: first the
+node of `/Recovered`, before anything is in it; then the files, while the folders and the node map
+still say who was known to them, and first of all those that end in front of an extent block of
+another file, which may not need it any more when it was written itself; then the folders, each node
+before its blocks; then nodes of an unknown kind; the maps last, for they know what was in use.
 
 In the end the log is emptied, with a header without flags and with the time of the check.
 

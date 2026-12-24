@@ -340,6 +340,31 @@ fn a_repair_that_was_cut_short_finds_its_folder_again() {
     try_repair(&raw, EACH_REQUEST).unwrap();
 }
 
+/// A file loses its end, and an extent block with it. Another one says that this
+/// block has contents of its own. It has not, but nothing shows that any more
+/// when the first one was written.
+#[test]
+fn a_repair_that_was_cut_short_shortens_the_same_files() {
+    let base = volume_with_much();
+    let numbers = base.numbers();
+    let [first, second, newest] = ["/pieces.bin", "/a/7.txt", "/doomed.bin"].map(|path| numbers[path]);
+    assert!(first < second);
+    let (extents, blocks) = extents_of(&base, first);
+    let mut raw = base.clone();
+    raw.change_node(second, |node| put_u32(node, FIRST_EXTENT, blocks[0]));
+    raw.change_node(newest, |node| {
+        put_u32(node, FIRST_EXTENT, extents[1].0);
+        put_u32(node, FIRST_EXTENT + 4, 1);
+        node[SIZE..SIZE + 8].copy_from_slice(&4096u64.to_le_bytes());
+        (node[EXTENTS], node[EXTENTS_HERE]) = (1, 1);
+        node[CHANGED + 2] += 1;
+    });
+    for most in 1..4 {
+        MOST_IMAGES.set(most);
+        try_repair(&raw, EACH_REQUEST).unwrap_or_else(|error| panic!("{most}: {error}"));
+    }
+}
+
 /// Damage that is about who is where, and under which name: a repair has to
 /// decide between things then, and to decide the same once more when a part of it
 /// is done. Says what it was.
