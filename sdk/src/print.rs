@@ -139,9 +139,12 @@ pub fn printers() -> Printers {
 pub struct Lookout {
     /// The numbers of the devices that were printers when it looked last.
     seen: Vec<u32>,
-    /// The program that asks.
-    asked: Option<Child>,
 }
+
+/// The program that asks, for every lookout of this program. It may still be at it when the panel
+/// is closed that has started it, and the system keeps what is left of a program until somebody has
+/// heard how it ended: the next lookout does.
+static ASKED: Mutex<Option<Child>> = Mutex::new(None);
 
 impl Lookout {
     /// How often to look.
@@ -153,26 +156,27 @@ impl Lookout {
 
     /// Looks. Whether the printers may be others than the last time.
     pub fn look(&mut self) -> bool {
-        let is_answered = match &self.asked {
-            Some(asked) => !matches!(asked.wait_timeout(0), Ok(None) | Err(Error::TimedOut)),
+        let mut asked = ASKED.lock();
+        let is_answered = match &*asked {
+            Some(child) => !matches!(child.wait_timeout(0), Ok(None)),
             None => false,
         };
         if is_answered {
-            self.asked = None;
+            *asked = None;
         }
         let plugged: Vec<u32> = plugged().iter().map(|device| device.device).collect();
         if plugged == self.seen {
             return is_answered;
         }
         if plugged.iter().any(|device| !self.seen.contains(device)) {
-            if self.asked.is_some() {
+            if asked.is_some() {
                 // That one began before the new one came. It is asked when this is over.
                 return false;
             }
             // Without the program the new one stays unknown, and trying again would not help. It says
             // nothing, but only a program whose output is read has no window, and one would take
             // the keyboard away from whoever is choosing a printer.
-            self.asked = process::spawn(SENDER, &[LOOK_AT_PLUGGED], true).ok();
+            *asked = process::spawn(SENDER, &[LOOK_AT_PLUGGED], true).ok();
         }
         self.seen = plugged;
         true
