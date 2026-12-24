@@ -388,6 +388,21 @@ pub const fn in_power_state(control: u32, state: u8) -> u32 {
     control & 0x7FFF & !POWER_STATE | state as u32 & POWER_STATE
 }
 
+/// The register that says how a device of PCI Express moves data. `None` for one that
+/// is none.
+pub fn device_control(read: impl Fn(u8) -> u32) -> Option<u8> {
+    capabilities(read).find(|entry| entry.id == capability::EXPRESS)?.offset.checked_add(8)
+}
+
+/// What is written there so that every transfer sees what the processors have written and
+/// is seen by them, by what stands there: a device that may say otherwise reads what is in
+/// memory while the newest is still in a cache.
+pub const fn seen_by_all(control: u32) -> u32 {
+    const NO_SNOOP: u32 = 1 << 11;
+    // In the upper half are marks that a one takes back.
+    control & 0xFFFF & !NO_SNOOP
+}
+
 /// The register that says how a device of PCI Express handles its link: the
 /// two wires each way between it and the chipset. `None` for one that is part
 /// of the chipset, and has no link.
@@ -829,6 +844,11 @@ mod tests {
         assert_eq!(link_control(reader(&recorded::NVME)), None);
         assert_eq!(link_control(reader(&recorded::E1000)), None);
         assert_eq!(link_control(reader(&recorded::ROOT_PORT)), Some(0x64));
+        assert_eq!(device_control(reader(&recorded::ROOT_PORT)), Some(0x5C));
+        assert_eq!(device_control(reader(&recorded::E1000)), None);
+        // What an Intel controller for sound had after its firmware: the marks go, and what
+        // may be done by itself otherwise stays.
+        assert_eq!(seen_by_all(0x0010_2810), 0x2010);
         // The same adapter behind a port.
         let mut space = recorded::E1000E;
         space[0xE0 / 4] = 0x0001_A010;

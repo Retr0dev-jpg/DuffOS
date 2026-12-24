@@ -44,6 +44,19 @@ impl fmt::Display for Fault {
 /// After so many frames, ten seconds, it is counted anew whether the device is too
 /// fast: its clock and that of the computer never agree entirely.
 const COMPARED_FOR: u64 = 10 * RATE as u64;
+/// A device may be faster than the clock by one part in so many. Real ones agree to a few
+/// parts in ten thousand. In a simulated computer that has other work to do, the clock
+/// itself was once seen to be wrong by a twentieth, because it was measured at a bad moment.
+const MOST_FASTER: u64 = 8;
+
+/// Whole laps that were counted because so much time had passed.
+#[derive(Debug, Clone, Copy)]
+struct Guess {
+    /// The time of the look before, and what had been counted then.
+    time: u64,
+    counted: u64,
+    frames: u64,
+}
 
 /// The way of a device around its buffer.
 #[derive(Debug, Clone)]
@@ -52,6 +65,10 @@ pub struct Laps {
     len: u64,
     place: u64,
     played: u64,
+    /// The same without a lap that was taken back since. It catches up.
+    counted: u64,
+    /// The last laps that only the clock knows of.
+    guess: Option<Guess>,
     /// The time of the last look, and of the last one that saw it move, in frames since
     /// the device began.
     looked: u64,
@@ -64,7 +81,7 @@ impl Laps {
     /// For a device that begins now, at the beginning of a buffer of `len` frames.
     pub const fn new(len: u32) -> Self {
         assert!(len > 0);
-        Self { len: len as u64, place: 0, played: 0, looked: 0, moved: 0, since: (0, 0) }
+        Self { len: len as u64, place: 0, played: 0, counted: 0, guess: None, looked: 0, moved: 0, since: (0, 0) }
     }
 
     /// How many frames were played up to the last look.
@@ -79,14 +96,28 @@ impl Laps {
             return Err(Fault::Outside(place));
         }
         let place = u64::from(place);
-        let passed = time.saturating_sub(self.looked);
-        self.looked = time;
+        let before = core::mem::replace(&mut self.looked, time);
+        let passed = time.saturating_sub(before);
         let further = (place + self.len - self.place) % self.len;
         // As many whole laps more as bring it nearest to what the clock says.
         let laps = (passed.saturating_sub(further) + self.len / 2) / self.len;
         let gone = further + laps * self.len;
-        let (since, had_played) = self.since;
-        let ahead = (self.played + gone - had_played).saturating_sub(time.saturating_sub(since));
+        let mut counted = self.counted + gone;
+        // A device that is simulated stands still with everything around it, and catches up
+        // at once. The laps that the clock had suggested were none then.
+        self.guess = self.guess.filter(|guess| time.saturating_sub(guess.time) < STANDSTILL);
+        if let Some(guess) = self.guess
+            && (counted - guess.counted).saturating_sub(time.saturating_sub(guess.time)) > self.len / 2
+        {
+            counted -= guess.frames;
+            self.guess = None;
+        }
+        if laps > 0 {
+            self.guess = Some(Guess { time: before, counted: self.counted, frames: laps * self.len });
+        }
+        let (since, had_counted) = self.since;
+        let elapsed = time.saturating_sub(since);
+        let ahead = counted.saturating_sub(had_counted).saturating_sub(elapsed);
         // Nearly a whole lap in no time is a small step back: a device may say where it is
         // a little early and correct itself.
         let is_a_step_back = further > passed + self.len / 2 && ahead > self.len / 2;
@@ -96,14 +127,15 @@ impl Laps {
                 false => Ok(self.played),
             };
         }
-        if ahead > self.len {
+        if ahead > self.len + elapsed / MOST_FASTER {
             return Err(Fault::TooFast(ahead));
         }
         self.place = place;
-        self.played += gone;
+        self.counted = counted;
+        self.played = self.played.max(counted);
         self.moved = time;
-        if time.saturating_sub(since) > COMPARED_FOR {
-            self.since = (time, self.played);
+        if elapsed > COMPARED_FOR {
+            self.since = (time, counted);
         }
         Ok(self.played)
     }
@@ -165,6 +197,32 @@ mod tests {
         assert_eq!(laps.look(3_840 - 10, 3_840), Ok(3_830));
     }
 
+    /// Nobody looks meanwhile, because whoever does stands still as well.
+    #[test]
+    fn a_lap_that_was_none() {
+        let mut laps = Laps::new(LEN);
+        assert_eq!(laps.look(480, 480), Ok(480));
+        assert_eq!(laps.look(500, 3_280), Ok(4_340));
+        // It has caught up, and what was said once is not taken back.
+        assert_eq!(laps.look(3_290, 3_290), Ok(4_340));
+        assert_eq!(laps.look(960, 4_800), Ok(4_800));
+        for time in (5_280..100_000).step_by(480) {
+            assert_eq!(laps.look((time % u64::from(LEN)) as u32, time), Ok(time));
+        }
+    }
+
+    /// By a twentieth, in both directions, for a minute.
+    #[test]
+    fn a_clock_that_is_wrong() {
+        for percent in [95, 105] {
+            let mut laps = Laps::new(LEN);
+            for time in (STEP..60 * u64::from(RATE)).step_by(STEP as usize) {
+                let played = time * percent / 100;
+                assert_eq!(laps.look((played % u64::from(LEN)) as u32, time), Ok(played));
+            }
+        }
+    }
+
     #[test]
     fn a_small_step_back() {
         let mut laps = Laps::new(LEN);
@@ -188,7 +246,7 @@ mod tests {
         // It runs twice as fast as it should.
         let mut laps = Laps::new(LEN);
         let fault = (1..).find_map(|look| laps.look((2 * look * STEP % u64::from(LEN)) as u32, look * STEP).err().map(|fault| (look, fault)));
-        assert_eq!(fault, Some((9, Fault::TooFast(9 * STEP))));
+        assert_eq!(fault, Some((10, Fault::TooFast(10 * STEP))));
         // It says anything that comes to its mind: it is never believed for long, and
         // never counted much further than time went.
         let mut laps = Laps::new(LEN);
@@ -196,7 +254,7 @@ mod tests {
         let fault = (1..1000).find_map(|look| {
             place = place.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             let fault = laps.look((place >> 8) % LEN, look * STEP).err();
-            assert!(laps.played() <= look * STEP + u64::from(LEN));
+            assert!(laps.played() <= look * STEP * 9 / 8 + u64::from(LEN));
             fault
         });
         assert!(matches!(fault, Some(Fault::TooFast(_))), "{fault:?}");

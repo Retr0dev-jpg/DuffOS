@@ -241,6 +241,10 @@ pub fn format(rate: u32, bits: u8, channels: u8) -> Option<u16> {
     Some(u16::from(is_other_clock) << 14 | (times - 1) << 11 | (divided - 1) << 8 | length << 4 | u16::from(channels - 1))
 }
 
+/// The word for the sound of the system itself: [`format`] of its rate, with 16 bits for
+/// left and right.
+pub const SYSTEM_FORMAT: u16 = 0x0011;
+
 /// Which rates and lengths a converter takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Formats(pub u32);
@@ -434,7 +438,7 @@ mod tests {
 
     #[test]
     fn words_for_the_form_of_a_sound() {
-        assert_eq!(format(48_000, 16, 2), Some(0x0011));
+        assert_eq!(format(crate::RATE, 16, 2), Some(SYSTEM_FORMAT));
         assert_eq!(format(44_100, 16, 2), Some(0x4011));
         assert_eq!(format(192_000, 24, 2), Some(0x1831));
         assert_eq!(format(8_000, 8, 1), Some(0x0500));

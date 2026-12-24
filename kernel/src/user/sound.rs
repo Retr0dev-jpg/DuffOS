@@ -109,6 +109,13 @@ pub(super) fn state(process: &Process, number: u64, buffer: u64, buffer_len: u64
 
 pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let mut records = Vec::new();
+    for device in audio::devices() {
+        let mut record = SoundRecord::empty();
+        record.kind = abi::OUTPUT;
+        record.flags = if device.is_in_use { abi::IN_USE } else { 0 };
+        record.set_name(&device.name);
+        records.push(record);
+    }
     for stream in audio::all() {
         if stream.program != process.id() && !process.is_system() {
             continue;

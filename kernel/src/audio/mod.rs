@@ -3,7 +3,8 @@
 //!
 //! * `stream` has what the programs have open, and what they ask of it,
 //! * `engine` is the task `sound`, which mixes and keeps the device going,
-//! * `output` says what the engine needs of a device.
+//! * `output` says what the engine needs of a device. The drivers are in
+//!   [`crate::drivers`]; today that is [`hda`].
 //!
 //! What can be said without a device is in the crate `duffos-audio`: the mixer, the
 //! levels, and what is heard when a program is late.
@@ -14,6 +15,10 @@
 //! is heard by a few hundredths of a second. It runs before everything else, does
 //! little, and looks at the clock and the device 100 times a second while something
 //! plays, and not at all while nothing does.
+//!
+//! **When something is wrong with the device** the engine begins it again, three times in
+//! a minute at the most, and then goes on without it, or with the next one. No program
+//! notices.
 //!
 //! **Without a device** nothing is heard, and everything else is the same: the
 //! streams go on by the clock, so that a player that waits until its sound has been
@@ -29,14 +34,21 @@ mod engine;
 mod output;
 mod stream;
 
+use alloc::boxed::Box;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_abi::Error;
+use duffos_audio::mix::Gain;
+use duffos_audio::{RATE, level};
 
+pub use self::output::{Device, Fault, Output};
 pub use self::stream::{Stream, all, close, close_all, find, open};
-use crate::klog::log_warn;
+use crate::drivers::hda;
+use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{Mutex, Signal};
 use crate::task::{self, Level, TaskId};
+use crate::{boot, settings};
 
 /// The most streams that all programs together can have open.
 const MOST_STREAMS: usize = 32;
@@ -59,6 +71,44 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 static IS_RUNNING: AtomicBool = AtomicBool::new(false);
 /// How far the sound is heard, in the time of the mixer.
 static HEARD: AtomicU64 = AtomicU64::new(0);
+/// The devices that were found, on their way to the task.
+static OUTPUTS: Mutex<Vec<Box<dyn Output>>> = Mutex::new("sound-devices", Vec::new());
+/// What the sound can come out of.
+static DEVICES: Mutex<Vec<Device>> = Mutex::new("sound-device-list", Vec::new());
+static IS_HEARD: AtomicBool = AtomicBool::new(false);
+
+/// Looks for devices that play, and has the one that is used ready.
+pub fn start() {
+    if boot::safe_mode() {
+        log_info!("Sound: not started (safe mode)");
+        return;
+    }
+    let mut outputs = hda::find();
+    let Some(first) = outputs.first_mut() else {
+        log_info!("No sound device found; what programs play is not heard");
+        return;
+    };
+    let settings = settings::get();
+    let is_mixed = first.set_level(settings.volume, settings.muted) != Gain::FULL;
+    let words = alloc::format!(
+        "{}, {RATE} Hz, 16 bits; volume {} %{} by {}; {} ms ahead",
+        first.name(),
+        settings.volume,
+        if settings.muted { ", muted," } else { "" },
+        if is_mixed { "the mixer" } else { "the device" },
+        engine::STEPS_AHEAD * 10
+    );
+    *OUTPUTS.lock() = outputs;
+    match look_after() {
+        Ok(()) => log_ok!("Started sound ({words})"),
+        Err(_) => log_warn!("Sound — its task cannot be started; what programs play is not heard"),
+    }
+}
+
+/// What the mixer has to do for a volume if the device can do nothing.
+pub fn software_level(percent: u8, is_muted: bool) -> Gain {
+    if is_muted { Gain::SILENT } else { level::gain(percent) }
+}
 
 /// Has the task running, and has it look at what has changed.
 fn look_after() -> Result<(), Error> {
@@ -101,7 +151,17 @@ fn is_dispensable() -> bool {
 
 /// Whether what is played is heard: there is a device for it.
 pub fn is_heard() -> bool {
-    false
+    IS_HEARD.load(Ordering::Acquire)
+}
+
+/// What the sound can come out of.
+pub fn devices() -> Vec<Device> {
+    DEVICES.lock().clone()
+}
+
+/// Called by a driver, also in an interrupt: something has happened to its device.
+pub fn look_again() {
+    SIGNAL.raise();
 }
 
 /// How far the sound is heard, in the time of the mixer.

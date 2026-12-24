@@ -1,0 +1,17 @@
+# In safe mode the sound is left out, whose driver may be what keeps a computer from
+# starting. A program that plays goes on as if it were heard.
+option sound hda
+option boot-options safe
+option features test-mirror,crash-test,start-windows
+wait-serial "[ INFO ] Sound: not started (safe mode)" 120
+wait-serial "shell? /> " 60
+line "/samples/beep.app"
+wait-serial "shell| Played 500 ms." 20
+wait-serial "shell| Nobody hears it: this computer has no device that plays, or none that DuffOS knows." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+host-silence
+reject-serial "Detected sound controller"
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

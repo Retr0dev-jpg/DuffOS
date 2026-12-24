@@ -264,6 +264,8 @@ impl PinCaps {
 /// A pin, as the maker of the computer has described it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pin {
+    /// The description itself: [`verb::CONFIGURATION`].
+    pub configuration: u32,
     pub place: Place,
     pub connection: Connection,
     pub colour: Colour,
@@ -282,6 +284,7 @@ pub struct Pin {
 impl Pin {
     const fn new(configuration: u32, caps: PinCaps) -> Self {
         Self {
+            configuration,
             place: match configuration >> 20 & 0xF {
                 0x0 => Place::LineOut,
                 0x1 => Place::Speaker,
@@ -342,6 +345,20 @@ impl Pin {
     /// built in at the same pin, that is always there.
     const fn detects(&self) -> bool {
         matches!(self.connection, Connection::Jack) && self.caps.can_sense() && !self.is_blind
+    }
+}
+
+/// What it is for whoever looks for it on the case.
+impl fmt::Display for Pin {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let connection = match self.connection {
+            Connection::Jack if self.detects() => "socket",
+            Connection::Jack => "socket that cannot tell what is in it",
+            Connection::Fixed => "built in",
+            Connection::Both => "built in, with a socket",
+            Connection::None => "not connected",
+        };
+        write!(f, "{} ({connection})", self.place)
     }
 }
 
@@ -786,6 +803,24 @@ fn inputs(graph: &Graph) -> Vec<Route> {
     pins.into_iter().filter_map(route).collect()
 }
 
+/// Where a sound goes if nobody has said anything: which of several places, each with
+/// how it is connected and whether something is in its socket, if that is known.
+///
+/// What somebody has plugged in is what he wants to hear with, headphones first. If there
+/// is nothing, it is what is built in, then a socket that cannot tell, and at last one that
+/// says it is empty.
+pub fn preferred(places: impl IntoIterator<Item = (Place, Connection, Option<bool>)>) -> Option<usize> {
+    let rank = |(place, connection, is_plugged): (Place, Connection, Option<bool>)| match (is_plugged, connection) {
+        (Some(true), _) if place == Place::Headphones => 0,
+        (Some(true), _) => 1,
+        (_, Connection::Fixed | Connection::Both) => 2,
+        (None, _) => 3,
+        (Some(false), _) => 4,
+    };
+    // The first of those that are as good as each other.
+    places.into_iter().enumerate().min_by_key(|(_, place)| rank(*place)).map(|(at, _)| at)
+}
+
 /// What a codec has to be told before the first of its ways is used, and again
 /// after every reset: that it wakes up, and that all of its pins are off.
 ///
@@ -870,6 +905,37 @@ mod tests {
         use Colour::{Black, Blue, Green, Grey, Orange, Pink, Purple, Red, Unknown, White, Yellow};
         assert_eq!(colours[..8], [Unknown, Black, Grey, Blue, Green, Red, Orange, Yellow]);
         assert_eq!(colours[8..], [Purple, Pink, Unknown, Unknown, Unknown, Unknown, White, Unknown]);
+    }
+
+    #[test]
+    fn where_a_sound_goes() {
+        use super::Connection::{Both, Fixed, Jack};
+        use super::Place::{Headphones, LineOut, Speaker};
+        let laptop = |headphones| preferred([(Speaker, Fixed, None), (Headphones, Jack, headphones)]);
+        assert_eq!((laptop(Some(false)), laptop(Some(true)), laptop(None)), (Some(0), Some(1), Some(0)));
+        // A desktop computer: a small loudspeaker in the case, a socket at the front and one
+        // at the back.
+        let desktop = |front, back| preferred([(Speaker, Fixed, None), (Headphones, Jack, front), (LineOut, Jack, back)]);
+        assert_eq!(desktop(Some(false), Some(false)), Some(0));
+        assert_eq!(desktop(Some(false), Some(true)), Some(2));
+        assert_eq!(desktop(Some(true), Some(true)), Some(1));
+        assert_eq!(desktop(None, Some(true)), Some(2));
+        // Nothing is built in.
+        let sockets = |front, back| preferred([(Headphones, Jack, front), (LineOut, Jack, back)]);
+        assert_eq!(sockets(Some(false), Some(false)), Some(0));
+        assert_eq!(sockets(Some(false), None), Some(1));
+        assert_eq!(preferred([(LineOut, Jack, None), (Speaker, Both, None)]), Some(1));
+        assert_eq!(preferred([]), None);
+    }
+
+    #[test]
+    fn pins_in_words() {
+        let words = |configuration: u32| Pin::new(configuration, PinCaps(1 << 2)).to_string();
+        assert_eq!(words(0x9017_0110), "Speaker (built in)");
+        assert_eq!(words(0x0221_1010), "Headphones (socket)");
+        assert_eq!(words(0x0101_4110), "Line output (socket that cannot tell what is in it)");
+        assert_eq!(words(0xC221_1010), "Headphones (built in, with a socket)");
+        assert_eq!(words(0x4111_1111), "Speaker (not connected)");
     }
 
     /// Only a socket that can tell and may.

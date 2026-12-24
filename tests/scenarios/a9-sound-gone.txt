@@ -1,0 +1,48 @@
+# Two controllers for sound that break in the middle of it, one after the other. The first
+# has nothing but the line of the old PCI bus to interrupt with. Its registers disappear
+# while a program plays, as when a device is pulled out: every one of them reads as zero.
+# The sound goes on with the second, whose codec has a loudspeaker. That one is not
+# allowed to read and write in memory any more, so its codec does not get what it is told.
+# Then nothing is heard, and everything goes on: the programs, and the system.
+option sound hda-line hda-micro
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Detected sound controller at 00:02.0 (Intel HD Audio 1.0, " 120
+wait-serial "[  OK  ] Detected sound controller at 00:03.0 (Intel HD Audio 1.0, " 20
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 10
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/samples/beep.app list"
+wait-serial "shell| Plays: Line output of Intel HD Audio (in use)" 20
+wait-serial "shell| Plays: Speaker of Intel HD Audio" 20
+wait-serial "shell? /> " 20
+line "crash detached /samples/beep.app long 440"
+wait-serial "shell? /> " 20
+wait-log "[ INFO ] The sound controller at 00:02.0 plays for the first time since the start" 20
+sleep 1000
+
+monitor "o /w 0xcf8 0x80001004"
+monitor "o /h 0xcfc 0x0"
+wait-serial "[ WARN ] Sound — Line output of Intel HD Audio: " 20
+wait-serial "; it is not used any more" 20
+wait-serial "[ INFO ] Sound goes to Speaker of Intel HD Audio now" 20
+wait-serial "[ INFO ] The sound controller at 00:03.0 plays for the first time since the start" 20
+line "/samples/beep.app 1000 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+monitor "o /w 0xcf8 0x80001804"
+monitor "o /h 0xcfc 0x2"
+line "reg set system/sound/volume = 30"
+wait-log "[ WARN ] Codec 0 at 00:03.0 — it does not answer any more; it is not used" 20
+wait-log "[ WARN ] Sound — Intel HD Audio: none of its codecs answers any more; it is not used any more" 20
+wait-log "[ INFO ] What programs play is not heard from here on" 20
+line "/samples/beep.app"
+wait-serial "shell| Nobody hears it: this computer has no device that plays, or none that DuffOS knows." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-exit 60
+host-sound 440 900 alone
+host-sound 440+1000 900 alone
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

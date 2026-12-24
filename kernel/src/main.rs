@@ -102,6 +102,7 @@ fn kernel_main() -> ! {
     // After the registry, which holds the settings of the network; before
     // the desktop, which shows how the network stands.
     net::start();
+    audio::start();
     start::desktop::start_input();
     let desktop_task = start::desktop::start_desktop();
     if desktop_task.is_none() {

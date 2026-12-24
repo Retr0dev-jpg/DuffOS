@@ -1,0 +1,21 @@
+# The controller of an ICH9, with a codec that has nothing to record with, and beside it a
+# controller that nothing is connected to: the log says so, and the other one plays.
+option sound hda-empty hda-ich9
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Detected sound controller at " 120
+wait-serial "[ INFO ] No codec has reported to the sound controller at " 20
+wait-serial "[ INFO ] The sound controller at " 5
+wait-serial " has nothing that could be heard; it is left alone" 5
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 10
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/samples/beep.app 440 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped sound (" 30
+wait-exit 60
+host-sound 440 900 alone
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

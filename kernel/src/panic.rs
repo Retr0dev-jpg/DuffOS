@@ -28,7 +28,7 @@ use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::arch::percpu::{self, PerCpu, State};
 use crate::arch::{apic, cpu, gate, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
-use crate::drivers::serial;
+use crate::drivers::{hda, serial};
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{CELL_H, CELL_W, TextStyle};
 use crate::mm::{image, paging, stacks};
@@ -514,6 +514,7 @@ fn enter(what: &str) {
         apic::send_nmi(cpu.apic_id.load(Ordering::Relaxed));
     }
     wait_until_alone(STOP_TIMEOUT_MS);
+    hda::hush();
 }
 
 /// Waits until all others have stopped, but not for longer than `timeout_ms`

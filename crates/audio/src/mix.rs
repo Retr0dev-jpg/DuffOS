@@ -96,6 +96,14 @@ pub fn finish(sum: &[Sum], out: &mut [Frame], from: Gain, to: Gain) {
     }
 }
 
+/// The middle of left and right on both sides, for a loudspeaker that plays only one of
+/// them.
+pub const fn middle([left, right]: Frame) -> Frame {
+    // Half of the sum of two samples is one.
+    let middle = ((left as i32 + right as i32) / 2) as i16;
+    [middle, middle]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +126,14 @@ mod tests {
         let mut out = vec![[0, 0]; frames];
         finish(&sum, &mut out, whole, whole);
         out
+    }
+
+    #[test]
+    fn one_loudspeaker_for_both_sides() {
+        assert_eq!(middle([1_000, -200]), [400, 400]);
+        assert_eq!(middle([i16::MIN; 2]), [i16::MIN; 2]);
+        assert_eq!(middle([i16::MAX; 2]), [i16::MAX; 2]);
+        assert_eq!(middle([i16::MAX, i16::MIN]), [0, 0]);
     }
 
     #[test]

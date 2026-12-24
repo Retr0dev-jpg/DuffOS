@@ -175,6 +175,18 @@ impl Device {
             == (layout::CLASS_STORAGE, layout::SUBCLASS_SATA, layout::PROG_IF_AHCI)
     }
 
+    /// Whether this is a controller for Intel HD Audio. Intel calls some of its own
+    /// something else, those with a processor for sound beside them; they are the same if
+    /// they have registers in memory, which the older kind of controller has not.
+    pub fn is_hd_audio(&self) -> bool {
+        const INTEL: u16 = 0x8086;
+        match (self.class, self.subclass) {
+            (0x04, 0x03) => true,
+            (0x04, 0x01 | 0x80) => self.vendor_id == INTEL && matches!(self.bar(0), Some(Bar::Memory { .. })),
+            _ => false,
+        }
+    }
+
     /// Whether this is an NVMe controller, which is a disk as well.
     pub fn is_nvme(&self) -> bool {
         (self.class, self.subclass, self.prog_if) == nvme::PCI_CLASS
@@ -285,6 +297,30 @@ impl Device {
     /// device has, for its driver.
     pub fn own_register(&self, offset: u8) -> u16 {
         self.location.read16(offset)
+    }
+
+    /// Changes bits of a register of the configuration space that only this kind of
+    /// device has, for its driver. `offset` is a multiple of four.
+    ///
+    /// # Safety
+    ///
+    /// What the bits do is the caller's responsibility; and the register must have none
+    /// that a one does something to by being written back as it was read.
+    pub unsafe fn change_own_register(&self, offset: u8, set: u32, clear: u32) {
+        // SAFETY: the caller's responsibility.
+        unsafe { self.change(offset, set, clear) };
+    }
+
+    /// Has every transfer of a device of PCI Express seen by the processors, and see what
+    /// they have written. That is so unless the firmware or another system has allowed the
+    /// device to do without.
+    pub fn keep_transfers_seen(&self) {
+        if let Some(offset) = layout::device_control(self.reader()) {
+            let control = layout::seen_by_all(self.location.read32(offset));
+            // SAFETY: the register is that of the capability, and the device is only
+            // forbidden something.
+            unsafe { self.location.write32(offset, control) };
+        }
     }
 
     /// In which state the power of the device is: from 0, in which it works, to

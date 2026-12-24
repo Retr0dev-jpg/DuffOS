@@ -19,6 +19,7 @@ pub mod ahci;
 pub mod disk;
 pub mod e1000;
 pub mod framebuffer;
+pub mod hda;
 pub mod igb;
 pub mod nvme;
 pub mod pci;
