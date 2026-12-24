@@ -38,6 +38,8 @@ use crate::{task, time};
 const SPACE: u8 = 3;
 /// Bit of what a device says about itself (`_STA`): it is there.
 const PRESENT: u32 = 1 << 0;
+/// Why there is a controller and no driver for it.
+const NOWHERE: &str = "the firmware does not say where its registers are";
 
 /// Whether there is a controller that can be asked, how many times it has answered, and
 /// how much of that was something that has happened.
@@ -53,10 +55,10 @@ struct Ports {
 
 impl Ports {
     /// The way to them. The tables may name only what does not belong to the kernel.
-    fn reach(host: &KernelHost, data: &GenericAddress, command: &GenericAddress) -> Result<Self, String> {
-        match (host.register(data), host.register(command)) {
+    fn reach(host: &KernelHost, place: &Place) -> Result<Self, String> {
+        match (host.register(&place.data), host.register(&place.command)) {
             (Some(data), Some(command)) => Ok(Self { data, command }),
-            _ => Err(format!("its registers at {:#x} and {:#x} belong to the system", data.address, command.address)),
+            _ => Err(format!("its registers at {:#x} and {:#x} belong to the system", place.data.address, place.command.address)),
         }
     }
 }
@@ -172,26 +174,20 @@ pub struct Found {
     pub told: Started,
 }
 
-/// The controller that the table ECDT tells of, for the time until its device is asked.
-struct Early {
-    data: GenericAddress,
-    command: GenericAddress,
-    event: u16,
-}
-
-fn early() -> Option<(Early, &'static str)> {
+/// Where the table ECDT says that the controller is, and the path of its device.
+fn early() -> Option<(Place, &'static str)> {
     let table = super::get()?.find(b"ECDT")?;
     let ecdt = parse_ecdt(table.bytes())?;
-    Some((Early { data: ecdt.data, command: ecdt.control, event: ecdt.event.into() }, ecdt.path))
+    Some((Place { data: ecdt.data, command: ecdt.control, event: Some(ecdt.event.into()) }, ecdt.path))
 }
 
 /// Uses the controller that the table ECDT tells of, if there is one, from the start on:
 /// methods that get the devices ready can ask it then.
 pub fn connect_early(machine: &mut Machine, host: &mut KernelHost) {
-    if let Some((early, path)) = early()
-        && let Ok(ports) = Ports::reach(host, &early.data, &early.command)
+    if let Some((place, path)) = early()
+        && let Ok(ports) = Ports::reach(host, &place)
     {
-        host.controller = Some(Controller { ports, asker: Asker::new(), event: Some(early.event), device: machine.find(path), is_shared: false });
+        host.controller = Some(Controller { ports, asker: Asker::new(), event: place.event, device: machine.find(path), is_shared: false });
         machine.connect_region(host, SPACE);
     }
 }
@@ -209,27 +205,35 @@ pub fn connect(machine: &mut Machine, host: &mut KernelHost) -> Option<Found> {
         (None, Some((_, path))) => String::from(*path),
         (None, None) => return None,
     };
-    let mut place = match early {
-        Some((Early { data, command, event }, _)) => Place { data, command, event: Some(event) },
-        None => match device.map(|device| registers_of(machine, host, device))? {
-            Ok((data, command)) => Place { data, command, event: None },
-            Err(why) => return Some(Found { path, place: Err(why), told: Started::default() }),
-        },
-    };
+    Some(match set_up(machine, host, device, early.map(|(place, _)| place)) {
+        Ok(place) => Found { path, place: Ok(place), told: machine.connect_region(host, SPACE) },
+        Err(why) => Found { path, place: Err(why), told: Started::default() },
+    })
+}
+
+/// Makes the driver for the controller, with what its device says about it.
+fn set_up(machine: &mut Machine, host: &mut KernelHost, device: Option<NodeId>, early: Option<Place>) -> Result<Place, String> {
     let mut number = |name| match machine.evaluate_at(host, device?, name, &[]) {
         Ok(Some(Value::Integer(number))) => Some(number),
         _ => None,
     };
-    place.event = number("_GPE").and_then(|event| event.try_into().ok()).or(place.event);
+    // There are no more than 256 general purpose events.
+    let event = number("_GPE").and_then(|event| u8::try_from(event).ok()).map(u16::from);
     let is_shared = number("_GLK") == Some(1);
-    let ports = match Ports::reach(host, &place.data, &place.command) {
-        Ok(ports) => ports,
-        Err(why) => return Some(Found { path, place: Err(why), told: Started::default() }),
+    let place = match (early, device) {
+        (Some(early), _) => Place { event: event.or(early.event), ..early },
+        (None, Some(device)) => {
+            let (data, command) = registers_of(machine, host, device)?;
+            Place { data, command, event }
+        }
+        (None, None) => return Err(NOWHERE.into()),
     };
+    let ports = Ports::reach(host, &place)?;
+    // The one that was used so far may have been silent already.
     let asker = host.controller.take().map_or(Asker::new(), |controller| controller.asker);
     host.controller = Some(Controller { ports, asker, event: place.event, device, is_shared });
     IS_THERE.store(true, Ordering::Relaxed);
-    Some(Found { path, place: Ok(place), told: machine.connect_region(host, SPACE) })
+    Ok(place)
 }
 
 /// Where its device says that its two registers are: the first is that for data.
@@ -241,7 +245,7 @@ fn registers_of(machine: &mut Machine, host: &mut KernelHost, device: NodeId) ->
     });
     match (ports.next(), ports.next()) {
         (Some(data), Some(command)) => Ok((data, command)),
-        _ => Err("the firmware does not say where its registers are".into()),
+        _ => Err(NOWHERE.into()),
     }
 }
 
