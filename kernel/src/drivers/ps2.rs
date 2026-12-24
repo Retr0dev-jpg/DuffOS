@@ -663,6 +663,7 @@ pub fn poll() -> bool {
             mouse_byte(&mut state, byte, status, now).into_iter().for_each(input::push);
         } else {
             keyboard_byte(&mut state, byte, now).map(Event::Key).for_each(input::push);
+            state.keyboard.iter_mut().for_each(input::push_special);
         }
     }
     true

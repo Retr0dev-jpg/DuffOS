@@ -11,7 +11,7 @@
 use core::sync::atomic::{AtomicU8, Ordering};
 
 pub use duffos_hid::Control;
-use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers, led};
+use duffos_kcore::keyboard::{Key, KeyEvent, Keyboard, Modifiers, Special, led};
 use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 
 use crate::random;
@@ -148,6 +148,16 @@ pub fn stop() -> u64 {
 /// arrives.
 pub fn set_consumer(consumer: Option<TaskId>) {
     QUEUE.lock().consumer = consumer;
+}
+
+/// Adds the event of the last key of a keyboard, if that was one for the whole computer.
+/// Whoever asks a keyboard for its events calls this after it.
+pub fn push_special(keyboard: &mut Keyboard) {
+    if let Some(Special { usage, again }) = keyboard.take_special()
+        && let Some(control) = Control::of_key(usage).filter(|control| !again || control.repeats())
+    {
+        push(Event::Control(control));
+    }
 }
 
 /// Adds an event. Called by the drivers, usually from an interrupt handler.

@@ -29,7 +29,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_hid::{
-    ControlReader, DescriptorError, FieldKind, KeyMap, KeyReader, LightReport, Motion, PointerChange, PointerMap, PointerReader, Role,
+    Control, ControlReader, DescriptorError, FieldKind, KeyMap, KeyReader, LightReport, Motion, PointerChange, PointerMap, PointerReader, Role,
     TouchReader,
 };
 use duffos_kcore::hid::{self as layout, BootKeyboard, KeyChange, Typematic};
@@ -202,6 +202,7 @@ impl KeyboardState {
             let events = layout.key_by_usage(change.usage, change.pressed);
             input::set_lights(layout.leds());
             events.map(Event::Key).for_each(input::push);
+            input::push_special(layout);
         });
     }
 
@@ -217,6 +218,34 @@ impl KeyboardState {
     fn lights_to_show(&self) -> Option<u8> {
         let wanted = self.layout.leds();
         (!self.no_lights && self.lights != Some(wanted)).then_some(wanted)
+    }
+}
+
+/// The keys of a device that are there for the whole computer.
+struct MediaKeys {
+    keys: ControlReader,
+    /// The one that is held down and asks for something again and again.
+    held: Option<Control>,
+    /// When it does so. It is the only one, so any number stands for it.
+    typematic: Typematic,
+}
+
+impl MediaKeys {
+    const HELD: KeyChange = KeyChange { usage: 1, pressed: true };
+
+    fn new(keys: ControlReader) -> Self {
+        Self { keys, held: None, typematic: Typematic::new() }
+    }
+
+    fn report(&mut self, report: &[u8]) {
+        self.keys.report(report, &mut |control| input::push(Event::Control(control)));
+        let held = self.keys.held();
+        if core::mem::replace(&mut self.held, held) != held {
+            match held {
+                Some(_) => self.typematic.change(Self::HELD, time::uptime_ms()),
+                None => self.typematic.stop(),
+            }
+        }
     }
 }
 
@@ -275,7 +304,7 @@ struct Device {
     parts: Vec<Part>,
     keyboard: Option<KeyboardState>,
     pointing: Vec<Pointing>,
-    media_keys: Option<ControlReader>,
+    media_keys: Option<MediaKeys>,
     /// Failed reports since the last good one.
     failures: u8,
 }
@@ -288,6 +317,9 @@ impl Device {
             keyboard.release_all();
         }
         self.pointing.iter_mut().filter_map(Pointing::release_all).for_each(input::push);
+        if let Some(keys) = self.media_keys.as_mut() {
+            keys.typematic.stop();
+        }
     }
 }
 
@@ -307,7 +339,7 @@ fn on_report(id: DeviceId, endpoint: u8, report: &[u8]) -> bool {
     // device it comes from stands in it.
     device.pointing.iter_mut().filter_map(|pointing| pointing.report(report)).for_each(input::push);
     if let Some(keys) = device.media_keys.as_mut() {
-        keys.report(report, &mut |control| input::push(Event::Control(control)));
+        keys.report(report);
     }
     let Some(keyboard) = device.keyboard.as_mut() else {
         return false;
@@ -321,9 +353,17 @@ fn on_report(id: DeviceId, endpoint: u8, report: &[u8]) -> bool {
 /// the system tick.
 pub fn repeat_keys() {
     let now = time::uptime_ms();
-    for keyboard in DEVICES.lock().iter_mut().filter_map(|device| device.keyboard.as_mut()) {
-        if let Some(usage) = keyboard.typematic.due(now) {
+    for device in DEVICES.lock().iter_mut() {
+        if let Some(keyboard) = device.keyboard.as_mut()
+            && let Some(usage) = keyboard.typematic.due(now)
+        {
             keyboard.layout.key_by_usage(usage, true).map(Event::Key).for_each(input::push);
+            input::push_special(&mut keyboard.layout);
+        }
+        if let Some(keys) = device.media_keys.as_mut()
+            && keys.typematic.due(now).is_some()
+        {
+            keys.held.map(Event::Control).into_iter().for_each(input::push);
         }
     }
 }
@@ -579,7 +619,7 @@ impl Interface {
                     (Part::TouchScreen, String::from("report protocol, absolute"))
                 }
                 Role::Controls(map) => {
-                    device.media_keys = Some(ControlReader::new(map));
+                    device.media_keys = Some(MediaKeys::new(ControlReader::new(map)));
                     (Part::MediaKeys, String::from("report protocol"))
                 }
                 Role::Touchpad(_) => {

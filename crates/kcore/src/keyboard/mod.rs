@@ -190,6 +190,13 @@ const DECIMAL: u8 = 0x63;
 const FIRST_MODIFIER: u8 = 0xE0;
 const RIGHT_ALT: u8 = 0xE6;
 
+/// Whether the key with this usage types nothing and is there for the whole computer: the
+/// volume, and what stops and changes the music. What each of them asks for is known by
+/// `duffos-hid`, together with such keys on devices of other kinds.
+fn is_special(usage: u8) -> bool {
+    matches!(usage, 0x7F..=0x81 | 0xE8..=0xEB)
+}
+
 /// The bits of the modifier keys that are held, in the order of their usages.
 const CTRL_KEYS: u8 = 1 << 0 | 1 << 4;
 const SHIFT_KEYS: u8 = 1 << 1 | 1 << 5;
@@ -261,6 +268,18 @@ pub struct Keyboard {
     /// The key of the last accent while it is held down, so that its automatic
     /// repeat is not another accent.
     accent_key: u8,
+    /// The special key that is held down, and what was not taken yet of the last one that
+    /// went down ([`Keyboard::take_special`]).
+    special_key: u8,
+    special: Option<Special>,
+}
+
+/// A key that types nothing and is there for the whole computer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Special {
+    pub usage: u8,
+    /// It is still held down, and this is its automatic repeat.
+    pub again: bool,
 }
 
 impl Default for Keyboard {
@@ -283,6 +302,8 @@ impl Keyboard {
             locks_held: 0,
             accent: None,
             accent_key: scan::NO_KEY,
+            special_key: scan::NO_KEY,
+            special: None,
         }
     }
 
@@ -377,6 +398,15 @@ impl Keyboard {
             }
             self.accent_key = scan::NO_KEY;
         }
+        if is_special(usage) {
+            if pressed {
+                let before = core::mem::replace(&mut self.special_key, usage);
+                self.special = Some(Special { usage, again: before == usage });
+            } else if self.special_key == usage {
+                self.special_key = scan::NO_KEY;
+            }
+            return Events::NONE;
+        }
         match meaning(usage) {
             Meaning::Key(key @ Key::Character(character)) => self.text(key, pressed, character),
             Meaning::Key(key) => self.other_key(key, pressed),
@@ -391,6 +421,12 @@ impl Keyboard {
             Meaning::Text if usage == SPACE => self.text(Key::Character(' '), pressed, ' '),
             Meaning::Text => self.layout_key(usage, pressed),
         }
+    }
+
+    /// The special key that the last byte or the last report was about, if it went down. It
+    /// is said once. Such a key makes no event: it is for no window.
+    pub fn take_special(&mut self) -> Option<Special> {
+        self.special.take()
     }
 
     /// A key whose characters are those of the layout.
@@ -505,6 +541,28 @@ mod tests {
             .filter(|event| event.pressed)
             .filter_map(|event| event.character)
             .collect()
+    }
+
+    #[test]
+    fn keys_for_the_whole_computer_type_nothing_and_are_told_apart() {
+        let mut keyboard = Keyboard::new();
+        let mut fed = |bytes: &[u8]| {
+            assert_eq!(feed_all(&mut keyboard, bytes), []);
+            keyboard.take_special().map(|Special { usage, again }| (usage, again))
+        };
+        // Louder, held down: the keyboard says it again and again.
+        assert_eq!([fed(&[0xE0, 0x30]), fed(&[0xE0, 0x30]), fed(&[])], [Some((0x80, false)), Some((0x80, true)), None]);
+        // Quieter meanwhile, both let go, and once more.
+        assert_eq!([fed(&[0xE0, 0x2E]), fed(&[0xE0, 0xB0]), fed(&[0xE0, 0xAE])], [Some((0x81, false)), None, None]);
+        assert_eq!([fed(&[0xE0, 0x30]), fed(&[0xE0, 0xB0])], [Some((0x80, false)), None]);
+        for (code, usage) in [(0x20, 0x7F), (0x22, 0xE8), (0x24, 0xE9), (0x10, 0xEA), (0x19, 0xEB)] {
+            assert_eq!(fed(&[0xE0, code]), Some((usage, false)));
+            // A letter in between is a letter.
+            assert_eq!(fed(&[0xE0, code | 0x80]), None);
+        }
+        // They hold nothing down that others go by.
+        assert_eq!(keyboard.modifiers(), Modifiers::default());
+        assert_eq!(typed(&mut keyboard, &[0x1E, 0x9E]), "a");
     }
 
     #[test]

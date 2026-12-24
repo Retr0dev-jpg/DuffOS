@@ -424,6 +424,8 @@ fn keys_for_the_volume_with_a_bit_for_each() {
         0x95, 0x05, 0x81, 0x01, 0xC0,
     ];
     let mut keys = controls(&descriptor);
+    assert_eq!((pressed(&mut keys, &[0b001]), keys.held()), (vec![Control::VolumeUp], Some(Control::VolumeUp)));
+    assert_eq!((pressed(&mut keys, &[0b100]), keys.held()), (vec![Control::Mute], None));
     assert_eq!(pressed(&mut keys, &[0b001]), [Control::VolumeUp]);
     assert_eq!(pressed(&mut keys, &[0b111]), [Control::Mute, Control::VolumeDown]);
     assert_eq!(pressed(&mut keys, &[0b1111_1000]), []);
@@ -436,6 +438,17 @@ fn keys_for_the_volume_with_a_bit_for_each() {
     ];
     let mut keys = controls(&descriptor);
     assert_eq!(pressed(&mut keys, &[0xE9]), [Control::VolumeUp]);
+}
+
+#[test]
+fn keys_for_the_volume_among_the_letters() {
+    use Control::*;
+
+    let known: Vec<(u8, Control)> = (0..=255).filter_map(|usage| Some((usage, Control::of_key(usage)?))).collect();
+    let expected = [(0x7F, Mute), (0x80, VolumeUp), (0x81, VolumeDown), (0xE8, PlayPause), (0xE9, Stop), (0xEA, Previous), (0xEB, Next)];
+    assert_eq!(known, expected);
+    // Whoever holds down what switches something would switch it back.
+    assert_eq!([Mute, VolumeUp, VolumeDown, PlayPause, Next].map(Control::repeats), [false, true, true, false, false]);
 }
 
 #[test]

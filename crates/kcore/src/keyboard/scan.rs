@@ -45,6 +45,16 @@ pub fn extended(code: u8) -> u8 {
         0x5B => 0xE3,
         0x5C => 0xE7,
         0x5D => 0x65,
+        // The keys that type nothing and are there for the whole computer: the volume, and
+        // what stops and changes the music. Not every keyboard has them. The last four have
+        // no usage among the letters; these numbers are what some USB keyboards take.
+        0x20 => 0x7F,
+        0x2E => 0x81,
+        0x30 => 0x80,
+        0x22 => 0xE8,
+        0x24 => 0xE9,
+        0x10 => 0xEA,
+        0x19 => 0xEB,
         // 0x2A and 0x36 are "fake shifts" that some keys send along; they and
         // everything unknown are ignored.
         _ => NO_KEY,
