@@ -75,7 +75,8 @@ wait-serial "keyboard on Remove; Office was added." 10
 key tab
 wait-serial "keyboard on TestPage; Office was added." 10
 key ret
-wait-serial "print| \"Test page\", 1 pages on A4: on their way to Office" 30
+# The thread that prints and the window speak at the same time.
+wait-aside "print| \"Test page\", 1 pages on A4: on their way to Office" 30
 wait-aside "keyboard on TestPage; Sent to Office." 20
 wait-serial "print| says: Printed on Office. [Close]" 60
 wait-idle
