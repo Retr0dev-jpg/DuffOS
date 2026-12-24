@@ -1,0 +1,36 @@
+# Phase 7, step 5.15: on a processor of 2013 (Intel Haswell), which reads for a program what its
+# page tables forbid, a program runs with tables that do not have the kernel. It reads a dozen
+# parts of the kernel, one after the other, and the processor says each time what it has found: no
+# page at all (error code 4), but for the few on the way in, which it needs itself and which are
+# not for programs (error code 5).
+option features test-mirror,crash-test,start-windows
+option cpu Haswell
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: separate page tables;" 120
+wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for 7 pages that lead into it" 10
+wait-serial "[  OK  ] Verified user space (" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash way places"
+wait-serial "shell| its heap: no page (error code 4)" 30
+wait-serial "shell| its stack: no page (error code 4)" 20
+wait-serial "shell| its code: no page (error code 4)" 20
+wait-serial "shell| its data: no page (error code 4)" 20
+wait-serial "shell| its page tables: no page (error code 4)" 20
+wait-serial "shell| an emergency stack: no page (error code 4)" 20
+wait-serial "shell| the table of the short way in: no page (error code 4)" 20
+wait-serial "shell| the careful way in: a page that is not for programs (error code 5)" 20
+wait-serial "shell| the table of that one: a page that is not for programs (error code 5)" 20
+wait-serial "shell| the segments: a page that is not for programs (error code 5)" 20
+wait-serial "shell| the task states: a page that is not for programs (error code 5)" 20
+wait-serial "shell| the entry page: a page that is not for programs (error code 5)" 20
+wait-serial "shell| In the page tables of a program: 0 of what it never needs, 5 of the way in." 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app registers"
+wait-serial "times, and every register was what it had been." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "A PROGRAM HAS READ"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

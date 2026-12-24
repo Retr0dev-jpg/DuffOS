@@ -1,0 +1,28 @@
+# Phase 7, step 5.15: interrupts that nothing can mask, between any two instructions on the way
+# from a program into the kernel and back. One of four processors sends them to the three others,
+# where programs keep numbers in all their registers, call the system and are interrupted. Each NMI
+# finds the page tables and IBRS as they have to be at that place, puts them back, and goes back.
+#
+# QEMU runs every instruction by itself here, so that there is a moment between any two. No
+# processor of it has IBRS: the kernel takes another register for the one it is in, and does all that
+# a processor of 2015 with the microcode of 2018 needs.
+option accel tcg,one-insn-per-tb=on
+option cpu Skylake-Client
+option qemu -smp 4
+option features test-mirror,crash-test,start-windows,stand-in-guards
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: separate page tables; bounds: lfence; branches: IBRS on every way in, IBPB, a filled return buffer; buffers: emptied on every way out)" 300
+wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for 7 pages that lead into it" 10
+wait-serial "[  OK  ] Verified user space (" 120
+wait-serial "[  OK  ] Started 3 further processors" 60
+wait-serial "shell? /> " 300
+wait-log "explorer| /Home: 3 items" 60
+line "crash way nmis 20 4"
+wait-serial "NMIs came and went, and all 4 programs have their registers." 180
+expect-serial "[ INFO ] NMIs that came back: {n} in programs, {n} in the kernel, {n} on the way in or out, at {n} different instructions"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 120
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Left open to speculation"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

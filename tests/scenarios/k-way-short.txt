@@ -1,0 +1,21 @@
+# The same as k-way on a processor that needs none of it: the kernel is in the tables of every
+# program, which cannot touch it (error code 5), and takes the short way in.
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Guarded against speculation (Meltdown: not affected;" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash way places"
+wait-serial "shell| its heap: a page that is not for programs (error code 5)" 30
+wait-serial "shell| the entry page: this kernel has none" 60
+wait-serial "shell| In the page tables of a program: 7 of what it never needs, 4 of the way in." 20
+wait-serial "shell? /> " 20
+line "/samples/faults.app registers"
+wait-serial "times, and every register was what it had been." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "Programs run without the kernel in their page tables"
+reject-serial "A PROGRAM HAS READ"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
