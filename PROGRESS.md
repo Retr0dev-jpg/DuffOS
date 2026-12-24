@@ -6976,15 +6976,33 @@ that did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST@ |
-| `cargo xtask words` | @WORDS@ |
+| `cargo test` in `DuffOS` | 3164 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 63 ignored: 9 examples in the documentation of the SDK, and 54 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 164 pass, all but 9 of them about PDF; 1 long one ignored |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | 75 files in 19 folders the same as on the build machine |
+| `cargo xtask words` | 1928 texts; Italian is complete |
 
 The whole suite of 452 scenarios:
 
-| Processors in each machine | How it went |
-|---|---|
-| one | @SUITE1@ |
-| four | @SUITE4@ |
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 445 | 5 | 2 |
+| four | 442 | 8 | 2 |
+
+Left out are `m4-whpx` and `m7-x2apic`, as before. With one processor as with
+four `m7-memory-51m`, `-52m` and `-53m` failed, and with four `-73m` as well:
+they pin amounts of memory that hold for another build of the firmware, and
+the last one has only now become too tight for four processors. The other six
+were no fault of the system, and all of them passed when they had been
+corrected or run again. Two knew the tasks of the system by heart, which has one
+more for the power button (`d8-taskmgr-it-640x480`, `s5-guard-questions`). One
+filled the disk with files of a fixed size, for which a larger system leaves too
+little room, and then compared the free room before and after, which the log
+alone can move by a tenth of a MiB (`m7-disk-full`, with one processor and with
+four). In one the shutdown came at the very moment at which a method of the
+firmware that never ends is cut off, and it got what it asked for without a
+warning (`e-events-shutdown`, with one). And in one QEMU itself had crashed
+(`s5-guard-shutdown`).
 
 Run along the way, on the parts, and not again on the merged source:
 
