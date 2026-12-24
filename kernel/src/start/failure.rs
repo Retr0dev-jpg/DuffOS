@@ -7,7 +7,7 @@
 use duffos_bootui::files;
 use uefi::boot;
 
-use crate::arch::cpu;
+use crate::arch::{cpu, percpu};
 use crate::boot::origin::OPTIONS_PATH;
 use crate::klog::log_warn;
 use crate::sync::InitCell;
@@ -70,6 +70,11 @@ pub fn fail_before_the_desktop() {
         Some(How::Panic) => panic!("this start was told to fail with a panic"),
         Some(How::Hang) => {
             log_warn!("This start was told to go no further");
+            if percpu::running_count() > 1 {
+                // The harder case: this processor takes no interrupt any more either, and
+                // another one has to notice.
+                cpu::disable_interrupts();
+            }
             loop {
                 cpu::pause();
             }

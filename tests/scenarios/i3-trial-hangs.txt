@@ -1,6 +1,7 @@
 # An update whose kernel goes no further before the desktop. After three minutes the
 # interrupt of the timer brings that to an end, with a report of where the kernel was, and
-# the version before is used again.
+# the version before is used again. With more than one processor the one that stands still
+# takes no interrupts, and another one looks at the time.
 option media target
 option target-disk 600 setup
 option boot-files update fails-at-start
