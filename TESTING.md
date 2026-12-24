@@ -933,23 +933,24 @@ It needs Linux and root, because it attaches the images as loop devices and
 mounts them (read-only). Linux has to find the partition table of the disk
 image and both partitions; mount both file systems; find the kernel on the
 first and, on the second, exactly the files of `rootfs/`, the programs, and
-what the build tool adds: for a new desktop the folder `/Home/Desktop` with
-its seven shortcuts, which the script writes out for itself, and the empty
-folder `/System/Recycle`; and the four font files in `/System/Fonts`, of
-which it knows how each begins and how long it is; the texts of the languages
-in `/System/Languages`, put together from both folders; and
+what the build tool adds: for a new desktop the folder `/Home/Desktop` with its
+seven shortcuts, which the script writes out for itself, and the empty folder
+`/System/Recycle`; and the four font files in `/System/Fonts`, of which it
+knows how each begins and how long it is; the texts of the languages in
+`/System/Languages`, put together from both folders; and
 `/System/Versions/<version>` with the kernel, the boot manager and the list of
-their sums, which `sha256sum` writes once more. Linux also has to find
-the partition table of the ISO image; mount it as ISO 9660 and see its three
-files; find the boot volume at the place the partition table names and
-identical to the file `EFIBOOT.IMG`; mount the boot volume and find the
-kernel and `LIVE.IMG` on it; and find in `LIVE.IMG` a partition named
-`DuffOS` with the same files as the second partition of the disk image.
-Where `fsck.vfat` is installed, it checks each of the four FAT file systems
-first, and anything it would repair counts as a failure. It has one remark
-on these volumes, which is not a fault: the count of free clusters is not
-filled in. The field is optional and `fatfs` leaves it open; DuffOS fills it
-in when it unmounts a volume.
+their sums, which `sha256sum` writes once more. Linux also has to find the
+partition table of the ISO image; mount it as ISO 9660 and see its three files;
+find the boot volume at the place the partition table names and identical to
+the file `EFIBOOT.IMG`; mount the boot volume and find the kernel and
+`LIVE.IMG` on it; and find in `LIVE.IMG` a partition named `DuffOS` with the
+same files as the second partition of the disk image. (That is not so any more:
+the desktop of the ISO image has one shortcut more, *Install DuffOS*, and the
+script does not know of it yet, so it has to stop there.) Where `fsck.vfat` is
+installed, it checks each of the four FAT file systems first, and anything it
+would repair counts as a failure. It has one remark on these volumes, which is
+not a fault: the count of free clusters is not filled in. The field is optional
+and `fatfs` leaves it open; DuffOS fills it in when it unmounts a volume.
 
 The same script looks at what DuffOS writes:
 
