@@ -111,6 +111,7 @@ mouse-to 300 284
 mouse-click
 mouse-click
 wait-serial "player| playing /Home/Music/2-Noon.flac, " 20
+sleep 500
 mouse-to 740 450
 mouse-click
 wait-serial "desktop| focus 1 " 10

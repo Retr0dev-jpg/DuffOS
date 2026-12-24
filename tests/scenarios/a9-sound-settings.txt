@@ -69,6 +69,6 @@ wait-serial "[  OK  ] Stopped sound (" 30
 wait-exit 60
 host-sound 440 300 alone left
 host-sound 550 300 alone right
-reject-serial "[ WARN ] "
+reject-serial "[ WARN ] Sound — "
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

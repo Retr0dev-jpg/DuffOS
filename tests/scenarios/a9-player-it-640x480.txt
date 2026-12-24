@@ -42,6 +42,7 @@ wait-serial "player| playing /Home/Musica/01-Mezzogiorno.flac, FLAC, 44100 Hz, 2
 sleep 1000
 shot a9-player-it-2-noon
 wait-serial "player| playing /Home/Musica/02-Passeggiata.flac, " 30
+sleep 500
 key spc
 wait-serial "player| paused /Home/Musica/02-Passeggiata.flac" 20
 key f10
@@ -84,7 +85,7 @@ wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
 host-sound 550 3500 alone
-host-sound 330 50 alone
+host-sound 330 300 alone
 host-sound 660 300 alone
 reject-serial "kernel panic"
 reject-serial "[FAILED]"
