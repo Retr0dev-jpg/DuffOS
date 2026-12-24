@@ -181,6 +181,10 @@ impl<D: BlockDevice> Fat32<D> {
     /// errors are returned as errors; damage is reported in the result. A
     /// volume with a repair that was not finished is damaged whatever is found:
     /// not everything that is put right in one can be seen here.
+    ///
+    /// If the disk does not do what it is asked for, nothing can be changed on the volume
+    /// from then on, until a check gets through: nobody knows what is on it, and what such
+    /// a disk needs is a copy and not more writes.
     pub fn check(&mut self) -> Result<CheckReport, FsError> {
         self.check_and_say(&mut |_| {})
     }
@@ -189,7 +193,17 @@ impl<D: BlockDevice> Fat32<D> {
     /// thousandths. The folders are most of it, or the FAT is: which of them
     /// nobody knows before it is over.
     pub(super) fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
-        self.check_after_repair(!self.in_repair, say)
+        let before = self.read_only.take();
+        let result = self.check_after_repair(!self.in_repair, say);
+        match &result {
+            Ok(report) if report.damage.is_none() => {}
+            Err(FsError::Disk(_)) => {
+                self.read_only = Some("a part of the volume cannot be read");
+                self.has_seen_damage = true;
+            }
+            _ => self.read_only = before,
+        }
+        result
     }
 
     /// The same for somebody who knows whether there is no repair that has to go on.

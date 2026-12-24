@@ -765,7 +765,27 @@ impl<D: BlockDevice> Fat32<D> {
             looked_at += beginnings.len();
             from = end;
         }
-        Ok(lost)
+        let mut found = Vec::with_capacity(lost.len());
+        for (cluster, parent) in lost {
+            if !self.is_unfinished(cluster)? {
+                found.push((cluster, parent));
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether a folder that nothing leads to is one that an earlier repair was about to
+    /// enter somewhere: nobody has lost that.
+    fn is_unfinished(&mut self, folder: u32) -> Result<bool, FsError> {
+        let mut last = folder;
+        for _ in 0..dir::MAX_SLOTS {
+            match self.fat.follow(&mut self.device, last)? {
+                Link::Next(next) => last = next,
+                Link::End => return self.fat.is_draft(&mut self.device, last),
+                _ => break,
+            }
+        }
+        Ok(false)
     }
 
     // --- Files --------------------------------------------------------------

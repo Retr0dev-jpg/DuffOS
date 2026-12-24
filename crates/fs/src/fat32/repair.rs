@@ -58,6 +58,7 @@ use super::table::{ClusterSet, Link};
 use super::{Directory, Fat32, name};
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::duff::Paths;
+use crate::progress::Progress;
 use crate::{FileSystem, FsError, path};
 
 /// The folder in the root folder that has what has lost its own. If there is something
@@ -160,7 +161,7 @@ impl<D: BlockDevice> Fat32<D> {
     /// do about it. Nothing is written. `say` is told how far it is, in thousandths.
     pub fn look(&mut self, say: &mut dyn FnMut(u32)) -> Result<Repair, FsError> {
         self.fat.flush(&mut self.device)?;
-        let walk = self.walk()?;
+        let walk = self.walk(&mut Progress::new(&mut |_| {}))?;
         let Some(damage) = walk.report.damage.or(self.in_repair.then_some(NOT_FINISHED)) else {
             say(1000);
             return Ok(Repair::of_a_sound_volume(&walk.report));
@@ -230,7 +231,7 @@ impl<D: BlockDevice> Fat32<D> {
         self.settle_step()?;
         say(900);
 
-        let report = self.check_after_repair(true)?;
+        let report = self.check_after_repair(true, &mut |_| {})?;
         if let Some(damage) = report.damage {
             return Err(FsError::Corrupt(damage));
         }

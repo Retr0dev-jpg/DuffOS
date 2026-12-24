@@ -12,12 +12,28 @@ use super::Repair;
 use super::check::NOT_FINISHED;
 use crate::duff::Paths;
 
+/// So many characters fit into a line of a window that nobody has made larger.
+const WIDTH: usize = 72;
+
 /// Writes the report. `when` says when the repair was made, and `tr` gives a text in the
 /// language of the reader, as `when` is.
 pub fn report_text<'a>(repair: &Repair, when: &str, tr: &dyn Fn(&'static str) -> &'a str) -> String {
     let mut report = String::new();
     let mut say = |text: &str| {
-        report.push_str(text);
+        let mut width = 0;
+        for (index, word) in text.split(' ').enumerate() {
+            let length = word.chars().count();
+            // A path stays in one piece: it follows blanks at the start of its line.
+            if width > 0 && width + 1 + length > WIDTH && !text.starts_with(' ') {
+                report.push('\n');
+                width = 0;
+            } else if index > 0 {
+                report.push(' ');
+                width += 1;
+            }
+            report.push_str(word);
+            width += length;
+        }
         report.push('\n');
     };
     say(tr(t!("The disk was damaged, and DuffOS has repaired it.")));
@@ -84,8 +100,15 @@ mod tests {
             What was found first: two chains share a cluster.\n\n\
             These files have lost their end, or everything that was in them:\n    /Home/a.txt\n    /Home/b.txt\n    and 5 more\n\n\
             This has lost its name and its folder. It is here now:\n    /Recovered/part-0001.bin\n\n\
-            Open what is in this folder. What you still need can go back to its place and get its old name; the rest can be deleted.\n";
+            Open what is in this folder. What you still need can go back to its\nplace and get its old name; the rest can be deleted.\n";
         assert_eq!(report_text(&repair, "6 May 2026, 12:50", &|text| text), expected);
+    }
+
+    #[test]
+    fn a_path_stays_in_one_piece() {
+        let path = "/Home/a folder with a long name/another one with a long name/a file with a long name.txt";
+        let repair = Repair { shortened: paths(&[path], 1), ..Repair::default() };
+        assert!(report_text(&repair, "", &|text| text).lines().any(|line| line == format!("    {path}")));
     }
 
     #[test]
@@ -105,6 +128,7 @@ mod tests {
         let mut repair = Repair { damage: Some(NOT_FINISHED), was_cut_off: true, ..Repair::default() };
         let said = report_text(&repair, "", &tr);
         assert!(said.contains("An earlier repair was interrupted.") && !said.contains(NOT_FINISHED));
+        assert!(said.lines().all(|line| line.chars().count() <= WIDTH), "{said}");
         repair.damage = Some("folder is too large");
         let said = report_text(&repair, "", &tr);
         assert!(said.contains("An earlier repair was interrupted.") && said.contains("folder is too large"));

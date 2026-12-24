@@ -224,13 +224,13 @@ fn put_right(image: Vec<u8>) -> (Option<Repair>, Volume) {
     assert!(volume.was_dirty());
     let report = volume.check().unwrap();
     let mut repair = None;
-    if report.damage.is_some() {
+    if let Some(damage) = report.damage {
         let would = volume.look(&mut |_| {}).unwrap();
         assert_eq!(volume.into_device().writes, 0, "looking writes nothing");
         let (again, _) = Fat32::open(MemoryDisk::from_vec(before.image.clone()), clock).unwrap();
         volume = again;
         let mut said = Vec::new();
-        let done = volume.repair(report.damage.unwrap(), &report_text, &mut |now| said.push(now)).unwrap();
+        let done = volume.repair(damage, &report_text, &mut |now| said.push(now)).unwrap();
         assert!(said.is_sorted() && said.last() == Some(&1000));
         assert!(!volume.is_marked_dirty() && !volume.is_in_repair());
         assert_eq!(volume.health().read_only, None);
@@ -460,18 +460,21 @@ fn a_folder_that_is_gone_is_made_again_and_what_was_in_it_is_found() {
     }
 }
 
+/// What is wrong with the first sector of a folder, and how it gets so.
+type FolderDamage = (&'static str, fn(&mut [u8]));
+
 #[test]
 fn a_folder_knows_again_where_it_is() {
     let sound = Volume::sample();
     let original = sound.tree();
     let first = sound.first("/Home/Pictures/Rome in the spring");
-    let damages: [(&str, &dyn Fn(&mut [u8])); 6] = [
-        ("no `.`", &|raw| raw[0] = 0xE5),
-        ("no `..`", &|raw| raw[32] = 0xE5),
-        ("neither", &|raw| (raw[0], raw[32]) = (0xE5, 0xE5)),
-        ("another `.`", &|raw| raw[26..28].copy_from_slice(&9u16.to_le_bytes())),
-        ("other names", &|raw| raw[..11].copy_from_slice(b"X          ")),
-        ("noise", &|raw| raw[..64].fill(0xD7)),
+    let damages: [FolderDamage; 6] = [
+        ("no `.`", |raw| raw[0] = 0xE5),
+        ("no `..`", |raw| raw[32] = 0xE5),
+        ("neither", |raw| (raw[0], raw[32]) = (0xE5, 0xE5)),
+        ("another `.`", |raw| raw[26..28].copy_from_slice(&9u16.to_le_bytes())),
+        ("other names", |raw| raw[..11].copy_from_slice(b"X          ")),
+        ("noise", |raw| raw[..64].fill(0xD7)),
     ];
     for (what, damage) in damages {
         let mut volume = sound.clone().marked();
@@ -479,7 +482,7 @@ fn a_folder_knows_again_where_it_is() {
         let (repair, after) = put_right(volume.image);
         assert!(repair.is_some(), "{what}");
         let tree = after.tree();
-        assert_same(&rest(&tree, &["/Home/Pictures/Rome in the spring/x"]), &original, &format!("{what}"));
+        assert_same(&rest(&tree, &["/Home/Pictures/Rome in the spring/x"]), &original, what);
         assert_eq!(after.first("/Home/Pictures/Rome in the spring"), first);
     }
 
@@ -791,6 +794,31 @@ fn a_volume_in_order_is_not_written_to() {
 }
 
 #[test]
+fn a_volume_that_cannot_be_checked_is_only_read() {
+    let sound = Volume::sample().marked();
+    for left in 0.. {
+        let disk = Failing::new(sound.image.clone());
+        let mut volume = Fat32::open(disk.clone(), clock).unwrap().0;
+        disk.left.set(left);
+        let result = volume.check();
+        disk.left.set(usize::MAX);
+        if result.is_ok() {
+            assert!(left > 5 && volume.health().read_only.is_none());
+            break;
+        }
+        assert_eq!(volume.metadata("/hello.txt").unwrap().size, 6);
+        let refused = Err(FsError::Corrupt("a part of the volume cannot be read"));
+        assert_eq!(volume.write("/new.txt", b"new", WriteMode::Replace), refused);
+        assert_eq!(disk.writes(), 0);
+        // The disk may have had a moment of weakness.
+        assert_eq!(volume.check().unwrap().damage, None);
+        volume.write("/new.txt", b"new", WriteMode::Replace).unwrap();
+        volume.unmount().unwrap();
+        assert!(!Fat32::open(disk, clock).unwrap().0.was_dirty());
+    }
+}
+
+#[test]
 fn a_disk_that_cannot_be_read_is_not_written_to() {
     let damaged = damaged_in_many_places();
     let whole = put_right(damaged.image.clone()).1.tree();
@@ -861,8 +889,8 @@ fn damage_that_somebody_comes_across_gets_the_volume_its_mark() {
 }
 
 /// What of a tree does not depend on how often a repair had to begin: everything that is
-/// in its place, and the contents that have none.
-fn essence(tree: &Tree) -> (Tree, Vec<&Vec<u8>>) {
+/// in its place, the contents that have none, and how many folders have none.
+fn essence(tree: &Tree) -> (Tree, Vec<&Vec<u8>>, usize) {
     let is_apart = |path: &str| path.starts_with("/recovered");
     let lost = tree.iter().filter(|(path, _)| is_apart(path) && !path.ends_with("report.txt"));
     let mut contents: Vec<&Vec<u8>> = lost
@@ -872,7 +900,10 @@ fn essence(tree: &Tree) -> (Tree, Vec<&Vec<u8>>) {
         })
         .collect();
     contents.sort();
-    (rest(tree, &[]), contents)
+    // Not those that a repair makes for what it has found.
+    let is_found = |path: &str| is_apart(path) && path.matches('/').count() > 1;
+    let folders = tree.iter().filter(|(path, (_, node))| is_found(path) && *node == Node::Folder).count();
+    (rest(tree, &[]), contents, folders)
 }
 
 /// Repairs what an earlier repair has left when it was cut off, and holds what comes of it
@@ -892,12 +923,15 @@ fn is_repaired_as(left: &[u8], before: &Volume, whole: &Tree) -> Result<(), Stri
         return Err("something that was in use is thrown away".into());
     }
     let tree = after.tree();
-    let ((places, lost), (expected, expected_lost)) = (essence(&tree), essence(whole));
+    let ((places, lost, folders), (expected, expected_lost, expected_folders)) = (essence(&tree), essence(whole));
     if places != expected {
         return Err(difference(&expected, &places));
     }
     if lost != expected_lost {
         return Err(format!("{} things without a place, not {}", lost.len(), expected_lost.len()));
+    }
+    if folders != expected_folders {
+        return Err(format!("{folders} folders without a place, not {expected_folders}"));
     }
     Ok(())
 }
