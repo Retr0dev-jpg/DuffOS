@@ -173,6 +173,19 @@ fn a_text_that_everybody_has_stands_in_no_other_file() {
 }
 
 #[test]
+fn what_is_shown_before_the_desktop_has_a_file_of_its_own() {
+    let two = Two::new("boot");
+    two.translate();
+    // The kernel shows it as well, and finds it with what everybody has.
+    two.write("DuffOS/kernel/src/lib.rs", "t!(\"Turn off\");");
+    two.write("DuffOS/languages/it/common.txt", "\"no space left\" = \"pieno\"\n\"Turn off\" = \"Spegni\"\n");
+    assert_eq!(found(&two.check()), [""; 0]);
+    // Which the boot does not.
+    two.write("DuffOS/languages/it/boot.txt", "");
+    assert_eq!(found(&two.check()), ["DuffOS/languages/it/boot.txt:0 # DuffOS/crates/bootui/src/lib.rs:1, DuffOS/kernel/src/lib.rs:1\n\"Turn off\" = \"\""]);
+}
+
+#[test]
 fn a_hint_of_more_than_one_word_is_told() {
     let two = Two::new("hint");
     two.translate();

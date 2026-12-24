@@ -248,12 +248,14 @@ impl Check<'_> {
         let marked = self.marked;
         for (text, shown) in &marked.texts[of] {
             let has = |file: &str| folders.iter().filter_map(|folder| folder.get(file)).any(|texts| texts.contains_key(text));
-            if has(files::COMMON) || shown.by.iter().all(|speaker| has(speaker)) {
+            // What is shown before the desktop cannot count on what all have in common.
+            let boot_lacks = shown.by.contains(files::BOOT) && !has(files::BOOT);
+            if !boot_lacks && (has(files::COMMON) || shown.by.iter().all(|speaker| has(speaker))) {
                 continue;
             }
             // Where it belongs: with the only one who shows it, or with what
             // all have in common.
-            let mut by = shown.by.iter();
+            let mut by = shown.by.iter().filter(|speaker| !boot_lacks || *speaker == files::BOOT);
             let file = match (by.next(), by.next()) {
                 (Some(only), None) => only,
                 _ => files::COMMON,
@@ -265,9 +267,10 @@ impl Check<'_> {
 
     /// Finds the texts in the files of one repository, the last of `folders`, that
     /// the `common.txt` of it or of one before it has as well. Whoever changes one of
-    /// the two translations does not see the other.
+    /// the two translations does not see the other. What is shown before the desktop
+    /// is left out: it has its own file alone.
     fn doubled(&mut self, of: usize, folders: &[Folder]) {
-        for (file, texts) in &folders[of] {
+        for (file, texts) in folders[of].iter().filter(|(file, _)| *file != files::BOOT) {
             // Nothing stands before the common texts but those of the system.
             let before = if file == files::COMMON { &folders[..of] } else { folders };
             let common: Vec<_> = before.iter().filter_map(|folder| folder.get(files::COMMON)).collect();
