@@ -23,6 +23,8 @@ pub use duffos_gfx::controls::{
 };
 pub use picker::{looks_like_text, pick_file};
 
+use alloc::vec::Vec;
+
 use duffos_fs::FsError;
 use duffos_gfx::controls::panel_over;
 use duffos_lang::{english, t, tr};
@@ -108,10 +110,12 @@ trait Panel {
 /// Shows a panel in the middle of a window and lets the user deal with it.
 /// `behind` draws what the window shows otherwise. With `stays`, a request
 /// to close the window leaves the panel where it is: for the panel that
-/// asks what to do about exactly that.
+/// asks what to do about exactly that. What comes meanwhile and is not for the
+/// panel is there for the program when it asks for its next event.
 fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &mut dyn Panel, stays: bool) {
     window.set_cursor(Cursor::Arrow);
     let mut redraw = true;
+    let mut for_later = Vec::new();
     loop {
         if redraw {
             let (width, height) = window.size();
@@ -140,10 +144,24 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
                 Handled::Done
             }
             WindowEvent::Resized => Handled::Changed,
+            // So are these: a thread that is done says so once, and what the
+            // program was started again for is asked for once. It hears of them
+            // behind the panel, since nothing can happen in front of one.
+            event @ (WindowEvent::Posted(_) | WindowEvent::Again) => {
+                for_later.push(event);
+                Handled::Ignored
+            }
             event => panel.handle(window, event),
         };
         match handled {
-            Handled::Done => return,
+            Handled::Done => {
+                // The first one is put back last, so that it is the next one. What
+                // has ended the panel comes behind them all.
+                for event in for_later.into_iter().rev() {
+                    window.unread(event);
+                }
+                return;
+            }
             Handled::Changed => redraw = true,
             Handled::Ignored => redraw = false,
         }
