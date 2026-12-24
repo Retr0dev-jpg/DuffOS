@@ -84,9 +84,10 @@ wait-serial "fitted at 50 %, turned by 90, 8 of 9" 10
 wait-idle
 shot a9-pictures-04-turned
 mouse-click
-mouse-click
+wait-serial "fitted at 66 %, turned by 180, 8 of 9" 10
 mouse-click
 wait-serial "turned by 270, 8 of 9" 10
+mouse-click
 wait-serial "fitted at 66 %, 8 of 9" 10
 
 # The one before was held upright, and its file says so.

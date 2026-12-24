@@ -192,7 +192,8 @@ key ret
 wait-serial "desktop| menu chose View > Show the icons" 10
 wait-serial "icons| the registry says: icons shown, colour" 10
 key alt-tab
-wait-serial "desktop| focus 8 Settings" 10
+# (Settings may say so before the desktop has said that it is in front.)
+wait-aside "desktop| focus 8 Settings" 10
 wait-serial "settings| Desktop: icons yes, colour Mist" 10
 wait-idle
 shot p5-icons-on-again

@@ -28,7 +28,8 @@ wait-serial "shell| faults: 32 values posted, then: refused (" 20
 wait-serial "shell| faults: 32 values posted, then: refused (" 20
 wait-serial "shell| faults: 8 threads opened and closed {n} windows ({n} of them by a guess) and took {n} events; 0 calls had another answer." 60
 wait-serial "shell| faults: {n} values posted to my main window meanwhile; all of them came, one after the other." 20
-wait-serial "shell| faults: four programs opened as many as they got: 8 windows, then: " 60
+# (There are not enough for all four: the one that comes last gets the rest.)
+wait-serial "shell| faults: four programs opened as many as they got: {n} windows, then: too many windows are open" 60
 wait-serial "shell| faults: every one was refused, and I am still here." 20
 wait-log "[  OK  ] Stopped faults (window {n})" 20
 wait-serial "shell? /> " 20
