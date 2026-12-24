@@ -211,9 +211,9 @@ impl Progress {
             return Err(Unfinished::Cancelled);
         };
         fs::replace(part, target)?;
-        *stage = Stage::Over(Ok(()));
-        drop(stage);
+        // Nobody is told that it is saved before that is so.
         fs::sync(target)?;
+        *stage = Stage::Over(Ok(()));
         Ok(())
     }
 
@@ -289,8 +289,10 @@ impl Job<'_> {
 /// A path beside `target` where nothing is.
 fn beside(target: &str) -> Result<String, Unfinished> {
     let folder = path::parent(target);
-    // No more of the name than leaves room for the rest.
-    let name: String = path::file_name(target).unwrap_or_default().chars().take(200).collect();
+    // No more of the name than leaves room for the rest: file systems count bytes, or units
+    // of UTF-16, and there are never more of those.
+    let name = path::file_name(target).unwrap_or_default();
+    let name = &name[..name.floor_char_boundary(200)];
     for number in 0..100 {
         let ending = if number == 0 { String::from("part") } else { alloc::format!("{number}.part") };
         let part = path::join(folder, &alloc::format!("{name}.{ending}"));
