@@ -13,6 +13,7 @@
 "Task Manager" = "Gestione attività"
 "Registry Editor" = "Editor del Registro"
 "Installer" = "Installazione"
+"Install DuffOS" = "Installa DuffOS"
 "Desktop" = "Desktop"
 "Message" = "Messaggio"
 "PDF Viewer" = "Visualizzatore PDF"

@@ -23,8 +23,8 @@ wait-log "Started desktop (" 20
 
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 442: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-mouse-to 90 610
+wait-serial "desktop| menu at 8 414: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
+mouse-to 90 582
 mouse-click
 wait-serial "Started settings (window 3)" 20
 wait-serial "settings| Display: " 20

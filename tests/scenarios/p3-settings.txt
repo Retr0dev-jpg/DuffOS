@@ -18,8 +18,8 @@ expect-serial "Started registry (nothing is stored yet; the defaults are in use)
 # Settings, from the list of programs.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 442: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
-mouse-to 90 610
+wait-serial "desktop| menu at 8 414: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
+mouse-to 90 582
 mouse-click
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size automatic, now 1280x800, after a restart 1280x800, on row automatic of 31, keyboard on Pages" 10

@@ -16,10 +16,10 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 # The first from the Menu. It stands still for its picture, with the pointer
 # on it: the legend has the three numbers there.
 line "reg set system/programs/curves = /samples/curves.app"
-wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Curves)" 10
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Install DuffOS, Curves)" 10
 wait-serial "shell? /> " 10
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Curves | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Curves | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
 key down
 key down
 key down

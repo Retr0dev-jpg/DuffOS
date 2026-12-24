@@ -208,6 +208,12 @@ pub enum Icon {
     /// it is the same one that does.
     Repeat,
     RepeatOne,
+    /// A disk that is built in, and a stick or card that can be taken out: for
+    /// lists of disks.
+    Disk,
+    Stick,
+    /// A disk that something goes onto: installing the system.
+    InstallDisk,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -278,7 +284,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 91] = [
+const ALL: [Icon; 94] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -370,6 +376,9 @@ const ALL: [Icon; 91] = [
     Icon::SkipForward,
     Icon::Repeat,
     Icon::RepeatOne,
+    Icon::Disk,
+    Icon::Stick,
+    Icon::InstallDisk,
 ];
 
 /// The names of the icons, in the same order.
@@ -465,6 +474,9 @@ const NAMES: [&str; ALL.len()] = [
     "skip-forward",
     "repeat",
     "repeat-one",
+    "disk",
+    "stick",
+    "install-disk",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -746,6 +758,9 @@ impl Icon {
             Icon::PersonAmber => &[Fixed(PERSON_AMBER), Fixed(PAPER)],
             Icon::PersonGraphite => &[Fixed(PERSON_GRAPHITE), Fixed(PAPER)],
             Icon::PersonRed => &[Fixed(PERSON_RED), Fixed(PAPER)],
+            Icon::Disk => &[Fixed(STEEL), Fixed(PAPER)],
+            Icon::Stick => &[Fixed(STEEL), Fixed(BLUE), Fixed(PAPER)],
+            Icon::InstallDisk => &[Fixed(STEEL), Fixed(PAPER), Fixed(BLUE)],
             // A drawing has layers of its own.
             Icon::Drawn(_) => &[],
             _ => &[Tint],
@@ -1175,6 +1190,19 @@ impl Icon {
             (Icon::BatteryLow, _) => at.battery() || at.line(31, 24, 31, 32, 5) || at.disc(31, 40, 3),
             (Icon::BatteryNone, _) => (at.battery() && !at.line(8, 58, 56, 6, 15)) || at.line(8, 58, 56, 6, 5),
 
+            // A flat box, a line of writing on it, and its lamp.
+            (Icon::Disk, 0) => at.block(4, 15, 56, 34, 6),
+            (Icon::Disk, _) => at.line(13, 39, 33, 39, 4) || at.disc(49, 39, 4),
+            // The plug of a stick, its body, and what is printed on that.
+            (Icon::Stick, 0) => at.outline(22, 4, 20, 22, 3, 5),
+            (Icon::Stick, 1) => at.block(17, 22, 30, 38, 7),
+            (Icon::Stick, _) => at.line(32, 34, 32, 48, 4),
+            // The same box, lower, and an arrow that comes down to it.
+            (Icon::InstallDisk, 0) => at.block(4, 38, 56, 22, 6),
+            (Icon::InstallDisk, 1) => at.line(13, 50, 33, 50, 4) || at.disc(49, 50, 4),
+            (Icon::InstallDisk, _) => {
+                at.line(32, 6, 32, 30, 7) || at.line(32, 30, 21, 19, 7) || at.line(32, 30, 43, 19, 7)
+            }
             (Icon::Info, _) => {
                 at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE)
             }

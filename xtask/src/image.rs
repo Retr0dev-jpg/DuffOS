@@ -449,24 +449,25 @@ fn copy_file(source: &Path, volume_path: &[String], volume: &mut dyn Files) -> R
 
 /// Puts the icons of a new desktop on the volume: the folder of the desktop
 /// with one shortcut for each. They are files like any others from then on;
-/// the kernel makes the same ones on a volume that has no such folder.
-fn desktop_icons(view: &View, volume: &mut dyn Files) -> Result<()> {
+/// the kernel makes the same ones on a volume that has no such folder. A live
+/// medium has one more, for installing the system from there.
+fn desktop_icons(is_live: bool, view: &View, volume: &mut dyn Files) -> Result<()> {
     let folder = view.to_disk(standard::FOLDER);
     volume.make_folder(&folder)?;
-    for icon in standard::SEVEN {
+    for icon in standard::SEVEN.into_iter().chain(is_live.then_some(standard::INSTALL)) {
         volume.put(&format!("{folder}/{}", icon.file_name()), icon.shortcut().text().as_bytes())?;
     }
     Ok(())
 }
 
 /// Formats the volume the kernel mounts as `/` and fills it.
-fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor) -> Result<Vec<u8>> {
+fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor, is_live: bool) -> Result<Vec<u8>> {
     let view = accounts::view(&contents.added.users);
     let mut volume = files::new_volume(made_for.file_system, sectors, made_for.sector_bytes, "DUFFOS")?;
     files::change(&mut volume, |volume| {
         // First, so that the folder of the desktop stands before the other
         // folders of the user, as its name does.
-        desktop_icons(&view, volume)?;
+        desktop_icons(is_live, &view, volume)?;
         copy_tree(contents.rootfs, "", &view, volume)?;
         for (path, font) in fonts::files() {
             volume.put(&path, &font)?;
@@ -544,7 +545,7 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
     let layout = Layout::of(made_for.sector_bytes)?;
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, layout.esp_sectors, sector_bytes, None)?;
-    let data = data_volume(contents, layout.data_sectors, made_for)?;
+    let data = data_volume(contents, layout.data_sectors, made_for, false)?;
     let partitions = [
         (
             Partition {
@@ -580,7 +581,7 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
 /// the disk image. That is FAT32: the image is made for memory, where no power cut
 /// leaves anything behind, and another computer can read what is on the medium.
 pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
-    let data = data_volume(contents, LIVE_DATA_SECTORS, MadeFor::USUAL)?;
+    let data = data_volume(contents, LIVE_DATA_SECTORS, MadeFor::USUAL, true)?;
     let partitions = [(
         Partition {
             type_guid: TYPE_BASIC_DATA,
@@ -642,7 +643,7 @@ mod tests {
             let volume_with = |files: &[AddedFile]| {
                 let added = &Added { files: files.to_vec(), users: Users::default() };
                 let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added };
-                data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL })
+                data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false)
             };
             // Into folders that are not there, in place of a file, and in place
             // of a longer one under a name in other letters.
@@ -683,7 +684,7 @@ mod tests {
         }
         let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &added };
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
-            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }).unwrap();
+            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL }, false).unwrap();
             files::look_at(volume, |volume| {
                 for file in ["Users/anna/Documents/Welcome.txt", "System/Users/users.txt", "System/Users/users.old"] {
                     volume.read(file).unwrap_or_else(|error| panic!("{file}: {error}"));
@@ -701,5 +702,18 @@ mod tests {
             })
             .unwrap();
         }
+    }
+
+    #[test]
+    fn a_live_medium_has_the_icon_that_installs_and_nobody_gets_it_from_there() {
+        let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
+        let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &Added::default() };
+        for is_live in [true, false] {
+            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor::USUAL, is_live).unwrap();
+            let icons = files::look_at(volume, |volume| volume.list(standard::FOLDER)).unwrap();
+            assert_eq!(icons.iter().any(|(name, ..)| *name == standard::INSTALL.file_name()), is_live);
+        }
+        // What the installation leaves out is this very file.
+        assert_eq!(duffos_setup::LIVE_ICON, format!("{}/{}", standard::FOLDER, standard::INSTALL.file_name()));
     }
 }

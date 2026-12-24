@@ -32,7 +32,7 @@ wait-serial "installer| box ( )" 10
 key ret
 wait-serial "installer| answer: Install, box ( )" 10
 wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu now. [Close]" 30
-wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Clock)" 30
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Install DuffOS, Clock)" 30
 key ret
 wait-serial "shell? /> " 10
 wait-log "Stopped installer (window 2)" 10
@@ -122,7 +122,7 @@ wait-serial "desktop| focus desktop" 10
 
 # Settings, "Apps": the button beside "Uninstall".
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Clock | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
 key down
 key down
 key down
@@ -188,7 +188,7 @@ wait-serial "icons| /Home/Desktop: 10 icons (Notepad, Command Prompt, Settings, 
 # Settings, "Desktop": the button at the foot of the page puts back the
 # ones that are gone, and says so; pressed again, it finds none missing.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Clock | Settings | Task Manager | Registry Editor | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Clock | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
 key down
 key down
 key down

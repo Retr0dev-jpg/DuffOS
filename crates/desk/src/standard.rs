@@ -74,6 +74,14 @@ pub const SEVEN: [Standard; 7] = [
     },
 ];
 
+/// One icon more, which only the desktop of a live medium has: the program that
+/// puts the system on a disk, which is what most people started it for. An
+/// installed system lists it in the Menu.
+pub const INSTALL: Standard = Standard {
+    label: t!("Install DuffOS"),
+    stands: Stands::Program(programs::SETUP),
+};
+
 impl Standard {
     /// The name of the file of the shortcut.
     pub fn file_name(&self) -> String {

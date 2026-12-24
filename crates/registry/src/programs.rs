@@ -43,6 +43,7 @@ pub const PLAYER: &str = "player";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
+pub const SETUP: &str = "setup";
 pub const INSTALLER: &str = "installer";
 pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
@@ -74,7 +75,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 14] = [
+pub const SYSTEM: [OfTheSystem; 15] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -143,6 +144,15 @@ pub const SYSTEM: [OfTheSystem; 14] = [
         file: "/System/Apps/regedit.app",
         name: "Registry Editor",
         icon: "registry",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: SETUP,
+        file: "/System/Apps/setup.app",
+        name: "Install DuffOS",
+        icon: "install-disk",
         single: true,
         tool: true,
         menu: true,
@@ -317,6 +327,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "setup",
                 "installer",
                 "desktop",
                 "message",
@@ -337,7 +348,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists eight of them.
+        // The Menu lists nine of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -346,7 +357,7 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit"
+                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "setup"
             ]
         );
     }
@@ -371,6 +382,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "setup",
                 "installer",
                 "desktop",
                 "message",
@@ -381,8 +393,8 @@ mod tests {
                 "peek"
             ]
         );
-        assert_eq!(known[14].file, "/Apps/Clock/clock.app");
-        assert_eq!(known[15].file, "/samples/peek.app");
+        assert_eq!(known[SYSTEM.len()].file, "/Apps/Clock/clock.app");
+        assert_eq!(known[SYSTEM.len() + 1].file, "/samples/peek.app");
         assert!(unusable.is_empty());
         assert_eq!(key_of("clock"), "system/programs/clock");
     }
@@ -407,6 +419,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "setup",
                 "installer",
                 "desktop",
                 "message",
@@ -445,6 +458,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "setup",
                 "installer",
                 "desktop",
                 "message",
@@ -454,7 +468,7 @@ mod tests {
                 "fine"
             ]
         );
-        assert_eq!(known[14].file, "/a.app");
+        assert_eq!(known[SYSTEM.len()].file, "/a.app");
         let told: Vec<String> = unusable
             .iter()
             .map(|unusable| unusable.key.clone())

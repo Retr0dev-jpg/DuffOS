@@ -197,7 +197,7 @@ wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20
 key ctrl-esc
-wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Orologio | Impostazioni | Gestione attività | Editor del Registro | Riavvia | Spegni" 10
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Orologio | Impostazioni | Gestione attività | Editor del Registro | Installa DuffOS | Riavvia | Spegni" 10
 key down
 key down
 key down

@@ -43,6 +43,8 @@ pub struct Dialog {
     /// for.
     facts: Vec<(String, String)>,
     stays: bool,
+    /// The number of the button that stands out.
+    main: usize,
     rect: Rect,
     lines: Vec<String>,
     /// Where the keyboard is: the number of a button, or the number behind
@@ -67,6 +69,7 @@ impl Dialog {
             tick_hovered: false,
             facts: Vec::new(),
             stays: false,
+            main: 0,
             rect: Rect::new(0, 0, 0, 0),
             lines: Vec::new(),
             focus: 0,
@@ -114,6 +117,14 @@ impl Dialog {
     /// Shows the sign for something that went wrong or cannot be undone.
     pub fn warning(mut self) -> Self {
         self.icon = Icon::Warning;
+        self
+    }
+
+    /// For what cannot be undone: the last button, the one that changes nothing,
+    /// stands out and has the keyboard, so that Enter alone does no harm.
+    pub fn careful(mut self) -> Self {
+        self.main = self.buttons.len().saturating_sub(1);
+        self.focus = self.main;
         self
     }
 
@@ -355,7 +366,7 @@ impl Panel for Dialog {
             tick_box(painter, self.tick_rect(), right, words, self.ticked, self.tick_hovered, self.on_tick());
         }
         for (index, label) in self.buttons.iter().enumerate() {
-            let look = if index == 0 { Look::Primary } else { Look::Plain };
+            let look = if index == self.main { Look::Primary } else { Look::Plain };
             let touch = Touch::new(self.hovered == Some(index), self.pressed == Some(index))
                 .focused(self.focus == index && self.buttons.len() > 1);
             button(painter, self.button_rect(index), label, look, touch);

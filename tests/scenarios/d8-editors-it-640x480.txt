@@ -67,6 +67,7 @@ wait-serial "desktop| menu at" 10
 key up
 key up
 key up
+key up
 key ret
 wait-serial "desktop| menu chose Editor del Registro" 10
 wait-serial "Started registry editor (window 4)" 10
