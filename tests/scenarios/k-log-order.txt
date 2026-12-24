@@ -11,7 +11,7 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 # Several programs write at the same time: what they say comes line by line.
 line "/samples/hello.app --twins"
-wait-serial "shell| Two copies, one address, two numbers: each program has memory of its own." 60
+wait-serial "shell| Two copies, two addresses, two numbers: each program has memory of its own, somewhere else each time." 60
 wait-serial "shell? /> " 20
 line "crash log"
 wait-serial "[ INFO ] This line was on its way to the serial port when the kernel panicked" 20
