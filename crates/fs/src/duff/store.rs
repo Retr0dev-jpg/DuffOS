@@ -91,6 +91,13 @@ struct Kept {
     used: u64,
 }
 
+/// The blocks that are in memory.
+#[derive(Default)]
+pub struct Memory {
+    kept: BTreeMap<u32, Kept>,
+    at_home: usize,
+}
+
 /// The device, and the blocks that are in memory.
 pub struct Store<D> {
     device: D,
@@ -277,10 +284,13 @@ impl<D: BlockDevice> Store<D> {
         }
     }
 
-    /// Drops everything, also what is not at home yet.
-    pub fn forget_everything(&mut self) {
-        self.kept.clear();
-        self.at_home = 0;
+    /// Takes everything out of memory, also what is not at home yet, and puts
+    /// what was there at another time in its place.
+    pub fn exchange(&mut self, other: Memory) -> Memory {
+        Memory {
+            kept: core::mem::replace(&mut self.kept, other.kept),
+            at_home: core::mem::replace(&mut self.at_home, other.at_home),
+        }
     }
 
     /// A block that the journal has and its place on the disk does not have yet.

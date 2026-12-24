@@ -1301,6 +1301,42 @@ fn a_disk_that_cannot_read_something_is_not_written_to() {
     assert!(errors > 60 && given_up > 0, "{errors} errors, {given_up} given up");
 }
 
+/// What the driver has read of the journal is not given up because the disk
+/// cannot read it once more.
+#[test]
+fn a_journal_that_was_read_once_is_enough() {
+    let mut volume = new_volume(2048);
+    volume.create_dir("/folder").unwrap();
+    volume.settle().unwrap();
+    // These are only in the log.
+    for number in 0..5 {
+        volume.write(&format!("/folder/{number}"), &[number; 5000], REPLACE).unwrap();
+    }
+    let tree = driver_tree(&mut volume);
+    volume.sync().unwrap();
+    let raw = Raw::new(volume.into_device().into_vec());
+    // Then it is the first record that cannot be read either, or a later one.
+    for (header, block) in [(1, 3), (1, 8), (2, 3), (2, 8)] {
+        // One header cannot be read at the start, so nothing is written.
+        let (disk, state) = bad_disk(&raw, State { bad: [header].into(), ..State::default() });
+        let mut volume = Duff::mount(disk, clock).unwrap();
+        assert!(volume.replayed() == 5 && volume.health().read_only.is_some());
+        assert!(driver_tree(&mut volume) == tree);
+        // Without the other one there is nothing to begin with.
+        state.borrow_mut().bad.insert(3 - header);
+        assert_eq!(checked(&mut volume, true), Err(FsError::Disk(BlockError::DeviceError)));
+        assert!(state.borrow().told == 0 && driver_tree(&mut volume) == tree);
+
+        state.borrow_mut().bad = [header, block].into();
+        checked(&mut volume, true).unwrap();
+        assert!(driver_tree(&mut volume) == tree && !volume.needs_check(), "{header}, {block}");
+        volume.write("/later", b"it works", REPLACE).unwrap();
+        volume.unmount().unwrap();
+        assert!(state.borrow().bad.is_empty());
+        check_image(volume.into_device().disk.as_slice()).unwrap();
+    }
+}
+
 #[test]
 fn a_superblock_that_is_damaged_later_is_written_anew() {
     let base = small_volume();

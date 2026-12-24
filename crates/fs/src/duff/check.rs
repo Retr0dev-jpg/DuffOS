@@ -38,6 +38,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::layout::{ATTIC, Block, FIRST_FREE_NODE, ROOT, SUPERBLOCK, Superblock, empty_block};
+use super::store::Memory;
 use super::{Duff, journal};
 use crate::FsError;
 use crate::block::BlockDevice;
@@ -129,8 +130,8 @@ impl<D: BlockDevice> Duff<D> {
         }
         let was_frozen = self.frozen;
         let mut known = match self.read_only.filter(|_| was_frozen) {
-            // The journal is read once more, and what cannot be read then is
-            // given up.
+            // The journal is read once more, and what could never be read of it
+            // is given up.
             Some(_) if repair => self.read_journal_again()?,
             Some(FsError::Corrupt(what)) => Some(what),
             _ => None,
@@ -209,12 +210,22 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
-    /// Reads the journal once more, and gives up what the disk cannot read of
-    /// it. Returns why it is not certain what is in it, if that is so.
+    /// Reads the journal once more: the disk may be able to by now. Returns why it
+    /// is not certain what is in it, if that is so.
+    ///
+    /// Nothing has been written since the volume was mounted, so what was found
+    /// then is right as far as it goes. A disk that gets worse may not get as far
+    /// once more. Then the volume stays as it is in memory.
     fn read_journal_again(&mut self) -> Result<Option<&'static str>, FsError> {
-        self.store.forget_everything();
+        let before = self.store.exchange(Memory::default());
+        let opened = match journal::open(&mut self.store) {
+            Ok(opened) if opened.journal.reach() >= self.journal.reach() => opened,
+            result => {
+                self.store.exchange(before);
+                return result.map(|_| Some("a part of the journal cannot be read"));
+            }
+        };
         self.last_file = None;
-        let opened = journal::open(&mut self.store)?;
         (self.journal, self.replayed) = (opened.journal, opened.replayed);
         Ok(match opened.unsure {
             Some(FsError::Corrupt(what)) => Some(what),

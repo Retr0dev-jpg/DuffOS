@@ -402,6 +402,11 @@ impl Journal {
         self.foreign
     }
 
+    /// How far the changes go that are known of: the epoch, and how many of it.
+    pub fn reach(&self) -> (u64, u32) {
+        (self.epoch, self.sequence)
+    }
+
     /// A number that is another one for each change, or nearly so.
     pub fn moment(&self) -> u32 {
         (self.epoch as u32) << 12 | self.sequence & 0xFFF
