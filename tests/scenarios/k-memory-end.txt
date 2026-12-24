@@ -4,8 +4,8 @@
 # it, tells the user, and goes on.
 option features test-mirror,crash-test,start-windows
 option memory 96
-wait-serial "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 120
 wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 20
 wait-log "explorer| /Home: 3 items" 20
 
 line "crash detached /samples/faults.app hold"

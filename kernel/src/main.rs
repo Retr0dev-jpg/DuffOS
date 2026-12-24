@@ -110,6 +110,7 @@ fn kernel_main() -> ! {
     let power_devices = start::acpi::find_devices();
     start::desktop::start_input();
     let desktop_task = start::desktop::start_desktop();
+    start::memory::start_keeper();
     if desktop_task.is_none() {
         // A clean shutdown is asked for on the desktop. Without one only the
         // button of the computer is left for that, and the log says so instead of

@@ -3,8 +3,8 @@
 # that, and when this is used up, whoever wants it waits until the memory keeper has filled
 # it. Whatever happens on the way, nothing ends in a panic.
 option features test-mirror,crash-test,start-windows
-wait-serial "[  OK  ] Started memory keeper (" 120
 wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started memory keeper (" 20
 wait-log "explorer| /Home: 3 items" 20
 
 # Every request from the hundredth on, large or small. No program can be started any more,

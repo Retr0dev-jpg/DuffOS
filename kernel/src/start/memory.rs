@@ -5,7 +5,7 @@ use crate::drivers::framebuffer;
 use crate::firmware;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::{self, heap, large, paging, phys};
+use crate::mm::{self, heap, keeper, large, paging, phys};
 use crate::util::Mib;
 
 /// Starts the memory manager: frame allocator, page tables and heap, and page tables
@@ -128,4 +128,15 @@ pub fn set_up_memory(handoff: &Handoff) {
         Mib(free as u64 * PAGE_SIZE),
         Mib(tracked as u64 * PAGE_SIZE)
     );
+}
+
+/// Starts the task that makes room when memory runs out. That is one of the last things of the boot
+/// sequence: whatever is short of memory before says so and does without, and nobody would clean up
+/// after a program that was ended.
+pub fn start_keeper() {
+    match keeper::start() {
+        Ok(0) => log_ok!("Started memory keeper (there are no programs that it could end)"),
+        Ok(least) => log_ok!("Started memory keeper (if less than {} are left, it ends a program)", Mib(least)),
+        Err(error) => log_warn!("Memory keeper — {error}; if memory runs out, no program is ended"),
+    }
 }
