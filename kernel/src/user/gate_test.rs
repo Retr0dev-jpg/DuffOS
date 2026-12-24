@@ -54,8 +54,8 @@ pub fn call(process: &Process, what: u64, a: u64) -> Result<u64, Error> {
     match what {
         test::GATE_PLACES => {
             let mut record = [0u8; size_of::<[u64; test::GATE_PLACE_COUNT]>()];
-            for (bytes, place) in record.chunks_exact_mut(size_of::<u64>()).zip(places(process)) {
-                bytes.copy_from_slice(&place.to_le_bytes());
+            for (bytes, place) in record.as_chunks_mut().0.iter_mut().zip(places(process)) {
+                *bytes = place.to_le_bytes();
             }
             copy_out(process, a, &record)?;
             Ok(0)

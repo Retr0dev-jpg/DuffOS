@@ -334,6 +334,8 @@ pub const LIMITS: &[Number] = numbers! {
         thread::MAX_THREADS, thread::MAX_STACK_BYTES, thread::USUAL_STACK_BYTES,
         window::MAX_WINDOWS, window::MAX_POSTED,
     ],
+    // What keeps programs apart, in builds for tests.
+    2 => [test::GATE_PLACE_COUNT, test::GATE_HIDDEN],
     // Installing and starting the system.
     2 => [disk::MAX_BYTES, disk::MAX_CLAIMS],
     // Random numbers.
