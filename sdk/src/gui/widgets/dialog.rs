@@ -133,6 +133,15 @@ impl Dialog {
         self
     }
 
+    /// In a prompt: what is typed is a password. It shows as dots, and [`Self::secret`]
+    /// hands it out; [`Self::value`] does not.
+    pub fn masked(mut self) -> Self {
+        let mut field = TextField::new("").masked(true);
+        field.set_focused(true);
+        self.field = Some(field);
+        self
+    }
+
     /// Adds a box to tick below the text, with these words next to it,
     /// ticked or not to begin with. [`Self::ticked`] says how the user
     /// left it.
@@ -171,6 +180,12 @@ impl Dialog {
     /// What the text field of a prompt holds.
     pub fn value(&self) -> String {
         self.field.as_ref().map(TextField::text).unwrap_or_default()
+    }
+
+    /// The password that was typed into a prompt for one, in the one place where it is
+    /// kept: it is wiped when the dialog is let go of. A copy is for whoever makes it to wipe.
+    pub fn secret(&self) -> Option<&str> {
+        self.field.as_ref().and_then(TextField::secret)
     }
 
     fn labels(&self) -> Vec<&str> {

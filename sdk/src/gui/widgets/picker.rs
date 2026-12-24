@@ -380,6 +380,8 @@ impl Panel for FilePicker {
                 Icon::Folder
             } else if looks_like_text(&entry.name) {
                 Icon::TextFile
+            } else if entry.name.to_ascii_lowercase().ends_with(".pdf") {
+                Icon::PdfFile
             } else {
                 Icon::File
             };
