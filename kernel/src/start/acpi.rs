@@ -71,6 +71,13 @@ pub fn start_acpi() {
         elapsed_ms()
     );
 
+    // Before the first method runs. Until then the firmware may still look after the board
+    // by itself, and ask the embedded controller things while the methods do.
+    if let Some(fadt) = acpi.fadt.as_ref().filter(|fadt| !fadt.hardware_reduced)
+        && let Err(reason) = power::enable_acpi_mode(fadt)
+    {
+        log_warn!("Devices of the firmware — {reason}; it may get in their way");
+    }
     let began = time::stamp();
     let elapsed_ms = || time::microseconds(time::stamp().saturating_sub(began)) / 1000;
     let Some(ready) = interpreter::start_devices() else {
