@@ -21,7 +21,7 @@ use crate::gui::menu::MenuItem;
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
-use crate::print::{AS_PDF, Order, PROGRESS, Paper, Printer, Printers, Progress, Unfinished, printers};
+use crate::print::{AS_PDF, Lookout, Order, PROGRESS, Paper, Printer, Printers, Progress, Unfinished, printers};
 use crate::test_line;
 
 /// Width of the panel that asks, where the window is wide enough for it.
@@ -85,7 +85,10 @@ pub struct PrintPanel<'a> {
     /// Where a file is saved first.
     folder: String,
     printers: Vec<Printer>,
+    lookout: Lookout,
     selected: usize,
+    /// The user has chosen the printer, and not the settings.
+    is_chosen: bool,
     /// The first printer that is in view.
     top: usize,
     scrollbar: Scrollbar,
@@ -129,8 +132,10 @@ impl<'a> PrintPanel<'a> {
             selected,
             // Whoever prints without a look at the list sees at least where it goes.
             top: (selected + 1).saturating_sub(PRINTERS_IN_VIEW),
+            is_chosen: false,
             scrollbar: Scrollbar::new(true),
             printers,
+            lookout: Lookout::new(),
             paper,
             pages,
             some: false,
@@ -160,6 +165,8 @@ impl<'a> PrintPanel<'a> {
     /// Asks the user, and for the name of the file as well if one is written. `None` if
     /// the user thought better of it.
     pub fn run(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> Option<Order> {
+        // A new printer is asked at once who it is, and the panel shows meanwhile what is known.
+        self.lookout.look();
         loop {
             self.accepted = false;
             let names: Vec<&str> = self.printers.iter().map(|printer| printer.name.as_str()).collect();
@@ -294,8 +301,34 @@ impl<'a> PrintPanel<'a> {
         }
     }
 
+    /// There may be other printers than before. Whether there are.
+    fn renew(&mut self) -> bool {
+        let Printers { printers, default, .. } = printers();
+        if printers == self.printers {
+            return false;
+        }
+        // The one that was chosen stays so if it is there still, and the standard one is chosen as
+        // soon as it is there if the user has not said anything else.
+        let number = if self.is_chosen { self.printer().number } else { default };
+        self.printers = printers;
+        let row = |wanted| self.printers.iter().position(|printer| printer.number == wanted);
+        let is_there = row(number).is_some();
+        self.selected = row(number).or_else(|| row(default)).unwrap_or(0);
+        self.is_chosen &= is_there;
+        self.hovered_row = None;
+        self.top = (self.selected + 1).saturating_sub(PRINTERS_IN_VIEW);
+        if !self.is_there(self.focus) {
+            self.set_focus(Part::Print);
+        }
+        let names: Vec<&str> = self.printers.iter().map(|printer| printer.name.as_str()).collect();
+        test_line!("print", "now there are [{}]", names.join(" | "));
+        self.tell();
+        true
+    }
+
     /// Chooses another printer, and brings it into view.
     fn select(&mut self, row: usize) {
+        self.is_chosen = true;
         if row != self.selected {
             self.selected = row;
             self.tell();
@@ -773,6 +806,14 @@ impl Panel for PrintPanel<'_> {
             _ => return Handled::Ignored,
         }
         Handled::Changed
+    }
+
+    fn every_ms(&self) -> Option<u64> {
+        Some(Lookout::EVERY_MS)
+    }
+
+    fn tick(&mut self) -> bool {
+        self.lookout.look() && self.renew()
     }
 
     fn cancel(&mut self) {

@@ -5,6 +5,9 @@
 //! printer is added, `sdk::print` reads them for the panel that asks where to print, and the
 //! program that prints reads them for the printer it was told. Nobody else keeps a list.
 //!
+//! One behind a USB cable is there only while it is plugged in. Its values stay: with the serial
+//! number or the port in its address it is known again.
+//!
 //! A printer without a name or without an address is none, and is passed over: it may just be
 //! on its way into the registry or out of it.
 
@@ -32,7 +35,8 @@ mod field {
     pub const COLOUR: &str = "colour";
     pub const BOTH_SIDES: &str = "both sides";
     pub const PDF: &str = "pdf";
-    pub const ALL: [&str; 6] = [NAME, ADDRESS, LANGUAGE, COLOUR, BOTH_SIDES, PDF];
+    pub const USB_PORT: &str = "usb port";
+    pub const ALL: [&str; 7] = [NAME, ADDRESS, LANGUAGE, COLOUR, BOTH_SIDES, PDF, USB_PORT];
 }
 
 /// A printer.
@@ -41,7 +45,8 @@ pub struct Printer {
     pub number: u32,
     /// What people call it.
     pub name: String,
-    /// Where it is: `ipp://192.168.1.20/ipp/print`, `socket://192.168.1.20:9100`.
+    /// Where it is: `ipp://192.168.1.20/ipp/print`, `socket://192.168.1.20:9100`,
+    /// `usb:03f0:1234:VNB3K00001`.
     pub address: String,
     /// What it reads: `pwg`, `urf`, `pcl`, `postscript` or `pdf`. One that can be asked is asked
     /// again whenever something is printed.
@@ -51,6 +56,8 @@ pub struct Printer {
     pub both_sides: bool,
     /// It reads documents that are PDF already.
     pub pdf: bool,
+    /// The port at which it was seen last, for one behind a USB cable: `5-2`.
+    pub usb_port: Option<String>,
 }
 
 /// All printers, and what goes for every one.
@@ -101,6 +108,7 @@ pub fn read(entries: &[(String, Value)]) -> Printers {
                 colour: is(field::COLOUR),
                 both_sides: is(field::BOTH_SIDES),
                 pdf: is(field::PDF),
+                usb_port: of_it(field::USB_PORT).and_then(text_of),
             })
         })
         .collect();
@@ -125,19 +133,34 @@ impl Printers {
 }
 
 impl Printer {
+    /// Whether it is behind a USB cable: then it comes by itself when it is plugged in.
+    pub fn is_usb(&self) -> bool {
+        self.address.starts_with(USB)
+    }
+
     /// The values to write for a printer. The address comes last: before that it is none.
     pub fn values(&self) -> Vec<(String, Value)> {
         let text = |text: &str| Value::Text(String::from(text));
         let of_it = |field: &str, value: Value| (format!("{FOLDER}/{}/{field}", self.number), value);
-        vec![
+        let mut values = vec![
             of_it(field::NAME, text(&self.name)),
             of_it(field::LANGUAGE, text(&self.language)),
             of_it(field::COLOUR, Value::YesNo(self.colour)),
             of_it(field::BOTH_SIDES, Value::YesNo(self.both_sides)),
             of_it(field::PDF, Value::YesNo(self.pdf)),
-            of_it(field::ADDRESS, text(&self.address)),
-        ]
+        ];
+        values.extend(self.usb_port.as_deref().map(|port| of_it(field::USB_PORT, text(port))));
+        values.push(of_it(field::ADDRESS, text(&self.address)));
+        values
     }
+}
+
+/// Before what stands for a printer behind a USB cable in the place of an address.
+const USB: &str = "usb:";
+
+/// The key of the port at which a printer was seen last. It goes when another one is seen there.
+pub fn usb_port_of(number: u32) -> String {
+    format!("{FOLDER}/{number}/{}", field::USB_PORT)
 }
 
 /// The keys that go when a printer goes, the address first.
@@ -160,12 +183,19 @@ mod tests {
             colour: true,
             both_sides: number > 5,
             pdf: false,
+            usb_port: None,
         }
+    }
+
+    /// One behind a cable.
+    fn plugged(number: u32, port: &str) -> Printer {
+        Printer { address: format!("usb:03f0:1234:VNB{number}"), usb_port: Some(port.into()), ..printer(number, "Laser") }
     }
 
     #[test]
     fn what_is_written_is_read_again() {
-        let printers = [printer(1, "Office"), printer(2, "400"), printer(10, "In the attic")];
+        // A port reads like a number.
+        let printers = [printer(1, "Office"), printer(2, "400"), plugged(4, "5"), printer(10, "In the attic")];
         let mut entries: Vec<(String, Value)> = printers.iter().flat_map(Printer::values).collect();
         entries.push((DEFAULT.into(), Value::Number(10)));
         entries.push((PAPER.into(), "Letter".into()));
@@ -177,6 +207,7 @@ mod tests {
         entries.sort_by(|one, other| one.0.cmp(&other.0));
         let read = read(&entries);
         assert_eq!(read.printers, printers);
+        assert!(read.printers.iter().map(Printer::is_usb).eq([false, false, true, false]));
         assert_eq!((read.default, read.paper.as_deref()), (Some(10), Some("Letter")));
         assert_eq!((read.free_number(), read.get(2).map(|printer| printer.name.as_str())), (Some(3), Some("400")));
     }
@@ -208,7 +239,8 @@ mod tests {
 
     #[test]
     fn a_printer_goes_with_all_that_is_kept_of_it() {
-        let mut written: Vec<String> = printer(7, "Office").values().into_iter().map(|(key, _)| key).collect();
+        let mut written: Vec<String> = plugged(7, "5-2").values().into_iter().map(|(key, _)| key).collect();
+        assert!(written.contains(&usb_port_of(7)));
         let mut gone = keys_of(7);
         assert_eq!(gone[0], "system/printers/7/address");
         written.sort();

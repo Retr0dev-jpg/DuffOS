@@ -112,6 +112,14 @@ trait Panel {
     fn waits_for(&self, _value: u64) -> bool {
         false
     }
+    /// How often it wants to look at something that nobody tells it, if there is such a thing.
+    fn every_ms(&self) -> Option<u64> {
+        None
+    }
+    /// Looks at it, and says whether that changes what is shown.
+    fn tick(&mut self) -> bool {
+        false
+    }
     /// Makes the answer the one that changes nothing.
     fn cancel(&mut self);
 }
@@ -140,7 +148,15 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
                 bounds
             });
         }
-        let handled = match window.next_event() {
+        let event = match panel.every_ms() {
+            Some(ms) => window.next_event_timeout(ms),
+            None => Some(window.next_event()),
+        };
+        let Some(event) = event else {
+            redraw = panel.tick();
+            continue;
+        };
+        let handled = match event {
             WindowEvent::CloseRequest if stays => {
                 window.close_prompting();
                 Handled::Ignored

@@ -145,8 +145,10 @@ Printers
   are refused then, as servers are (see above). The same address with
   "ipp://" works, and others on the network can read what is printed.
 
-  Printers are not found by themselves yet, and one on a USB cable cannot
-  be used.
+  Printers on the network are not found by themselves yet. One on a USB
+  cable is in the list as soon as it is plugged in, and is asked what it
+  reads. That has to be PCL or PostScript, or IPP over the cable. Many cheap
+  printers know only a language of their maker, and cannot be used.
 
 Programs
 

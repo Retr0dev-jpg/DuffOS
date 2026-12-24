@@ -52,11 +52,12 @@ time, and no folder.
 
 Printing asks for the printer, the pages and the paper, and for copies,
 both sides and colours as far as the printer has them. Settings, page
-Printers, adds printers of the network. "Save as PDF" is always there and
-needs none: it writes a file that other computers can print. What is
-printed is the text as it is in the window, saved or not. A page of A4 has
-room for 63 lines of 83 characters, and a longer line goes on below. The
-name of the file and the number of the page are at the top.
+Printers, adds printers of the network; one on a USB cable is there while
+it is plugged in. "Save as PDF" is always there and needs none: it writes a
+file that other computers can print. What is printed is the text as it is
+in the window, saved or not. A page of A4 has room for 63 lines of 83
+characters, and a longer line goes on below. The name of the file and the
+number of the page are at the top.
 
 Notepad opens plain text files of up to 1 MB. For anything else it says
 why it cannot show the file, and leaves the file alone.

@@ -891,6 +891,7 @@
 "{host}, over IPP" = "{host}, con IPP"
 "{host}, encrypted" = "{host}, cifrata"
 "{host}, port {port}" = "{host}, porta {port}"
+"USB cable" = "cavo USB"
 # These go on after "The printer cannot be found: ".
 "the address of a printer begins with ipp://, ipps:// or socket://, or with nothing of the kind" = "l'indirizzo di una stampante inizia con ipp://, ipps:// o socket://, oppure con niente del genere"
 "the address names no printer" = "l'indirizzo non indica nessuna stampante"
@@ -898,6 +899,7 @@
 # And these after "The connection to the printer broke: ".
 "it hung up without an answer" = "ha chiuso senza rispondere"
 "the answer is too long" = "la risposta è troppo lunga"
+"the cable is in use for something else" = "il cavo è in uso per altro"
 "Printing was cancelled." = "La stampa è stata annullata."
 "{why}, and so the printer cannot be reached." = "{why}, e quindi la stampante non è raggiungibile."
 "The printer cannot be reached: {why}." = "La stampante non è raggiungibile: {why}."
@@ -908,6 +910,10 @@
 "There is no printer at this address: the answer is {status}." = "A questo indirizzo non c'è una stampante: la risposta è {status}."
 "The printer refuses: {why}." = "La stampante rifiuta: {why}."
 "The printer speaks a language of its own that DuffOS does not know." = "La stampante parla un linguaggio tutto suo, che DuffOS non conosce."
+"The printer speaks a language of its own that DuffOS does not know. If it knows AirPrint, add it in the settings by its address on the network." = "La stampante parla un linguaggio tutto suo, che DuffOS non conosce. Se conosce AirPrint, aggiungila nelle impostazioni con il suo indirizzo di rete."
+"The printer does not say which language it reads, and so DuffOS cannot print on it." = "La stampante non dice quale linguaggio legge, e quindi DuffOS non può usarla."
+"The printer is not connected. Is its cable plugged in, and is it switched on?" = "La stampante non è collegata. Il cavo è inserito? È accesa?"
+"The printer does not answer. Switch it off and on again, and then print once more." = "La stampante non risponde. Spegnila, riaccendila e poi stampa di nuovo."
 "The printer does not read PDF documents." = "La stampante non legge i documenti PDF."
 "The document was cancelled at the printer." = "Il documento è stato annullato alla stampante."
 "The printer could not print the document, and has given it up." = "La stampante non è riuscita a stampare il documento e ha rinunciato."

@@ -28,6 +28,7 @@ use duffos_abi::usb as abi;
 pub use duffos_abi::usb::{MAX_BYTES, MAX_OPEN};
 use duffos_abi::{Error, UsbRecord, call, from_bytes};
 pub use duffos_kcore::usb::{ClassCode, Endpoint, Setup, Speed, TransferType, configuration};
+use duffos_kcore::usb::{DEVICE_DESCRIPTOR_BYTES, LANGUAGE_ENGLISH_US, descriptor, parse_string};
 
 use crate::sys;
 
@@ -95,6 +96,11 @@ impl From<UsbRecord> for Device {
     }
 }
 
+/// How long a device may take to say something about itself.
+const DESCRIPTOR_MS: u64 = 2000;
+/// Where in the descriptor of a device the number of the text is that is its serial number.
+const SERIAL_AT: usize = 16;
+
 /// Every interface of every device that is connected, in the order in which they were plugged
 /// in.
 pub fn list() -> Result<Vec<Device>, Error> {
@@ -155,6 +161,20 @@ impl Interface {
     /// found with [`configuration`].
     pub fn descriptors(&self) -> &[u8] {
         &self.descriptors
+    }
+
+    /// The serial number that the device gives itself. Many have none, and some makers give the
+    /// same to all.
+    pub fn serial(&self) -> Option<String> {
+        let mut device = [0; DEVICE_DESCRIPTOR_BYTES];
+        let about_it = Setup::get_descriptor(descriptor::DEVICE, 0, 0, device.len() as u16);
+        if self.ask(about_it, &mut device, DESCRIPTOR_MS).ok()? < device.len() || device[SERIAL_AT] == 0 {
+            return None;
+        }
+        let mut text = [0; 255];
+        let serial = Setup::get_descriptor(descriptor::STRING, device[SERIAL_AT], LANGUAGE_ENGLISH_US, text.len() as u16);
+        let count = self.ask(serial, &mut text, DESCRIPTOR_MS).ok()?;
+        parse_string(text.get(..count)?).map(|text| text.as_str().into())
     }
 
     /// The settings that the interface has.

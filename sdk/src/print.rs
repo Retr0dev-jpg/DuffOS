@@ -18,6 +18,10 @@
 //! them. That one has a window of its own, in which it shows how far the printer is and what is
 //! wrong with it, and goes on when the program that has printed has long ended.
 //!
+//! A printer behind a USB cable is one of them as long as it is plugged in. Nobody watches the
+//! ports all the time: whoever shows the printers has a [`Lookout`], which has `print.app` ask a
+//! new one who it is.
+//!
 //! The panels are `gui::widgets::PrintPanel`, which asks what is to be printed, and
 //! `gui::widgets::show_progress`. Pages are drawn by another thread than the one that has
 //! the window, so that the window goes on meanwhile and Cancel is heard.
@@ -31,9 +35,10 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_gfx::canvas::Canvas;
 use duffos_lang::{tf, tr};
+use duffos_print::address::Plug;
 use duffos_print::page::{Document, Shape};
 use duffos_print::raster::Band;
-use duffos_print::Writer;
+use duffos_print::{Writer, cable};
 use duffos_registry::printers;
 
 pub use duffos_print::address::Address;
@@ -46,13 +51,16 @@ use crate::Error;
 use crate::files::{self as fs, FsError, WriteMode, path};
 use crate::gui::window::{Poster, Window};
 use crate::sync::Mutex;
-use crate::{process, registry, test_line, time};
+use crate::process::{self, Child};
+use crate::{registry, test_line, time, usb};
 
 /// What is written is handed to the disk in pieces of about this size.
 const PIECE_BYTES: usize = 256 * 1024;
 
 /// The program that speaks to the printers.
 pub const SENDER: &str = "/System/Apps/print.app";
+/// What it is told to have a look at the printers that are plugged in.
+pub const LOOK_AT_PLUGGED: &str = "--plugged";
 /// Where the pages for a printer are until that program has sent them.
 pub const JOBS: &str = "/tmp/print";
 
@@ -84,9 +92,29 @@ pub struct Printers {
     pub paper: Paper,
 }
 
-/// The printers there are now, as they stand in the registry.
+/// The printers that are plugged in now.
+fn plugged() -> Vec<usb::Device> {
+    let mut devices = usb::list().unwrap_or_default();
+    devices.retain(|device| cable::is_printer(&device.class));
+    devices
+}
+
+/// Whether a printer is one on the network, or is plugged in where it was seen last.
+fn is_there(printer: &printers::Printer, plugged: &[usb::Device]) -> bool {
+    let Ok(Address::Usb(Plug { vendor, product, .. })) = Address::parse(&printer.address) else { return true };
+    let is_it = |device: &usb::Device| {
+        (device.vendor, device.product) == (vendor, product) && Some(&device.place) == printer.usb_port.as_ref()
+    };
+    plugged.iter().any(is_it)
+}
+
+/// The printers there are now: those of the registry, without the ones that are not plugged
+/// in. While the standard printer is one of these, a file is.
 pub fn printers() -> Printers {
-    let stored = printers::read(&registry::list(printers::FOLDER).unwrap_or_default());
+    let mut stored = printers::read(&registry::list(printers::FOLDER).unwrap_or_default());
+    let plugged = plugged();
+    stored.printers.retain(|printer| is_there(printer, &plugged));
+    let default = stored.default.filter(|number| stored.get(*number).is_some());
     let as_pdf = Printer { number: AS_PDF, name: String::from(tr("Save as PDF")), colour: true, both_sides: false, pdf: false };
     let of_the_registry = stored.printers.into_iter().map(|printer| Printer {
         number: printer.number,
@@ -97,8 +125,55 @@ pub fn printers() -> Printers {
     });
     Printers {
         printers: core::iter::once(as_pdf).chain(of_the_registry).collect(),
-        default: stored.default.unwrap_or(AS_PDF),
+        default: default.unwrap_or(AS_PDF),
         paper: stored.paper.and_then(|name| Paper::from_name(&name)).unwrap_or_default(),
+    }
+}
+
+/// Notices printers that are plugged in or pulled out while somebody looks at the list of
+/// them.
+///
+/// What a new one is has to be asked, and only a program of the system may: `print.app` does it,
+/// and writes the answer into the registry.
+#[derive(Default)]
+pub struct Lookout {
+    /// The numbers of the devices that were printers when it looked last.
+    seen: Vec<u32>,
+    /// The program that asks.
+    asked: Option<Child>,
+}
+
+impl Lookout {
+    /// How often to look.
+    pub const EVERY_MS: u64 = 500;
+
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Looks. Whether the printers may be others than the last time.
+    pub fn look(&mut self) -> bool {
+        let is_answered = match &self.asked {
+            Some(asked) => !matches!(asked.wait_timeout(0), Ok(None) | Err(Error::TimedOut)),
+            None => false,
+        };
+        if is_answered {
+            self.asked = None;
+        }
+        let plugged: Vec<u32> = plugged().iter().map(|device| device.device).collect();
+        if plugged == self.seen {
+            return is_answered;
+        }
+        if plugged.iter().any(|device| !self.seen.contains(device)) {
+            if self.asked.is_some() {
+                // That one began before the new one came. It is asked when this is over.
+                return false;
+            }
+            // Without the program the new one stays unknown, and trying again would not help.
+            self.asked = process::spawn(SENDER, &[LOOK_AT_PLUGGED], false).ok();
+        }
+        self.seen = plugged;
+        true
     }
 }
 
