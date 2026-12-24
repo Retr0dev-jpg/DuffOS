@@ -532,6 +532,11 @@ impl Plan {
                     Some(losses) => said!("Everything on this disk is erased: {losses}.", losses = losses),
                     None => said!("This disk is empty, so nothing is lost."),
                 });
+                if self.view.has_linux_pool() {
+                    words.push(said!(
+                        "Linux can use this disk together with others (RAID or LVM). What is on those can be lost as well."
+                    ));
+                }
             }
             Way::Beside(run) => {
                 words.push(said!("DuffOS goes into the free room of {size}.", size = Size::of(run)));

@@ -238,7 +238,7 @@ pub fn older_duffos(gib: u64) -> Contents {
             ("System/Apps/gone.app", b"a program that 0.7.0 does not have"),
             ("System/Fonts/OFL.txt", b"the licence of the letters"),
             ("System/Registry/system.txt", b"language = it\n# End of the branch.\n"),
-            ("Home/Documents/letter.txt", b"Dear Marta,"),
+            ("Home/Documents/letter.txt", b"Dear Bruno,"),
             ("Apps/draughts/draughts.app", b"a program somebody has installed"),
             ("docs/shell.txt", b"what somebody has written over"),
         ],

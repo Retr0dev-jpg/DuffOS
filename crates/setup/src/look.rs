@@ -29,25 +29,32 @@ const MICROSOFT_RESERVED: Guid = Guid::from_fields(0xE3C9E316, 0x0B5C, 0x4DB8, [
 const MICROSOFT_RECOVERY: Guid = Guid::from_fields(0xDE94BBA4, 0x06D1, 0x4D40, [0xA1, 0x6A, 0xBF, 0xD5, 0x01, 0x79, 0xD6, 0xAC]);
 /// What is on a disk that Windows divides in a way of its own: a dynamic disk, its
 /// notes about all of them and its volumes, and one that is a part of a storage
-/// space. A volume there can lie on several disks.
-const SPREAD: [Guid; 3] = [
+/// space, or has the volumes of one. What lies there can lie on several disks.
+const SPREAD: [Guid; 4] = [
     Guid::from_fields(0x5808C8AA, 0x7E8F, 0x42E0, [0x85, 0xD2, 0xE1, 0xE9, 0x04, 0x34, 0xCF, 0xB3]),
     Guid::from_fields(0xAF9B60A0, 0x1431, 0x4F62, [0xBC, 0x68, 0x33, 0x11, 0x71, 0x4A, 0x69, 0xAD]),
     Guid::from_fields(0xE75CAF8F, 0xF680, 0x4CEE, [0xAF, 0xA3, 0xB0, 0x01, 0xE5, 0x6E, 0xFC, 0x2D]),
+    Guid::from_fields(0xE7ADDCB4, 0xDC34, 0x4539, [0x9A, 0x76, 0xEB, 0xBD, 0x07, 0xBE, 0x6F, 0x7E]),
 ];
 /// The same in a table of the older kind.
-const SPREAD_MBR: PartitionKind = PartitionKind(0x42);
+const SPREAD_MBR: [PartitionKind; 3] = [PartitionKind(0x42), PartitionKind(0xE7), PartitionKind(0xD7)];
 /// The types Linux gives its partitions: a file system, the root of a PC,
-/// `/home`, `/boot`, volumes that are divided further, RAID and swap.
-const LINUX: [Guid; 7] = [
+/// `/home`, `/boot` and swap.
+const LINUX: [Guid; 5] = [
     Guid::from_fields(0x0FC63DAF, 0x8483, 0x4772, [0x8E, 0x79, 0x3D, 0x69, 0xD8, 0x47, 0x7D, 0xE4]),
     Guid::from_fields(0x4F68BCE3, 0xE8CD, 0x4DB1, [0x96, 0xE7, 0xFB, 0xCA, 0xF9, 0x84, 0xB7, 0x09]),
     Guid::from_fields(0x933AC7E1, 0x2EB4, 0x4F13, [0xB8, 0x44, 0x0E, 0x14, 0xE2, 0xAE, 0xF9, 0x15]),
     Guid::from_fields(0xBC13C2FF, 0x59E6, 0x4262, [0xA3, 0x52, 0xB2, 0x75, 0xFD, 0x6F, 0x71, 0x72]),
-    Guid::from_fields(0xE6D6D379, 0xF507, 0x44C2, [0xA2, 0x3C, 0x23, 0x8F, 0x2A, 0x3D, 0xF9, 0x28]),
-    Guid::from_fields(0xA19D880F, 0x05FC, 0x4D3B, [0xA0, 0x06, 0x74, 0x3F, 0x0F, 0x84, 0x91, 0x1E]),
     Guid::from_fields(0x0657FD6D, 0xA4AB, 0x43C4, [0x84, 0xE5, 0x09, 0x33, 0xC8, 0x4B, 0x4F, 0x4F]),
 ];
+/// What Linux can make one of on several disks: room for volumes that are divided
+/// further (LVM), and RAID.
+const LINUX_POOL: [Guid; 2] = [
+    Guid::from_fields(0xE6D6D379, 0xF507, 0x44C2, [0xA2, 0x3C, 0x23, 0x8F, 0x2A, 0x3D, 0xF9, 0x28]),
+    Guid::from_fields(0xA19D880F, 0x05FC, 0x4D3B, [0xA0, 0x06, 0x74, 0x3F, 0x0F, 0x84, 0x91, 0x1E]),
+];
+/// The same in a table of the older kind.
+const LINUX_POOL_MBR: [PartitionKind; 2] = [PartitionKind(0x8E), PartitionKind(0xFD)];
 
 /// Everything an installation wants to know about a disk. Two of them are the
 /// same if nothing has changed on the disk that matters for one.
@@ -116,6 +123,9 @@ pub enum Kind {
     /// A part of volumes of Windows that can lie on several disks.
     Spread,
     Linux,
+    /// A part of a RAID or of a group of volumes (LVM) of Linux. That can lie on
+    /// several disks, and as well on this one alone: many a Linux is installed so.
+    LinuxPool,
     Other,
 }
 
@@ -438,6 +448,8 @@ fn part_of_gpt(partition: &GptPartition) -> Part {
         Kind::Spread
     } else if LINUX.contains(&partition.type_guid) {
         Kind::Linux
+    } else if LINUX_POOL.contains(&partition.type_guid) {
+        Kind::LinuxPool
     } else {
         Kind::Other
     };
@@ -458,12 +470,17 @@ fn part_of_mbr(partition: &mbr::MbrPartition) -> Part {
         id: None,
         name: String::new(),
         content: Content::Unknown,
-        kind: if partition.kind == SPREAD_MBR { Kind::Spread } else { Kind::Other },
+        kind: match partition.kind {
+            kind if SPREAD_MBR.contains(&kind) => Kind::Spread,
+            kind if LINUX_POOL_MBR.contains(&kind) => Kind::LinuxPool,
+            _ => Kind::Other,
+        },
     }
 }
 
 /// On a disk with a table of the older kind, Windows starts from the partition
-/// that is marked for it.
+/// that is marked for it. One whose type says whose it is stays what it is: a
+/// dynamic disk has the mark as well.
 fn find_windows(disk: &mut dyn BlockDevice, parts: &mut [Part]) -> Result<(), BlockError> {
     /// Where the four entries begin, how long each is, and what the one has
     /// that the computer starts from.
@@ -472,7 +489,7 @@ fn find_windows(disk: &mut dyn BlockDevice, parts: &mut [Part]) -> Result<(), Bl
     const ACTIVE: u8 = 0x80;
     let mut sector = [0; SECTOR_SIZE];
     disk.read(0, &mut sector)?;
-    for part in parts.iter_mut().filter(|part| part.content == Content::Ntfs) {
+    for part in parts.iter_mut().filter(|part| part.kind == Kind::Other && part.content == Content::Ntfs) {
         if sector[ENTRIES + (part.number as usize - 1) * ENTRY] == ACTIVE {
             part.kind = Kind::Windows;
         }
@@ -558,7 +575,7 @@ pub(crate) fn systems_of<'a>(parts: impl Iterator<Item = &'a Part>) -> Vec<Syste
         let system = match &part.kind {
             Kind::Windows | Kind::Spread => System::Windows,
             Kind::Efi(view) if view.windows => System::Windows,
-            Kind::Linux => System::Linux,
+            Kind::Linux | Kind::LinuxPool => System::Linux,
             Kind::DuffOs(view) => System::DuffOs(view.version.clone()),
             _ => continue,
         };
@@ -630,6 +647,12 @@ impl DiskView {
     /// Whether a part of it is encrypted by Windows.
     pub fn has_bitlocker(&self) -> bool {
         self.parts.iter().any(|part| part.content == Content::BitLocker)
+    }
+
+    /// Whether a part of it can belong to something that Linux has made of several
+    /// disks.
+    pub(crate) fn has_linux_pool(&self) -> bool {
+        self.parts.iter().any(|part| part.kind == Kind::LinuxPool)
     }
 
     /// The volumes of DuffOS on this disk: the number, the GUID and what is

@@ -44,6 +44,7 @@ mod plan;
 mod source;
 mod swap;
 mod volumes;
+mod ways;
 mod words;
 
 pub use device::{MIB, Run};
@@ -54,3 +55,4 @@ pub use picture::{Owner, Room, Stripe, widths};
 pub use plan::{Obstacle, Plan, Way, Wish, least_beside, plan};
 pub use source::{KERNEL_FILE, LIVE_ICON, Load, MANAGER_FILE, NoLoad, NoSource, Source, survey, version_file};
 pub use volumes::{FatVolumes, NewVolume, Volumes};
+pub use ways::{Choice, Reason, Ways, What, planned, version_on};

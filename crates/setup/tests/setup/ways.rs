@@ -1,6 +1,6 @@
 //! Installing: what the plan says, and what is on the disk afterwards.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -11,8 +11,8 @@ use duffos_fs::probe::Content;
 use duffos_fs::{Access, FileSystem, FsError, Health, Metadata, VolumeInfo, VolumeKind, WriteMode};
 use duffos_pack::{SUMS_FILE, Sums};
 use duffos_setup::{
-    Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Owner, Room, Run, Stripe,
-    Tools, Volumes, Way, Why, Wish, least_beside, look, plan, survey, version_file,
+    Closed, Entry, Failed, FatVolumes, KERNEL_FILE, Kind, Left, MANAGER_FILE, MIB, NewVolume, Obstacle, Owner, Room, Run, Step,
+    Stripe, System, Tools, Volumes, Way, Why, Wish, least_beside, look, plan, survey, version_file,
 };
 
 use super::disk::{Contents, Fails, Recorder, Rng};
@@ -219,12 +219,16 @@ fn a_disk_that_windows_uses_together_with_others_is_left_alone() {
         divide(&mut disk, parts);
         disks.push(disk);
     }
-    // In a table of the older kind it is one partition for all of the disk.
-    let mut older = old_table(false);
-    let mut sector = older.sector(0);
-    sector[446 + 4] = 0x42;
-    older.put_sector(0, &sector);
-    disks.push(older);
+    // In a table of the older kind it is one partition for all of the disk, or one for
+    // each volume. Windows can start from it.
+    for active in [false, true] {
+        let mut older = old_table(active);
+        let mut sector = older.sector(0);
+        sector[446 + 4] = 0x42;
+        sector[446 + 16..][..16].fill(0);
+        older.put_sector(0, &sector);
+        disks.push(older);
+    }
     for disk in &disks {
         let view = look_at(disk);
         assert_eq!((view.closed, view.free.len(), view.has_windows()), (Some(Closed::Spread), 0, true));
@@ -237,6 +241,45 @@ fn a_disk_that_windows_uses_together_with_others_is_left_alone() {
         "Windows uses this disk as a dynamic disk or for a storage space. \
          What is on it can be spread over several disks, so DuffOS leaves it alone."
     );
+}
+
+#[test]
+fn erasing_a_part_of_a_raid_says_what_else_can_be_lost() {
+    /// A partition that is a part of a RAID, and one with room for volumes (LVM).
+    const RAID: Guid = Guid::from_fields(0xA19D880F, 0x05FC, 0x4D3B, [0xA0, 0x06, 0x74, 0x3F, 0x0F, 0x84, 0x91, 0x1E]);
+    const LVM: Guid = Guid::from_fields(0xE6D6D379, 0xF507, 0x44C2, [0xA2, 0x3C, 0x23, 0x8F, 0x2A, 0x3D, 0xF9, 0x28]);
+    const OTHERS: &str = "Linux can use this disk together with others (RAID or LVM). What is on those can be lost as well.\n";
+    let load = Medium::new(VERSION).load(false);
+    let mut disks = Vec::new();
+    for kind in [RAID, LVM] {
+        let mut disk = Contents::new(8 * GIB, 512);
+        divide(&mut disk, &[(Guid::EFI_SYSTEM, 100 * MIB, ""), (kind, 4 * GIB, "")]);
+        disks.push(disk);
+    }
+    for kind in [0x8E, 0xFD] {
+        let mut older = old_table(false);
+        let mut sector = older.sector(0);
+        sector[446 + 16 + 4] = kind;
+        older.put_sector(0, &sector);
+        disks.push(older);
+    }
+    for (place, disk) in disks.iter().enumerate() {
+        let view = look_at(disk);
+        assert_eq!(view.systems(), [System::Linux], "{place}");
+        assert!(view.losses().unwrap().to_string().starts_with("part of a RAID or LVM of Linux ("), "{place}");
+        let words = plan(&view, &wish(Way::Erase), Some(&load), &fat()).unwrap().in_words();
+        assert!(all_english(&words[..1]).starts_with("Everything on this disk is erased: "), "{place}");
+        assert_eq!(all_english(&words[1..2]), OTHERS, "{place}");
+        // Going beside it takes nothing from anybody, and is as good as beside any other.
+        if place < 2 {
+            assert_eq!(view.closed, None);
+            let run = view.largest_free().unwrap();
+            let words = all_english(&plan(&view, &wish(Way::Beside(run)), Some(&load), &fat()).unwrap().in_words());
+            assert!(!words.contains(OTHERS), "{words}");
+        }
+    }
+    let words = all_english(&plan(&look_at(&linux(16)), &wish(Way::Erase), Some(&load), &fat()).unwrap().in_words());
+    assert!(!words.contains(OTHERS), "{words}");
 }
 
 #[test]
@@ -1063,6 +1106,106 @@ fn a_disk_that_other_tools_have_made() {
     others_are_untouched(&before, &after, true);
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
     after.save(&path("DUFFOS_SETUP_IMAGES").join("after.img")).unwrap();
+}
+
+/// A system on which people go on working while it is copied: this happens when a piece
+/// of a file is read that begins at a certain byte or behind it.
+struct Busy<F: FnMut(&mut Medium)> {
+    medium: Medium,
+    path: &'static str,
+    at: u64,
+    then: F,
+}
+
+impl<F: FnMut(&mut Medium)> duffos_setup::Source for Busy<F> {
+    fn list(&mut self, folder: &str) -> Result<Vec<Metadata>, FsError> {
+        duffos_setup::Source::list(&mut self.medium, folder)
+    }
+
+    fn read(&mut self, path: &str, at: u64, into: &mut [u8]) -> Result<usize, FsError> {
+        if path == self.path && at >= self.at {
+            (self.then)(&mut self.medium);
+        }
+        duffos_setup::Source::read(&mut self.medium, path, at, into)
+    }
+}
+
+const FILM: &str = "/Home/film.mov";
+
+#[test]
+fn a_large_file_can_be_stopped_and_shows_how_far_it_is() {
+    const SIZE: u64 = 5 << 20;
+    let mut medium = Medium::new(VERSION);
+    medium.files.insert(FILM.into(), Rng::new(4).bytes(SIZE as usize));
+    let load = medium.load(true);
+    let before = windows(64, 40, 512);
+    let plan = beside(&look_at(&before), &load);
+    // How far it was each time it asked whether to go on, for one step.
+    let run = |stop_at: Option<(Step, u64)>| {
+        let (seen, now) = (RefCell::new(Vec::new()), Cell::new((Step::Prepare, 0)));
+        let (mut volumes, mut rng) = (fat(), Rng::new(1));
+        let mut random = || rng.bytes(16).try_into().unwrap();
+        let mut tools = Tools {
+            volumes: &mut volumes,
+            random: &mut random,
+            firmware: None,
+            say: &mut |step, done, all| {
+                assert!(done <= all);
+                now.set((step, done));
+            },
+            stop: &mut || {
+                seen.borrow_mut().push(now.get());
+                stop_at.is_some_and(|(step, done)| now.get().0 == step && now.get().1 >= done)
+            },
+        };
+        let result = duffos_setup::install(&mut Recorder::new(before.clone()), &plan, &mut medium.clone(), &mut tools);
+        (result, seen.into_inner())
+    };
+    let (done, seen) = run(None);
+    assert_eq!(done.unwrap().files, load.files);
+    for step in [Step::Copy, Step::Compare] {
+        let of_step: Vec<u64> = seen.iter().filter(|(now, _)| *now == step).map(|(_, done)| *done).collect();
+        assert!(of_step.is_sorted(), "{step:?}: {of_step:?}");
+        // No more than two pieces lie between two questions.
+        assert!(of_step.windows(2).all(|pair| pair[1] - pair[0] <= 512 * 1024), "{step:?}: {of_step:?}");
+        // Somebody who stops in the middle of it does not wait for the rest.
+        let half = SIZE / 2;
+        let (stopped, seen) = run(Some((step, half)));
+        assert_eq!(stopped, Err(Failed { why: Why::Stopped, left: Left::NothingLost }));
+        let last = *seen.last().unwrap();
+        assert!(last.0 == step && last.1 < half + 512 * 1024, "{step:?}: {last:?}");
+    }
+}
+
+#[test]
+fn a_file_that_somebody_removes_or_makes_longer_meanwhile() {
+    let mut medium = Medium::new(VERSION);
+    medium.files.insert(FILM.into(), Rng::new(4).bytes(1 << 20));
+    let load = medium.load(true);
+    let before = windows(64, 40, 512);
+    let plan = beside(&look_at(&before), &load);
+    // It is removed when half of it is copied, and that half goes as well.
+    let mut busy = Busy { medium: medium.clone(), path: FILM, at: 512 * 1024, then: |medium| drop(medium.files.remove(FILM)) };
+    let after = installed_from(&before, &plan, &mut busy);
+    let found = files_by_fatfs(&after, 5);
+    assert!(!found.contains_key("/home/film.mov") && found.contains_key("/home/pictures/cat.bmp"));
+    // It grows while it is copied: what is there is what was read.
+    let longer = |medium: &mut Medium| {
+        let film = medium.files.get_mut(FILM).unwrap();
+        if film.len() < 3 << 20 {
+            film.extend([7; 300_000]);
+        }
+    };
+    let mut busy = Busy { medium, path: FILM, at: 512 * 1024, then: longer };
+    let after = installed_from(&before, &plan, &mut busy);
+    assert_eq!(files_by_fatfs(&after, 5)["/home/film.mov"], busy.medium.files[FILM]);
+}
+
+/// The disk after an installation from something that is not a [`Medium`].
+fn installed_from(before: &Contents, plan: &duffos_setup::Plan, source: &mut dyn duffos_setup::Source) -> Contents {
+    let mut disk = Recorder::new(before.clone());
+    install_on(&mut disk, plan, source, &mut Firmware::with_windows()).unwrap();
+    disk.contents
 }
 
 #[test]

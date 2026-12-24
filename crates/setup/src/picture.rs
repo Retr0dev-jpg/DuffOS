@@ -39,7 +39,7 @@ impl Stripe {
             Kind::Efi(_) => Owner::Efi,
             Kind::DuffOs(_) | Kind::DuffOsSwap => Owner::DuffOs,
             Kind::Windows | Kind::WindowsReserved | Kind::Spread => Owner::Windows,
-            Kind::Linux => Owner::Linux,
+            Kind::Linux | Kind::LinuxPool => Owner::Linux,
             Kind::Other if part.content == Content::Ntfs => Owner::Windows,
             Kind::Other => Owner::Other,
         };

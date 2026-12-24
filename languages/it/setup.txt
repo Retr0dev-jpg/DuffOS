@@ -19,6 +19,7 @@
 "{what} ({size})" = "{what} ({size})"
 "volume of Windows" = "volume di Windows"
 "volume of Linux" = "volume di Linux"
+"part of a RAID or LVM of Linux" = "parte di un RAID o LVM di Linux"
 "EFI partition" = "partizione EFI"
 "room for memory" = "spazio per la memoria"
 "free" = "libero"
@@ -55,10 +56,14 @@
 "Files of this DuffOS are missing. Start the computer from the medium you installed it from, and repair it from there." = "A questo DuffOS mancano dei file. Avvia il computer dal supporto da cui lo hai installato e riparalo da lì."
 "The DuffOS on this partition is version {there}, and this one is only {here}. Use a medium with version {there} or a later one." = "Il DuffOS su questa partizione è la versione {there}, e questo è solo la {here}. Usa un supporto con la versione {there} o una successiva."
 "There is no EFI partition that the boot files can go to, and no room for a new one." = "Non c'è una partizione EFI in cui mettere i file di avvio, né spazio per una nuova."
+"This system cannot be copied. {why}." = "Questo sistema non si può copiare. {why}."
+"There is no DuffOS on this disk." = "Su questo disco non c'è DuffOS."
+"There is nothing on this disk." = "Su questo disco non c'è niente."
 
 # --- What would be done ----------------------------------------------------------
 
 "Everything on this disk is erased: {losses}." = "Tutto quello che c'è su questo disco viene cancellato: {losses}."
+"Linux can use this disk together with others (RAID or LVM). What is on those can be lost as well." = "Linux può usare questo disco insieme ad altri (RAID o LVM). Può andare perso anche quello che c'è su quelli."
 "This disk is empty, so nothing is lost." = "Questo disco è vuoto, quindi non si perde niente."
 "DuffOS goes into the free room of {size}." = "DuffOS va nello spazio libero di {size}."
 "Every partition that is on the disk stays as it is, with all its files." = "Tutte le partizioni che sono sul disco restano come sono, con tutti i loro file."

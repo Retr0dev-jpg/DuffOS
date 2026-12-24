@@ -126,7 +126,7 @@ fn damaged_files_of_the_system_are_replaced_by_those_of_the_medium() {
         root.write("/System/Apps/files.app", b"rubbish", WriteMode::Replace).unwrap();
         root.remove("/System/Fonts/OFL.txt").unwrap();
         root.write("/System/Apps/stray.app", b"of nobody", WriteMode::Replace).unwrap();
-        root.write("/Home/Documents/letter.txt", b"Dear Marta,", WriteMode::Replace).unwrap();
+        root.write("/Home/Documents/letter.txt", b"Dear Bruno,", WriteMode::Replace).unwrap();
         root.write("/docs/shell.txt", b"my notes", WriteMode::Replace).unwrap();
         root.write("/System/Registry/system.txt", b"language = de\n# End of the branch.\n", WriteMode::Replace).unwrap();
     });
@@ -241,7 +241,7 @@ fn a_volume_with_half_of_its_table_loses_nothing() {
     let (disk, mut medium, firmware) = both();
     for number in [1, 5] {
         let mut disk = disk.clone();
-        change(&mut disk, number, |volume| volume.write("/mine.txt", b"Dear Marta,", WriteMode::Replace).unwrap());
+        change(&mut disk, number, |volume| volume.write("/mine.txt", b"Dear Bruno,", WriteMode::Replace).unwrap());
         change(&mut disk, 5, |root| root.remove("/System/Fonts/OFL.txt").unwrap());
         change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
         let before = files_by_fatfs(&disk, number);

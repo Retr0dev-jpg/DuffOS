@@ -39,9 +39,11 @@ pub struct Tools<'a> {
     /// Hears how far each step is: how much is done, and how much there is.
     pub say: &'a mut dyn FnMut(Step, u64, u64),
     /// Whether the person wants no more of it. It is asked as long as giving up
-    /// costs nothing but what was agreed to: a few times a second while files are
-    /// copied and compared, for the last time before the boot files are written,
-    /// and never during a repair.
+    /// costs nothing but what was agreed to: before the first sector is written, a
+    /// few times a second while the volume is made and files are copied and
+    /// compared, for the last time before the boot files are written, and never
+    /// during a repair. While it does not answer nothing is written, but for what
+    /// the disk still has in its cache.
     pub stop: &'a mut dyn FnMut() -> bool,
 }
 
@@ -510,10 +512,18 @@ impl Work<'_, '_> {
         let run = plan.root.run();
         clear_ends(disk, run)?;
         let new = NewVolume { kind: plan.kind, id: id.0, first_sector: run.first };
-        let Tools { volumes, say, .. } = &mut *self.tools;
+        let Tools { volumes, say, stop, .. } = &mut *self.tools;
         let mut partition = Partition::new(&mut *disk, run.first, run.sectors)?;
-        let made = volumes.make(&mut partition, &new, &mut |done, all| say(Step::Prepare, done, all));
+        // Making the volume is not given up half way: on a large disk it takes seconds.
+        let mut is_over = false;
+        let made = volumes.make(&mut partition, &new, &mut |done, all| {
+            is_over = is_over || stop();
+            say(Step::Prepare, done, all);
+        });
         made.map_err(|error| Why::To("/".into(), error))?;
+        if is_over {
+            return Err(Why::Stopped);
+        }
 
         let mut root = self.open(partition, false)?;
         let which = Which::of(&plan.version, plan.along);

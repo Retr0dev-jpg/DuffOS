@@ -6,6 +6,7 @@
 //! and, for the EFI partitions, by an implementation of FAT that has nothing to
 //! do with DuffOS.
 
+mod choices;
 mod cuts;
 mod disk;
 mod looks;

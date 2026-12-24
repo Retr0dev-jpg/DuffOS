@@ -310,7 +310,7 @@ impl<'a> Which<'a> {
 const PIECE: usize = 256 * 1024;
 
 /// The sum of a file, which `read` gives out piece by piece.
-fn sum_of(piece: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, FsError>) -> Result<Sum, FsError> {
+fn sum_of<E>(piece: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>) -> Result<Sum, E> {
     let mut sum = Sha256::new();
     let mut at = 0;
     loop {
@@ -320,6 +320,34 @@ fn sum_of(piece: &mut [u8], mut read: impl FnMut(u64, &mut [u8]) -> Result<usize
         }
         sum.update(&piece[..bytes]);
         at += bytes as u64;
+    }
+}
+
+/// How far a step is of which every file is a part, and whether it goes on.
+struct Progress<'a> {
+    step: Step,
+    /// Bytes of the files that are finished, and of all of them.
+    done: u64,
+    total: u64,
+    say: &'a mut dyn FnMut(Step, u64, u64),
+    stop: &'a mut dyn FnMut() -> bool,
+}
+
+impl Progress<'_> {
+    /// Asks whether to go on, and says how far it is: `at` bytes of a file that had
+    /// `size` when the files were counted. A file can take minutes, and can have grown
+    /// since then.
+    fn go_on(&mut self, at: u64, size: u64) -> Result<(), CopyError> {
+        if (self.stop)() {
+            return Err(CopyError::Stopped);
+        }
+        (self.say)(self.step, self.done + at.min(size), self.total);
+        Ok(())
+    }
+
+    fn finish(&mut self, size: u64) {
+        self.done += size;
+        (self.say)(self.step, self.done, self.total);
     }
 }
 
@@ -338,23 +366,21 @@ fn hand_over(source: &mut dyn Source, path: &str, target: &mut dyn FileSystem, n
 }
 
 /// Writes a file of the source as `new` and returns the sum of what was read.
-/// `stop` is asked before each piece of it.
+/// `go_on` hears how much of it is written, before each piece.
 fn copy_file(
     source: &mut dyn Source,
     item: &Item,
     target: &mut dyn FileSystem,
     new: &str,
     piece: &mut [u8],
-    stop: &mut dyn FnMut() -> bool,
+    go_on: &mut dyn FnMut(u64) -> Result<(), CopyError>,
 ) -> Result<Sum, CopyError> {
     let from = |error| CopyError::From(item.path.clone(), error);
     let to = |error| CopyError::To(item.path.clone(), error);
     let mut sum = Sha256::new();
     let mut at = 0;
     loop {
-        if stop() {
-            return Err(CopyError::Stopped);
-        }
+        go_on(at)?;
         let bytes = source.read(&item.path, at, piece).map_err(from)?;
         if bytes > 0 || at == 0 {
             let mode = if at == 0 { WriteMode::Replace } else { WriteMode::Append };
@@ -391,8 +417,8 @@ pub(crate) fn copy(
     let total = items.iter().map(|item| item.bytes).sum();
     let mut piece = vec![0; PIECE];
     let mut sums = Vec::new();
-    let mut done = 0;
     say(Step::Copy, 0, total);
+    let mut progress = Progress { step: Step::Copy, done: 0, total, say: &mut *say, stop: &mut *stop };
     for item in &items {
         if item.is_dir {
             let to = |error| CopyError::To(item.path.clone(), error);
@@ -400,29 +426,32 @@ pub(crate) fn copy(
             hand_over(source, &item.path, target, &item.path).map_err(to)?;
             continue;
         }
-        match copy_file(source, item, target, &item.path, &mut piece, stop) {
+        let copied = copy_file(source, item, target, &item.path, &mut piece, &mut |at| progress.go_on(at, item.bytes));
+        match copied {
             Ok(sum) => sums.push((item, sum)),
-            // People go on working while this runs, and have removed it.
-            Err(CopyError::From(path, FsError::NotFound)) if !is_in(&path, SYSTEM) => {}
+            // People go on working while this runs, and have removed it. Half of it may
+            // be there already.
+            Err(CopyError::From(path, FsError::NotFound)) if !is_in(&path, SYSTEM) => match target.remove(&path) {
+                Ok(()) | Err(FsError::NotFound) => {}
+                Err(error) => return Err(CopyError::To(path, error)),
+            },
             Err(error) => return Err(error),
         }
-        done += item.bytes;
-        say(Step::Copy, done, total);
+        progress.finish(item.bytes);
     }
     target.sync().map_err(|error| CopyError::To("/".into(), error))?;
 
-    done = 0;
     say(Step::Compare, 0, total);
+    let mut progress = Progress { step: Step::Compare, done: 0, total, say, stop };
     for (item, sum) in &sums {
-        if stop() {
-            return Err(CopyError::Stopped);
-        }
-        let found = sum_of(&mut piece, |at, into| target.read_at(&item.path, at, into));
-        if found.map_err(|error| CopyError::To(item.path.clone(), error))? != *sum {
+        let found = sum_of(&mut piece, |at, into| {
+            progress.go_on(at, item.bytes)?;
+            target.read_at(&item.path, at, into).map_err(|error| CopyError::To(item.path.clone(), error))
+        })?;
+        if found != *sum {
             return Err(CopyError::Differs(item.path.clone()));
         }
-        done += item.bytes;
-        say(Step::Compare, done, total);
+        progress.finish(item.bytes);
     }
     Ok(sums.len() as u64)
 }
@@ -530,7 +559,7 @@ pub(crate) fn renew(
         if found != Ok(wanted) {
             let new = [place, ".new"].concat();
             // A repair that was begun is finished.
-            if let Err(error) = copy_file(source, item, target, &new, &mut piece, &mut || false) {
+            if let Err(error) = copy_file(source, item, target, &new, &mut piece, &mut |_| Ok(())) {
                 // What is there of it takes room, and there may be none left.
                 let _ = target.remove(&new);
                 return Err(error);

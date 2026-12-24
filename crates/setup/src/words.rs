@@ -124,6 +124,8 @@ impl Part {
             (Kind::Efi(_), _) => said!("EFI partition"),
             (Kind::DuffOs(view), _) => Said::of(&System::DuffOs(view.version.clone())),
             (Kind::DuffOsSwap, _) => said!("room for memory"),
+            // Before what is in it: the mark of an older volume can still be there.
+            (Kind::LinuxPool, _) => said!("part of a RAID or LVM of Linux"),
             (Kind::Windows | Kind::WindowsReserved | Kind::Spread, _) | (_, Content::Ntfs) => said!("volume of Windows"),
             (Kind::Linux, _) => said!("volume of Linux"),
             // Every tool gives its partitions this name, whatever is in them.
