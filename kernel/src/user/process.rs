@@ -377,7 +377,7 @@ impl Process {
     /// Waits until no other thread of the program has the kernel keep something long for it: what
     /// goes into a file, or the file of a program that is started. That is many megabytes. If
     /// each thread could ask for as much at the same time, one program would get all the memory
-    /// of the computer that way, and for good: the heap of the kernel does not shrink.
+    /// of the computer that way.
     ///
     /// The turn lasts as long as the answer is kept. It comes before every other lock, and is
     /// refused to a program that has been ended meanwhile.
