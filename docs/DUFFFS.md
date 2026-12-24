@@ -461,7 +461,8 @@ after every change:
    use: by the volume itself, by extents, as extent blocks.
 5. Each node in use stands in exactly one place of a folder, that folder is its parent, and the hash
    there is that of its name. No place leads to a node that is free. The bits of the node map are 1
-   for exactly the nodes in use and node 0. No folder has more than `N / 510 + 1` blocks.
+   for exactly the nodes in use and node 0. No folder has more than `N / 510 + 1` blocks, and the
+   attic has one at least.
 6. The number of places taken in each folder block is right.
 7. From each node the parents lead to node 1, or to node 2 by way of something that is in the attic
    itself.

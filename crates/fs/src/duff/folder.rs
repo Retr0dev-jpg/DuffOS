@@ -71,7 +71,7 @@ impl<D: BlockDevice> Duff<D> {
             return Err(FsError::Corrupt("size of a folder"));
         }
         let contents = self.contents(change, folder)?;
-        Ok(contents.runs.iter().flat_map(|run| run.start..run.start + run.blocks).collect())
+        Ok(contents.each_block().collect())
     }
 
     /// One of them. It has to belong to this folder.

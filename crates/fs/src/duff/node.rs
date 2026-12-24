@@ -209,15 +209,28 @@ fn extent_blocks_for(runs: usize) -> usize {
 }
 
 impl Contents {
-    /// The contents that have these blocks, in this order. Of `extent_blocks` as
-    /// many are kept as it takes.
-    pub fn from_blocks(blocks: &[u32], extent_blocks: Vec<u32>) -> Self {
-        let mut contents = Self { runs: Vec::new(), extent_blocks };
-        for block in blocks {
-            contents.push(*block, 1);
+    /// What is left of the contents when only these of their blocks are kept, in
+    /// the order they are in. Extent blocks that are not needed any more are not
+    /// among them.
+    ///
+    /// If all of them are kept nothing changes at all. The list can have extents
+    /// that are neighbours: to make one of them could take one extent block less,
+    /// and whoever does not write the list anew still has it.
+    pub fn with_only(self, blocks: &[u32]) -> Self {
+        if blocks.len() == self.blocks() as usize {
+            return self;
         }
-        contents.truncate(blocks.len() as u32);
-        contents
+        let mut kept = Self { runs: Vec::new(), extent_blocks: self.extent_blocks };
+        for block in blocks {
+            kept.push(*block, 1);
+        }
+        kept.truncate(blocks.len() as u32);
+        kept
+    }
+
+    /// All blocks, in their order.
+    pub fn each_block(&self) -> impl Iterator<Item = u32> + '_ {
+        self.runs.iter().flat_map(|run| run.start..run.start + run.blocks)
     }
 
     /// How many blocks there are.

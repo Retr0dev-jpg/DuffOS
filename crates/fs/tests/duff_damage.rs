@@ -580,6 +580,69 @@ fn a_block_that_says_whose_it_is_stays_there() {
     assert_eq!(counts(&case.repaired()), [0; 4]);
 }
 
+/// Two extents of a list can be neighbours on the disk. The driver makes one of
+/// them, but another writer need not. Then a folder has an extent block that it
+/// would not have if a repair made one of them.
+#[test]
+fn a_folder_keeps_extents_that_are_neighbours() {
+    // So many blocks that a folder can have fifteen.
+    let mut volume = new_volume(29_000);
+    volume.create_dir("/wide").unwrap();
+    for (path, bytes) in [("/wide/file", 5000), ("/one", 9000), ("/two", 9000)] {
+        volume.write(path, &vec![bytes as u8; bytes], REPLACE).unwrap();
+    }
+    let mut raw = unmount(volume);
+    let number = raw.numbers()["/wide"];
+    let own = extents_of(&raw, number).0[0].0;
+    let first = 28_000;
+    let copy = raw.block(own).to_vec();
+    for index in 0..15 {
+        raw.change_block(first + index, |block| {
+            block.copy_from_slice(&copy);
+            if index > 0 {
+                block[12..].fill(0);
+            }
+        });
+    }
+    raw.change_block(first + 15, |block| {
+        block[4..8].copy_from_slice(b"DEXT");
+        [(8, number), (20, 1), (24, first + 14), (28, 1)].into_iter().for_each(|(at, value)| put_u32(block, at, value));
+    });
+    raw.change_node(number, |node| {
+        put_u32(node, SIZE, 15 * BLOCK as u32);
+        put_u32(node, 48, first + 15);
+        (node[EXTENTS], node[EXTENTS_HERE]) = (15, 14);
+        for index in 0..14 {
+            put_u32(node, FIRST_EXTENT + index * 8, first + index as u32);
+            put_u32(node, FIRST_EXTENT + index * 8 + 4, 1);
+        }
+    });
+    raw.change_block(raw.field(36), |map| {
+        map[16 + own as usize / 8] &= !(1 << (own % 8));
+        map[16 + first as usize / 8..][..2].fill(0xFF);
+    });
+    check_image(&raw.bytes).unwrap();
+    assert_eq!(checked(&mut mount(&raw), false).unwrap().damage, None);
+
+    let mut case = Case::new(&raw);
+    case.change("/wide", |node| node[MODE + 1] = 1);
+    assert_eq!(counts(&case.repaired()), [0; 4]);
+    // The folder has nothing to do with the damage.
+    let mut case = Case::new(&raw);
+    let start = case.start("/one");
+    case.change("/two", |node| {
+        put_u32(node, FIRST_EXTENT, start);
+        node[CHANGED] -= 1;
+    });
+    case.cut("/two", 0);
+    assert_eq!(counts(&case.repaired()), [1, 0, 0, 0]);
+    // It has one block more, which belongs to somebody else.
+    let mut case = Case::new(&raw);
+    let start = case.start("/one");
+    case.change("/wide", |node| put_u32(node, FIRST_EXTENT + 8 * 5, start));
+    assert_eq!(counts(&case.repaired()), [0; 4]);
+}
+
 #[test]
 fn folders_in_circles_come_back() {
     let base = volume_with_everything();

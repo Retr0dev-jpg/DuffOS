@@ -12,7 +12,7 @@ use super::super::layout::{
     ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, MAP_BITS, MAP_HEAD, ROOT, empty_block,
 };
 use super::super::maps::{BLOCKS, NODES, fill};
-use super::super::node::{ALL_RIGHTS, Contents, Found, Kind, Node};
+use super::super::node::{ALL_RIGHTS, Found, Kind, Node};
 use super::super::store::{Change, Part, map_block};
 use super::super::{Duff, journal};
 use super::Progress;
@@ -181,6 +181,7 @@ impl<D: BlockDevice> Duff<D> {
         let (contents, _) = self.contents_until_wrong(&work.change, &node)?;
         let mut blocks = self.folder_blocks_kept(survey, &work.change, number, &contents)?;
         let mut is_changed = thing.is_wrong || thing.is_new || blocks.len() != contents.blocks() as usize;
+        let mut kept = contents.with_only(&blocks);
 
         // What is in its blocks, and what is wrong with them.
         let wanted = survey.entries_of(number);
@@ -259,6 +260,7 @@ impl<D: BlockDevice> Duff<D> {
                 let block = survey.allocate(&layout)?;
                 images.insert(block, empty_folder_block(number));
                 blocks.push(block);
+                kept.push(block, 1);
                 taken.push(0);
                 is_changed = true;
             }
@@ -279,14 +281,15 @@ impl<D: BlockDevice> Duff<D> {
         if number == ATTIC && blocks.is_empty() {
             // It has one always, so that something can be removed from a volume
             // that is full.
+            survey.note("size of a folder");
             let block = survey.allocate(&layout)?;
             images.insert(block, empty_folder_block(number));
             blocks.push(block);
+            kept.push(block, 1);
             is_changed = true;
         }
 
         if is_changed || thing.is_moved || survey.names.contains_key(&number) {
-            let mut kept = Contents::from_blocks(&blocks, contents.extent_blocks);
             for _ in 0..kept.missing_extent_blocks() {
                 kept.extent_blocks.push(survey.allocate(&layout)?);
             }

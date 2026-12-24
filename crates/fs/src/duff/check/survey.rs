@@ -327,7 +327,11 @@ impl<D: BlockDevice> Duff<D> {
 
     fn claim_contents(&self, survey: &mut Survey, node: &Node, mut contents: Contents) {
         if node.is_folder() {
-            contents.truncate(contents.blocks().min(most_blocks(self.store.layout.nodes)));
+            // As in [`Self::contents_kept`]: nobody knows yet of a block that two
+            // have.
+            let most = most_blocks(self.store.layout.nodes) as usize;
+            let blocks: Vec<u32> = contents.each_block().take(most).collect();
+            contents = contents.with_only(&blocks);
         }
         contents.runs.iter().for_each(|run| survey.claim(run.start, run.blocks));
         contents.extent_blocks.iter().for_each(|block| survey.claim(*block, 1));
@@ -478,7 +482,7 @@ impl<D: BlockDevice> Duff<D> {
     ) -> Result<Vec<u32>, FsError> {
         let most = most_blocks(self.store.layout.nodes) as usize;
         let mut kept = Vec::new();
-        for block in contents.runs.iter().flat_map(|run| run.start..run.start + run.blocks).take(most) {
+        for block in contents.each_block().take(most) {
             if survey.shared.contains(block) {
                 match self.folder_block(change, folder, block) {
                     Ok(_) if !kept.contains(&block) => {}
@@ -496,7 +500,7 @@ impl<D: BlockDevice> Duff<D> {
         let (mut contents, _) = self.contents_until_wrong(change, node)?;
         if node.is_folder() {
             let blocks = self.folder_blocks_kept(survey, change, node.number, &contents)?;
-            contents = Contents::from_blocks(&blocks, contents.extent_blocks);
+            contents = contents.with_only(&blocks);
         } else if let Some(kept) = survey.kept.get(&node.number) {
             contents.truncate(*kept);
         }
