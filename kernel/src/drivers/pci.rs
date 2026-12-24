@@ -20,7 +20,7 @@ use duffos_kcore::e1000::VENDOR_INTEL;
 use duffos_kcore::nvme;
 use duffos_kcore::pci::{self as layout, Bar, Kept, Message, Msi, MsiX, reg};
 
-use crate::arch::port::{inl, outl};
+use crate::arch::port::{inb, inl, inw, outb, outl, outw};
 use crate::mm::mmio::MmioRegion;
 use crate::sync::{InitCell, SpinLock};
 use crate::time;
@@ -91,6 +91,45 @@ impl Location {
         unsafe {
             outl(CONFIG_ADDRESS, self.config_address(offset));
             outl(CONFIG_DATA, value);
+        }
+    }
+}
+
+/// Reads `bytes` bytes, 1, 2 or 4, of the configuration of a function in one go,
+/// from `offset` on, which is a multiple of that. For the tables of the firmware:
+/// they know registers of the chipset that no driver here does.
+pub fn config_read(location: Location, offset: u8, bytes: u8) -> u32 {
+    let _guard = CONFIG_PORTS.lock();
+    let port = CONFIG_DATA + u16::from(offset & 3);
+    // SAFETY: the standard ports, as in `read32`; the device answers for the bytes
+    // it is asked for.
+    unsafe {
+        outl(CONFIG_ADDRESS, location.config_address(offset));
+        match bytes {
+            1 => u32::from(inb(port)),
+            2 => u32::from(inw(port & !1)),
+            _ => inl(CONFIG_DATA),
+        }
+    }
+}
+
+/// Writes 1, 2 or 4 bytes in the same way.
+///
+/// # Safety
+///
+/// As for [`Location::write32`].
+pub unsafe fn config_write(location: Location, offset: u8, bytes: u8, value: u32) {
+    let _guard = CONFIG_PORTS.lock();
+    let port = CONFIG_DATA + u16::from(offset & 3);
+    // SAFETY: standard configuration ports; the value is the caller's
+    // responsibility. The bytes beside it are not touched: in some registers a one
+    // that is written back does something.
+    unsafe {
+        outl(CONFIG_ADDRESS, location.config_address(offset));
+        match bytes {
+            1 => outb(port, value as u8),
+            2 => outw(port & !1, value as u16),
+            _ => outl(CONFIG_DATA, value),
         }
     }
 }
@@ -247,10 +286,7 @@ impl Device {
         let Some(here) = layout::link_control(self.reader()) else {
             return false;
         };
-        let bus = self.location.bus;
-        // A bridge that the firmware did not set up says something else.
-        let is_above = |port: &&Device| port.secondary_bus == Some(bus) && port.location.bus < bus;
-        let port = devices().iter().find(is_above);
+        let port = bridges_before(self.location).next();
         let there = port.and_then(|port| Some((port, layout::link_control_of_port(port.reader())?)));
         let could_sleep = self.wake_end_of_link(here);
         there.is_some_and(|(port, offset)| port.wake_end_of_link(offset)) || could_sleep
@@ -499,6 +535,18 @@ pub fn enumerate() -> Result<&'static [Device], PciError> {
 /// The devices found by [`enumerate`]; empty before it has run.
 pub fn devices() -> &'static [Device] {
     DEVICES.get().map_or(&[], Vec::as_slice)
+}
+
+/// The bridges that a device is behind, from the one next to it on. The bus behind a
+/// bridge has a higher number than the one it is on; a bridge that the firmware did
+/// not set up says otherwise and leads nowhere.
+pub fn bridges_before(location: Location) -> impl Iterator<Item = &'static Device> {
+    let mut bus = location.bus;
+    core::iter::from_fn(move || {
+        let bridge = devices().iter().find(|device| device.secondary_bus == Some(bus) && device.location.bus < bus)?;
+        bus = bridge.location.bus;
+        Some(bridge)
+    })
 }
 
 /// The device at `location`, if [`enumerate`] has found one there.

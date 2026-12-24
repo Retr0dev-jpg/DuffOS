@@ -64,7 +64,8 @@ fn get(index: u8) -> u8 {
 
 /// Writes one. The caller holds [`CMOS_PORTS`].
 fn put(index: u8, value: u8) {
-    // SAFETY: as above; the callers write to the registers of the clock only.
+    // SAFETY: as above; the callers write to the registers of the clock, or what
+    // the firmware keeps in the bytes behind them.
     unsafe {
         outb(CMOS_INDEX, index & 0x7F);
         outb(CMOS_DATA, value);
@@ -91,6 +92,30 @@ fn read_raw(century_register: u8) -> Raw {
         read_register(REG_YEAR),
         if century_register != 0 { read_register(century_register) } else { 0 },
     ]
+}
+
+/// The first byte that is not one of the clock's own: up to there are the time, the
+/// alarm and its four registers.
+const FIRST_FREE: u8 = 0x0E;
+
+/// Reads one of the bytes that the clock keeps with its battery, for the tables of
+/// the firmware. There are 128 of them; `None` for one behind the last.
+pub fn cmos_read(index: u64) -> Option<u8> {
+    let index = u8::try_from(index).ok().filter(|&index| index <= 0x7F)?;
+    Some(read_register(index))
+}
+
+/// Writes one of them. `false`, and nothing done, if it is one that the clock or the
+/// year is in: that is the business of [`set`].
+pub fn cmos_write(index: u64, value: u8) -> bool {
+    let free = FIRST_FREE..=0x7F;
+    let century = CENTURY_REGISTER.load(Ordering::Relaxed);
+    let Some(index) = u8::try_from(index).ok().filter(|index| free.contains(index) && *index != century) else {
+        return false;
+    };
+    let _guard = CMOS_PORTS.lock();
+    put(index, value);
+    true
 }
 
 /// Tells the driver where the century is kept and reads the clock for the

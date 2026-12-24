@@ -5,7 +5,7 @@ use core::ptr::{read_volatile, write_volatile};
 use super::paging::{self, MapError};
 
 /// What a register of a device can be read and written as: a number of 8,
-/// 16 or 32 bits.
+/// 16, 32 or 64 bits.
 ///
 /// # Safety
 ///
@@ -18,6 +18,8 @@ unsafe impl Register for u8 {}
 unsafe impl Register for u16 {}
 // SAFETY: as above.
 unsafe impl Register for u32 {}
+// SAFETY: as above.
+unsafe impl Register for u64 {}
 
 /// A block of device registers mapped into the kernel's address space.
 ///
@@ -41,6 +43,19 @@ impl MmioRegion {
     pub unsafe fn map(phys: u64, len: usize) -> Result<Self, MapError> {
         let base = paging::map_mmio(phys, len as u64)?;
         Ok(Self { base, len })
+    }
+
+    /// Memory of the firmware instead of registers, where the kernel has it
+    /// already: cached like all memory, which is how the firmware uses it too.
+    /// `None` if it is not mapped.
+    ///
+    /// # Safety
+    ///
+    /// Nothing in the kernel may have a reference to this memory that is written
+    /// to here; and what a write does to the firmware is the responsibility of
+    /// the caller.
+    pub unsafe fn memory(phys: u64, len: usize) -> Option<Self> {
+        paging::is_identity_mapped(phys, len as u64).then_some(Self { base: phys, len })
     }
 
     /// A part of this block, for example the registers of one port.

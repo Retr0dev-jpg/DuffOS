@@ -180,6 +180,11 @@ pub fn init(firmware_map: &MemoryMapOwned) -> Option<&'static PhysicalMemoryMap>
     MAP.get()
 }
 
+/// The map, once [`init`] has copied it.
+pub fn get() -> Option<&'static PhysicalMemoryMap> {
+    MAP.get()
+}
+
 /// The page of the first megabyte that is kept for processors to begin in, the
 /// others at the start and all of them after a sleep. `None` if this machine has
 /// none to spare. The frame allocator leaves the first megabyte alone, so the

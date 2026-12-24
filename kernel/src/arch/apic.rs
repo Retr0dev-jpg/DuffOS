@@ -129,6 +129,12 @@ fn write(register: u32, value: u32) {
     }
 }
 
+/// Where the registers of the local APIC are in memory, or would be if it were not
+/// in x2APIC mode. Zero before [`init`].
+pub fn address() -> u64 {
+    BASE_MSR.load(Ordering::Acquire) & APIC_BASE_ADDRESS
+}
+
 /// Enables the local APIC of the boot CPU with all local interrupt sources
 /// masked except the error interrupt and the NMI line.
 pub fn init() -> Result<ApicReport, ApicError> {
