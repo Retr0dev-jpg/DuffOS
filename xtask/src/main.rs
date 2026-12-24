@@ -13,6 +13,8 @@
 //! cargo xtask dist             build everything and collect the files of a release
 //! cargo xtask volume <what>    make, read, change, check or repair a volume
 //! cargo xtask words            say which texts have no translation
+//! cargo xtask keygen <file>    make a key that packages are signed with
+//! cargo xtask sign <file>...   sign packages, and a catalogue of programs
 //! cargo xtask acpi-tables      make the ACPI tables of the tests anew
 //! ```
 //!
@@ -34,6 +36,7 @@ mod programs;
 mod qemu;
 mod scenarios;
 mod script;
+mod signing;
 mod sound;
 mod usblab;
 mod vmware;
@@ -150,6 +153,13 @@ COMMANDS:
     words                Say which texts of the system and its programs have no translation
                          in one of the languages in the folders `languages`, and what
                          is wrong in the files there. Builds nothing
+    keygen <file>        Make a key that packages, updates and the catalogue are signed with:
+                         a file with its secret half, which the passphrase opens that is
+                         asked for, and the line for crates/pack/src/keys.rs with the
+                         public half. The file cannot be in a folder that Git keeps
+    sign <file>...       Sign packages (.duff), which have the signature inside, and a
+                         catalogue of programs, which has it in a file beside it (.sig).
+                         Those that are there stay
     acpi-tables          Compile the ACPI tables of the tests (tests/acpi) and write down
                          what another interpreter answers about them. Needs iasl and
                          acpiexec of ACPICA; the tests need neither. Builds nothing
@@ -207,6 +217,11 @@ OPTIONS for volume:
     --label <name>       For make: what the volume is called (default: DUFFOS)
     --from <folder>      For make: put everything in this folder on the volume
 
+OPTIONS for sign:
+    --key <file>         The file of the key, as keygen has made it (default: the one that
+                         DUFFOS_SIGNING_KEY names). tests/keys/test-maker.key is for tests:
+                         everybody has it, and only a test build of DuffOS believes it
+
 OPTIONS for acpi-tables:
     --check              Change nothing, and say what is not as it would be made. What
                          a program is needed for that is not here is not looked at
@@ -229,6 +244,7 @@ ENVIRONMENT:
     DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
+    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs with
     IASL, ACPIEXEC       Paths to the compiler and the interpreter of ACPICA
 ";
 
@@ -595,6 +611,19 @@ fn run() -> Result<()> {
         "words" => {
             reject_leftovers(&args)?;
             words::run(&paths)?;
+        }
+        "keygen" => {
+            if args.is_empty() {
+                return Err("keygen needs the name of the file for the secret half of the key".into());
+            }
+            let file = PathBuf::from(args.remove(0));
+            reject_leftovers(&args)?;
+            signing::keygen(&paths.root, &file)?;
+        }
+        "sign" => {
+            let key = take_option(&mut args, "--key")?.map(PathBuf::from);
+            let files: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
+            signing::sign(&files, key)?;
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }

@@ -40,8 +40,13 @@ noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = 
     "unicode-latin-extended-a",
     "unicode-specials",
 ] }
-# Makes the package of a program that goes on the volume as one.
-duffos-pack = { path = "../crates/pack", features = ["std"] }
+# Makes the package of a program that goes on the volume as one, and signs
+# packages.
+duffos-pack = { path = "../crates/pack", features = ["std", "sign"] }
+# The file that the secret half of a signing key is kept in.
+duffos-secrets = { path = "../crates/secrets" }
+# Reads a catalogue before it is signed, the way DuffOS will.
+duffos-catalogue = { path = "../crates/catalogue" }
 # The icons of a new desktop, which go on the volume as files.
 duffos-desk = { path = "../crates/desk" }
 # Installs the system onto the disks of the scenarios that start with the boot
