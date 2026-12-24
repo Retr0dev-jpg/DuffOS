@@ -397,16 +397,40 @@ pub fn needs_bytes(head: &Head, cluster_bytes: u32) -> u64 {
     needs.saturating_add(RESERVE_BYTES)
 }
 
-/// Holds the program of a package against what the package says of it.
+/// A part of a package: where it begins, and its bytes.
 #[cfg(any(test, feature = "signatures"))]
-fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> Result<(), Refusal> {
+type Part = (u64, Vec<u8>);
+
+/// Whether what was read at `offset` is the same as in all the parts, as far as they
+/// lie there.
+#[cfg(any(test, feature = "signatures"))]
+fn agrees(parts: &[Part], offset: u64, bytes: &[u8]) -> bool {
+    parts.iter().all(|(start, part)| {
+        let from = offset.max(*start);
+        let to = (offset + bytes.len() as u64).min(start + part.len() as u64);
+        from >= to || bytes[(from - offset) as usize..(to - offset) as usize] == part[(from - start) as usize..(to - start) as usize]
+    })
+}
+
+/// Holds the program of a package against what the package says of it. What was read
+/// for it comes to `parts`.
+#[cfg(any(test, feature = "signatures"))]
+fn check_program(
+    head: &Head,
+    read: &mut impl FnMut(u64, &mut [u8]) -> bool,
+    parts: &mut Vec<Part>,
+) -> Result<(), Refusal> {
     use duffos_exe::NoteError;
 
     let file = head.program();
     let (offset, size) = (file.offset, file.size);
     // Reads inside the file of the program, and nowhere else.
     let inside = |at: u64, into: &mut [u8]| {
-        at.checked_add(into.len() as u64).is_some_and(|end| end <= size) && read(offset + at, into)
+        let done = at.checked_add(into.len() as u64).is_some_and(|end| end <= size) && read(offset + at, into);
+        if done {
+            parts.push((offset + at, into.to_vec()));
+        }
+        done
     };
     let mut room = alloc::vec![0u8; duffos_exe::MAX_NOTE_BYTES];
     let note = duffos_exe::read_note(size, inside, &mut room).map_err(|error| match error {
@@ -451,6 +475,30 @@ fn check_program(head: &Head, read: &mut impl FnMut(u64, &mut [u8]) -> bool) -> 
     Ok(())
 }
 
+/// Whether a folder is free, or the one of the version that is replaced.
+fn is_free(system: &mut impl System, folder: &str, replaces: Option<&Installed>) -> Result<(), Refusal> {
+    let own = replaces.is_some_and(|old| old.folder.eq_ignore_ascii_case(folder));
+    match own || system.find(folder).map_err(Refusal::System)?.is_none() {
+        true => Ok(()),
+        false => Err(Refusal::FolderTaken(String::from(folder))),
+    }
+}
+
+/// Whether the system is as [`check`] has found it. The user may have taken long to
+/// answer: what is installed now is what the package was held against, or nobody has
+/// asked whose it is, and undoing an installation is only safe where the folder and the
+/// journal were its own.
+fn is_as_checked(system: &mut impl System, head: &Head, plan: &Plan) -> Result<(), Failure> {
+    let refused = |refusal: Refusal| Said::of(&refusal);
+    if system.find(JOURNAL)?.is_some() {
+        return Err(refused(Refusal::Busy));
+    }
+    if installed_one(system, &head.description.id) != plan.replaces {
+        return Err(said!("Another program was installed or taken off meanwhile"));
+    }
+    is_free(system, &plan.folder, plan.replaces.as_ref()).map_err(refused)
+}
+
 /// Reads a package and says whether it can be installed, without changing
 /// anything. `len` is the length of the file; `read` fills the slice it is
 /// given with the bytes of the file from an offset on, and returns `false`
@@ -469,12 +517,25 @@ pub fn check(
 
     let head = read_head(len, &mut read).map_err(Refusal::Package)?;
     let mut maker = keys.maker(Kind::Package, &head.sum, &head.signatures).map_err(|_| Refusal::WrongSignature)?;
+    // The program is looked at first and its verdict comes last: what it was read from
+    // has to be the file with the sum, and the package can change between two readings.
+    let mut parts = Vec::new();
+    let program = check_program(&head, &mut read, &mut parts);
     let mut room = alloc::vec![0u8; PIECE_BYTES];
     for file in &head.files {
-        check_sum(file, &mut read, &mut room).map_err(Refusal::Package)?;
+        let mut is_same = true;
+        let same_read = |offset, into: &mut [u8]| {
+            let done = read(offset, into);
+            is_same &= !done || agrees(&parts, offset, into);
+            done
+        };
+        check_sum(file, same_read, &mut room).map_err(Refusal::Package)?;
+        if !is_same {
+            return Err(Refusal::Package(PackError::FileSum { name: file.name.clone() }));
+        }
     }
     drop(room);
-    check_program(&head, &mut read)?;
+    program?;
     let description = &head.description;
     if programs::of_the_system(&description.id).is_some() {
         return Err(Refusal::OfTheSystem(description.id.clone()));
@@ -501,11 +562,7 @@ pub fn check(
             maker: old.map(|old| keys.holder(Kind::Package, &old)),
         })?;
     }
-    // The folder is free, or it is the one of the version that is replaced.
-    let own = replaces.as_ref().is_some_and(|old| old.folder.eq_ignore_ascii_case(&folder));
-    if !own && system.find(&folder).map_err(Refusal::System)?.is_some() {
-        return Err(Refusal::FolderTaken(folder));
-    }
+    is_free(system, &folder, replaces.as_ref())?;
     let room = system.room().map_err(Refusal::System)?;
     let needs = needs_bytes(&head, room.cluster_bytes);
     if needs > room.free_bytes {
@@ -783,16 +840,12 @@ pub fn install(
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
     mut progress: impl FnMut(&str, u64),
 ) -> Result<(), InstallError> {
+    is_as_checked(system, head, plan).map_err(InstallError::Undone)?;
     // Before the journal is there, nothing has to be undone. What lies in
     // the working folders now is left over from earlier and belongs to
     // nothing: it goes, so that whatever is there later is this
     // installation's.
     let prepared = (|| {
-        // The user may have taken long to answer. What is installed now is what the
-        // package was held against, or nobody has asked whose it is.
-        if installed_one(system, &head.description.id) != plan.replaces {
-            return Err(said!("Another program was installed or taken off meanwhile"));
-        }
         for folder in [APPS, WORK, NEW, OLD] {
             ensure_folder(system, folder)?;
         }

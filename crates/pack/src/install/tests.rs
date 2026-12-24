@@ -1185,3 +1185,72 @@ fn another_package_in_the_place_of_the_one_that_was_checked_is_not_installed() {
     assert_eq!(error.to_string(), "The package changed while it was read (docs/notes.txt). Nothing was changed");
     assert!(fake.registry.is_empty());
 }
+
+/// What the program in a package says about itself is read apart from its sum. It has to
+/// be the same file both times: otherwise a program is judged by what another one says.
+#[test]
+fn what_is_read_of_a_program_belongs_to_the_file_with_its_sum() {
+    let good = program("clock", "Clock", "1.0.0", true);
+    let posing = program("chess", "Clock", "1.0.0", true);
+    assert_eq!(good.len(), posing.len());
+    let package = signed(build(&description("clock", "Clock", "1.0.0"), &[("clock.app", posing.as_slice())]).unwrap(), &[&EVE]);
+    let fake = Fake::new();
+    let said = refused(&fake, &package, |refusal| matches!(refusal, Refusal::Program(_)));
+    assert_eq!(said, "the program in it cannot be used: it says that its id is \"chess\", and the package says \"clock\"");
+    // Somebody writes to the file while it is read: at one reading, or from one on,
+    // there is the good program in it.
+    let place = package.len() - posing.len();
+    let mut honest = package.clone();
+    honest[place..].copy_from_slice(&good);
+    for from in 0..40 {
+        for last in [from, usize::MAX] {
+            let mut reads = 0;
+            let read = |offset, into: &mut [u8]| {
+                let now = if (from..=last).contains(&reads) { &honest } else { &package };
+                reads += 1;
+                reader(now)(offset, into)
+            };
+            assert!(check(&mut fake.clone(), package.len() as u64, read).is_err(), "the good one from {from} to {last}");
+        }
+    }
+}
+
+/// The folder was free when the package was checked. By the time the user has answered it
+/// may be somebody else's, and an installation that fails there would take it for its own.
+#[test]
+fn a_folder_that_was_taken_meanwhile_stays_whose_it_is() {
+    let ours = clock_1();
+    let mut fake = Fake::new();
+    let (head, plan) = check(&mut fake, ours.len() as u64, reader(&ours)).unwrap();
+    put_on(&mut fake, &package("other-clock", "Clock", "3.0.0", &[])).unwrap();
+    let before = fake.clone();
+    let error = install(&mut fake, &head, &plan, reader(&ours), |_, _| {}).unwrap_err();
+    assert_eq!(error.to_string(), "/Apps/Clock is there already and belongs to something else. Nothing was changed");
+    assert_eq!(fake.state(), before.state());
+}
+
+/// Another program may have begun an installation meanwhile. Its journal is what undoes it.
+#[test]
+fn an_installation_that_was_begun_meanwhile_is_left_alone() {
+    let ours = clock_1();
+    let mut fake = Fake::new();
+    let (head, plan) = check(&mut fake, ours.len() as u64, reader(&ours)).unwrap();
+    // One that is cut off in the middle of its files.
+    let theirs = package("chess", "Chess", "1.0.0", &[("notes.txt", b"words")]);
+    let mut done = fake.clone();
+    put_on(&mut done, &theirs).unwrap();
+    let steps = fake.steps;
+    fake.cut = (steps..done.steps).find(|cut| {
+        let mut cut_off = fake.clone();
+        cut_off.cut = Some(*cut);
+        put_on(&mut cut_off, &theirs).is_err() && cut_off.file(&format!("{NEW}/Chess/notes.txt")).is_some()
+    });
+    put_on(&mut fake, &theirs).unwrap_err();
+    fake.cut = None;
+    assert!(fake.file(JOURNAL).is_some());
+    let nodes = fake.nodes.clone();
+    let error = install(&mut fake, &head, &plan, reader(&ours), |_, _| {}).unwrap_err();
+    assert_eq!(error.to_string(), "another installation has not ended yet. Nothing was changed");
+    assert_eq!(fake.nodes, nodes);
+    assert!(matches!(recover(&mut fake), Ok(Recovered::Undone { id, .. }) if id == "chess"));
+}
