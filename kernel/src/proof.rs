@@ -164,8 +164,14 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<(), FsError> {
             return Ok(());
         }
     };
-    if !record.started_well(VERSION, boot::safe_mode()) {
-        log_info!("The boot record ({place}) stays as it is: this start says nothing about the usual one");
+    let is_safe = boot::safe_mode();
+    let is_usual = !is_safe && record.current().is_some_and(|current| current.eq_ignore_ascii_case(VERSION));
+    if !record.started_well(VERSION, is_safe) {
+        if is_usual {
+            log_ok!("This start counts as good (nothing to write into the boot record on {place})");
+        } else {
+            log_info!("The boot record ({place}) stays as it is: this start says nothing about the usual one");
+        }
         return Ok(());
     }
     volume::write_record(volume, &record)?;
