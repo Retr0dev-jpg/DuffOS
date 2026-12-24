@@ -30,6 +30,7 @@
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
 //! | [`sound`] | what the machine plays its sound on | listening to what it has played |
+//! | [`memory`] | | what lies in the memory |
 //! | [`expect`] | | what the system says and shows, waiting, the end |
 //!
 //! An area adds an option or a step in its file: a function, and a line in
@@ -57,6 +58,7 @@ mod disk;
 mod expect;
 mod firmware;
 mod input;
+mod memory;
 mod network;
 mod options;
 mod sound;
@@ -93,6 +95,7 @@ const AREAS: &[&Area] = &[
     &network::AREA,
     &usb_lab::AREA,
     &sound::AREA,
+    &memory::AREA,
     &expect::AREA,
 ];
 
@@ -472,6 +475,7 @@ mod tests {
         include_str!("network.rs"),
         include_str!("usb_lab.rs"),
         include_str!("sound.rs"),
+        include_str!("memory.rs"),
         include_str!("expect.rs"),
     ];
 

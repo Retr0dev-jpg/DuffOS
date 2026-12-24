@@ -324,6 +324,11 @@ impl SerialLog {
         Self { file, cursor: 0, before_action: 0, waited: true }
     }
 
+    /// A file with this name in the folder of the machine, beside the log.
+    pub(super) fn beside(&self, name: &str) -> PathBuf {
+        self.file.with_file_name(name)
+    }
+
     /// The script is about to do something to the machine: press a key,
     /// pull a cable.
     pub(super) fn action(&mut self) {
@@ -429,7 +434,7 @@ fn wait_pixel(runner: &mut Runner, words: &Words) -> Result<()> {
     let (x, y): (usize, usize) = (words.number(0)?, words.number(1)?);
     let wanted = words.text(2)?;
     let deadline = Instant::now() + runner.time_to_wait(words, 3, 10)?;
-    let file = runner.log.file.with_file_name("screen.ppm");
+    let file = runner.log.beside("screen.ppm");
     loop {
         runner.qmp.pixels(&file.display().to_string())?;
         let picture = fs::read(&file)?;
