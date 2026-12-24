@@ -354,6 +354,7 @@ Settings
   System                  whether a stick is opened when it is plugged
                           in; a click on what the system says then shows
                           what is on it (see shell.txt)
+  Users                   who uses the computer: see "Users" below
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
@@ -366,6 +367,34 @@ Settings
   reg set system/mouse/left-handed = yes
                           the two buttons change places, for a mouse in
                           the left hand
+
+Users
+
+  A new computer is used without accounts: everyone who switches it on
+  can use everything on it. "Create a user..." on the page "Users" of
+  Settings changes that. The first user is an administrator and gets the
+  files that are there; everybody else gets files, settings and a desktop
+  of their own. Before the desktop comes the system asks who uses the
+  computer, and for the password. After three wrong ones it takes longer
+  and longer until the next can be tried.
+
+  Name, Picture           everybody changes the own ones
+  Password                the system asks for it, in a panel over
+                          everything else; an empty one is none
+  Administrator           may change the computer: users, programs, the
+                          size of the screen, the network
+  Remove                  the files go to the administrator who allows
+                          it, or are deleted. With the last user the
+                          computer is used without accounts again, and
+                          the files stay
+  Lock after              how long nobody has to touch the keyboard and
+                          the mouse until the screen locks by itself
+  Lock now, Sign out      also in the Menu; System+L locks. Whoever is
+                          signed out has no programs that run any more
+
+  A password keeps others out of the running system. It does not keep
+  anybody out of the disk, who starts the computer from another medium
+  or takes the disk out.
 
 Task Manager
 
@@ -428,6 +457,7 @@ Keyboard
                           from before, then the window is put away
   system key and D        the desktop, like Ctrl+Alt+D
   system key and N        the list of the notifications
+  system key and L        lock the screen, on a computer with users
   system key and the      the next layout of the keyboard, if you have
   space bar               chosen more than one in Settings
   Ctrl+Esc                open the Menu

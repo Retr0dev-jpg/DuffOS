@@ -233,9 +233,9 @@
 "Lock" = "Blocca"
 "Sign out" = "Esci dall'account"
 "nobody is signed in" = "nessuno ha eseguito l'accesso"
-"somebody who is signed in cannot be removed" = "chi ha eseguito l'accesso non si può eliminare"
+"somebody who is signed in cannot be removed" = "chi ha eseguito l'accesso non si può rimuovere"
 # What an administrator is asked for.
 "Create the user {name}" = "Creare l'utente {name}"
 "Change the user {name}" = "Modificare l'utente {name}"
-"Remove the user {name}" = "Eliminare l'utente {name}"
+"Remove the user {name}" = "Rimuovere l'utente {name}"
 "Give the user {name} another password" = "Dare un'altra password all'utente {name}"
