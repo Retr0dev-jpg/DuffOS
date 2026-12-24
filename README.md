@@ -1343,8 +1343,9 @@ it. The file gets its name when all of it is on the disk: a printing that is
 stopped, or for which the disk has no room, leaves nothing behind, and a file
 of that name stays as it was.
 
-What is written is a picture of each page, 300 dots to an inch. So a page takes
-about 0.8 MB, and in the file no text can be searched or marked.
+What is written is a picture of each page, 300 dots to an inch. So a page of
+text takes about 0.8 MB, one full of colours up to 26, and in the file no text
+can be searched or marked.
 
 **Command Prompt**
 
@@ -2578,13 +2579,14 @@ and have no package.
 
 What both sides share is here: the contract of the system calls (`crates/abi`),
 the reader of the executable format (`crates/exe`), the drawing code
-(`crates/gfx`), the registry, package, desktop, network and language crates,
-and the SDK (`sdk/`), which is the programs' half of every system call and
-changes together with the kernel's half. `crates/shell`, `crates/explorer`,
-`crates/text`, `crates/calc`, `crates/archive`, `crates/picture`,
-`crates/print`, `crates/fetch` and `crates/tls` are used by the programs alone;
-the kernel does not depend on them. What draws the pages of a PDF document is
-in the folder of the programs (`pdf/`).
+(`crates/gfx`), the registry, package, desktop, network and language crates, and
+the SDK (`sdk/`), which is the programs' half of every system call and changes
+together with the kernel's half. `crates/shell`, `crates/calc`,
+`crates/archive`, `crates/picture`, `crates/print`, `crates/fetch` and
+`crates/tls` are used by the programs alone; the kernel does not depend on them,
+and `crates/explorer` and `crates/text` it has only by way of the desktop and
+drawing crates. What draws the pages of a PDF document is in the folder of the
+programs (`pdf/`).
 
 Every command of the build tool that makes an image builds the programs first,
 reads each file with the checks the loader of the kernel makes, and puts it
@@ -3776,7 +3778,7 @@ changed:
 [  OK  ] Detected SATA disk on AHCI port 0 as disk 0 (QEMU HARDDISK, 128.0 MiB, 262144 sectors)
 ...
 [  OK  ] The system was started from disk 0; its volume is used
-[  OK  ] Mounted FAT32 volume "DUFFOS" as / (disk 0, partition 2; 84.6 MiB total, 68.5 MiB free, 512-byte clusters)
+[  OK  ] Mounted FAT32 volume "DUFFOS" as / (disk 0, partition 2; 84.6 MiB total, 62.6 MiB free, 512-byte clusters)
 ...
 [  OK  ] Started background sync of / (2 s after a change; marked clean after 30 s without one)
 [  OK  ] Home folders are in place (/Home, /Home/Documents, /Home/Pictures; 0 of them new)
@@ -5077,6 +5079,7 @@ decided in it:
   and nobody has to describe letters to a printer. Its price is the size of the
   file, and that nothing can be searched in it. It is asked for in strips of 256
   lines, so that nobody has to keep a page in memory whole, which takes 35 MB.
+  (The PDF Viewer does it all the same, because its library draws whole pages.)
 * **The panel asks nothing that has no meaning yet**: no copies, no two sides,
   and nothing it would keep in the registry. That comes with the first printer.
 * **A thread may fall alone where strangers decide what it does.** What draws
@@ -5156,8 +5159,10 @@ for their text beside a program that is handed on. **So far that of the
 font is on the volume, and the PDF Viewer shows those of its own parts**
 (*Licences...* in its menu); the others are owed.
 
-**The PDF Viewer** has 34 crates from outside in it, and 12 more take part while
-it is compiled only. Those its library asks for by name:
+**The PDF Viewer** has 38 crates from outside in it: the font and `zeroize`,
+which every program with a window has, 34 others from crates.io, and two that
+were taken over from there. 12 more take part while it is compiled only. Those
+its library asks for by name:
 
 | Crate | Used for | Why not written here |
 |-------|----------|----------------------|
@@ -5423,8 +5428,8 @@ How far each part could be run:
 | HTTPS | run in QEMU against the server of the build tool, which shows good certificates and bad ones of every kind, and on the build machine against OpenSSL and seven servers of the internet. DuffOS itself has **never** spoken to a server of the internet over it |
 | Setting the clock of the computer | run in QEMU; a clock that counts to twelve, one that does not count in decimal digits, and one whose battery is empty are tested on the build machine or read only |
 | Pictures and archives | run in QEMU with files of other programs: 23 archives, three of which mean harm, and pictures made for the tests, damaged ones among them. That a photograph of 12 million pixels is there in a second or two was measured on the build machine; how long it takes on a real computer with a slow disk was **never** seen |
-| Printing | run in QEMU into PDF files, from Notepad and from the PDF Viewer, also onto a disk that is full; the files were read back on the build machine (so many pages, on that paper, with something on each), where other programs have read, dot by dot, what the same code writes. **Never** on paper. The languages of printers, and the words one is spoken to with on the network, are tested on the build machine only; **no printer was ever spoken to**, and the system cannot do it yet |
-| The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine that a browser, an office program and a library for reports have written. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
+| Printing | run in QEMU into PDF files, from Notepad and from the PDF Viewer, also onto a disk that is full; the files were read back on the build machine (so many pages, on that paper), where other programs have read, dot by dot, what the same code writes. **Never** on paper. The languages of printers, and the words one is spoken to with on the network, are tested on the build machine only; **no printer was ever spoken to**, and the system cannot do it yet |
+| The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine of those that its library is tested with: five were written by a browser, an office program and a library for reports, the others were put together for what those programs do not use. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
 | Bluetooth, installing beside another system, backups, a catalogue, sound in files | the crates `bluetooth`, `setup`, `backup`, `catalogue` and `media`: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
@@ -5697,14 +5702,14 @@ In short:
   passwords, every question of it, over busy programs, over a desktop that is
   not to notice anything, on two sizes of the screen, in both languages, and
   with the memory of the machine searched for the password; a text that Notepad
-  prints, all of it and one of its pages, over a file that is there, onto a
-  disk that gets full, and given up in the middle, and the files read back; and
-  the PDF Viewer with a document of 26 pages, one of 2,000, ones that other
-  programs have written, one with a password, ones that want all the memory or
-  all the time there is, on a computer with 160 MB too. Three hundred and
-  seventy-nine of all run with a test build that opens the two windows of the
-  old start, so that they test what they tested. Several machines run at once,
-  each in a folder of its own, and each can have several processors
+  prints, all of it and one of its pages, with the question before a file is
+  replaced, onto a disk that gets full, and given up in the middle, and the
+  files read back; and the PDF Viewer with a document of 26 pages, one of 2,000,
+  ones that other programs have written, one with a password, ones that want all
+  the memory or all the time there is, on a computer with 160 MB too. Three
+  hundred and seventy-nine of all run with a test build that opens the two
+  windows of the old start, so that they test what they tested. Several machines
+  run at once, each in a folder of its own, and each can have several processors
   (`--smp 4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A
   scenario that needs something the QEMU at hand does not have is skipped, and
   the reason is printed.
@@ -5884,16 +5889,17 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   quarter of the machine's memory at most (127.5 MiB of 512). There are no
   shared libraries: every program carries its own copy of the SDK, the font and
   the controls, which is why the smallest one of the system is a file of 149
-  KiB, the File Explorer one of 807 KiB and Pictures one of a megabyte, and why
+  KiB, the File Explorer one of 809 KiB and Pictures one of a megabyte, and why
   one that can fetch over HTTPS has 1.1 MB more. The PDF Viewer is the largest,
-  with 5.3 MB: it has fonts and tables of colours in it. There are two kinds of
-  programs, those in `/System/Apps` and all others, and no finer permissions:
-  any program may read every file but the seed of the random numbers and change
-  everything outside `/System` and `/Apps`. The id a program names is its own
-  word; nothing keeps two files from naming the same one. The system calls are
-  a stable interface from version 0.7 on (see "The promise" under [User
-  space](#user-space)); that covers a program that was built, not the functions
-  of the SDK, which may change for whoever builds one again.
+  with 5.3 MB, two thirds of which are program code; the fourteen fonts it
+  brings are a quarter of a megabyte. There are two kinds of programs, those in
+  `/System/Apps` and all others, and no finer permissions: any program may read
+  every file but the seed of the random numbers and change everything outside
+  `/System` and `/Apps`. The id a program names is its own word; nothing keeps
+  two files from naming the same one. The system calls are a stable interface
+  from version 0.7 on (see "The promise" under [User space](#user-space)); that
+  covers a program that was built, not the functions of the SDK, which may
+  change for whoever builds one again.
 * **Installing**: a package is not compressed and not signed. Its sums show
   that it arrived as it was made, not who made it. There are no dependencies
   between packages, no updates from a network (nothing fetches a package), and
@@ -5979,12 +5985,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   sentence that says so. Where one was in a document is forgotten when it is
   closed. Nothing was measured of how fast it is.
 * **Printing**: into a PDF file only; **no printer can be reached**. Each page
-  is a picture, about 0.8 MB large, in which nothing can be searched or marked;
-  a text of hundreds of pages may not fit on a small disk, and then nothing of
-  it is kept. Four sizes of paper, no copies, no two sides, and nothing is
-  remembered for the next time. Notepad and the PDF Viewer print, and no other
-  program does. When the PDF Viewer prints a page of which something could not
-  be shown, it does not say so.
+  is a picture in which nothing can be searched or marked: about 0.8 MB for one
+  of text, and up to 26 MB for one full of colours, since only what repeats
+  itself is packed; a text of hundreds of pages may not fit on a small disk, and
+  then nothing of it is kept. Four sizes of paper, no copies, no two sides, and
+  nothing is remembered for the next time. Notepad and the PDF Viewer print, and
+  no other program does. When the PDF Viewer prints a page of which something
+  could not be shown, or one that it had to draw with fewer dots because there
+  was too little memory for all of them (35 MB for A4), it does not say so.
 * **Recycle Bin**: it takes what the desktop and the File Explorer
   delete, not what `rm` or another program removes, and nothing from
   `/System` and `/Apps`. It is never emptied by itself and has no limit,
