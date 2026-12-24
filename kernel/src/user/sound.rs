@@ -42,22 +42,25 @@ pub(super) fn write(process: &Process, number: u64, data: u64, bytes: u64, timeo
     if wanted == 0 {
         return Ok(0);
     }
-    let room = match wait_for(&stream.writers, timeout_ms, &|| stopped(process), || stream.room_for(wanted, false)) {
-        // Little room is better than none when the time is over.
-        Err(Error::TimedOut) => stream.room_for(wanted, true).ok_or(Error::TimedOut)?,
-        room => room?,
-    };
     let mut piece = [0; PIECE_BYTES];
     let mut taken = 0;
-    while taken < room {
-        let frames = (room - taken).min(PIECE_BYTES / abi::FRAME_BYTES);
-        let piece = &mut piece[..frames * abi::FRAME_BYTES];
-        copy_in(process, data + (taken * abi::FRAME_BYTES) as u64, piece)?;
-        let written = write_piece(&stream, piece);
-        taken += written;
-        // Another thread of the program has been faster.
-        if written < frames {
-            break;
+    // If another thread of the program has taken all the room that there was, the next is
+    // waited for: that nothing was taken is no answer.
+    while taken == 0 {
+        let room = match wait_for(&stream.writers, timeout_ms, &|| stopped(process), || stream.room_for(wanted, false)) {
+            // Little room is better than none when the time is over.
+            Err(Error::TimedOut) => stream.room_for(wanted, true).ok_or(Error::TimedOut)?,
+            room => room?,
+        };
+        while taken < room {
+            let frames = (room - taken).min(PIECE_BYTES / abi::FRAME_BYTES);
+            let piece = &mut piece[..frames * abi::FRAME_BYTES];
+            copy_in(process, data + (taken * abi::FRAME_BYTES) as u64, piece)?;
+            let written = write_piece(&stream, piece);
+            taken += written;
+            if written < frames {
+                break;
+            }
         }
     }
     audio::wake();

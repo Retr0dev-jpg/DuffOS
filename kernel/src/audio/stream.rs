@@ -30,7 +30,8 @@ pub struct Stream {
     pub(super) sound: SpinLock<Sound>,
     /// 0 to 100.
     level: AtomicU8,
-    /// The program has closed it, or is over: it goes when it has been played.
+    /// The program has closed it, or is over: it goes when it has been played. Set with
+    /// the lock of the queue held.
     is_closed: AtomicBool,
     /// Those who wait for room, and those who wait until everything was heard.
     pub writers: WaitList,
@@ -62,7 +63,12 @@ impl Stream {
     }
 
     pub fn pause(&self) {
-        self.sound.lock().pause();
+        let mut sound = self.sound.lock();
+        // If another thread of the program has closed it meanwhile, nobody could have it
+        // go on again, and it would stay for ever.
+        if !self.is_closed.load(Ordering::Acquire) {
+            sound.pause();
+        }
     }
 
     pub fn go_on(&self) {
@@ -116,7 +122,6 @@ impl Stream {
             sound.throw_away();
         }
         sound.end();
-        drop(sound);
         self.is_closed.store(true, Ordering::Release);
     }
 
