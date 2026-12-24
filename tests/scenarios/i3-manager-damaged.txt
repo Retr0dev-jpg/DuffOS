@@ -5,6 +5,7 @@ option media target
 option target-disk 600 setup nvme
 option boot-files damaged-record
 option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option start-settings "language = it" "keyboard layout = it" "screen size = 1920x1080" "processors = 2"
 option features test-mirror,start-windows
 wait-serial "The boot record cannot be used: " 60
 wait-serial "Showing the choices: the boot record does not say which version is used" 20

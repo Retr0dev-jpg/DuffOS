@@ -4,10 +4,11 @@
 # left out. The language stays. The next scenario shows that the choices do as well.
 option features test-mirror,crash-test,start-windows
 option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option start-settings "language = it" "keyboard layout = it" "screen size = 1920x1080" "processors = 2"
 option boot-options safe
 option network lab
 option qemu -smp 2
-wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from /System/Registry/system.txt)" 120
+wait-serial "[  OK  ] Read the screen size chosen in Settings (1920x1080, from \\DUFFOS\\SETTINGS.TXT)" 120
 wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
 wait-serial "[ INFO ] The screen size chosen in Settings (1920x1080) is not used (safe mode)" 10
 wait-serial "[ INFO ] Screen size 1024x768: the largest size offered up to 1024x768 (safe mode)" 10

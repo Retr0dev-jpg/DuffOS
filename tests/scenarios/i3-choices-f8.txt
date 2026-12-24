@@ -1,7 +1,7 @@
 # F8 while the firmware is still at work shows the choices of the start, in the language
 # that was chosen in Settings. The computer is turned off there, and DuffOS never started.
 option features test-mirror,start-windows
-option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option start-settings "language = it"
 # The firmware throws away what was pressed before it looks for something to start, and
 # when that is depends on how busy this computer is. F8 counts from then on, while it reads
 # the kernel. So the medium is as slow as a bad stick here, which makes that more than a

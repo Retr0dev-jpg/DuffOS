@@ -3,7 +3,7 @@
 # list, because there is no room beside it. The keyboard of the computer works all the same.
 option qemu -vga none
 option boot-options choices
-option add-file tests/files/registry-chosen.txt /System/Registry/system.txt
+option start-settings "language = it"
 wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)" 120
 wait-serial " > Avvia DuffOS" 10
 wait-serial "DuffOS si avvia da solo tra 28 secondi." 20
