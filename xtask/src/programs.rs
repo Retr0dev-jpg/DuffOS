@@ -10,7 +10,8 @@
 //! file and what lies in the folder `files` beside its sources, packed the
 //! way the Installer reads it. The word `float` between the two says that the
 //! program calculates with floating-point numbers and is built for the Rust
-//! target that uses the registers for them.
+//! target that uses the registers for them. What goes to
+//! `/System/Libraries` is no program but a library that programs share.
 //!
 //! The programs are built once, in release mode, for every kind of image:
 //! they have no test features. What a test kernel wants from a program it
@@ -21,7 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use duffos_exe::{Manifest, Places};
+use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_registry::programs as known;
 
@@ -56,7 +57,8 @@ pub const CARRIED_VARIABLE: &str = "DUFFOS_RESCUE_PROMPT";
 const CARRIED_COPY: &str = "rescue-prompt.app";
 
 /// A program that was built and goes on the volume: as the file the
-/// system starts, or as a package the Installer installs.
+/// system starts, or as a package the Installer installs. Or a library, which is there for
+/// other programs.
 pub struct Program {
     /// The name of its package in the workspace of the programs.
     pub package: String,
@@ -185,9 +187,8 @@ fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), St
 /// run at any address, and what its linker has left to be done is nothing but
 /// to put the addresses in its data right. One that needs more fails here, and
 /// not when somebody starts it.
-fn check_places(file: &[u8]) -> std::result::Result<(), String> {
+fn check_places(file: &[u8], mut program: Parts) -> std::result::Result<(), String> {
     let mut file = file.to_vec();
-    let mut program = duffos_exe::parse(&file).map_err(|error| error.to_string())?.program;
     if !program.is_movable() {
         return Err(
             "it is linked to a fixed address, and the system loads its programs at another one each time \
@@ -197,6 +198,22 @@ fn check_places(file: &[u8]) -> std::result::Result<(), String> {
     }
     duffos_exe::relocate(&mut file, &mut program, Places::FIXED.image).map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// Reads a file that is to go to this path on the volume the way the system will read it: as a library, if it
+/// goes where those are. One is found by the name of its file, so that has to be what it is called.
+fn read_as_the_system<'a>(file: &'a [u8], path: &str) -> std::result::Result<Image<'a>, String> {
+    let name = path.strip_prefix(LIBRARY_FOLDER).and_then(|rest| rest.strip_prefix('/'));
+    let Some(name) = name else {
+        return duffos_exe::parse(file).map_err(|error| format!("it is not a program DuffOS would start: {error}"));
+    };
+    let (image, _) = duffos_exe::parse_library(file).map_err(|error| format!("it is no library: {error}"))?;
+    let own = image.manifest.get("id").unwrap_or_default();
+    if name.strip_suffix(LIBRARY_ENDING) == Some(own) {
+        Ok(image)
+    } else {
+        Err(format!("programs would look for it at {LIBRARY_FOLDER}/{own}{LIBRARY_ENDING}, by what its note says"))
+    }
 }
 
 /// Whether a name on the volume is the name of a package.
@@ -375,15 +392,15 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         let Listed { package, volume_path, .. } = program;
         let file = output.join(&package);
         let bytes = fs::read(&file).map_err(|error| format!("cannot read the program {}: {error}", file.display()))?;
-        let image = duffos_exe::parse(&bytes)
-            .map_err(|error| format!("{} is not a program DuffOS would start: {error}", file.display()))?;
+        let path = format!("/{}", volume_path.join("/"));
+        let image = read_as_the_system(&bytes, &path).map_err(|error| format!("{}: {error}", file.display()))?;
         let name = image.manifest.name().unwrap_or("without a name");
         let size = bytes.len().div_ceil(1024);
         if let Some(place) = duffos_pack::host::carries_the_place(&bytes, &folder) {
             println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
         }
-        check_places(&bytes).map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
-        check_note(&image.manifest, &format!("/{}", volume_path.join("/")))
+        check_places(&bytes, image.program).map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
+        check_note(&image.manifest, &path)
             .map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
         if volume_path.is_empty() {
             println!("Program: {name} ({size} KiB, built from {package}; not part of the image)");
@@ -412,8 +429,8 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
             continue;
         }
         println!(
-            "Program: /{} ({name}, {size} KiB in {} parts, built from {package})",
-            volume_path.join("/"),
+            "{}: {path} ({name}, {size} KiB in {} parts, built from {package})",
+            if path.starts_with(LIBRARY_FOLDER) { "Library" } else { "Program" },
             image.program.segments().len()
         );
         programs.push(Program {
@@ -612,9 +629,15 @@ mod tests {
     fn a_program_that_can_run_at_one_address_only_does_not_go_on_the_volume() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         let old = fs::read(root.join("tests/frozen/0.6.0/hello.app")).unwrap();
-        assert!(check_places(&old).unwrap_err().starts_with("it is linked to a fixed address"));
-        // Nor does what cannot be started at all.
-        assert_eq!(check_places(b"text").unwrap_err(), "the file does not start with the signature of an executable");
+        let program = duffos_exe::parse(&old).unwrap().program;
+        assert!(check_places(&old, program).unwrap_err().starts_with("it is linked to a fixed address"));
+        // Nor does what cannot be started at all, nor a program where the libraries are.
+        let refused = |file: &[u8], path| read_as_the_system(file, path).unwrap_err();
+        assert_eq!(
+            refused(b"text", "/samples/text.app"),
+            "it is not a program DuffOS would start: the file does not start with the signature of an executable"
+        );
+        assert_eq!(refused(&old, "/System/Libraries/hello.dlib"), "it is no library: it is a program to be started");
     }
 
     #[test]

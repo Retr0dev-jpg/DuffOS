@@ -104,7 +104,12 @@ impl Movable {
     }
 
     fn file(&self) -> Vec<u8> {
-        let note = note_bytes(NOTE_NAME, NOTE_TYPE, b"abi = 1\nid = test\nname = Anywhere\n");
+        self.file_that_says("abi = 1\nid = test\nname = Anywhere\n", CODE.1 + 0x10)
+    }
+
+    /// The file with this in its note, which starts there.
+    fn file_that_says(&self, note: &str, entry: u64) -> Vec<u8> {
+        let note = note_bytes(NOTE_NAME, NOTE_TYPE, note.as_bytes());
         let mut parts = self.parts.clone();
         parts.push(Part {
             kind: elf::PT_NOTE,
@@ -129,7 +134,7 @@ impl Movable {
         put(TABLES.0, PART_BYTES, &mut (0..PART_BYTES / 8).map(|index| 0x1_0000 + index));
         put(DATA.0, PART_BYTES, &mut (0..PART_BYTES / 8).map(|index| 0x2_0000 + index));
         body.extend(note);
-        let mut file = file_with(CODE.1 + 0x10, &parts, &body);
+        let mut file = file_with(entry, &parts, &body);
         file[16..18].copy_from_slice(&3u16.to_le_bytes());
         file
     }
@@ -571,4 +576,57 @@ fn a_file_whose_parts_are_the_same_bytes_is_no_way_out() {
     all.parts[2].memory_size = 0x1000;
     let mut file = all.file();
     assert!(load_anything(&all.file(), &mut file));
+}
+
+/// What the note of a library says.
+const LIBRARY_NOTE: &str = "abi = 1\nid = test\nname = For all\nlibrary = yes\n";
+/// Where its table is, and how long.
+const HEAD_AT: u64 = 0x40;
+const HEAD_BYTES: u32 = 0x80;
+
+/// A library with this in front of its table, and the table at this address.
+fn library_with(magic: u64, bytes: u32, entry: u64) -> Vec<u8> {
+    let mut file = Movable::sound().file_that_says(LIBRARY_NOTE, entry);
+    let head = [&magic.to_le_bytes()[..], &3u32.to_le_bytes(), &bytes.to_le_bytes()].concat();
+    file[(TABLES.0 + HEAD_AT) as usize..][..head.len()].copy_from_slice(&head);
+    file
+}
+
+#[test]
+fn a_library_is_read_with_the_head_of_its_table() {
+    let mut file = library_with(MAGIC, HEAD_BYTES, TABLES.1 + HEAD_AT);
+    let (image, head) = parse_library(&file).unwrap();
+    assert_eq!(head, LibraryHead { magic: MAGIC, interface: 3, bytes: HEAD_BYTES });
+    assert_eq!(image.manifest.get("id"), Some("test"));
+    // It gets its place as a program does, and the table goes with it.
+    let mut library = image.program;
+    relocate(&mut file, &mut library, 0x4800_0000_0000).unwrap();
+    assert_eq!(library.entry, 0x4800_0000_0000 + TABLES.1 + HEAD_AT);
+}
+
+#[test]
+fn a_program_is_no_library_and_a_library_no_program() {
+    let library = library_with(MAGIC, HEAD_BYTES, TABLES.1 + HEAD_AT);
+    assert_eq!(parse(&library).unwrap_err(), ExeError::WrongKind("a library that programs share"));
+    for program in [Movable::sound().file(), program()] {
+        assert_eq!(parse_library(&program).unwrap_err(), ExeError::WrongKind("a program to be started"));
+    }
+}
+
+#[test]
+fn a_library_has_its_table_where_nobody_writes() {
+    let is_refused = |file: &[u8], address| {
+        assert_eq!(parse_library(file).unwrap_err(), ExeError::BadTable { address });
+    };
+    let good = TABLES.1 + HEAD_AT;
+    is_refused(&library_with(MAGIC + 1, HEAD_BYTES, good), good);
+    // Behind the end of its part, in front of its own end, and longer than any part.
+    for bytes in [(PART_BYTES - HEAD_AT) as u32 + 1, 15, 0, u32::MAX] {
+        is_refused(&library_with(MAGIC, bytes, good), good);
+    }
+    assert!(parse_library(&library_with(MAGIC, (PART_BYTES - HEAD_AT) as u32, good)).is_ok());
+    // Not where it says that it starts: a little beside it, in the code, in what is written to, nowhere.
+    for address in [good + 1, good + 8, CODE.1, DATA.1, 0, u64::MAX, TABLES.1 + PART_BYTES - 8] {
+        is_refused(&library_with(MAGIC, HEAD_BYTES, address), address);
+    }
 }

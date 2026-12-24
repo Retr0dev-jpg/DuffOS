@@ -62,6 +62,7 @@ pub mod fs;
 pub mod gui;
 pub mod io;
 pub mod lang;
+pub mod library;
 pub mod mem;
 pub mod net;
 pub mod note;
@@ -171,6 +172,43 @@ macro_rules! program {
                 $crate::lang::begin(&ID);
                 $crate::Termination::code($main())
             }
+        };
+    };
+}
+
+/// Makes a crate a library that programs share: names the table of its functions, which begins with a
+/// [`LibraryHead`](duffos_abi::LibraryHead), and says what the library is called. `id` is the name that
+/// programs ask for, and that of its file.
+///
+/// The crate has a file `build.rs` that tells the linker where the executable starts: a library
+/// starts nowhere, and has its table there.
+///
+/// ```ignore
+/// println!("cargo::rustc-link-arg-bins=--entry=DUFFOS_LIBRARY");
+/// ```
+#[macro_export]
+macro_rules! library {
+    (
+        table: $type:ty = $table:expr,
+        id: $id:expr,
+        name: $name:expr,
+        version: $version:expr
+        $(,)?
+    ) => {
+        /// The table of its functions, which the kernel looks for where a program begins.
+        #[used]
+        #[unsafe(no_mangle)]
+        static DUFFOS_LIBRARY: $type = $table;
+
+        const _: () = {
+            const ENTRIES: &[(&str, &str)] =
+                &[("id", $id), ("name", $name), ("version", $version), ("library", "yes")];
+            const LENGTH: usize = $crate::note::padded_len(ENTRIES);
+
+            /// What the kernel reads before it loads the file.
+            #[used]
+            #[unsafe(link_section = ".note.duffos")]
+            static NOTE: $crate::note::Note<LENGTH> = $crate::note::Note::new(ENTRIES);
         };
     };
 }

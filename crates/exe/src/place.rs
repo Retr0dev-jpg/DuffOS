@@ -12,6 +12,8 @@
 //! 4 KiB in what the Task Manager says of a program: to have the memory begin where a
 //! table does would cost eight of the twenty-seven bits nobody can guess.
 
+use core::ops::Range;
+
 use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, STACK_BYTES, STACK_TOP};
 use duffos_abi::thread::USUAL_STACK_BYTES;
 
@@ -20,6 +22,8 @@ use crate::MAX_IMAGE_BYTES;
 /// The first address above the images of programs that can run anywhere. What is
 /// between here and [`HEAP_BASE`] is kept for libraries that programs share.
 pub const IMAGE_END: u64 = 0x0000_4700_0000_0000;
+/// Where that begins.
+const LIBRARY_BASE: u64 = 0x0000_4800_0000_0000;
 /// How far above [`HEAP_BASE`] the memory can begin that a program asks for.
 const HEAP_SPREAD: u64 = 1 << 40;
 /// How far below [`STACK_TOP`] the stack can end.
@@ -35,6 +39,18 @@ const STACK_ROOM: u64 = STACK_BYTES + USUAL_STACK_BYTES;
 /// begins. What a program has of it beyond that may need one table more than it would have
 /// needed from [`HEAP_BASE`] on.
 const HEAP_ROOM: u64 = 1 << 20;
+
+/// Chooses how far something that takes `room` begins behind the start of a region of `spread` bytes,
+/// so that all of it is in there and in the reach of as few tables as can be. `below` gives a
+/// random number below the one it is told.
+fn offset(spread: u64, room: u64, below: &mut impl FnMut(u64) -> u64) -> u64 {
+    // Whole tables that the room takes, the one of them it begins in, and how many pages
+    // it can be moved in there without needing another one.
+    let tables = room.div_ceil(TABLE_BYTES).max(1);
+    let table = below(spread / TABLE_BYTES - tables + 1);
+    let page = below((tables * TABLE_BYTES - room) / PAGE_SIZE + 1);
+    table * TABLE_BYTES + page * PAGE_SIZE
+}
 
 /// The places of one run of a program.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,14 +75,7 @@ impl Places {
     /// Chooses places for a program whose image takes `image_bytes`, [`MAX_IMAGE_BYTES`] at the
     /// most. `below` gives a random number below the one it is told.
     pub fn random(image_bytes: u64, mut below: impl FnMut(u64) -> u64) -> Self {
-        let mut offset = |spread: u64, room: u64| {
-            // Whole tables that the room takes, the one of them it begins in, and how many pages
-            // it can be moved in there without needing another one.
-            let tables = room.div_ceil(TABLE_BYTES).max(1);
-            let table = below(spread / TABLE_BYTES - tables + 1);
-            let page = below((tables * TABLE_BYTES - room) / PAGE_SIZE + 1);
-            table * TABLE_BYTES + page * PAGE_SIZE
-        };
+        let mut offset = |spread, room| offset(spread, room, &mut below);
         Self {
             image: IMAGE_BASE + offset(IMAGE_END - IMAGE_BASE, image_bytes.min(MAX_IMAGE_BYTES)),
             heap: HEAP_BASE + offset(HEAP_SPREAD, HEAP_ROOM),
@@ -75,11 +84,28 @@ impl Places {
     }
 }
 
+/// Chooses a place for a library that takes `bytes`, [`MAX_IMAGE_BYTES`] at the most, in a program
+/// that has some already. `is_free` says whether there is none in a range, and `below` gives a random number
+/// below the one it is told.
+pub fn library_place(bytes: u64, is_free: impl Fn(&Range<u64>) -> bool, mut below: impl FnMut(u64) -> u64) -> Range<u64> {
+    const SPREAD: u64 = HEAP_BASE - LIBRARY_BASE;
+    let bytes = bytes.min(MAX_IMAGE_BYTES);
+    let mut from = offset(SPREAD, bytes, &mut below);
+    // There is room for thirty thousand of the largest ones, so one of the next places is free.
+    while !is_free(&(LIBRARY_BASE + from..LIBRARY_BASE + from + bytes)) {
+        from += MAX_IMAGE_BYTES;
+        if from + bytes > SPREAD {
+            from = 0;
+        }
+    }
+    LIBRARY_BASE + from..LIBRARY_BASE + from + bytes
+}
+
 const _: () = {
     // The place of an image begins where a table does.
     assert!(IMAGE_BASE.is_multiple_of(TABLE_BYTES) && (IMAGE_END - IMAGE_BASE).is_multiple_of(TABLE_BYTES));
     // An address in one region is never one of another.
-    assert!(IMAGE_BASE < IMAGE_END && IMAGE_END < HEAP_BASE);
+    assert!(IMAGE_BASE < IMAGE_END && IMAGE_END <= LIBRARY_BASE && LIBRARY_BASE < HEAP_BASE);
     assert!(HEAP_BASE + HEAP_SPREAD < STACK_TOP - STACK_SPREAD);
 };
 
@@ -150,6 +176,24 @@ mod tests {
                 found.sort_unstable();
                 found.dedup();
                 assert!(found.len() > 1_950, "{} of 2000 places for {bytes} bytes", found.len());
+            }
+        }
+    }
+
+    #[test]
+    fn libraries_get_places_of_their_own() {
+        let region = LIBRARY_BASE..HEAP_BASE;
+        for bytes in SIZES {
+            // Whatever is asked for first, and with everything taken but the last place that can be tried.
+            for choice in [|_| 0, |limit| limit - 1, |limit| limit / 2] {
+                let first = library_place(bytes, |_| true, choice);
+                assert!(first.start >= region.start && first.end <= region.end, "{first:x?}");
+                assert_eq!(first.end - first.start, bytes);
+                assert!(first.start.is_multiple_of(PAGE_SIZE));
+                assert_eq!(tables(first.start, bytes), tables(IMAGE_BASE, bytes));
+                let second = library_place(bytes, |place| place.end <= first.start || first.end <= place.start, choice);
+                assert!(second.start >= region.start && second.end <= region.end, "{second:x?}");
+                assert!(second.end <= first.start || first.end <= second.start, "{first:x?} {second:x?}");
             }
         }
     }

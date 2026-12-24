@@ -376,9 +376,11 @@ pub const CLOCK_UTC: u64 = 129;
 /// and answers how long the whole is.
 pub const SYSTEM_STATE: u64 = 130;
 /// `(text name, version)`: puts a library that programs share into the
-/// memory of this one, of the version named or a later one. Answers the
-/// address of the table of its functions, and the same address when it is
-/// asked for again. The library stays until the program ends.
+/// memory of this one, whose table is of the version named or a later one.
+/// Answers the address of that table ([`crate::LibraryHead`]), and the same address when
+/// it is asked for again. The library stays until the program ends.
+/// [`crate::Error::NotFound`] if there is no such library, and
+/// [`crate::Error::WrongVersion`] if it is older.
 pub const LIBRARY_OPEN: u64 = 131;
 /// `(program, level)`: programs of the system only: how urgent the program
 /// with this number is, beside the others.

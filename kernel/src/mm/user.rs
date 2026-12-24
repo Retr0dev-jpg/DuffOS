@@ -22,7 +22,8 @@
 //! all the same, so whoever wants to rely on what was in the memory looks at the
 //! copy.
 //!
-//! The code and the constants of a program that runs already are not put into memory once more:
+//! The code and the constants of a program that runs already, or of a library that another program has
+//! opened, are not put into memory once more:
 //! the address space maps the same frames ([`super::shared`]). Their entries are marked,
 //! nobody can write there, and whoever takes pages away leaves the frames of these alone.
 //!
@@ -33,6 +34,7 @@
 //! away, and dropping an [`AddressSpace`] begins with having them leave it.
 
 use alloc::sync::Arc;
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
@@ -195,8 +197,8 @@ pub struct AddressSpace {
     pages: usize,
     /// Those among them whose frames are not its own.
     shared_pages: usize,
-    /// What these belong to.
-    shared: Option<Arc<Shared>>,
+    /// What these belong to: the program itself, and the libraries that it has opened.
+    shared: Vec<Arc<Shared>>,
     /// The most pages the program may have.
     limit_pages: usize,
 }
@@ -243,7 +245,7 @@ impl AddressSpace {
             table_frames: if low == root { frames } else { 2 * frames },
             pages: 0,
             shared_pages: 0,
-            shared: None,
+            shared: Vec::new(),
             limit_pages,
         })
     }
@@ -271,15 +273,19 @@ impl AddressSpace {
     /// The frames that are counted for this one: its own, and what it shares with others if
     /// that is not counted for one of them.
     pub fn frames(&self) -> usize {
-        let shared = self.shared.as_ref().filter(|shared| shared.counts_for(self.id.serial()));
-        self.own_frames() + shared.map_or(0, |shared| shared.pages())
+        let shared = self.shared.iter().filter(|shared| shared.counts_for(self.id.serial()));
+        self.own_frames() + shared.map(|shared| shared.pages()).sum::<usize>()
     }
 
     /// Frees everything. Returns how many frames came back: those that others still use have not.
-    pub fn free(self) -> usize {
-        let (own, shared) = (self.own_frames(), self.shared.clone());
+    pub fn free(mut self) -> usize {
+        let (own, serial, shared) = (self.own_frames(), self.id.serial(), core::mem::take(&mut self.shared));
         drop(self);
-        own + shared.and_then(Arc::into_inner).map_or(0, |shared| shared.pages())
+        let freed = |shared: Arc<Shared>| {
+            shared.leave(serial);
+            Arc::into_inner(shared).map_or(0, |shared| shared.pages())
+        };
+        own + shared.into_iter().map(freed).sum::<usize>()
     }
 
     /// Whether `address` is the start of a page in the part of a program. The last page of it
@@ -389,18 +395,30 @@ impl AddressSpace {
         offset.and_then(|offset| address.checked_add(offset)).ok_or(UserMapError::BadAddress)
     }
 
-    /// Says what [`Self::map_shared`] takes its pages from. An address space has one of these at most, and
-    /// it keeps its hold on it as long as it is there.
-    pub fn share(&mut self, shared: Arc<Shared>) {
-        assert!(self.shared.is_none(), "an address space shares two things");
-        self.shared = Some(shared);
+    /// Takes a hold on what others have as well, before [`Self::map_shared`] maps any of it. The address space
+    /// keeps it as long as it is there.
+    pub fn share(&mut self, shared: &Arc<Shared>) -> Result<(), UserMapError> {
+        self.shared.try_reserve(1).map_err(|_| UserMapError::OutOfMemory)?;
+        self.shared.push(shared.clone());
+        Ok(())
+    }
+
+    /// Gives back a hold on what is not mapped here any more.
+    pub fn stop_sharing(&mut self, shared: &Arc<Shared>) {
+        self.shared.retain(|other| !Arc::ptr_eq(other, shared));
+        shared.leave(self.id.serial());
     }
 
     /// Maps `count` pages of what the address space shares with others from `address` on, beginning
-    /// with number `first` of them. Nobody can write there. On failure the address space is
-    /// good for nothing but to go.
-    pub fn map_shared(&mut self, address: u64, first: usize, count: usize, executable: bool) -> Result<(), UserMapError> {
-        let shared = self.shared.clone().ok_or(UserMapError::BadAddress)?;
+    /// with number `first` of them. Nobody can write there. On failure some of them stay mapped.
+    pub fn map_shared(
+        &mut self,
+        address: u64,
+        shared: &Shared,
+        first: usize,
+        count: usize,
+        executable: bool,
+    ) -> Result<(), UserMapError> {
         for index in 0..count {
             let frame = || shared.frame(first + index).map(|frame| frame | ENTRY_SHARED).ok_or(UserMapError::BadAddress);
             self.enter(Self::page(address, index)?, Access { writable: false, executable }, frame)?;
@@ -411,7 +429,7 @@ impl AddressSpace {
 
     /// Clears the entry of the page at `address`. Returns the frame that was
     /// there, which must not be freed before the processors have forgotten the
-    /// page. A page that is shared stays: what a program gives back is what it has asked for.
+    /// page, with [`ENTRY_SHARED`] if it is not the address space's own.
     fn clear(&mut self, address: u64) -> Option<u64> {
         if !Self::is_user_page(address) {
             return None;
@@ -419,17 +437,18 @@ impl AddressSpace {
         let entry = self.leaf(address, false).ok()??;
         // SAFETY: `entry` points into a page table of this address space.
         let value = unsafe { read_entry(entry) };
-        if value & ENTRY_PRESENT == 0 || value & ENTRY_SHARED != 0 {
+        if value & ENTRY_PRESENT == 0 {
             return None;
         }
         // SAFETY: as above.
         unsafe { write_entry(entry, 0) };
         self.pages -= 1;
-        Some(value & ENTRY_ADDRESS)
+        self.shared_pages -= usize::from(value & ENTRY_SHARED != 0);
+        Some(value & (ENTRY_ADDRESS | ENTRY_SHARED))
     }
 
     /// Takes away the pages that are mapped among the `count` pages from
-    /// `address` on, and frees their frames. Returns how many there were.
+    /// `address` on, and frees the frames of those that nobody else has. Returns how many there were.
     ///
     /// Many of them go in one step: a processor that has to be asked costs the
     /// same for one page as for all.
@@ -449,7 +468,7 @@ impl AddressSpace {
             if found != 0 {
                 tlb::flush_space(self.id, start, pages);
             }
-            for &frame in &frames[..found] {
+            for &frame in frames[..found].iter().filter(|&frame| frame & ENTRY_SHARED == 0) {
                 phys::free_frames(frame, 1);
             }
             taken += found;
@@ -629,8 +648,8 @@ impl Drop for AddressSpace {
         phys::free_frames(self.root, frames);
         freed += frames;
         debug_assert_eq!(freed, self.own_frames());
-        // Nothing leads to what it had together with others any more, so the hold on that goes.
-        if let Some(shared) = self.shared.take() {
+        // Nothing leads to what it had together with others any more, so its holds on that go.
+        for shared in self.shared.drain(..) {
             shared.leave(serial);
         }
     }

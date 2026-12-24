@@ -326,6 +326,7 @@ fn start_loaded(
         waiters: SpinLock::new("program-waiters", Waiters::new()),
         spent: Arc::new(AtomicU64::new(0)),
         level: AtomicU8::new(level::for_child_of(current_thread().as_deref()) as u8),
+        is_alone: loaded.is_alone,
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         pages: AtomicUsize::new(frames),
         kill: AtomicBool::new(false),

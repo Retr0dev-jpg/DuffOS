@@ -51,6 +51,13 @@ pub(super) struct Parts {
     pub(super) are_known: bool,
 }
 
+impl Parts {
+    /// How many pages did not have to be loaded.
+    pub(super) fn known_pages(&self) -> usize {
+        if self.are_known { self.pages.pages() } else { 0 }
+    }
+}
+
 /// Where a part begins in the pages of all of them, if `before` pages come before it.
 fn offset(part: &Segment, before: usize) -> usize {
     before * PAGE_SIZE as usize + (part.address - part.first_page()) as usize
@@ -65,11 +72,16 @@ fn places(program: &Program) -> impl Iterator<Item = (&Segment, usize)> {
     })
 }
 
-/// The pages of what never changes in the program that was read from `file`, which has no place yet.
-/// `None` for a program that is to have everything for itself.
-pub(super) fn of(file: &[u8], program: &Program, manifest: &Manifest<'_>) -> Result<Option<Parts>, UserMapError> {
+/// Whether a program says in its note that it is to have everything for itself.
+pub(super) fn is_alone(manifest: &Manifest<'_>) -> bool {
+    manifest.get("share").is_some_and(|share| share.eq_ignore_ascii_case("no"))
+}
+
+/// The pages of what never changes in the program or the library that was read from `file`, which
+/// has no place yet. `None` if there is nothing of that kind in it.
+pub(super) fn of(file: &[u8], program: &Program) -> Result<Option<Parts>, UserMapError> {
     let count: u64 = program.constants().map(Segment::pages).sum();
-    if count == 0 || manifest.get("share").is_some_and(|share| share.eq_ignore_ascii_case("no")) {
+    if count == 0 {
         return Ok(None);
     }
     let mut rest = Sha256::new();

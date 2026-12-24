@@ -35,10 +35,10 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, MemoryInfo,
+    Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo,
     NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, ThreadSpec, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo,
-    WindowSpec, boot, call, clipboard, disk, drag, ended, energy, event, layout, level, log, net, note, notify, power,
+    SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo,
+    WindowSpec, boot, call, clipboard, disk, drag, ended, energy, event, layout, level, library, log, net, note, notify, power,
     power_control, random, session, sound, task, test, thread, usb, user, volume, window,
 };
 
@@ -315,6 +315,17 @@ pub const NUMBERS: &[Number] = numbers! {
         test::WAYS_TO_THE_SCREEN, task::LOW_PRIORITY, level::BACKGROUND, level::NORMAL, level::FRONT, level::SYSTEM, level::URGENT,
         thread::WITH_LEVEL, thread::LEAST_STACK_BYTES, window::OPEN_TOOL,
     ],
+    // Libraries, and what is said about an encrypted connection.
+    2 => [
+        library::MAGIC, library::tls::TRUST_NOBODY, library::tls::TRUST_EVERYBODYS, library::tls::AGREEING,
+        library::tls::OPEN, library::tls::ENDED, library::tls::FAILED, library::tls::TROUBLE_NOT_TRUSTED,
+        library::tls::TROUBLE_WRONG_NAME, library::tls::TROUBLE_EXPIRED, library::tls::TROUBLE_NOT_YET,
+        library::tls::TROUBLE_SHORT_KEY, library::tls::TROUBLE_WRONG_ORDER, library::tls::TROUBLE_WRONG_PURPOSE,
+        library::tls::TROUBLE_FOR_SIGNING, library::tls::TROUBLE_WRONG_SIGNATURE, library::tls::TROUBLE_UNREADABLE,
+        library::tls::TROUBLE_UNFIT, library::tls::TROUBLE_CLOCK, library::tls::TROUBLE_NO_RANDOM,
+        library::tls::TROUBLE_NO_COMMON_GROUND, library::tls::TROUBLE_NOT_TLS, library::tls::TROUBLE_REFUSED,
+        library::tls::TROUBLE_CUT_OFF, library::tls::TROUBLE_BROKEN,
+    ],
     // Security and users.
     2 => [
         session::LOCK, session::SIGN_OUT, test::GATE, test::GATE_FAULT, test::GATE_NMI, test::GATE_PLACES,
@@ -360,7 +371,7 @@ pub const LIMITS: &[Number] = numbers! {
     // The core of the kernel.
     2 => [
         thread::MAX_THREADS, thread::MAX_STACK_BYTES, thread::USUAL_STACK_BYTES,
-        window::MAX_WINDOWS, window::MAX_POSTED,
+        window::MAX_WINDOWS, window::MAX_POSTED, library::MAX_NAME_BYTES,
     ],
     // What keeps programs apart, in builds for tests.
     2 => [test::GATE_PLACE_COUNT, test::GATE_HIDDEN],
@@ -380,7 +391,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [usb::MAX_BYTES, usb::MAX_OPEN],
 };
 
-/// Every structure that crosses the border ([`crate::Plain`]).
+/// Every structure that crosses the border between a program and the kernel ([`crate::Plain`]), or between a
+/// program and a library.
 pub const RECORDS: &[Record] = records! {
     1 => StartInfo {
         abi: u32, program: u32, flags: u64, arguments: u64, arguments_len: u64, path: u64, path_len: u64,
@@ -422,6 +434,24 @@ pub const RECORDS: &[Record] = records! {
     2 => ThreadSpec {
         entry: u64, argument: u64, stack_bytes: u64, base: u64, name: u64, name_len: u32, level: u32, flags: u32,
         reserved: u32,
+    },
+    2 => LibraryHead { magic: u64, interface: u32, bytes: u32 },
+    2 => TlsTrouble { code: u32, texts: u32, numbers: [u64; 2] },
+    2 => TlsTable {
+        head: LibraryHead,
+        trust_new: extern "sysv64" fn(u64) -> u64,
+        trust_add: unsafe extern "sysv64" fn(u64, *const u8, u64, *mut TlsTrouble) -> u64,
+        trust_drop: unsafe extern "sysv64" fn(u64),
+        open: unsafe extern "sysv64" fn(u64, *const u8, u64, u64) -> u64,
+        state: unsafe extern "sysv64" fn(u64) -> u64,
+        give: unsafe extern "sysv64" fn(u64, *const u8, u64) -> u64,
+        take: unsafe extern "sysv64" fn(u64, *mut u8, u64) -> u64,
+        write: unsafe extern "sysv64" fn(u64, *const u8, u64) -> u64,
+        read: unsafe extern "sysv64" fn(u64, *mut u8, u64) -> u64,
+        end: unsafe extern "sysv64" fn(u64) -> u64,
+        trouble: unsafe extern "sysv64" fn(u64, *mut TlsTrouble),
+        text: unsafe extern "sysv64" fn(u64, u64, *mut u8, u64) -> u64,
+        close: unsafe extern "sysv64" fn(u64),
     },
     2 => WindowSpec {
         title: u64, title_len: u32, flags: u32, width: u32, height: u32, min_width: u32, min_height: u32,

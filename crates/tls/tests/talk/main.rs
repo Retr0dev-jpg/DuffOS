@@ -15,7 +15,7 @@ mod wire;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use duffos_tls::{NoRandom, Random, Seconds, Session, TlsError, Trust};
+use duffos_tls::{Library, NoRandom, Random, Seconds, Session, TlsError, Trust};
 use rustls::version::{TLS12, TLS13};
 use rustls::{ServerConfig, SupportedProtocolVersion};
 
@@ -58,7 +58,7 @@ pub fn row(count: usize) -> Vec<u8> {
 
 /// Those whom a client in the lab trusts.
 pub fn trust() -> Arc<Trust> {
-    let mut trust = Trust::nobody::<Dice>();
+    let mut trust = Trust::nobody(Library::built_in::<Dice>());
     trust.add(ROOT).unwrap();
     Arc::new(trust)
 }

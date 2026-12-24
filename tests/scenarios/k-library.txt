@@ -1,0 +1,59 @@
+# The library tls, which programs share: opened under names that lead nowhere, by four threads at
+# once, and by programs that end in every way while others use it. A second program needs some
+# KiB for it, one that shares nothing needs all of it, and it is somewhere else in each. Nobody
+# writes over its code or its table, not even the kernel for a program. Then it is opened by
+# a program that has hardly any memory left, page after page. A program that has it goes on
+# with it when its file is replaced, and the next one gets what is in the file then.
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/samples/faults.app libraries"
+wait-serial "shell| faults: 10 times I asked for a library that cannot be had, and got none." 60
+wait-aside "[ INFO ] Faults (program {n}) has opened the library tls (version 1 of its table, {n} KiB in 4 parts)" 10
+wait-serial "shell| faults: 4 of my threads have opened the library at the same moment, and it is there once." 60
+wait-serial "shell| faults: a file read over the code of the library: refused (the memory named is not the program's to use)" 20
+wait-serial "shell| faults: a file read over the table: refused (the memory named is not the program's to use)" 20
+wait-aside "[ INFO ] Faults (program {n}) has opened the library tls (version 1 of its table, {n} KiB in 4 parts; {n} KiB of it were there already)" 60
+wait-serial "shell| faults: the library takes {n} KiB in a second program, and {n} KiB in one that shares nothing." 120
+wait-serial "shell| faults: it is somewhere else in each of us." 20
+wait-serial "shell| faults: one of us wrote over the code of the library: it tried to write to " 60
+wait-serial "shell| faults: one of us sent the library to an address that is none: it tried to read from 0x8, " 60
+wait-serial " in the library tls)" 5
+wait-serial "shell| faults: the library works, and I am still here." 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app libraries-full"
+wait-serial "shell| faults: the library opened when I had given back {n} pages, and not before." 400
+wait-serial "shell| faults: the library works, and I am still here." 60
+wait-serial "shell? /> " 20
+line "crash programs 3 /samples/faults.app libraries"
+wait-serial "shell| /samples/faults.app was started 3 times: 3 ended with code 0, 0 in another way, 0 did not start." 400
+wait-serial "(0 lost). The kernel's heap grew by {n} KiB." 20
+wait-serial "shell? /> " 20
+
+# Its file becomes another one while a program has it.
+line "/samples/faults.app library older /tmp/older.dlib"
+wait-serial "shell| faults: wrote /tmp/older.dlib, a library whose table has the version 0." 60
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app library outlive"
+wait-aside "faults| I have the library open." 60
+wait-serial "shell? /> " 20
+line "cat /tmp/older.dlib > /System/Libraries/tls.dlib"
+wait-aside "faults| its file is another one now, and what I have works as before." 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app library stay"
+wait-serial "shell| faults: the version that is there is too old" 60
+wait-serial "shell? /> " 20
+# What is no library is not taken for one, whatever its file is called.
+line "cat /samples/hello.app > /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "/samples/faults.app library stay"
+wait-serial "shell| faults: it is no library of DuffOS: it is a program to be started" 60
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped sharing the code of programs (" 60
+wait-exit 60
+reject-serial "OF THE LIBRARY."
+reject-serial "I GET ANOTHER"
+reject-serial "FIRST WORDS"
+reject-serial "kernel panic"

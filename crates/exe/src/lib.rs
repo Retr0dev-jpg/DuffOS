@@ -30,6 +30,10 @@
 //! The other parts that are only read are the same wherever the program is, so all its runs
 //! can have one copy of them in memory ([`Program::constants`]).
 //!
+//! A library that programs share is an executable as well, by the same rules
+//! ([`parse_library`]). Its note says that it is one, and in the place where execution
+//! starts it has the table of its functions. What is a library is no program, and the other way round.
+//!
 //! What a program says about itself can also be read without the rest of
 //! the file ([`read_note`]): the list of programs and the File Explorer
 //! show a program's name and its picture, and do not load it for that.
@@ -42,7 +46,8 @@
 use core::fmt;
 
 use duffos_abi::layout::{HEAP_BASE, IMAGE_BASE, PAGE_SIZE, USER_BASE};
-use duffos_abi::{ABI_OLDEST, ABI_VERSION};
+use duffos_abi::library::MAGIC;
+use duffos_abi::{ABI_OLDEST, ABI_VERSION, LibraryHead};
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
 mod elf;
@@ -52,7 +57,7 @@ mod relocate;
 mod shared;
 
 pub use manifest::Manifest;
-pub use place::Places;
+pub use place::{Places, library_place};
 pub use relocate::relocate;
 use relocate::Relocations;
 
@@ -118,7 +123,7 @@ impl Segment {
 /// What of an executable has to be mapped, and where.
 #[derive(Clone, Copy, Debug)]
 pub struct Program {
-    /// Where execution starts.
+    /// Where execution starts; in a library, where the table of its functions is.
     pub entry: u64,
     segments: [Segment; MAX_SEGMENTS],
     count: usize,
@@ -195,6 +200,8 @@ pub enum ExeError {
     TooLarge,
     /// Execution would start outside every executable part.
     BadEntry { address: u64 },
+    /// A library does not have the table of its functions here, among what never changes in it.
+    BadTable { address: u64 },
     /// An address is to be put right where the program has no data. Where that is counts from
     /// the beginning of the program.
     BadPlace { address: u64 },
@@ -238,6 +245,9 @@ impl Say for ExeError {
             ExeError::BadEntry { address } => {
                 say!(to, "it would start at {address}, which is not inside its code", address = Hex(address))
             }
+            ExeError::BadTable { address } => {
+                say!(to, "the table of its functions is not at {address}, where it should be", address = Hex(address))
+            }
             ExeError::BadPlace { address } => {
                 say!(to, "it wants an address written at {address}, where it has no data", address = Hex(address))
             }
@@ -271,10 +281,70 @@ pub fn has_signature(start: &[u8]) -> bool {
     start.starts_with(&elf::MAGIC)
 }
 
-/// Reads an executable. See the top of this file for what is checked.
+/// Where the libraries are that programs share, and how the names of their files end: the library `tls` is
+/// the file `/System/Libraries/tls.dlib`.
+pub const LIBRARY_FOLDER: &str = "/System/Libraries";
+pub const LIBRARY_ENDING: &str = ".dlib";
+/// The line of a note that says, with `yes`, that this is a library. Its name is the `id`, as with a program.
+const LIBRARY_KEY: &str = "library";
+
+/// Reads the executable of a program. See the top of this file for what is checked.
 pub fn parse(file: &[u8]) -> Result<Image<'_>, ExeError> {
+    let read = |header: &elf::Header| {
+        let image = image_of(file, header)?;
+        if says_library(&image.manifest) {
+            return Err(ExeError::WrongKind(t!("a library that programs share")));
+        }
+        let is_code = |segment: &Segment| {
+            segment.executable && header.entry >= segment.address && header.entry - segment.address < segment.memory_size
+        };
+        if !image.program.segments().iter().any(is_code) {
+            return Err(ExeError::BadEntry { address: header.entry });
+        }
+        check_contract(&image.manifest)?;
+        Ok(image)
+    };
     let header = elf::Header::read(file)?;
-    image_of(file, &header).map_err(|error| later_contract(file, &header).unwrap_or(error))
+    read(&header).map_err(|error| later_contract(file, &header).unwrap_or(error))
+}
+
+/// Reads the executable of a library that programs share, and the head of the table of its functions. It is
+/// held against the same rules, can run at any address, and says in its note that it is one.
+pub fn parse_library(file: &[u8]) -> Result<(Image<'_>, LibraryHead), ExeError> {
+    let read = |header: &elf::Header| {
+        let image = image_of(file, header)?;
+        if !says_library(&image.manifest) {
+            return Err(ExeError::WrongKind(t!("a program to be started")));
+        }
+        if !header.is_movable {
+            return Err(ExeError::WrongKind(t!("linked to one address, and a library has to run at any")));
+        }
+        let head = table_head(file, &image.program).ok_or(ExeError::BadTable { address: header.entry })?;
+        check_contract(&image.manifest)?;
+        Ok((image, head))
+    };
+    let header = elf::Header::read(file)?;
+    read(&header).map_err(|error| later_contract(file, &header).unwrap_or(error))
+}
+
+fn says_library(manifest: &Manifest<'_>) -> bool {
+    manifest.get(LIBRARY_KEY).is_some_and(|says| says.eq_ignore_ascii_case("yes"))
+}
+
+/// What the table of a library begins with, if the whole table is in a part that nobody writes to once
+/// it is loaded. (It has addresses in it, so they are put right before.)
+fn table_head(file: &[u8], library: &Program) -> Option<LibraryHead> {
+    let constants = library.segments().iter().filter(|segment| !segment.writable && !segment.executable);
+    let place_of = |bytes| constants.clone().find_map(|segment| segment.place_of(library.entry, bytes));
+    let at = place_of(size_of::<LibraryHead>() as u64).filter(|_| library.entry.is_multiple_of(align_of::<LibraryHead>() as u64))?;
+    let number = |from: usize| Some(u32::from_le_bytes(file.get(at + from..at + from + 4)?.try_into().ok()?));
+    let head = LibraryHead {
+        magic: u64::from(number(0)?) | u64::from(number(4)?) << 32,
+        interface: number(8)?,
+        bytes: number(12)?,
+    };
+    let is_whole = head.bytes as usize >= size_of::<LibraryHead>() && place_of(head.bytes.into()).is_some();
+    (head.magic == MAGIC && is_whole).then_some(head)
 }
 
 /// Whether the system keeps the version of the contract that a program was
@@ -300,7 +370,8 @@ fn later_contract(file: &[u8], header: &elf::Header) -> Option<ExeError> {
     matches!(error, ExeError::WrongContract { found } if found > ABI_VERSION).then_some(error)
 }
 
-/// The image an executable describes, whose file header has been read.
+/// The image an executable describes, whose file header has been read. Where it starts, and which version of the
+/// contract it was built against, is looked at by whoever knows what it is to be.
 fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeError> {
     let mut segments = [Segment::default(); MAX_SEGMENTS];
     let mut count = 0;
@@ -363,12 +434,6 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
             return Err(ExeError::TooLarge);
         }
     }
-    let starts_in_code = segments_found.iter().any(|segment| {
-        segment.executable && header.entry >= segment.address && header.entry - segment.address < segment.memory_size
-    });
-    if !starts_in_code {
-        return Err(ExeError::BadEntry { address: header.entry });
-    }
     let relocations = match table {
         _ if !header.is_movable => None,
         Some(table) => Some(Relocations::read(table, segments_found)?),
@@ -386,7 +451,6 @@ fn image_of<'a>(file: &'a [u8], header: &elf::Header) -> Result<Image<'a>, ExeEr
         }
     }
     let manifest = manifest.ok_or(ExeError::NoNote)?;
-    check_contract(&manifest)?;
     let program = Program {
         entry: header.entry,
         segments,

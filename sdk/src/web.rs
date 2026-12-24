@@ -33,28 +33,25 @@
 //! programs of the system can put one there. The clock of the computer has to
 //! be right to the day.
 //!
-//! The first bytes come a moment later than without encryption, and the
-//! program is larger by a good megabyte, whether it asks for such an address
-//! or not.
-//!
-//! A program outside the folder `DuffOS Apps` needs what is under
-//! `[target.x86_64-unknown-none]` in the file `.cargo/config.toml` there, the
-//! lines that end in `_backend` as well. Without those the compiler gives up on
-//! the crate `curve25519-dalek`, with pages about itself.
+//! The first bytes come a moment later than without encryption. What
+//! encrypts is not in the program: it is the library `tls` of the system
+//! ([`crate::library`]), which is opened with the first such address. If it is not there, or is
+//! older than what this SDK was made for, what is not encrypted is fetched all the same, and the
+//! error for the rest says why.
 
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use duffos_abi::Error;
+use duffos_abi::{Error, TlsTable};
 pub use duffos_fetch::{Done, FetchError, Trouble, Wire, WireError};
 use duffos_fetch::{About, Network, PatientWire, PlainWire, Sink, Stop, Store, Wanted};
 use duffos_lang::{Said, said};
 use duffos_net::Ipv4;
-use duffos_tls::{Computer, NoRandom, Random, Seconds, SecureWire};
+use duffos_tls::{Computer, Library, Seconds, SecureWire, TlsError};
 
 use crate::net::{self, Tcp};
-use crate::{fs, random, time};
+use crate::{fs, library, process, time};
 
 /// Who fetches, as the servers are told.
 pub const AGENT: &str = concat!("DuffOS/", env!("CARGO_PKG_VERSION"));
@@ -250,13 +247,16 @@ const MAX_CERTIFICATE_BYTES: u64 = 16 * 1024;
 /// No more of them are read.
 const MAX_CERTIFICATES: usize = 64;
 
-impl Random for ThisComputer {
-    fn fill(bytes: &mut [u8]) -> Result<(), NoRandom> {
-        random::fill(bytes).map_err(|_| NoRandom)
-    }
-}
-
 impl Computer for ThisComputer {
+    fn library(&mut self) -> Result<Library, TlsError> {
+        let table = library::open::<TlsTable>().map_err(|error| match error {
+            Error::WrongVersion => TlsError::OldLibrary,
+            error => TlsError::NoLibrary(process::describe(error)),
+        })?;
+        // SAFETY: it is the table of the library `tls`, which keeps to what the contract says of it.
+        Ok(unsafe { Library::new(table) })
+    }
+
     fn utc(&mut self) -> Option<Seconds> {
         time::utc()
     }

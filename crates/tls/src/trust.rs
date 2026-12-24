@@ -35,9 +35,10 @@ mod form;
 /// this program did not exist then.
 pub const LIST_MADE: Seconds = 1_794_268_800;
 
-/// Those whose word is taken for who a server is, and the means to check it.
+/// Those whose word is taken for who a server is, and the means to check it: what is behind a
+/// [`Trust`](crate::Trust).
 #[derive(Clone, Debug)]
-pub struct Trust {
+pub(crate) struct Trusted {
     /// Whoever signs for others.
     roots: RootCertStore,
     /// Servers that have signed for themselves. Each is believed about itself,
@@ -48,25 +49,21 @@ pub struct Trust {
     pub(crate) provider: Arc<CryptoProvider>,
 }
 
-impl Trust {
+impl Trusted {
     /// Nobody is trusted.
-    pub fn nobody<R: Random>() -> Self {
+    pub(crate) fn nobody<R: Random>() -> Self {
         Self { roots: RootCertStore::empty(), servers: Vec::new(), provider: Arc::new(provider::<R>()) }
     }
 
-    /// Those whom Mozilla trusts, whose list Firefox comes with: about 120 who
-    /// sign for the web. They are part of the program, and a newer list comes
-    /// with a newer program.
-    pub fn mozilla<R: Random>() -> Self {
+    /// Those whom Mozilla trusts.
+    pub(crate) fn mozilla<R: Random>() -> Self {
         let mut trust = Self::nobody::<R>();
         trust.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
         trust
     }
 
-    /// Trusts one more, in the form DER: the certificate of whoever signs for
-    /// the servers of a company, or that of one server that has signed it
-    /// itself. The second is trusted for that server alone.
-    pub fn add(&mut self, certificate: &[u8]) -> Result<(), CertificateError> {
+    /// Trusts one more, by a certificate in the form DER.
+    pub(crate) fn add(&mut self, certificate: &[u8]) -> Result<(), CertificateError> {
         let certificate = CertificateDer::from(certificate).into_owned();
         if let Some(bits) = short_key(&certificate) {
             return Err(CertificateError::ShortKey { bits });
@@ -132,14 +129,14 @@ fn plain_name(said: &str) -> Option<&str> {
 /// is wrong with it.
 #[derive(Debug)]
 pub(crate) struct Verifier {
-    trust: Arc<Trust>,
+    trust: Arc<Trusted>,
     /// The server that was called, as it was typed.
     host: String,
     pub(crate) wrong: Once<CertificateError>,
 }
 
 impl Verifier {
-    pub(crate) fn new(trust: Arc<Trust>, host: &str) -> Self {
+    pub(crate) fn new(trust: Arc<Trusted>, host: &str) -> Self {
         Self { trust, host: host.into(), wrong: Once::new() }
     }
 
@@ -284,7 +281,7 @@ mod tests {
 
     #[test]
     fn a_certificate_with_a_byte_changed_is_never_believed() {
-        let mut trust = Trust::nobody::<Nothing>();
+        let mut trust = Trusted::nobody::<Nothing>();
         trust.add(file!("root")).unwrap();
         trust.add(file!("homemade")).unwrap();
         let verifier = Verifier::new(Arc::new(trust), "files.lab");
@@ -312,7 +309,7 @@ mod tests {
                         assert!(look(chain[0], &chain[1..]).is_err(), "byte {at} of {which}");
                         // Whoever has put it into the folder believes it,
                         // whatever it says; it only has to do no harm.
-                        let _ = Trust::nobody::<Nothing>().add(&changed);
+                        let _ = Trusted::nobody::<Nothing>().add(&changed);
                     }
                 }
             }

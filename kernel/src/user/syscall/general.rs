@@ -1,10 +1,10 @@
 //! Calls 128 to 143: what came to the calls every program needs once their
 //! group was full. Random numbers, universal time and setting the clock, what the
-//! system does its work with, and the level of a program.
+//! system does its work with, the level of a program, and libraries.
 
 use alloc::sync::Arc;
 
-use duffos_abi::{DateTime, Error, SystemState, call, random as limits};
+use duffos_abi::{DateTime, Error, SystemState, call, library as abi, random as limits};
 
 use super::Outcome;
 use crate::arch::percpu;
@@ -13,8 +13,8 @@ use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::{self, heap, keeper, large, phys};
 use crate::net::clock::{self, SetError};
 use crate::user::Process;
-use crate::user::access::{check, copy_in, copy_out, length, record_out, unused};
-use crate::user::{level, tasks};
+use crate::user::access::{check, copy_in, copy_out, length, record_out, text_in, unused};
+use crate::user::{level, library, tasks};
 use crate::{acpi, random, rights};
 
 /// How long a program waits for random numbers, if there is not enough yet to
@@ -33,6 +33,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
             level::set_of_program(program, level::named(a[1])?).map(|before| before as u64)
         }),
         call::CLOCK_SET => unused(&a[1..]).and_then(|()| set_clock(process, a[0])),
+        call::LIBRARY_OPEN => unused(&a[3..]).and_then(|()| open_library(process, a[0], a[1], a[2])),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -58,6 +59,17 @@ fn random_numbers(process: &Process, address: u64, bytes: u64) -> Result<u64, Er
         done += count;
     }
     Ok(0)
+}
+
+/// Puts a library into the memory of the program, and answers where the table of its functions is.
+fn open_library(process: &Process, name: u64, name_len: u64, interface: u64) -> Result<u64, Error> {
+    if name_len > abi::MAX_NAME_BYTES as u64 {
+        return Err(Error::BadArgument);
+    }
+    let name = text_in(process, name, name_len)?;
+    // Nothing from an earlier call is to be taken for the reason of this one.
+    process.set_detail(format_args!(""));
+    library::open(process, &name, u32::try_from(interface).map_err(|_| Error::WrongVersion)?)
 }
 
 /// What the system does its work with.

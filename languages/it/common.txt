@@ -576,6 +576,8 @@
 "the clock of this computer says {day}, and a certificate cannot be checked by it; set the clock" = "l'orologio di questo computer segna {day}, e così un certificato non si può controllare; regola l'orologio"
 "the clock of this computer cannot be read, and without it a certificate cannot be checked" = "l'orologio di questo computer non si può leggere, e senza non si può controllare un certificato"
 "this computer has not collected enough randomness yet; move the mouse and try again" = "questo computer non ha ancora raccolto abbastanza casualità; muovi il mouse e riprova"
+"the library tls of the system, which encrypts, cannot be used ({why})" = "la libreria tls del sistema, che cifra, non si può usare ({why})"
+"the library tls of the system, which encrypts, is older than this program needs; update the system" = "la libreria tls del sistema, che cifra, è più vecchia di quanto serve a questo programma; aggiorna il sistema"
 "the server and this computer have no encryption in common" = "il server e questo computer non hanno in comune nessun tipo di cifratura"
 "what the server sent is not an encrypted connection" = "quello che il server ha inviato non è una connessione cifrata"
 "the server refused the encrypted connection ({reason})" = "il server ha rifiutato la connessione cifrata ({reason})"
@@ -625,6 +627,9 @@
 "made for a processor that stores numbers the other way round" = "è fatto per un processore che scrive i numeri al contrario"
 "made for another kind of processor" = "è fatto per un altro tipo di processore"
 "not a program but a part of one" = "non è un programma, ma solo una parte"
+"a library that programs share" = "è una libreria che i programmi condividono"
+"a program to be started" = "è un programma da avviare"
+"linked to one address, and a library has to run at any" = "è collegata a un solo indirizzo, e una libreria deve funzionare a qualunque"
 
 "its header is damaged ({what})" = "la sua intestazione è danneggiata ({what})"
 "unknown version of the format" = "versione del formato sconosciuta"
@@ -649,6 +654,7 @@
 "it has nothing to load" = "non ha nulla da caricare"
 "it takes more than {most} MiB of memory" = "occupa più di {most} MiB di memoria"
 "it would start at {address}, which is not inside its code" = "comincerebbe a {address}, che non è nel suo codice"
+"the table of its functions is not at {address}, where it should be" = "la tabella delle sue funzioni non è a {address}, dove dovrebbe essere"
 "it wants an address written at {address}, where it has no data" = "vuole un indirizzo scritto a {address}, dove non ha dati"
 "it is an executable for x86_64, but it carries no DuffOS note" = "è un eseguibile per x86_64, ma non ha la nota di DuffOS"
 

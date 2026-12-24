@@ -10,6 +10,8 @@ use crate::files;
 
 /// The file that lists the programs, in their folder.
 const LIST_FILE: &str = "programs.txt";
+/// How the paths of those end that are libraries.
+const LIBRARY_ENDING: &str = ".dlib";
 /// The crate whose texts are shown before the desktop. They have a file of their own,
 /// which is built into it, whoever is made of that crate.
 const BOOT_CRATE: &str = "crates/bootui";
@@ -41,10 +43,12 @@ impl Repository {
         self.root.join("languages")
     }
 
-    /// The folders of the packages of the list of programs.
+    /// The folders of the packages of the list of programs. A library is none of them: it shows nothing, and
+    /// what it has to say it tells a program with numbers.
     fn programs(&self) -> Result<Vec<PathBuf>, String> {
         let list = read(&self.root.join(LIST_FILE))?;
         let lines = list.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with('#'));
+        let lines = lines.filter(|line| !line.ends_with(LIBRARY_ENDING));
         Ok(lines.filter_map(|line| line.split_whitespace().next()).map(|package| self.root.join(package)).collect())
     }
 }

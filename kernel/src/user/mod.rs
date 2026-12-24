@@ -38,7 +38,8 @@
 //!
 //! The record of a program is in `process.rs`, how one is started in
 //! `start.rs`, and how it ends and is cleaned up after in `ending.rs`. What it has
-//! together with others that were started from the same file is in `shared.rs`. Its threads
+//! together with others that were started from the same file is in `shared.rs`, and the code that programs
+//! share in files of its own in `library.rs`. Its threads
 //! are in `thread.rs`, how they wait for each other in `futex.rs`, and its windows
 //! in `windows.rs`. What a program asks for while it runs is in [`syscall`]. Here is what they
 //! share: which programs there are, and whether any can be started.
@@ -56,6 +57,7 @@ mod fault;
 pub mod files;
 mod futex;
 mod level;
+mod library;
 pub mod loader;
 mod net;
 mod process;

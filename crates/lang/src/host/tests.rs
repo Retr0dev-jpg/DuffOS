@@ -37,7 +37,8 @@ impl Two {
         );
         two.write(
             "Apps/programs.txt",
-            "# The programs.\nterminal /System/Apps/prompt.app\npeek\npeek-more\nclock /samples/clock.duff\n",
+            "# The programs, and a library.\nterminal /System/Apps/prompt.app\npeek\npeek-more\nclock /samples/clock.duff\n\
+             shapes /System/Libraries/shapes.dlib\n",
         );
         two.write("Apps/terminal/Cargo.toml", "[dependencies]\nduffos-shell.workspace = true\n");
         two.write("Apps/terminal/src/main.rs", "program! { id: shell::ID, name: \"Prompt\", }");

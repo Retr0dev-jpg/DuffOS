@@ -1,0 +1,77 @@
+# Encrypted connections come from the library tls, which is opened with the first of them and
+# not before. The next program finds its code in memory if another one has it. Without its file,
+# with one that is older than the programs, and with one that is something else, what is not
+# encrypted is fetched all the same, and the words for the rest say what is missing, also in
+# Italian. With the file back in its place all is well again.
+option features test-mirror,crash-test,start-windows
+option network lab
+option lab time 2026-12-22 12:00:00
+option add-file tests/certificates/root.der /System/Certificates/lab.der
+option lab https good
+option lab file /hello.txt "Hello over HTTPS.\n"
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+
+line "curl http://files.lab/hello.txt"
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+# Nobody needs it for that.
+reject-serial "has opened the library"
+line "curl https://files.lab/hello.txt"
+wait-serial "[ INFO ] curl (program {n}) has opened the library tls (version 1 of its table, {n} KiB in 4 parts)" 60
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+
+# A program that has it open leaves little to do for the next one. (It stays until the end.)
+line "crash detached /samples/faults.app library stay"
+wait-aside "[ INFO ] Faults (program {n}) has opened the library tls (version 1 of its table, {n} KiB in 4 parts)" 60
+wait-serial "shell? /> " 10
+line "/samples/knock.app two files.lab gateway.lab"
+wait-serial "[ INFO ] Knock (program {n}) has opened the library tls (version 1 of its table, {n} KiB in 4 parts; {n} KiB of it were there already)" 60
+wait-serial "shell| knock: files.lab answered with " 90
+wait-serial "shell| knock: gateway.lab answered with " 10
+wait-serial "shell? /> " 10
+
+# Its file is gone.
+line "cp /System/Libraries/tls.dlib /tmp/good.dlib"
+wait-serial "shell? /> " 20
+line "rm /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: the library tls of the system, which encrypts, cannot be used (" 60
+wait-serial "shell? /> " 10
+line "curl http://files.lab/hello.txt"
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+# It is older than the programs, or something else.
+line "cp /tmp/good.dlib /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "/samples/faults.app library older /tmp/older.dlib"
+wait-serial "shell| faults: wrote /tmp/older.dlib, a library whose table has the version 0." 60
+wait-serial "shell? /> " 20
+line "cat /tmp/older.dlib > /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: the library tls of the system, which encrypts, is older than this program needs; update the system" 60
+wait-serial "shell? /> " 10
+line "cat /samples/hello.app > /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 10
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| curl: files.lab: la libreria tls del sistema, che cifra, non si può usare (non è una libreria di DuffOS: è un programma da avviare)" 60
+wait-serial "shell? /> " 10
+wait-idle
+shot k-library-https-it
+line "cat /tmp/good.dlib > /System/Libraries/tls.dlib"
+wait-serial "shell? /> " 20
+line "curl https://files.lab/hello.txt"
+wait-serial "shell| Hello over HTTPS." 60
+wait-serial "shell? /> " 10
+
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+line "shutdown"
+wait-exit 60

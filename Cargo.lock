@@ -758,6 +758,7 @@ version = "0.6.0"
 dependencies = [
  "aes-gcm",
  "chacha20poly1305",
+ "duffos-abi",
  "duffos-fetch",
  "duffos-lang",
  "duffos-net",

@@ -8,10 +8,13 @@ use alloc::vec::Vec;
 use duffos_fetch::{Wire, WireError};
 
 use crate::error::{CertificateError, Seconds, TlsError};
-use crate::{Random, Session, Trust};
+use crate::{Library, Session, Trust};
 
 /// What an encrypted connection needs of the computer beside its network.
-pub trait Computer: Random {
+pub trait Computer {
+    /// The code that encrypts. It is asked for when the first encrypted connection is made, and not before.
+    fn library(&mut self) -> Result<Library, TlsError>;
+
     /// The universal time, if the clock can be read.
     fn utc(&mut self) -> Option<Seconds>;
 
@@ -39,22 +42,22 @@ impl<W: Wire, C: Computer> SecureWire<W, C> {
     }
 
     /// Those whom everybody trusts, and those of this computer.
-    fn trust(&mut self) -> Arc<Trust> {
+    fn trust(&mut self) -> Result<Arc<Trust>, TlsError> {
         if let Some(trust) = &self.trust {
-            return trust.clone();
+            return Ok(trust.clone());
         }
-        let mut trust = Trust::mozilla::<C>();
+        let mut trust = Trust::mozilla(self.computer.library()?);
         for (file, certificate) in self.computer.certificates() {
             if trust.add(&certificate).is_err() {
                 self.passed_over.get_or_insert(file);
             }
         }
-        self.trust.insert(Arc::new(trust)).clone()
+        Ok(self.trust.insert(Arc::new(trust)).clone())
     }
 
     fn agree(&mut self, host: &str, end_ms: u64) -> Result<Session, TlsError> {
         let utc = self.computer.utc().ok_or(TlsError::NoClock)?;
-        let trust = self.trust();
+        let trust = self.trust()?;
         let left_ms = end_ms.saturating_sub(self.plain.now_ms());
         Session::connect(&mut self.plain, host, &trust, utc, left_ms).map_err(|error| match (error, &self.passed_over) {
             // Whoever has put that file there wants to know.

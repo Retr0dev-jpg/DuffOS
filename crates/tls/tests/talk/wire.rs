@@ -1,7 +1,7 @@
 //! Fetching from a server that encrypts, with `duffos-fetch` on top.
 
 use duffos_fetch::{About, Sink, Stop, Wanted, fetch};
-use duffos_tls::{Computer, NoRandom, Random, Seconds, SecureWire};
+use duffos_tls::{Computer, Library, Seconds, SecureWire, TlsError};
 use rustls::version::TLS12;
 
 use crate::line::{Answer, Line};
@@ -10,13 +10,11 @@ use crate::{BOTH, Dice, NOW, ROOT, row, showing};
 /// A computer with this clock and these files among its certificates.
 struct Lab(Option<Seconds>, &'static [&'static [u8]]);
 
-impl Random for Lab {
-    fn fill(bytes: &mut [u8]) -> Result<(), NoRandom> {
-        Dice::fill(bytes)
-    }
-}
-
 impl Computer for Lab {
+    fn library(&mut self) -> Result<Library, TlsError> {
+        Ok(Library::built_in::<Dice>())
+    }
+
     fn utc(&mut self) -> Option<Seconds> {
         self.0
     }
@@ -124,4 +122,32 @@ fn an_encrypted_page_sends_to_none_that_is_not() {
     let line = said("good", Answer::Whole(answer));
     let error = get(line, Lab(Some(NOW), &[ROOT]), "https://files.lab/").unwrap_err();
     assert!(error.starts_with("files.lab: ") && error.contains("http://files.lab/"), "{error}");
+}
+
+/// A computer on which the library is not where it should be.
+struct Without;
+
+impl Computer for Without {
+    fn library(&mut self) -> Result<Library, TlsError> {
+        Err(TlsError::NoLibrary("there is no such file".into()))
+    }
+
+    fn utc(&mut self) -> Option<Seconds> {
+        Some(NOW)
+    }
+
+    fn certificates(&mut self) -> Vec<(String, Vec<u8>)> {
+        panic!("nobody is asked who is trusted")
+    }
+}
+
+#[test]
+fn without_the_library_only_what_is_encrypted_is_not_fetched() {
+    let ask = |line, address: &str| {
+        let mut kept = Kept::default();
+        let mut wire = SecureWire::new(line, Without);
+        fetch(&mut wire, &mut kept, &Wanted::new(address, "test")).map(|_| kept.0).map_err(|error| error.to_string())
+    };
+    let error = ask(said("good", Answer::Whole(page("", b"secret"))), "https://files.lab/").unwrap_err();
+    assert_eq!(error, "files.lab: the library tls of the system, which encrypts, cannot be used (there is no such file)");
 }

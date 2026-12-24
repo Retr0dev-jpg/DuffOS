@@ -1402,7 +1402,7 @@ mod tests {
     use std::result::Result;
 
     use duffos_fetch::{Wire, WireError};
-    use duffos_tls::{Session, TlsError, Trust};
+    use duffos_tls::{Library, Session, TlsError, Trust};
     use smoltcp::socket::{dhcpv4, dns};
     use smoltcp::wire::DnsQueryType;
 
@@ -1776,11 +1776,11 @@ mod tests {
             if !self.sockets.get::<tcp::Socket>(handle).may_send() {
                 return Err("refused".into());
             }
-            let mut trust = Trust::nobody::<Sevens>();
+            let mut trust = Trust::nobody(Library::built_in::<Sevens>());
             trust.add(include_bytes!("../../tests/certificates/root.der")).unwrap();
             let mut line = Joined { guest: self, handle };
             let mut talk = || {
-                let mut session = Session::connect(&mut line, "files.lab", &Arc::new(trust.clone()), 1_797_940_800, 5000)?;
+                let mut session = Session::connect(&mut line, "files.lab", &trust, 1_797_940_800, 5000)?;
                 session.send(&mut line, format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\n\r\n").as_bytes())?;
                 let (mut got, mut buffer) = (Vec::new(), [0; 4096]);
                 loop {

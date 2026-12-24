@@ -5,6 +5,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
+use super::library::LibraryName;
 use super::thread::FIRST;
 use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::mm::memmap::PAGE_SIZE;
@@ -22,21 +23,30 @@ pub struct Fault {
     /// The thread whose stack is full, if that is what the address says.
     full: Option<u32>,
     /// Which address the instruction has in the file of the program, if it is another one there.
-    in_the_file: Option<u64>,
+    in_the_file: Option<InFile>,
+}
+
+/// An address in a file that was loaded somewhere else than the file says.
+#[derive(Clone, Copy, Debug)]
+pub struct InFile {
+    pub address: u64,
+    /// The library that it is the file of, if it is not the one of the program.
+    pub library: Option<LibraryName>,
 }
 
 /// Where the instruction is, for whoever looks for it: in memory, and behind that in the file. The
 /// first is another one each time the program is started.
 struct At {
     instruction: u64,
-    in_the_file: Option<u64>,
+    in_the_file: Option<InFile>,
 }
 
 impl fmt::Display for At {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:#x}", self.instruction)?;
         match self.in_the_file {
-            Some(address) => write!(f, " (+{address:#x})"),
+            Some(InFile { address, library: None }) => write!(f, " (+{address:#x})"),
+            Some(InFile { address, library: Some(library) }) => write!(f, " (+{address:#x} in the library {library})"),
             None => Ok(()),
         }
     }
@@ -46,7 +56,7 @@ impl Fault {
     /// What a frame says that came from a program. `address` is what the
     /// processor names for a page fault, and `full` the thread below whose stack it lies.
     /// `in_the_file` is the address of the instruction in the file, if that is another one.
-    pub fn new(frame: &InterruptFrame, address: u64, full: Option<u32>, in_the_file: Option<u64>) -> Self {
+    pub fn new(frame: &InterruptFrame, address: u64, full: Option<u32>, in_the_file: Option<InFile>) -> Self {
         Self {
             vector: frame.vector,
             error_code: frame.error_code,

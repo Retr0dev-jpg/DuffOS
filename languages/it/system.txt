@@ -123,6 +123,7 @@
 "it is not a DuffOS program: the file is empty" = "non è un programma per DuffOS: il file è vuoto"
 "it is not a DuffOS program: the file is larger than {most} MiB" = "non è un programma per DuffOS: il file supera i {most} MiB"
 "it is not a DuffOS program: its note asks for a window of no size" = "non è un programma per DuffOS: la sua nota chiede una finestra senza dimensioni"
+"it is no library of DuffOS: {error}" = "non è una libreria di DuffOS: {error}"
 "it would have more memory than a program may have" = "avrebbe più memoria di quanta ne può avere un programma"
 "the address is not one a program can have" = "l'indirizzo non è di quelli che può avere un programma"
 "two of its pages would be at the same address" = "due sue pagine sarebbero allo stesso indirizzo"

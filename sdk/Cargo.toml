@@ -40,8 +40,9 @@ duffos-net = { path = "../crates/net" }
 duffos-power = { path = "../crates/power" }
 # Fetching over HTTP: redirects, and going on with a file that came in part.
 duffos-fetch = { path = "../crates/fetch", optional = true }
-# HTTPS: the encrypted connection under it, and who is trusted.
-duffos-tls = { path = "../crates/tls", optional = true }
+# HTTPS: the way to the library `tls`, which has the encryption, and what goes over
+# it. The encryption itself is in the feature `engine`, which only the library has.
+duffos-tls = { path = "../crates/tls", default-features = false, optional = true }
 # What a value of the registry is and how it is written as text, the
 # programs the system knows and the kinds of files.
 duffos-registry = { path = "../crates/registry" }

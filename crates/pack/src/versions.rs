@@ -8,8 +8,8 @@
 //! ```
 //!
 //! Which kernel runs is decided before anything of the system is read, by the
-//! boot manager. The programs belong to that kernel, and with them the texts
-//! they show and the letters those are drawn with ([`FOLDERS`]). So a kernel
+//! boot manager. The programs belong to that kernel, and with them the libraries
+//! they share, the texts they show and the letters those are drawn with ([`FOLDERS`]). So a kernel
 //! first looks whose they are ([`change_over`]). If they are of another version,
 //! and its own ones are kept, the two change places. That is two moves of a
 //! folder; after a power cut between them the folder is missing, and the kernel
@@ -35,9 +35,11 @@ use crate::is_version;
 pub const VERSIONS: &str = "/System/Versions";
 /// The programs of the system.
 pub const PROGRAMS: &str = "Apps";
-/// The folders of the system that belong to a version: the programs, the texts
-/// and the letters.
-pub const FOLDERS: [&str; 3] = [PROGRAMS, "Languages", "Fonts"];
+/// The libraries that programs share.
+pub const LIBRARIES: &str = "Libraries";
+/// The folders of the system that belong to a version: the programs, the libraries,
+/// the texts and the letters.
+pub const FOLDERS: [&str; 4] = [PROGRAMS, LIBRARIES, "Languages", "Fonts"];
 /// The kernel in the folder of a version.
 pub const KERNEL_FILE: &str = "kernel.efi";
 /// The boot manager there.

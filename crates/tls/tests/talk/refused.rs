@@ -1,6 +1,6 @@
 //! Servers that are not believed, and what is said about them.
 
-use duffos_tls::{CertificateError, LIST_MADE, NoRandom, Random, Session, TlsError, Trust};
+use duffos_tls::{CertificateError, LIST_MADE, Library, NoRandom, Random, Session, TlsError, Trust};
 use rustls::CipherSuite;
 use rustls::version::{TLS12, TLS13};
 use std::sync::Arc;
@@ -57,12 +57,12 @@ fn a_certificate_that_is_wrong_is_refused_in_words() {
 
 #[test]
 fn those_everybody_trusts_do_not_know_the_lab() {
-    let mozilla = Arc::new(Trust::mozilla::<Dice>());
+    let mozilla = Arc::new(Trust::mozilla(Library::built_in::<Dice>()));
     let mut line = Line::open(showing("good", BOTH), Answer::Echo);
     let error = Session::connect(&mut line, "files.lab", &mozilla, NOW, 1000).unwrap_err();
     assert_eq!(error, TlsError::Certificate(CertificateError::NotTrusted));
     // With one of the computer's own beside them the lab is known.
-    let mut both = Trust::mozilla::<Dice>();
+    let mut both = Trust::mozilla(Library::built_in::<Dice>());
     both.add(ROOT).unwrap();
     let mut line = Line::open(showing("good", BOTH), Answer::Echo);
     Session::connect(&mut line, "files.lab", &Arc::new(both), NOW, 1000).unwrap();
@@ -72,7 +72,7 @@ fn those_everybody_trusts_do_not_know_the_lab() {
 fn a_server_that_has_signed_for_itself_can_be_added() {
     let homemade = include_bytes!("../../../../tests/certificates/homemade.der");
     let selfmade = include_bytes!("../../../../tests/certificates/selfmade.der");
-    let mut trust = Trust::nobody::<Dice>();
+    let mut trust = Trust::nobody(Library::built_in::<Dice>());
     trust.add(homemade).unwrap();
     trust.add(selfmade).unwrap();
     let trust = Arc::new(trust);
@@ -92,7 +92,7 @@ fn a_server_that_has_signed_for_itself_can_be_added() {
 
 #[test]
 fn whoever_is_added_has_to_have_a_certificate_and_a_good_key() {
-    let mut trust = Trust::nobody::<Dice>();
+    let mut trust = Trust::nobody(Library::built_in::<Dice>());
     assert_eq!(trust.add(b"-----BEGIN CERTIFICATE-----"), Err(CertificateError::Unreadable));
     assert_eq!(trust.add(&ROOT[..ROOT.len() - 1]), Err(CertificateError::Unreadable));
     assert_eq!(trust.add(&[]), Err(CertificateError::Unreadable));
@@ -130,7 +130,7 @@ fn without_random_numbers_there_is_no_connection() {
         }
     }
 
-    let error = Session::connect(&mut Broken, "files.lab", &Arc::new(Trust::mozilla::<Nothing>()), NOW, 1000).unwrap_err();
+    let error = Session::connect(&mut Broken, "files.lab", &Arc::new(Trust::mozilla(Library::built_in::<Nothing>())), NOW, 1000).unwrap_err();
     assert_eq!(error, TlsError::NoRandom);
     assert!(error.to_string().ends_with("move the mouse and try again"));
 }

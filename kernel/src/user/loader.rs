@@ -138,6 +138,8 @@ pub struct Loaded {
     pub parts: usize,
     /// How many pages of them were there already, because the program runs.
     pub known_pages: usize,
+    /// It is to share nothing with others, and neither are the libraries that it opens.
+    pub is_alone: bool,
     /// The window the program asks for, if it asks for one.
     pub window: Option<WindowSpec>,
 }
@@ -241,6 +243,41 @@ fn places_for(program: &Program) -> Places {
     }
 }
 
+/// Puts the parts of an executable into the memory of a program. `file` has the addresses in it
+/// that are right there, and `common` is what others have as well. On failure some of it stays.
+pub(super) fn map_parts(
+    space: &mut AddressSpace,
+    file: &[u8],
+    parts: &Program,
+    common: Option<&shared::Parts>,
+) -> Result<(), UserMapError> {
+    if let Some(common) = common {
+        space.share(&common.pages)?;
+    }
+    // How many of the shared pages have their places.
+    let mut shared_pages = 0;
+    for segment in parts.segments() {
+        let pages = segment.pages() as usize;
+        if let Some(common) = common.filter(|_| segment.is_constant()) {
+            space.map_shared(segment.first_page(), &common.pages, shared_pages, pages, segment.executable)?;
+            shared_pages += pages;
+            continue;
+        }
+        let access = match (segment.writable, segment.executable) {
+            (true, _) => Access::DATA,
+            (false, true) => Access::CODE,
+            (false, false) => Access::READ_ONLY,
+        };
+        space.map_range(segment.first_page(), pages, access)?;
+        // `duffos-exe` has made sure that these bytes are inside the file. What
+        // the file does not fill stays zero, as the pages came.
+        if !space.fill(segment.address, &file[segment.file_range()]) {
+            return Err(UserMapError::BadAddress);
+        }
+    }
+    Ok(())
+}
+
 /// Builds the address space of the program whose executable is in `file`.
 /// `program` is the number it will have, `limit_pages` the most pages it
 /// may ever have. What is in `file` afterwards is the program as it lies in
@@ -260,43 +297,14 @@ pub fn load(
     let window = window_in(&image.manifest)?;
     let about = about(&image.manifest, path);
     let mut parts = image.program;
-    let common = shared::of(file, &parts, &image.manifest).map_err(StartError::Memory)?;
+    let is_alone = shared::is_alone(&image.manifest);
+    let common = if is_alone { None } else { shared::of(file, &parts).map_err(StartError::Memory)? };
     let places = places_for(&parts);
     let moved_to = parts.is_movable().then(|| places.image..places.image + parts.end());
     duffos_exe::relocate(file, &mut parts, places.image).map_err(StartError::NotAProgram)?;
     let mut space = AddressSpace::new(limit_pages).map_err(StartError::Memory)?;
-    let known_pages = common.as_ref().filter(|common| common.are_known).map_or(0, |common| common.pages.pages());
-    let is_shared = common.is_some();
-    if let Some(common) = common {
-        space.share(common.pages);
-    }
-
-    // How many of the shared pages have their places.
-    let mut shared_pages = 0;
-    for segment in parts.segments() {
-        let pages = segment.pages() as usize;
-        if is_shared && segment.is_constant() {
-            space
-                .map_shared(segment.first_page(), shared_pages, pages, segment.executable)
-                .map_err(StartError::Memory)?;
-            shared_pages += pages;
-            continue;
-        }
-        let access = match (segment.writable, segment.executable) {
-            (true, _) => Access::DATA,
-            (false, true) => Access::CODE,
-            (false, false) => Access::READ_ONLY,
-        };
-        space
-            .map_range(segment.first_page(), pages, access)
-            .map_err(StartError::Memory)?;
-        // `parse` has made sure that these bytes are inside the file. What
-        // the file does not fill stays zero, as the pages came.
-        let bytes = &file[segment.file_offset..segment.file_offset + segment.file_size];
-        if !space.fill(segment.address, bytes) {
-            return Err(StartError::Memory(UserMapError::BadAddress));
-        }
-    }
+    // If that fails, the address space goes away with what is in it.
+    map_parts(&mut space, file, &parts, common.as_ref()).map_err(StartError::Memory)?;
 
     let stack_pages = (STACK_BYTES / PAGE_SIZE) as usize;
     space
@@ -338,7 +346,8 @@ pub fn load(
         moved_to,
         about,
         parts: parts.segments().len(),
-        known_pages,
+        known_pages: common.map_or(0, |common| common.known_pages()),
+        is_alone,
         window,
         space,
     })

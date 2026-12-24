@@ -17,7 +17,8 @@ use duffos_kcore::stackplaces::StackPlaces;
 use duffos_kcore::tasks::TaskSet;
 use duffos_kcore::threads::{MOST_THREADS, Threads};
 
-use super::fault::Fault;
+use super::fault::{Fault, InFile};
+use super::library::{self, Library, LibraryName};
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
 use super::{current_thread, level, reap};
@@ -88,6 +89,8 @@ pub(super) struct Memory {
     /// Blocks that came back, in the order of their addresses, with
     /// neighbours joined.
     free: Vec<(u64, usize)>,
+    /// The libraries that the program has opened.
+    libraries: Vec<Library>,
     /// How many pages were taken from the program because the memory of the computer ran out. It
     /// is ending, and gets none any more. `None` as long as that has not happened.
     pub(super) given_up: Option<usize>,
@@ -106,6 +109,7 @@ impl Memory {
             next: places.heap,
             blocks: Vec::new(),
             free: Vec::new(),
+            libraries: Vec::new(),
             given_up: None,
         }
     }
@@ -147,11 +151,40 @@ impl Memory {
         self.stacks.who_is_full(address)
     }
 
-    /// Which address `address` is in the file of the program, if it is in its image and that is
-    /// at another place at each start.
-    pub(super) fn in_the_file(&self, address: u64) -> Option<u64> {
-        let image = self.moved_to.as_ref().filter(|image| image.contains(&address))?;
-        Some(address - image.start)
+    /// Which address `address` is in the file of the program or of one of its libraries, if it is in
+    /// an image that is at another place at each start.
+    pub(super) fn in_the_file(&self, address: u64) -> Option<InFile> {
+        let of = |image: &Range<u64>, library| image.contains(&address).then(|| InFile { address: address - image.start, library });
+        let of_library = |library: &Library| of(library.image(), Some(library.name()));
+        self.moved_to.as_ref().and_then(|image| of(image, None)).or_else(|| self.libraries.iter().find_map(of_library))
+    }
+
+    /// The library of this name, if the program has opened it.
+    pub(super) fn library(&self, name: LibraryName) -> Option<&Library> {
+        self.libraries.iter().find(|library| library.name() == name)
+    }
+
+    /// Puts a library into the memory of the program, where `load` says, which gets a place that is free.
+    /// If it fails, nothing of it stays.
+    pub(super) fn add_library(
+        &mut self,
+        bytes: u64,
+        load: impl FnOnce(&mut AddressSpace, Range<u64>) -> Result<Library, Error>,
+    ) -> Result<&Library, Error> {
+        if self.given_up.is_some() {
+            return Err(Error::NoMemory);
+        }
+        if self.libraries.len() >= library::MOST {
+            return Err(Error::TooManyOpen);
+        }
+        self.libraries.try_reserve(1).map_err(|_| Error::NoMemory)?;
+        let is_free = |range: &Range<u64>| {
+            self.libraries.iter().map(Library::image).all(|other| other.end <= range.start || range.end <= other.start)
+        };
+        let place = library::place(bytes, is_free);
+        let library = load(&mut self.space, place)?;
+        self.libraries.push(library);
+        self.libraries.last().ok_or(Error::NoMemory)
     }
 
     /// Hands out `bytes` of new memory, filled with zeros.
@@ -257,6 +290,8 @@ pub struct Process {
     pub(super) waiters: SpinLock<Waiters<MOST_THREADS>>,
     /// How long those of its threads have had a processor whose tasks have been freed.
     pub(super) spent: Arc<AtomicU64>,
+    /// It shares no code with others, and neither do the libraries that it opens.
+    pub(super) is_alone: bool,
     /// `None` once the memory has been freed.
     pub(super) memory: Mutex<Option<Memory>>,
     /// How many pages that is, for whoever cannot wait for the lock. Written with the lock held.
