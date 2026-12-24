@@ -35,6 +35,7 @@ use core::fmt;
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use crate::crc::Crc32;
+use crate::memory::zeros;
 use crate::{FileSystem, FsError, WriteMode};
 
 /// Sectors of the file.
@@ -289,14 +290,6 @@ fn holds<F: FileSystem + ?Sized>(volume: &mut F, path: &str, contents: &[u8]) ->
     }
     let mut bytes = zeros(contents.len())?;
     Ok(volume.read_at(path, 0, &mut bytes)? == contents.len() && bytes == contents)
-}
-
-/// Memory for `count` bytes, where there is enough.
-fn zeros(count: usize) -> Result<Vec<u8>, FsError> {
-    let mut bytes = Vec::new();
-    bytes.try_reserve_exact(count).map_err(|_| FsError::NoMemory)?;
-    bytes.resize(count, 0);
-    Ok(bytes)
 }
 
 /// Why a report could not be written.

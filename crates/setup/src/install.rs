@@ -240,6 +240,7 @@ impl From<GptError> for Why {
             GptError::Disk(error) => error.into(),
             // It was in order a moment ago.
             GptError::NoTable | GptError::Corrupt(_) => Why::Changed,
+            GptError::NoMemory => Why::To(String::from("/"), FsError::NoMemory),
         }
     }
 }

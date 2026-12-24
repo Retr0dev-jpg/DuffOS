@@ -29,6 +29,7 @@ use super::table::Link;
 use super::Fat32;
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
+use crate::memory::{push, zeros};
 
 /// What [`Fat32::check`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -143,8 +144,8 @@ struct Seen {
 struct ClusterSet(Vec<u8>);
 
 impl ClusterSet {
-    fn new(cluster_limit: u32) -> Self {
-        Self(vec![0; cluster_limit as usize / 8 + 1])
+    fn new(cluster_limit: u32) -> Result<Self, FsError> {
+        Ok(Self(zeros(cluster_limit as usize / 8 + 1)?))
     }
 
     fn contains(&self, cluster: u32) -> bool {
@@ -260,7 +261,7 @@ impl<D: BlockDevice> Fat32<D> {
     pub(super) fn walk(&mut self) -> Result<Walk, FsError> {
         let mut walk = Walk {
             report: CheckReport::default(),
-            owned: ClusterSet::new(self.geometry.cluster_limit()),
+            owned: ClusterSet::new(self.geometry.cluster_limit())?,
             leftovers: Leftovers::default(),
             free: 0,
             lost: 0,
@@ -302,7 +303,7 @@ impl<D: BlockDevice> Fat32<D> {
             for copy in 0..self.geometry.fat_count {
                 // One that cannot be read says nothing.
                 if let Ok(Link::Next(next)) = self.fat.get_from_copy(&mut self.device, copy, end) {
-                    candidates.push(next);
+                    push(&mut candidates, next)?;
                 }
             }
         }
@@ -310,8 +311,9 @@ impl<D: BlockDevice> Fat32<D> {
             // The rest of a folder is a chain that belongs to nothing, and only
             // its first cluster is of interest: a copy that was cut short can
             // leave millions behind it.
-            let mut followed = ClusterSet::new(self.geometry.cluster_limit());
+            let mut followed = ClusterSet::new(self.geometry.cluster_limit())?;
             let mut chains = 0;
+            candidates.try_reserve(MOST_LOST_CHAINS + 1)?;
             self.fat.scan(&mut self.device, |_, link| {
                 if let Link::Next(next) = link {
                     followed.insert(next);
@@ -358,9 +360,10 @@ impl<D: BlockDevice> Fat32<D> {
         while let Some(folder) = pending.pop() {
             let directory = self.load_dir(folder)?;
             if !directory.orphans.is_empty() {
-                leftovers.folders_with_orphans.push(folder);
+                push(&mut leftovers.folders_with_orphans, folder)?;
             }
             if directory.end_slot == directory.slot_count() {
+                leftovers.open_ends.try_reserve(1)?;
                 leftovers.open_ends.extend(directory.clusters.last());
             }
             for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
@@ -405,7 +408,7 @@ impl<D: BlockDevice> Fat32<D> {
                             extra = first.place;
                             seen.insert(entry.first_cluster, here);
                         }
-                        leftovers.second_names.push(extra);
+                        push(&mut leftovers.second_names, extra)?;
                         continue;
                     }
                     seen.insert(entry.first_cluster, here);
@@ -414,7 +417,7 @@ impl<D: BlockDevice> Fat32<D> {
                     let cluster = self.folder_cluster(entry)?;
                     self.claim_chain(cluster, owned)?;
                     report.folders += 1;
-                    pending.push(cluster);
+                    push(&mut pending, cluster)?;
                     continue;
                 }
                 report.files += 1;
@@ -433,7 +436,7 @@ impl<D: BlockDevice> Fat32<D> {
                 // chain would mean rewriting its folder entry.
                 if clusters > needed && needed > 0 {
                     let chain = self.chain(entry.first_cluster)?;
-                    leftovers.overlong_chains.push((chain[needed as usize - 1], chain[needed as usize]));
+                    push(&mut leftovers.overlong_chains, (chain[needed as usize - 1], chain[needed as usize]))?;
                 }
             }
         }

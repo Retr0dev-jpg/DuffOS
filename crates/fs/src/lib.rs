@@ -33,6 +33,7 @@ pub mod duff;
 pub mod fat32;
 pub mod gpt;
 pub mod mbr;
+mod memory;
 pub mod name;
 pub mod path;
 pub mod probe;
@@ -40,6 +41,7 @@ pub mod report;
 pub mod upkeep;
 pub mod words;
 
+use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -158,6 +160,12 @@ impl fmt::Display for FsError {
 impl From<BlockError> for FsError {
     fn from(error: BlockError) -> Self {
         FsError::Disk(error)
+    }
+}
+
+impl From<TryReserveError> for FsError {
+    fn from(_: TryReserveError) -> Self {
+        FsError::NoMemory
     }
 }
 

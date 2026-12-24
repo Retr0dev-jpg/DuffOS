@@ -74,6 +74,7 @@ use duffos_kcore::speculation::barrier;
 use table::{FatTable, Link};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use crate::memory::{push, zeros};
 use crate::path;
 use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
 
@@ -375,11 +376,11 @@ impl<D: BlockDevice> Fat32<D> {
             }
             match self.fat.get(&mut self.device, cluster)? {
                 Link::Next(next) => {
-                    clusters.push(cluster);
+                    push(&mut clusters, cluster)?;
                     cluster = next;
                 }
                 Link::End => {
-                    clusters.push(cluster);
+                    push(&mut clusters, cluster)?;
                     return Ok(clusters);
                 }
                 Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
@@ -431,7 +432,7 @@ impl<D: BlockDevice> Fat32<D> {
             let disk = self.geometry.cluster_offset(cluster) + within;
             match extents.last_mut() {
                 Some((start, length)) if *start + *length as u64 == disk => *length += take,
-                _ => extents.push((disk, take)),
+                _ => push(&mut extents, (disk, take))?,
             }
             position += take as u64;
             remaining -= take;
@@ -480,6 +481,7 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     fn claim_run(&mut self, first: u32, count: u32) -> Result<(), FsError> {
+        let zeros = zeros(ZERO_BYTES)?;
         self.info_stale = true;
         for cluster in first..first + count {
             if cluster + 1 < first + count {
@@ -491,7 +493,6 @@ impl<D: BlockDevice> Fat32<D> {
                 *free = free.saturating_sub(1);
             }
         }
-        let zeros = vec![0u8; ZERO_BYTES];
         let mut place = self.geometry.cluster_offset(first);
         let end = place + count as u64 * self.geometry.cluster_bytes() as u64;
         while place < end {
@@ -574,7 +575,7 @@ impl<D: BlockDevice> Fat32<D> {
         if clusters.len() * cluster_bytes > dir::MAX_SLOTS * SLOT_SIZE {
             return Err(FsError::Corrupt("folder is too large"));
         }
-        let mut raw = vec![0u8; clusters.len() * cluster_bytes];
+        let mut raw = zeros(clusters.len() * cluster_bytes)?;
         // Extents come in file order, so each one continues where the
         // previous one ended.
         let mut done = 0;
@@ -582,7 +583,7 @@ impl<D: BlockDevice> Fat32<D> {
             self.read_bytes(disk, &mut raw[done..done + length])?;
             done += length;
         }
-        let scan = dir::parse(&raw);
+        let scan = dir::parse(&raw)?;
         Ok(Directory {
             clusters,
             raw,
@@ -677,8 +678,10 @@ impl<D: BlockDevice> Fat32<D> {
         };
         // The new cluster is zeroed and recorded in the FAT on disk before
         // the folder's chain is made to lead to it.
+        let zeros = zeros(cluster_bytes)?;
+        directory.raw.try_reserve(cluster_bytes)?;
+        directory.clusters.try_reserve(1)?;
         let cluster = self.allocate(None)?;
-        let zeros = vec![0u8; cluster_bytes];
         let attached = self
             .write_bytes(self.geometry.cluster_offset(cluster), &zeros)
             .and_then(|()| self.fat.flush(&mut self.device))
@@ -910,6 +913,9 @@ impl<D: BlockDevice> Fat32<D> {
 
         // New clusters first form a chain of their own that nothing refers to.
         let needed = (size as u64 + data.len() as u64).div_ceil(cluster_bytes) as usize;
+        if let Err(error) = chain.try_reserve(needed.saturating_sub(old_len)) {
+            return (first_cluster, size, Some(error.into()));
+        }
         while chain.len() < needed {
             let previous = if chain.len() > old_len { chain.last().copied() } else { None };
             match self.allocate(previous) {
@@ -976,17 +982,15 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let normalized = path::normalize(path::ROOT, path);
         let cluster = self.resolve_folder(&normalized)?;
         let directory = self.load_dir(cluster)?;
-        Ok(directory
-            .entries
-            .iter()
-            .filter(|entry| !entry.is_dot())
-            .map(|entry| Metadata {
-                name: entry.name.clone(),
-                is_dir: entry.is_dir(),
-                size: if entry.is_dir() { 0 } else { entry.size as u64 },
-                modified: entry.modified,
-            })
-            .collect())
+        let mut list = Vec::new();
+        list.try_reserve_exact(directory.entries.len())?;
+        list.extend(directory.entries.iter().filter(|entry| !entry.is_dot()).map(|entry| Metadata {
+            name: entry.name.clone(),
+            is_dir: entry.is_dir(),
+            size: if entry.is_dir() { 0 } else { entry.size as u64 },
+            modified: entry.modified,
+        }));
+        Ok(list)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
@@ -1092,12 +1096,12 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         self.mark_dirty()?;
 
         // Build the new folder first and enter it into its parent last.
+        let mut contents = zeros(self.geometry.cluster_bytes())?;
         let cluster = self.allocate(None)?;
         let parent = directory.clusters[0];
         // In a `..` entry, cluster 0 stands for the root folder.
         let parent_link = if parent == self.geometry.root_cluster { 0 } else { parent };
         let now = (self.clock)();
-        let mut contents = vec![0u8; self.geometry.cluster_bytes()];
         contents[..SLOT_SIZE].copy_from_slice(&dir::encode_short(b".          ", 0, dir::ATTR_DIRECTORY, cluster, 0, now));
         contents[SLOT_SIZE..2 * SLOT_SIZE]
             .copy_from_slice(&dir::encode_short(b"..         ", 0, dir::ATTR_DIRECTORY, parent_link, 0, now));
@@ -1367,6 +1371,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         }
         let extents = self.file_extents(&entry, 0, (entry.size as usize).next_multiple_of(SECTOR_SIZE))?;
         let sector = SECTOR_SIZE as u64;
-        Ok(extents.into_iter().map(|(disk, length)| (disk / sector, (length / SECTOR_SIZE) as u32)).collect())
+        let mut runs = Vec::new();
+        runs.try_reserve_exact(extents.len())?;
+        runs.extend(extents.into_iter().map(|(disk, length)| (disk / sector, (length / SECTOR_SIZE) as u32)));
+        Ok(runs)
     }
 }

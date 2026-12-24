@@ -25,6 +25,7 @@ use core::str::FromStr;
 use crate::block::{BlockDevice, BlockError, LARGEST_SECTOR, SECTOR_SIZE, units_in};
 use crate::bytes::{u32_at, u64_at};
 use crate::crc::{Crc32, crc32};
+use crate::memory::zeros;
 
 /// A GUID in its on-disk (mixed-endian) byte order.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -159,6 +160,8 @@ pub enum GptError {
     NoTable,
     /// The table exists but is inconsistent.
     Corrupt(&'static str),
+    /// There is not enough memory to read it.
+    NoMemory,
 }
 
 impl fmt::Display for GptError {
@@ -167,6 +170,7 @@ impl fmt::Display for GptError {
             GptError::Disk(error) => write!(f, "disk error ({error})"),
             GptError::NoTable => f.write_str("no GUID partition table found"),
             GptError::Corrupt(what) => write!(f, "partition table is damaged ({what})"),
+            GptError::NoMemory => f.write_str("not enough memory to read the partition table"),
         }
     }
 }
@@ -273,7 +277,7 @@ impl TableCopy {
             .ok_or(GptError::Corrupt("entry count"))?;
         let outside = GptError::Corrupt("entry array location");
         let entries_lba = u64_at(&header, field::ENTRIES).checked_mul(units).ok_or(outside)?;
-        let mut entries = vec![0u8; array_bytes.next_multiple_of(header.len())];
+        let mut entries = zeros(array_bytes.next_multiple_of(header.len())).map_err(|_| GptError::NoMemory)?;
         match device.read(entries_lba, &mut entries) {
             Ok(()) => {}
             Err(BlockError::OutOfRange) => return Err(outside),
@@ -286,6 +290,8 @@ impl TableCopy {
 
         let disk_sectors = device.sector_count() / units;
         let mut partitions = Vec::new();
+        let used = entries.chunks_exact(entry_size).filter(|entry| guid_at(entry, field::TYPE_GUID) != Guid::UNUSED);
+        partitions.try_reserve_exact(used.count()).map_err(|_| GptError::NoMemory)?;
         for (index, entry) in entries.chunks_exact(entry_size).enumerate() {
             let type_guid = guid_at(entry, field::TYPE_GUID);
             if type_guid == Guid::UNUSED {

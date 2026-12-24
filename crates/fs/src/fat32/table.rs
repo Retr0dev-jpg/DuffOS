@@ -9,7 +9,6 @@
 //! at the end of each operation.
 
 use alloc::boxed::Box;
-use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::ControlFlow;
 
@@ -17,6 +16,7 @@ use super::bpb::Geometry;
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::bytes::u32_at;
+use crate::memory::zeros;
 
 /// Entry value of a free cluster.
 const ENTRY_FREE: u32 = 0;
@@ -229,7 +229,7 @@ impl FatTable {
     ) -> Result<(), FsError> {
         // What is seen must include changes that are still in the cache.
         self.flush(device)?;
-        let mut buffer = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
+        let mut buffer = zeros(SCAN_SECTORS as usize * SECTOR_SIZE)?;
         let needed = (self.cluster_limit as u64).div_ceil(ENTRIES_PER_SECTOR as u64);
         let mut sector = 0;
         while sector < needed {
@@ -300,8 +300,8 @@ impl FatTable {
         let base = self.read_base();
         let others: Vec<u64> =
             (0..self.copies as u64).map(|copy| self.start + copy * self.sectors).filter(|&copy| copy != base).collect();
-        let mut reference = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
-        let mut other = vec![0u8; SCAN_SECTORS as usize * SECTOR_SIZE];
+        let mut reference = zeros(SCAN_SECTORS as usize * SECTOR_SIZE)?;
+        let mut other = zeros(SCAN_SECTORS as usize * SECTOR_SIZE)?;
         let mut rewritten = 0;
         let mut sector = 0;
         while sector < self.sectors {

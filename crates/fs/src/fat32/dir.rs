@@ -9,7 +9,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::name;
-use crate::Timestamp;
+use crate::{FsError, Timestamp};
 use crate::bytes::u16_at;
 
 /// Size of one directory slot.
@@ -178,9 +178,14 @@ impl LongName {
     }
 }
 
-/// Decodes the raw contents of a folder. Never fails: slots that make no
-/// sense are skipped.
-pub fn parse(raw: &[u8]) -> Scan {
+/// Whether a slot is a part of a long name.
+fn is_long(bytes: &[u8; SLOT_SIZE]) -> bool {
+    bytes[11] & ATTR_LONG_NAME_MASK == ATTR_LONG_NAME
+}
+
+/// Decodes the raw contents of a folder. Slots that make no sense are
+/// skipped; it fails only where there is no memory for the lists.
+pub fn parse(raw: &[u8]) -> Result<Scan, FsError> {
     let mut scan = Scan {
         entries: Vec::new(),
         volume_label: None,
@@ -190,7 +195,14 @@ pub fn parse(raw: &[u8]) -> Scan {
     let mut long = LongName::default();
     // Long-name slots seen since the last entry.
     let mut long_slots = Vec::new();
-    for (slot, bytes) in raw.as_chunks::<SLOT_SIZE>().0.iter().enumerate() {
+    let slots = raw.as_chunks::<SLOT_SIZE>().0;
+    // Memory for as many as there can be. A folder can have thousands of entries.
+    let used = || slots.iter().take_while(|bytes| bytes[0] != SLOT_END).filter(|bytes| bytes[0] != SLOT_DELETED);
+    let long_count = used().filter(|bytes| is_long(bytes)).count();
+    scan.entries.try_reserve_exact(used().count() - long_count)?;
+    scan.orphans.try_reserve_exact(long_count)?;
+    long_slots.try_reserve_exact(long_count)?;
+    for (slot, bytes) in slots.iter().enumerate() {
         match bytes[0] {
             SLOT_END => {
                 scan.end_slot = slot;
@@ -204,7 +216,7 @@ pub fn parse(raw: &[u8]) -> Scan {
             _ => {}
         }
         let attributes = bytes[11];
-        if attributes & ATTR_LONG_NAME_MASK == ATTR_LONG_NAME {
+        if is_long(bytes) {
             long.push(slot, bytes);
             long_slots.push(slot);
             continue;
@@ -236,7 +248,7 @@ pub fn parse(raw: &[u8]) -> Scan {
         });
     }
     scan.orphans.append(&mut long_slots);
-    scan
+    Ok(scan)
 }
 
 /// Whether a cluster that begins with `sector` can be a part of a folder that
@@ -491,7 +503,7 @@ mod tests {
     fn short_entry_round_trip() {
         let raw = flatten(&encode("readme.txt", b"README  TXT", 0x18, false, ATTR_ARCHIVE, 0x0012_3456, 789, TIME));
         assert_eq!(raw.len(), SLOT_SIZE);
-        let scan = parse(&raw);
+        let scan = parse(&raw).unwrap();
         assert_eq!(scan.end_slot, 1);
         let entry = &scan.entries[0];
         assert_eq!(entry.name, "readme.txt");
@@ -514,7 +526,7 @@ mod tests {
             let slots = encode(name, b"ALONGF~1TEX", 0, true, ATTR_DIRECTORY, 5, 0, TIME);
             let units = name.encode_utf16().count();
             assert_eq!(slots.len(), units.div_ceil(13) + 1, "{name:?}");
-            let scan = parse(&flatten(&slots));
+            let scan = parse(&flatten(&slots)).unwrap();
             assert_eq!(scan.entries.len(), 1);
             let entry = &scan.entries[0];
             assert_eq!(entry.name, name);
@@ -532,7 +544,7 @@ mod tests {
         // Wrong checksum in the long slots: the entry falls back to its alias.
         let last = slots.len() - 1;
         slots[last][0..11].copy_from_slice(b"OTHER   TXT");
-        let scan = parse(&flatten(&slots));
+        let scan = parse(&flatten(&slots)).unwrap();
         assert_eq!(scan.entries.len(), 1);
         assert_eq!(scan.entries[0].name, "OTHER.TXT");
         assert_eq!(scan.entries[0].first_slot, last);
@@ -541,7 +553,7 @@ mod tests {
         // A sequence with a missing middle part.
         let mut slots = encode(&"n".repeat(30), b"NNNNNN~1   ", 0, true, ATTR_ARCHIVE, 5, 1, TIME);
         slots.remove(1);
-        let scan = parse(&flatten(&slots));
+        let scan = parse(&flatten(&slots)).unwrap();
         assert_eq!(scan.entries[0].name, "NNNNNN~1");
         assert_eq!(scan.orphans, [0, 1]);
 
@@ -550,7 +562,7 @@ mod tests {
         let short_at = raw.len() - SLOT_SIZE;
         raw[short_at] = SLOT_DELETED;
         raw.extend_from_slice(&encode_short(b"ANOTHE~1   ", 0, ATTR_ARCHIVE, 9, 9, TIME));
-        let scan = parse(&raw);
+        let scan = parse(&raw).unwrap();
         assert_eq!(scan.entries.len(), 1);
         assert_eq!(scan.entries[0].name, "ANOTHE~1");
         assert_eq!(scan.orphans, [0, 1]);
@@ -563,7 +575,7 @@ mod tests {
         raw.extend_from_slice(&flatten(&complete));
         raw.extend_from_slice(&flatten(&interrupted[..1]));
         raw.extend_from_slice(&[0u8; SLOT_SIZE]);
-        let scan = parse(&raw);
+        let scan = parse(&raw).unwrap();
         assert_eq!(scan.entries.len(), 1);
         assert_eq!(scan.entries[0].name, "a complete name.txt");
         assert_eq!((scan.entries[0].first_slot, scan.entries[0].short_slot), (2, 4));
@@ -571,7 +583,7 @@ mod tests {
         assert_eq!(scan.end_slot, 6);
 
         // A well-formed folder has none.
-        assert!(parse(&flatten(&complete)).orphans.is_empty());
+        assert!(parse(&flatten(&complete)).unwrap().orphans.is_empty());
     }
 
     #[test]
@@ -580,7 +592,7 @@ mod tests {
             let mut slots = encode("needs a long name", b"NEEDSA~1   ", 0, true, ATTR_ARCHIVE, 5, 1, TIME);
             slots[0][0] = sequence;
             slots[1][0] = sequence;
-            let scan = parse(&flatten(&slots));
+            let scan = parse(&flatten(&slots)).unwrap();
             assert_eq!(scan.entries.len(), 1, "sequence {sequence:#x}");
         }
     }
@@ -595,23 +607,23 @@ mod tests {
         // Garbage after the end marker must never be looked at.
         raw.extend_from_slice(&encode_short(b"GHOST   TXT", 0, ATTR_ARCHIVE, 5, 5, TIME));
         raw[SLOT_SIZE] = SLOT_DELETED;
-        let scan = parse(&raw);
+        let scan = parse(&raw).unwrap();
         assert_eq!(scan.volume_label, Some(*b"DUFFOS     "));
         assert_eq!(scan.end_slot, 3);
         assert_eq!(scan.entries.len(), 1);
         assert_eq!(scan.entries[0].name, "KEPT.TXT");
         assert_eq!(scan.entries[0].short_slot, 2);
 
-        let full = parse(&raw[..3 * SLOT_SIZE]);
+        let full = parse(&raw[..3 * SLOT_SIZE]).unwrap();
         assert_eq!(full.end_slot, 3, "a folder without end marker ends with its last slot");
-        assert_eq!(parse(&[]).end_slot, 0);
+        assert_eq!(parse(&[]).unwrap().end_slot, 0);
     }
 
     #[test]
     fn update_changes_only_what_a_write_changes() {
         let mut slot = encode_short(b"FILE    BIN", 0, ATTR_READ_ONLY, 0, 0, Timestamp::EPOCH);
         update_short(&mut slot, 0x00AB_CDEF, 4242, TIME);
-        let scan = parse(&slot);
+        let scan = parse(&slot).unwrap();
         let entry = &scan.entries[0];
         assert_eq!(entry.first_cluster, 0x00AB_CDEF);
         assert_eq!(entry.size, 4242);
