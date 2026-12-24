@@ -1,0 +1,75 @@
+# A printer that prints whatever comes to its port and answers nothing. Settings finds that
+# somebody listens there, and asks the user what it reads. The test page arrives in that
+# language. Without paper it takes nothing more, and does not say why: the window says
+# that much, and Cancel ends it.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF" 20
+key tab
+key tab
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "old-printer.lab"
+key ret
+wait-serial "chooser| Add a printer: This printer cannot be asked what it reads. Its manual says so; most laser printers read PCL. [PCL | PostScript]" 30
+wait-idle
+shot i3-printer-listener-01-language
+key ret
+wait-serial "dialog| Add a printer: old-printer.lab, port 9100: PCL, in black, on both sides. What is it to be called? [Add | Cancel] (x) Use as standard" 10
+wait-idle
+shot i3-printer-listener-02-name
+key ret
+wait-serial "settings| added printer 1: old-printer.lab at socket://old-printer.lab:9100 (pcl)" 10
+key tab
+key tab
+wait-serial "keyboard on TestPage; " 10
+key ret
+wait-aside "keyboard on TestPage; Sent to old-printer.lab." 20
+wait-serial "print| says: Sent to old-printer.lab. [Close]" 60
+wait-log "Print — \"Test page\", 1 page, sent to old-printer.lab (PCL, {n} KiB)" 10
+wait-lab "print: port 9100 got {n} KiB from 10.77.0.50" 10
+lab-pages 1 "PCL, 1 page\n" "page 1: A4, black at 300 dpi, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# The same printer once more, which reads PostScript as well.
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Add; " 10
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "socket://10.77.0.9"
+key ret
+wait-serial "chooser| Add a printer: This printer cannot be asked" 30
+key down
+key ret
+wait-serial "dialog| Add a printer: 10.77.0.9, port 9100: PostScript, in colour, on both sides. What is it to be called? [Add | Cancel] ( ) Use as standard" 10
+type "Colours"
+key ret
+wait-serial "settings| added printer 2: Colours at socket://10.77.0.9:9100 (postscript)" 10
+wait-serial "settings| Printers: Save as PDF | old-printer.lab | Colours; standard old-printer.lab, marked Colours" 10
+wait-idle
+shot i3-printer-listener-03-two
+key tab
+key tab
+key tab
+wait-serial "keyboard on TestPage; " 10
+key ret
+wait-aside "keyboard on TestPage; Sent to Colours." 20
+wait-serial "print| says: Sent to Colours. [Close]" 60
+lab-pages 2 "PostScript, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+lab printer paper out
+key ret
+wait-serial "print| says: Colours takes nothing at the moment. It should show itself why. [Cancel]" 60
+wait-idle
+shot i3-printer-listener-04-stalled
+key esc
+wait-serial "print| says: Printing is being cancelled... [Cancel]" 10
+wait-log "Print — \"Test page\" was given up: cancelled" 10
+wait-serial "desktop| focus 3" 10
+quit

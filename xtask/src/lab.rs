@@ -25,10 +25,12 @@
 //!   wishes it sends on to another address, or cuts a file off;
 //! - the same web server with encryption (HTTPS) on port 443, once a scenario
 //!   has said which certificate it shows (`lab_tls.rs`);
-//! - echo on port 7, over TCP and over UDP; and it answers a ping.
+//! - echo on port 7, over TCP and over UDP; and it answers a ping;
+//! - printers on port 631 (`lab_printer.rs`), which are also what is behind the
+//!   address 10.77.0.9.
 //!
 //! What happens there, the lab says in lines that begin with what said it
-//! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `connect`). A scenario waits
+//! (`DHCP:`, `DNS:`, `time:`, `web:`, `https:`, `echo:`, `print:`, `connect`). A scenario waits
 //! for them with `wait-lab` and changes the lab with `lab ...`; the steps
 //! are described in `script/network.rs`.
 
@@ -54,6 +56,7 @@ use smoltcp::wire::{
     HardwareAddress, IpAddress, IpCidr, IpEndpoint,
 };
 
+use crate::lab_printer::{self, Printers, Stock};
 use crate::lab_tls::{self, Shown};
 use crate::{Output, Result};
 
@@ -135,6 +138,8 @@ pub enum Order {
     Time(i64),
     /// The time server answers, or stays silent.
     TimeServer(bool),
+    /// The printers have paper, or have not.
+    Paper(bool),
     /// Connect to a port of the guest, send a line, say what came back.
     Connect(u16, String),
 }
@@ -215,6 +220,11 @@ impl Order {
                     Order::Time(date.to_seconds().ok_or("lab: there is no such date")?)
                 }
             },
+            "printer" => match (word(1)?, word(2)?) {
+                ("paper", "in") => Order::Paper(true),
+                ("paper", "out") => Order::Paper(false),
+                _ => return Err("lab: the paper of a printer is in or out".into()),
+            },
             "connect" => Order::Connect(word(1)?.parse()?, word(2)?.to_string()),
             other => return Err(format!("lab: unknown step {other:?}").into()),
         })
@@ -274,6 +284,7 @@ struct Shared {
     /// 1970, and when it was told.
     clock: Option<(i64, Instant)>,
     time_server: bool,
+    print: Stock,
     /// The connections `lab connect` asks for, in their order.
     calls: VecDeque<(u16, String)>,
     /// What the lab has said, a line each.
@@ -294,11 +305,14 @@ impl Shared {
                 ("files.lab".into(), GATEWAY),
                 ("time.lab".into(), GATEWAY),
                 ("silent.lab".into(), NOBODY),
+                ("printer.lab".into(), GATEWAY),
+                ("old-printer.lab".into(), lab_printer::LISTENER),
             ],
             pages: Vec::new(),
             https: None,
             clock: None,
             time_server: true,
+            print: Stock::new(),
             calls: VecDeque::new(),
             said: Vec::new(),
         }
@@ -328,6 +342,7 @@ impl Shared {
             Order::Https(encrypts) => self.https = encrypts.map(Encrypts::config),
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
+            Order::Paper(is_in) => self.print.paper(is_in),
             Order::Connect(port, text) => self.calls.push_back((port, text)),
         }
     }
@@ -511,6 +526,7 @@ struct Machine {
     echo: SocketHandle,
     talkers: Vec<Talker>,
     servers: Vec<Server>,
+    printers: Printers,
     call: Option<Call>,
     /// Who has which address.
     leases: Vec<(EthernetAddress, Ipv4Addr)>,
@@ -544,7 +560,9 @@ impl Machine {
         config.random_seed = 0x4C41_4221_D0FF_0506;
         let mut iface = Interface::new(config, &mut cable, Moment::from_millis(0));
         iface.update_ip_addrs(|addresses| {
-            let _ = addresses.push(IpCidr::new(IpAddress::Ipv4(GATEWAY), PREFIX));
+            for address in [GATEWAY, lab_printer::LISTENER] {
+                addresses.push(IpCidr::new(IpAddress::Ipv4(address), PREFIX)).expect("room for two addresses");
+            }
         });
         let mut sockets = SocketSet::new(Vec::new());
         let dhcp = sockets.add(udp_socket(DHCP_SERVER_PORT));
@@ -565,6 +583,7 @@ impl Machine {
                 talk: Talk::default(),
             })
             .collect();
+        let printers = Printers::new(&mut sockets, tcp_socket);
         Self {
             shared,
             waiting: VecDeque::new(),
@@ -577,6 +596,7 @@ impl Machine {
             echo,
             talkers,
             servers,
+            printers,
             call: None,
             leases: Vec::new(),
             guest: None,
@@ -622,6 +642,7 @@ impl Machine {
             for server in &mut self.servers {
                 serve_page(&mut self.sockets, &self.shared, server, now_ms);
             }
+            self.serve_printers(now_ms);
             self.serve_call(now_ms);
             // What was served is sent at once.
             self.iface.poll(now, &mut self.cable, &mut self.sockets);
@@ -631,6 +652,15 @@ impl Machine {
         }
         busy |= !self.cable.outgoing.is_empty();
         busy
+    }
+
+    fn serve_printers(&mut self, now_ms: u64) {
+        let mut shared = locked(&self.shared);
+        let https = shared.https.clone();
+        self.printers.serve(&mut self.sockets, &mut shared.print, GATEWAY, https.as_ref(), now_ms);
+        for line in std::mem::take(&mut shared.print.said) {
+            shared.say(line);
+        }
     }
 
     // --- DHCP ---------------------------------------------------------------
@@ -1247,6 +1277,11 @@ impl Lab {
     /// Tells the lab something while it runs.
     pub fn order(&self, order: Order) {
         locked(&self.shared).take(order);
+    }
+
+    /// A document that its printers have got, counted from 1.
+    pub fn printed(&self, number: usize) -> Option<Vec<u8>> {
+        locked(&self.shared).print.document(number)
     }
 
     /// All the lab has said, a line each.

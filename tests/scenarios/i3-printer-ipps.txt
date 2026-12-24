@@ -1,0 +1,39 @@
+# A printer that is spoken to in secret. One that has signed its certificate itself is
+# refused with a sentence that says what is left: the same address without encryption. One
+# with a certificate that this computer trusts is asked and prints.
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-12-22 12:00:00
+option add-file tests/certificates/root.der /System/Certificates/lab.der
+option lab https selfmade
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF" 20
+key tab
+key tab
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "ipps://files.lab/ipp/print"
+key ret
+wait-serial "settings| no printer: The printer cannot be spoken to in secret: " 60
+wait-serial ". Without encryption its address begins with ipp://, and others on the network can read what is printed." 10
+wait-idle
+shot i3-printer-ipps-01-refused
+lab https good
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+key ret
+wait-serial "dialog| Add a printer: Lab Printer 400 (files.lab, encrypted): PWG raster, PDF, in colour, on both sides." 60
+wait-lab "print: 10.77.0.50 speaks in secret" 10
+key ret
+wait-serial "settings| added printer 1: Lab Printer 400 at ipps://files.lab/ipp/print (pwg)" 10
+key tab
+key tab
+wait-serial "keyboard on TestPage; " 10
+key ret
+wait-serial "print| says: Printed on Lab Printer 400. [Close]" 90
+lab-pages 1 "PWG raster, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+quit

@@ -1,0 +1,71 @@
+# The PDF Viewer prints on a printer: all of a document goes to one that reads PDF as it
+# is, and is a PDF there too. Some of its pages go as pictures, and so does everything for
+# a printer that reads no PDF. In grey, if that is wanted.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+mouse-to 1270 700
+line "/System/Apps/pdf.app /Home/Documents/Guide.pdf"
+wait-serial "pdf| opened 26 pages of /Home/Documents/Guide.pdf" 60
+wait-serial "pdf| drew page 1 with" 60
+key ctrl-p
+wait-serial "print| pages 1 to 26 on A4, 1 copies, in colour, with Office" 10
+wait-idle
+shot i3-printer-pdf-01-panel
+key ret
+wait-serial "print| \"Guide.pdf\", 26 pages on A4: on their way to Office" 60
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-idle
+shot i3-printer-pdf-02-printed
+wait-lab "print: /ipp/print got \"Guide.pdf\" from 10.77.0.50: application/pdf, " 10
+lab-printed 1 tests/files/pdf/guide.pdf
+wait-serial "desktop| focus 3" 10
+
+# The last two of it, the first of which stands and the other lies on its side.
+key ctrl-p
+wait-serial "print| pages 1 to 26 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key tab
+key down
+key tab
+type "25"
+key tab
+type "26"
+wait-serial "print| pages 25 to 26 on A4, 1 copies, in colour, with Office" 10
+key ret
+wait-serial "print| \"Guide.pdf\", 2 pages on A4: on their way to Office" 120
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-lab "print: /ipp/print got \"Guide.pdf\" from 10.77.0.50: image/pwg-raster, " 10
+lab-pages 2 "PWG raster, 2 pages\n" "page 1: A4, colour, 2480 x 3508 dots" "page 2: A4, colour, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# One page on a printer that reads PostScript, without its colours.
+key ctrl-p
+wait-serial "print| pages 1 to 26 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key down
+key down
+key down
+wait-serial "in colour, with Studio" 10
+key tab
+key down
+key tab
+type "1"
+key tab
+type "1"
+key tab
+key tab
+key tab
+key spc
+wait-serial "print| pages 1 to 1 on A4, 1 copies, with Studio" 10
+wait-idle
+shot i3-printer-pdf-03-grey
+key ret
+wait-serial "print| says: Printed on Studio. [Close]" 120
+lab-pages 3 "PostScript, 1 page\n" "page 1: A4, grey, 2480 x 3508 dots"
+quit

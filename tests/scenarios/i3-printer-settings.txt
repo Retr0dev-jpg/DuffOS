@@ -1,0 +1,130 @@
+# The page "Printers" of Settings, with a printer in the lab of the runner. An address
+# at which nobody answers, one where something answers that is no printer, and the
+# search that is given up; then the right one, which says itself what it is and what it
+# can do. It gets a name, becomes the standard, prints a test page, and is removed.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 20
+wait-idle
+shot i3-printer-settings-01-none
+key tab
+key tab
+wait-serial "keyboard on Add; There is no printer yet." 10
+key ret
+wait-serial "dialog| Add a printer: Where is the printer? Its own menu or its label says the address: 192.168.1.20, or a name. [Look for it | Cancel]" 10
+wait-idle
+shot i3-printer-settings-02-address
+
+# Nobody has this address.
+type "10.77.0.99"
+key ret
+wait-serial "settings| looking for a printer at 10.77.0.99" 10
+wait-serial "; Looking for a printer at 10.77.0.99..." 10
+wait-idle
+shot i3-printer-settings-03-looking
+wait-serial "settings| no printer: The printer does not answer. Is it switched on, and is this its address?" 60
+wait-serial "dialog| Add a printer: The printer does not answer. Is it switched on, and is this its address? [Change the address | Cancel]" 10
+wait-idle
+shot i3-printer-settings-04-nobody
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "printer.lab/ipp/rubbish"
+key ret
+wait-serial "settings| no printer: What answers at this address is no printer that DuffOS can speak to." 30
+wait-serial "dialog| Add a printer: What answers" 10
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "http://printer.lab"
+key ret
+wait-serial "settings| no printer: The printer cannot be found: the address of a printer begins with ipp://, ipps:// or socket://, or with nothing of the kind" 30
+wait-serial "dialog| Add a printer: The printer cannot be found: " 10
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+# The same button gives it up.
+type "10.77.0.99"
+key ret
+wait-serial "settings| looking for a printer at 10.77.0.99" 10
+wait-serial "keyboard on Add; Looking for a printer" 10
+key ret
+wait-serial "settings| no longer looking" 10
+wait-serial "keyboard on Add; There is no printer yet." 10
+
+# The right one.
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "printer.lab"
+key ret
+wait-serial "dialog| Add a printer: Lab Printer 400 (printer.lab, over IPP): PWG raster, PDF, in colour, on both sides. What is it to be called? [Add | Cancel] (x) Use as standard" 30
+wait-idle
+shot i3-printer-settings-05-found
+type "Office"
+key ret
+wait-serial "settings| added printer 1: Office at ipp://printer.lab/ipp/print (pwg)" 10
+wait-serial "settings| Printers: Save as PDF | Office; standard Office, marked Office, paper A4, keyboard on Add; Office was added." 10
+wait-idle
+shot i3-printer-settings-06-added
+key tab
+wait-serial "keyboard on Remove; Office was added." 10
+key tab
+wait-serial "keyboard on TestPage; Office was added." 10
+key ret
+wait-serial "print| \"Test page\", 1 pages on A4: on their way to Office" 30
+wait-aside "keyboard on TestPage; Sent to Office." 20
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-idle
+shot i3-printer-settings-07-printed
+wait-log "Print — \"Test page\", 1 page, sent to Office (PWG raster, {n} KiB)" 10
+wait-lab "print: /ipp/print got \"Test page\" from 10.77.0.50: image/pwg-raster, {n} KiB, 1 times, one-sided" 10
+lab-pages 1 "PWG raster, 1 page\n" "page 1: A4, colour, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# Another paper, and the page once more.
+key tab
+wait-serial "keyboard on Paper; " 10
+key ret
+wait-serial "chooser| Paper: Which paper is in the printers? A program that prints can choose another one. [A4 | A5 | Letter | Legal]" 10
+key down
+key down
+key ret
+wait-serial "marked Office, paper Letter, keyboard on Paper" 10
+key shift-tab
+key ret
+wait-serial "print| \"Test page\", 1 pages on Letter: on their way to Office" 30
+wait-serial "print| says: Printed on Office. [Close]" 60
+lab-pages 2 "PWG raster, 1 page\n" "page 1: Letter, colour, 2550 x 3300 dots"
+wait-serial "desktop| focus 3" 10
+
+# The file is the standard again, and the printer goes.
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Printers; " 10
+key up
+wait-serial "standard Office, marked Save as PDF, paper Letter, keyboard on Printers; The pages go into a file. This needs no printer." 10
+key ret
+wait-serial "standard Save as PDF, marked Save as PDF, paper Letter" 10
+key down
+wait-serial "marked Office, paper Letter, keyboard on Printers; Office: PWG raster, PDF, in colour, on both sides." 10
+wait-idle
+shot i3-printer-settings-08-marked
+key delete
+wait-serial "dialog| Remove: Take Office out of the list? What it is printing now goes on. [Remove | Cancel]" 10
+key ret
+wait-serial "settings| removed printer 1: Office" 10
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper Letter, keyboard on Printers; Office was removed." 10
+wait-idle
+shot i3-printer-settings-09-removed
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+host-file "/System/Registry/system.txt" "paper = Letter"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

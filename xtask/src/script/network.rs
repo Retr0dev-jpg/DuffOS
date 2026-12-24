@@ -41,21 +41,31 @@
 //!                               on, as 2026-07-01 08:30:00; without this it says the
 //!                               time of this computer
 //! lab time off | on             the time server stops answering, answers again
+//! lab printer paper out | in    the printers of the lab have no paper any more, have some again
+//!                               (`lab_printer.rs` says which printers there are)
 //! lab connect <port> "<text>"   the lab connects to a port of the machine, sends the
 //!                               text as a line, and says what came back
 //! wait-lab "<text>" [secs]      wait until what the lab says after the text of the
 //!                               previous wait-lab contains <text>
 //! expect-lab "<text>"           fail unless the lab has said <text>
 //! reject-lab "<text>"           fail if the lab has said <text>
+//! lab-pages <number> ["<text>" ...]  read the document that came as the so-manyth to a printer of
+//!                               the lab, and fail unless each <text> is in what is said about
+//!                               it: its language and "3 pages", and a line for each page, as
+//!                               `host-pages` says it
+//! lab-printed <number> <file>   fail unless that document is this file of the repository, to
+//!                               the last byte
 //! host-bytes "<path>" <count>   fail unless the guest file is the <count> bytes of a
 //!                               file of `lab bytes` (after exit)
 //! ```
 
+use std::fs;
+
 use crate::lab::{self, Lab, Order};
 use crate::qemu::network::{ADAPTER_ID, ADAPTERS, Network};
-use crate::{Output, Result, disks};
+use crate::{Output, Result, disks, lab_printer};
 
-use super::disk::looked_at;
+use super::disk::{looked_at, says_all};
 use super::expect::Expected;
 use super::{Area, Runner, ScriptOptions, Words};
 
@@ -67,6 +77,8 @@ pub(super) const AREA: Area = Area {
         ("wait-lab", wait_lab),
         ("expect-lab", expect_lab),
         ("reject-lab", reject_lab),
+        ("lab-pages", lab_pages),
+        ("lab-printed", lab_printed),
         ("host-bytes", host_bytes),
     ],
     check_options,
@@ -222,6 +234,28 @@ fn reject_lab(runner: &mut Runner, words: &Words) -> Result<()> {
     } else {
         Ok(())
     }
+}
+
+/// The document with this number, of all that the printers of the lab have got.
+fn document(runner: &mut Runner, number: usize) -> Result<Vec<u8>> {
+    Ok(lab_of(runner)?.printed(number).ok_or_else(|| format!("no printer has got a document {number}"))?)
+}
+
+fn lab_printed(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (number, file): (usize, &str) = (words.number(0)?, words.text(1)?);
+    let (document, wanted) = (document(runner, number)?, fs::read(file).map_err(|error| format!("{file}: {error}"))?);
+    if document != wanted {
+        let (got, there_are) = (document.len(), wanted.len());
+        return Err(format!("document {number} has {got} bytes and is not {file}, which has {there_are}").into());
+    }
+    Ok(())
+}
+
+fn lab_pages(runner: &mut Runner, words: &Words) -> Result<()> {
+    let number: usize = words.number(0)?;
+    let document = document(runner, number)?;
+    let said = lab_printer::read(&document).map_err(|error| format!("document {number}: {error}"))?;
+    says_all(runner, "the document", &said, &words.words[1..])
 }
 
 fn host_bytes(runner: &mut Runner, words: &Words) -> Result<()> {

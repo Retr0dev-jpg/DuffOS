@@ -1,0 +1,138 @@
+# Printers that do not do as they should: what the window says about each, that it stays
+# until somebody has read it, and that nothing waits for ever. "Try again" tries again. The
+# documents are copies of one PDF, which a printer that reads PDF gets as it is; the
+# program is started the way the panel does it, and a file that lies somewhere else is
+# not taken.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+mouse-to 1200 500
+line "mkdir /tmp/print"
+wait-serial "shell? /> " 20
+
+# The right one, to begin with.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-log "Print — \"Guide.pdf\", sent to Office (PDF, {n:pdf} KiB)" 10
+wait-lab "print: /ipp/print got \"Guide.pdf\" from 10.77.0.50: application/pdf, {n:pdf} KiB, 1 times, one-sided" 10
+wait-serial "desktop| focus 2" 10
+
+# It wants a password.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 6 --title Guide.pdf"
+wait-serial "print| says: The printer refuses: it wants a name and a password, which DuffOS cannot give it. [Try again | Close]" 60
+wait-idle
+shot i3-printer-trouble-01-refuses
+key ret
+wait-serial "print| answer: Try again" 10
+wait-serial "print| says: The printer refuses: it wants a name and a password, which DuffOS cannot give it. [Try again | Close]" 60
+key esc
+wait-serial "print| answer: Close" 10
+wait-log "Print — \"Guide.pdf\" was given up: the printer refuses: it wants a name and a password, which DuffOS cannot give it" 10
+wait-serial "desktop| focus 2" 10
+
+# It speaks nothing that anybody knows.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 5 --title Guide.pdf"
+wait-serial "print| says: The printer does not read PDF documents. [Try again | Close]" 60
+key esc
+wait-serial "desktop| focus 2" 10
+
+# It has no room for the first two times.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 7 --title Guide.pdf"
+wait-serial "print| says: Busy is busy. Printing begins as soon as it has time. [Cancel]" 60
+wait-idle
+shot i3-printer-trouble-02-busy
+wait-serial "print| says: Printed on Busy. [Close]" 60
+wait-serial "desktop| focus 2" 10
+
+# It hangs up in the middle.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 8 --title Guide.pdf"
+wait-serial "print| says: The connection to the printer broke: " 60
+wait-serial " [Try again | Close]" 10
+wait-idle
+shot i3-printer-trouble-03-vanished
+key esc
+wait-serial "desktop| focus 2" 10
+
+# It listens and says nothing.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 9 --title Guide.pdf"
+wait-serial "print| says: The printer does not answer. Is it switched on, and is this its address? [Try again | Close]" 60
+key esc
+wait-serial "desktop| focus 2" 10
+
+# Its answer is none, or has no end.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 10 --title Guide.pdf"
+wait-serial "print| says: What answers at this address is no printer that DuffOS can speak to. [Try again | Close]" 60
+key esc
+wait-serial "desktop| focus 2" 10
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 11 --title Guide.pdf"
+wait-serial "print| says: What answers at this address is no printer that DuffOS can speak to. [Try again | Close]" 60
+key esc
+wait-serial "desktop| focus 2" 10
+
+# Nobody is there: Cancel ends it at once, and does not wait until that is sure. Then the
+# cable is out.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 12 --title Guide.pdf"
+wait-serial "print| says: Looking for Attic... [Cancel]" 20
+key esc
+wait-log "Print — \"Guide.pdf\" was given up: cancelled" 10
+wait-serial "desktop| focus 2" 10
+cable out
+wait-log "Network cable is out" 20
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-serial "print| says: The network cable is not connected, and so the printer cannot be reached. [Try again | Close]" 60
+wait-idle
+shot i3-printer-trouble-04-no-cable
+cable in
+wait-serial "Got an address from DHCP" 60
+key ret
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-serial "desktop| focus 2" 10
+
+# There is no such printer, the file is none, and the file is not where such files are.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 40 --title Guide.pdf"
+wait-serial "print| says: The printer is not in the list any more. Somebody has removed it in the settings. [Try again | Close]" 20
+key esc
+wait-serial "desktop| focus 2" 10
+line "cp /docs/explorer.txt /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-serial "print| says: The document cannot be printed: it is damaged (it does not begin as such a document does). [Try again | Close]" 20
+key esc
+wait-serial "desktop| focus 2" 10
+line "/System/Apps/print.app /Home/Documents/Guide.pdf 1"
+wait-serial "Print brings to a printer what another program has printed. That one starts it." 20
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/../../Home/Documents/Guide.pdf 1"
+wait-serial "Print brings to a printer what another program has printed. That one starts it." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+host-file "/Home/Documents/Guide.pdf" "%PDF"
+host-missing "/tmp/print/a"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

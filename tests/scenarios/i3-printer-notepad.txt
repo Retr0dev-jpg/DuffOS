@@ -1,0 +1,149 @@
+# Notepad prints on printers of the network. The panel has a list of thirteen, with a scroll
+# bar, and asks each for what it can do: copies, both sides, colours. The first one has no
+# paper in the middle of the document: the window of the program that sends says so, and
+# goes on by itself when there is some. The others read other languages. What they have got
+# is read on this computer. At the end a document is given up, and none is left behind.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "shell? /> " 120
+mouse-to 1200 500
+line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus 3" 10
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF | Office | Kitchen | Laser on the first floor, at the end of the corridor | Studio | Secret | Strict | Busy | Shaky | Silent | Rubbish | Endless | Attic | Cellar]" 10
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+wait-idle
+shot i3-printer-notepad-01-panel
+key shift-tab
+key shift-tab
+key shift-tab
+type "0"
+wait-serial "print| pages 1 to 3 on A4, no such copies, in colour, with Office" 10
+wait-idle
+shot i3-printer-notepad-02-no-such-copies
+key backspace
+type "2"
+wait-serial "print| pages 1 to 3 on A4, 2 copies, in colour, with Office" 10
+key tab
+key spc
+wait-serial "print| pages 1 to 3 on A4, 2 copies, both sides, in colour, with Office" 10
+wait-idle
+shot i3-printer-notepad-03-both-sides
+key tab
+key tab
+
+# The paper runs out.
+lab printer paper out
+key ret
+wait-serial "print| \"Guide.txt\", 3 pages on A4: on their way to Office" 60
+wait-aside "status \"Sent to Office.\"" 20
+wait-serial "print| says: Looking for Office... [Cancel]" 20
+wait-serial "print| says: Page 1 of 3 to Office [Cancel]" 20
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 30
+wait-log "Print — Office: the printer says media-empty-error" 10
+wait-idle
+shot i3-printer-notepad-04-no-paper
+lab printer paper in
+wait-serial "print| says: Page 3 of 3 to Office [Cancel]" 20
+wait-serial "print| says: Office is printing page 2 of 6 [Cancel]" 20
+wait-idle
+shot i3-printer-notepad-05-printing
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-idle
+shot i3-printer-notepad-06-printed
+wait-log "Print — \"Guide.txt\", 3 pages, 2 copies, sent to Office (PWG raster, {n} KiB)" 10
+wait-lab "print: /ipp/print got \"Guide.txt\" from 10.77.0.50: image/pwg-raster, {n} KiB, 2 times, two-sided-long-edge" 10
+lab-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, 47 of 1000 drawn, all of it grey"
+wait-serial "desktop| focus 3" 10
+
+# The list, with the keyboard: it scrolls, and shows what each can do.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key down
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Kitchen" 10
+wait-idle
+shot i3-printer-notepad-07-kitchen
+key shift-tab
+key shift-tab
+key ret
+wait-serial "print| says: Printed on Kitchen. [Close]" 90
+wait-log "Print — \"Guide.txt\", 3 pages, sent to Kitchen (URF, {n} KiB)" 10
+lab-pages 2 "URF, 3 pages\n" "page 3: A4, grey, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key down
+key down
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Laser on the first floor, at the end of the corridor" 10
+wait-idle
+shot i3-printer-notepad-08-laser
+key shift-tab
+key shift-tab
+key shift-tab
+key spc
+wait-serial "print| pages 1 to 3 on A4, 1 copies, both sides, with Laser" 10
+key shift-tab
+type "2"
+wait-serial "print| pages 1 to 3 on A4, 2 copies, both sides, with Laser" 10
+key tab
+key tab
+key ret
+wait-serial "print| says: Printed on Laser on the first floor, at the end of the corridor. [Close]" 120
+wait-idle
+shot i3-printer-notepad-09-laser-printed
+wait-log "Print — \"Guide.txt\", 3 pages, 2 copies, sent to Laser on the first floor, at the end of the corridor (PCL, {n} KiB)" 10
+# It makes no copies by itself: the document comes twice.
+lab-pages 3 "PCL, 3 pages\n" "page 3: A4, black at 300 dpi, 2480 x 3508 dots" "both sides"
+lab-pages 4 "PCL, 3 pages\n" "both sides"
+wait-serial "desktop| focus 3" 10
+
+# The last of the list, which only listens.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+key tab
+key tab
+key end
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Cellar" 10
+wait-idle
+shot i3-printer-notepad-10-last
+key shift-tab
+key shift-tab
+key ret
+wait-serial "print| says: Sent to Cellar. [Close]" 90
+wait-lab "print: port 9100 got {n} KiB from 10.77.0.50" 10
+lab-pages 5 "PCL, 3 pages\n" "page 1: A4, black at 300 dpi, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# Thought better of, while there is no paper.
+lab printer paper out
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+key esc
+wait-serial "print| says: Printing is being cancelled... [Cancel]" 10
+wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
+wait-lab "print: /ipp/print lost a document after {n} KiB" 10
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "ls /tmp/print"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+host-ls "/tmp/print"
+host-missing "/tmp/print/Guide.txt.part"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

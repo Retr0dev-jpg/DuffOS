@@ -1,0 +1,102 @@
+# Printers in Italian on the smallest screen, in the dark: the page of Settings with a long
+# list, the search and what comes of it, the panel of Notepad with everything a printer
+# can do, and the window that says how far it is and what is wrong. The pictures are there
+# to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option network lab
+option add-file tests/files/registry-printers.txt /System/Registry/system.txt
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cat /docs/explorer.txt > /Home/Documents/Guida.txt"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Salva come PDF | Office | " 20
+wait-idle
+shot i3-printer-it-01-page
+key tab
+wait-serial "keyboard on Printers; Office: PWG raster, PDF, a colori, fronte e retro." 10
+key down
+key down
+wait-serial "marked Laser on the first floor, at the end of the corridor, " 10
+wait-idle
+shot i3-printer-it-02-marked
+key tab
+key ret
+wait-serial "dialog| Aggiungi una stampante: Dov'è la stampante?" 10
+wait-idle
+shot i3-printer-it-03-address
+type "10.77.0.99"
+key ret
+wait-serial "; Ricerca di una stampante a 10.77.0.99..." 10
+wait-idle
+shot i3-printer-it-04-looking
+wait-serial "settings| no printer: La stampante non risponde. È accesa? L'indirizzo è giusto?" 60
+wait-idle
+shot i3-printer-it-05-nobody
+key ret
+wait-serial "dialog| Aggiungi una stampante: Dov'è la stampante?" 10
+type "printer.lab"
+key ret
+wait-serial "dialog| Aggiungi una stampante: Lab Printer 400 (printer.lab, con IPP): PWG raster, PDF, a colori, fronte e retro. Come si deve chiamare? [Aggiungi | Annulla] ( ) Usa come predefinita" 30
+wait-idle
+shot i3-printer-it-06-found
+key esc
+wait-serial "dialog| answer: Annulla" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+line "notepad /Home/Documents/Guida.txt"
+wait-serial "notepad| opened /Home/Documents/Guida.txt" 20
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Office" 10
+wait-idle
+shot i3-printer-it-07-panel
+key tab
+key tab
+key end
+key up
+wait-serial "with Attic" 10
+wait-idle
+shot i3-printer-it-08-panel-end
+key home
+key down
+wait-serial "in colour, with Office" 10
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key spc
+wait-serial "print| pages 1 to 3 on A4, 1 copies, both sides, in colour, with Office" 10
+wait-idle
+shot i3-printer-it-09-panel-both-sides
+lab printer paper out
+key tab
+key tab
+key ret
+wait-aside "status \"Inviato a Office.\"" 20
+wait-serial "print| says: Pagina 1 di 3 a Office [Annulla]" 60
+wait-serial "print| says: La stampante ha finito la carta. Aggiungila: la stampa prosegue da sola. [Annulla]" 30
+wait-idle
+shot i3-printer-it-10-no-paper
+lab printer paper in
+wait-serial "print| says: Office sta stampando la pagina " 30
+wait-idle
+shot i3-printer-it-11-printing
+wait-serial "print| says: Stampato su Office. [Chiudi]" 60
+wait-idle
+shot i3-printer-it-12-printed
+quit

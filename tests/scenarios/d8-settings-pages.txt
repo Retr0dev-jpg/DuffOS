@@ -95,6 +95,11 @@ mouse-click
 wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
 wait-idle
 shot d8-settings-12-date-time
+mouse-to 157 480
+mouse-click
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 10
+wait-idle
+shot d8-settings-12-printers
 
 # "Do not disturb": the same switch as in the list above the clock. A notice
 # that comes meanwhile is only in that list.
@@ -234,6 +239,11 @@ mouse-click
 wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
 wait-idle
 shot d8-settings-26-dark-date-time
+mouse-to 157 480
+mouse-click
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 10
+wait-idle
+shot d8-settings-26-dark-printers
 
 # What is set elsewhere shows on the page at once, also in a window behind.
 mouse-to 157 344

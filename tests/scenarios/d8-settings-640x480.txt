@@ -14,6 +14,10 @@ wait-serial "settings| Display: screen size automatic, now 640x480" 10
 wait-idle
 shot d8-settings-640-1-display
 key end
+wait-serial "settings| Printers: Salva come PDF; standard Salva come PDF" 10
+wait-idle
+shot d8-settings-640-1-printers
+key up
 wait-serial "settings| Sound: no device" 10
 key up
 wait-serial "settings| Power: button shut down" 10
