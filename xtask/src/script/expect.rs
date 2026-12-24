@@ -52,7 +52,9 @@
 //!
 //! `{n:<name>}` is a number as well, and remembered: the same name stands
 //! for the same number from then on. "{n:free} MiB free" before and after
-//! something says that it takes no room, whatever room there is.
+//! something says that it takes no room, whatever room there is. What is typed
+//! (`type`, `line`) and the paths that are looked at on a disk (`host-file` and the
+//! like) can use such a number once it was seen: "ls /System/Versions/{n:old}".
 //!
 //! `{more}` behind a name in a list stands for further names, each behind a
 //! comma and a blank, or for none: "system: kernel, idle, desktop{more}; on"
@@ -243,6 +245,21 @@ impl Expected {
     fn may_go_on(&self, after: &str) -> bool {
         matches!(self.0.last(), Some(Piece::Number(_))) && matches!(after, "" | "." | ",")
     }
+}
+
+/// A text that says something instead of being looked for, with the numbers that were
+/// seen before in the place of their names.
+pub fn with_numbers(text: &str, known: &Numbers) -> Result<String> {
+    let pieces = Expected::new(text).0.into_iter().map(|piece| match piece {
+        Piece::Text(text) => Ok(text),
+        // Nobody can know which one is meant.
+        Piece::Number(None) => Ok("{n}".into()),
+        Piece::MoreNames => Ok(MORE.into()),
+        Piece::Number(Some(name)) => {
+            known.get(&name).cloned().ok_or_else(|| format!("no number was seen that is called {name:?}").into())
+        }
+    });
+    pieces.collect()
 }
 
 /// Further names in a list.
@@ -738,5 +755,13 @@ mod tests {
         let twice = Expected::new("read {n:all} of {n:all}");
         assert!(twice.is_in("read 5 of 6, read 6 of 6", &Numbers::new()));
         assert!(!twice.is_in("read 5 of 6", &Numbers::new()));
+    }
+
+    #[test]
+    fn what_was_seen_can_be_typed() {
+        let known = Numbers::from([("old".into(), "0.6.0".into())]);
+        assert_eq!(with_numbers("ls /{n:old}/a {b} {n}", &known).unwrap(), "ls /0.6.0/a {b} {n}");
+        assert_eq!(with_numbers("", &known).unwrap(), "");
+        assert!(with_numbers("ls /{n:new}", &known).is_err());
     }
 }

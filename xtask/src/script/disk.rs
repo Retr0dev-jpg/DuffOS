@@ -99,12 +99,16 @@
 //!                               on are theirs
 //! option boot-files <change>    do something to the boot files of every disk that starts
 //!                               with the boot manager, before the machine starts: update
-//!                               [<features>] puts the kernel of a later version there
-//!                               (<version>.1), which is tried at the next start, built
-//!                               with the feature next-version and those named here;
-//!                               damaged-record changes a byte of the boot record;
-//!                               no-record removes it; no-kernel removes the kernel of the
-//!                               version that is used
+//!                               [<features>] leaves a later version there (<version>.1)
+//!                               as an update does, with its programs on the volume and its
+//!                               kernel on the EFI partition, to be tried at the next
+//!                               start; the kernel is built with the feature next-version
+//!                               and those named here; update-without-programs [<features>]
+//!                               does the same and leaves the programs out; version
+//!                               [<features>] only puts the version on the volume, for a
+//!                               program that takes it from there; damaged-record changes
+//!                               a byte of the boot record; no-record removes it; no-kernel
+//!                               removes the kernel of the version that is used
 //! option keep-image             start from the disk image, and with the further disks,
 //!                               that the scenario before this one left, instead of new
 //!                               ones; `cargo xtask test` runs the two one after the
@@ -169,7 +173,7 @@ use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
 use crate::scenarios::Built;
 use crate::{Output, Paths, Result};
 
-use super::expect::Expected;
+use super::expect::{Expected, with_numbers};
 use super::{Area, Runner, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
@@ -266,12 +270,9 @@ impl DiskOptions {
         self.targets.iter().any(|further| further.contents.has_windows())
     }
 
-    /// The features of the kernel that is put on a disk as an update.
+    /// The features of the kernel of a later version that is put on a disk.
     pub fn update(&self) -> Option<&str> {
-        self.boot_changes.iter().find_map(|change| match change {
-            BootChange::Update(features) => Some(features.as_str()),
-            _ => None,
-        })
+        self.boot_changes.iter().find_map(BootChange::features)
     }
 }
 
@@ -391,12 +392,13 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 }
 
 fn boot_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    // The feature that makes it a later version goes with every update.
+    let more = words.words.get(1).map(|more| format!(",{more}")).unwrap_or_default();
+    let features = format!("{}{more}", crate::NEXT_VERSION);
     let change = match words.text(0)? {
-        "update" => {
-            // The feature that makes it a later version goes with every update.
-            let features = words.words.get(1).map(|more| format!(",{more}")).unwrap_or_default();
-            BootChange::Update(format!("next-version{features}"))
-        }
+        "update" => BootChange::Update(features),
+        "update-without-programs" => BootChange::UpdateWithoutPrograms(features),
+        "version" => BootChange::Version(features),
         "damaged-record" => BootChange::DamagedRecord,
         "no-record" => BootChange::NoRecord,
         "no-kernel" => BootChange::NoKernel,
@@ -647,8 +649,9 @@ fn host_on(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn host_ls(runner: &mut Runner, words: &Words) -> Result<()> {
+    let path = with_numbers(words.text(0)?, &runner.numbers)?;
     let (disk, partition) = looked_at(runner)?;
-    for (name, is_dir, size) in disks::list_guest_dir(disk, partition, words.text(0)?)? {
+    for (name, is_dir, size) in disks::list_guest_dir(disk, partition, &path)? {
         let kind = if is_dir { "<DIR>".to_string() } else { size.to_string() };
         runner.say(&format!("  {kind:>10}  {name}"));
     }
@@ -656,18 +659,18 @@ fn host_ls(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn host_file(runner: &mut Runner, words: &Words) -> Result<()> {
-    let (path, text) = (words.text(0)?, words.text(1)?);
+    let (path, text) = (with_numbers(words.text(0)?, &runner.numbers)?, words.text(1)?);
     let (disk, partition) = looked_at(runner)?;
-    let contents = disks::read_guest_file(disk, partition, path)?;
+    let contents = disks::read_guest_file(disk, partition, &path)?;
     let found = Expected::new(text).find(&String::from_utf8_lossy(&contents), &runner.numbers);
     runner.numbers.extend(found.ok_or_else(|| format!("guest file {path} does not contain {text:?}"))?.numbers);
     Ok(())
 }
 
 fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
-    let path = words.text(0)?;
+    let path = with_numbers(words.text(0)?, &runner.numbers)?;
     let (disk, partition) = looked_at(runner)?;
-    if disks::has_guest_path(disk, partition, path)? {
+    if disks::has_guest_path(disk, partition, &path)? {
         return Err(format!("guest path {path} still exists").into());
     }
     Ok(())
@@ -903,6 +906,13 @@ mod tests {
         assert_eq!(options.update(), Some("next-version"));
         let update = with("option boot-files update fails-at-start,crash-test\n").unwrap().disk;
         assert_eq!(update.update(), Some("next-version,fails-at-start,crash-test"));
+        for (word, change) in [
+            ("version", BootChange::Version("next-version".into())),
+            ("update-without-programs", BootChange::UpdateWithoutPrograms("next-version".into())),
+        ] {
+            let options = with(&format!("option boot-files {word}\n")).unwrap().disk;
+            assert_eq!((options.update(), &options.boot_changes), (Some("next-version"), &vec![change]));
+        }
         assert_eq!(with("option disk-fault write record\n").unwrap().disk.update(), None);
         assert!(with("option boot-files\n").is_err());
         assert!(with("option boot-files other\n").is_err());

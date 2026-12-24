@@ -282,11 +282,14 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs:
 
 /// Builds a program for the firmware, a package of the workspace, and returns
 /// the path of the EFI executable.
-fn build_efi_program(paths: &Paths, package: &str) -> Result<PathBuf> {
+fn build_efi_program(paths: &Paths, package: &str, features: Option<&str>) -> Result<PathBuf> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(&paths.root);
     command.args(["build", "--package", package, "--release", "--target", KERNEL_TARGET]);
+    if let Some(features) = features {
+        command.args(["--features", features]);
+    }
     if !command.status()?.success() {
         return Err(format!("the build of {package} failed").into());
     }
@@ -296,20 +299,28 @@ fn build_efi_program(paths: &Paths, package: &str) -> Result<PathBuf> {
 /// Builds the program that plays another system in the scenarios (see
 /// `tests/stand-in`).
 pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
-    build_efi_program(paths, "duffos-stand-in")
+    build_efi_program(paths, "duffos-stand-in", None)
 }
 
 /// Builds the boot manager, which starts the kernel on a disk that DuffOS is
-/// installed on (see `bootmgr/`).
-pub fn build_boot_manager(paths: &Paths) -> Result<PathBuf> {
-    build_efi_program(paths, "duffos-bootmgr")
+/// installed on (see `bootmgr/`): the one of the same version as a kernel with these
+/// features.
+pub fn build_boot_manager(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
+    build_efi_program(paths, "duffos-bootmgr", is_next_version(features).then_some(NEXT_VERSION))
 }
 
-/// The version that a kernel with these features says it is. One of them makes it
-/// a later one, for updates in the scenarios.
+/// The feature that makes a kernel and a boot manager a later version, for updates in
+/// the scenarios.
+pub const NEXT_VERSION: &str = "next-version";
+
+/// Whether that feature is among these.
+pub fn is_next_version(features: Option<&str>) -> bool {
+    features.unwrap_or("").split(',').any(|feature| feature.trim() == NEXT_VERSION)
+}
+
+/// The version that a kernel with these features says it is.
 pub fn version_of(features: Option<&str>) -> String {
-    let is_next = features.unwrap_or("").split(',').any(|feature| feature.trim() == "next-version");
-    if is_next { format!("{}.1", dist::VERSION) } else { dist::VERSION.into() }
+    if is_next_version(features) { format!("{}.1", dist::VERSION) } else { dist::VERSION.into() }
 }
 
 /// Builds what a computer starts with that DuffOS is installed on.
@@ -321,7 +332,7 @@ fn build_boot_files(
     Ok(image::BootFiles {
         version: version_of(features),
         kernel: build_kernel(paths, features, programs)?,
-        manager: build_boot_manager(paths)?,
+        manager: build_boot_manager(paths, features)?,
     })
 }
 

@@ -37,7 +37,10 @@ pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
     languages: Vec<languages::LanguageFile>,
+    /// The boot manager of this version, and that of the later one that an update is, if
+    /// one of the scenarios has one.
     boot_manager: PathBuf,
+    next_boot_manager: Option<PathBuf>,
     /// The name of each set of features, and its kernel.
     kernels: Vec<(String, PathBuf)>,
     /// The program that plays another system, if one of the scenarios has a
@@ -50,9 +53,17 @@ impl Built {
     /// for each set of features (one that comes twice is built once).
     pub fn build<'a>(paths: &Paths, scripts: impl IntoIterator<Item = &'a ScriptOptions>) -> Result<Self> {
         let programs = programs::build(paths)?;
-        let boot_manager = crate::build_boot_manager(paths)?;
         let folder = paths.build.join("kernels");
         fs::create_dir_all(&folder)?;
+        // Cargo builds this one into the same file as well.
+        let build_boot_manager = |features: Option<&str>, name: &str| -> Result<PathBuf> {
+            let copy = folder.join(name);
+            fs::copy(crate::build_boot_manager(paths, features)?, &copy)
+                .map_err(|e| format!("cannot copy the boot manager to {}: {e}", copy.display()))?;
+            Ok(copy)
+        };
+        let boot_manager = build_boot_manager(None, "bootmgr.efi")?;
+        let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
         for options in scripts {
@@ -60,6 +71,9 @@ impl Built {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
             for features in [Some(options.features.as_deref()), options.disk.update().map(Some)].into_iter().flatten() {
+                if crate::is_next_version(features) && next_boot_manager.is_none() {
+                    next_boot_manager = Some(build_boot_manager(features, "bootmgr-next-version.efi")?);
+                }
                 let (name, cargo_features) = features_name(features);
                 if kernels.iter().any(|(known, _)| *known == name) {
                     continue;
@@ -76,6 +90,7 @@ impl Built {
             languages: languages::all(paths, &programs)?,
             programs,
             boot_manager,
+            next_boot_manager,
             kernels,
             stand_in,
         })
@@ -104,13 +119,19 @@ impl Built {
         Ok(image::BootFiles {
             version: crate::version_of(features),
             kernel: self.kernel(features)?.into(),
-            manager: self.boot_manager.clone(),
+            manager: match &self.next_boot_manager {
+                Some(next) if crate::is_next_version(features) => next.clone(),
+                _ => self.boot_manager.clone(),
+            },
         })
     }
 
-    /// The kernel of an update: its version, and the file itself.
-    pub fn update(&self, features: &str) -> Result<(String, Vec<u8>)> {
-        Ok((crate::version_of(Some(features)), fs::read(self.kernel(Some(features))?)?))
+    /// An update to the version of the kernel with `features`: what it brings.
+    pub fn update(&self, features: &str) -> Result<disks::Update> {
+        let boot_files = self.boot_files(Some(features))?;
+        let kernel = fs::read(&boot_files.kernel)?;
+        let files = self.contents(&boot_files, &[]).of_the_version()?;
+        Ok(disks::Update { version: boot_files.version, kernel, files })
     }
 
     /// Writes the disk image of the system with the kernel of `features`

@@ -2,31 +2,76 @@
 //! manager, before the machine starts (`option boot-files`): an update that waits,
 //! and what can go wrong with such files.
 //!
-//! It is done with the code of the system itself, `duffos_boot::volume`, as an
-//! update does it.
+//! It is done with the code of the system itself, `duffos_boot::volume` and
+//! `duffos_boot::update`, as an update does it.
 
 use std::ops::Range;
 use std::path::Path;
 
-use duffos_boot::volume;
+use duffos_boot::{update, volume};
 use duffos_fs::block::MemoryDisk;
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{FileSystem, Timestamp};
+use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
+use duffos_pack::versions;
 
 use crate::Result;
 
-use super::{ImageFile, change_efi_partition, efi_partition};
+use super::{ImageFile, SYSTEM_PARTITION, change_efi_partition, change_partition, efi_partition, partition_named};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BootChange {
-    /// The kernel with these features is there as an update that waits for the next
-    /// start.
+    /// The version whose kernel has these features waits for the next start, as an
+    /// update leaves it.
     Update(String),
+    /// The same, but its programs were not brought.
+    UpdateWithoutPrograms(String),
+    /// All that belongs to that version is on the volume of the system, and nothing else
+    /// has been done.
+    Version(String),
     /// A byte of the record is another one.
     DamagedRecord,
     NoRecord,
     /// The kernel of the version that is used is gone.
     NoKernel,
+}
+
+/// What an update brings.
+pub struct Update {
+    pub version: String,
+    pub kernel: Vec<u8>,
+    /// The files that belong to the version, by their paths on the volume of the system.
+    pub files: Vec<(String, Vec<u8>)>,
+}
+
+impl Update {
+    /// Puts the files on the volume of the system in a disk.
+    fn store(&self, image: &Path) -> Result<Vec<Range<u64>>> {
+        let root = partition_named(image, SYSTEM_PARTITION)?;
+        change_partition(image, &root, |bytes| {
+            with_volume(bytes, |volume| {
+                for (path, contents) in &self.files {
+                    let failed = |e: FsError| format!("{path}: {e}");
+                    let folders = path.match_indices('/').skip(1).map(|(end, _)| &path[..end]);
+                    for folder in folders {
+                        match volume.create_dir(folder) {
+                            Ok(()) | Err(FsError::AlreadyExists) => {}
+                            Err(error) => return Err(failed(error).into()),
+                        }
+                    }
+                    volume.write(path, contents, WriteMode::Replace).map_err(failed)?;
+                }
+                Ok(())
+            })
+        })
+    }
+
+    /// Has the next start try it.
+    fn enter(&self, volume: &mut dyn FileSystem) -> Result<()> {
+        let record = volume::read_record(volume).map_err(|e| e.to_string())?;
+        let running = record.current().ok_or("the boot record names no version")?;
+        update::enter(volume, running, &self.version, &self.kernel).map_err(|e| format!("version {}: {e}", self.version))?;
+        Ok(())
+    }
 }
 
 fn clock() -> Timestamp {
@@ -43,24 +88,34 @@ fn with_volume(bytes: Vec<u8>, take: impl FnOnce(&mut dyn FileSystem) -> Result<
 }
 
 impl BootChange {
-    /// Does it to the disk in the file `image`. `built` gives out the kernel of an
-    /// update with its version. Returns which bytes of the disk are others now.
-    pub fn apply(
-        &self,
-        image: &Path,
-        built: impl FnOnce(&str) -> Result<(String, Vec<u8>)>,
-    ) -> Result<Vec<Range<u64>>> {
-        change_efi_partition(image, |bytes| {
+    /// The features of the kernel of the version it brings, if it does.
+    pub fn features(&self) -> Option<&str> {
+        match self {
+            BootChange::Update(features) | BootChange::UpdateWithoutPrograms(features) | BootChange::Version(features) => {
+                Some(features)
+            }
+            BootChange::DamagedRecord | BootChange::NoRecord | BootChange::NoKernel => None,
+        }
+    }
+
+    /// Does it to the disk in the file `image`. `built` gives out an update. Returns
+    /// which bytes of the disk are others now.
+    pub fn apply(&self, image: &Path, built: impl FnOnce(&str) -> Result<Update>) -> Result<Vec<Range<u64>>> {
+        let mut changed = Vec::new();
+        if let Some(features) = self.features() {
+            let mut update = built(features)?;
+            if matches!(self, BootChange::UpdateWithoutPrograms(_)) {
+                let programs = format!("{}/", versions::kept(&update.version, versions::PROGRAMS));
+                update.files.retain(|(path, _)| !path.starts_with(&programs));
+            }
+            changed = update.store(image)?;
+            if !matches!(self, BootChange::Version(_)) {
+                changed.extend(change_efi_partition(image, |bytes| with_volume(bytes, |volume| update.enter(volume)))?);
+            }
+        }
+        changed.extend(change_efi_partition(image, |bytes| {
             with_volume(bytes, |volume| match self {
-                BootChange::Update(features) => {
-                    let (version, kernel) = built(features)?;
-                    let mut record = volume::read_record(volume).map_err(|e| e.to_string())?;
-                    volume::write_kernel(volume, &version, &kernel).map_err(|e| e.to_string())?;
-                    if !record.try_version(&version) {
-                        return Err(format!("version {version} is no update of the one on {}", image.display()).into());
-                    }
-                    Ok(volume::write_record(volume, &record).map_err(|e| e.to_string())?)
-                }
+                BootChange::Update(_) | BootChange::UpdateWithoutPrograms(_) | BootChange::Version(_) => Ok(()),
                 BootChange::DamagedRecord => {
                     // It is in the version that is used.
                     Ok(volume.overwrite(volume::RECORD, 40, b"?").map_err(|e| e.to_string())?)
@@ -72,7 +127,8 @@ impl BootChange {
                     Ok(volume.remove(&volume::kernel_path(version)).map_err(|e| e.to_string())?)
                 }
             })
-        })
+        })?);
+        Ok(changed)
     }
 }
 
@@ -93,7 +149,6 @@ mod tests {
     use duffos_boot::record::RecordError;
     use duffos_boot::volume::NoRecord;
     use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
-    use duffos_fs::FsError;
 
     use crate::image::MadeFor;
 
@@ -115,7 +170,13 @@ mod tests {
 
     #[test]
     fn a_disk_is_set_up_and_its_boot_files_are_changed() {
-        let nothing = |_: &str| -> Result<(String, Vec<u8>)> { panic!("no kernel is needed") };
+        let nothing = |_: &str| -> Result<Update> { panic!("no kernel is needed") };
+        let update = |features: &str| {
+            let version = format!("0.0.2-{}", features.len());
+            let files = ["Apps/version.txt", "Languages/it/common.txt", "kernel.efi"];
+            let files = files.map(|name| (format!("/System/Versions/{version}/{name}"), name.as_bytes().to_vec()));
+            Ok(Update { version, kernel: b"MZ new".into(), files: files.into() })
+        };
         for (mib, sector_bytes, contents, partition) in [
             (520, 512, Contents::Setup, "EFI System"),
             (580, 4096, Contents::Setup, "EFI System"),
@@ -139,12 +200,21 @@ mod tests {
             file.read(sector_of_record(image).unwrap(), &mut sector).unwrap();
             assert_eq!(sector, record.bytes());
 
-            BootChange::Update("next-version".into())
-                .apply(image, |features| Ok((format!("0.0.2-{}", features.len()), b"MZ new".into())))
-                .unwrap();
-            let (record, kernels) = boot_files(image);
-            assert_eq!(record.unwrap().trying(), Some("0.0.2-12"));
-            assert_eq!(kernels.len(), 2);
+            BootChange::Version("next".into()).apply(image, update).unwrap();
+            assert_eq!(boot_files(image).0.unwrap().trying(), None);
+            for (change, version, has_programs) in [
+                (BootChange::Update("next-version".into()), "0.0.2-12", true),
+                (BootChange::UpdateWithoutPrograms("next-version,".into()), "0.0.2-13", false),
+                (BootChange::Update("next-version".into()), "0.0.2-12", true),
+            ] {
+                change.apply(image, update).unwrap();
+                let (record, kernels) = boot_files(image);
+                assert_eq!(record.unwrap().trying(), Some(version));
+                assert_eq!(kernels.len(), 2);
+                let kept = |name: &str| read_guest_file(image, SYSTEM_PARTITION, &format!("/System/Versions/{version}/{name}"));
+                assert_eq!(kept("Languages/it/common.txt").unwrap(), b"Languages/it/common.txt");
+                assert_eq!(kept("Apps/version.txt").is_ok(), has_programs);
+            }
             BootChange::NoKernel.apply(image, nothing).unwrap();
             assert_eq!(boot_files(image).1, ["0.0.2-12"]);
             BootChange::DamagedRecord.apply(image, nothing).unwrap();

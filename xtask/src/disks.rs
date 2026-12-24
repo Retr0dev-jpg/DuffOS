@@ -28,7 +28,7 @@ mod setup;
 mod table;
 mod windows;
 
-pub use boot::{BootChange, sector_of_record};
+pub use boot::{BootChange, Update, sector_of_record};
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
@@ -240,10 +240,18 @@ fn efi_partition(image: &Path) -> Result<GptPartition> {
 /// Has `change` make another one of the EFI partition of a disk, which it gets as
 /// its bytes. Returns which bytes of the disk are others now.
 fn change_efi_partition(image: &Path, change: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>) -> Result<Vec<Range<u64>>> {
-    let efi = efi_partition(image)?;
+    change_partition(image, &efi_partition(image)?, change)
+}
+
+/// The same for any partition.
+fn change_partition(
+    image: &Path,
+    partition: &GptPartition,
+    change: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>,
+) -> Result<Vec<Range<u64>>> {
     let mut disk = ImageFile::open_to_change(image)?;
-    let volume = change(disk.contents(&efi)?)?;
-    disk.write_changes(efi.first_lba, &volume)
+    let volume = change(disk.contents(partition)?)?;
+    disk.write_changes(partition.first_lba, &volume)
 }
 
 /// The same on the volume itself, before it goes on a medium.

@@ -31,10 +31,11 @@ use std::fs;
 use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
+use duffos_boot::volume;
 use duffos_desk::standard;
 use duffos_fs::VolumeKind;
 use duffos_fs::fat32::efi_partition_bytes;
-use duffos_pack::{SUMS_FILE, Sums};
+use duffos_pack::{SUMS_FILE, Sums, versions};
 use duffos_setup::{KERNEL_FILE, MANAGER_FILE, version_file};
 
 use crate::disks::files::{self, Files};
@@ -351,6 +352,10 @@ impl BootFiles {
         let mut files = Vec::new();
         for (name, file) in [(KERNEL_FILE, &self.kernel), (MANAGER_FILE, &self.manager)] {
             let contents = fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            // Only by that a good start knows whether it is newer than the one it finds.
+            if name == MANAGER_FILE && volume::manager_version(&contents) != Some(&self.version) {
+                return Err(format!("the boot manager {} does not say that it is {}", file.display(), self.version).into());
+            }
             sums.add(name, &contents);
             files.push((version_file(&self.version, name), contents));
         }
@@ -374,6 +379,40 @@ pub struct Contents<'a> {
     pub boot_files: Option<&'a BootFiles>,
     /// What a scenario puts there besides (`option add-file`).
     pub added: &'a [AddedFile],
+}
+
+impl Contents<'_> {
+    /// What of all that belongs to the version, at the place where a volume keeps it for a
+    /// version that does not run: the files it is started with, the programs, the texts and
+    /// the fonts.
+    pub fn of_the_version(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let boot_files = self.boot_files.ok_or("without boot files there is no version")?;
+        let mut files = boot_files.files()?;
+        let kept = |path: &str| {
+            let (folder, name) = path.strip_prefix("/System/")?.split_once('/')?;
+            versions::FOLDERS.contains(&folder).then(|| format!("{}/{name}", versions::kept(&boot_files.version, folder)))
+        };
+        for program in self.programs {
+            if let Some(path) = kept(&format!("/{}", program.volume_path.join("/"))) {
+                files.push((path, fs::read(&program.file)?));
+            }
+        }
+        for (path, text) in self.languages {
+            files.extend(kept(path).map(|path| (path, text.clone().into_bytes())));
+        }
+        files.extend(fonts::files().filter_map(|(path, contents)| Some((kept(&path)?, contents))));
+        for folder in versions::FOLDERS {
+            // The licence of the fonts is one of the files that nobody makes.
+            for entry in fs::read_dir(self.rootfs.join("System").join(folder)).into_iter().flatten() {
+                let entry = entry?;
+                let path = versions::kept(&boot_files.version, folder);
+                files.push((format!("{path}/{}", entry.file_name().display()), fs::read(entry.path())?));
+            }
+            let path = format!("{}/{}", versions::kept(&boot_files.version, folder), versions::VERSION_FILE);
+            files.push((path, versions::version_text(&boot_files.version).into_bytes()));
+        }
+        Ok(files)
+    }
 }
 
 /// A file of this computer that goes on the volume as it is.

@@ -78,6 +78,7 @@ use duffos_kcore::keyboard::layout::{Layout, Stroke, by_id};
 use crate::Result;
 use crate::qemu::usb;
 
+use super::expect::with_numbers;
 use super::{Area, Runner, ScriptOptions, Words, pause};
 
 pub(super) const AREA: Area = Area {
@@ -87,7 +88,7 @@ pub(super) const AREA: Area = Area {
         ("key-down", |runner, words| hold_key(runner, words, true)),
         ("key-up", |runner, words| hold_key(runner, words, false)),
         ("keyboard", keyboard),
-        ("type", |runner, words| type_text(runner, words.text(0)?)),
+        ("type", type_words),
         ("line", line),
         ("mouse-move", mouse_move),
         ("mouse-to", mouse_to),
@@ -279,8 +280,13 @@ fn keyboard(runner: &mut Runner, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn type_words(runner: &mut Runner, words: &Words) -> Result<()> {
+    let text = with_numbers(words.text(0)?, &runner.numbers)?;
+    type_text(runner, &text)
+}
+
 fn line(runner: &mut Runner, words: &Words) -> Result<()> {
-    type_text(runner, words.text(0)?)?;
+    type_words(runner, words)?;
     send_key(runner, "ret")
 }
 
