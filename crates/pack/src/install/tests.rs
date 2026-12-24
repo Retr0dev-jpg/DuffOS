@@ -17,7 +17,7 @@ enum Node {
 /// A volume and a registry in memory. Names are found without regard to
 /// large and small letters, as on the real volume.
 #[derive(Clone)]
-struct Fake {
+pub(crate) struct Fake {
     /// By the path in small letters: the name as it was written, and what
     /// is there.
     nodes: BTreeMap<String, (String, Node)>,
@@ -28,15 +28,15 @@ struct Fake {
     free: u64,
     cluster: u32,
     /// Steps taken so far: every question and every change is one.
-    steps: usize,
+    pub(crate) steps: usize,
     /// The step at which the power goes: it and every later one fail.
-    cut: Option<usize>,
+    pub(crate) cut: Option<usize>,
     /// The change (counted from 0) that fails once, as a full volume would.
-    fail_change: Option<usize>,
+    pub(crate) fail_change: Option<usize>,
     /// Changes made so far.
-    changes: usize,
+    pub(crate) changes: usize,
     /// What they were, with the waits for the medium among them.
-    made: Vec<String>,
+    pub(crate) made: Vec<String>,
 }
 
 const CUT: &str = "the power is off";
@@ -50,7 +50,7 @@ fn failed(words: impl fmt::Display) -> Failure {
 type State = (Vec<(String, Node)>, Vec<(String, String)>);
 
 impl Fake {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let mut fake = Self {
             nodes: BTreeMap::new(),
             registry: BTreeMap::new(),
@@ -130,7 +130,7 @@ impl Fake {
             .collect()
     }
 
-    fn file(&self, path: &str) -> Option<&[u8]> {
+    pub(crate) fn file(&self, path: &str) -> Option<&[u8]> {
         match self.node(path) {
             Some(Node::File(bytes)) => Some(bytes),
             _ => None,

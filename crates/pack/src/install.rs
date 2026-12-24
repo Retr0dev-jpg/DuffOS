@@ -532,7 +532,7 @@ impl Journal {
 
 /// Removes a file, or a folder with everything in it. That nothing is
 /// there is no failure.
-fn remove_tree(system: &mut impl System, path: &str, depth: usize) -> Result<(), Failure> {
+pub(crate) fn remove_tree(system: &mut impl System, path: &str, depth: usize) -> Result<(), Failure> {
     match system.find(path)? {
         None => Ok(()),
         Some(false) => system.remove(path),
@@ -962,4 +962,4 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

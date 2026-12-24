@@ -42,6 +42,7 @@ mod sha256;
 mod sums;
 #[cfg(test)]
 mod tests;
+pub mod versions;
 
 use alloc::format;
 use alloc::string::String;
