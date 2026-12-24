@@ -59,9 +59,27 @@ pub trait Computer: Variables {
     /// Shows a list and says which row was chosen. `None` if nobody was there.
     fn ask(&mut self, question: &Question<'_>) -> Option<usize>;
     /// Has the firmware read a kernel and check it, and tells it its options.
-    fn load(&mut self, version: &str, options: &Options) -> Result<Self::Kernel, String>;
+    fn load(&mut self, version: &str, options: &Options) -> Result<Self::Kernel, Refusal>;
     /// A line of the log.
     fn say(&mut self, line: fmt::Arguments<'_>);
+}
+
+/// Why the firmware does not start a kernel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refusal {
+    /// Secure Boot is on, and the kernel is signed by nobody the firmware knows.
+    Signature,
+    /// This is what it says.
+    Other(String),
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::Signature => f.write_str("its signature is not one it knows"),
+            Refusal::Other(why) => f.write_str(why),
+        }
+    }
 }
 
 /// A list somebody can choose from.
@@ -128,8 +146,8 @@ pub enum Notice {
     /// The version that is used cannot be started: its kernel is missing, or it
     /// cannot read the volume of the system any more.
     CannotStart(String),
-    /// The firmware does not start this version, and what it says about that.
-    Refused { version: String, why: String },
+    /// The firmware does not start this version.
+    Refused(String, Refusal),
     /// This version has ended by itself.
     CameBack(String),
     /// The record cannot be written, so this new version is not tried.
@@ -320,8 +338,8 @@ impl Manager {
                 Err(why) => {
                     let file = volume::kernel_path(&version);
                     let file = file.rsplit('/').next().unwrap_or(&file);
-                    computer.say(format_args!("The firmware refused {file} ({why})"));
-                    self.leave_out(&version, Notice::Refused { version: version.clone(), why });
+                    computer.say(format_args!("The firmware refused {file}: {why}"));
+                    self.leave_out(&version, Notice::Refused(version.clone(), why));
                 }
             }
         }
@@ -385,7 +403,7 @@ impl Manager {
         let marked = if *marked == Choice::Recovery { &Choice::Safe } else { marked };
         let mut marked = rows.iter().position(|(_, choice)| choice.as_ref() == Some(marked)).unwrap_or(0);
         // Without a version nothing starts by itself.
-        let mut seconds = Some(seconds).filter(|_| !offers.is_empty());
+        let mut seconds = (!offers.is_empty()).then_some(seconds);
         let (rows, choices): (Vec<Row>, Vec<Option<Choice>>) = rows.into_iter().unzip();
         computer.say(format_args!("Showing the choices: {why}"));
         loop {

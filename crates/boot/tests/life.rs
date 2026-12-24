@@ -13,7 +13,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use duffos_boot::entry::Variables;
-use duffos_boot::manager::{Computer, End, Manager, Question};
+use duffos_boot::manager::{Computer, End, Manager, Question, Refusal};
 use duffos_boot::options::Options;
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::{RECORD_BYTES, Record, Start};
@@ -199,7 +199,7 @@ impl Computer for Machine {
         None
     }
 
-    fn load(&mut self, version: &str, options: &Options) -> Result<Options, String> {
+    fn load(&mut self, version: &str, options: &Options) -> Result<Options, Refusal> {
         // What has the name of a kernel is a whole one.
         let path = volume::kernel_path(version);
         let expected = kernel_of(version);

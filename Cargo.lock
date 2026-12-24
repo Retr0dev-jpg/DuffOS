@@ -424,6 +424,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-bootmgr"
+version = "0.6.0"
+dependencies = [
+ "duffos-boot",
+ "duffos-bootui",
+ "duffos-lang",
+ "duffos-registry",
+ "uefi",
+]
+
+[[package]]
 name = "duffos-bootui"
 version = "0.6.0"
 dependencies = [

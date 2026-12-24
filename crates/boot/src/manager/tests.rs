@@ -103,10 +103,10 @@ impl Computer for Machine {
         Some(rows.iter().position(|row| row == answer).unwrap_or_else(|| panic!("{answer} is not among {rows:?}")))
     }
 
-    fn load(&mut self, version: &str, options: &Options) -> Result<Options, String> {
-        assert!(self.kernels.iter().any(|kernel| *kernel == version));
+    fn load(&mut self, version: &str, options: &Options) -> Result<Options, Refusal> {
+        assert!(self.kernels.contains(&version));
         self.done.push(format!("load {version}"));
-        if self.refuses.contains(version) { Err("SECURITY_VIOLATION".into()) } else { Ok(options.clone()) }
+        if self.refuses.contains(version) { Err(Refusal::Signature) } else { Ok(options.clone()) }
     }
 
     fn say(&mut self, line: fmt::Arguments<'_>) {
@@ -213,7 +213,7 @@ fn a_kernel_the_firmware_refuses_is_left_out() {
     machine.refuses.insert("0.8.0");
     assert_eq!(machine.start(), "0.7.0: refused=0.8.0");
     assert_eq!(machine.done, ["record", "load 0.8.0", "record", "load 0.7.0"]);
-    assert_eq!(machine.log[0], "The firmware refused kernel-0.8.0.efi (SECURITY_VIOLATION)");
+    assert_eq!(machine.log[0], "The firmware refused kernel-0.8.0.efi: its signature is not one it knows");
     assert!(machine.shown.is_empty());
     assert_eq!(machine.start(), "0.7.0: ");
 
@@ -221,7 +221,7 @@ fn a_kernel_the_firmware_refuses_is_left_out() {
     let mut machine = Machine::new();
     machine.refuses.insert("0.7.0");
     assert_eq!(machine.start(), "0.6.0: ");
-    let refused = r#"Refused { version: "0.7.0", why: "SECURITY_VIOLATION" }"#;
+    let refused = r#"Refused("0.7.0", Signature)"#;
     assert_eq!(machine.shown, [format!("0.6.0 | {refused} | start DuffOS, safe mode, turn off | start DuffOS | 10")]);
     // None of them is started.
     machine.refuses.insert("0.6.0");
