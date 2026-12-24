@@ -32,7 +32,12 @@ pub struct Sums {
 impl Sums {
     /// Adds a file with its contents.
     pub fn add(&mut self, name: &str, contents: &[u8]) {
-        self.files.push((name.into(), Sha256::of(contents)));
+        self.add_sum(name, Sha256::of(contents));
+    }
+
+    /// Adds a file whose sum is known.
+    pub fn add_sum(&mut self, name: &str, sum: Sum) {
+        self.files.push((name.into(), sum));
     }
 
     /// The sum that a file has to have. `None` if the list does not know it.

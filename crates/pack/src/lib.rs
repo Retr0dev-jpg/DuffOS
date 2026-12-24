@@ -38,6 +38,9 @@
 //! [`build`] makes a package in memory, for the tools on the build machine
 //! and for tests; [`head`] writes just a head, with whatever it is given,
 //! which is how the tests of the system make packages that are wrong.
+//!
+//! The file that a new version of the system comes in is made the same way, begins
+//! with another word and has other lines in its description: see `system`.
 
 #![cfg_attr(not(any(test, feature = "std")), no_std)]
 
@@ -52,6 +55,8 @@ pub mod needs;
 mod sha256;
 pub mod sign;
 mod sums;
+#[cfg(any(test, feature = "signatures"))]
+pub mod system;
 #[cfg(test)]
 mod tests;
 pub mod versions;
@@ -451,6 +456,16 @@ fn compare_parts(first: &str, second: &str) -> Ordering {
 
 // --- Reading -------------------------------------------------------------------
 
+/// The head of a file of this format, whatever that is: a package, or an update of
+/// the system. What its description says is not looked at.
+struct Container {
+    description: Vec<u8>,
+    files: Vec<File>,
+    bytes: u64,
+    sum: Sum,
+    signatures: Vec<Signature>,
+}
+
 /// Reads the head of a package of which only the parts that are asked for
 /// are read. `len` is the length of the file. `read` fills the slice it is
 /// given with the bytes of the file from an offset on; it returns `false`
@@ -458,7 +473,25 @@ fn compare_parts(first: &str, second: &str) -> Ordering {
 ///
 /// The head that is returned has been held against everything that can be
 /// said without the bytes of the files; for those, see [`check_sum`].
-pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Head, PackError> {
+pub fn read_head(len: u64, read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Head, PackError> {
+    let Container { description, files, bytes, sum, signatures } = read_container(SIGNATURE, len, read)?;
+    let Ok(text) = core::str::from_utf8(&description) else {
+        return Err(PackError::Description(t!("it is not text")));
+    };
+    let description = read_description(text)?;
+    if !files.iter().any(|file| file.name.eq_ignore_ascii_case(&description.program)) {
+        return Err(PackError::Description(t!("the file it names as the program is not in the package")));
+    }
+    Ok(Head { description, files, bytes, sum, signatures })
+}
+
+/// Reads the head of a file that begins with `signature`, and holds everything against
+/// everything but the description.
+fn read_container(
+    signature: &[u8; 8],
+    len: u64,
+    mut read: impl FnMut(u64, &mut [u8]) -> bool,
+) -> Result<Container, PackError> {
     if len == 0 {
         return Err(PackError::NotAPackage(t!("the file is empty")));
     }
@@ -467,7 +500,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
     if !read(0, &mut fixed[..wanted]) {
         return Err(PackError::Unreadable);
     }
-    if !has_signature(&fixed[..wanted]) {
+    if !fixed[..wanted].starts_with(signature) {
         return Err(PackError::NotAPackage(t!("the file does not start with the signature of a package")));
     }
     if wanted < fixed.len() {
@@ -584,14 +617,7 @@ pub fn read_head(len: u64, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Resu
         files[index].offset = offset;
         offset += files[index].size;
     }
-    let Ok(text) = core::str::from_utf8(&description) else {
-        return Err(PackError::Description(t!("it is not text")));
-    };
-    let description = read_description(text)?;
-    if !files.iter().any(|file| file.name.eq_ignore_ascii_case(&description.program)) {
-        return Err(PackError::Description(t!("the file it names as the program is not in the package")));
-    }
-    Ok(Head {
+    Ok(Container {
         description,
         files,
         bytes,
@@ -627,8 +653,13 @@ pub fn check_sum(file: &File, mut read: impl FnMut(u64, &mut [u8]) -> bool, room
 /// files. It writes what it is given and checks nothing, so that a head
 /// that is wrong can be made on purpose; [`build`] makes one that is right.
 pub fn head(description: &str, files: &[(&str, u64, Sum)]) -> Vec<u8> {
+    head_of(SIGNATURE, description, files)
+}
+
+/// The same for a file that begins with `signature`.
+fn head_of(signature: &[u8; 8], description: &str, files: &[(&str, u64, Sum)]) -> Vec<u8> {
     let mut head = Vec::new();
-    head.extend_from_slice(SIGNATURE);
+    head.extend_from_slice(signature);
     head.extend_from_slice(&FORMAT.to_le_bytes());
     head.extend_from_slice(&(description.len() as u32).to_le_bytes());
     head.extend_from_slice(&(files.len() as u32).to_le_bytes());

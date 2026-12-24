@@ -157,6 +157,11 @@ impl Keyring {
         }
     }
 
+    /// Whether there is any key that counts for something of this kind.
+    pub fn has_one_for(&self, kind: Kind) -> bool {
+        self.known.iter().any(|known| known.kinds.contains(&kind))
+    }
+
     /// Who has signed something of this kind, of which `sum` is the sum. Every
     /// signature has to be right, also those of makers nobody here has heard of.
     /// Of several makers it is the first one with a name.

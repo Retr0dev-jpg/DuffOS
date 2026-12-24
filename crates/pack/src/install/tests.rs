@@ -26,8 +26,10 @@ pub(crate) struct Fake {
     /// text. A value that begins with `#` stands for a number: it is no
     /// text, and is not among the texts of a branch.
     registry: BTreeMap<String, (String, String)>,
-    free: u64,
+    pub(crate) free: u64,
     cluster: u32,
+    /// The path of a file that is not read as it was written.
+    pub(crate) spoiled: Option<String>,
     /// Steps taken so far: every question and every change is one.
     pub(crate) steps: usize,
     /// The step at which the power goes: it and every later one fail.
@@ -57,6 +59,7 @@ impl Fake {
             registry: BTreeMap::new(),
             free: 10 * 1024 * 1024,
             cluster: 512,
+            spoiled: None,
             steps: 0,
             cut: None,
             fail_change: None,
@@ -196,7 +199,11 @@ impl System for Fake {
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
         self.step()?;
-        self.file(path).map(<[u8]>::to_vec).ok_or_else(|| failed(format!("{path} is no file")))
+        let mut bytes = self.file(path).map(<[u8]>::to_vec).ok_or_else(|| failed(format!("{path} is no file")))?;
+        if self.spoiled.as_deref() == Some(path) {
+            bytes[0] ^= 1;
+        }
+        Ok(bytes)
     }
 
     fn remove(&mut self, path: &str) -> Result<(), Failure> {
@@ -407,7 +414,7 @@ fn a_package_is_installed_whole() {
     assert_eq!(plan.folder, "/Apps/Clock");
     assert_eq!(plan.program, "/Apps/Clock/clock.app");
     assert_eq!(plan.replaces, None);
-    assert_eq!(plan.needs_bytes, needs_bytes(&head, 512));
+    assert_eq!(plan.needs_bytes, needs_bytes(&head.files, 512));
     let mut told: Vec<(String, u64)> = Vec::new();
     install(&mut fake, &head, &plan, reader(&package), |name, bytes| told.push((name.to_string(), bytes))).unwrap();
     assert_eq!(told.first().map(|(name, bytes)| (name.as_str(), *bytes)), Some(("clock.app", 0)));
@@ -540,7 +547,7 @@ fn a_package_that_is_wrong_is_refused_before_anything_is_written() {
     assert!(said.starts_with("it needs ") && said.ends_with(" KB on the volume, and 2 KB are free"), "{said}");
     // Room for the files alone is not enough: the reserve counts.
     let head_of_good = read_head(good.len() as u64, reader(&good)).unwrap();
-    small.free = needs_bytes(&head_of_good, 512) - 1;
+    small.free = needs_bytes(&head_of_good.files, 512) - 1;
     refused(&small, &good, |refusal| matches!(refusal, Refusal::NoRoom { .. }));
     small.free += 1;
     assert!(check(&mut small, good.len() as u64, reader(&good)).is_ok());
@@ -982,8 +989,8 @@ fn the_room_a_package_needs_counts_whole_pieces() {
     let one = build(&description("clock", "Clock", "1.0.0"), &[("clock.app", &[7u8; 513][..])]).unwrap();
     let head_of = |package: &[u8]| read_head(package.len() as u64, reader(package)).unwrap();
     // Two pieces for the file, one for the folder.
-    assert_eq!(needs_bytes(&head_of(&one), 512), 2 * 512 + 512 + RESERVE_BYTES);
-    assert_eq!(needs_bytes(&head_of(&one), 4096), 4096 + 4096 + RESERVE_BYTES);
+    assert_eq!(needs_bytes(&head_of(&one).files, 512), 2 * 512 + 512 + RESERVE_BYTES);
+    assert_eq!(needs_bytes(&head_of(&one).files, 4096), 4096 + 4096 + RESERVE_BYTES);
     // A folder inside takes a piece of its own, however its name is
     // written; an empty file takes none.
     let more = build(
@@ -991,14 +998,14 @@ fn the_room_a_package_needs_counts_whole_pieces() {
         &[("clock.app", &[7u8; 513][..]), ("docs/a.txt", b"a"), ("DOCS/b.txt", b"b"), ("empty", &[])],
     )
     .unwrap();
-    assert_eq!(needs_bytes(&head_of(&more), 512), (2 + 1 + 1) * 512 + 2 * 512 + RESERVE_BYTES);
+    assert_eq!(needs_bytes(&head_of(&more).files, 512), (2 + 1 + 1) * 512 + 2 * 512 + RESERVE_BYTES);
     // Many names fill more than one piece of a folder.
     let names: Vec<String> = (0..40).map(|index| format!("a-long-name-for-a-small-file-{index}.txt")).collect();
     let mut files: Vec<(&str, &[u8])> = vec![("clock.app", &[7u8; 1][..])];
     files.extend(names.iter().map(|name| (name.as_str(), &b"x"[..])));
     let many = build(&description("clock", "Clock", "1.0.0"), &files).unwrap();
     let entries = 2 + 2 + 40 * 4;
-    assert_eq!(needs_bytes(&head_of(&many), 512), 41 * 512 + (entries * 32u64).div_ceil(512) * 512 + RESERVE_BYTES);
+    assert_eq!(needs_bytes(&head_of(&many).files, 512), 41 * 512 + (entries * 32u64).div_ceil(512) * 512 + RESERVE_BYTES);
 }
 
 // --- Whose a program is -----------------------------------------------------------
@@ -1015,7 +1022,7 @@ fn the_registry_remembers_who_has_signed() {
     let package = signed(clock_1(), &[&ANNA]);
     let (head, plan) = check(&mut fake, package.len() as u64, reader(&package)).unwrap();
     assert_eq!(plan.maker.to_string(), "Anna's programs (fe81 2c12 f3ab 4ce6)");
-    assert_eq!(plan.needs_bytes, needs_bytes(&read_head(clock_1().len() as u64, reader(&clock_1())).unwrap(), 512));
+    assert_eq!(plan.needs_bytes, needs_bytes(&read_head(clock_1().len() as u64, reader(&clock_1())).unwrap().files, 512));
     install(&mut fake, &head, &plan, reader(&package), |_, _| {}).unwrap();
     assert_eq!(key_of_the_clock(&fake), key(&ANNA));
     assert_eq!(installed(&mut fake)[0].key, key(&ANNA));

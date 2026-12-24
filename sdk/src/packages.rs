@@ -43,7 +43,7 @@ pub struct Here;
 
 /// What could not be done with the file or folder at `path`: a text with
 /// `{path}` and `{error}` in it.
-fn failed(text: &'static str, path: &str, error: Error) -> Failure {
+pub(crate) fn failed(text: &'static str, path: &str, error: Error) -> Failure {
     Said::new(text, &[("path", &Plain(path)), ("error", &fs::describe(error))])
 }
 
@@ -142,7 +142,7 @@ impl System for Here {
 
 /// Reads the bytes of the file at `path` from `offset` on until `into` is
 /// full; `false` if the file ends before that or cannot be read.
-fn read_whole(path: &str, offset: u64, into: &mut [u8]) -> bool {
+pub(crate) fn read_whole(path: &str, offset: u64, into: &mut [u8]) -> bool {
     let mut done = 0;
     while done < into.len() {
         match fs::read_at(path, offset + done as u64, &mut into[done..]) {

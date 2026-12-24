@@ -24,7 +24,7 @@ use duffos_boot::volume;
 use duffos_desk::notices::Kind;
 use duffos_fs::{FileSystem, FsError};
 use duffos_lang::{shown, tf, tr};
-use duffos_pack::versions::{self, Change, FOLDERS, PROGRAMS, VERSIONS};
+use duffos_pack::versions::{self, Change, FOLDERS, MANAGER_FILE, PROGRAMS, VERSIONS};
 use duffos_pack::{SUMS_FILE, Sha256, Sums};
 
 use crate::boot::origin;
@@ -35,8 +35,6 @@ use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::InitCell;
 use crate::{VERSION, fs, proof};
 
-/// The boot manager in the folder of a version.
-const MANAGER_FILE: &str = "bootmgr.efi";
 /// No boot manager is larger, and what is larger is not read into memory.
 const LARGEST_MANAGER: u64 = 16 * 1024 * 1024;
 

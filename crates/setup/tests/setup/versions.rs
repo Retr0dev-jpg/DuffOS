@@ -1,6 +1,9 @@
 //! The programs of two versions change places on real volumes: with the power cut after
 //! every write, and with no room left. What has to hold is in `duffos_pack::versions`:
 //! whichever of the two starts next, it has programs of its own, and they are whole.
+//!
+//! An update is brought to such a volume in the same ways (`duffos_pack::system`): a
+//! version that is in its place is whole.
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -11,7 +14,11 @@ use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind, WriteMode};
 use duffos_lang::{Plain, Said, Say};
 use duffos_pack::install::{Entry, Failure, Room, System};
-use duffos_pack::versions::{self, Change, FOLDERS, PROGRAMS, VERSION_FILE};
+use duffos_pack::keys::Keyring;
+use duffos_pack::sign::sign_update;
+use duffos_pack::system::{self, Description, Update, Updater};
+use duffos_pack::versions::{self, Change, FOLDERS, KERNEL_FILE, MANAGER_FILE, PROGRAMS, VERSION_FILE};
+use duffos_pack::{SUMS_FILE, Sha256, Sums, from_memory};
 
 use super::disk::{Contents, Lost, Recorder, each_cut};
 
@@ -56,7 +63,8 @@ impl System for Root {
     }
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure> {
-        let mut bytes = vec![0; 4096];
+        let size = self.0.metadata(path).map_err(|error| failed(path, error))?.size;
+        let mut bytes = vec![0; size as usize];
         let count = self.0.read_at(path, 0, &mut bytes).map_err(|error| failed(path, error))?;
         bytes.truncate(count);
         Ok(bytes)
@@ -75,7 +83,8 @@ impl System for Root {
     }
 
     fn room(&mut self) -> Result<Room, Failure> {
-        unreachable!()
+        let info = self.0.info().map_err(|error| failed("/", error))?;
+        Ok(Room { free_bytes: info.free_bytes, cluster_bytes: info.cluster_bytes })
     }
 
     fn value(&mut self, _: &str) -> Option<String> {
@@ -99,18 +108,24 @@ impl System for Root {
     }
 }
 
-/// Mounts a volume as a start does: what a cut has left is put in order first.
-fn mount(kind: VolumeKind, disk: impl BlockDevice + 'static) -> Root {
+/// Mounts a volume as a start does: what a cut has left is put in order first. Says what
+/// is damaged as well.
+fn open(kind: VolumeKind, disk: impl BlockDevice + 'static) -> (Root, Option<&'static str>) {
     match kind {
         VolumeKind::Fat32 => {
             let mut volume = Fat32::mount(disk, clock).unwrap();
-            if volume.was_dirty() {
-                assert_eq!(volume.check().unwrap().damage, None);
-            }
-            Root(Box::new(volume))
+            let damage = if volume.was_dirty() { volume.check().unwrap().damage } else { None };
+            (Root(Box::new(volume)), damage)
         }
-        VolumeKind::Duff => Root(Box::new(Duff::mount(disk, clock).unwrap())),
+        VolumeKind::Duff => (Root(Box::new(Duff::mount(disk, clock).unwrap())), None),
     }
+}
+
+/// The same for a volume that nothing can have damaged.
+fn mount(kind: VolumeKind, disk: impl BlockDevice + 'static) -> Root {
+    let (root, damage) = open(kind, disk);
+    assert_eq!(damage, None);
+    root
 }
 
 impl Root {
@@ -280,5 +295,150 @@ fn the_programs_change_places_on_a_volume_that_is_full() {
                 root.start(OLD);
             }
         }
+    }
+}
+
+/// The version that an update brings to a volume where [`OLD`] runs and [`NEW`] is kept.
+const LATER: &str = "0.8.0";
+
+/// An update to [`LATER`], signed by the maker of the tests.
+fn update() -> Vec<u8> {
+    let mut files = vec![(KERNEL_FILE.to_string(), vec![7; 100_000]), (MANAGER_FILE.to_string(), b"the boot manager".to_vec())];
+    for folder in FOLDERS {
+        files.extend((0..20).map(|number| {
+            (format!("{folder}/it/a program with number {number}.app"), format!("{LATER} {number}").repeat(200).into_bytes())
+        }));
+        files.push((format!("{folder}/{VERSION_FILE}"), versions::version_text(LATER).into_bytes()));
+    }
+    let files: Vec<(&str, &[u8])> = files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+    let description =
+        Description { version: LATER.into(), from: OLD.into(), date: "2027-01-15".into(), about: String::new() };
+    let update = system::build(&description, &files).unwrap();
+    let key = include_str!("../../../../tests/keys/test-maker.key");
+    let digits = key.lines().find_map(|line| line.strip_prefix("secret = ")).unwrap();
+    let mut secret = [0; 32];
+    for (byte, pair) in secret.iter_mut().zip(digits.as_bytes().chunks(2)) {
+        *byte = u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap();
+    }
+    sign_update(&update, &secret).unwrap()
+}
+
+impl Root {
+    fn check(&mut self, update: &[u8]) -> Result<Update, String> {
+        let checked = Updater::new(self, OLD).check(&Keyring::of_the_system(true), update.len() as u64, from_memory(update));
+        checked.map_err(|refusal| refusal.to_string())
+    }
+
+    fn take(&mut self, update: &[u8]) -> Result<(), String> {
+        let checked = self.check(update)?;
+        let written = Updater::new(self, OLD).write(&checked, from_memory(update), |_, _, _| {});
+        written.map_err(|failure| failure.to_string())
+    }
+
+    /// Whether [`LATER`] is in its place. If it is, it has to be whole.
+    fn has_later(&mut self) -> bool {
+        let is_there = versions::list(self).unwrap().contains(&LATER.to_string());
+        if is_there {
+            let sums = Sums::parse(&self.read(&versions::kept(LATER, SUMS_FILE)).unwrap()).unwrap();
+            let kernel = self.read(&versions::kept(LATER, KERNEL_FILE)).unwrap();
+            assert_eq!(sums.of(KERNEL_FILE), Some(&Sha256::of(&kernel)));
+            self.start(LATER);
+        }
+        is_there
+    }
+}
+
+#[test]
+fn the_power_goes_while_an_update_is_brought() {
+    /// Some orders in which a disk can bring to the medium what it was told since the
+    /// last flush.
+    const WAYS: [Lost; 6] = [Lost::Nothing, Lost::Everything, Lost::Last, Lost::One(0), Lost::Some(1), Lost::Some(2)];
+    let update = update();
+    for kind in KINDS {
+        let before = updated(kind, 70 * 2048);
+        let shared = Shared::new(Recorder::new(before.clone()));
+        let mut root = mount(kind, shared.clone());
+        root.take(&update).unwrap();
+        let events = shared.0.borrow().events.clone();
+        assert!(root.has_later());
+        let (mut without, mut with, mut damaged) = (0, 0, 0);
+        each_cut(&before, &events, &WAYS, |index, lost, left| {
+            let (mut root, damage) = open(kind, left);
+            if let Some(what) = damage {
+                // FAT has no journal: what was being written may be damaged if the disk
+                // writes in an order of its own, but nothing else is.
+                assert!(kind == VolumeKind::Fat32 && matches!(lost, Lost::One(_) | Lost::Some(_)), "{kind:?}, {lost:?}: {what}");
+                damaged += 1;
+                root.start(OLD);
+                root.start(NEW);
+                // Whole, if it is there.
+                root.has_later();
+                return;
+            }
+            versions::remove_unfinished(&mut root).unwrap();
+            // The version that runs, and the one that is kept, are as they were.
+            root.start(OLD);
+            if root.has_later() {
+                with += 1;
+                root.start(NEW);
+            } else {
+                without += 1;
+                // Now and then the update is taken again, which takes its time.
+                if index % 40 == 0 && matches!(lost, Lost::Some(_)) {
+                    root.take(&update).unwrap_or_else(|why| panic!("{kind:?}, event {index}: {why}"));
+                    assert!(root.has_later());
+                }
+            }
+        });
+        println!("{kind:?}: {without} without it, {with} with it, {damaged} with damage");
+        assert!(without > 100 && with >= 1 && damaged < without, "{kind:?}: {without} without it, {with} with it, {damaged} with damage");
+    }
+}
+
+#[test]
+fn an_update_that_does_not_fit_leaves_the_volume_as_it_was() {
+    let update = update();
+    for kind in KINDS {
+        let mut root = mount(kind, updated(kind, 70 * 2048));
+        root.fill_up();
+        let why = root.take(&update).unwrap_err();
+        assert!(why.starts_with("it needs ") && why.ends_with(" KB are free"), "{why}");
+        // The room is gone after the check: somebody else has taken it meanwhile.
+        for pieces in [1, 8, 20] {
+            let mut root = mount(kind, updated(kind, 70 * 2048));
+            let checked = root.check(&update).unwrap();
+            root.fill_up();
+            root.0.remove("/full.bin").unwrap();
+            let free = root.0.info().unwrap().free_bytes;
+            let taken = vec![0; (free - pieces * 8192) as usize];
+            root.0.write("/full.bin", &taken, WriteMode::Replace).unwrap();
+            let why = Updater::new(&mut root, OLD).write(&checked, from_memory(&update), |_, _, _| {}).unwrap_err();
+            assert!(why.to_string().ends_with(": no space left"), "{kind:?}, {pieces}: {why}");
+            assert_eq!(versions::remove_unfinished(&mut root), Ok(0), "{kind:?}, {pieces}: something was left");
+            assert!(!root.has_later());
+            root.start(OLD);
+            root.start(NEW);
+        }
+    }
+}
+
+/// Whoever ends the program in the middle leaves a folder behind that takes the room of
+/// the next try.
+#[test]
+fn what_is_left_of_an_update_makes_room_for_the_next_try() {
+    let update = update();
+    for kind in KINDS {
+        let mut root = mount(kind, updated(kind, 70 * 2048));
+        let needs = root.check(&update).unwrap().needs_bytes;
+        root.put(&versions::kept(&format!("{LATER}.new"), KERNEL_FILE), &vec![1; needs as usize]);
+        root.fill_up();
+        root.0.remove("/full.bin").unwrap();
+        let free = root.0.info().unwrap().free_bytes;
+        root.0.write("/full.bin", &vec![0; (free - needs / 2) as usize], WriteMode::Replace).unwrap();
+        assert!(root.0.info().unwrap().free_bytes < needs, "{kind:?}");
+        root.take(&update).unwrap_or_else(|why| panic!("{kind:?}: {why}"));
+        assert!(root.has_later());
+        root.start(OLD);
+        root.start(NEW);
     }
 }

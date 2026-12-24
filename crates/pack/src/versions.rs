@@ -38,6 +38,13 @@ pub const PROGRAMS: &str = "Apps";
 /// The folders of the system that belong to a version: the programs, the texts
 /// and the letters.
 pub const FOLDERS: [&str; 3] = [PROGRAMS, "Languages", "Fonts"];
+/// The kernel in the folder of a version.
+pub const KERNEL_FILE: &str = "kernel.efi";
+/// The boot manager there.
+pub const MANAGER_FILE: &str = "bootmgr.efi";
+/// The certificate of the key that those two are signed with, for a firmware that starts
+/// only what is signed. It is there if they are.
+pub const CERTIFICATE_FILE: &str = "duffos.cer";
 /// The file in such a folder that says which version it is of.
 pub const VERSION_FILE: &str = "version.txt";
 /// How the name of the folder of a version ends that is not whole yet.
@@ -183,8 +190,9 @@ pub fn list(system: &mut impl System) -> Result<Vec<String>, Failure> {
 }
 
 /// Removes the folders of versions that did not become whole: the power went
-/// while an update was written. Says how many there were. At the start of the
-/// system, when nobody can be writing one.
+/// while an update was written, or the program that wrote it was ended. Says how many
+/// there were. When nobody is writing one: at the start of the system, and by whoever
+/// is about to.
 pub fn remove_unfinished(system: &mut impl System) -> Result<usize, Failure> {
     let mut unfinished = folders(system)?;
     unfinished.retain(|name| name.ends_with(UNFINISHED));

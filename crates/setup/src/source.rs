@@ -91,11 +91,9 @@ pub(crate) fn version_files() -> impl Iterator<Item = String> {
     versions::FOLDERS.iter().rev().map(|folder| path::join(&versions::place(folder), VERSION_FILE))
 }
 
-/// The kernel and the boot manager in the folder of a version.
-pub const KERNEL_FILE: &str = "kernel.efi";
-pub const MANAGER_FILE: &str = "bootmgr.efi";
-/// The name of the certificate there, if both are signed for Secure Boot.
-pub const CERTIFICATE_FILE: &str = "duffos.cer";
+/// The kernel and the boot manager in the folder of a version, and the certificate there if both
+/// are signed for Secure Boot.
+pub use duffos_pack::versions::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE};
 
 /// The path of a file that belongs to a version of the system: [`KERNEL_FILE`],
 /// [`MANAGER_FILE`], [`CERTIFICATE_FILE`], or the list of their sums,

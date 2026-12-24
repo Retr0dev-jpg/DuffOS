@@ -12,6 +12,9 @@
 //! if let Some(version) = &price.gives_up { /* ask whether that may be */ }
 //! update::enter("0.8.0")?;
 //! ```
+//!
+//! With the feature `signatures` there is the way from the file of an update as well
+//! (`check_file`, `take_file`).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -23,13 +26,17 @@ use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError};
 use duffos_lang::{Plain, Say, Speaker, say};
-use duffos_pack::{SUMS_FILE, Sha256, Sums, is_version, versions};
+use duffos_pack::versions::{self, KERNEL_FILE};
+use duffos_pack::{SUMS_FILE, Sha256, Sums, is_version};
+
+#[cfg(feature = "signatures")]
+mod file;
+#[cfg(feature = "signatures")]
+pub use file::{ENDING, NotTaken, Refusal, Stage, Update, check_file, has_signature, take_file};
 
 use crate::disk::{self, OpenDisk};
 use crate::{boot, files, system};
 
-/// The kernel in the folder of a version.
-const KERNEL_FILE: &str = "kernel.efi";
 /// No kernel is larger, and what is larger is not read into memory.
 const LARGEST_KERNEL: u64 = 64 * 1024 * 1024;
 

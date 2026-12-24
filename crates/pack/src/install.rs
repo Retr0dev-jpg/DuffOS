@@ -80,7 +80,7 @@ use duffos_registry::programs;
 use crate::keys::Keyring;
 use crate::needs::{Lack, Lacks, Need, lacking};
 use crate::sign::{self, Maker};
-use crate::{Head, PackError, Sha256, check_program_name, is_id};
+use crate::{File, Head, PackError, Sha256, check_program_name, is_id};
 
 /// The folder the programs are installed in, each in a folder of its own.
 pub const APPS: &str = "/Apps";
@@ -140,7 +140,7 @@ pub trait System {
     fn create_dir(&mut self, path: &str) -> Result<(), Failure>;
     /// Writes a file anew, or adds to its end.
     fn write(&mut self, path: &str, data: &[u8], append: bool) -> Result<(), Failure>;
-    /// The bytes of a small file.
+    /// The bytes of a file, all of them.
     fn read(&mut self, path: &str) -> Result<Vec<u8>, Failure>;
     /// Removes a file, or a folder that is empty.
     fn remove(&mut self, path: &str) -> Result<(), Failure>;
@@ -300,7 +300,7 @@ pub enum Refusal {
 }
 
 /// Bytes as kilobytes, rounded up.
-fn kilobytes(bytes: u64) -> u64 {
+pub(crate) fn kilobytes(bytes: u64) -> u64 {
     bytes.div_ceil(1024)
 }
 
@@ -378,10 +378,10 @@ pub struct Plan {
     runs: String,
 }
 
-/// The bytes a package takes on a volume whose pieces are `cluster_bytes`
-/// long: its files, each rounded up to whole pieces, its folders with the
+/// The bytes that the files of a package take on a volume whose pieces are `cluster_bytes`
+/// long: they themselves, each rounded up to whole pieces, its folders with the
 /// entries of what is in them, and [`RESERVE_BYTES`].
-pub fn needs_bytes(head: &Head, cluster_bytes: u32) -> u64 {
+pub fn needs_bytes(files: &[File], cluster_bytes: u32) -> u64 {
     let cluster = u64::from(cluster_bytes.max(1));
     let whole = |bytes: u64| bytes.div_ceil(cluster).saturating_mul(cluster);
     // An entry of a folder is 32 bytes; a name takes one for every 13
@@ -392,7 +392,7 @@ pub fn needs_bytes(head: &Head, cluster_bytes: u32) -> u64 {
     // two entries of its own.
     let mut folders: Vec<(String, u64)> = alloc::vec![(String::new(), 2)];
     let mut needs = 0u64;
-    for file in &head.files {
+    for file in files {
         needs = needs.saturating_add(whole(file.size));
         let mut parts = file.name.split('/').peekable();
         // The folder the next part lies in.
@@ -598,7 +598,7 @@ pub fn check(
         return Err(Refusal::Needs(lacks));
     }
     let room = system.room().map_err(Refusal::System)?;
-    let needs = needs_bytes(&head, room.cluster_bytes);
+    let needs = needs_bytes(&head.files, room.cluster_bytes);
     if needs > room.free_bytes {
         return Err(Refusal::NoRoom {
             needs,
@@ -734,7 +734,7 @@ fn clear(system: &mut impl System, folder: &str) -> Result<(), Failure> {
 }
 
 /// Makes a folder unless it is there.
-fn ensure_folder(system: &mut impl System, folder: &str) -> Result<(), Failure> {
+pub(crate) fn ensure_folder(system: &mut impl System, folder: &str) -> Result<(), Failure> {
     match system.find(folder)? {
         Some(true) => Ok(()),
         Some(false) => Err(said!(
@@ -799,23 +799,38 @@ fn register(system: &mut impl System, installed: &Installed) -> Result<(), Failu
     if program.is_empty() { Ok(()) } else { system.set(&programs::key_of(id), program) }
 }
 
-/// The steps of an installation, up to the removal of the journal.
-fn run(
+/// Why [`copy_files`] stopped.
+pub(crate) enum CopyError {
+    /// The file with the package ends too early, or cannot be read.
+    Unreadable,
+    /// This file in it does not have the sum any more that the head names.
+    Changed(String),
+    System(Failure),
+}
+
+impl From<Failure> for CopyError {
+    fn from(failure: Failure) -> Self {
+        CopyError::System(failure)
+    }
+}
+
+/// Copies files out of a package, or out of an update of the system, into the folder
+/// `into`, which it makes, with the folders they lie in. `progress` is told the name of
+/// the file that is being copied and the bytes copied so far.
+pub(crate) fn copy_files(
     system: &mut impl System,
-    head: &Head,
-    plan: &Plan,
+    files: &[File],
+    into: &str,
     read: &mut impl FnMut(u64, &mut [u8]) -> bool,
     progress: &mut impl FnMut(&str, u64),
-) -> Result<(), Failure> {
-    let description = &head.description;
-    let staging = format!("{NEW}/{}", description.name);
+) -> Result<(), CopyError> {
     let mut copied = 0u64;
     let mut made: Vec<String> = Vec::new();
     let mut buffer = alloc::vec![0u8; PIECE_BYTES];
-    system.create_dir(&staging)?;
-    for file in &head.files {
+    system.create_dir(into)?;
+    for file in files {
         // The folders the file lies in.
-        let mut path = staging.clone();
+        let mut path = String::from(into);
         let mut parts = file.name.split('/').peekable();
         while let Some(part) = parts.next() {
             path.push('/');
@@ -840,7 +855,7 @@ fn run(
         while done < file.size {
             let piece = usize::try_from(file.size - done).unwrap_or(usize::MAX).min(buffer.len());
             if !read(file.offset + done, &mut buffer[..piece]) {
-                return Err(said!("The package could not be read to its end"));
+                return Err(CopyError::Unreadable);
             }
             sum.update(&buffer[..piece]);
             system.write(&path, &buffer[..piece], done > 0)?;
@@ -849,9 +864,27 @@ fn run(
             progress(&file.name, copied);
         }
         if sum.finish() != file.sum {
-            return Err(said!("The package changed while it was read ({file})", file = Plain(&file.name)));
+            return Err(CopyError::Changed(file.name.clone()));
         }
     }
+    Ok(())
+}
+
+/// The steps of an installation, up to the removal of the journal.
+fn run(
+    system: &mut impl System,
+    head: &Head,
+    plan: &Plan,
+    read: &mut impl FnMut(u64, &mut [u8]) -> bool,
+    progress: &mut impl FnMut(&str, u64),
+) -> Result<(), Failure> {
+    let description = &head.description;
+    let staging = format!("{NEW}/{}", description.name);
+    copy_files(system, &head.files, &staging, read, progress).map_err(|error| match error {
+        CopyError::Unreadable => said!("The package could not be read to its end"),
+        CopyError::Changed(name) => said!("The package changed while it was read ({file})", file = Plain(name)),
+        CopyError::System(failure) => failure,
+    })?;
     // The old version makes room, and the Menu forgets it for the moment.
     if let Some(old) = &plan.replaces {
         system.unset(&programs::key_of(&description.id))?;

@@ -19,6 +19,8 @@ duffos-registry = { path = "../registry" }
 duffos-lang = { path = "../lang" }
 
 [dev-dependencies]
+# Making updates of the system, to bring them to real volumes.
+duffos-pack = { path = "../pack", features = ["sign"] }
 # Independent FAT implementation: it makes the EFI partitions of the other
 # systems in the tests, and reads them again afterwards.
 fatfs = "0.3"

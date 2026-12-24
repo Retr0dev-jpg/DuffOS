@@ -43,7 +43,7 @@ mod make;
 #[cfg(any(test, feature = "signatures"))]
 pub use check::{is_key, verify};
 #[cfg(any(test, feature = "sign"))]
-pub use make::{public_key, sign, sign_package};
+pub use make::{public_key, sign, sign_package, sign_update};
 
 /// What a block of signatures starts with.
 pub const BLOCK_START: &[u8; 8] = b"DUFFSIGN";

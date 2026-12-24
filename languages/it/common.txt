@@ -930,3 +930,26 @@
 "The printer could not print the document, and has given it up." = "La stampante non è riuscita a stampare il documento e ha rinunciato."
 "The printer does not answer any more. It had the whole document, and may still print it." = "La stampante non risponde più. Aveva tutto il documento, e potrebbe ancora stamparlo."
 "The document cannot be printed: {why}." = "Il documento non si può stampare: {why}."
+
+# --- The file of a new version -----------------------------------------------------
+# Behind a colon, too, but for the three at the end.
+
+"it is no update of DuffOS" = "non è un aggiornamento di DuffOS"
+"it is an update in version {found} of the format, and this system reads version {reads}" = "è un aggiornamento nella versione {found} del formato, e questo sistema legge la versione {reads}"
+"what it says about itself cannot be used: {why}" = "ciò che dice di sé non si può usare: {why}"
+"it does not name the version, the oldest one that can take it, and the day" = "non indica la versione, la più vecchia che può installarlo e il giorno"
+"the day is not written like 2027-01-15" = "il giorno non è scritto come 2027-01-15"
+"the line about it is too long, or not text" = "la riga che lo descrive è troppo lunga, o non è testo"
+"it holds {count} files, and an update holds {most} at most" = "contiene {count} file, e un aggiornamento ne contiene al massimo {most}"
+"it is damaged: the file {name} in it does not have the sum that is written for it" = "è danneggiato: il file {name} non ha la somma di controllo indicata"
+"it holds a file that belongs to no version of the system (\"{name}\")" = "contiene un file che non fa parte di nessuna versione del sistema (\"{name}\")"
+"it does not hold the file {name}, or that of another version" = "non contiene il file {name}, o contiene quello di un'altra versione"
+"this DuffOS knows no maker of updates yet" = "questo DuffOS non conosce ancora nessun autore di aggiornamenti"
+"it is not signed, and an update is only taken from the makers of DuffOS" = "non è firmato, e si accettano solo gli aggiornamenti degli autori di DuffOS"
+"it was signed by {maker}, and an update is only taken from the makers of DuffOS" = "è firmato da {maker}, e si accettano solo gli aggiornamenti degli autori di DuffOS"
+"it is DuffOS {version}, which runs already" = "è DuffOS {version}, che è già in uso"
+"it is DuffOS {version}, which is older than the one that runs ({runs})" = "è DuffOS {version}, più vecchio di quello in uso ({runs})"
+"only DuffOS {from} or later can take it, and this is {runs}; take one of the updates between them first" = "lo può installare solo DuffOS {from} o successivo, e questo è {runs}: prima serve uno degli aggiornamenti intermedi"
+"The update could not be read to its end" = "L'aggiornamento non si è potuto leggere fino in fondo"
+"The update changed while it was read ({file})" = "L'aggiornamento è cambiato durante la lettura ({file})"
+"The disk gives back something else than was written ({path})" = "Il disco restituisce dati diversi da quelli scritti ({path})"
