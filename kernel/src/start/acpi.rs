@@ -184,9 +184,10 @@ fn listen(mut devices: Devices) -> Option<Devices> {
     if methods.waking > 0 {
         let _ = write!(shown_methods, ", {} more only wake the computer", methods.waking);
     }
-    let button = has(PM1_POWER_BUTTON);
+    // The embedded controller has methods of its own, and the button may be behind one.
+    let (button, has_methods) = (has(PM1_POWER_BUTTON), count > 0 || methods.controller.is_some());
     let work = move |interrupts| {
-        devices.listened(button, count > 0);
+        devices.listened(button, has_methods);
         task::run(interrupts, methods, devices);
     };
     let number = fadt.sci_interrupt;

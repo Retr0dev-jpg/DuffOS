@@ -112,14 +112,18 @@ fn wish(what: impl FnOnce(&mut Wishes)) -> u32 {
     number
 }
 
-/// Tells the task what somebody wants, and waits until it is done.
-fn have_done(what: impl FnOnce(&mut Wishes)) -> Result<(), Error> {
+/// Tells the task what somebody wants, and waits until it is done. Whoever asks
+/// `is_given_up` at the same time does not wait: a program that is being ended.
+fn have_done(what: impl FnOnce(&mut Wishes), is_given_up: &dyn Fn() -> bool) -> Result<(), Error> {
     if !IS_AT_WORK.load(Ordering::Acquire) {
         return Err(Error::NotOffered);
     }
     let number = wish(what);
     let deadline = Deadline::after_ms(WISH_TIMEOUT_MS);
     while (FULFILLED.load(Ordering::Acquire).wrapping_sub(number) as i32) < 0 {
+        if is_given_up() {
+            return Err(Error::Interrupted);
+        }
         if deadline.expired() {
             return Err(Error::TimedOut);
         }
@@ -130,20 +134,20 @@ fn have_done(what: impl FnOnce(&mut Wishes)) -> Result<(), Error> {
 
 /// Makes the screen so bright, in per cent of the brightest, and waits until it is.
 /// [`Error::NotOffered`] if this computer cannot.
-pub fn set_brightness(percent: u8) -> Result<(), Error> {
-    change_brightness(|wishes| (wishes.brightness, wishes.steps) = (Some(percent), 0))
+pub fn set_brightness(percent: u8, is_given_up: &dyn Fn() -> bool) -> Result<(), Error> {
+    change_brightness(|wishes| (wishes.brightness, wishes.steps) = (Some(percent), 0), is_given_up)
 }
 
 /// Makes the screen a level brighter or darker, and waits until it is.
-pub fn step_brightness(brighter: bool) -> Result<(), Error> {
-    change_brightness(|wishes| wishes.steps += if brighter { 1 } else { -1 })
+pub fn step_brightness(brighter: bool, is_given_up: &dyn Fn() -> bool) -> Result<(), Error> {
+    change_brightness(|wishes| wishes.steps += if brighter { 1 } else { -1 }, is_given_up)
 }
 
-fn change_brightness(what: impl FnOnce(&mut Wishes)) -> Result<(), Error> {
+fn change_brightness(what: impl FnOnce(&mut Wishes), is_given_up: &dyn Fn() -> bool) -> Result<(), Error> {
     if !status().has_brightness {
         return Err(Error::NotOffered);
     }
-    have_done(what)?;
+    have_done(what, is_given_up)?;
     // It may have turned out just now that nothing hangs on it.
     if status().has_brightness { Ok(()) } else { Err(Error::NotOffered) }
 }
@@ -157,8 +161,8 @@ pub fn brightness_key(brighter: bool) {
 
 /// Has everything read now, and waits until it is. [`Error::NotOffered`] if there is
 /// nobody who does.
-pub fn read_now() -> Result<(), Error> {
-    have_done(|wishes| wishes.read = true)
+pub fn read_now(is_given_up: &dyn Fn() -> bool) -> Result<(), Error> {
+    have_done(|wishes| wishes.read = true, is_given_up)
 }
 
 /// A device that says whether the lid is closed.
@@ -246,9 +250,16 @@ impl Devices {
     }
 
     /// The system listens to the firmware: to an event of the power button itself, if there
-    /// is one, and to the methods that report about a device.
+    /// is one, and to the methods that report about a device. What has changed since the
+    /// devices were found was reported to nobody: the lid and the plug are asked once more.
     pub fn listened(&mut self, to_button: bool, to_methods: bool) {
         self.has_button = to_button || to_methods && self.has_button_device;
+        let lids: Vec<NodeId> = self.lids.iter().map(|lid| lid.device).collect();
+        let closed = ask(move |Firmware { machine, host, .. }| -> Vec<_> { lids.into_iter().map(|lid| is_closed(machine, host, lid)).collect() });
+        for (lid, closed) in self.lids.iter_mut().zip(closed.unwrap_or_default()) {
+            lid.is_closed = closed.unwrap_or(lid.is_closed);
+        }
+        self.batteries.hurry();
         self.tell();
     }
 

@@ -38,15 +38,16 @@ fn control(process: &Arc<Process>, a: [u64; 6]) -> Result<u64, Error> {
     if !process.is_system() {
         return Err(Error::NotAllowed);
     }
-    let without_value = |done: fn() -> Result<(), Error>| if value == 0 { done() } else { Err(Error::BadArgument) };
+    let is_given_up: &dyn Fn() -> bool = &|| process.is_killed();
+    let without_value = |done: &dyn Fn() -> Result<(), Error>| if value == 0 { done() } else { Err(Error::BadArgument) };
     match what {
         power_control::BRIGHTNESS => {
             let percent = u8::try_from(value).ok().filter(|&percent| percent <= 100).ok_or(Error::BadArgument)?;
-            devices::set_brightness(percent)
+            devices::set_brightness(percent, is_given_up)
         }
-        power_control::BRIGHTER => without_value(|| devices::step_brightness(true)),
-        power_control::DARKER => without_value(|| devices::step_brightness(false)),
-        power_control::READ_NOW => without_value(devices::read_now),
+        power_control::BRIGHTER => without_value(&|| devices::step_brightness(true, is_given_up)),
+        power_control::DARKER => without_value(&|| devices::step_brightness(false, is_given_up)),
+        power_control::READ_NOW => without_value(&|| devices::read_now(is_given_up)),
         _ => Err(Error::BadArgument),
     }?;
     Ok(0)
