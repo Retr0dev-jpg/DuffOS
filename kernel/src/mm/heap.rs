@@ -166,13 +166,14 @@ fn is_refused(_: Layout) -> bool {
     false
 }
 
-/// Meets a request that does not get a large piece.
-fn take(layout: Layout, is_refused: bool) -> Option<NonNull<u8>> {
+/// Meets a request, whatever its size, if there is a way.
+fn take(layout: Layout) -> Option<NonNull<u8>> {
+    let is_refused = is_refused(layout);
     let mut request = None;
     loop {
         // To a request that a test refuses the heap looks full, and what is there for that case
         // has to do.
-        let block = if is_refused { None } else { take_from_heap(layout) };
+        let block = if is_refused { None } else { large::allocate(layout).or_else(|| take_from_heap(layout)) };
         if let Some(block) = block.or_else(|| cushion::take(layout)) {
             return Some(block);
         }
@@ -215,19 +216,15 @@ fn pointer(block: Option<NonNull<u8>>) -> *mut u8 {
 // else has.
 unsafe impl GlobalAlloc for KernelAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let is_refused = is_refused(layout);
-        let piece = if is_refused { None } else { large::allocate(layout) };
-        pointer(piece.or_else(|| take(layout, is_refused)))
+        pointer(take(layout))
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        let block = take(layout);
         // A large piece holds nothing but zeros when it is new.
-        let is_refused = is_refused(layout);
-        if !is_refused && let Some(piece) = large::allocate(layout) {
-            return piece.as_ptr();
-        }
-        let block = take(layout, is_refused);
-        if let Some(block) = block {
+        if let Some(block) = block
+            && !large::is_large(block.as_ptr() as usize)
+        {
             // SAFETY: the block has just been taken, and has as many bytes.
             unsafe { block.write_bytes(0, layout.size()) };
         }
