@@ -1582,7 +1582,9 @@ tool. What happens to them it says at the prompt; N opens another window, T
 another tool, D a dialog, and with U a window has work that is not saved.
 `threads.app` does several things at the same time, on as many processors as
 there are, and says of each whether it came out right; `threads.app load 10`
-does all of them at once for ten seconds.
+does all of them at once for ten seconds, and with `threads.app alone` one
+thread takes all the memory it gets, another one panics, and the program goes
+on.
 
 `beep.app` plays a tone (see [Sound](#sound)): `beep.app 440 1000` is the A
 above the middle C, for a second. It also shows what the system does with a
