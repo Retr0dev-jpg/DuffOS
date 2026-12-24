@@ -17,6 +17,7 @@ use duffos_kcore::mouse::{Buttons, MousePacket, PointerPacket};
 use crate::random;
 use crate::sync::SpinLock;
 use crate::task::{self, TaskId};
+use crate::time;
 
 /// Number of events the queue holds. Events that arrive while it is full are
 /// dropped (and counted).
@@ -153,7 +154,7 @@ pub fn set_consumer(consumer: Option<TaskId>) {
 /// Adds the event of the last key of a keyboard, if that was one for the whole computer.
 /// Whoever asks a keyboard for its events calls this after it.
 pub fn push_special(keyboard: &mut Keyboard) {
-    if let Some(Special { usage, again }) = keyboard.take_special()
+    if let Some(Special { usage, again }) = keyboard.take_special(time::uptime_ms())
         && let Some(control) = Control::of_key(usage).filter(|control| !again || control.repeats())
     {
         push(Event::Control(control));

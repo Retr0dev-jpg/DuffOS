@@ -197,6 +197,10 @@ fn is_special(usage: u8) -> bool {
     matches!(usage, 0x7F..=0x81 | 0xE8..=0xEB)
 }
 
+/// A keyboard that says a key again and again while it is held does so within this time: the
+/// longest it waits before the first is a second.
+const REPEATS_WITHIN_MS: u64 = 1_200;
+
 /// The bits of the modifier keys that are held, in the order of their usages.
 const CTRL_KEYS: u8 = 1 << 0 | 1 << 4;
 const SHIFT_KEYS: u8 = 1 << 1 | 1 << 5;
@@ -268,10 +272,11 @@ pub struct Keyboard {
     /// The key of the last accent while it is held down, so that its automatic
     /// repeat is not another accent.
     accent_key: u8,
-    /// The special key that is held down, and what was not taken yet of the last one that
-    /// went down ([`Keyboard::take_special`]).
+    /// The special key that is held down, what was not taken yet of the last one that went
+    /// down ([`Keyboard::take_special`]), and when that was done last.
     special_key: u8,
     special: Option<Special>,
+    special_at: u64,
 }
 
 /// A key that types nothing and is there for the whole computer.
@@ -304,6 +309,7 @@ impl Keyboard {
             accent_key: scan::NO_KEY,
             special_key: scan::NO_KEY,
             special: None,
+            special_at: 0,
         }
     }
 
@@ -425,8 +431,14 @@ impl Keyboard {
 
     /// The special key that the last byte or the last report was about, if it went down. It
     /// is said once. Such a key makes no event: it is for no window.
-    pub fn take_special(&mut self) -> Option<Special> {
-        self.special.take()
+    ///
+    /// `now_ms` is the time, in milliseconds. Many laptops never say that such a key was let
+    /// go. If one goes down that seems to be down, and it was not said for a while, it was
+    /// pressed another time: else the silence that a key has made could not be ended with it.
+    pub fn take_special(&mut self, now_ms: u64) -> Option<Special> {
+        let Special { usage, again } = self.special.take()?;
+        let before = core::mem::replace(&mut self.special_at, now_ms);
+        Some(Special { usage, again: again && now_ms.saturating_sub(before) <= REPEATS_WITHIN_MS })
     }
 
     /// A key whose characters are those of the layout.
@@ -548,7 +560,7 @@ mod tests {
         let mut keyboard = Keyboard::new();
         let mut fed = |bytes: &[u8]| {
             assert_eq!(feed_all(&mut keyboard, bytes), []);
-            keyboard.take_special().map(|Special { usage, again }| (usage, again))
+            keyboard.take_special(5_000).map(|Special { usage, again }| (usage, again))
         };
         // Louder, held down: the keyboard says it again and again.
         assert_eq!([fed(&[0xE0, 0x30]), fed(&[0xE0, 0x30]), fed(&[])], [Some((0x80, false)), Some((0x80, true)), None]);
@@ -563,6 +575,18 @@ mod tests {
         // They hold nothing down that others go by.
         assert_eq!(keyboard.modifiers(), Modifiers::default());
         assert_eq!(typed(&mut keyboard, &[0x1E, 0x9E]), "a");
+    }
+
+    #[test]
+    fn a_key_that_never_says_it_was_let_go_works_every_time() {
+        let mut keyboard = Keyboard::new();
+        let mut mute_at = |now_ms| {
+            assert_eq!(feed_all(&mut keyboard, &[0xE0, 0x20]), []);
+            keyboard.take_special(now_ms).map(|special| special.again)
+        };
+        // Held down, it is said after a second at the latest, and then many times a second.
+        assert_eq!([0, 1_000, 1_030, 1_060].map(&mut mute_at), [Some(false), Some(true), Some(true), Some(true)]);
+        assert_eq!([4_000, 6_000, 6_500].map(mute_at), [Some(false), Some(false), Some(true)]);
     }
 
     #[test]
