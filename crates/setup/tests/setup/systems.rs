@@ -119,7 +119,20 @@ pub fn fat_volume(disk: Contents, number: u32, label: &[u8; 11], files: &[(&str,
         }
         volume.unmount().unwrap();
     }
-    Rc::into_inner(shared).unwrap().into_inner()
+    let mut disk = Rc::into_inner(shared).unwrap().into_inner();
+    tidy_folders(&mut disk, &part);
+    disk
+}
+
+/// Puts right how that implementation begins a folder (`xtask/src/fatfix.rs` says what is
+/// wrong with it), so that folders are as other systems make them. To the check it is
+/// damage, as it is to `fsck.vfat`, but a repair of it leaves nothing else behind.
+fn tidy_folders(disk: &mut Contents, part: &GptPartition) {
+    let whole = Whole::new(disk).unwrap();
+    let mut volume = Fat32::mount(Partition::new(whole, part.first_lba, part.sectors()).unwrap(), clock).unwrap();
+    let found = volume.inspect(Some(&|_| String::new()), &mut |_| {}).unwrap();
+    assert!(!found.is_damaged(), "{found:?}");
+    volume.unmount().unwrap();
 }
 
 /// Everything on a volume with FAT32, read by the independent implementation:

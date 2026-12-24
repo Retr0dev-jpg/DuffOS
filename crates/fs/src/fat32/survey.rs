@@ -634,10 +634,16 @@ impl<D: BlockDevice> Fat32<D> {
                 }
             }
         }
-        if dir::remove_nonsense(&mut directory.raw, is_root)? > 0 {
+        let nonsense = dir::nonsense(&directory.raw, is_root)?;
+        if !nonsense.is_empty() {
             survey.note("an entry that cannot be one");
-            survey.lose_in(folder);
+            // Nobody misses one for the folder itself or for the one it is in, which only
+            // stands in the wrong place. Some programs that make volumes begin every folder so.
+            if nonsense.iter().any(|&slot| !dir::is_link(directory.slot(slot))) {
+                survey.lose_in(folder);
+            }
         }
+        dir::remove_nonsense(&mut directory.raw, is_root)?;
         *directory = Directory::new(mem::take(&mut directory.clusters), mem::take(&mut directory.raw))?;
         // Only used slots are of interest, wherever the end is.
         if dir::is_used_behind(&directory.raw, directory.end_slot) && survey.with_holes.len() < MOST_DOUBTFUL {

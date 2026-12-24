@@ -313,11 +313,10 @@ pub fn can_be_part(cluster: &[u8]) -> bool {
 pub fn looks_like_folder(sectors: &[u8]) -> bool {
     let is_right = |slot: &[u8; SLOT_SIZE]| {
         let is_long = slot[11] & ATTR_LONG_NAME_MASK == ATTR_LONG_NAME;
-        let is_link = slot[..11] == DOT || slot[..11] == DOT_DOT;
         // What was deleted has lost the first letter of its name only.
         let is_deleted = slot[0] == SLOT_DELETED;
         let is_blank = is_deleted && slot[1..].iter().all(|&byte| byte == 0);
-        is_blank || can_be_slot(slot) && (is_long || is_link || is_deleted || has_plain_name(slot))
+        is_blank || can_be_slot(slot) && (is_long || is_link(slot) || is_deleted || has_plain_name(slot))
     };
     let is_folder = |sector| {
         let right = used_slots(sector).filter(|slot| is_right(slot)).count();
@@ -363,10 +362,9 @@ pub fn nonsense(raw: &[u8], is_root: bool) -> Result<Vec<usize>, FsError> {
 
 /// Clears the slots of a folder that cannot be a part of an entry, or that belong to
 /// none, and what has no meaning in the others: the size of a folder and some of the bits
-/// beside each name. Returns how many of the first kind there were.
-pub fn remove_nonsense(raw: &mut [u8], is_root: bool) -> Result<usize, FsError> {
-    let nonsense = nonsense(raw, is_root)?;
-    for slot in &nonsense {
+/// beside each name.
+pub fn remove_nonsense(raw: &mut [u8], is_root: bool) -> Result<(), FsError> {
+    for slot in nonsense(raw, is_root)? {
         raw[slot * SLOT_SIZE] = SLOT_DELETED;
     }
     for slot in raw.as_chunks_mut::<SLOT_SIZE>().0.iter_mut().take_while(|slot| slot[0] != SLOT_END) {
@@ -378,7 +376,7 @@ pub fn remove_nonsense(raw: &mut [u8], is_root: bool) -> Result<usize, FsError> 
     }
     let scan = parse(raw)?;
     clear_leftovers(raw, &scan.entries, &scan.orphans);
-    Ok(nonsense.len())
+    Ok(())
 }
 
 /// Clears what does no harm in a folder: parts of names that belong to nothing, and the
@@ -528,6 +526,11 @@ pub fn slots_for(name: &str) -> usize {
 const DOT: [u8; 11] = *b".          ";
 /// The short name of the entry that leads from a folder to its parent.
 pub const DOT_DOT: [u8; 11] = *b"..         ";
+
+/// Whether an entry has one of these two names, wherever it is.
+pub fn is_link(slot: &[u8]) -> bool {
+    slot[..11] == DOT || slot[..11] == DOT_DOT
+}
 
 /// What the first two entries of a folder say: the cluster it begins with, and that of
 /// the folder it is in, each if there is such an entry.

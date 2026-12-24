@@ -523,6 +523,32 @@ fn reads_volumes_written_by_fatfs() {
     assert_eq!(volume.into_device().writes, 0);
 }
 
+/// `fatfs` puts the entries of a folder for itself and for its parent into the wrong places.
+/// To the check that is damage, as it is to `fsck.vfat`. A repair takes nothing from
+/// anybody then, and leaves no report that would say so.
+#[test]
+fn a_repair_of_folders_made_by_fatfs_loses_nothing() {
+    let mut image = format_with_fatfs(BIG_VOLUME_SECTORS);
+    let expected = with_fatfs(&mut image, |fs| {
+        let letters = fs.root_dir().create_dir("Letters").unwrap();
+        letters.create_file("A letter to Anna.txt").unwrap().write_all(b"Dear Anna,").unwrap();
+        letters.create_dir("Old").unwrap().create_file("bruno.txt").unwrap().write_all(b"Dear Bruno,").unwrap();
+        fatfs_tree(fs)
+    });
+    let mut volume = mount(image);
+    let found = volume.inspect(Some(&|_| "The report".into()), &mut |_| {}).unwrap();
+    assert!(!found.is_damaged(), "{found:?}");
+    let Findings::DamagedFat32 { damage: "an entry that cannot be one", repair: Ok(repair), .. } = found else {
+        panic!("{found:?}");
+    };
+    assert_eq!((repair.files, repair.folders, repair.lost.count, repair.folder), (2, 2, 0, None));
+    assert_eq!(driver_tree(&mut volume), expected);
+    let mut image = unmount(volume);
+    check(&image, Strictness::Clean);
+    assert_eq!(with_fatfs(&mut image, fatfs_tree), expected);
+    assert_eq!(mount(image).check().unwrap().damage, None);
+}
+
 #[test]
 fn fatfs_reads_volumes_written_by_the_driver() {
     let mut rng = Rng(0x5EED_0002);

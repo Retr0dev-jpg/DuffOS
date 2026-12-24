@@ -43,10 +43,11 @@ wait-serial "shell? /> " 20
 # A check says what is wrong and what a repair would do, and changes nothing. From then on
 # nothing is changed on the volume any more: two files may think that one place is theirs.
 line "check TRAP; echo $?"
-wait-serial "[ WARN ] /Volumes/TRAP check — it is damaged (two chains share a cluster); a repair would shorten 1 files, lose something in 0 folders, copy 0, move 0 things to /Recovered and rename 0" 60
+wait-serial "[ WARN ] /Volumes/TRAP check — it is damaged (two chains share a cluster); a repair would shorten 1 files, lose something in 0 folders, copy 0, move 1 things to /Recovered and rename 0" 60
 wait-serial "shell| The volume is damaged (two chains share a cluster)." 20
 wait-serial "shell| Nothing can be saved on it until it was repaired. A repair would do this:" 5
 wait-serial "shell| /endless.bin: the end is lost." 5
+wait-serial "shell| /Recovered/folder-0001: is here because its folder is gone." 5
 wait-serial "shell| 1" 5
 wait-serial "shell? /> " 20
 line "disks; echo new > /Volumes/TRAP/new.txt; cat /Volumes/TRAP/hello.txt"
@@ -60,25 +61,28 @@ wait-serial "[ WARN ] /Volumes/TRAP — it is damaged (two chains share a cluste
 wait-serial "shell| TRAP is open: /Volumes/TRAP" 60
 wait-serial "shell? /> " 20
 
-# A repair leads the folder out of itself and ends the file where its chain does. What it
-# has done is in a report on the volume, which takes new files again.
+# A repair ends the file where its chain comes back. The entry that leads the folder into
+# itself goes, and the folder that it led to before has lost its name. What was done is in a
+# report on the volume, which takes new files again.
 line "check --repair TRAP; echo $?"
 wait-serial "[ INFO ] Repairing /Volumes/TRAP" 20
 wait-serial "[  OK  ] Repaired /Volumes/TRAP (" 60
 wait-serial "[  OK  ] Wrote a report of the repair (/Volumes/TRAP/Recovered/report.txt)" 5
 wait-serial "shell| The volume was damaged and has been repaired." 20
 wait-serial "shell| /endless.bin: the end is lost." 5
+wait-serial "shell| /Recovered/folder-0001: is here because its folder is gone." 5
 wait-serial "shell| A report of the repair is in the file /Volumes/TRAP/Recovered/report.txt." 5
 wait-serial "shell| 0" 5
 wait-serial "shell? /> " 20
 line "find /Volumes/TRAP; cat /Volumes/TRAP/endless.bin | wc -c; cat /Volumes/TRAP/Recovered/report.txt"
-wait-serial "shell| /Volumes/TRAP/Round" 20
+wait-serial "shell| /Volumes/TRAP/Recovered/folder-0001" 20
+wait-serial "shell| /Volumes/TRAP/Round" 5
 wait-serial "shell| 12288" 20
 wait-serial "shell| These files have lost their end, or everything that was in them:" 20
 wait-serial "shell|     /endless.bin" 5
 wait-serial "shell? /> " 20
 line "echo new > /Volumes/TRAP/new.txt; check TRAP; cat /Volumes/TRAP/new.txt"
-wait-serial "shell| No errors were found (files: 5, folders: 3)." 60
+wait-serial "shell| No errors were found (files: 5, folders: 4)." 60
 wait-serial "shell| new" 20
 wait-serial "shell? /> " 20
 line "shutdown"

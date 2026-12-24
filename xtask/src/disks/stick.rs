@@ -264,7 +264,7 @@ mod tests {
         let found: Vec<_> = parts.iter().map(|part| (part.partition, part.content, part.label.as_str())).collect();
         // The one that lies about itself can still be asked for, and is refused then.
         assert_eq!(found, [(1, Content::Fat32, "TRAP"), (2, Content::Fat32, "")]);
-        let image = ImageFile::open(&disk.0).unwrap();
+        let image = ImageFile::open_to_change(&disk.0).unwrap();
         let trap = Partition::new(image, parts[0].first, parts[0].sectors).unwrap();
         let mut volume = Fat32::mount(trap, || Timestamp::EPOCH).unwrap();
         assert_eq!(volume.list("/Round/Again").unwrap().len(), 1);
@@ -274,6 +274,13 @@ mod tests {
         // No file can be longer than all of the volume.
         let past = volume.read_at("/endless.bin", 60 * MIB, &mut buffer);
         assert!(matches!(past, Err(FsError::Corrupt(_))), "{past:?}");
+        // A repair ends the file where its chain comes back. The entry that leads the folder
+        // into itself goes, and the folder that it led to before has lost its name.
+        let found = volume.inspect(Some(&|_| String::new()), &mut |_| {}).unwrap();
+        assert!(!found.is_damaged(), "{found:?}");
+        assert_eq!(volume.metadata("/endless.bin").unwrap().size, 3 * 4096);
+        assert!(volume.list("/Round").unwrap().is_empty());
+        assert!(volume.list("/Recovered/folder-0001").unwrap().is_empty());
 
         make_strange_table(&disk.0, 100).unwrap();
         let parts = parts::find(&mut ImageFile::open(&disk.0).unwrap()).unwrap();
