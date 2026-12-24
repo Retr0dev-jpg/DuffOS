@@ -95,7 +95,7 @@ struct Table {
     volumes: Vec<Arc<Volume>>,
     /// The disks that were looked at, by their serial numbers, with why it is not known what
     /// is on one if it did not say so.
-    looked_at: Vec<(u64, Result<(), BlockError>)>,
+    looked_at: Vec<(u64, Result<(), FsError>)>,
     /// The volumes that were open when their disks were pulled out, the last ones, and none
     /// whose name has another one by now.
     pulled_out: Vec<PulledOut>,
@@ -144,7 +144,7 @@ impl Table {
     }
 
     /// What came of looking at a disk, if somebody has.
-    fn seen(&self, disk: &DiskRef) -> Option<Result<(), BlockError>> {
+    fn seen(&self, disk: &DiskRef) -> Option<Result<(), FsError>> {
         self.looked_at.iter().find(|(serial, _)| *serial == disk.serial()).map(|(_, result)| *result)
     }
 
@@ -259,7 +259,7 @@ fn look() {
 
 /// Finds out what is on a disk, if nobody has yet. Whoever calls this has [`LOOKING`]. Fails
 /// if the disk did not say which volumes it has, whoever has asked it.
-fn look_at(disk: &DiskRef) -> Result<(), BlockError> {
+fn look_at(disk: &DiskRef) -> Result<(), FsError> {
     let number = disk.number();
     {
         let table = TABLE.lock();
@@ -295,7 +295,7 @@ fn look_at(disk: &DiskRef) -> Result<(), BlockError> {
 }
 
 /// Puts what was found on a disk into the table, in the place of what was known before.
-fn add(disk: &DiskRef, found: Vec<Part>, result: Result<(), BlockError>) {
+fn add(disk: &DiskRef, found: Vec<Part>, result: Result<(), FsError>) {
     let number = disk.number();
     // Whoever calls a volume by its name is not to get the root in its place.
     let root_label = &fs::info().map(|info| info.label).unwrap_or_default();
@@ -361,7 +361,7 @@ pub fn disk_came(disk: &DiskRef) {
         Err(error) => desktop::notice(&tf!(
             "{name} cannot be opened: {error}.",
             name = what_it_is(disk),
-            error = shown(&FsError::Disk(error))
+            error = shown(&error)
         )),
     }
 }
