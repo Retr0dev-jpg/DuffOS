@@ -202,7 +202,7 @@ and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
 | `crash programs <n> <path> [argument]` | starts a program so many times, one run after the other, and says what memory is free before and after |
 | `crash picture`, `crash menu` | hands the system pictures for the window that lie where the program has no memory, and one whose memory a second thread takes away; asks for a menu on no screen |
 | `crash event` | waits for a key nearly for ever, with a limit so large that it once stopped the kernel |
-| `crash event <n> [<times>]` | is something else: the firmware reports its event `n`, so many times one after the other |
+| `crash event <n> [<times>] [in <seconds>]` | is something else: the firmware reports its event `n`, so many times one after the other, at once or after so many seconds |
 | `crash way places` | has a program read a dozen parts of the kernel, one after the other, and says what the processor found there: a page that is not for programs, or none |
 | `crash way nmis <seconds> <programs>` | has so many programs keep numbers in all their registers, while one processor sends the others interrupts that nothing can mask, so that they come between any two instructions of the way into the kernel and out of it. In such a build they come back; the kernel stops if one finds the wrong page tables. With one processor it sends none, and the monitor of QEMU can (`k-way-one`) |
 | `crash way nowhere` | the way out of the kernel leads where the processor refuses to go: a panic, with a whole report |
