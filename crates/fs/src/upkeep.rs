@@ -21,6 +21,9 @@ pub const SYNC_AFTER_MS: u64 = 2_000;
 pub const SYNC_WITHIN_MS: u64 = 10_000;
 /// It is settled this long after the last change.
 pub const SETTLE_AFTER_MS: u64 = 30_000;
+/// One that can be pulled out without a word is not only synced but settled, this long
+/// after the last change: nobody waits for a mark to go away before they do it.
+pub const SETTLE_REMOVABLE_AFTER_MS: u64 = SYNC_AFTER_MS;
 /// After a failure nothing is tried for this long.
 pub const RETRY_AFTER_MS: u64 = 60_000;
 
@@ -42,8 +45,10 @@ pub enum Due {
 }
 
 /// What is known about the changes to one volume.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Upkeep {
+    /// How long after the last change it is settled.
+    settle_after: u64,
     /// When the first change was made that is not on the medium.
     unsynced_since: Option<u64>,
     /// When the last change was made, until the volume is settled.
@@ -52,13 +57,28 @@ pub struct Upkeep {
     pause_until: Option<u64>,
 }
 
+impl Default for Upkeep {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Upkeep {
     /// A volume that nothing was changed on yet.
     pub const fn new() -> Self {
         Self {
+            settle_after: SETTLE_AFTER_MS,
             unsynced_since: None,
             last_change: None,
             pause_until: None,
+        }
+    }
+
+    /// The same for a volume on a disk that is meant to be taken out.
+    pub const fn of_a_removable_disk() -> Self {
+        Self {
+            settle_after: SETTLE_REMOVABLE_AFTER_MS,
+            ..Self::new()
         }
     }
 
@@ -74,7 +94,7 @@ impl Upkeep {
         let Some(last) = self.last_change.filter(|_| self.pause_until != Some(NEVER)) else {
             return Due::Nothing;
         };
-        let settling = last.saturating_add(SETTLE_AFTER_MS);
+        let settling = last.saturating_add(self.settle_after);
         let (what, when) = match self.unsynced_since {
             Some(first) if now < settling => {
                 let soon = last.saturating_add(SYNC_AFTER_MS);
@@ -176,6 +196,24 @@ mod tests {
         assert_eq!(upkeep.due(START + SETTLE_AFTER_MS), Due::Settle);
         assert!(!upkeep.settled());
         assert_eq!(upkeep.due(START + SETTLE_AFTER_MS), Due::Nothing);
+    }
+
+    #[test]
+    fn a_removable_disk_is_settled_where_others_are_synced() {
+        let mut upkeep = Upkeep::of_a_removable_disk();
+        assert!(upkeep.changed(START));
+        assert_eq!(upkeep.due(START), Due::In(SETTLE_REMOVABLE_AFTER_MS));
+        assert_eq!(upkeep.due(START + SETTLE_REMOVABLE_AFTER_MS), Due::Settle);
+        assert!(!upkeep.settled());
+        assert_eq!(upkeep.due(u64::MAX), Due::Nothing);
+        // If the changes do not end, it is synced in between as well.
+        let first = START + 60_000;
+        for now in (first..first + SYNC_WITHIN_MS).step_by(500) {
+            upkeep.changed(now);
+            assert!(matches!(upkeep.due(now), Due::In(_)), "{now}");
+        }
+        upkeep.changed(first + SYNC_WITHIN_MS);
+        assert_eq!(upkeep.due(first + SYNC_WITHIN_MS), Due::Sync);
     }
 
     #[test]

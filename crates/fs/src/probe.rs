@@ -120,6 +120,14 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     Ok(if empty { Content::Empty } else { Content::Unknown })
 }
 
+/// Whether the first sector alone says that a volume begins there. If it does not, what
+/// [`look`] has found it by is further back, and may be older than the first sector.
+pub(crate) fn is_first_sector_marked<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
+    let mut first = [0u8; SECTOR_SIZE];
+    device.read(0, &mut first)?;
+    Ok(by_mark(&first, device.sector_count()).is_some())
+}
+
 /// Says which of the file systems of DuffOS the volume on `device` is to be
 /// opened with. What is there counts; `declared`, which the type of the
 /// partition says, only where nothing can be made out: then the one that

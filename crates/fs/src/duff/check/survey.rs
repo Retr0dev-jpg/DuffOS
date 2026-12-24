@@ -21,6 +21,7 @@ use super::super::store::{Change, Part};
 use super::Progress;
 use crate::FsError;
 use crate::block::BlockDevice;
+use crate::memory;
 use crate::name::{names_equal, validate};
 
 /// The folder in the root folder for what has lost its own.
@@ -150,9 +151,12 @@ impl Survey {
     }
 
     /// Adds a run of blocks that something says is its own.
-    fn claim(&mut self, start: u32, blocks: u32) {
+    fn claim(&mut self, start: u32, blocks: u32) -> Result<(), FsError> {
+        // A bit for each of them, in two sets, and those around them.
+        memory::check_room(2 * (blocks as usize / 8 + 2 * BLOCK_BYTES))?;
         self.used.copy_in(start, blocks, &mut self.shared);
         self.used.insert(start, blocks);
+        Ok(())
     }
 
     /// Adds the blocks that belong to the volume itself.
@@ -349,7 +353,8 @@ impl<D: BlockDevice> Duff<D> {
         if let Some(FsError::Corrupt(what)) = wrong {
             survey.note(what);
         }
-        self.claim_contents(survey, node, contents);
+        self.claim_contents(survey, node, contents)?;
+        survey.things.try_reserve(1).map_err(|_| FsError::NoMemory)?;
         survey.things.push(Thing {
             number: node.number,
             parent: node.parent,
@@ -363,7 +368,7 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
-    fn claim_contents(&self, survey: &mut Survey, node: &Node, mut contents: Contents) {
+    fn claim_contents(&self, survey: &mut Survey, node: &Node, mut contents: Contents) -> Result<(), FsError> {
         if node.is_folder() {
             // As in [`Self::contents_kept`]: nobody knows yet of a block that two
             // have.
@@ -371,8 +376,8 @@ impl<D: BlockDevice> Duff<D> {
             let blocks: Vec<u32> = contents.each_block().take(most).collect();
             contents = contents.with_only(&blocks);
         }
-        contents.runs.iter().for_each(|run| survey.claim(run.start, run.blocks));
-        contents.extent_blocks.iter().for_each(|block| survey.claim(*block, 1));
+        contents.runs.iter().try_for_each(|run| survey.claim(run.start, run.blocks))?;
+        contents.extent_blocks.iter().try_for_each(|block| survey.claim(*block, 1))
     }
 
     /// Reads a node that is in the survey.

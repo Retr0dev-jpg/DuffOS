@@ -30,6 +30,8 @@ impl PartitionKind {
     /// there so that programs which know the older table alone do not take
     /// the disk for an empty one.
     pub const PROTECTIVE: Self = Self(0xEE);
+    /// What the computer is started from.
+    pub const EFI_SYSTEM: Self = Self(0xEF);
 
     /// A short description of the partition type.
     pub fn name(self) -> &'static str {

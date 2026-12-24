@@ -387,6 +387,8 @@ impl<D: BlockDevice> Duff<D> {
             }
             let there = blocks.min(most - at);
             if there > 0 {
+                // There may be as many as there is room for on the disk.
+                contents.runs.try_reserve(1).map_err(|_| FsError::NoMemory)?;
                 contents.runs.push(Run { at, start, blocks: there });
             }
             if there == blocks { Ok(()) } else { Err(wrong) }

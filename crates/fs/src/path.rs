@@ -12,6 +12,9 @@ use crate::name::names_equal;
 pub const SEPARATOR: char = '/';
 /// The root folder.
 pub const ROOT: &str = "/";
+/// The folder in the root folder that the volumes are in which the system does not run
+/// from, each in one of its own. It is on none of them.
+pub const VOLUMES: &str = "Volumes";
 
 /// Turns `path` into a normalized absolute path.
 ///
@@ -45,6 +48,16 @@ pub fn normalize(current: &str, path: &str) -> String {
 /// The components of a normalized absolute path, outermost first.
 pub fn components(path: &str) -> impl Iterator<Item = &str> {
     path.split(SEPARATOR).filter(|component| !component.is_empty())
+}
+
+/// Whether a normalized absolute path names a volume, or the folder they are in, and not
+/// something on one. Whoever removes a folder with everything in it has to stop there.
+pub fn is_a_volume(path: &str) -> bool {
+    let mut components = components(path);
+    match components.next() {
+        None => true,
+        Some(first) => names_equal(first, VOLUMES) && components.nth(1).is_none(),
+    }
 }
 
 /// The folder that contains `path` (a normalized absolute path). The parent
@@ -128,6 +141,16 @@ mod tests {
         assert_eq!(normalize("/a/b", "../../../.."), "/");
         assert_eq!(normalize("/a/b/", "c"), "/a/b/c");
         assert_eq!(normalize("/", "my folder/file name.txt"), "/my folder/file name.txt");
+    }
+
+    #[test]
+    fn what_is_a_volume() {
+        for path in ["/", "/Volumes", "/volumes", "/Volumes/STICK", "/VOLUMES/Disk 1 partition 2"] {
+            assert!(is_a_volume(path), "{path}");
+        }
+        for path in ["/Home", "/Volumes/STICK/a", "/Volumes/STICK/a/b", "/Home/Volumes", "/Volumes 2", "/Home/a"] {
+            assert!(!is_a_volume(path), "{path}");
+        }
     }
 
     #[test]

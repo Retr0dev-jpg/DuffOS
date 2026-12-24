@@ -14,14 +14,44 @@ pub const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change thi
 pub const NO_PROGRAM: &str = t!("no program may read this file");
 /// Why the folder of that file stays where it is.
 pub const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
+/// Why nothing can be made, renamed or removed right in the folder of the other volumes.
+pub const FOLDER_OF_VOLUMES: &str = t!("this folder is for the other volumes");
+/// Why a volume that the computer starts from, or that another system has made for itself,
+/// is not opened.
+pub const NOT_FOR_FILES: &str = t!("this part of the disk is not for files");
+/// Why a volume is not opened that is none, or one of another system.
+pub const FORMAT_NOT_READ: &str = t!("DuffOS cannot read its format");
+/// Why the volume of the system is not closed or checked while it runs.
+pub const RUNS_FROM_IT: &str = t!("the system runs from it");
+/// Why a program that was not brought along with the system may not repair a volume.
+pub const ONLY_BY_THE_SYSTEM: &str = t!("only programs of the system may do this");
 /// A disk that lacks something the system asks of it.
 pub const NOT_BY_ITS_DISK: &str = t!("its disk does not do this");
+
+/// Those that have a name here.
+#[cfg(test)]
+const NAMED: [&str; 9] = [
+    ONLY_THE_SYSTEM,
+    NO_PROGRAM,
+    HOLDS_SUCH_A_FILE,
+    FOLDER_OF_VOLUMES,
+    NOT_FOR_FILES,
+    FORMAT_NOT_READ,
+    RUNS_FROM_IT,
+    ONLY_BY_THE_SYSTEM,
+    NOT_BY_ITS_DISK,
+];
 
 /// All the reasons.
 pub const REASONS: &[&str] = &[
     ONLY_THE_SYSTEM,
     NO_PROGRAM,
     HOLDS_SUCH_A_FILE,
+    FOLDER_OF_VOLUMES,
+    NOT_FOR_FILES,
+    FORMAT_NOT_READ,
+    RUNS_FROM_IT,
+    ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,
     t!("the system refused the call"),
     t!("its file system does not do this"),
@@ -53,6 +83,7 @@ pub const REASONS: &[&str] = &[
     t!("folder is in two folders, neither its parent"),
     t!("folder is too large"),
     t!("folder without an entry for its parent"),
+    t!("a folder is inside itself"),
     // A DuffFS volume that cannot be used, or only be read.
     t!("no DuffFS volume"),
     t!("too small for a DuffFS volume"),
@@ -82,6 +113,8 @@ pub const REASONS: &[&str] = &[
     t!("size of a folder"),
     t!("a folder leads to what is not in it"),
     t!("a folder leads to nothing"),
+    t!("a folder leads to something twice"),
+    t!("a folder has a block twice"),
     // What only a check of all of it finds.
     t!("a block that belongs to two files"),
     t!("a folder that is gone"),
@@ -139,7 +172,7 @@ mod tests {
         for reason in REASONS {
             // Some are chosen from several before they are put into an error.
             let is_used = sources.contains(&format!("{reason:?}"))
-                || [ONLY_THE_SYSTEM, NO_PROGRAM, HOLDS_SUCH_A_FILE, NOT_BY_ITS_DISK].contains(reason);
+                || NAMED.contains(reason);
             assert!(is_used, "nothing says {reason:?} any more");
         }
     }

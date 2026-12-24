@@ -191,6 +191,8 @@
 "The disk is of a kind that cannot be used." = "Il disco è di un tipo che non si può usare."
 "The disk did not answer. It may have been taken out." = "Il disco non ha risposto. Forse è stato rimosso."
 "There is no disk to keep files on." = "Non c'è un disco su cui tenere i file."
+"That cannot be done from one disk to another." = "Non si può fare da un disco a un altro."
+"It is in use at the moment." = "In questo momento è in uso."
 
 # --- The errors of the system, as they stand behind a colon -----------------------
 
@@ -276,6 +278,11 @@
 "no program may read this file" = "nessun programma può leggere questo file"
 "it holds a file that no program may read" = "contiene un file che nessun programma può leggere"
 "the system refused the call" = "il sistema ha rifiutato la richiesta"
+"this folder is for the other volumes" = "questa cartella è per gli altri volumi"
+"this part of the disk is not for files" = "questa parte del disco non è per i file"
+"DuffOS cannot read its format" = "DuffOS non sa leggere il suo formato"
+"the system runs from it" = "il sistema è avviato da lì"
+"only programs of the system may do this" = "possono farlo solo i programmi del sistema"
 "its disk does not do this" = "il suo disco non lo permette"
 "its file system does not do this" = "il suo file system non lo permette"
 "no boot sector signature" = "nel settore di avvio manca la firma"
@@ -304,6 +311,7 @@
 "folder is in two folders, neither its parent" = "la cartella si trova in due cartelle, ma non è figlia di nessuna delle due"
 "folder is too large" = "la cartella è troppo grande"
 "folder without an entry for its parent" = "la cartella non indica quella che la contiene"
+"a folder is inside itself" = "una cartella si trova dentro sé stessa"
 "a part of the volume cannot be read" = "una parte del volume non si può leggere"
 "the volume needs a check" = "il volume va controllato"
 "made by a newer version of DuffOS" = "creato da una versione più recente di DuffOS"
@@ -331,6 +339,8 @@
 "size of a folder" = "dimensione di una cartella"
 "a folder leads to what is not in it" = "una cartella indica qualcosa che non contiene"
 "a folder leads to nothing" = "una cartella indica qualcosa che non esiste"
+"a folder leads to something twice" = "una cartella indica due volte la stessa cosa"
+"a folder has a block twice" = "una cartella ha due volte lo stesso blocco"
 "a block that belongs to two files" = "un blocco che appartiene a due file"
 "a folder that is gone" = "una cartella che non c'è più"
 "a name that is there twice" = "un nome che c'è due volte"

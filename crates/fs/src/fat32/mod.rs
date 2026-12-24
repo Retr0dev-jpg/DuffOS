@@ -74,6 +74,7 @@ use duffos_kcore::speculation::barrier;
 use table::{FatTable, Link};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};
+use crate::findings::Findings;
 use crate::memory::{push, zeros};
 use crate::path;
 use crate::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode};
@@ -282,6 +283,11 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(())
     }
 
+    /// The name of the volume; empty if it has none.
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+
     /// Whether the volume was not cleanly unmounted before this mount, or was
     /// damaged ([`Self::open`]). Such a volume stays marked dirty until
     /// [`Self::check`] finds it sound.
@@ -365,28 +371,45 @@ impl<D: BlockDevice> Fat32<D> {
     // --- Cluster chains ---------------------------------------------------
 
     /// Collects the clusters of the chain that starts at `first`.
+    ///
+    /// Of a chain with more of them than a file can have only so much is read
+    /// that this is certain. So what it takes is told by what is on the disk and
+    /// not by a number there: a volume may come from anywhere.
     fn chain(&mut self, first: u32) -> Result<Vec<u32>, FsError> {
-        let mut clusters = Vec::new();
+        let most = (1u64 << 32) / self.geometry.cluster_bytes() as u64;
+        let most = most.min(self.geometry.cluster_count as u64) as usize;
+        let clusters = self.chain_up_to(first, most + 1)?;
+        if clusters.len() > most { Err(FsError::Corrupt("cluster chain loops")) } else { Ok(clusters) }
+    }
+
+    /// The first `most` clusters of the chain that starts at `first`, or all of
+    /// them if it has fewer.
+    fn chain_up_to(&mut self, first: u32, most: usize) -> Result<Vec<u32>, FsError> {
+        let mut clusters: Vec<u32> = Vec::new();
         let mut cluster = first;
-        loop {
-            // A chain can never be longer than the volume has clusters; if it
-            // seems to be, it runs in a circle.
-            if clusters.len() as u64 >= self.geometry.cluster_count as u64 {
-                return Err(FsError::Corrupt("cluster chain loops"));
-            }
-            match self.fat.get(&mut self.device, cluster)? {
-                Link::Next(next) => {
-                    push(&mut clusters, cluster)?;
-                    cluster = next;
-                }
-                Link::End => {
-                    push(&mut clusters, cluster)?;
-                    return Ok(clusters);
-                }
+        // A chain that runs in a circle comes back to one of these, which are
+        // further and further apart, soon after it was all around.
+        let mut landmark = first;
+        while clusters.len() < most {
+            let link = self.fat.get(&mut self.device, cluster)?;
+            match link {
+                Link::Next(_) | Link::End => {}
                 Link::Free => return Err(FsError::Corrupt("cluster chain runs into free space")),
                 Link::Bad | Link::Invalid => return Err(FsError::Corrupt("invalid cluster chain")),
             }
+            push(&mut clusters, cluster)?;
+            let Link::Next(next) = link else {
+                break;
+            };
+            if next == landmark {
+                return Err(FsError::Corrupt("cluster chain loops"));
+            }
+            if clusters.len().is_power_of_two() {
+                landmark = next;
+            }
+            cluster = next;
         }
+        Ok(clusters)
     }
 
     /// Like [`Self::chain`], but remembers the result for the next access to
@@ -570,9 +593,10 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Reads a whole folder into memory.
     fn load_dir(&mut self, first_cluster: u32) -> Result<Directory, FsError> {
-        let clusters = self.chain(first_cluster)?;
         let cluster_bytes = self.geometry.cluster_bytes();
-        if clusters.len() * cluster_bytes > dir::MAX_SLOTS * SLOT_SIZE {
+        let most = dir::MAX_SLOTS * SLOT_SIZE / cluster_bytes;
+        let clusters = self.chain_up_to(first_cluster, most + 1)?;
+        if clusters.len() > most {
             return Err(FsError::Corrupt("folder is too large"));
         }
         let mut raw = zeros(clusters.len() * cluster_bytes)?;
@@ -629,11 +653,17 @@ impl<D: BlockDevice> Fat32<D> {
     /// Follows a normalized absolute path.
     fn resolve(&mut self, normalized: &str) -> Result<Node, FsError> {
         let mut node = Node::Root;
+        let mut passed = Vec::new();
         for component in path::components(normalized) {
             let cluster = match &node {
                 Node::Root => self.geometry.root_cluster,
                 Node::Entry(entry) => self.folder_cluster(entry)?,
             };
+            // Whoever goes through such folders would never come to an end.
+            if passed.contains(&cluster) {
+                return Err(FsError::Corrupt("a folder is inside itself"));
+            }
+            passed.push(cluster);
             let directory = self.load_dir(cluster)?;
             let entry = directory.find(component).ok_or(FsError::NotFound)?;
             node = Node::Entry(entry.clone());
@@ -1311,6 +1341,12 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
             marked: self.is_marked_dirty(),
             unsynced: self.device.unsynced,
         }
+    }
+
+    /// What it does for a volume that was not unmounted it always does. There is nothing
+    /// that repairs damage.
+    fn inspect(&mut self, _repair: bool, _say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
+        self.check().map(Findings::Fat32)
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

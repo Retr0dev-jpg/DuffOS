@@ -29,7 +29,7 @@ use super::table::Link;
 use super::Fat32;
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
-use crate::memory::{push, zeros};
+use crate::memory::{self, push, zeros};
 
 /// What [`Fat32::check`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -139,6 +139,10 @@ struct Seen {
     /// When the entry was made ([`dir::made`]).
     made: u64,
 }
+
+/// What is kept of one entry at the most, in the map of all of them, which may be half
+/// empty, and in the lists of what is to be done.
+const MOST_KEPT_BYTES: usize = 2 * (size_of::<u32>() + size_of::<Seen>() + size_of::<Place>());
 
 /// A set of cluster numbers, one bit each.
 struct ClusterSet(Vec<u8>);
@@ -359,6 +363,7 @@ impl<D: BlockDevice> Fat32<D> {
         let mut seen: BTreeMap<u32, Seen> = BTreeMap::new();
         while let Some(folder) = pending.pop() {
             let directory = self.load_dir(folder)?;
+            memory::check_room(directory.entries.len() * MOST_KEPT_BYTES)?;
             if !directory.orphans.is_empty() {
                 push(&mut leftovers.folders_with_orphans, folder)?;
             }
@@ -435,7 +440,7 @@ impl<D: BlockDevice> Fat32<D> {
                 // An empty file that owns clusters is left alone: ending its
                 // chain would mean rewriting its folder entry.
                 if clusters > needed && needed > 0 {
-                    let chain = self.chain(entry.first_cluster)?;
+                    let chain = self.chain_up_to(entry.first_cluster, needed as usize + 1)?;
                     push(&mut leftovers.overlong_chains, (chain[needed as usize - 1], chain[needed as usize]))?;
                 }
             }

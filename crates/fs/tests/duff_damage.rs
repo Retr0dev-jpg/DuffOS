@@ -1022,6 +1022,42 @@ fn folders_and_maps_say_what_the_nodes_say() {
     }
 }
 
+/// A small volume can say that there is any number of things in a folder, by naming the
+/// same ones over and over again.
+#[test]
+fn what_a_folder_has_twice_is_listed_once() {
+    let base = volume_with_everything();
+    let case = Case::new(&base);
+    let documents = case.folder_block("/Home/Documents");
+    let is_listed = mount(&base).list("/Home/Documents").unwrap();
+    let place = |index: usize| 16 + index * 8;
+
+    let mut twice = Case::new(&base);
+    twice.change("/Home/Documents", |node| {
+        put_u32(node, SIZE, 2 * BLOCK as u32);
+        put_u32(node, EXTENTS, 2);
+        node[EXTENTS_HERE] = 2;
+        node.copy_within(FIRST_EXTENT..FIRST_EXTENT + 8, FIRST_EXTENT + 8);
+    });
+    let mut again = Case::new(&base);
+    again.raw.change_block(documents, |block| {
+        for index in 200..500 {
+            block.copy_within(place(0)..place(1), place(index));
+        }
+        put_u32(block, 12, u32_at(block, 12) + 300);
+    });
+    for (raw, what) in
+        [(twice.raw, "a folder has a block twice"), (again.raw, "a folder leads to something twice")]
+    {
+        let mut volume = mount(&raw);
+        assert_eq!(volume.list("/Home/Documents"), Err(FsError::Corrupt(what)));
+        // It is known now that something is wrong, and what is right can be read.
+        assert_eq!(volume.list("/Home/Documents").unwrap(), is_listed, "{what}");
+        let (report, _) = repair(&raw);
+        assert!(report.damage.is_some());
+    }
+}
+
 // --- Damage by random ---------------------------------------------------------
 
 /// A volume as small as one can be, with something of every kind on it.

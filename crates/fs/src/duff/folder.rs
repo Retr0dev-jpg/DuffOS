@@ -1,13 +1,15 @@
 //! Folders: which names are in them, by the hash of each.
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use super::layout::{BLOCK_BYTES, Block};
-use super::node::Node;
+use super::node::{MAX_NAME_BYTES, Node};
 use super::store::{Change, Part};
 use super::{Duff, describe};
 use crate::block::BlockDevice;
 use crate::bytes::{put_u32, u32_at};
+use crate::memory;
 use crate::name::names_equal;
 use crate::{FsError, Metadata};
 
@@ -71,7 +73,19 @@ impl<D: BlockDevice> Duff<D> {
             return Err(FsError::Corrupt("size of a folder"));
         }
         let contents = self.contents(change, folder)?;
-        Ok(contents.each_block().collect())
+        let mut blocks: Vec<u32> = contents.each_block().collect();
+        let mut sorted = blocks.clone();
+        sorted.sort_unstable();
+        // Nobody writes a folder with a block that is in it twice, unless it is to look
+        // as if there were more in it than there is.
+        if sorted.windows(2).any(|pair| pair[0] == pair[1]) {
+            if !self.needs_check() {
+                return Err(FsError::Corrupt("a folder has a block twice"));
+            }
+            let mut once = BTreeSet::new();
+            blocks.retain(|block| once.insert(*block));
+        }
+        Ok(blocks)
     }
 
     /// One of them. It has to belong to this folder.
@@ -136,13 +150,22 @@ impl<D: BlockDevice> Duff<D> {
         let none = Change::default();
         let is_known = self.needs_check();
         let mut children = Vec::new();
+        let mut seen = BTreeSet::new();
         for block in self.folder_blocks(&none, folder)? {
             let numbers: Vec<u32> = match self.folder_block(&none, folder.number, block) {
                 Ok(view) => entries(view).map(|(_, (_, node))| node).collect(),
                 Err(FsError::Corrupt(_)) if is_known => continue,
                 Err(error) => return Err(error),
             };
+            memory::check_room(numbers.len() * (MAX_NAME_BYTES + 2 * size_of::<Metadata>()))?;
             for number in numbers {
+                // As with the blocks.
+                if !seen.insert(number) {
+                    if is_known {
+                        continue;
+                    }
+                    return Err(FsError::Corrupt("a folder leads to something twice"));
+                }
                 match self.child(&none, folder.number, number) {
                     Ok(child) => children.push(describe(&child)),
                     Err(FsError::Corrupt(_)) if is_known => {}

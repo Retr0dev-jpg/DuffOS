@@ -57,6 +57,7 @@ use store::{Change, Piece, REQUEST_BYTES, Store};
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::crc::{Crc32, crc32};
 use crate::fat32::Clock;
+use crate::findings::Findings;
 use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
@@ -788,6 +789,12 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
     Ok((copy, Some((SUPERBLOCK, block))))
 }
 
+/// The name of the volume on a device, read without opening it. `None` if there is no
+/// superblock to tell.
+pub(crate) fn label_of<D: BlockDevice>(device: &mut D) -> Option<String> {
+    read_superblock(device).ok().map(|(superblock, _)| superblock.label)
+}
+
 /// Checks a name for something new.
 fn check_name(name: &str) -> Result<(), FsError> {
     validate(name)?;
@@ -905,6 +912,10 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
             // be completed. Whoever hears that tries again with a sync.
             unsynced: self.store.is_unsynced() || self.log_is_in_doubt() && !self.frozen,
         }
+    }
+
+    fn inspect(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
+        self.check(repair, say).map(|report| Findings::Duff { report, is_repaired: repair })
     }
 
     fn overwrite(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {

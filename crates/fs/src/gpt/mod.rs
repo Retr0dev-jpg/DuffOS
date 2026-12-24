@@ -14,6 +14,7 @@
 
 mod write;
 
+pub(crate) use write::begins_with_something_else;
 pub use write::{RestoreError, Table, TableError, restore_primary};
 
 use alloc::string::String;

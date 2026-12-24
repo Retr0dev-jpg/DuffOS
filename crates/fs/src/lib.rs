@@ -3,9 +3,11 @@
 //! * [`block`]: the block device interface a disk driver implements,
 //! * [`disk`]: what makes a block device a disk, and what is known about it,
 //! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
+//! * [`parts`]: the volumes there are on a disk, whichever table it has,
 //! * [`probe`]: what is on a partition,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`duff`]: DuffFS, the file system of DuffOS, with a journal,
+//! * [`findings`]: what a check of a volume has found, whichever file system it has,
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`name`]: what a name may be, and when two are the same,
@@ -31,10 +33,12 @@ pub mod crc;
 pub mod disk;
 pub mod duff;
 pub mod fat32;
+pub mod findings;
 pub mod gpt;
 pub mod mbr;
 mod memory;
 pub mod name;
+pub mod parts;
 pub mod path;
 pub mod probe;
 pub mod report;
@@ -48,6 +52,7 @@ use core::fmt;
 
 use block::BlockError;
 use duffos_lang::{Say, Speaker, Word, say};
+use findings::Findings;
 
 /// A calendar date and time, as stored with files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -124,6 +129,11 @@ pub enum FsError {
     Disk(BlockError),
     /// There is no volume to work on.
     NotMounted,
+    /// The two places of one operation are on different volumes.
+    OtherVolume,
+    /// Somebody else has it, and it is one that only one can have: a part of a disk, or
+    /// a volume that is being checked.
+    InUse,
 }
 
 impl Say for FsError {
@@ -147,6 +157,8 @@ impl Say for FsError {
             FsError::Unsupported(what) => say!(to, "unsupported volume ({what})", what = Word(what)),
             FsError::Disk(error) => say!(to, "disk error ({error})", error = error),
             FsError::NotMounted => say!(to, "no file system is mounted"),
+            FsError::OtherVolume => say!(to, "it is on another volume"),
+            FsError::InUse => say!(to, "it is in use"),
         }
     }
 }
@@ -351,6 +363,15 @@ pub trait FileSystem {
     /// computer that is switched off while nobody uses it. A volume that has
     /// to be checked keeps its mark.
     fn settle(&mut self) -> Result<(), FsError> {
+        Err(NOT_OFFERED)
+    }
+
+    /// Looks whether everything on the volume is in order. With `repair` damage is
+    /// repaired as far as the file system knows how. `say` is told how far it is, in
+    /// thousandths, by those that know. It takes as long as it takes to read all
+    /// folders of the volume and what says which of its parts are free.
+    fn inspect(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
+        let _ = (repair, say);
         Err(NOT_OFFERED)
     }
 

@@ -94,6 +94,22 @@ impl From<BlockError> for RestoreError {
     }
 }
 
+/// Whether the backup copy of the table of a disk is only what was there before. Whoever
+/// gives a disk another kind of table, or makes one volume of all of it, may leave that
+/// copy where it is. The sectors of the primary one can belong to anything then, the
+/// program that starts the computer too.
+pub(crate) fn begins_with_something_else<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
+    let other_table = match mbr::read(device) {
+        Ok(partitions) => {
+            !partitions.is_empty() && partitions.iter().all(|partition| partition.kind != PartitionKind::PROTECTIVE)
+        }
+        Err(MbrError::NoTable) => false,
+        Err(MbrError::Corrupt(_)) => true,
+        Err(MbrError::Disk(error)) => return Err(error),
+    };
+    Ok(other_table || !matches!(probe::look(device)?, Content::Unknown | Content::Empty))
+}
+
 /// Puts the primary copy of the partition table of a disk in order, from the
 /// backup copy. For a disk of which [`read`](super::read) says that it had to
 /// use that one, and whose partitions have turned out to be what the table says
@@ -102,18 +118,7 @@ impl From<BlockError> for RestoreError {
 /// Whichever moment the power is cut at, the backup copy is in order, or the
 /// primary one already is.
 pub fn restore_primary<D: BlockDevice>(device: &mut D) -> Result<(), RestoreError> {
-    // Whoever gives a disk another kind of table, or makes one volume of all of
-    // it, may leave the backup copy where it is. The sectors of the primary one
-    // can belong to anything then, the program that starts the computer too.
-    let other_table = match mbr::read(device) {
-        Ok(partitions) => {
-            !partitions.is_empty() && partitions.iter().all(|partition| partition.kind != PartitionKind::PROTECTIVE)
-        }
-        Err(MbrError::NoTable) => false,
-        Err(MbrError::Corrupt(_)) => true,
-        Err(MbrError::Disk(error)) => return Err(error.into()),
-    };
-    if other_table || !matches!(probe::look(device)?, Content::Unknown | Content::Empty) {
+    if begins_with_something_else(device)? {
         return Err(RestoreError::SomethingElse);
     }
     let table = Table::read(device).map_err(|error| match error {
