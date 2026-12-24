@@ -32,6 +32,8 @@ pub const FIRST_FREE_NODE: u32 = 3;
 
 pub const SUPERBLOCK: u32 = 0;
 const LOG_START: u32 = 3;
+/// The smallest volume: 8 MiB.
+pub const LEAST_BLOCKS: u32 = 2048;
 /// How long the log can be.
 pub const LOG_BLOCKS: Range<u32> = 256..8193;
 const MARK: &[u8] = b"DUFFFS01";
@@ -181,7 +183,7 @@ impl Superblock {
         ];
         let agree = (0..).zip(places).all(|(index, place)| u32_at(block, 28 + index * 4) == place);
         // Room for the folder block of the attic at least.
-        let fits = layout.data.saturating_add(2) <= layout.blocks;
+        let fits = layout.data.saturating_add(2) <= layout.blocks && layout.blocks >= LEAST_BLOCKS;
         if !agree || !fits || !LOG_BLOCKS.contains(&layout.log_blocks) || layout.nodes < NODES_IN_BLOCK {
             return Err(FsError::Unsupported("the parts of the volume are not where they should be"));
         }

@@ -10,7 +10,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use super::layout::{
-    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Header, Layout, MAX_LABEL_BYTES, NODE_BYTES, SUPERBLOCK, Superblock,
+    ATTIC, BLOCK_BYTES, BLOCK_SECTORS, Header, LEAST_BLOCKS, Layout, MAX_LABEL_BYTES, NODE_BYTES, SUPERBLOCK, Superblock,
     VolumeId, empty_block, seconds,
 };
 use super::maps::{BLOCKS, NODES, by_map_block, fill};
@@ -21,8 +21,6 @@ use crate::block::{BlockDevice, BlockError};
 use crate::bytes::put_u32;
 use crate::name::validate;
 
-/// The smallest volume: 8 MiB.
-const LEAST_BLOCKS: u64 = 2048;
 /// The beginning of the volume is cleared up to here. That is where programs
 /// look for the marks of other file systems, and probably for no other reason.
 const CLEARED_BLOCKS: u32 = 256;
@@ -88,7 +86,7 @@ pub fn format<D: BlockDevice>(
         return Err(FormatError::BadLabel);
     }
     let blocks = device.sector_count() / BLOCK_SECTORS;
-    if blocks < LEAST_BLOCKS {
+    if blocks < LEAST_BLOCKS as u64 {
         return Err(FormatError::TooSmall);
     }
     let layout = Layout::new(u32::try_from(blocks).map_err(|_| FormatError::TooLarge)?);
