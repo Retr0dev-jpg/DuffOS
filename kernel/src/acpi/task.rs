@@ -66,18 +66,19 @@ pub struct Methods {
 /// Asks the tables for them. There are none if nobody runs the tables.
 pub fn methods() -> Methods {
     let asked = ask(|Firmware { machine, host, .. }| {
-        let can_wake: Vec<NodeId> = machine.devices().filter(|&device| machine.child(device, "_PRW").is_some()).collect();
+        let with = |machine: &Machine, name| -> Vec<NodeId> {
+            machine.devices().filter(|&device| machine.child(device, name).is_some()).collect()
+        };
+        let mut lid_closed = false;
+        for lid in with(machine, "_LID") {
+            lid_closed |= is_closed(machine, host, lid) == Some(true);
+        }
         // The buttons and the lid use one event for both; with the others it would say
         // that the computer is to wake when it does not sleep.
         let (mut always, mut waking) = (BTreeSet::new(), BTreeSet::new());
-        let mut lid_closed = false;
-        for device in can_wake {
-            let role = machine.role(host, device);
-            if role == Role::Lid {
-                lid_closed |= is_closed(machine, host, device) == Some(true);
-            }
+        for device in with(machine, "_PRW") {
             if let Ok(Some(Wake { event, block: None, .. })) = machine.wake(host, device) {
-                match role {
+                match machine.role(host, device) {
                     Role::PowerButton | Role::SleepButton | Role::Lid => always.insert(event),
                     _ => waking.insert(event),
                 };
@@ -244,6 +245,9 @@ impl Power {
         let mut annoyance = patience.came(time::uptime_ms());
         let mut more = false;
         if annoyance.is_none() {
+            // It also raises it for reasons of its own, a moment after it was asked something
+            // for one, and has nothing to say then. First forgotten, then looked at.
+            events::forget(number);
             let answer = ask_controller();
             more = answer.more;
             if answer.given_up {

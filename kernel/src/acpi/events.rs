@@ -29,7 +29,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
-use duffos_kcore::acpi_events::{Books, GpeBlock, Pm1Block, gpe_raised, pm1_bit, pm1_enable, pm1_number, pm1_raised};
+use duffos_kcore::acpi_events::{Books, GpeBlock, Pm1Block, gpe_raised, pm1_bit, pm1_enable, pm1_forgotten, pm1_number, pm1_raised};
 
 use super::registers::Reached;
 use crate::irq::{self, Interrupts, Irq, IrqError, Mode};
@@ -98,7 +98,7 @@ impl Registers {
     fn silence(&self) -> u16 {
         let before = self.pm1_enable();
         self.set_pm1_enable(pm1_enable(before, 0));
-        self.pm1.iter().for_each(|pair| pair.status.write(pair.status.read()));
+        self.pm1.iter().for_each(|pair| pair.status.write(pm1_forgotten(pair.status.read())));
         for pair in self.blocks.iter().flat_map(|block| &block.registers) {
             pair.enable.write(0);
             pair.status.write(pair.status.read());
@@ -134,9 +134,11 @@ impl Registers {
         }
     }
 
-    /// Does not let a general purpose event through any more.
+    /// Does not let an event through any more.
     fn switch_off(&self, number: u16) {
-        if let Some((pair, bit)) = self.find_event(number) {
+        if let Some(bit) = pm1_bit(number) {
+            self.set_pm1_enable(self.pm1_enable() & !bit);
+        } else if let Some((pair, bit)) = self.find_event(number) {
             pair.enable.write(pair.enable.read() & !bit);
         }
     }
@@ -258,9 +260,20 @@ pub(super) fn ignore(number: u16) {
 }
 
 /// Raises an event that no register tells of. Nothing happens if nobody listens to it, or
-/// if it is being dealt with already.
+/// if it is being dealt with already. Until that is over it is not let through, like one
+/// that the handler has found.
 pub(super) fn raise(number: u16) -> bool {
-    let news = EVENTS.lock().as_mut().is_some_and(|events| events.books.raise(number));
+    raise_by(number, Books::raise)
+}
+
+fn raise_by(number: u16, how: impl FnOnce(&mut Books, u16) -> bool) -> bool {
+    let news = EVENTS.lock().as_mut().is_some_and(|events| {
+        let news = how(&mut events.books, number);
+        if news {
+            events.registers.switch_off(number);
+        }
+        news
+    });
     if news {
         NEWS.raise();
     }
@@ -276,11 +289,12 @@ pub(super) fn hold(number: u16) {
     }
 }
 
-/// The end of that. Whoever has held it has looked whether something `happened`. If the
-/// task is at it, it will let the event through itself.
+/// The end of that. Whoever has held it has looked whether something `happened`, and no
+/// register tells of it any more. If the task is at the event, it lets it through itself,
+/// and comes back to it first if something has.
 pub(super) fn let_go(number: u16, happened: bool) {
     if happened {
-        raise(number);
+        raise_by(number, Books::insist);
     } else if let Some(events) = EVENTS.lock().as_mut()
         && events.books.is_open(number)
     {

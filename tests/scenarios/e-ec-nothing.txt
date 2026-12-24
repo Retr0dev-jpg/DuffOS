@@ -1,0 +1,34 @@
+# Phase 7, step 6.8: an embedded controller raises its event and has nothing to say, as a
+# real one does whenever it has taken a byte or has an answer. The event is a real one
+# here, that of a processor that is put in. It is over when the controller was looked at,
+# and does not come again until something else happens. The lid was closed before the
+# system started, so it has not been closed when it says that it has moved.
+option features test-mirror,start-windows,crash-test
+option acpi-table ec-quiet
+option qemu -smp 2,maxcpus=4 -chardev null,id=ec -device isa-debugcon,iobase=0x66,readback=0x01,chardev=ec
+option cpu qemu64
+wait-serial "[  OK  ] Started embedded controller driver (\\_SB.PCI0.EC3, ports 0xe0 and 0x66, event 0x2)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-idle
+monitor "device_add qemu64-x86_64-cpu,socket-id=0,core-id=2,thread-id=0,id=first"
+sleep 2000
+# QEMU has the status of events 0 to 7 at 0x620, and what is let through at 0x628: the
+# event, 2, has been forgotten, and can come again. Event 1 is about slots.
+expect-monitor "i /b 0x620" "= 0x00"
+expect-monitor "i /b 0x628" "= 0x06"
+monitor "device_add qemu64-x86_64-cpu,socket-id=0,core-id=3,thread-id=0,id=second"
+sleep 2000
+expect-monitor "i /b 0x620" "= 0x00"
+expect-monitor "i /b 0x628" "= 0x06"
+line "crash event 24"
+wait-serial "shell| Event 24 was reported." 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Stopped ACPI events (2 since boot)" 60
+wait-serial "[  OK  ] Stopped embedded controller driver (answers since boot: 0, with events: 0)" 20
+wait-exit 60
+reject-serial "The lid was"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

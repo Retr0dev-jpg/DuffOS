@@ -47,7 +47,8 @@
 //!   something (`firmware`) writes that to a file first.
 //! * The tables of the firmware (`acpi`) before everything their programs reach:
 //!   the configuration of the PCI devices (`pci-config`), the clock
-//!   (`cmos-ports`), the page tables. Whoever has it runs a program that nobody
+//!   (`cmos-ports`), the events of the embedded controller (`acpi-events`), the
+//!   page tables. Whoever has it runs a program that nobody
 //!   here has seen, so nothing else is asked for meanwhile.
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
 //!   since a stick that is plugged in becomes one, and before a disk; a disk
@@ -133,7 +134,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 15] = [
+const RULES: [&[&str]; 16] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
@@ -142,6 +143,7 @@ const RULES: [&[&str]; 15] = [
     &["firmware", "root-volume"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
+    &["acpi", "acpi-events"],
     &["usb-ports", "disks"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb", "usb-input", "input-queue", "scheduler"],

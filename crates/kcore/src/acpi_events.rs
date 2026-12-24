@@ -68,6 +68,13 @@ pub const fn pm1_raised(status: u16, enable: u16) -> u16 {
     status & enable & PM1_CAN_INTERRUPT
 }
 
+/// What is to be written to the status register to forget everything that it says has
+/// happened. The bits that are no events are not written, for one of them means
+/// something else on some computers and is for nobody to clear.
+pub const fn pm1_forgotten(status: u16) -> u16 {
+    status & (PM1_CAN_INTERRUPT | PM1_WAKE)
+}
+
 /// What is to be written to the enable register so that `wanted` can interrupt,
 /// and no other event.
 pub const fn pm1_enable(enable: u16, wanted: u16) -> u16 {
@@ -201,6 +208,8 @@ pub struct Books {
     raised: Numbers,
     /// Raised, and not to be let through until it has been dealt with.
     at_work: Numbers,
+    /// To be raised once more when that is over.
+    again: Numbers,
 }
 
 impl Books {
@@ -217,6 +226,7 @@ impl Books {
     pub fn ignore(&mut self, number: u16) {
         self.listened.remove(number);
         self.raised.remove(number);
+        self.again.remove(number);
     }
 
     /// Whether it was raised and not dealt with yet.
@@ -237,6 +247,16 @@ impl Books {
         self.listened.contains(number) && self.at_work.insert(number) && self.raised.insert(number)
     }
 
+    /// Somebody has seen that there is something to do about an event, and has made the
+    /// registers forget it. Like [`Books::raise`], but if the task has come to the event
+    /// already it may have looked before that, and has to come back to it.
+    pub fn insist(&mut self, number: u16) -> bool {
+        if self.is_at_work(number) && self.listened.contains(number) && !self.raised.contains(number) {
+            self.again.insert(number);
+        }
+        self.raise(number)
+    }
+
     /// The next event for the task, which says when it is [done](Self::done) with it.
     pub fn next_raised(&mut self) -> Option<u16> {
         let number = self.raised.first()?;
@@ -244,9 +264,14 @@ impl Books {
         Some(number)
     }
 
-    /// The event has been dealt with. Whether it is to be let through again.
+    /// The event has been dealt with. Whether it is to be let through again: not if it
+    /// is raised once more at once.
     pub fn done(&mut self, number: u16) -> bool {
         self.at_work.remove(number);
+        if self.again.contains(number) {
+            self.again.remove(number);
+            self.raise(number);
+        }
         self.is_open(number)
     }
 }
@@ -375,6 +400,8 @@ mod tests {
         // Bits that mean something else stay as they are.
         assert_eq!(pm1_enable(0x4021, PM1_POWER_BUTTON), 0x4100);
         assert_eq!(pm1_enable(0x4100, 0xffff), 0x4721);
+        // Bit 11 says on some that the button was held for too long.
+        assert_eq!((pm1_forgotten(0xffff), pm1_forgotten(0x0900)), (0x8721, 0x0100));
     }
 
     #[test]
@@ -461,6 +488,33 @@ mod tests {
         assert!(!books.done(0x1d) && !books.is_open(0x1d) && !books.raise(0x1d));
         assert_eq!(books.next_raised(), None);
         assert!(books.done(0x02) && books.is_open(0x02));
+    }
+
+    #[test]
+    fn what_is_seen_while_the_task_is_at_an_event_is_not_lost() {
+        let mut books = Books::default();
+        assert!(books.listen(0x17));
+        // Nobody is at it: it is raised like any other.
+        assert!(books.insist(0x17));
+        // The task has not come to it yet, and will see everything there is.
+        assert!(!books.insist(0x17));
+        assert_eq!(books.next_raised(), Some(0x17));
+        assert!(books.done(0x17) && books.next_raised().is_none());
+
+        // It has looked, and is not done, when somebody else sees something.
+        assert!(books.raise(0x17));
+        assert_eq!(books.next_raised(), Some(0x17));
+        assert!(!books.insist(0x17) && !books.insist(0x17) && books.next_raised().is_none());
+        assert!(!books.done(0x17) && books.is_at_work(0x17));
+        assert_eq!(books.next_raised(), Some(0x17));
+        // Once, and not for ever.
+        assert!(books.done(0x17) && books.next_raised().is_none());
+
+        // Nobody listens to it any more.
+        assert!(books.raise(0x17) && books.next_raised().is_some() && !books.insist(0x17));
+        books.ignore(0x17);
+        assert!(!books.done(0x17) && !books.insist(0x17) && books.next_raised().is_none());
+        assert!(!books.insist(0x18) && !books.done(0x18) && books.next_raised().is_none());
     }
 
     #[test]
