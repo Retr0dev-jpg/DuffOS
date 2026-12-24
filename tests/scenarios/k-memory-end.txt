@@ -1,0 +1,31 @@
+# The kernel itself runs out of memory. Programs have taken all that they get, and the kernel
+# goes on taking: when it has eaten half of what is kept back for it, the system ends the
+# program that has most, takes its memory while its threads are in the middle of using
+# it, tells the user, and goes on.
+option features test-mirror,crash-test,start-windows
+option memory 96
+wait-serial "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash detached /samples/faults.app hold"
+wait-aside "faults| has {n} MiB and keeps them" 60
+wait-serial "shell? /> " 20
+line "crash memory end"
+wait-serial "[ WARN ] Memory — {n} MiB are left; ending Faults (program {n}), which has {n} MiB" 120
+wait-serial "[  OK  ] Stopped Faults (program {n}, 2 threads; it was ended from outside; {n} KiB given back)" 20
+wait-log "desktop| notice: Faults was ended because the memory of the computer ran out. Close programs you do not need." 10
+wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 20
+wait-idle
+shot k-memory-end
+
+# There is room again for the next one.
+line "/samples/hello.app"
+wait-serial "shell| Hello from outside the kernel!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped memory keeper (it had 1 program to end)" 60
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"

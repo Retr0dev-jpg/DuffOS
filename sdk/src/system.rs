@@ -78,19 +78,52 @@ pub fn screen_after_restart(chosen: Option<Size>) -> Option<Size> {
     pixels((packed >> 32) as u32, packed as u32)
 }
 
+/// What the system does its work with. What it does not know how to say, because it is older than
+/// this program, is zero.
+fn state() -> Result<SystemState, Error> {
+    let mut state = SystemState::default();
+    // SAFETY: the kernel writes at most as many bytes as it is told there is
+    // room for, to a record of this function.
+    unsafe { sys::ask(call::SYSTEM_STATE, [(&raw mut state) as u64, size_of::<SystemState>() as u64, 0, 0, 0, 0]) }?;
+    Ok(state)
+}
+
 /// How many processors the computer has, and how many of them the system uses.
 /// How many it may use is stored in the registry
 /// (`duffos_registry::system::PROCESSORS`) and counts from the next start on.
 pub fn processors() -> (usize, usize) {
-    let mut state = SystemState::default();
-    // SAFETY: the kernel writes at most as many bytes as it is told there is
-    // room for, to a record of this function.
-    let asked =
-        unsafe { sys::ask(call::SYSTEM_STATE, [(&raw mut state) as u64, size_of::<SystemState>() as u64, 0, 0, 0, 0]) };
-    match asked {
-        Ok(_) => (state.processors as usize, state.processors_in_use as usize),
+    match state() {
+        Ok(state) => (state.processors as usize, state.processors_in_use as usize),
         // The call is new: a system without it runs on the one there is.
         Err(_) => (1, 1),
+    }
+}
+
+/// How the memory of the computer is used, in bytes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MemoryUse {
+    /// What the system manages.
+    pub total: u64,
+    /// What nobody uses.
+    pub free: u64,
+    /// What is kept back for the system. Programs leave it free, and if less than half of it is
+    /// left, the system ends one of them.
+    pub kept_back: u64,
+    /// What the system has taken for its own data, windows and files for instance.
+    pub system: u64,
+    /// How many programs were ended since the start because memory ran out.
+    pub programs_ended: u32,
+}
+
+/// How the memory of the computer is used. Everything is zero on a system that is too old to say it.
+pub fn memory() -> MemoryUse {
+    let state = state().unwrap_or_default();
+    MemoryUse {
+        total: state.memory_bytes,
+        free: state.memory_free,
+        kept_back: state.kept_back,
+        system: state.kernel_heap,
+        programs_ended: state.programs_ended_for_memory,
     }
 }
 

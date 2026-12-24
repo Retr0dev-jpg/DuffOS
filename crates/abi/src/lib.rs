@@ -144,7 +144,7 @@ mod tests {
         assert_eq!(size_of::<BatteryInfo>(), 12 * 4 + 8 + 2 * 32);
         assert_eq!(size_of::<Appearance>(), 4 * 4 + 16);
         assert_eq!(size_of::<SystemInfo>(), 2 * 8 + 6 * 4 + 32 + 64);
-        assert_eq!(size_of::<SystemState>(), 2 * 4);
+        assert_eq!(size_of::<SystemState>(), 2 * 4 + 4 * 8 + 2 * 4);
         assert_eq!(size_of::<TaskList>(), 8 + 2 * 4);
         assert_eq!(size_of::<TaskRecord>(), 2 * 8 + 7 * 4 + TaskRecord::NAME_BYTES);
         assert_eq!(size_of::<ThreadSpec>(), 5 * 8 + 4 * 4);

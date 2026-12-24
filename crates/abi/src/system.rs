@@ -82,6 +82,19 @@ pub struct SystemState {
     /// How many of them the system uses: fewer if the user wants it so, or if
     /// one of them cannot be used.
     pub processors_in_use: u32,
+    /// The memory the system manages, in bytes.
+    pub memory_bytes: u64,
+    /// How much of it nobody uses.
+    pub memory_free: u64,
+    /// How much programs leave free whatever they ask for: it is kept back for the
+    /// kernel. If that has less than half of it left, a program is ended.
+    pub kept_back: u64,
+    /// How much the kernel has taken for its own data, in small pieces and in large ones.
+    pub kernel_heap: u64,
+    /// How many programs were ended since the start because the memory ran out.
+    pub programs_ended_for_memory: u32,
+    /// Zero, until it says something.
+    pub reserved: u32,
 }
 
 // SAFETY: as above.

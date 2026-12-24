@@ -395,7 +395,10 @@ pub const RECORDS: &[Record] = records! {
         name_len: u8, reserved: u8, name: [u8; 28],
     },
     // The core of the kernel.
-    2 => SystemState { processors: u32, processors_in_use: u32 },
+    2 => SystemState {
+        processors: u32, processors_in_use: u32, memory_bytes: u64, memory_free: u64, kept_back: u64, kernel_heap: u64,
+        programs_ended_for_memory: u32, reserved: u32,
+    },
     2 => ThreadSpec {
         entry: u64, argument: u64, stack_bytes: u64, base: u64, name: u64, name_len: u32, level: u32, flags: u32,
         reserved: u32,
