@@ -1735,6 +1735,10 @@ mod tests {
             sent.ok_or(WireError::Quiet)
         }
 
+        fn flush(&mut self, _: u64) -> Result<(), WireError> {
+            Ok(())
+        }
+
         fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
             let handle = self.handle;
             let came = self.guest.until(ms.div_ceil(1000).max(1), |guest| {
@@ -2061,5 +2065,41 @@ mod tests {
         assert_eq!(guest.address(client, 12), None);
         assert_eq!(said(&shared), "");
         assert!(guest.cable.incoming.is_empty());
+    }
+
+    /// So long the other side of a connection may say nothing before the kernel takes it as gone
+    /// (`TCP_PATIENCE` in `kernel/src/net/sockets.rs`).
+    const PATIENCE: Span = Span::from_secs(130);
+
+    #[test]
+    fn a_document_waits_for_hours_until_the_printer_has_paper() {
+        let shared = Arc::new(Mutex::new(Shared::new(false)));
+        let mut guest = Guest::new(&shared);
+        let client = guest.sockets.add(client());
+        guest.address(client, 12).expect("an address");
+        let document: Vec<u8> = (0..200_000u32).map(|at| (at / 7) as u8).collect();
+        // The stack asks a silent machine less and less often whether it has room, and is not to
+        // take it as gone between two questions.
+        for (number, minutes) in [(1, 1), (2, 5), (3, 180)] {
+            locked(&shared).take(Order::Paper(false));
+            let mut socket = tcp_socket();
+            socket.set_keep_alive(None);
+            socket.set_timeout(Some(PATIENCE));
+            socket.connect(guest.iface.context(), (IpAddress::Ipv4(lab_printer::LISTENER), 9100), 50_000 + number).unwrap();
+            let handle = guest.sockets.add(socket);
+            let mut left = &document[..];
+            let mut send = |guest: &mut Guest| {
+                let socket = guest.sockets.get_mut::<tcp::Socket>(handle);
+                if socket.may_send() {
+                    left = &left[socket.send_slice(left).unwrap()..];
+                }
+                (left.is_empty() && socket.send_queue() == 0).then_some(())
+            };
+            assert_eq!(guest.until(minutes * 60, &mut send), None);
+            locked(&shared).take(Order::Paper(true));
+            guest.until(70, &mut send).expect("the printer takes the rest");
+            guest.sockets.get_mut::<tcp::Socket>(handle).close();
+            guest.until(5, |_| locked(&shared).print.document(number.into()).map(|got| assert!(got == document))).expect("a document");
+        }
     }
 }

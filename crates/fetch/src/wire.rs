@@ -12,8 +12,17 @@ pub trait Wire {
     /// or one of IPv6 in square brackets. What was connected before is over.
     fn open(&mut self, secure: bool, host: &str, port: u16, ms: u64) -> Result<(), WireError>;
 
-    /// Sends all of the bytes.
+    /// Sends all of the bytes. A wire to a server that takes its time may answer
+    /// [`WireError::Quiet`]: it keeps what was not taken yet, and that goes out in
+    /// front of what is sent next. With no bytes at all it goes on with that.
     fn send(&mut self, bytes: &[u8]) -> Result<(), WireError>;
+
+    /// Waits until the server has everything that was sent. When
+    /// [`send`](Self::send) is over, some of it may still wait on this computer
+    /// for room at the other end, and it is lost if there never is any. Whoever
+    /// waits for an answer need not ask. [`WireError::Quiet`]: it does not have all
+    /// of it within this many milliseconds; the connection stands.
+    fn flush(&mut self, ms: u64) -> Result<(), WireError>;
 
     /// Receives bytes into `buffer` and says how many. Zero: the server has
     /// ended the connection in good order. One that breaks, or that is

@@ -94,6 +94,10 @@ impl<W: Wire, C: Computer> Wire for SecureWire<W, C> {
         }
     }
 
+    fn flush(&mut self, ms: u64) -> Result<(), WireError> {
+        self.plain.flush(ms)
+    }
+
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         match &mut self.session {
             Some(session) => session.receive(&mut self.plain, buffer, ms).map_err(Into::into),

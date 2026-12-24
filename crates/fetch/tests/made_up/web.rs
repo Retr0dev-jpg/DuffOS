@@ -169,6 +169,10 @@ impl Wire for Web {
         Ok(())
     }
 
+    fn flush(&mut self, _: u64) -> Result<(), WireError> {
+        Ok(())
+    }
+
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         assert!(ms <= 100, "whoever looks on would wait for {ms} ms");
         let connection = self.connection.as_mut().expect("nothing is connected");

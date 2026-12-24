@@ -48,6 +48,9 @@ pub struct Line {
     pub cut_after: Option<usize>,
     /// So often something can be sent, and then no more.
     pub sends_left: usize,
+    /// So often the server takes nothing at first: the line keeps what is sent, and says so.
+    pub stalls: usize,
+    kept: Vec<u8>,
     /// The server takes nothing in, and says nothing.
     pub dead: bool,
     pub now_ms: u64,
@@ -72,6 +75,8 @@ impl Line {
             sent_by_server: 0,
             cut_after: None,
             sends_left: usize::MAX,
+            stalls: 0,
+            kept: Vec::new(),
             dead: false,
             now_ms: 1000,
             piece_ms: 0,
@@ -89,6 +94,12 @@ impl Line {
     /// Puts bytes on the line that are not of the server.
     pub fn put(&mut self, bytes: &[u8]) {
         self.coming.extend_from_slice(bytes);
+    }
+
+    /// The server says something without having been asked.
+    pub fn say(&mut self, bytes: &[u8]) {
+        self.server.as_mut().unwrap().send(bytes).unwrap();
+        self.collect();
     }
 
     /// The line is over once all that is on its way has come.
@@ -123,6 +134,13 @@ impl Wire for Line {
 
     fn send(&mut self, bytes: &[u8]) -> Result<(), WireError> {
         assert!(self.is_open, "nothing is connected");
+        self.kept.extend_from_slice(bytes);
+        if self.stalls > 0 {
+            self.stalls -= 1;
+            self.now_ms += 5000;
+            return Err(WireError::Quiet);
+        }
+        let bytes = &std::mem::take(&mut self.kept)[..];
         if bytes.is_empty() {
             return Ok(());
         }
@@ -153,6 +171,10 @@ impl Wire for Line {
         }
         self.collect();
         Ok(())
+    }
+
+    fn flush(&mut self, _: u64) -> Result<(), WireError> {
+        self.send(&[])
     }
 
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
@@ -199,6 +221,10 @@ impl Wire for Broken {
     }
 
     fn send(&mut self, _: &[u8]) -> Result<(), WireError> {
+        Err(gone())
+    }
+
+    fn flush(&mut self, _: u64) -> Result<(), WireError> {
         Err(gone())
     }
 

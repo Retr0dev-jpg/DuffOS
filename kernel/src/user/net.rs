@@ -264,6 +264,11 @@ pub(super) fn receive(
     Ok(taken as u64)
 }
 
+pub(super) fn flush(process: &Process, socket: u64, milliseconds: u64) -> Result<u64, Error> {
+    sockets::flush(process.id(), socket_id(socket)?, milliseconds, &|| stopped(process))?;
+    Ok(0)
+}
+
 pub(super) fn close(process: &Process, socket: u64) -> Result<u64, Error> {
     sockets::close(process.id(), socket_id(socket)?)?;
     Ok(0)

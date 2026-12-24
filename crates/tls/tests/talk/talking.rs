@@ -317,6 +317,45 @@ fn whoever_waits_is_asked_in_time_whatever_comes() {
 }
 
 #[test]
+fn a_server_that_takes_its_time_gets_everything_in_its_order() {
+    // The wire keeps what is not taken, and goes on with it when it is told to.
+    let sent = row(100_000);
+    for (stalls, versions) in [(1, BOTH), (3, BOTH), (3, &[&TLS12])] {
+        let mut line = Line::open(showing("good", versions), Answer::Echo);
+        let mut session = connect(&mut line, "files.lab").unwrap();
+        line.stalls = stalls;
+        // The first is more than one record.
+        for piece in [&sent[..40_000], &sent[40_000..50_000], &sent[50_000..]] {
+            match session.send(&mut line, piece) {
+                Err(TlsError::Wire(WireError::Quiet)) => while line.send(&[]).is_err() {},
+                other => other.unwrap(),
+            }
+        }
+        assert!(line.complaint.is_none() && line.heard == sent, "{:?}, {} bytes", line.complaint, line.heard.len());
+        let mut came = vec![0; sent.len()];
+        let mut count = 0;
+        while count < came.len() {
+            count += session.receive(&mut line, &mut came[count..], 100).unwrap();
+        }
+        assert!(came == sent);
+    }
+}
+
+#[test]
+fn an_answer_is_heard_while_the_server_takes_nothing() {
+    let mut line = Line::open(showing("good", BOTH), Answer::Silent);
+    let mut session = connect(&mut line, "files.lab").unwrap();
+    line.stalls = usize::MAX;
+    assert_eq!(session.send(&mut line, b"a document"), Err(TlsError::Wire(WireError::Quiet)));
+    let mut buffer = [0; 100];
+    let begun_ms = line.now_ms;
+    assert_eq!(session.receive(&mut line, &mut buffer, 0), Err(TlsError::Wire(WireError::Quiet)));
+    line.say(b"no more of it");
+    assert_eq!(session.receive(&mut line, &mut buffer, 0), Ok(13));
+    assert_eq!((&buffer[..13], line.now_ms), (&b"no more of it"[..], begun_ms));
+}
+
+#[test]
 fn two_connections_at_once() {
     let mut lines = [showing("good", BOTH), showing("good-rsa2048", &[&TLS12])].map(|config| Line::open(config, Answer::Echo));
     let mut sessions: Vec<Session> = lines.iter_mut().map(|line| connect(line, "files.lab").unwrap()).collect();

@@ -214,6 +214,10 @@ impl Wire for Connection {
         self.0.send(bytes)
     }
 
+    fn flush(&mut self, ms: u64) -> Result<(), WireError> {
+        self.0.flush(ms)
+    }
+
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         self.0.receive(buffer, ms)
     }
@@ -301,6 +305,10 @@ impl Network for Sockets {
 
     fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
         socket.send(bytes, ms).map_err(wire_error)
+    }
+
+    fn flush(&mut self, socket: &mut Tcp, ms: u64) -> Result<(), WireError> {
+        socket.flush(ms).map_err(wire_error)
     }
 
     fn receive(&mut self, socket: &mut Tcp, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {

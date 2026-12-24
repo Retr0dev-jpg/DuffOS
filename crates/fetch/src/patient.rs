@@ -13,10 +13,8 @@ const STALL_MS: u64 = 5000;
 /// cannot go on: a printer that waits for paper. How long that takes nobody knows, so
 /// nothing is an error here but the end of the connection. It sends everything as it is.
 ///
-/// There is one more thing to [`Wire::send`] than is said there. [`WireError::Quiet`] means
-/// that for five seconds nothing of what is to be sent was taken. The rest is kept, and
-/// goes out in front of what is sent next; and with no bytes at all, `send` only goes on with
-/// that.
+/// [`Wire::send`] answers [`WireError::Quiet`] when for five seconds nothing of what is to be
+/// sent was taken.
 ///
 /// While it waits it asks `goes_on` again and again whether to go on. If not, that is
 /// [`WireError::Stopped`]. (A name is looked for and a connection made without that.)
@@ -35,6 +33,23 @@ impl<N: Network, G: FnMut() -> bool> PatientWire<N, G> {
     /// Whoever has asked to stop hears that before anything else.
     fn ask(&mut self) -> Result<(), WireError> {
         if (self.goes_on)() { Ok(()) } else { Err(WireError::Stopped) }
+    }
+
+    /// Waits for something so long, and asks meanwhile whether to go on.
+    fn in_steps<T>(
+        &mut self,
+        ms: u64,
+        mut wait: impl FnMut(&mut PlainWire<N>, u64) -> Result<T, WireError>,
+    ) -> Result<T, WireError> {
+        let end_ms = self.plain.now_ms().saturating_add(ms);
+        loop {
+            self.ask()?;
+            let left_ms = end_ms.saturating_sub(self.plain.now_ms());
+            match wait(&mut self.plain, left_ms.min(ASKED_MS)) {
+                Err(WireError::Quiet) if left_ms > ASKED_MS => {}
+                come => return come,
+            }
+        }
     }
 }
 
@@ -67,16 +82,13 @@ impl<N: Network, G: FnMut() -> bool> Wire for PatientWire<N, G> {
         Ok(())
     }
 
+    fn flush(&mut self, ms: u64) -> Result<(), WireError> {
+        self.send(&[])?;
+        self.in_steps(ms, |plain, ms| plain.flush(ms))
+    }
+
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
-        let end_ms = self.plain.now_ms().saturating_add(ms);
-        loop {
-            self.ask()?;
-            let left_ms = end_ms.saturating_sub(self.plain.now_ms());
-            match self.plain.receive(buffer, left_ms.min(ASKED_MS)) {
-                Err(WireError::Quiet) if left_ms > ASKED_MS => {}
-                come => return come,
-            }
-        }
+        self.in_steps(ms, |plain, ms| plain.receive(buffer, ms))
     }
 
     fn close(&mut self) {

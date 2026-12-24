@@ -38,6 +38,10 @@ impl Wire for Socket {
         self.stream.write_all(bytes).map_err(|_| WireError::Failed(said!("the connection was cut before the end")))
     }
 
+    fn flush(&mut self, _: u64) -> Result<(), WireError> {
+        Ok(())
+    }
+
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
         self.stream.set_read_timeout(Some(Duration::from_millis(ms.max(1)))).unwrap();
         self.stream.read(buffer).map_err(|error| match error.kind() {

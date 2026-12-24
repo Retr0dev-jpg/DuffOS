@@ -20,6 +20,8 @@ struct Lab {
     busy_ms: (u64, u64),
     /// What it has taken.
     taken: Vec<u8>,
+    /// From this moment on it has everything that was sent.
+    has_all_ms: u64,
 }
 
 impl Lab {
@@ -34,6 +36,7 @@ impl Lab {
             takes: 1000,
             busy_ms: (0, 0),
             taken: Vec::new(),
+            has_all_ms: 0,
         }
     }
 }
@@ -76,6 +79,15 @@ impl Network for &mut Lab {
         let count = self.takes.min(bytes.len());
         self.taken.extend(&bytes[..count]);
         Ok(count)
+    }
+
+    fn flush(&mut self, _: &mut u8, ms: u64) -> Result<(), WireError> {
+        self.log.push(format!("flush {ms}"));
+        if self.now_ms >= self.has_all_ms {
+            return Ok(());
+        }
+        self.now_ms += ms;
+        Err(WireError::Quiet)
     }
 
     fn receive(&mut self, _: &mut u8, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
@@ -199,6 +211,21 @@ fn what_a_slow_machine_did_not_take_goes_out_first_with_the_next() {
 }
 
 #[test]
+fn whoever_wants_to_know_waits_until_a_slow_machine_has_everything() {
+    let mut lab = Lab::new();
+    (lab.busy_ms, lab.has_all_ms) = ((0, 6000), 20_000);
+    let mut wire = PatientWire::new(&mut lab, || true);
+    wire.open(false, "printer.lab", 9100, 1000).unwrap();
+    // What was kept goes out before anybody asks whether it is there.
+    assert_eq!(wire.send(&[1; 100]), Err(WireError::Quiet));
+    assert_eq!((wire.flush(3000), wire.now_ms()), (Err(WireError::Quiet), 9100));
+    assert_eq!((wire.flush(3000), wire.now_ms()), (Err(WireError::Quiet), 12_100));
+    assert_eq!((wire.flush(30_000), wire.now_ms()), (Ok(()), 20_100));
+    drop(wire);
+    assert_eq!(lab.taken, [1; 100]);
+}
+
+#[test]
 fn nobody_waits_for_a_slow_machine_who_does_not_want_to() {
     let mut lab = Lab::new();
     lab.busy_ms = (300, u64::MAX);
@@ -211,6 +238,7 @@ fn nobody_waits_for_a_slow_machine_who_does_not_want_to() {
     assert_eq!(wire.send(&[0; 5000]), Err(WireError::Stopped));
     // Whoever has said it once has said it for good, whatever is tried.
     assert_eq!(wire.receive(&mut [0; 4], 1000), Err(WireError::Stopped));
+    assert_eq!(wire.flush(1000), Err(WireError::Stopped));
     assert_eq!(wire.open(false, "printer.lab", 9100, 1000), Err(WireError::Stopped));
     assert!(wire.now_ms() < 2000);
 }

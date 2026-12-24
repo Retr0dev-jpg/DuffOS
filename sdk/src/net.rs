@@ -222,7 +222,8 @@ fn close(socket: u64) {
 /// A socket for a connection (TCP).
 ///
 /// It is closed when it goes out of scope: the connection is ended in good
-/// order, and what was sent before still goes out.
+/// order, and what was sent before still goes out, as far as the other side takes
+/// it soon ([`Tcp::flush`]).
 #[derive(Debug)]
 pub struct Tcp {
     socket: u64,
@@ -289,6 +290,15 @@ impl Tcp {
             bytes = &bytes[sent.min(bytes.len())..];
         }
         Ok(())
+    }
+
+    /// Waits until the other side has everything that was sent. After
+    /// [`Tcp::send`] some of it may still wait for room there. A connection that is
+    /// closed gives that five seconds, and is cut then: whoever wants to know that
+    /// all of it has arrived asks here first. [`Error::TimedOut`] if it has not,
+    /// [`Error::ConnectionClosed`] if it never will.
+    pub fn flush(&mut self, timeout_ms: u64) -> Result<(), Error> {
+        sys::ask_plain(call::SOCKET_FLUSH, [self.socket, timeout_ms, 0, 0, 0, 0]).map(|_| ())
     }
 
     /// Receives bytes into `buffer` and answers how many. Zero says that

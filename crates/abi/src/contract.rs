@@ -195,7 +195,7 @@ pub const CALLS: &[Call] = calls! {
     // The network, random numbers and the time.
     2 => [
         RANDOM, CLOCK_UTC, CLOCK_SET,
-        NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
+        SOCKET_FLUSH, NET_INFO6, NET_RESOLVE_ALL, NET_PING_TO, NET_PEERS, FIREWALL_KEPT,
         SOCKET_CONNECT_TO, SOCKET_ACCEPT_FROM, SOCKET_SEND_TO, SOCKET_RECEIVE_FROM,
     ],
     // The desktop.

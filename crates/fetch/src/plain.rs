@@ -28,6 +28,9 @@ pub trait Network {
     fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Self::Socket, WireError>;
     /// Sends bytes and says how many were taken, at least one.
     fn send(&mut self, socket: &mut Self::Socket, bytes: &[u8], ms: u64) -> Result<usize, WireError>;
+    /// Waits until the other side has everything that was sent, and says nothing if
+    /// it does. [`WireError::Quiet`]: it did not within this many milliseconds.
+    fn flush(&mut self, socket: &mut Self::Socket, ms: u64) -> Result<(), WireError>;
     /// Receives bytes and says how many. Zero: the other side has ended the
     /// connection in good order.
     fn receive(&mut self, socket: &mut Self::Socket, buffer: &mut [u8], ms: u64) -> Result<usize, WireError>;
@@ -115,6 +118,11 @@ impl<N: Network> Wire for PlainWire<N> {
             }
         }
         Ok(())
+    }
+
+    fn flush(&mut self, ms: u64) -> Result<(), WireError> {
+        let socket = self.socket.as_mut().ok_or_else(not_open)?;
+        self.network.flush(socket, ms)
     }
 
     fn receive(&mut self, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {

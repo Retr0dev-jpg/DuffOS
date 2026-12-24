@@ -347,6 +347,13 @@ pub const SOCKET_RECEIVE: u64 = 118;
 /// `(socket)`: closes a socket. A TCP connection is ended in good
 /// order; what was sent before still goes out.
 pub const SOCKET_CLOSE: u64 = 119;
+/// `(socket, milliseconds)`: TCP: waits until the other side has everything
+/// that was sent. [`SOCKET_SEND`] answers as soon as there is room for the
+/// bytes on this computer, and a connection that was closed gives the other side
+/// five seconds to take what is left. [`super::Error::TimedOut`] if it does not
+/// have all of it within that time, [`super::Error::ConnectionClosed`] if the
+/// connection ended before.
+pub const SOCKET_FLUSH: u64 = 120;
 
 // Random numbers, universal time, the state of the system, libraries,
 // and more about programs.

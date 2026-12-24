@@ -43,6 +43,8 @@ pub struct Session {
     /// What was hidden in what has come, from `taken` on.
     plain: Vec<u8>,
     taken: usize,
+    /// The wire has kept some of what it was to send, and nobody was told so yet.
+    is_behind: bool,
     /// The server has said that nothing more comes.
     ended: bool,
     /// One of the two has broken the rules, or something could not be sent,
@@ -97,6 +99,7 @@ impl Session {
             outgoing: Vec::new(),
             plain: Vec::new(),
             taken: 0,
+            is_behind: false,
             ended: false,
             failed: None,
         };
@@ -119,12 +122,15 @@ impl Session {
         Ok(())
     }
 
-    /// Sends all of the bytes.
+    /// Sends all of the bytes. [`WireError::Quiet`] means what it does for the
+    /// wire ([`Wire::send`]): that one has all of them and keeps what the server
+    /// has not taken yet; the connection stands.
     pub fn send(&mut self, wire: &mut dyn Wire, bytes: &[u8]) -> Result<(), TlsError> {
+        self.is_behind = false;
         for piece in bytes.chunks(RECORD_BYTES) {
             self.go_on(wire, Some(Job::Send(piece)))?;
         }
-        Ok(())
+        if self.is_behind { Err(WireError::Quiet.into()) } else { Ok(()) }
     }
 
     /// Receives bytes into `buffer` and says how many. Zero: the server has
@@ -213,8 +219,7 @@ impl Session {
                     put_behind(&mut self.outgoing, RECORD_BYTES, |room| data.encode(room))?;
                 }
                 Ok(ConnectionState::TransmitTlsData(data)) => {
-                    wire.send(&self.outgoing)?;
-                    self.outgoing.clear();
+                    self.is_behind |= hand_over(wire, &mut self.outgoing)?;
                     data.done();
                 }
                 Ok(ConnectionState::WriteTraffic(mut traffic)) => {
@@ -228,8 +233,7 @@ impl Session {
                         }
                         None => stands = Some(Stands::Open),
                     }
-                    wire.send(&self.outgoing)?;
-                    self.outgoing.clear();
+                    self.is_behind |= hand_over(wire, &mut self.outgoing)?;
                 }
                 Ok(ConnectionState::BlockedHandshake) => stands = Some(Stands::Agreeing),
                 // The server says no more, and may still be told something.
@@ -267,6 +271,22 @@ impl Session {
             let _ = wire.send(&self.outgoing);
         }
     }
+}
+
+/// Gives the wire what is to be sent, and says whether it has kept some of it for
+/// later. That is no mistake: everything goes out in its order.
+fn hand_over(wire: &mut dyn Wire, outgoing: &mut Vec<u8>) -> Result<bool, TlsError> {
+    // Without a byte, a wire that has kept some would wait until they are taken.
+    if outgoing.is_empty() {
+        return Ok(false);
+    }
+    let is_behind = match wire.send(outgoing) {
+        Ok(()) => false,
+        Err(WireError::Quiet) => true,
+        Err(error) => return Err(error.into()),
+    };
+    outgoing.clear();
+    Ok(is_behind)
 }
 
 /// Has `write` put bytes behind those that are there. If they do not fit into

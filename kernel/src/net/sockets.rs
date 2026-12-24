@@ -50,8 +50,13 @@ const UDP_PACKETS: usize = 16;
 const UDP_RECEIVE_BYTES: usize = 16 * 1024;
 const UDP_SEND_BYTES: usize = 8 * 1024;
 /// A connection whose other side has not been heard from for this long
-/// while something waits to be acknowledged is taken as broken.
-const TCP_SILENCE_S: u64 = 30;
+/// while something waits to be acknowledged is taken as broken: one that does
+/// not stand yet, and one that does. A machine without room for more, like a
+/// printer without paper, says nothing by itself. The stack asks it again after
+/// one second, two, four, and in the end once a minute, and two of these
+/// questions have to fit in: one can be lost on the way.
+const TCP_SILENCE: Duration = Duration::from_secs(30);
+const TCP_PATIENCE: Duration = Duration::from_secs(130);
 /// The longest a connection is waited for.
 const MAX_CONNECT_MS: u64 = 25_000;
 /// How long a closed connection may take to end in good order, and how
@@ -130,7 +135,7 @@ pub(super) struct Table {
 fn tcp_socket() -> Result<tcp::Socket<'static>, Error> {
     let buffer = |bytes| room::zeros(bytes).map(tcp::SocketBuffer::new).map_err(|_| Error::NoMemory);
     let mut socket = tcp::Socket::new(buffer(TCP_RECEIVE_BYTES)?, buffer(TCP_SEND_BYTES)?);
-    socket.set_timeout(Some(Duration::from_secs(TCP_SILENCE_S)));
+    socket.set_timeout(Some(TCP_SILENCE));
     Ok(socket)
 }
 
@@ -309,6 +314,7 @@ impl Net {
             });
         }
         let entry = self.table.entry(program, id)?;
+        self.sockets.get_mut::<tcp::Socket>(entry.handle).set_timeout(Some(TCP_SILENCE));
         entry.listening = false;
         entry.port = 0;
         Ok(())
@@ -439,7 +445,10 @@ pub fn connect(
             tcp::State::SynSent | tcp::State::SynReceived => Ok(None),
             // The other side said no, or the cable went out.
             tcp::State::Closed | tcp::State::Listen => Err(if net.link.up { Error::Refused } else { Error::NoNetwork }),
-            _ => Ok(Some(())),
+            _ => {
+                socket.set_timeout(Some(TCP_PATIENCE));
+                Ok(Some(()))
+            }
         }
     });
     if matches!(result, Err(Error::TimedOut | Error::Interrupted)) {
@@ -508,6 +517,7 @@ pub fn accept(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -
                 Ok(None)
             }
             (_, Some(remote)) => {
+                socket.set_timeout(Some(TCP_PATIENCE));
                 entry.listening = false;
                 entry.was_connected = true;
                 Ok(Some(end_of(remote)))
@@ -628,6 +638,27 @@ pub fn receive(
                     Err(_) => Ok(None),
                 }
             }
+        }
+    })
+}
+
+/// Waits until the other side of a connection has said that it has everything
+/// that was sent.
+pub fn flush(program: u32, id: u32, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<(), Error> {
+    wait_for(timeout_ms, stop, |net| {
+        let entry = net.table.entry(program, id)?;
+        if entry.kind != Kind::Tcp {
+            return Err(Error::BadArgument);
+        }
+        if !entry.was_connected {
+            return Err(Error::NotConnected);
+        }
+        let socket = net.sockets.get_mut::<tcp::Socket>(entry.handle);
+        match socket.send_queue() {
+            // However the connection has ended since.
+            0 => Ok(Some(())),
+            _ if socket.state() == tcp::State::Closed => Err(Error::ConnectionClosed),
+            _ => Ok(None),
         }
     })
 }

@@ -609,7 +609,15 @@ impl Visit {
 
 impl Printers {
     pub fn new(sockets: &mut SocketSet<'static>, mut socket: impl FnMut() -> tcp::Socket<'static>) -> Self {
-        Self((0..2 * LINES).map(|at| Line { handle: sockets.add(socket()), is_raw: at >= LINES, visit: Visit::default() }).collect())
+        let line = |at| {
+            let mut socket = socket();
+            // A printer without paper says nothing by itself, and is never tired of waiting. It is
+            // the one who sends that has to ask again and again whether there is room.
+            socket.set_keep_alive(None);
+            socket.set_timeout(None);
+            Line { handle: sockets.add(socket), is_raw: at >= LINES, visit: Visit::default() }
+        };
+        Self((0..2 * LINES).map(line).collect())
     }
 
     /// One look at every connection. `here` is where the printers are that can be asked.
