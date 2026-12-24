@@ -9,7 +9,9 @@
 //! **Folders come first.** They are looked for from the root folder on. What a folder
 //! says of itself, in its first two entries, tells which of two places it belongs to, and
 //! which cluster it begins with. Then come the entries that stand behind a hole in their
-//! folder, and then the folders that no entry leads to.
+//! folder, and then the folders that no entry leads to. If there are any, it all begins
+//! once more with them in the folder that is made for them, as it is the second time:
+//! something can belong into one of them and not where it was found first.
 //!
 //! **Then the files**, those first whose chain is as long as their size says and touches
 //! nothing that something else has. Of a file whose chain is not, at least one of the two
@@ -23,10 +25,12 @@
 //! Three bits for each cluster of the volume: 24 MiB for 2 TiB in clusters of 32 KiB, and
 //! 96 MiB for the most clusters there can be. If the two FATs differ and the first one
 //! leads to damage there are two more, for what is known by that one while the other is
-//! gone by. One folder at a time, which has 2 MiB at the
-//! most and as many entries as fit into that. All lists have an end, and so has the time:
-//! a chain is followed until it reaches a cluster that has been given to something, and
-//! those that are only measured share a number of steps.
+//! gone by. One folder at a time, which has 2 MiB at the most, and up to twelve times as
+//! much with its entries and their names. Besides, a few words for each damaged file. For
+//! both it is asked first whether there is room ([`memory`](crate::memory)). All lists have
+//! an end, and so has the time: a chain is followed until it reaches a cluster that has been
+//! given to something, those that are only measured share a number of steps, and what is read
+//! of folders without being theirs has a limit.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
@@ -70,8 +74,22 @@ const MOST_COPIED_BYTES: u64 = 64 * 1024 * 1024;
 const MOST_NAME_BYTES: usize = 6;
 /// A cluster is copied in pieces of this size.
 const COPY_BYTES: usize = 64 * 1024;
+/// So much is read of what the chains of folders lead to and what is not theirs. Many can
+/// lead to the same clusters, and nobody waits for all of them to be read each time.
+const MOST_FOREIGN_BYTES: u64 = 1024 * 1024 * 1024;
 /// Where an entry can be found again is kept for so many of each kind.
 pub(super) const MOST_NAMED: usize = 100;
+/// Of so many folders it is looked up where they are, for the paths in the report.
+const MOST_WAYS: usize = 4_096;
+/// A longer path is not one that somebody reads.
+const MOST_PATH_BYTES: usize = 1024;
+
+/// What a folder takes for each of its bytes at the most, while it is put in order: with
+/// its entries, as it was before, and with all names in it.
+const MOST_FOLDER_BYTES: usize = 12;
+/// What is kept of each damaged file at the most, in all lists of them, which may be half
+/// empty.
+const MOST_KEPT_BYTES: usize = 4 * size_of::<Name>();
 
 const TOO_DAMAGED: FsError = FsError::Corrupt("too much of it is damaged");
 
@@ -82,6 +100,9 @@ pub(super) struct Spot {
     pub folder: u32,
     pub slot: usize,
 }
+
+/// In the place of a slot this stands for the folder itself.
+pub(super) const ITSELF: usize = usize::MAX;
 
 /// Things that the report names, as long as there are not too many.
 #[derive(Default)]
@@ -105,8 +126,8 @@ struct Name {
     spot: Spot,
     cluster: u32,
     size: u32,
-    /// When the entry was made ([`dir::made`]).
-    made: u64,
+    /// When the entry was made ([`dir::made`]), and whether it lacks its long name.
+    age: (u64, bool),
 }
 
 /// An entry that is said to lead to a folder.
@@ -119,12 +140,22 @@ struct Visit {
     is_sure: bool,
 }
 
+impl Visit {
+    /// A visit to a folder that no entry leads to.
+    fn to_stray(cluster: u32, index: usize) -> Self {
+        Self { cluster, from: Spot { folder: RECOVERED, slot: index }, is_shared: false, is_sure: true }
+    }
+}
+
 /// What is known about the volume so far.
 pub(super) struct Survey {
     /// Whether what is decided is done at once.
     write: bool,
     /// Whether there is room to give two files the same clusters.
     may_copy: bool,
+    /// The folder with what was lost, once there is one ([`RECOVERED`] before that). What
+    /// is in it comes last.
+    recovered_at: u32,
     /// The clusters that belong to something.
     pub owned: ClusterSet,
     /// How many of them belong to folders and files that are not lost.
@@ -139,12 +170,13 @@ pub(super) struct Survey {
     pub files: u32,
     pub folder_count: u32,
     pub shortened: Spots,
-    /// Folders that lack something that was in them, with the slot 0.
+    /// Folders that lack something that was in them: their entry if they have become empty
+    /// ones, or [`ITSELF`].
     pub lost: Spots,
     /// Files that have got a copy of what they shared with another one.
     pub copied: Spots,
-    /// What has another name: its folder and that name.
-    pub renamed: (Vec<(u32, String)>, u32),
+    /// What has another name, and which.
+    pub renamed: BTreeMap<Spot, String>,
     /// The folders that no entry leads to, in the order in which they get one.
     pub strays: Vec<u32>,
     /// The name of the folder that they get.
@@ -157,6 +189,14 @@ pub(super) struct Survey {
     changed_kinds: BTreeSet<Spot>,
     /// Entries behind a hole that lead to what nothing else leads to.
     revived: BTreeSet<Spot>,
+    /// Second entries of something, which are taken away. As long as nothing is written
+    /// they are left out wherever their folder is looked at.
+    gone: BTreeSet<Spot>,
+    /// Entries for folders that are gone. They get an empty one.
+    renewed: BTreeSet<Spot>,
+    /// The new names of what is in the root folder. None of them is for the folder with
+    /// what was lost.
+    pub new_in_root: BTreeSet<String>,
     doubtful: Vec<Visit>,
     with_holes: Vec<u32>,
     /// Whether some folders did not get a place among those that wait.
@@ -166,6 +206,8 @@ pub(super) struct Survey {
     /// How many slots are needed for new entries in which folder.
     pub wanted: BTreeMap<u32, usize>,
     copied_bytes: u64,
+    /// What was read of folders and did not belong to them.
+    foreign_bytes: u64,
     /// How many more steps the measuring of chains may take.
     steps: u64,
     /// Where the next free cluster is looked for.
@@ -177,6 +219,7 @@ impl Survey {
         Ok(Self {
             write,
             may_copy,
+            recovered_at: RECOVERED,
             owned: ClusterSet::new(cluster_limit)?,
             kept: 0,
             folders: ClusterSet::new(cluster_limit)?,
@@ -187,19 +230,23 @@ impl Survey {
             shortened: Spots::default(),
             lost: Spots::default(),
             copied: Spots::default(),
-            renamed: (Vec::new(), 0),
+            renamed: BTreeMap::new(),
             strays: Vec::new(),
             recovered: String::new(),
             parents: BTreeMap::new(),
             lengths: BTreeMap::new(),
             changed_kinds: BTreeSet::new(),
             revived: BTreeSet::new(),
+            gone: BTreeSet::new(),
+            renewed: BTreeSet::new(),
+            new_in_root: BTreeSet::new(),
             doubtful: Vec::new(),
             with_holes: Vec::new(),
             left_out: false,
             needs: 0,
             wanted: BTreeMap::new(),
             copied_bytes: 0,
+            foreign_bytes: 0,
             // On a volume that is in order each cluster is passed once.
             steps: cluster_limit as u64 * 8,
             next_free: 2,
@@ -210,13 +257,35 @@ impl Survey {
         self.damage.get_or_insert(damage);
     }
 
+    /// An entry is the second one of something.
+    fn erase(&mut self, spot: Spot) -> Result<(), FsError> {
+        self.gone.insert(spot);
+        if self.gone.len() > MOST_DAMAGED { Err(TOO_DAMAGED) } else { Ok(()) }
+    }
+
+    /// The folder of an entry is gone. Whatever is where it led to is lost, or belongs to
+    /// something else.
+    fn renew(&mut self, spot: Spot) -> Result<(), FsError> {
+        self.note("folder has no valid first cluster");
+        self.lost.push(spot);
+        self.folder_count += 1;
+        self.needs += 1;
+        self.renewed.insert(spot);
+        if self.renewed.len() > MOST_DAMAGED { Err(TOO_DAMAGED) } else { Ok(()) }
+    }
+
     /// Something is missing from a folder.
     fn lose_in(&mut self, folder: u32) {
-        let spot = Spot { folder, slot: 0 };
+        let spot = Spot { folder, slot: ITSELF };
         // More than one thing can be missing from it.
-        if self.lost.first.last() != Some(&spot) {
+        if !self.lost.first.contains(&spot) {
             self.lost.push(spot);
         }
+    }
+
+    /// What an entry in a folder is called after the repair.
+    fn new_name(&self, folder: u32, entry: &DirEntry) -> String {
+        self.renamed.get(&Spot { folder, slot: entry.short_slot }).unwrap_or(&entry.name).clone()
     }
 
     /// Whether the FAT that was read for this survey is not worse than the one for another:
@@ -249,9 +318,34 @@ enum Stop {
 }
 
 impl<D: BlockDevice> Fat32<D> {
-    /// Goes through the volume and decides what is to be done with it. With `write` it
-    /// is done, and there must not be anything any more that nothing leads to.
-    pub(super) fn survey(&mut self, write: bool, may_copy: bool) -> Result<Survey, FsError> {
+    /// Goes through the volume and decides what is to be done with it.
+    pub(super) fn survey(&mut self, may_copy: bool) -> Result<Survey, FsError> {
+        let mut survey = self.new_survey(false, may_copy)?;
+        self.visit_from(&mut survey, &[])?;
+        let strays = self.find_strays(&mut survey)?;
+        if !strays.is_empty() {
+            drop(survey);
+            survey = self.new_survey(false, may_copy)?;
+            survey.note("a folder that is gone");
+            self.visit_from(&mut survey, &strays)?;
+            survey.strays = strays;
+        }
+        self.survey_contents(survey)
+    }
+
+    /// Goes through the volume again and does what was decided. There must not be anything
+    /// any more that nothing leads to: that is in the folder that begins at `recovered_at`,
+    /// if there was anything.
+    pub(super) fn put_in_place(&mut self, may_copy: bool, recovered_at: u32) -> Result<(), FsError> {
+        let mut survey = self.new_survey(true, may_copy)?;
+        survey.recovered_at = recovered_at;
+        self.visit_from(&mut survey, &[])?;
+        self.erase_gone(&mut survey)?;
+        self.renew_folders(&mut survey)?;
+        self.survey_contents(survey).map(drop)
+    }
+
+    fn new_survey(&mut self, write: bool, may_copy: bool) -> Result<Survey, FsError> {
         let mut survey = Survey::new(self.geometry.cluster_limit(), write, may_copy)?;
         self.fat.scan(&mut self.device, 2, |_, link| {
             if let Link::Next(next) = link {
@@ -259,10 +353,14 @@ impl<D: BlockDevice> Fat32<D> {
             }
             ControlFlow::Continue(())
         })?;
-        self.survey_folders(&mut survey)?;
+        Ok(survey)
+    }
+
+    /// The rest, when all folders have their place.
+    fn survey_contents(&mut self, mut survey: Survey) -> Result<Survey, FsError> {
         let clashes = self.survey_files(&mut survey)?;
         survey.kept = survey.owned.count();
-        self.survey_names(&mut survey, clashes)?;
+        self.survey_names(&mut survey, &clashes)?;
         // Nobody goes through the folders any more. There is room for another set now.
         survey.folders = ClusterSet::new(0)?;
         Ok(survey)
@@ -287,16 +385,10 @@ impl<D: BlockDevice> Fat32<D> {
 
     // --- Folders ------------------------------------------------------------
 
-    fn survey_folders(&mut self, survey: &mut Survey) -> Result<(), FsError> {
-        let root = self.geometry.root_cluster;
-        let from = Spot { folder: root, slot: 0 };
-        self.visit_from(survey, Visit { cluster: root, from, is_shared: false, is_sure: true })?;
-        // The second time everything has its place.
-        if survey.write {
-            return Ok(());
-        }
-        // Folders that no entry leads to. If one of them has an entry for another one,
-        // that one has a name and a place, and what is above both comes first.
+    /// The folders that no entry leads to. If one of them has an entry for another one, that
+    /// one has a name and a place, and what is above both comes first.
+    fn find_strays(&mut self, survey: &mut Survey) -> Result<Vec<u32>, FsError> {
+        let mut strays = Vec::new();
         let lost = self.lost_folders(survey)?;
         for only_the_highest in [true, false] {
             for &(cluster, parent) in &lost {
@@ -304,18 +396,24 @@ impl<D: BlockDevice> Fat32<D> {
                 if survey.owned.contains(cluster) || only_the_highest && is_below {
                     continue;
                 }
-                survey.note("a folder that is gone");
-                let from = Spot { folder: RECOVERED, slot: survey.strays.len() };
-                survey.strays.push(cluster);
-                self.visit_from(survey, Visit { cluster, from, is_shared: false, is_sure: true })?;
+                strays.push(cluster);
+                self.visit_waiting(survey, vec![Visit::to_stray(cluster, 0)])?;
             }
         }
-        Ok(())
+        Ok(strays)
     }
 
-    /// Looks at a folder and at everything that is in it.
-    fn visit_from(&mut self, survey: &mut Survey, first: Visit) -> Result<(), FsError> {
-        let mut waiting = vec![first];
+    /// Looks at the root folder and at everything that is in it, and then at these folders,
+    /// which are to have a place in the one for what is lost.
+    fn visit_from(&mut self, survey: &mut Survey, strays: &[u32]) -> Result<(), FsError> {
+        let root = self.geometry.root_cluster;
+        let from = Spot { folder: root, slot: 0 };
+        // The last one is the first to be looked at.
+        let strays = strays.iter().enumerate().map(|(index, &cluster)| Visit::to_stray(cluster, index)).rev();
+        self.visit_waiting(survey, strays.chain([Visit { cluster: root, from, is_shared: false, is_sure: true }]).collect())
+    }
+
+    fn visit_waiting(&mut self, survey: &mut Survey, mut waiting: Vec<Visit>) -> Result<(), FsError> {
         // What waits can lead to more that is doubtful, and the other way round.
         while !(waiting.is_empty() && survey.doubtful.is_empty() && survey.with_holes.is_empty()) {
             self.visit_all(survey, &mut waiting)?;
@@ -348,7 +446,8 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     /// Puts the folders that a folder has entries for among those that wait. Of all
-    /// entries it is noted where they lead. `again` leaves out those that were found.
+    /// entries it is noted where they lead. `again` leaves out those that something was
+    /// decided about.
     fn list_folders(
         &mut self,
         survey: &mut Survey,
@@ -360,12 +459,18 @@ impl<D: BlockDevice> Fat32<D> {
         for entry in entries.iter().filter(|entry| !entry.is_dot()) {
             let cluster = entry.first_cluster;
             let is_shared = self.is_cluster(cluster) && !survey.led_to.insert(cluster);
-            if !entry.is_dir() || again && self.is_cluster(cluster) && survey.folders.contains(cluster) {
+            let from = Spot { folder, slot: entry.short_slot };
+            let is_settled = || {
+                self.is_cluster(cluster) && survey.folders.contains(cluster) || survey.renewed.contains(&from)
+            };
+            if !entry.is_dir() || again && is_settled() {
                 continue;
             }
-            if waiting.len() < MOST_WAITING {
-                let from = Spot { folder, slot: entry.short_slot };
-                waiting.push(Visit { cluster, from, is_shared, is_sure: false });
+            let is_recovered = |cluster| survey.write && cluster == survey.recovered_at;
+            if is_recovered(cluster) {
+                waiting.insert(0, Visit { cluster, from, is_shared, is_sure: true });
+            } else if waiting.len() < MOST_WAITING {
+                waiting.push(Visit { cluster, from, is_shared, is_sure: is_recovered(folder) });
             } else {
                 survey.left_out = true;
             }
@@ -378,7 +483,7 @@ impl<D: BlockDevice> Fat32<D> {
         if self.is_cluster(cluster) && survey.folders.contains(cluster) {
             // It has an entry already, in the folder that it says it is in, or in the
             // one it was found in first.
-            return self.erase(survey, from);
+            return survey.erase(from);
         }
         let in_use = self.is_cluster(cluster)
             && !survey.owned.contains(cluster)
@@ -387,14 +492,15 @@ impl<D: BlockDevice> Fat32<D> {
             return Err(FsError::Corrupt("folder has no valid first cluster"));
         }
         if !in_use {
-            return self.renew_folder(survey, from);
+            return survey.renew(from);
         }
-        let (mut directory, is_cut) = self.load_folder(survey, cluster)?;
-        let first = &directory.raw[..self.geometry.cluster_bytes()];
-        let (own, parent) = dir::links(first);
+        // What is in the first cluster decides, and the rest is only read if it is one:
+        // any number of entries can lead to the same long chain.
+        let beginning = self.read_folder(vec![cluster])?;
+        let (own, parent) = dir::links(&beginning.raw);
         // If something else leads to the cluster, it may be a later one of that.
-        if !is_root && own != Some(cluster) && (is_shared || !dir::looks_like_folder(first)) {
-            return self.renew_folder(survey, from);
+        if !is_root && own != Some(cluster) && (is_shared || !dir::looks_like_folder(&beginning.raw)) {
+            return survey.renew(from);
         }
         let is_there = is_root || parent.is_some_and(|parent| self.is_link_to(parent, from.folder));
         if !is_there && parent.is_some() && !is_sure && survey.doubtful.len() < MOST_DOUBTFUL {
@@ -402,6 +508,7 @@ impl<D: BlockDevice> Fat32<D> {
             return Ok(());
         }
 
+        let (mut directory, is_cut) = self.load_folder(survey, beginning)?;
         survey.folders.insert(cluster);
         survey.folder_count += u32::from(!is_root);
         for &part in &directory.clusters {
@@ -433,13 +540,19 @@ impl<D: BlockDevice> Fat32<D> {
         parent != RECOVERED && (link == parent || link == self.parent_link(parent))
     }
 
-    /// Loads the folder that begins at a cluster which is in use, as far as its chain is
-    /// its own. Also returns whether the chain has to be cut off behind that.
-    fn load_folder(&mut self, survey: &Survey, first: u32) -> Result<(Directory, bool), FsError> {
+    /// Reads a folder, if there is memory for all that is done with it here.
+    fn read_to_repair(&mut self, clusters: Vec<u32>) -> Result<Directory, FsError> {
+        memory::check_room(clusters.len() * self.geometry.cluster_bytes() * MOST_FOLDER_BYTES)?;
+        self.read_folder(clusters)
+    }
+
+    /// Loads the rest of a folder of which the first cluster was read, as far as its chain
+    /// is its own. Also returns whether the chain has to be cut off behind that.
+    fn load_folder(&mut self, survey: &mut Survey, beginning: Directory) -> Result<(Directory, bool), FsError> {
         let cluster_bytes = self.geometry.cluster_bytes();
         let most = (dir::MAX_SLOTS * SLOT_SIZE / cluster_bytes).max(1);
-        let mut clusters = vec![first];
-        let mut link = self.fat.follow(&mut self.device, first)?;
+        let mut clusters = beginning.clusters.clone();
+        let mut link = self.fat.follow(&mut self.device, clusters[0])?;
         while let Link::Next(next) = link {
             let is_taken = survey.owned.contains(next) || survey.folders.contains(next) || clusters.contains(&next);
             if is_taken || clusters.len() == most {
@@ -452,7 +565,12 @@ impl<D: BlockDevice> Fat32<D> {
             clusters.push(next);
             link = behind;
         }
-        let mut directory = self.read_folder(clusters)?;
+        if clusters.len() == 1 {
+            return Ok((beginning, link != Link::End));
+        }
+        let mut raw = beginning.raw;
+        raw.extend_from_slice(&self.read_to_repair(clusters[1..].to_vec())?.raw);
+        let mut directory = Directory::new(clusters, raw)?;
         // The chain can lead into another folder, or into a file. A part that is
         // damaged itself is still a part of the folder if more of it follows.
         let part = |index: usize| &directory.raw[index * cluster_bytes..][..cluster_bytes];
@@ -464,6 +582,10 @@ impl<D: BlockDevice> Fat32<D> {
         }
         if length < count {
             directory = directory.cut_off(length, cluster_bytes)?;
+            survey.foreign_bytes += ((count - length) * cluster_bytes) as u64;
+            if survey.foreign_bytes > MOST_FOREIGN_BYTES {
+                return Err(TOO_DAMAGED);
+            }
         }
         Ok((directory, length < count || link != Link::End))
     }
@@ -479,17 +601,22 @@ impl<D: BlockDevice> Fat32<D> {
             clusters.push(next);
             link = self.fat.follow(&mut self.device, next)?;
         }
-        let mut directory = self.read_folder(clusters)?;
+        let mut directory = self.read_to_repair(clusters)?;
         let all = Spot { folder, slot: 0 }..=Spot { folder, slot: usize::MAX };
         for spot in survey.changed_kinds.range(all.clone()) {
             dir::change_kind(directory.slot_mut(spot.slot));
         }
-        if survey.revived.range(all).next().is_some() {
+        if survey.revived.range(all.clone()).next().is_some() {
             let is_kept = |slot| survey.revived.contains(&Spot { folder, slot });
             dir::close_hole(&mut directory.raw, directory.end_slot, is_kept);
         }
         dir::remove_nonsense(&mut directory.raw, folder == self.geometry.root_cluster)?;
-        directory.read_again()
+        let mut directory = directory.read_again()?;
+        if survey.gone.range(all).next().is_some() {
+            directory.clear(|entry| survey.gone.contains(&Spot { folder, slot: entry.short_slot }));
+            directory = directory.read_again()?;
+        }
+        Ok(directory)
     }
 
     /// Puts in order what is in a folder, apart from where it leads.
@@ -578,7 +705,7 @@ impl<D: BlockDevice> Fat32<D> {
     }
 
     /// Writes the sectors of a folder that are not as they were.
-    fn store_changes(&mut self, directory: &Directory, before: &[u8]) -> Result<(), FsError> {
+    pub(super) fn store_changes(&mut self, directory: &Directory, before: &[u8]) -> Result<(), FsError> {
         let sectors = directory.raw.chunks(SECTOR_SIZE).zip(before.chunks(SECTOR_SIZE));
         let slots = SECTOR_SIZE / SLOT_SIZE;
         for (index, _) in sectors.enumerate().filter(|(_, (now, before))| now != before) {
@@ -625,54 +752,50 @@ impl<D: BlockDevice> Fat32<D> {
     /// Takes a free cluster that nothing leads to. It is marked as one that a repair has
     /// taken, until something leads to it.
     pub(super) fn take_free(&mut self, survey: &mut Survey) -> Result<u32, FsError> {
-        let led_to = &survey.led_to;
-        let is_usable = |cluster| !led_to.contains(cluster);
-        let cluster =
-            self.fat.find_free(&mut self.device, survey.next_free, is_usable)?.ok_or(FsError::NoSpace)?;
-        self.fat.mark_draft(&mut self.device, cluster)?;
-        survey.next_free = cluster + 1;
-        survey.owned.insert(cluster);
-        Ok(cluster)
+        let limit = self.geometry.cluster_limit();
+        // The first of them can be far away on a volume that is nearly full.
+        for cluster in (survey.next_free..limit).chain(2..survey.next_free) {
+            if !survey.led_to.contains(cluster) && self.fat.follow(&mut self.device, cluster)? == Link::Free {
+                self.fat.mark_draft(&mut self.device, cluster)?;
+                survey.next_free = if cluster + 1 < limit { cluster + 1 } else { 2 };
+                survey.owned.insert(cluster);
+                return Ok(cluster);
+            }
+        }
+        Err(FsError::NoSpace)
     }
 
-    /// Loads the folder an entry is in, and finds the entry.
-    fn entry_at(&mut self, survey: &Survey, spot: Spot) -> Result<Option<(Directory, DirEntry)>, FsError> {
-        let directory = self.view(survey, spot.folder)?;
-        let entry = directory.entries.iter().find(|entry| entry.short_slot == spot.slot).cloned();
-        Ok(entry.map(|entry| (directory, entry)))
-    }
-
-    /// Takes away the second entry of something.
-    fn erase(&mut self, survey: &Survey, spot: Spot) -> Result<(), FsError> {
-        if survey.write && let Some((mut directory, entry)) = self.entry_at(survey, spot)? {
-            self.erase_entry(&mut directory, &entry)?;
+    /// Takes away the second entries of whatever has two.
+    fn erase_gone(&mut self, survey: &mut Survey) -> Result<(), FsError> {
+        let gone: Vec<Spot> = mem::take(&mut survey.gone).into_iter().collect();
+        for spots in gone.chunk_by(|one, other| one.folder == other.folder) {
+            let mut directory = self.view(survey, spots[0].folder)?;
+            let before = directory.raw.clone();
+            directory.clear(|entry| spots.binary_search_by_key(&entry.short_slot, |spot| spot.slot).is_ok());
+            self.store_changes(&directory, &before)?;
         }
         Ok(())
     }
 
-    /// Gives an entry whose folder is gone an empty one. Whatever is where it led to is
-    /// lost, or belongs to something else.
-    fn renew_folder(&mut self, survey: &mut Survey, spot: Spot) -> Result<(), FsError> {
-        survey.note("folder has no valid first cluster");
-        survey.lost.push(spot);
-        survey.folder_count += 1;
-        survey.needs += 1;
-        if !survey.write {
-            return Ok(());
+    /// Gives the entries whose folders are gone empty ones.
+    fn renew_folders(&mut self, survey: &mut Survey) -> Result<(), FsError> {
+        let renewed: Vec<Spot> = mem::take(&mut survey.renewed).into_iter().collect();
+        for spots in renewed.chunk_by(|one, other| one.folder == other.folder) {
+            let folder = spots[0].folder;
+            let mut directory = self.view(survey, folder)?;
+            for spot in spots {
+                let new = self.take_free(survey)?;
+                let mut contents = vec![0; self.geometry.cluster_bytes()];
+                dir::set_links(&mut contents, new, self.parent_link(folder), (self.clock)());
+                self.write_bytes(self.geometry.cluster_offset(new), &contents)?;
+                self.settle_step()?;
+                dir::set_first_cluster(directory.slot_mut(spot.slot), new);
+                self.store_dir(&directory, spot.slot..spot.slot + 1)?;
+                self.settle_step()?;
+                self.fat.mark_end(&mut self.device, new)?;
+                survey.folders.insert(new);
+            }
         }
-        let Some((mut directory, entry)) = self.entry_at(survey, spot)? else {
-            return Ok(());
-        };
-        let new = self.take_free(survey)?;
-        let mut contents = vec![0; self.geometry.cluster_bytes()];
-        dir::set_links(&mut contents, new, self.parent_link(spot.folder), (self.clock)());
-        self.write_bytes(self.geometry.cluster_offset(new), &contents)?;
-        self.settle_step()?;
-        dir::set_first_cluster(directory.slot_mut(entry.short_slot), new);
-        self.store_dir(&directory, entry.short_slot..entry.short_slot + 1)?;
-        self.settle_step()?;
-        self.fat.mark_end(&mut self.device, new)?;
-        survey.folders.insert(new);
         Ok(())
     }
 
@@ -694,7 +817,7 @@ impl<D: BlockDevice> Fat32<D> {
             // Nothing there counts, but not every system stops reading at the end.
             if survey.write {
                 let before = directory.raw.clone();
-                directory.raw[directory.end_slot * SLOT_SIZE..].fill(0);
+                directory.clear_behind();
                 self.store_changes(&directory, &before)?;
             }
             return Ok(());
@@ -798,6 +921,7 @@ impl<D: BlockDevice> Fat32<D> {
         while let Some(folder) = survey.folders.next(at) {
             at = folder + 1;
             let directory = self.view(survey, folder)?;
+            memory::check_room((damaged.len() + directory.entries.len()) * MOST_KEPT_BYTES)?;
             for entry in directory.entries.iter().filter(|entry| !entry.is_dir()) {
                 survey.files += 1;
                 let is_empty = entry.size == 0 && entry.first_cluster == 0;
@@ -812,8 +936,10 @@ impl<D: BlockDevice> Fat32<D> {
         }
         // Those that nothing has been given to yet, in the same order.
         let settled = self.settle_second_names(survey, &damaged)?;
+        let mut open = Open::default();
         for name in damaged.iter().filter(|name| !settled.contains(&name.spot)) {
-            if let Some((directory, entry)) = self.entry_at(survey, name.spot)? {
+            let directory = self.open_folder(survey, &mut open, name.spot.folder)?;
+            if let Some(entry) = directory.entry_in(name.spot.slot).cloned() {
                 self.mend_file(survey, directory, &entry)?;
             }
         }
@@ -856,7 +982,7 @@ impl<D: BlockDevice> Fat32<D> {
                 continue;
             };
             let mut goes = *name;
-            if name.made < stays.made {
+            if name.age < stays.age {
                 goes = mem::replace(stays, *name);
             }
             settled.insert(goes.spot);
@@ -864,7 +990,10 @@ impl<D: BlockDevice> Fat32<D> {
                 settled.insert(name.spot);
             }
             survey.files -= 1;
-            self.erase(survey, goes.spot)?;
+            survey.erase(goes.spot)?;
+        }
+        if survey.write {
+            self.erase_gone(survey)?;
         }
         Ok(settled)
     }
@@ -923,7 +1052,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Gives a file those of its clusters that nothing else has, and makes its chain
     /// and its size fit them.
-    fn mend_file(&mut self, survey: &mut Survey, mut directory: Directory, entry: &DirEntry) -> Result<(), FsError> {
+    fn mend_file(&mut self, survey: &mut Survey, directory: &mut Directory, entry: &DirEntry) -> Result<(), FsError> {
         let spot = Spot { folder: directory.clusters[0], slot: entry.short_slot };
         let needed = self.clusters_for(entry.size);
         let (mut kept, mut last) = (0, None);
@@ -985,7 +1114,7 @@ impl<D: BlockDevice> Fat32<D> {
             let size = kept * self.geometry.cluster_bytes() as u32;
             let first = if kept == 0 { 0 } else { entry.first_cluster };
             dir::set_contents(directory.slot_mut(spot.slot), first, size);
-            self.store_dir(&directory, spot.slot..spot.slot + 1)?;
+            self.store_dir(directory, spot.slot..spot.slot + 1)?;
         }
         Ok(())
     }
@@ -1018,7 +1147,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn copy_rest(
         &mut self,
         survey: &mut Survey,
-        mut directory: Directory,
+        directory: &mut Directory,
         entry: &DirEntry,
         last: Option<u32>,
         (shared, count): (u32, u32),
@@ -1056,7 +1185,7 @@ impl<D: BlockDevice> Fat32<D> {
             Some(last) => self.fat.link(&mut self.device, last, first)?,
             None => {
                 dir::set_first_cluster(directory.slot_mut(entry.short_slot), first);
-                self.store_dir(&directory, entry.short_slot..entry.short_slot + 1)?;
+                self.store_dir(directory, entry.short_slot..entry.short_slot + 1)?;
             }
         }
         self.settle_step()?;
@@ -1066,92 +1195,224 @@ impl<D: BlockDevice> Fat32<D> {
     // --- Names --------------------------------------------------------------
 
     /// Gives those another name that have one that cannot be, or one that something
-    /// else in their folder has.
-    fn survey_names(&mut self, survey: &mut Survey, clashes: Vec<Spot>) -> Result<(), FsError> {
-        for spot in clashes {
-            // Of two names of one file, this may be the one that is gone.
-            let Some((mut directory, entry)) = self.entry_at(survey, spot)? else {
-                continue;
-            };
-            if !directory.wrong_names()?.contains(&spot.slot) {
-                continue;
+    /// else in their folder has. The new names do not depend on whether anything is written,
+    /// because the report has them.
+    fn survey_names(&mut self, survey: &mut Survey, clashes: &[Spot]) -> Result<(), FsError> {
+        for spots in clashes.chunk_by(|one, other| one.folder == other.folder) {
+            let folder = spots[0].folder;
+            let mut directory = self.view(survey, folder)?;
+            let mut names = Names::of(&directory);
+            for spot in spots {
+                // Of two names of one file, this may be the one that is gone, or the other.
+                let Some(entry) = directory.entry_in(spot.slot).filter(|entry| names.is_wrong(entry)).cloned() else {
+                    continue;
+                };
+                if entry.has_usable_name() {
+                    survey.note("a name that is there twice");
+                } else {
+                    survey.note("a name that cannot be one");
+                }
+                names.remove(&entry);
+                let new_name = name::another(&entry.name, |candidate| names.has(candidate)).ok_or(TOO_DAMAGED)?;
+                names.add(&new_name);
+                if folder == self.geometry.root_cluster {
+                    survey.new_in_root.insert(name::folded(&new_name));
+                }
+                let slots = dir::slots_for(&new_name);
+                // If only its short name was that of something else, nobody sees a change.
+                if new_name != entry.name {
+                    survey.renamed.insert(*spot, new_name.clone());
+                }
+                if self.make_room(survey, &mut directory, slots)?.is_none() {
+                    continue;
+                }
+                // Both names lead to it until the old one is gone, as in any renaming.
+                let mut carried = [0; SLOT_SIZE];
+                carried.copy_from_slice(directory.slot(spot.slot));
+                let (attributes, cluster) = (entry.attributes, entry.first_cluster);
+                self.add_entry(&mut directory, &new_name, attributes, cluster, Some(&carried))?;
+                self.settle_step()?;
+                self.erase_entry(&mut directory, &entry)?;
+                directory = directory.read_again()?;
             }
-            if entry.has_usable_name() {
-                survey.note("a name that is there twice");
-            } else {
-                survey.note("a name that cannot be one");
-            }
-            let others = |candidate: &str| {
-                directory.entries.iter().any(|other| other.short_slot != spot.slot && other.matches(candidate))
-            };
-            let new_name = name::another(&entry.name, others).ok_or(TOO_DAMAGED)?;
-            survey.renamed.1 += 1;
-            if survey.renamed.0.len() < MOST_NAMED {
-                survey.renamed.0.push((spot.folder, new_name.clone()));
-            }
-            let slots = dir::slots_for(&new_name);
-            if self.make_room(survey, &mut directory, slots)?.is_none() {
-                continue;
-            }
-            // Both names lead to it until the old one is gone, as in any renaming.
-            let mut carried = [0; SLOT_SIZE];
-            carried.copy_from_slice(directory.slot(spot.slot));
-            let (attributes, cluster) = (entry.attributes, entry.first_cluster);
-            self.add_entry(&mut directory, &new_name, attributes, cluster, Some(&carried))?;
-            self.settle_step()?;
-            self.erase_entry(&mut directory, &entry)?;
         }
         Ok(())
     }
 
     // --- Where something is ---------------------------------------------------
 
-    /// The path of an entry, as it is after the repair. `None` if it is too long to be
-    /// of use.
-    pub(super) fn path_of(&mut self, survey: &Survey, spot: Spot) -> Result<Option<String>, FsError> {
-        let name = self.entry_at(survey, spot)?.map(|(_, entry)| entry.name);
-        Ok(match (self.path_of_folder(survey, spot.folder)?, name) {
-            (Some(folder), Some(name)) => Some(path::join(&folder, &name)),
-            _ => None,
+    /// The folder that begins at `folder`, which is loaded if it is not the one that is
+    /// open. What comes one after the other is mostly in one folder.
+    fn open_folder<'o>(
+        &mut self,
+        survey: &Survey,
+        open: &'o mut Open,
+        folder: u32,
+    ) -> Result<&'o mut Directory, FsError> {
+        if open.0.as_ref().is_none_or(|directory| directory.clusters[0] != folder) {
+            open.0 = None;
+        }
+        Ok(match &mut open.0 {
+            Some(directory) => directory,
+            closed => closed.insert(self.view(survey, folder)?),
         })
     }
 
-    pub(super) fn path_of_folder(&mut self, survey: &Survey, folder: u32) -> Result<Option<String>, FsError> {
-        let mut names = Vec::new();
+    /// The path of an entry, as it is after the repair, if there is one that is of use.
+    pub(super) fn path_of(&mut self, survey: &Survey, ways: &mut Ways, spot: Spot) -> Result<Option<String>, FsError> {
+        let directory = self.open_folder(survey, &mut ways.open, spot.folder)?;
+        let name = directory.entry_in(spot.slot).map(|entry| survey.new_name(spot.folder, entry));
+        match name {
+            Some(name) => self.path_in(survey, ways, spot.folder, Some(&name)),
+            None => Ok(None),
+        }
+    }
+
+    /// The path of a folder, or of what has this name in it. `None` if nobody can say, or if
+    /// it is too long to be of use.
+    pub(super) fn path_in(
+        &mut self,
+        survey: &Survey,
+        ways: &mut Ways,
+        folder: u32,
+        name: Option<&str>,
+    ) -> Result<Option<String>, FsError> {
+        let mut names: Vec<String> = name.map(String::from).into_iter().collect();
         let mut at = folder;
         while at != self.geometry.root_cluster {
-            if names.len() == MOST_NAMED {
-                return Ok(None);
+            if !ways.known.contains_key(&at) {
+                if ways.known.len() == MOST_WAYS {
+                    return Ok(None);
+                }
+                let way = self.way_to(survey, at)?;
+                ways.known.insert(at, way);
             }
-            let parent = match survey.parents.get(&at) {
-                Some(&parent) => parent,
-                None => match dir::links(&self.view(survey, at)?.raw).1 {
-                    Some(0) | None => self.geometry.root_cluster,
-                    Some(parent) => parent,
-                },
-            };
-            if parent == RECOVERED {
-                let number = survey.strays.iter().position(|&stray| stray == at).unwrap_or(0);
-                names.push(stray_name(number));
-                names.push(survey.recovered.clone());
-                break;
-            }
-            let directory = self.view(survey, parent)?;
-            let Some(entry) = directory.entries.iter().find(|entry| entry.is_dir() && entry.first_cluster == at) else {
+            let Some(Some((parent, name))) = ways.known.get(&at).filter(|_| names.len() < MOST_NAMED) else {
                 return Ok(None);
             };
-            names.push(entry.name.clone());
-            at = parent;
+            names.push(name.clone());
+            at = *parent;
         }
-        let folder = names.iter().rev().fold(String::from(path::ROOT), |path, name| path::join(&path, name));
-        Ok(Some(folder))
+        let path = names.iter().rev().fold(String::from(path::ROOT), |path, name| path::join(&path, name));
+        Ok(Some(path).filter(|path| path.len() <= MOST_PATH_BYTES))
+    }
+
+    /// The folder a folder is in, and what it is called there.
+    fn way_to(&mut self, survey: &Survey, folder: u32) -> Result<Option<(u32, String)>, FsError> {
+        let root = self.geometry.root_cluster;
+        if folder == RECOVERED {
+            return Ok(Some((root, survey.recovered.clone())));
+        }
+        let parent = match survey.parents.get(&folder) {
+            Some(&parent) => parent,
+            None => {
+                let mut sector = [0; SECTOR_SIZE];
+                self.read_bytes(self.geometry.cluster_offset(folder), &mut sector)?;
+                dir::links(&sector).1.filter(|&parent| parent != 0).unwrap_or(root)
+            }
+        };
+        if parent == RECOVERED {
+            let number = survey.strays.iter().position(|&stray| stray == folder).unwrap_or(0);
+            return Ok(Some((RECOVERED, stray_name(number))));
+        }
+        let directory = self.view(survey, parent)?;
+        // What the folder above says of its own place can still be wrong.
+        let is_it = |entry: &&DirEntry| entry.is_dir() && !entry.is_dot() && entry.first_cluster == folder;
+        let entry = directory.entries.iter().find(is_it);
+        Ok(entry.map(|entry| (parent, survey.new_name(parent, entry))))
     }
 }
 
+/// The names in a folder, each with how many entries have it: two are the same if one
+/// path leads to both.
+struct Names {
+    /// The names that are shown.
+    names: BTreeMap<String, u32>,
+    /// The short ones, as they are on the disk, and as a path can have them.
+    short: BTreeMap<[u8; 11], u32>,
+    aliases: BTreeMap<String, u32>,
+}
+
+impl Names {
+    fn of(directory: &Directory) -> Self {
+        let mut all = Self { names: BTreeMap::new(), short: BTreeMap::new(), aliases: BTreeMap::new() };
+        for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
+            *all.names.entry(name::folded(&entry.name)).or_default() += 1;
+            *all.short.entry(entry.short_name).or_default() += 1;
+            *all.aliases.entry(Self::alias(entry)).or_default() += 1;
+        }
+        all
+    }
+
+    fn alias(entry: &DirEntry) -> String {
+        name::folded(&name::short_name_to_string(&entry.short_name, 0))
+    }
+
+    /// Whether the entry cannot keep its name, provided that another one with the same
+    /// comes first.
+    fn is_wrong(&self, entry: &DirEntry) -> bool {
+        let is_double = self.names.get(&name::folded(&entry.name)).is_some_and(|&count| count > 1)
+            || self.short.get(&entry.short_name).is_some_and(|&count| count > 1);
+        is_double || !entry.has_usable_name()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        let name = name::folded(name);
+        [&self.names, &self.aliases].iter().any(|names| names.get(&name).is_some_and(|&count| count > 0))
+    }
+
+    fn add(&mut self, name: &str) {
+        *self.names.entry(name::folded(name)).or_default() += 1;
+    }
+
+    fn remove(&mut self, entry: &DirEntry) {
+        let counts = [
+            self.names.get_mut(&name::folded(&entry.name)),
+            self.short.get_mut(&entry.short_name),
+            self.aliases.get_mut(&Self::alias(entry)),
+        ];
+        for count in counts.into_iter().flatten() {
+            *count -= 1;
+        }
+    }
+}
+
+/// A folder that is kept for the next one who wants to see it.
+#[derive(Default)]
+pub(super) struct Open(Option<Directory>);
+
+/// What was found out for the paths of the report.
+#[derive(Default)]
+pub(super) struct Ways {
+    open: Open,
+    /// Of each folder which one it is in, by their first clusters, and its name there.
+    known: BTreeMap<u32, Option<(u32, String)>>,
+}
+
 impl Directory {
+    /// The entry whose short slot this is.
+    pub(super) fn entry_in(&self, slot: usize) -> Option<&DirEntry> {
+        let place = self.entries.binary_search_by_key(&slot, |entry| entry.short_slot).ok()?;
+        Some(&self.entries[place])
+    }
+
+    /// Clears everything behind the last entry.
+    pub(super) fn clear_behind(&mut self) {
+        self.raw[self.end_slot * SLOT_SIZE..].fill(0);
+    }
+
+    /// Clears the slots of some entries, with their long names.
+    fn clear(&mut self, is_gone: impl Fn(&DirEntry) -> bool) {
+        for entry in self.entries.iter().filter(|entry| is_gone(entry)) {
+            for slot in entry.first_slot..=entry.short_slot {
+                self.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
+            }
+        }
+    }
+
     fn name_of(&self, folder: u32, entry: &DirEntry) -> Name {
-        let made = dir::made(self.slot(entry.short_slot));
-        Name { spot: Spot { folder, slot: entry.short_slot }, cluster: entry.first_cluster, size: entry.size, made }
+        let age = (dir::made(self.slot(entry.short_slot)), entry.has_lost_its_name());
+        Name { spot: Spot { folder, slot: entry.short_slot }, cluster: entry.first_cluster, size: entry.size, age }
     }
 
     /// The short slots of the entries whose name cannot be one, or is there already.

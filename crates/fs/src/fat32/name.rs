@@ -159,6 +159,12 @@ pub fn folded(name: &str) -> String {
     name.chars().flat_map(char::to_lowercase).collect()
 }
 
+/// Whether no system gives this long name to something. Others allow one character more than
+/// this one does, and can open what has it.
+pub fn is_impossible(name: &str) -> bool {
+    name.split('\u{7F}').any(has_forbidden) || ["", ".", ".."].contains(&name)
+}
+
 /// The name for something that cannot have the one it has: the same as far as that can
 /// be, with a number if something else has it.
 pub fn another(name: &str, is_taken: impl Fn(&str) -> bool) -> Option<String> {

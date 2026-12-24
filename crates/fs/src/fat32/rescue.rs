@@ -190,13 +190,27 @@ impl<D: BlockDevice> Fat32<D> {
         }
     }
 
-    /// Looks for a FAT other than the first that leads to `wanted` files and
-    /// folders at least and that nothing speaks against, and puts it in the
-    /// place of the others. Returns what the walk has found with it. If there
-    /// is none everything stays as it is, on the disk and here, and the error
-    /// is how many files and folders one of them leads to that has something
-    /// against it, but no damage.
+    /// Looks for a FAT as [`Self::find_other_table`] does, and puts it in the
+    /// place of the others.
     pub(super) fn use_other_table(&mut self, wanted: u32) -> Result<(Walk, Rescue), u32> {
+        let walk = self.find_other_table(wanted)?;
+        // The hints were made with the FAT that is damaged, or go with it.
+        self.free_clusters = None;
+        self.next_free = 2;
+        self.was_dirty = true;
+        self.trusted = false;
+        self.lost_fat = true;
+        let put_back = self.put_table_back();
+        Ok((walk, Rescue { boot_sector: false, fat: true, not_put_back: put_back.err() }))
+    }
+
+    /// Looks for a FAT other than the first that leads to `wanted` files and
+    /// folders at least and that nothing speaks against. Returns what the walk
+    /// has found with it, and it is the one that is read from now on. If there
+    /// is none everything stays as it is, and the error is how many files and
+    /// folders one of them leads to that has something against it, but no damage.
+    /// Nothing is written but what was changed before.
+    pub(super) fn find_other_table(&mut self, wanted: u32) -> Result<Walk, u32> {
         // Where one FAT counts nobody has kept the others, and changes that are
         // not on the disk yet belong in every copy.
         if self.geometry.active_fat.is_some() || self.fat.flush(&mut self.device).is_err() {
@@ -215,15 +229,7 @@ impl<D: BlockDevice> Fat32<D> {
                 }
                 continue;
             }
-            // The hints were made with the FAT that is damaged, or go with it.
-            self.free_clusters = None;
-            self.next_free = 2;
-            self.was_dirty = true;
-            self.trusted = false;
-            self.lost_fat = true;
-            let put_back = self.put_table_back();
-            let rescue = Rescue { boot_sector: false, fat: true, not_put_back: put_back.err() };
-            return Ok((walk, rescue));
+            return Ok(walk);
         }
         self.read_table(None);
         Err(most)

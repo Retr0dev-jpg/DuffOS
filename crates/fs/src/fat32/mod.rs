@@ -549,7 +549,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn allocate(&mut self, previous: Option<u32>) -> Result<u32, FsError> {
         let cluster = self
             .fat
-            .find_free(&mut self.device, self.next_free, |_| true)?
+            .find_free(&mut self.device, self.next_free)?
             .ok_or(FsError::NoSpace)?;
         self.fat.mark_end(&mut self.device, cluster)?;
         if let Some(previous) = previous {
@@ -844,21 +844,25 @@ impl<D: BlockDevice> Fat32<D> {
         slots: &[[u8; SLOT_SIZE]],
         position: usize,
     ) -> Result<(), FsError> {
-        for (index, slot) in slots.iter().enumerate() {
-            directory.slot_mut(position + index).copy_from_slice(slot);
-        }
         let end = position + slots.len();
-        let mut changed = position..end;
         if end > directory.end_slot {
-            // The entry went past the old end of the folder. Whatever follows
-            // it was never initialized, so it needs a fresh end marker.
-            if end < directory.slot_count() {
+            // The entry goes past the old end of the folder. Whatever follows
+            // it was never initialized, so it needs a fresh end marker. If that
+            // is in another sector it comes first: nobody would tell what is
+            // behind it from entries.
+            if end < directory.slot_count() && directory.raw[end * SLOT_SIZE] != dir::SLOT_END {
                 directory.raw[end * SLOT_SIZE] = dir::SLOT_END;
-                changed.end = end + 1;
+                if end.is_multiple_of(SECTOR_SIZE / SLOT_SIZE) {
+                    self.store_dir(directory, end..end + 1)?;
+                    self.device.flush()?;
+                }
             }
             directory.end_slot = end;
         }
-        self.store_dir(directory, changed)
+        for (index, slot) in slots.iter().enumerate() {
+            directory.slot_mut(position + index).copy_from_slice(slot);
+        }
+        self.store_dir(directory, position..end)
     }
 
     /// Makes the entry of a file lead to the contents of another one, whose
@@ -1359,7 +1363,8 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     fn sync(&mut self) -> Result<(), FsError> {
         self.fat.flush(&mut self.device)?;
-        if self.info_stale {
+        // Where nothing may be changed these hints are not either.
+        if self.info_stale && self.read_only.is_none() {
             if let Some(info_sector) = self.geometry.fs_info_sector {
                 let mut sector = [0u8; SECTOR_SIZE];
                 self.device.read(info_sector, &mut sector)?;

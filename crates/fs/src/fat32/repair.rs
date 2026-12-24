@@ -33,8 +33,9 @@
 //!
 //! 1. Clusters that are lost become chains of their own. Nothing leads to them yet.
 //! 2. The folder `/Recovered` is written, with all of them and with the report of what is
-//!    going to be done, into clusters that were free. One entry in the root folder makes
-//!    it a part of the volume, all at once.
+//!    going to be done, into clusters that were free, and the folders that were lost say
+//!    that they are in it. One entry in the root folder makes it a part of the volume, all
+//!    at once.
 //! 3. Folders and files are put in order one by one, by the same rules as before
 //!    ([`survey`](super::survey)): now nothing can be lost any more.
 //! 4. [`Fat32::check`] has to find nothing wrong. Only then the marks go.
@@ -51,9 +52,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::ops::ControlFlow;
 
-use super::check::{CheckReport, NOT_FINISHED};
+use super::check::{CheckReport, NOT_FINISHED, TABLES_DISAGREE};
 use super::dir::{self, SLOT_SIZE};
-use super::survey::{Spot, Spots, Survey};
+use super::survey::{ITSELF, MOST_NAMED, RECOVERED, Spot, Spots, Survey, Ways};
 use super::table::{ClusterSet, Link};
 use super::{Directory, Fat32, name};
 use crate::block::{BlockDevice, SECTOR_SIZE};
@@ -148,6 +149,9 @@ struct Plan {
     table: Option<u32>,
     /// Free clusters that are not needed.
     spare: u64,
+    /// Whether there is a place in the root folder for one more, which only has the
+    /// report.
+    can_report: bool,
 }
 
 impl<D: BlockDevice> Fat32<D> {
@@ -160,22 +164,35 @@ impl<D: BlockDevice> Fat32<D> {
     /// Looks whether something is wrong with the volume, and what [`Self::repair`] would
     /// do about it. Nothing is written. `say` is told how far it is, in thousandths.
     pub fn look(&mut self, say: &mut dyn FnMut(u32)) -> Result<Repair, FsError> {
+        let before = self.geometry.active_fat;
+        let result = self.look_through(say);
+        self.read_table(before);
+        say(1000);
+        result
+    }
+
+    fn look_through(&mut self, say: &mut dyn FnMut(u32)) -> Result<Repair, FsError> {
         self.fat.flush(&mut self.device)?;
-        let walk = self.walk(&mut Progress::new(&mut |_| {}))?;
+        let mut walk = self.walk(&mut Progress::new(&mut |_| {}))?;
+        let before = self.geometry.active_fat;
+        match walk.wants().map(|entries| self.find_other_table(entries)) {
+            // The check takes that one, and nothing is lost.
+            Some(Ok(other)) if !self.in_repair => {
+                let damage = walk.report.damage.or(Some(TABLES_DISAGREE));
+                return Ok(Repair { damage, ..Repair::of_a_sound_volume(&other.report) });
+            }
+            Some(Ok(_)) => self.read_table(before),
+            Some(Err(entries)) => walk.judge(entries),
+            None => {}
+        }
         let Some(damage) = walk.report.damage.or(self.in_repair.then_some(NOT_FINISHED)) else {
-            say(1000);
             return Ok(Repair::of_a_sound_volume(&walk.report));
         };
         drop(walk);
         say(300);
-        let before = self.geometry.active_fat;
-        let result = self.plan().and_then(|mut plan| {
-            say(900);
-            self.describe(&mut plan, damage)
-        });
-        self.read_table(before);
-        say(1000);
-        result
+        let mut plan = self.plan()?;
+        say(900);
+        self.describe(&mut plan, damage)
     }
 
     /// Puts a volume in order in which [`Self::check`] has found `damage`, as far as that
@@ -183,10 +200,10 @@ impl<D: BlockDevice> Fat32<D> {
     /// `say` is told how far it is, in thousandths.
     ///
     /// After an error nothing can be changed on the volume any more, but for the mark that it
-    /// needs a check. The error says why nothing
-    /// was repaired: the disk could not read something, there is no room for what has to
-    /// be made anew, or too much is damaged. Only if the disk stops taking writes in the
-    /// middle is a part of it done; then the volume says that a repair is under way.
+    /// needs a check. The error says why nothing was repaired: the disk could not read
+    /// something, there is no room for what has to be made anew, or not enough memory, or
+    /// too much is damaged. Only if the disk stops taking writes in the middle is a part of
+    /// it done; then the volume says that a repair is under way.
     pub fn repair(
         &mut self,
         damage: &'static str,
@@ -195,6 +212,7 @@ impl<D: BlockDevice> Fat32<D> {
     ) -> Result<Repair, FsError> {
         self.read_only = None;
         let result = self.put_in_order(damage, write_report, say);
+        self.fat.forget_ahead();
         if result.is_err() {
             self.read_only = Some("the volume needs a check");
             self.has_seen_damage = true;
@@ -225,9 +243,9 @@ impl<D: BlockDevice> Fat32<D> {
         self.write_state()?;
         self.device.flush()?;
         let may_copy = plan.may_copy;
-        self.recover(plan, &mut repair, write_report)?;
+        let recovered_at = self.recover(plan, &mut repair, write_report)?;
         say(600);
-        self.survey(true, may_copy)?;
+        self.put_in_place(may_copy, recovered_at)?;
         self.settle_step()?;
         say(900);
 
@@ -272,7 +290,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn plan_with_table(&mut self, table: Option<u32>) -> Result<Plan, FsError> {
         self.read_table(table);
         for may_copy in [true, false] {
-            let mut survey = self.survey(false, may_copy)?;
+            let mut survey = self.survey(may_copy)?;
             let lost = self.lost_chains(&mut survey)?;
             let count = survey.strays.len() + lost.pieces.len();
             if count > MOST_RECOVERED || lost.pieces.len() > MOST_NUMBERED {
@@ -287,18 +305,31 @@ impl<D: BlockDevice> Fat32<D> {
                 survey.needs += self.clusters_of(folder_bytes(count));
                 *survey.wanted.entry(self.geometry.root_cluster).or_default() += SLOTS_IN_ROOT;
             }
-            for (&folder, &slots) in &survey.wanted.clone() {
-                // All that is entered into a folder finds place one behind the other there,
-                // or behind what the folder has now.
-                let directory = self.view(&survey, folder)?;
-                let has_room = directory.find_free_run(slots, 2).is_some();
-                survey.needs += if has_room { 0 } else { self.clusters_of(slots * SLOT_SIZE) };
+            for (folder, slots) in survey.wanted.clone() {
+                survey.needs += self.clusters_for_slots(&survey, folder, slots)?.ok_or(FsError::NoSpace)?;
             }
-            if let Some(spare) = free.checked_sub(survey.needs) {
-                return Ok(Plan { survey, lost, may_copy, table, spare });
-            }
+            let Some(spare) = free.checked_sub(survey.needs) else {
+                continue;
+            };
+            let root = self.geometry.root_cluster;
+            let slots = survey.wanted.get(&root).copied().unwrap_or(0) + SLOTS_IN_ROOT;
+            let can_report = self.clusters_for_slots(&survey, root, slots)?.is_some();
+            return Ok(Plan { survey, lost, may_copy, table, spare, can_report });
         }
         Err(FsError::NoSpace)
+    }
+
+    /// How many clusters a folder needs for so many new slots. All that is entered into it
+    /// finds place one behind the other there, or behind what the folder has now. `None`
+    /// if a folder cannot be as large as that.
+    fn clusters_for_slots(&mut self, survey: &Survey, folder: u32, slots: usize) -> Result<Option<u64>, FsError> {
+        let directory = self.view(survey, folder)?;
+        if directory.find_free_run(slots, 2).is_some() {
+            return Ok(Some(0));
+        }
+        let more = self.clusters_of(slots * SLOT_SIZE);
+        let bytes = directory.raw.len() as u64 + more * self.geometry.cluster_bytes() as u64;
+        Ok((bytes <= (dir::MAX_SLOTS * SLOT_SIZE) as u64).then_some(more))
     }
 
     fn clusters_of(&self, bytes: usize) -> u64 {
@@ -366,16 +397,16 @@ impl<D: BlockDevice> Fat32<D> {
                 continue;
             }
             if link == Link::End && self.fat.is_draft(&mut self.device, piece.last)? {
-                lost.drafts.push(first);
+                push(&mut lost.drafts, first)?;
                 return Ok(());
             }
             if link != Link::End {
-                lost.ends.push(piece.last);
+                push(&mut lost.ends, piece.last)?;
             }
             let is_one_more = lost.pieces.len() < MOST_PIECES;
             match lost.pieces.last_mut() {
                 Some(rest) if !is_one_more && piece.clusters <= most - rest.clusters => {
-                    lost.joints.push((rest.last, piece.first));
+                    push(&mut lost.joints, (rest.last, piece.first))?;
                     (rest.last, rest.clusters) = (piece.last, rest.clusters + piece.clusters);
                 }
                 _ => lost.pieces.push(piece),
@@ -394,7 +425,7 @@ impl<D: BlockDevice> Fat32<D> {
     fn describe(&mut self, plan: &mut Plan, damage: &'static str) -> Result<Repair, FsError> {
         let survey = &mut plan.survey;
         let root = self.view(survey, self.geometry.root_cluster)?;
-        let is_taken = |name: &str| root.find(name).is_some();
+        let is_taken = |name: &str| root.find(name).is_some() || survey.new_in_root.contains(&name::folded(name));
         survey.recovered = name::with_number(RECOVERED_NAME, is_taken).ok_or(FsError::NoSpace)?;
         let survey = &plan.survey;
         let folder = path::join(path::ROOT, &survey.recovered);
@@ -404,32 +435,32 @@ impl<D: BlockDevice> Fat32<D> {
         for name in strays.chain((0..plan.lost.pieces.len()).map(piece_name)) {
             recovered.push(Some(path::join(&folder, &name)));
         }
+        let mut ways = Ways::default();
         let mut renamed = Paths::default();
-        for (folder, name) in &survey.renamed.0 {
-            renamed.push(self.path_of_folder(survey, *folder)?.map(|folder| path::join(&folder, name)));
+        for &spot in survey.renamed.keys().take(MOST_NAMED) {
+            renamed.push(self.path_of(survey, &mut ways, spot)?);
         }
-        renamed.count = survey.renamed.1;
+        renamed.count = survey.renamed.len() as u32;
         Ok(Repair {
             files: survey.files + plan.lost.pieces.len() as u32,
             folders: survey.folder_count + u32::from(recovered.count > 0),
             damage: Some(damage),
             was_cut_off: self.in_repair,
-            shortened: self.paths_of(survey, &survey.shortened)?,
-            lost: self.paths_of(survey, &survey.lost)?,
-            copied: self.paths_of(survey, &survey.copied)?,
+            shortened: self.paths_of(survey, &mut ways, &survey.shortened)?,
+            lost: self.paths_of(survey, &mut ways, &survey.lost)?,
+            copied: self.paths_of(survey, &mut ways, &survey.copied)?,
             folder: (recovered.count > 0).then_some(folder),
             recovered,
             renamed,
         })
     }
 
-    fn paths_of(&mut self, survey: &Survey, spots: &Spots) -> Result<Paths, FsError> {
+    fn paths_of(&mut self, survey: &Survey, ways: &mut Ways, spots: &Spots) -> Result<Paths, FsError> {
         let mut paths = Paths::default();
         for &spot in &spots.first {
-            // The first slot stands for the folder itself.
             paths.push(match spot {
-                Spot { folder, slot: 0 } => self.path_of_folder(survey, folder)?,
-                spot => self.path_of(survey, spot)?,
+                Spot { folder, slot: ITSELF } => self.path_in(survey, ways, folder, None)?,
+                spot => self.path_of(survey, ways, spot)?,
             });
         }
         paths.count = spots.count;
@@ -438,14 +469,15 @@ impl<D: BlockDevice> Fat32<D> {
 
     // --- What was lost ----------------------------------------------------------
 
-    /// Gives everything that is lost a place in a new folder, with the report.
+    /// Gives everything that is lost a place in a new folder, with the report. Returns the
+    /// first cluster of that, or [`RECOVERED`] if there is nothing to go into it.
     fn recover(
         &mut self,
         plan: Plan,
         repair: &mut Repair,
         write_report: &dyn Fn(&Repair) -> String,
-    ) -> Result<(), FsError> {
-        let Plan { mut survey, lost, spare, .. } = plan;
+    ) -> Result<u32, FsError> {
+        let Plan { mut survey, lost, spare, can_report, .. } = plan;
         for first in lost.drafts {
             self.free_chain(first)?;
         }
@@ -465,11 +497,12 @@ impl<D: BlockDevice> Fat32<D> {
         if count == 0 {
             room += self.clusters_of(folder_bytes(0)) + self.clusters_of(SLOTS_IN_ROOT * SLOT_SIZE);
         }
-        let has_room = room <= spare && !report.is_empty() && repair.has_changed_something();
+        let has_room = room <= spare && (count > 0 || can_report);
+        let has_room = has_room && !report.is_empty() && repair.has_changed_something();
         if !has_room {
             repair.folder = folder;
             if count == 0 {
-                return Ok(());
+                return Ok(RECOVERED);
             }
         }
 
@@ -515,13 +548,22 @@ impl<D: BlockDevice> Fat32<D> {
         }
         slots.truncate((2 + 2 * entries.len()) * SLOT_SIZE);
         ends.push(self.write_draft(&mut survey, first, &slots)?);
+        for &stray in &survey.strays {
+            // Whatever happens from here on, it says where it is.
+            let mut sector = [0; SECTOR_SIZE];
+            self.read_bytes(self.geometry.cluster_offset(stray), &mut sector)?;
+            if let (Some(_), Some(_)) = dir::links(&sector) {
+                dir::set_links(&mut sector, stray, first, now);
+                self.write_bytes(self.geometry.cluster_offset(stray), &sector)?;
+            }
+        }
         self.settle_step()?;
         self.enter_recovered(&mut survey, first)?;
         self.settle_step()?;
         for last in ends {
             self.fat.mark_end(&mut self.device, last)?;
         }
-        Ok(())
+        Ok(first)
     }
 
     /// Writes something into free clusters, the first of which has been taken. Nothing
@@ -545,9 +587,16 @@ impl<D: BlockDevice> Fat32<D> {
         Ok(clusters.last().copied().unwrap_or(first))
     }
 
-    /// Makes the root folder lead to the new one, with one write of one sector.
+    /// Makes the root folder lead to the new one, all at once: the last write that it takes
+    /// is one of one sector.
     fn enter_recovered(&mut self, survey: &mut Survey, first: u32) -> Result<(), FsError> {
         let mut root = self.view(survey, self.geometry.root_cluster)?;
+        // What is left behind the end of the folder leads to nothing that is lost. It goes
+        // first: with the new entry the end moves.
+        let before = root.raw.clone();
+        root.clear_behind();
+        self.store_changes(&root, &before)?;
+        self.settle_step()?;
         let taken: BTreeSet<[u8; 11]> = root.entries.iter().map(|entry| entry.short_name).collect();
         let is_taken = |short: &[u8; 11]| taken.contains(short);
         let short = name::generate_short_name(&survey.recovered, is_taken).ok_or(FsError::NoSpace)?;
@@ -559,8 +608,26 @@ impl<D: BlockDevice> Fat32<D> {
                 None => self.grow_folder(survey, &mut root)?,
             }
         };
-        self.put_slots(&mut root, &slots, place)
+        let gap = root.end_slot..place;
+        self.put_slots(&mut root, &slots, place)?;
+        if !gap.is_empty() {
+            // There was no room for all of it up to the end of a sector. The folder ends
+            // where that begins, until this says that something follows.
+            self.settle_step()?;
+            for slot in gap.clone() {
+                root.raw[slot * SLOT_SIZE] = dir::SLOT_DELETED;
+            }
+            self.store_dir(&root, gap)?;
+        }
+        Ok(())
     }
+}
+
+/// Adds something to a list that can become long.
+fn push<T>(list: &mut Vec<T>, item: T) -> Result<(), FsError> {
+    list.try_reserve(1).map_err(|_| FsError::NoMemory)?;
+    list.push(item);
+    Ok(())
 }
 
 /// How many bytes the folder with so many things in it and a report has.

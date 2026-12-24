@@ -81,14 +81,19 @@ impl DirEntry {
     /// Whether the entry has a name that it can be found by, and that other systems do
     /// not take for damage. What bytes above ASCII mean nobody knows here.
     pub fn has_usable_name(&self) -> bool {
-        let is_usable = |&byte: &u8| byte > b' ' && byte != 0x7F && !br#""*+,./:;<=>?[\]|"#.contains(&byte);
-        let short = &self.short_name;
-        let parts = [&short[..8], &short[8..]].map(|part| part.trim_ascii_end());
-        let has_short = (is_usable(&short[0]) || short[0] == 0x05) && parts.iter().all(|part| part.iter().skip(1).all(is_usable))
-            && parts[1].first().is_none_or(is_usable);
-        // Other systems have long names that this one does not give, and can open them.
+        // Blanks are allowed anywhere but in front, and there are systems that have used them.
+        let is_usable = |&byte: &u8| byte >= b' ' && byte != 0x7F && !br#""*+,./:;<=>?[\]|"#.contains(&byte);
+        let (first, others) = (self.short_name[0], &self.short_name[1..]);
+        let has_short = first == 0x05 || first != b' ' && is_usable(&first);
         let is_long = self.first_slot < self.short_slot;
-        has_short && !(is_long && (name::has_forbidden(&self.name) || ["", ".", ".."].contains(&self.name.as_str())))
+        has_short && others.iter().all(is_usable) && !(is_long && name::is_impossible(&self.name))
+    }
+
+    /// Whether the short name is one that was made for a long one, and there is no long
+    /// one. A power cut leaves that where an entry goes into two sectors and the disk has
+    /// written the second one only.
+    pub fn has_lost_its_name(&self) -> bool {
+        self.first_slot == self.short_slot && self.short_name.contains(&b'~')
     }
 
     /// Whether `name` names this entry, by its long name or its 8.3 alias.

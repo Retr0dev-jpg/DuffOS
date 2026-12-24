@@ -254,10 +254,26 @@ fn put_right(image: Vec<u8>) -> (Option<Repair>, Volume) {
     let after = Volume::new(unmount(volume));
     check(&after.image, Strictness::Clean);
     is_in_order_for_others(&after.image).unwrap();
-    if repair.is_some() {
+    if let Some(repair) = &repair {
+        has_what_it_says(repair, &after.tree()).unwrap();
         assert!(before.in_use().is_subset(&after.in_use()), "something that was in use is thrown away");
     }
     (repair, after)
+}
+
+/// Whether everything that a repair has said is there by the path that it has said, and
+/// whether no two things have the same one.
+fn has_what_it_says(repair: &Repair, tree: &Tree) -> Result<(), String> {
+    for paths in [&repair.shortened, &repair.lost, &repair.copied, &repair.recovered, &repair.renamed] {
+        let is_there = |path: &&String| *path == "/" || tree.contains_key(&path.to_lowercase());
+        if let Some(path) = paths.first.iter().find(|path| !is_there(path)) {
+            return Err(format!("{path} is not there, but {:?}", tree.keys()));
+        }
+        if paths.first.iter().collect::<BTreeSet<_>>().len() != paths.first.len() {
+            return Err(format!("something is named twice: {paths:?}"));
+        }
+    }
+    Ok(())
 }
 
 fn paths(paths: &duffos_fs::duff::Paths) -> Vec<&str> {
@@ -458,6 +474,41 @@ fn a_folder_that_is_gone_is_made_again_and_what_was_in_it_is_found() {
         assert_eq!(tree.contains_key("/home/pictures"), is_there, "{first}");
         assert_eq!(paths(&repair.lost), if is_there { vec![folder] } else { vec![] });
     }
+}
+
+#[test]
+fn two_lost_folders_that_say_they_are_in_each_other() {
+    let mut volume = Volume::sample().marked();
+    let folders = ["/Home/Documents", "/Home/Pictures"];
+    let [documents, pictures] = folders.map(|path| volume.first(path));
+    assert!(documents < pictures);
+    volume.set_size("/Home/Documents/plan.txt", 50_000);
+    folders.iter().for_each(|path| volume.set_first(path, 0));
+    for (folder, parent) in [(documents, pictures), (pictures, documents)] {
+        volume.cluster(folder)[58..60].copy_from_slice(&(parent as u16).to_le_bytes());
+    }
+    let mut slots = volume.slots(pictures);
+    slots.push(slot(b"PAPERS     ", 0x10, documents, 0));
+    volume.fill_folder(pictures, &slots);
+    let (repair, after) = put_right(volume.image);
+    let repair = repair.unwrap();
+    // The first one that is found gets a place of its own, and that is where it stays.
+    assert_eq!(paths(&repair.recovered), ["/Recovered/folder-0001", "/Recovered/folder-0002"]);
+    assert_eq!(paths(&repair.shortened), ["/Recovered/folder-0001/plan.txt"]);
+    let tree = after.tree();
+    assert!(tree.contains_key("/recovered/folder-0002/rome in the spring/picture 3.png"));
+    assert!(!tree.contains_key("/recovered/folder-0002/papers"));
+}
+
+#[test]
+fn a_folder_that_says_it_is_in_one_of_its_own() {
+    let mut volume = Volume::sample().marked();
+    let [above, below] = ["/Home/Pictures", "/Home/Pictures/Rome in the spring"].map(|path| volume.first(path));
+    volume.cluster(above)[58..60].copy_from_slice(&(below as u16).to_le_bytes());
+    let picture = "/Home/Pictures/Rome in the spring/picture 3.png";
+    volume.set_size(picture, 5_000);
+    let (repair, _) = put_right(volume.image);
+    assert_eq!(paths(&repair.unwrap().shortened), [picture]);
 }
 
 /// What is wrong with the first sector of a folder, and how it gets so.
@@ -693,6 +744,280 @@ fn larger_sectors_and_clusters() {
     }
 }
 
+impl Volume {
+    /// Puts slots into a folder of one cluster, and gives it the clusters it needs.
+    fn fill_folder(&mut self, first: u32, slots: &[[u8; 32]]) {
+        let limit = self.cluster_limit();
+        let mut free = (2..limit).filter(|&cluster| self.link(cluster) == 0).collect::<Vec<_>>().into_iter();
+        let mut at = first;
+        let raw = slots.concat();
+        for (index, part) in raw.chunks(self.cluster_bytes).enumerate() {
+            if index > 0 {
+                let next = free.next().unwrap();
+                self.set_link(at, next);
+                at = next;
+            }
+            let cluster = self.cluster(at);
+            cluster.fill(0);
+            cluster[..part.len()].copy_from_slice(part);
+        }
+        self.set_link(at, END);
+    }
+
+    /// The slots of a folder that are in use.
+    fn slots(&mut self, first: u32) -> Vec<[u8; 32]> {
+        let clusters = self.chain_from(first);
+        let raw: Vec<u8> = clusters.into_iter().flat_map(|cluster| self.cluster(cluster).to_vec()).collect();
+        raw.as_chunks::<32>().0.iter().take_while(|slot| slot[0] != 0).copied().collect()
+    }
+}
+
+/// A short entry.
+fn slot(name: &[u8; 11], attributes: u8, first: u32, size: u32) -> [u8; 32] {
+    let mut slot = [0; 32];
+    slot[..11].copy_from_slice(name);
+    slot[11] = attributes;
+    slot[20..22].copy_from_slice(&((first >> 16) as u16).to_le_bytes());
+    slot[26..28].copy_from_slice(&(first as u16).to_le_bytes());
+    slot[28..].copy_from_slice(&size.to_le_bytes());
+    slot
+}
+
+/// The entry of an empty file with a long name of up to 13 letters.
+fn with_long_name(name: &str, short: &[u8; 11]) -> [[u8; 32]; 2] {
+    let mut units: Vec<u16> = name.encode_utf16().chain([0]).collect();
+    units.resize(13, 0xFFFF);
+    let units: Vec<u8> = units.into_iter().flat_map(u16::to_le_bytes).collect();
+    let mut long = [0; 32];
+    (long[0], long[11]) = (0x41, 0x0F);
+    long[13] = short.iter().fold(0u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
+    long[1..11].copy_from_slice(&units[..10]);
+    long[14..26].copy_from_slice(&units[10..22]);
+    long[28..].copy_from_slice(&units[22..]);
+    [long, slot(short, 0x20, 0, 0)]
+}
+
+fn numbered(letter: char, number: usize) -> [u8; 11] {
+    format!("{letter}{number:07}   ").into_bytes().try_into().unwrap()
+}
+
+/// Repairs a volume that has too much on it for the other checks, and looks through it
+/// again. Returns the disk as well.
+fn repair_large(image: Vec<u8>) -> (Result<Repair, FsError>, Failing) {
+    let disk = Failing::new(image);
+    let (mut volume, _) = Fat32::open(disk.clone(), clock).unwrap();
+    let damage = volume.check().unwrap().damage.unwrap();
+    let repair = volume.repair(damage, &report_text, &mut |_| {});
+    if repair.is_ok() {
+        let report = volume.check().unwrap();
+        assert_eq!((report.damage, report.reclaimed_clusters, report.second_names), (None, 0, 0));
+    }
+    (repair, disk)
+}
+
+#[test]
+fn more_folders_without_a_place_than_can_wait() {
+    // Nobody can go through them one after the other: the last folder of the root folder
+    // is looked at first, and while all others wait it has as many of its own.
+    let mut volume = Volume::new(format_small(90_000)).marked();
+    let folder = 80_000;
+    let gone = |letter, count: usize| (0..count).map(move |number| slot(&numbered(letter, number), 0x10, 0, 0));
+    let mut root: Vec<_> = gone('A', 35_000).collect();
+    root.push(slot(b"B          ", 0x10, folder, 0));
+    volume.fill_folder(2, &root);
+    volume.set_link(folder, END);
+    let links = [slot(b".          ", 0x10, folder, 0), slot(b"..         ", 0x10, 0, 0)];
+    volume.fill_folder(folder, &links.into_iter().chain(gone('C', 35_000)).collect::<Vec<_>>());
+    let (repair, _) = repair_large(volume.image);
+    let repair = repair.unwrap();
+    assert_eq!((repair.lost.count, repair.folders), (70_000, 70_002));
+}
+
+#[test]
+fn a_report_says_the_names_that_are_there() {
+    // Four files with one name, and one that has the first of the names for the others.
+    let mut volume = Volume::sample().marked();
+    let mut slots = volume.slots(2);
+    slots.extend([slot(b"SAME       ", 0x20, 0, 0); 4]);
+    slots.push(slot(b"SAME 2     ", 0x20, 0, 0));
+    volume.fill_folder(2, &slots);
+    volume.set_size("/Home/big.bin", 1 << 30);
+    let (repair, after) = put_right(volume.image);
+    assert_eq!(paths(&repair.unwrap().renamed), ["/SAME 3", "/SAME 4", "/SAME 5"]);
+    assert!(after.tree().contains_key("/same 2"));
+}
+
+#[test]
+fn a_name_that_is_gone_is_not_one_that_was_changed() {
+    // The power went while a file got its name in another spelling, and something else is
+    // damaged.
+    let mut volume = Volume::sample().marked();
+    let (_, short) = volume.entry("/hello.txt");
+    let same: [u8; 32] = volume.image[short..short + 32].try_into().unwrap();
+    let mut slots = volume.slots(2);
+    slots.push(same);
+    volume.fill_folder(2, &slots);
+    volume.set_size("/Home/big.bin", 1 << 30);
+    let (repair, after) = put_right(volume.image);
+    assert_eq!(repair.unwrap().renamed.count, 0);
+    assert!(!after.tree().contains_key("/hello 2.txt"));
+}
+
+#[test]
+fn names_that_other_systems_give() {
+    // A blank in a short name, also in front of the letters behind the dot, and a character
+    // in a long one that this system gives to nothing.
+    let mut volume = Volume::sample().marked();
+    let mut slots = volume.slots(2);
+    slots.push(slot(b"EA DATA  SF", 0x20, 0, 0));
+    slots.extend(with_long_name("a\u{7F}b.txt", b"A_B~1   TXT"));
+    volume.fill_folder(2, &slots);
+    let image = volume.image.clone();
+    let (repair, after) = put_right(volume.image);
+    assert_eq!(repair, None);
+    let tree = after.tree();
+    assert!(tree.contains_key("/ea data. sf") && tree.contains_key("/a\u{7F}b.txt"), "{:?}", tree.keys());
+    assert_eq!(Volume::new(image).in_use(), after.in_use());
+}
+
+#[test]
+fn empty_files_with_one_short_name() {
+    // They are two files if they have two names. A check takes one of them away only if
+    // nobody can tell them apart.
+    let mut volume = Volume::sample().marked();
+    let mut slots = volume.slots(2);
+    slots.extend(with_long_name("One.text", b"ONE~1   TEX"));
+    slots.extend(with_long_name("Another.text", b"ONE~1   TEX"));
+    slots.extend(with_long_name("spelling.text", b"SPELLI~1TEX"));
+    slots.extend(with_long_name("Spelling.text", b"SPELLI~2TEX"));
+    volume.fill_folder(2, &slots);
+    let (repair, after) = put_right(volume.image);
+    // The first two keep their names, and one of them gets another short one.
+    assert_eq!(paths(&repair.unwrap().renamed), ["/Spelling 2.text"]);
+    let names: Vec<_> = after.tree().into_values().map(|(name, _)| name).filter(|name| name.contains(".text")).collect();
+    assert_eq!(names, ["Another.text", "One.text", "Spelling 2.text", "spelling.text"]);
+}
+
+#[test]
+fn of_two_names_of_a_file_the_whole_one_stays() {
+    // The power went while the file got another name, and of the entry that goes into two
+    // sectors the first one was not written: what is left has the name that was made up.
+    for is_damaged in [false, true] {
+        let mut volume = Volume::sample().marked();
+        let first = volume.first("/hello.txt");
+        let mut slots = volume.slots(2);
+        slots.retain(|slot| !slot.starts_with(b"HELLO"));
+        slots.push(slot(b"HELLO~2 TXT", 0x20, first, 6));
+        let [long, mut short] = with_long_name("Hello you.txt", b"HELLO~1 TXT");
+        short[26..28].copy_from_slice(&(first as u16).to_le_bytes());
+        short[28] = 6;
+        slots.extend([long, short]);
+        volume.fill_folder(2, &slots);
+        if is_damaged {
+            volume.set_size("/Home/big.bin", 1 << 30);
+        }
+        let (repair, after) = put_right(volume.image);
+        assert_eq!(repair.is_some(), is_damaged);
+        let tree = after.tree();
+        assert_eq!(contents(&tree, "/Hello you.txt"), b"Hello\n");
+        assert!(!tree.contains_key("/hello~2.txt"));
+    }
+}
+
+#[test]
+fn what_gets_the_name_of_the_folder_for_what_is_lost() {
+    // Two files have a name that ends with a blank. One of them loses it.
+    let mut volume = Volume::sample().marked();
+    let mut slots = volume.slots(2);
+    slots.extend(with_long_name("Recovered ", b"RECOVE~1   "));
+    slots.extend(with_long_name("Recovered ", b"RECOVE~2   "));
+    volume.fill_folder(2, &slots);
+    volume.set_first("/Home/big.bin", 0);
+    let (repair, _) = put_right(volume.image);
+    let repair = repair.unwrap();
+    assert_eq!((paths(&repair.renamed), repair.recovered.count), (vec!["/Recovered"], 1));
+    assert_eq!(repair.folder.as_deref(), Some("/Recovered 2"));
+}
+
+#[test]
+fn a_folder_that_is_full_to_the_last() {
+    // The root folder has as many entries as a folder can have.
+    let mut volume = Volume::new(format_small(20_000)).marked();
+    let root: Vec<_> = (0..65_536).map(|number| slot(&numbered('A', number), 0x20, 0, 0)).collect();
+    volume.fill_folder(2, &root);
+    volume.cluster(2)[28] = 100;
+    // There is no place in it for a report.
+    let (repair, _) = repair_large(volume.image.clone());
+    let repair = repair.unwrap();
+    assert_eq!((paths(&repair.shortened), repair.folder), (vec!["/A0000000"], None));
+    // Nor is there one for what is lost. That is known before anything is written.
+    volume.set_link(10_000, END);
+    let (repair, disk) = repair_large(volume.image);
+    assert_eq!((repair, disk.writes()), (Err(FsError::NoSpace), 0));
+}
+
+#[test]
+fn chains_that_many_folders_lead_into() {
+    // Each of these folders has a beginning of its own, and goes on in what is no folder:
+    // as much as a folder can have. Nobody reads that for each of them.
+    let mut volume = Volume::new(format_small(20_000)).marked();
+    let (count, long) = (600, 4_200);
+    let first_of = |number: usize| 10_000 + number as u32;
+    let root: Vec<_> = (0..count).map(|number| slot(&numbered('F', number), 0x10, first_of(number), 0)).collect();
+    volume.fill_folder(2, &root);
+    for number in 0..count {
+        let first = first_of(number);
+        volume.set_link(first, 12_000);
+        volume.cluster(first)[..32].copy_from_slice(&slot(b".          ", 0x10, first, 0));
+        volume.cluster(first)[32..64].copy_from_slice(&slot(b"..         ", 0x10, 0, 0));
+    }
+    for cluster in 12_000..12_000 + long {
+        volume.cluster(cluster).fill(0xAA);
+        volume.set_link(cluster, if cluster == 12_000 + long - 1 { END } else { cluster + 1 });
+    }
+    let (repair, disk) = repair_large(volume.image);
+    assert_eq!((repair, disk.writes()), (Err(FsError::Corrupt("too much of it is damaged")), 0));
+}
+
+/// Repairs a volume and lets the power go at every moment of that. Returns how many there
+/// were.
+fn cut_at_every_moment(damaged: &Volume) -> usize {
+    let whole = put_right(damaged.image.clone()).1.tree();
+    let before = Contents::new(damaged.image.clone());
+    let disk = CutDisk::new(before.clone());
+    let mut volume = Fat32::open(disk.clone(), clock).unwrap().0;
+    let damage = volume.check().unwrap().damage.unwrap();
+    volume.repair(damage, &report_text, &mut |_| {}).unwrap();
+    let mut cuts = 0;
+    each_cut(&before, &disk.events(), Order::Any, &mut |cut, left| {
+        cuts += 1;
+        is_repaired_as(&left.image(), damaged, &whole).map_err(|error| format!("{cut}: {error}"))
+    })
+    .unwrap();
+    cuts
+}
+
+#[test]
+fn a_root_folder_that_ends_where_a_sector_does() {
+    // What is behind its end was in use once. It has to stay behind it, whenever the power
+    // goes, wherever the entry for the new folder comes to be.
+    let sound = Volume::sample();
+    let used = sound.clone().slots(2).len();
+    for end in 10..=16 {
+        let mut volume = sound.clone().marked();
+        let mut slots = volume.slots(2);
+        slots.extend((used..end).map(|number| slot(&numbered('F', number), 0x20, 0, 0)));
+        let stale = (end + 1..32).map(|number| slot(&numbered('S', number), 0x20, 0, 0));
+        // Another cluster follows, and all of it is behind the end.
+        slots.push([0; 32]);
+        slots.extend(stale);
+        volume.fill_folder(2, &slots);
+        volume.set_first("/Home/big.bin", 0);
+        assert_eq!(volume.slots(2).len(), end);
+        assert!(cut_at_every_moment(&volume) > 100);
+    }
+}
+
 // --- When nothing may be written ---------------------------------------------
 
 /// A disk that stops answering, and that can be watched while a volume has it: a clone is
@@ -819,6 +1144,63 @@ fn a_volume_that_cannot_be_checked_is_only_read() {
 }
 
 #[test]
+fn a_volume_that_is_only_read_does_not_even_get_its_hints() {
+    let mut volume = Volume::sample().marked();
+    volume.set_first("/Home/Pictures", 0);
+    let disk = Failing::new(volume.image);
+    let mut opened = Fat32::open(disk.clone(), clock).unwrap().0;
+    let damage = opened.check().unwrap().damage.unwrap();
+    disk.left.set(3);
+    assert!(opened.repair(damage, &report_text, &mut |_| {}).is_err());
+    disk.left.set(usize::MAX);
+    // Somebody wants to know how much is free, which nobody knew.
+    assert!(opened.info().unwrap().free_bytes > 0);
+    opened.sync().unwrap();
+    assert_eq!(disk.writes(), 0);
+}
+
+#[test]
+fn a_look_finds_what_a_check_finds() {
+    let sound = Volume::sample();
+    let mut found = BTreeMap::new();
+    let (mut copies, mut in_order) = (0, 0);
+    for number in 0..volumes(2000) / 4 {
+        let (mut volume, what) = damaged_by_chance(&sound, number);
+        if number % 3 == 0 {
+            // A folder that has lost its end, in one FAT or in both.
+            let chain = sound.chain("/Home/Pictures/Rome in the spring");
+            volume = sound.clone().marked();
+            volume.set_link(chain[1], if number % 2 == 0 { END } else { 0x0ABC_DEF0 });
+            if number % 9 == 0 {
+                let other = volume.fat + volume.fat_bytes + chain[1] as usize * 4;
+                volume.image[other..other + 4].copy_from_slice(&chain[2].to_le_bytes());
+            }
+        }
+        let disk = Failing::new(volume.image);
+        let Ok((mut opened, _)) = Fat32::open(disk.clone(), clock) else { continue };
+        if !opened.was_dirty() || disk.writes() > 0 {
+            continue;
+        }
+        let look = opened.look(&mut |_| {});
+        assert_eq!(disk.writes(), 0);
+        let check = opened.check().unwrap();
+        let damage = match &look {
+            Ok(look) => look.damage,
+            // There is something, and it cannot be put right.
+            Err(_) => check.damage,
+        };
+        assert_eq!(damage.is_some(), check.damage.is_some() || check.rescue.is_some(), "{number} ({what:?}): {look:?}, {check:?}");
+        if check.damage.is_some() {
+            assert_eq!(damage, check.damage, "{number} ({what:?})");
+        }
+        *found.entry(check.damage).or_insert(0) += 1;
+        copies += u32::from(check.rescue.is_some());
+        in_order += u32::from(damage.is_none());
+    }
+    assert!(found.len() > 8 && copies > 5 && in_order > 5, "{found:?}, {copies}, {in_order}");
+}
+
+#[test]
 fn a_disk_that_cannot_be_read_is_not_written_to() {
     let damaged = damaged_in_many_places();
     let whole = put_right(damaged.image.clone()).1.tree();
@@ -895,7 +1277,7 @@ fn essence(tree: &Tree) -> (Tree, Vec<&Vec<u8>>, usize) {
     let lost = tree.iter().filter(|(path, _)| is_apart(path) && !path.ends_with("report.txt"));
     let mut contents: Vec<&Vec<u8>> = lost
         .filter_map(|(_, (_, node))| match node {
-            Node::File(contents) => Some(contents),
+            Node::File(contents) => Some(contents).filter(|contents| !contents.is_empty()),
             Node::Folder => None,
         })
         .collect();
@@ -923,7 +1305,9 @@ fn is_repaired_as(left: &[u8], before: &Volume, whole: &Tree) -> Result<(), Stri
         return Err("something that was in use is thrown away".into());
     }
     let tree = after.tree();
-    let ((places, lost, folders), (expected, expected_lost, expected_folders)) = (essence(&tree), essence(whole));
+    let ((mut places, lost, folders), (expected, expected_lost, expected_folders)) = (essence(&tree), essence(whole));
+    // An empty file that was getting another name cannot be told from two.
+    places.retain(|path, (_, node)| expected.contains_key(path) || *node != Node::File(Vec::new()));
     if places != expected {
         return Err(difference(&expected, &places));
     }
@@ -1038,14 +1422,18 @@ fn try_to_put_right(image: Vec<u8>, ask_others: impl Fn(bool) -> bool) -> Result
                 volume.unmount().map_err(|error| format!("unmount: {error}"))?;
                 return Ok(Some(disk.image()));
             };
-            let refused = volume.repair(damage, &report_text, &mut |_| {}).err();
-            if let Some(error) = refused {
-                let has_written = disk.writes() != writes;
-                // Reading goes on, as far as that is possible.
-                let _ = try_driver_tree(&mut volume);
-                return if has_written { Err(format!("it was given up in the middle: {error}")) } else { Ok(None) };
-            }
+            let repair = match volume.repair(damage, &report_text, &mut |_| {}) {
+                Ok(repair) => repair,
+                Err(error) => {
+                    let has_written = disk.writes() != writes;
+                    // Reading goes on, as far as that is possible.
+                    let _ = try_driver_tree(&mut volume);
+                    return if has_written { Err(format!("it was given up in the middle: {error}")) } else { Ok(None) };
+                }
+            };
             is_repaired = true;
+            let tree = try_driver_tree(&mut volume).map_err(|error| format!("it cannot be read: {error}"))?;
+            has_what_it_says(&repair, &tree)?;
         }
         volume.unmount().map_err(|error| format!("unmount: {error}"))?;
         Ok(Some(disk.image()))
@@ -1152,49 +1540,55 @@ fn volumes(usual: u64) -> u64 {
     std::env::var("DUFFOS_VOLUMES").ok().and_then(|number| number.parse().ok()).unwrap_or(usual)
 }
 
-#[test]
-fn volumes_that_are_damaged_by_chance() {
-    let sound = Volume::sample();
+/// The sample volume, damaged in one to eight places by chance. Also says where.
+fn damaged_by_chance(sound: &Volume, number: u64) -> (Volume, Vec<(u32, u32, usize)>) {
     let clusters: Vec<u32> = sound.in_use().into_iter().collect();
     let folders: Vec<u32> = ["/Home", "/Home/Documents", "/Home/Pictures", "/Home/Pictures/Rome in the spring", "/Empty"]
         .iter()
         .flat_map(|path| sound.chain(path))
         .chain(sound.chain_from(2))
         .collect();
+    let mut rng = Rng::new(number);
+    let mut volume = sound.clone().marked();
+    let mut what = Vec::new();
+    for _ in 0..=rng.below(8) {
+        let cluster = *rng.pick(&clusters);
+        let folder = *rng.pick(&folders);
+        let slot = rng.below(16) * 32;
+        match rng.below(9) {
+            0 => volume.set_link(cluster, rng.next() as u32 & 0x0FFF_FFFF),
+            1 => volume.set_link(cluster, *Rng::new(rng.next()).pick(&clusters)),
+            2 => volume.set_link(cluster, *Rng::new(rng.next()).pick(&[0, 1, BAD, END])),
+            3 => volume.cluster(folder)[slot..slot + 32].copy_from_slice(&rng.bytes(32)),
+            4 => volume.cluster(folder)[slot + 26..slot + 28].copy_from_slice(&(cluster as u16).to_le_bytes()),
+            5 => volume.cluster(folder)[slot + 28..slot + 32].copy_from_slice(&(rng.next() as u32).to_le_bytes()),
+            6 => volume.cluster(folder)[slot + rng.below(32)] = rng.next() as u8,
+            7 => {
+                let other = volume.cluster(*Rng::new(rng.next()).pick(&clusters)).to_vec();
+                volume.cluster(folder).copy_from_slice(&other);
+            }
+            _ => {
+                // A sector of one of the FATs, or of a folder, is gone.
+                let at = match rng.below(3) {
+                    0 => volume.cluster_place(folder),
+                    copy => volume.fat + (copy - 1) * volume.fat_bytes + rng.below(3) * 512,
+                };
+                let with = *rng.pick(&[0, 0xFF]);
+                volume.image[at..at + 512].fill(with);
+            }
+        }
+        what.push((cluster, folder, slot));
+    }
+    (volume, what)
+}
+
+#[test]
+fn volumes_that_are_damaged_by_chance() {
+    let sound = Volume::sample();
     let (mut repaired, mut refused) = (0, 0);
     let count = volumes(2000);
     for number in 0..count {
-        let mut rng = Rng::new(number);
-        let mut volume = sound.clone().marked();
-        let mut what = Vec::new();
-        for _ in 0..=rng.below(8) {
-            let cluster = *rng.pick(&clusters);
-            let folder = *rng.pick(&folders);
-            let slot = rng.below(16) * 32;
-            match rng.below(9) {
-                0 => volume.set_link(cluster, rng.next() as u32 & 0x0FFF_FFFF),
-                1 => volume.set_link(cluster, *Rng::new(rng.next()).pick(&clusters)),
-                2 => volume.set_link(cluster, *Rng::new(rng.next()).pick(&[0, 1, BAD, END])),
-                3 => volume.cluster(folder)[slot..slot + 32].copy_from_slice(&rng.bytes(32)),
-                4 => volume.cluster(folder)[slot + 26..slot + 28].copy_from_slice(&(cluster as u16).to_le_bytes()),
-                5 => volume.cluster(folder)[slot + 28..slot + 32].copy_from_slice(&(rng.next() as u32).to_le_bytes()),
-                6 => volume.cluster(folder)[slot + rng.below(32)] = rng.next() as u8,
-                7 => {
-                    let other = volume.cluster(*Rng::new(rng.next()).pick(&clusters)).to_vec();
-                    volume.cluster(folder).copy_from_slice(&other);
-                }
-                _ => {
-                    // A sector of one of the FATs, or of a folder, is gone.
-                    let at = match rng.below(3) {
-                        0 => volume.cluster_place(folder),
-                        copy => volume.fat + (copy - 1) * volume.fat_bytes + rng.below(3) * 512,
-                    };
-                    let with = *rng.pick(&[0, 0xFF]);
-                    volume.image[at..at + 512].fill(with);
-                }
-            }
-            what.push((cluster, folder, slot));
-        }
+        let (volume, what) = damaged_by_chance(&sound, number);
         match try_to_put_right(volume.image, |is_repaired| is_repaired && number % 10 == 0) {
             Ok(Some(_)) => repaired += 1,
             Ok(None) => refused += 1,
@@ -1203,4 +1597,50 @@ fn volumes_that_are_damaged_by_chance() {
     }
     println!("{repaired} repaired, {refused} refused");
     assert!(refused * 5 < count, "{refused} of {count} were refused");
+}
+
+#[test]
+fn repairs_that_are_cut_off_by_chance() {
+    let sound = Volume::sample();
+    let (mut cuts, mut cuts_with_two_fats) = (0, 0);
+    let mut errors = Vec::new();
+    for number in 0..volumes(2000) / 20 {
+        let (mut volume, what) = damaged_by_chance(&sound, number);
+        let fats = volume.fat..volume.fat + volume.fat_bytes;
+        let is_the_same = number % 4 != 0;
+        if is_the_same {
+            let end = fats.end;
+            volume.image.copy_within(fats, end);
+        }
+        let before = Contents::new(volume.image.clone());
+        let disk = CutDisk::new(before.clone());
+        let Ok((mut opened, _)) = Fat32::open(disk.clone(), clock) else { continue };
+        let Some(damage) = opened.check().unwrap().damage else { continue };
+        let found = disk.event_count();
+        if opened.repair(damage, &report_text, &mut |_| {}).is_err() {
+            continue;
+        }
+        opened.unmount().unwrap();
+        let whole = driver_tree(&mut opened);
+        let mut dice = Rng::new(number);
+        let result = each_cut(&before, &disk.events(), Order::Any, &mut |cut, left| {
+            if cut.told <= found || !dice.chance(4) {
+                return Ok(());
+            }
+            cuts += 1;
+            let result = if is_the_same {
+                is_repaired_as(&left.image(), &volume, &whole)
+            } else {
+                // The FAT that was the worse one can have got sectors of the other, and lead
+                // to more now.
+                cuts_with_two_fats += 1;
+                try_to_put_right(left.image(), |_| false).and_then(|after| after.map(drop).ok_or("it was refused".into()))
+            };
+            result.map_err(|error| format!("{cut}: {error}"))
+        });
+        errors.extend(result.err().map(|error| format!("volume {number} ({what:?}), {error}")));
+    }
+    assert!(errors.is_empty(), "{} of them, as {}", errors.len(), errors[..errors.len().min(9)].join("\n"));
+    println!("{cuts} cuts");
+    assert!(cuts > 300 && cuts_with_two_fats > 100, "{cuts}, {cuts_with_two_fats}");
 }

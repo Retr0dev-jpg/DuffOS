@@ -49,7 +49,19 @@ fn new_volume(bytes: u64, cluster_bytes: u32, folders: usize, files: usize) -> A
     volume.into_device()
 }
 
-/// Changes bytes of the boot sector.
+/// Where the two FATs of a volume begin, where its first cluster does, and the number of
+/// its last one.
+fn places(disk: &Aside) -> ([u64; 2], u64, u32) {
+    let mut boot = [0; 512];
+    disk.disk.get(0, &mut boot);
+    let long = |at: usize| u32::from_le_bytes(boot[at..at + 4].try_into().unwrap()) as u64;
+    let first = u16::from_le_bytes([boot[14], boot[15]]) as u64;
+    let data = first + 2 * long(36);
+    let clusters = (long(32) - data) / boot[13] as u64;
+    ([first * 512, (first + long(36)) * 512], data * 512, clusters as u32 + 1)
+}
+
+/// Has the volume say that it was in use.
 fn mark(disk: &mut Aside) {
     let mut state = [0];
     disk.disk.get(0x41, &mut state);
@@ -80,13 +92,37 @@ fn a_look_at_a_volume_and_a_repair_stay_within_their_limits() {
         // Once to see what is in use, and both of them to see whether they are the same.
         assert!(disk.reads < 3 * fat + 5 * folders + 200, "{} requests", disk.reads);
 
-        // The entry of a folder in the middle leads nowhere.
+        // The last cluster belongs to nothing.
+        let (fats, data, last) = places(&disk);
         mark(&mut disk);
+        for fat in fats {
+            disk.disk.put(fat + last as u64 * 4, &[0xFF, 0xFF, 0xFF, 0x0F]);
+        }
+        (disk.reads, disk.read_bytes) = (0, 0);
+        let mut volume = Fat32::mount(disk, clock).unwrap();
+        let (most, left) = measure(&format!("{what}: check, and free a cluster"), || {
+            assert_eq!(volume.check().unwrap().reclaimed_clusters, 1);
+        });
+        // What was read ahead is not kept.
+        assert!(most * 1024 < limit && left < 100, "{most} KiB, {left} KiB afterwards");
+        let mut disk = volume.into_device();
+        println!("  {} requests to read, {} KiB", disk.reads, disk.read_bytes / 1024);
+        assert!(disk.reads < 6 * fat + 5 * folders + 200, "{} requests", disk.reads);
+
+        // The entry of a folder in the middle leads nowhere, and all that is free is at the
+        // end.
+        mark(&mut disk);
+        if gib <= 64 {
+            let mut table = vec![0; (last as usize - 200) * 4];
+            for fat in fats {
+                disk.disk.get(fat, &mut table);
+                for entry in table.as_chunks_mut::<4>().0.iter_mut().filter(|entry| **entry == [0; 4]) {
+                    *entry = 0x0FFF_FFF7u32.to_le_bytes();
+                }
+                disk.disk.put(fat, &table);
+            }
+        }
         let mut root = vec![0; cluster_kib as usize * 1024];
-        let mut boot = [0; 512];
-        disk.disk.get(0, &mut boot);
-        let word = |at: usize| u32::from_le_bytes(boot[at..at + 4].try_into().unwrap()) as u64;
-        let data = (u16::from_le_bytes([boot[14], boot[15]]) as u64 + 2 * word(36)) * 512;
         disk.disk.get(data, &mut root);
         let slot = root.chunks(32).position(|slot| &slot[..11] == b"10         ").unwrap();
         disk.disk.put(data + slot as u64 * 32 + 26, &[0, 0]);

@@ -263,6 +263,11 @@ impl FatTable {
         Ok(self.classify(value))
     }
 
+    /// Gives back what was read ahead, when nobody goes through many chains any more.
+    pub fn forget_ahead(&mut self) {
+        self.ahead = Vec::new();
+    }
+
     /// Whether the last cluster of a chain was taken by a repair that has not come to
     /// making something lead to it.
     pub fn is_draft<D: BlockDevice>(&mut self, device: &mut D, cluster: u32) -> Result<bool, FsError> {
@@ -321,17 +326,12 @@ impl FatTable {
         self.set_raw(device, cluster, ENTRY_FREE)
     }
 
-    /// Finds a free cluster that is of use, searching from `hint` to the end of the
-    /// volume and then from its start.
-    pub fn find_free<D: BlockDevice>(
-        &mut self,
-        device: &mut D,
-        hint: u32,
-        is_usable: impl Fn(u32) -> bool,
-    ) -> Result<Option<u32>, FsError> {
+    /// Finds a free cluster, searching from `hint` to the end of the volume
+    /// and then from its start.
+    pub fn find_free<D: BlockDevice>(&mut self, device: &mut D, hint: u32) -> Result<Option<u32>, FsError> {
         let hint = if hint >= 2 && hint < self.cluster_limit { hint } else { 2 };
         for cluster in (hint..self.cluster_limit).chain(2..hint) {
-            if is_usable(cluster) && self.raw(device, cluster)? & ENTRY_MASK == ENTRY_FREE {
+            if self.raw(device, cluster)? & ENTRY_MASK == ENTRY_FREE {
                 return Ok(Some(cluster));
             }
         }
@@ -610,13 +610,13 @@ mod tests {
         let (mut disk, geometry, mut fat) = setup();
         let total = geometry.cluster_count;
         assert_eq!(fat.count_free(&mut disk), Ok(total));
-        assert_eq!(fat.find_free(&mut disk, 2, |_| true), Ok(Some(2)));
-        assert_eq!(fat.find_free(&mut disk, 0, |_| true), Ok(Some(2)), "a bad hint falls back to the start");
+        assert_eq!(fat.find_free(&mut disk, 2), Ok(Some(2)));
+        assert_eq!(fat.find_free(&mut disk, 0), Ok(Some(2)), "a bad hint falls back to the start");
         for cluster in 2..10 {
             fat.mark_end(&mut disk, cluster).unwrap();
         }
-        assert_eq!(fat.find_free(&mut disk, 2, |_| true), Ok(Some(10)));
-        assert_eq!(fat.find_free(&mut disk, 500, |_| true), Ok(Some(500)));
+        assert_eq!(fat.find_free(&mut disk, 2), Ok(Some(10)));
+        assert_eq!(fat.find_free(&mut disk, 500), Ok(Some(500)));
         assert_eq!(fat.count_free(&mut disk), Ok(total - 8), "counting sees cached changes");
 
         // Fill everything except one cluster below the hint: the search wraps.
@@ -624,19 +624,10 @@ mod tests {
             fat.mark_end(&mut disk, cluster).unwrap();
         }
         fat.mark_free(&mut disk, 7).unwrap();
-        assert_eq!(fat.find_free(&mut disk, 5000, |_| true), Ok(Some(7)));
+        assert_eq!(fat.find_free(&mut disk, 5000), Ok(Some(7)));
         fat.mark_end(&mut disk, 7).unwrap();
-        assert_eq!(fat.find_free(&mut disk, 5000, |_| true), Ok(None));
+        assert_eq!(fat.find_free(&mut disk, 5000), Ok(None));
         assert_eq!(fat.count_free(&mut disk), Ok(0));
-    }
-
-    #[test]
-    fn some_free_clusters_are_not_of_use() {
-        let (mut disk, geometry, mut fat) = setup();
-        fat.mark_end(&mut disk, 2).unwrap();
-        assert_eq!(fat.find_free(&mut disk, 2, |cluster| cluster > 8), Ok(Some(9)));
-        assert_eq!(fat.find_free(&mut disk, geometry.cluster_limit() - 1, |cluster| cluster < 4), Ok(Some(3)));
-        assert_eq!(fat.find_free(&mut disk, 2, |cluster| cluster == 2), Ok(None));
     }
 
     #[test]

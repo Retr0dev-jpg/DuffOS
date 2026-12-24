@@ -26,7 +26,7 @@ pub fn validate(name: &str) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Whether there is a character in a name that no system gives to a file.
+/// Whether there is a character in a name that this system gives to no file.
 pub fn has_forbidden(name: &str) -> bool {
     let forbidden = |ch: char| ch < ' ' || ch == '\u{7F}' || matches!(ch, '"' | '*' | '/' | ':' | '<' | '>' | '?' | '\\' | '|');
     name.chars().any(forbidden)
