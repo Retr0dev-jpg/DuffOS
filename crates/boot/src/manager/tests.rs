@@ -20,6 +20,8 @@ struct Machine {
     unreadable: bool,
     /// The disk takes no more writes than these.
     writes_left: Option<usize>,
+    /// So many writes fail before the disk takes one.
+    failing_writes: usize,
     kernels: Vec<&'static str>,
     /// Kernels the firmware does not start.
     refuses: BTreeSet<&'static str>,
@@ -63,6 +65,10 @@ impl Computer for Machine {
     fn write_record(&mut self, bytes: &[u8; RECORD_BYTES]) -> Result<(), String> {
         if let Some(left) = &mut self.writes_left {
             *left = left.checked_sub(1).ok_or("WRITE_PROTECTED")?;
+        }
+        if let Some(less) = self.failing_writes.checked_sub(1) {
+            self.failing_writes = less;
+            return Err("DEVICE_ERROR".into());
         }
         self.done.push("record".into());
         self.file = Some(bytes.to_vec());
@@ -261,6 +267,35 @@ fn no_version_is_tried_if_that_cannot_be_written() {
     // The disk is all right again.
     machine.writes_left = None;
     assert_eq!(machine.start(), "0.8.0: trial=0.7.0");
+}
+
+#[test]
+fn an_update_that_was_not_tried_waits_whatever_comes_then() {
+    // Beside another system the list is shown at every start, and once more with what
+    // was wrong. Nobody is there.
+    let not_tried = r#"0.7.0 | NotTried("0.8.0") | "#;
+    let mut machine = Machine::with_update();
+    machine.change(|record| record.set_wait(5));
+    machine.writes_left = Some(0);
+    assert_eq!(machine.start(), "0.7.0: ");
+    assert!(machine.shown[0].starts_with("0.8.0 | - | ") && machine.shown[1].starts_with(not_tried), "{:?}", machine.shown);
+
+    // Somebody has pressed a key, and the disk takes the record after all.
+    let mut machine = Machine::with_update();
+    machine.key = true;
+    machine.failing_writes = 1;
+    machine.answers = vec!["start DuffOS", "start DuffOS"];
+    assert_eq!(machine.start(), "0.7.0: ");
+    assert!(machine.shown[1].starts_with(not_tried), "{:?}", machine.shown);
+    assert_eq!(machine.record().trying(), Some("0.8.0"));
+
+    // The version that is started in its place does not work either.
+    let mut machine = Machine::with_update();
+    machine.refuses.insert("0.7.0");
+    machine.failing_writes = 1;
+    assert_eq!(machine.start(), "0.6.0: ");
+    assert!(machine.shown[0].contains(r#"Refused("0.7.0", Signature)"#), "{:?}", machine.shown);
+    assert_eq!(machine.record().trying(), Some("0.8.0"));
 }
 
 #[test]

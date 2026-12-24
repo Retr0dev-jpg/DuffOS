@@ -194,7 +194,10 @@ pub struct Manager {
     /// The versions that are left to be started.
     kernels: Vec<String>,
     is_key_pressed: bool,
+    /// What the next list has to say.
     notice: Option<Notice>,
+    /// An update that was left out because nobody could have known that it was tried.
+    waiting: Option<String>,
 }
 
 impl Manager {
@@ -230,6 +233,7 @@ impl Manager {
             kernels,
             is_key_pressed: false,
             notice: None,
+            waiting: None,
         };
         manager.make_entry(computer);
         manager.is_key_pressed = computer.is_key_pressed();
@@ -322,16 +326,17 @@ impl Manager {
             };
             let Start { version, mut options } = start;
             let is_new = options.trial.is_some();
-            if let Some(Notice::NotTried(update)) = &self.notice {
+            if let Some(update) = &self.waiting {
                 // It has not failed, and goes on waiting.
                 record.try_version(update);
-                options.refused = None;
+                options.refused = options.refused.filter(|refused| !refused.eq_ignore_ascii_case(update));
             }
             if !self.write(computer, &record) && is_new {
                 // Nobody would know at the next start that it was tried, and if it
                 // does not work, the computer would try it for ever.
                 computer.say(format_args!("DuffOS {version} is not tried: the next start could not know of it"));
                 self.leave_out(&version, Notice::NotTried(version.clone()));
+                self.waiting = Some(version);
                 continue;
             }
             match computer.load(&version, &options) {
