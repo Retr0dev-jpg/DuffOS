@@ -3,7 +3,7 @@
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
 //! the menus and the keyboard, the mouse, the windows, the notices, what things
-//! look like, the language, and the processors. This module is where they are named,
+//! look like, the language, the processors, and the power. This module is where they are named,
 //! read into the one structure the kernel works with ([`Settings`]), and turned
 //! back into values when a setting changes. The kernel uses it to build its view
 //! of the branch, and the Settings program to show that view and to change it:
@@ -26,6 +26,7 @@ mod keyboard;
 mod language;
 mod mouse;
 mod notifications;
+mod power;
 mod processors;
 mod taskbar;
 mod windows;
@@ -33,7 +34,7 @@ mod windows;
 use alloc::vec::Vec;
 use core::fmt;
 
-pub use duffos_kcore::settings::{AUTOMATIC, Accent, Backdrop, Language, Scale, Settings, Theme};
+pub use duffos_kcore::settings::{AUTOMATIC, Accent, Backdrop, Language, PowerAction, Scale, Settings, Theme};
 
 use crate::Value;
 
@@ -45,6 +46,7 @@ pub use keyboard::*;
 pub use language::*;
 pub use mouse::*;
 pub use notifications::*;
+pub use power::*;
 pub use processors::*;
 pub use taskbar::*;
 pub use windows::*;
@@ -65,7 +67,7 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 10] = [
+const GROUPS: [&[Setting]; 11] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
@@ -76,6 +78,7 @@ const GROUPS: [&[Setting]; 10] = [
     appearance::SETTINGS,
     language::SETTINGS,
     processors::SETTINGS,
+    power::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -318,6 +321,8 @@ mod tests {
             accent: Accent::Graphite,
             language: Language::parse("pt-br").unwrap(),
             processors: 3,
+            power_button: PowerAction::Nothing,
+            lid: PowerAction::ShutDown,
             ..before
         };
         let mut values = BTreeMap::new();

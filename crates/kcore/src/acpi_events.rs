@@ -14,6 +14,11 @@
 //!
 //! The FADT says where the blocks are ([`crate::acpi::Fadt`]). Nothing in here
 //! reads or writes a register.
+//!
+//! The interrupt has to go away before its handler is over, and what is to be done
+//! about an event can take long. So the handler only takes away the enable bit of
+//! each event that is raised, and notes it in [`Books`]. A task does the rest and
+//! sets the bit again.
 
 use core::ops::Range;
 
@@ -139,6 +144,109 @@ pub fn gpe_raised(status: &[u8], enable: &[u8], base: u16) -> impl Iterator<Item
 }
 
 // ---------------------------------------------------------------------------
+// What was raised, until it is dealt with
+// ---------------------------------------------------------------------------
+
+/// The number that [`Books`] have for an event of the PM1 block, by its bit: they
+/// go on behind those of the general purpose events.
+pub const fn pm1_number(bit: u16) -> u16 {
+    GPE_NUMBERS + bit.trailing_zeros() as u16
+}
+
+/// The bit of such an event; `None` for a general purpose event.
+pub const fn pm1_bit(number: u16) -> Option<u16> {
+    match number.checked_sub(GPE_NUMBERS) {
+        Some(bit) if bit < 16 => Some(1 << bit),
+        _ => None,
+    }
+}
+
+/// Events by their numbers, those of the PM1 block included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct Numbers([u64; 5]);
+
+impl Numbers {
+    fn contains(&self, number: u16) -> bool {
+        self.0.get(usize::from(number / 64)).is_some_and(|word| word >> (number % 64) & 1 != 0)
+    }
+
+    /// Whether it was not there before.
+    fn insert(&mut self, number: u16) -> bool {
+        let was_there = self.contains(number);
+        if let Some(word) = self.0.get_mut(usize::from(number / 64)) {
+            *word |= 1 << (number % 64);
+        }
+        !was_there
+    }
+
+    fn remove(&mut self, number: u16) {
+        if let Some(word) = self.0.get_mut(usize::from(number / 64)) {
+            *word &= !(1 << (number % 64));
+        }
+    }
+
+    /// The buttons first, for somebody waits for those, and then the lowest one.
+    fn first(&self) -> Option<u16> {
+        let number = |at: usize| Some(at as u16 * 64 + self.0.get(at)?.trailing_zeros() as u16);
+        [4, 0, 1, 2, 3].into_iter().find(|&at| self.0[at] != 0).and_then(number)
+    }
+}
+
+/// Which events somebody listens to, and what has become of those that were raised:
+/// what the interrupt handler and the task behind it tell each other.
+#[derive(Debug, Clone, Default)]
+pub struct Books {
+    listened: Numbers,
+    /// Raised, and nobody has come to it yet.
+    raised: Numbers,
+    /// Raised, and not to be let through until it has been dealt with.
+    at_work: Numbers,
+}
+
+impl Books {
+    /// From here on there is somebody for this event. `false` if it is none.
+    pub fn listen(&mut self, number: u16) -> bool {
+        if number < GPE_NUMBERS || pm1_bit(number).is_some_and(|bit| bit & PM1_CAN_INTERRUPT != 0) {
+            self.listened.insert(number);
+            return true;
+        }
+        false
+    }
+
+    /// Nobody listens to it any more.
+    pub fn ignore(&mut self, number: u16) {
+        self.listened.remove(number);
+        self.raised.remove(number);
+    }
+
+    /// Whether the event is to be let through now.
+    pub fn is_open(&self, number: u16) -> bool {
+        self.listened.contains(number) && !self.at_work.contains(number)
+    }
+
+    /// The registers tell of an event. Whether that is news, and the interrupt was
+    /// for us: an event that nobody listens to, or that was not to be let through,
+    /// is no reason that can be done away with. If the interrupt comes again and
+    /// again with nothing else to say, the line has to be given up.
+    pub fn raise(&mut self, number: u16) -> bool {
+        self.listened.contains(number) && self.at_work.insert(number) && self.raised.insert(number)
+    }
+
+    /// The next event for the task, which says when it is [done](Self::done) with it.
+    pub fn next_raised(&mut self) -> Option<u16> {
+        let number = self.raised.first()?;
+        self.raised.remove(number);
+        Some(number)
+    }
+
+    /// The event has been dealt with. Whether it is to be let through again.
+    pub fn done(&mut self, number: u16) -> bool {
+        self.at_work.remove(number);
+        self.is_open(number)
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Too many
 // ---------------------------------------------------------------------------
 
@@ -171,6 +279,51 @@ impl Flood {
         }
         self.count = self.count.saturating_add(1);
         self.count >= self.most
+    }
+}
+
+/// Why nobody listens to an event any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Annoyance {
+    /// It came [`Patience::MOST`] times within [`Patience::WITHIN_MS`].
+    TooOften,
+    /// The method for it was cut off, [`Patience::CUT_OFF`] times in a row.
+    NeverEnds,
+}
+
+/// How long an event is put up with. What it has the system do is not counted, only
+/// how often it comes, and whether there is an end to it: a method that runs until
+/// it is cut off can keep a processor busy without coming often.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Patience {
+    flood: Flood,
+    cut_off: u8,
+}
+
+impl Default for Patience {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Patience {
+    pub const MOST: u32 = 100;
+    pub const WITHIN_MS: u64 = 10_000;
+    pub const CUT_OFF: u8 = 3;
+
+    pub const fn new() -> Self {
+        Self { flood: Flood::new(Self::MOST, Self::WITHIN_MS), cut_off: 0 }
+    }
+
+    /// It has come again, at `now_ms`.
+    pub fn came(&mut self, now_ms: u64) -> Option<Annoyance> {
+        self.flood.happened(now_ms).then_some(Annoyance::TooOften)
+    }
+
+    /// What was to be done about it is done, or was cut off.
+    pub fn dealt_with(&mut self, cut_off: bool) -> Option<Annoyance> {
+        self.cut_off = if cut_off { self.cut_off.saturating_add(1) } else { 0 };
+        (self.cut_off >= Self::CUT_OFF).then_some(Annoyance::NeverEnds)
     }
 }
 
@@ -245,6 +398,61 @@ mod tests {
         assert_eq!(raised(&[0xff, 0xff], &[0, 0], 0), []);
         assert_eq!(raised(&[], &[], 0), []);
         assert_eq!(raised(&[0xff; 2], &[0xff; 2], 0).len(), 16);
+    }
+
+    #[test]
+    fn an_event_that_never_ends_is_put_up_with_three_times() {
+        let mut patience = Patience::new();
+        for _ in 0..10 {
+            assert_eq!([true, true, false].map(|cut_off| patience.dealt_with(cut_off)), [None; 3]);
+        }
+        let answers = [true, true, true, true].map(|cut_off| patience.dealt_with(cut_off));
+        assert_eq!(answers, [None, None, Some(Annoyance::NeverEnds), Some(Annoyance::NeverEnds)]);
+        // That it comes too often is another matter.
+        let mut patience = Patience::default();
+        assert_eq!((1..=100).map(|now| patience.came(now)).filter(Option::is_some).count(), 1);
+        assert_eq!(patience.came(200), Some(Annoyance::TooOften));
+        assert_eq!(patience.came(20_000), None);
+    }
+
+    #[test]
+    fn an_event_is_noted_once_until_it_was_dealt_with() {
+        let mut books = Books::default();
+        assert!(books.listen(0x1d) && books.listen(0x02) && books.listen(0xff));
+        assert!(books.is_open(0x1d) && !books.is_open(0x1e));
+        // Nobody listens to this one.
+        assert!(!books.raise(0x1e) && books.next_raised().is_none());
+
+        assert!(books.raise(0x1d) && books.raise(0xff) && books.raise(0x02));
+        // It was switched off, and is there again: that is nothing new, before the
+        // task has come to it and after.
+        assert!(!books.is_open(0x1d) && !books.raise(0x1d));
+        assert_eq!([(); 4].map(|()| books.next_raised()), [Some(0x02), Some(0x1d), Some(0xff), None]);
+        assert!(!books.is_open(0x1d) && !books.raise(0x1d));
+        assert!(books.done(0x1d) && books.is_open(0x1d));
+        assert!(books.raise(0x1d));
+        assert_eq!(books.next_raised(), Some(0x1d));
+
+        // It came too often: it is not let through again, whatever comes.
+        books.ignore(0x1d);
+        assert!(!books.done(0x1d) && !books.is_open(0x1d) && !books.raise(0x1d));
+        assert_eq!(books.next_raised(), None);
+        assert!(books.done(0x02) && books.is_open(0x02));
+    }
+
+    #[test]
+    fn the_buttons_are_events_too_and_go_first() {
+        let power = pm1_number(PM1_POWER_BUTTON);
+        assert_eq!((power, pm1_bit(power)), (0x108, Some(PM1_POWER_BUTTON)));
+        assert_eq!((pm1_bit(0xff), pm1_bit(0x110), pm1_bit(u16::MAX)), (None, None, None));
+        let mut books = Books::default();
+        // A wake is no event, and there are no others.
+        assert!(!books.listen(pm1_number(PM1_WAKE)) && !books.listen(0x110) && !books.listen(u16::MAX));
+        assert!(books.listen(power) && books.listen(0) && books.listen(pm1_number(PM1_SLEEP_BUTTON)));
+        assert!(books.raise(0) && books.raise(pm1_number(PM1_SLEEP_BUTTON)) && books.raise(power));
+        assert_eq!([(); 4].map(|()| books.next_raised()), [Some(0x108), Some(0x109), Some(0), None]);
+        // What is no event does no harm.
+        assert!(!books.raise(u16::MAX) && !books.done(u16::MAX));
     }
 
     #[test]

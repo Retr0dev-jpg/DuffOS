@@ -166,6 +166,32 @@ impl Default for Scale {
     }
 }
 
+/// What the computer does when its power button is pressed, or its lid is closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    /// The same as "Shut down" in the Menu: whoever has work that is not saved is
+    /// asked about it first.
+    ShutDown,
+    Nothing,
+}
+
+impl PowerAction {
+    pub const ALL: [PowerAction; 2] = [PowerAction::ShutDown, PowerAction::Nothing];
+
+    /// What it is called in the registry.
+    pub const fn name(self) -> &'static str {
+        match self {
+            PowerAction::ShutDown => "shut down",
+            PowerAction::Nothing => "nothing",
+        }
+    }
+
+    /// The one with this name, written with large or small letters.
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|action| action.name().eq_ignore_ascii_case(text))
+    }
+}
+
 /// The bytes a language takes in what programs are told, zeros included.
 pub const LANGUAGE_BYTES: usize = 16;
 
@@ -268,6 +294,10 @@ pub struct Settings {
     /// How many processors are used from the next start on; 0 for all there
     /// are.
     pub processors: u32,
+    /// What the power button does.
+    pub power_button: PowerAction,
+    /// What closing the lid does.
+    pub lid: PowerAction,
 }
 
 impl Settings {
@@ -289,6 +319,8 @@ impl Settings {
         accent: Accent::Blue,
         language: Language::ENGLISH,
         processors: 0,
+        power_button: PowerAction::ShutDown,
+        lid: PowerAction::Nothing,
     };
 }
 
@@ -361,6 +393,7 @@ mod tests {
         assert_eq!(defaults.language, Language::default());
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!(defaults.processors, 0);
+        assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }
@@ -390,6 +423,17 @@ mod tests {
         assert_eq!(Theme::parse("black"), None);
         assert_eq!(Accent::parse("Red"), None);
         assert_eq!(Accent::parse(""), None);
+    }
+
+    #[test]
+    fn what_the_power_button_does_is_found_by_its_name() {
+        for action in PowerAction::ALL {
+            assert_eq!(PowerAction::parse(action.name()), Some(action));
+            assert_eq!(PowerAction::parse(&action.name().to_ascii_uppercase()), Some(action));
+        }
+        for nothing in ["", "shutdown", "sleep", "no"] {
+            assert_eq!(PowerAction::parse(nothing), None, "{nothing:?}");
+        }
     }
 
     #[test]
