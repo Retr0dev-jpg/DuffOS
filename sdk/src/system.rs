@@ -469,6 +469,12 @@ pub mod test {
         ask(test::POWER_CUT, changes, 0).map(|_| ())
     }
 
+    /// Whoever makes, changes or removes a user stands still for so long after so many changes to
+    /// the disk: for what others do meanwhile.
+    pub fn hold_users(changes: u64, milliseconds: u64) -> Result<(), Error> {
+        ask(test::POWER_CUT, changes, milliseconds).map(|_| ())
+    }
+
     /// The kernel writes to memory that is not there.
     pub fn fault() -> Result<(), Error> {
         ask(test::FAULT, 0, 0).map(|_| ())

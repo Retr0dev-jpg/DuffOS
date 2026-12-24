@@ -61,28 +61,38 @@ impl Volume for StepByStep {
     }
 }
 
-/// Test builds only: the power fails in the middle of a change.
+/// Test builds only: the power fails in the middle of a change, or it takes long.
 #[cfg(feature = "crash-test")]
 pub mod test_hooks {
     use core::fmt;
     use core::sync::atomic::{AtomicU64, Ordering};
 
     use crate::klog::log_warn;
-    use crate::power;
+    use crate::{power, task};
 
     /// How many changes are still made. Zero: nothing is to happen.
     static CHANGES_LEFT: AtomicU64 = AtomicU64::new(0);
+    /// For how long whoever makes the last of them stands still then, in milliseconds. Zero:
+    /// the power fails.
+    static HOLD_MS: AtomicU64 = AtomicU64::new(0);
 
-    /// The power is to fail after so many changes.
-    pub fn cut_after(changes: u64) {
+    /// The power is to fail after so many changes; or, with `hold_ms`, everything stays as it is
+    /// at that point for so long.
+    pub fn stop_after(changes: u64, hold_ms: u64) {
+        HOLD_MS.store(hold_ms, Ordering::Relaxed);
         CHANGES_LEFT.store(changes, Ordering::Relaxed);
     }
 
     /// One of them was made.
     pub(super) fn changed(what: fmt::Arguments<'_>) {
         if CHANGES_LEFT.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(1)) == Ok(1) {
-            log_warn!("The power fails, for a test, right after this: {what}");
-            power::test_hooks::cut();
+            let hold_ms = HOLD_MS.load(Ordering::Relaxed);
+            if hold_ms == 0 {
+                log_warn!("The power fails, for a test, right after this: {what}");
+                power::test_hooks::cut();
+            }
+            log_warn!("Nothing goes on for {hold_ms} ms, for a test, right after this: {what}");
+            task::sleep_ms(hold_ms);
         }
     }
 }

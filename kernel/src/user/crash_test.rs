@@ -97,7 +97,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         }
         test::GUARD_QUESTIONS => trial::show(process, a),
         test::POWER_CUT => {
-            users::test_hooks::cut_after(a);
+            users::test_hooks::stop_after(a, b);
             Ok(0)
         }
         #[cfg(feature = "test-mirror")]
