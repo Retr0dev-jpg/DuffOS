@@ -4433,8 +4433,8 @@ tagged.
 | 0. The promise about old programs, the memory of programs that end, the large files divided, the numbers of the new system calls, the runner | done on 22 December 2026; what ran is in "Final checks (phase 7, wave 0)" |
 | 1. Interrupts by MSI, floating point, real network adapters, a dark theme | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 1)" |
 | 2. Several processors, NVMe, USB hubs, a damaged FAT32 that mounts, notifications, snapping | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 2)" |
-| 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
-| 3, the rest. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts; crates for printing, sound files and PDF | written or being built (4.10 to 4.13, 1.7, 1.9, 2.11, 2.13, 3.15, 9.14, 9.16, 9.26, 9.27, 9.29, 9.30); nothing of it is in the tree yet |
+| 3, the first part. Levels of tasks and programs, the report of a panic on the disk, the variables of the firmware, disks with sectors of 4096 bytes, mice and tablets that describe themselves, seven layouts of the keyboard, new pages of Settings, Italian in all programs of the system but two, HTTPS; crates for printing, sound files and PDF | done on 23 December 2026; what ran is in "Final checks (phase 7, wave 3, first part)" |
+| 3, the rest. Threads, several windows of one program, programs that may use a whole disk, safe mode, DuffFS with its check, a shell with scripts | written or being built (4.10 to 4.13, 1.7, 1.9, 2.11, 2.13, 9.26, 9.27); nothing of it is in the tree yet |
 | 4 to 9 | not begun, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
@@ -4496,7 +4496,7 @@ steps and their numbers are the same. The last wave, which that table calls
 
 | Wave | Steps | What is there after it |
 |---|---|---|
-| 3, the rest | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27; the crates of 3.15, 9.14, 9.16, 9.29 and 9.30 | threads, several windows of a program, safe mode, scripts at the prompt |
+| 3, the rest | 4.10 to 4.13; 1.7, 1.9; 2.11, 2.13; 9.26, 9.27 | threads, several windows of a program, safe mode, scripts at the prompt |
 | 4 | 4.14, 4.15, 5.13, 5.15; 1.10, 1.12, 1.13, 1.21; 3.5, 6.6 to 6.11; 8.7e, 9.13, 9.18, 9.20, 9.31, the rest of 3.15 | the installer, also beside another system; Secure Boot; programs at random places and Meltdown closed; the power button and the battery; pictures, PDF, archives and the calculator; all programs in Italian |
 | 5 | 5.5 to 5.8; 1.14, 1.15, 2.10, 2.12, 2.23; 2.14 to 2.16; 9.3 to 9.6, 9.15 | users and a lock; recovery; volumes that are repaired; DuffFS as the root, by choice; sound and a player |
 | 6 | 5.9 to 5.12; 2.20, 2.22, 2.24, 5.17, 5.18; 3.14, 3.16, 3.17; 4.18, 4.19; 9.7, 9.9 | permissions; owners and rights of files; an encrypted disk; signed packages; what programs have in common once in memory; printing; sound over USB |
@@ -5587,9 +5587,9 @@ before that, and what the reviews found is below.
   the hardware (6.5, in `crates/kcore`). **Nothing in the kernel uses them
   yet.**
 
-**What was written ahead of its wave.** Fifteen crates were, and all are in
+**What was written ahead of its wave.** Eighteen crates were, and all are in
 the tree now. Three of them are used. **Nothing in the system uses the other
-twelve yet**: no program and no part of the kernel depends on them, nobody who
+fifteen yet**: no program and no part of the kernel depends on them, nobody who
 uses DuffOS meets them, and none of them has ever run on DuffOS. They have run
 in tests on the build machine, and nowhere else.
 
@@ -5609,7 +5609,10 @@ in tests on the build machine, and nowhere else.
 | `audio` | 9.1, 9.2 | mixes sounds, brings them to 48,000 frames a second, finds the way of a sound through a chip of Intel HD Audio; nobody has heard any of it | **nothing yet** |
 | `archive` | 9.17 | reads and writes ZIP, tar and gzip | **nothing yet** but `backup` |
 | `calc` | 9.19 | works out terms with fifty decimal digits, and with whole numbers of 64 bits | **nothing yet** |
-| `picture` | 9.11 | reads PNG, JPEG, BMP and GIF, moving ones too | **nothing yet** |
+| `picture` | 9.11 | reads PNG, JPEG, BMP and GIF, moving ones too | **nothing yet** but the tests of `pdf` |
+| `media` | 9.14, 9.16 | reads WAV, FLAC, MP3 and Ogg Vorbis, with jumps, and what they say about the music | **nothing yet** |
+| `print` | 3.15, the crate only | pages in the languages of printers and as PDF, and the talk with a printer on the network; no printer was ever asked | **nothing yet** |
+| `pdf` (`DuffOS Apps`) | 9.29, 9.30 | draws the pages of PDF documents; 32 documents are held against what poppler and PDFium show, 830,000 damaged ones did not end it | **nothing yet** |
 
 `hid` and seven of these (`secrets`, `crypt`, `guard`, `audio`, `archive`,
 `calc`, `picture`) were in the tree after wave 2 already.

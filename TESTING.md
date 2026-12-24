@@ -29,7 +29,8 @@ to look at with other tools; and one of `duffos-audio` prints a table:
 
 ```
 cargo test --release -p duffos-tls -- --ignored    # the same for aml, archive, audio, backup, bluetooth,
-                                                   # calc, fetch, guard, hid, kcore, picture and setup
+                                                   # calc, fetch, guard, hid, kcore, media, picture,
+                                                   # print and setup
 ```
 
 | Crate | What its tests cover |
@@ -73,6 +74,8 @@ real hardware:
 | `duffos-backup` | everything comes back as it was, on FAT32 and in memory; the next backup reads and writes only what is new; the same contents are there once; a backup cut off at every write, again and again, with the finished ones whole; files that change, shrink or go while they are read; damaged pieces and lists, which cost the files that need them and no others; a list that somebody made up leads nowhere |
 | `duffos-catalogue` | the list of programs read, and every line that is wrong named; only what its maker has signed is believed; what a program needs, in the right order or not at all, also in a ring and with two that want different versions; an older list that hides nothing |
 | `duffos-bluetooth` | an adapter and devices that are played: starting the adapter, searching, pairing in each of the ways there are, a number typed on a keyboard, a device that comes back by itself, two at once; who is not let in: without a key, with one that has changed, with one that everybody knows, without encryption; everything broken off at every step, answers that come too late or twice, devices that garble what they say. The words themselves were written down from memory and compared with a second writing of them, which is not the same as an adapter that understands them |
+| `duffos-media` | WAV, FLAC, MP3 and Ogg Vorbis are heard as `ffmpeg` hears them, with jumps, in 40 files of each sort that are made anew in every run (1000 with `--ignored`); files and streams made by chance with everything the formats allow; what a file says about its title and its length; damaged files: cut off at every length, with wrong bytes, with checksums that are right again; frames of noise: nothing ends the program, and nothing goes on without an end |
+| `duffos-print` | a page in each of the languages of printers (PWG, URF, PostScript, PCL) and as PDF, read back dot by dot, by the tests themselves and by CUPS, poppler, PDFium, pypdf and ImageMagick; the messages for a printer on the network, with those printed in RFC 8010; printers that forget, that count from nothing, that name things their way; damaged answers at every length and every place |
 
 Those that ask another program what is right (Python, `bc`, `unzip`,
 ImageMagick and so on) pass over the ones the computer does not have. For

@@ -1924,7 +1924,7 @@ crates/hid/          what keyboards, mice, tablets, touch screens and touchpads 
                      their reports (the report descriptor of HID), what the fields of a
                      report make, and what is pressed, moved and touched by a report;
                      the same for USB, I2C and Bluetooth (the touchpads wait for a driver)
-(These twelve are written ahead for phases to come; nothing in the system uses
+(These fourteen are written ahead for phases to come; nothing in the system uses
 them yet.)
 crates/audio/        sound without the hardware: mixing what several programs play,
                      levels, other rates and kinds of numbers, tones; the registers and
@@ -1952,6 +1952,10 @@ crates/setup/        installing DuffOS onto a disk, beside another system or alo
 crates/calc/         what a calculator works out: numbers with fifty decimal digits,
                      terms as people type them, whole numbers in four bases
 crates/picture/      pictures in files: PNG, JPEG, BMP, and GIF with those that move
+crates/media/        sound in files: WAV, FLAC, MP3 and Ogg Vorbis, and what they say
+                     about the music
+crates/print/        pages for paper: in the languages printers read, and as PDF; how a
+                     printer on the network is spoken to
 xtask/               build tool: the programs, the kernel, disk image, ISO image, QEMU,
                      VMware files, release files, the font files of the volume, the
                      texts that have no translation yet (`cargo xtask words`), the ACPI
@@ -4049,8 +4053,9 @@ decided in it:
   kernel carries a copy of the prompt with it. Where the program cannot be read,
   the prompt still fetches, without encryption: it is what somebody has who is
   repairing a system.
-* **What can be written ahead is a library.** Five more crates wait for their
-  turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`): each is whole and
+* **What can be written ahead is a library.** Seven more crates wait for their
+  turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`, `print`),
+  and in the folder of the programs the one that draws PDF: each is whole and
   tested, and nothing of the system uses one yet. What they decide about data
   and about strangers was easier to get right without a computer around it.
 
@@ -4122,14 +4127,15 @@ sake yet. Each is pinned to one version and comes without default features:
 | [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
 | [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (MIT, Apache-2.0 or Zlib) | `crates/archive`: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
 | [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0) | `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+| [`nanomp3-core`](https://crates.io/crates/nanomp3-core) 0.2.0 (MIT or Apache-2.0), with [`libm`](https://crates.io/crates/libm) 0.2.16 (MIT) | `crates/media`: what is in one frame of an MP3; finding the frames, what stands before and behind them, and WAV, FLAC and Ogg Vorbis are written here | the tables and filters of MP3 are long and exactly specified; the crate has no `unsafe` in it, needs neither memory nor a system, and 5,000,000 frames of noise did not end it |
 
 `zeroize` is in three of them as well (`secrets`, `crypt` and `guard`),
 and `miniz_oxide` in `backup`, by way of `archive`. `audio`, `calc`,
 `aml`, `setup`, `catalogue` and `bluetooth` have no dependency outside
-this repository, and neither has `hid`, which the kernel uses. The
-ciphers are told, like `chacha20`, to use their forms without vector
-instructions, for the kernel and for programs (`.cargo/config.toml`);
-without that the compiler gives up on two of them. The tests of `crypt`
+this repository, and neither has `hid`, which the kernel uses; `print` has
+only the font, by way of `gfx`. The ciphers are told, like `chacha20`, to
+use their forms without vector instructions, for the kernel and for programs
+(`.cargo/config.toml`); without that the compiler gives up on two of them. The tests of `crypt`
 compare it with another implementation of the same mode, `xts-mode` 0.6.0
 (MIT).
 
@@ -4345,7 +4351,7 @@ How far each part could be run:
 | USB: transfers of up to 1 MiB, streams, other settings of an interface | the long transfers run in QEMU with every disk at the speed of USB 3; the streams with its loudspeaker and its network adapter, by a trial in a test build. **Never run**: a real controller, streams at the speed of USB 3, a controller that has no room for a stream |
 | HTTPS | run in QEMU against the server of the build tool, which shows good certificates and bad ones of every kind, and on the build machine against OpenSSL and seven servers of the internet. DuffOS itself has **never** spoken to a server of the internet over it |
 | Setting the clock of the computer | run in QEMU; a clock that counts to twelve, one that does not count in decimal digits, and one whose battery is empty are tested on the build machine or read only |
-| What the firmware brings as programs (AML), Bluetooth, installing beside another system, backups, a catalogue | the crates `aml`, `bluetooth`, `setup`, `backup` and `catalogue`: tested on the build machine, and **nothing in the system calls them yet**. No table of a real laptop was read; the words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| What the firmware brings as programs (AML), Bluetooth, installing beside another system, backups, a catalogue, printing, sound in files, PDF | the crates `aml`, `bluetooth`, `setup`, `backup`, `catalogue`, `print`, `media`, and `pdf` in the folder of the programs: tested on the build machine, and **nothing in the system calls them yet**. No printer was ever spoken to; No table of a real laptop was read; the words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
