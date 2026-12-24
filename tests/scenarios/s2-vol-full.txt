@@ -29,7 +29,7 @@ reject-serial "<DIR>  Trip"
 reject-serial ".copy"
 line "ls /tmp/Trip | wc -l; ls /tmp/Trip/Deep | wc -l"
 wait-serial "shell| {n:things}" 20
-wait-serial "shell| 9" 20
+wait-serial "shell| 11" 20
 wait-serial "shell? /> " 20
 # The same as copies, which says why as well.
 line "cp -r /tmp/Trip /Volumes/STICK; cp /samples/clock-2.0.0.duff /tmp/a.bin; cp /tmp/a.bin /Volumes/Data"

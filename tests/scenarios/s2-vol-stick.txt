@@ -52,7 +52,7 @@ wait-serial "shell| Hello from STICK." 20
 wait-serial "shell| Dear Anna, this one is from Bruno." 20
 wait-serial "shell? /Volumes/STICK> " 20
 line "cp -r Letters /tmp; mkdir New; cp /docs/*.txt New; ls New | wc -l"
-wait-serial "shell| 9" 60
+wait-serial "shell| 11" 60
 wait-serial "shell? /Volumes/STICK> " 20
 line "find /Volumes -name anna.txt | sort; grep -l Anna /Volumes/*/Letters/*"
 wait-serial "shell| /Volumes/Data/Letters/anna.txt\nshell| /Volumes/STICK/Letters/anna.txt" 20
@@ -61,7 +61,7 @@ wait-serial "shell? /Volumes/STICK> " 20
 # From one volume to another, and within one.
 line "mv -v New /Volumes/Data; mv hello.txt goodbye.txt; ls ../Data/New | wc -l; ls"
 wait-serial "shell| New -> /Volumes/Data/New" 60
-wait-serial "shell| 9" 20
+wait-serial "shell| 11" 20
 wait-serial "  goodbye.txt" 20
 wait-serial "shell? /Volumes/STICK> " 20
 line "mv /tmp/Letters /Volumes/STICK/Back; ls /tmp/Letters; ls Back"

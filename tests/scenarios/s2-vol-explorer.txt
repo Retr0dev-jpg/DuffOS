@@ -9,7 +9,7 @@ wait-log "explorer| /Home: 3 items" 20
 line "disks -o STICK; mkdir /Home/Trip; cp /docs/*.txt /Home/Trip"
 wait-serial "shell? /> " 60
 line "/System/Apps/explorer.app /Home/Trip"
-wait-serial "explorer| /Home/Trip: 9 items" 20
+wait-serial "explorer| /Home/Trip: 11 items" 20
 key ctrl-a
 wait-idle
 key ctrl-x
