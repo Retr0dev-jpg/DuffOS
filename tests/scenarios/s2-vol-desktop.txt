@@ -43,6 +43,7 @@ shot s2-vol-desktop-1
 
 usb-unplug target
 wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
+wait-serial "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
 mouse-to 560 779
 mouse-right-click
 wait-serial "New window | Close all windows" 10
@@ -58,7 +59,6 @@ wait-serial "desktop| menu at" 10
 key up
 key ret
 wait-serial "desktop| menu chose Shut down" 10
-wait-serial "[ WARN ] Closed /Volumes/STICK, whose disk was removed; what was changed last may not be on it" 60
-wait-serial "[  OK  ] Unmounted / (volume marked clean)" 20
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-exit 60
 reject-serial "kernel panic"

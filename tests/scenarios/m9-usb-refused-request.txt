@@ -6,8 +6,10 @@
 # again for the requests that follow, and the PS/2 keyboard and mouse must
 # do their work.
 #
-# A USB disk that is plugged in while the system runs is set up and named,
-# and then left alone: DuffOS looks for disks only when it starts.
+# A USB disk that is plugged in while the system runs is put to use. This one
+# has a whole DuffOS on it, a copy of the one that runs: what is on it is
+# opened under another name, and the files of the one that runs stay where
+# they are.
 option features test-mirror,start-windows
 option usb pen-tablet
 option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img
@@ -31,7 +33,11 @@ key alt-tab
 # The disk that comes late.
 monitor "device_add usb-storage,id=usb-stick,drive=stick,bus=xhci.0"
 wait-serial "[  OK  ] Detected USB device on port 2: QEMU USB HARDDRIVE [46f4:0001], SuperSpeed, mass storage" 20
-wait-serial "[ INFO ] USB storage device on port 2 is not used: disks are only looked for when the system starts" 20
+wait-serial "[  OK  ] Detected USB disk on port 2 as disk 1 (" 20
+wait-serial "volume \"DUFFOS\" as /Volumes/DUFFOS 2 (disk 1, partition 2; " 30
+line "cat \"/Volumes/DUFFOS 2/samples/hello.txt\"; eject \"DUFFOS 2\""
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell| DUFFOS 2 can be taken out now." 20
 monitor "device_del usb-stick"
 wait-serial "[ INFO ] USB device on port 2 was removed: QEMU USB HARDDRIVE [46f4:0001], mass storage" 20
 line "echo still here"

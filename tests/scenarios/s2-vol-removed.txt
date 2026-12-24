@@ -1,6 +1,6 @@
 # A stick is pulled out while the volume on it is open, and somebody copies to it. Whoever
-# wants something of it is told why it cannot be had, the volume can be closed, and nothing
-# else notices.
+# wants something of it is told why it cannot be had, the volume closes by itself, and
+# nothing else notices.
 option features test-mirror,start-windows
 option disk-bus sata
 option usb
@@ -14,14 +14,15 @@ line "cp -r /samples /Volumes/STICK"
 sleep 3000
 usb-unplug target
 wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
-wait-serial "disk error (device is no longer connected)" 20
+wait-aside "disk error (device is no longer connected)" 20
+wait-log "[ WARN ] Volume STICK went with disk 1 while it was being changed; it will be checked when it comes back" 20
 wait-serial "shell? /> " 60
 line "cat /Volumes/STICK/kept.txt; echo more > /Volumes/STICK/more.txt; ls /samples | wc -l"
 wait-serial "disk error (device is no longer connected)" 20
 wait-serial "disk error (device is no longer connected)" 20
 wait-serial "shell? /> " 20
 line "eject STICK; ls /Volumes; disks"
-wait-serial "[ WARN ] Closed /Volumes/STICK, whose disk was removed; what was changed last may not be on it" 20
+wait-serial "shell| eject: STICK: there is no such volume" 20
 wait-serial "shell| ls: /Volumes: no such file or folder" 20
 wait-serial "    /\nshell? /> " 20
 line "shutdown"

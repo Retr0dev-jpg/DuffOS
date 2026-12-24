@@ -40,9 +40,10 @@ key alt-tab
 line "shutdown"
 wait-exit 120
 expect-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 5-3; write cache flushed, stopped)"
-expect-serial "[FAILED] Stopping disk 1 (QEMU QEMU HARDDISK on USB port 5-4) — device is no longer connected"
+expect-serial "[  OK  ] Stopped storage driver (1 disk)"
 expect-serial "[  OK  ] Stopped USB hub driver"
 expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-ls "/"
 host-file "/note.txt" "written through a hub"

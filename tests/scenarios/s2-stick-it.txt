@@ -1,0 +1,49 @@
+# What the system tells somebody who speaks Italian about sticks, in the dark theme: that
+# one was opened, that it can be taken out, that it was taken out too early, and that there
+# is nothing on one that DuffOS can read. And the page of Settings with the switch.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+option target-disk 160 windows usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app system"
+wait-serial "settings| System: open disks yes, keyboard on Pages" 20
+wait-idle
+shot s2-stick-it-1-settings
+key alt-f4
+wait-aside "desktop| window 3 closed" 10
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "desktop| notice: STICK è stato aperto. Fai clic qui per vedere che cosa contiene." 30
+line "eject STICK"
+wait-log "desktop| notice: Ora si può togliere STICK." 20
+wait-log "shell| Ora si può togliere STICK." 20
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+usb-plug target
+wait-serial "desktop| notice: STICK è stato aperto. " 30
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+line "clear; cp -r /samples /Volumes/STICK"
+sleep 1500
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; " 5
+wait-aside "desktop| notice: STICK è stato tolto mentre veniva modificato. Può mancare quello che vi è stato salvato per ultimo. Verrà controllato quando lo ricolleghi." 20
+wait-aside "errore del disco (" 20
+wait-serial "shell? /> " 60
+line "clear; ls /Volumes/STICK; reg set system/appearance/theme = dark"
+wait-serial "shell| ls: /Volumes/STICK: errore del disco (" 20
+wait-serial "shell? /> " 20
+usb-plug target2
+wait-serial "desktop| notice: Disk 1 partition 3 non si può aprire. Il suo formato è NTFS, che DuffOS non sa leggere." 30
+wait-idle
+shot s2-stick-it-2-notices
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

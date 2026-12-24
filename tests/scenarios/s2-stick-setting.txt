@@ -1,0 +1,49 @@
+# Somebody who does not want disks to be opened by themselves: the switch is in Settings, on
+# the page System. A stick is found all the same, and is opened when it is asked for. The
+# switch works in both directions, for the next stick.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app system"
+wait-serial "settings| System: open disks yes, keyboard on Pages" 20
+wait-idle
+shot s2-stick-setting-1
+key tab
+wait-serial "settings| System: open disks yes, keyboard on Switch(OpenDisks)" 10
+key spc
+wait-serial "settings| System: open disks no, keyboard on Switch(OpenDisks)" 10
+key alt-f4
+wait-aside "desktop| window 3 closed" 10
+wait-serial "shell? /> " 20
+line "reg get system/storage/open removable disks"
+wait-serial "no" 20
+wait-serial "shell? /> " 20
+
+usb-plug target
+wait-serial "[  OK  ] Detected USB disk on port {n} as disk 1 (" 20
+wait-serial "[ INFO ] The user does not want disk 1 to be opened by itself" 20
+line "disks; disks -o STICK; cat /Volumes/STICK/hello.txt; eject STICK"
+wait-serial "shell| STICK   FAT32      46.0 MB    -          (not open)" 20
+wait-serial "shell| STICK is open: /Volumes/STICK" 20
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell| STICK can be taken out now." 20
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+reject-serial "STICK was opened"
+line "reg set system/storage/open removable disks = yes"
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
+wait-serial "desktop| notice: STICK was opened. " 10
+line "reg set system/storage/open removable disks = sometimes"
+wait-serial "[ WARN ] Settings — system/storage/open removable disks = sometimes is not yes or no" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Closed /Volumes/STICK (" 60
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

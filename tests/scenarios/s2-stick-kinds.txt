@@ -1,0 +1,64 @@
+# What people plug in: a stick with the partition table of older computers and two volumes,
+# one without any table whose sectors have 4096 bytes and whose volume has the name of
+# another one, the disk of a computer with another system, and one that is empty. What
+# DuffOS can read is opened, each volume under a name of its own. Of the others the user is
+# told why nothing comes, and nothing is written to them.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 96 mbr/fat32:STICK+duff:Data usb later
+option target-disk 48 whole/duff:STICK usb 4096 later
+option target-disk 160 windows usb later
+option target-disk 32 empty usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
+wait-serial "desktop| notice: STICK was opened. " 10
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 20
+wait-serial "desktop| notice: Data was opened. " 10
+usb-plug target2
+wait-serial "as disk 2 (QEMU QEMU HARDDISK, 48.0 MiB, 98304 sectors; written in pieces of 4096 bytes)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"STICK\" as /Volumes/STICK 2 (disk 2; " 20
+wait-serial "desktop| notice: STICK 2 was opened. " 10
+line "cat \"/Volumes/STICK 2/hello.txt\"; echo more > \"/Volumes/STICK 2/more.txt\"; eject \"STICK 2\"; disks"
+wait-serial "shell| Hello from STICK." 20
+wait-log "shell| STICK 2 can be taken out now." 20
+wait-serial "/Volumes/Data\nshell? /> " 20
+usb-unplug target2
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+
+# Number 2 is free again.
+usb-plug target3
+wait-serial "as disk 2 (QEMU QEMU HARDDISK, 160.0 MiB, " 20
+wait-serial "[ INFO ] Disk 2: nothing on it can be opened (NTFS)" 20
+wait-serial "desktop| notice: Disk 2 partition 3 cannot be opened. Its format is NTFS, which DuffOS cannot read." 10
+wait-idle
+shot s2-stick-kinds-1
+line "clear; disks; disks -o \"Disk 2 partition 3\""
+wait-serial "shell| Disk 2 partition 3  NTFS       32.0 MB    -          (cannot be opened)" 20
+wait-serial "shell| disks: Disk 2 partition 3: unsupported volume (DuffOS cannot read its format)" 20
+wait-serial "shell? /> " 20
+usb-unplug target3
+wait-serial "[ WARN ] Disk 2 — its USB device was removed; " 20
+usb-plug target4
+wait-serial "as disk 2 (QEMU QEMU HARDDISK, 32.0 MiB, " 20
+wait-serial "[ INFO ] Disk 2: nothing on it can be opened" 20
+wait-serial "desktop| notice: QEMU QEMU HARDDISK cannot be opened. There is nothing on it that DuffOS can open." 10
+usb-unplug target4
+wait-serial "[ WARN ] Disk 2 — its USB device was removed; " 20
+line "eject STICK Data"
+wait-serial "shell| STICK is closed." 20
+wait-serial "shell| Data can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "went with disk"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target3
+host-same
+host-on target4
+host-same
+host-on target2
+host-file "/more.txt" "more"

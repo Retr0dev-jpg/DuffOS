@@ -1,0 +1,48 @@
+# DuffOS runs from a stick, and a second one comes and goes. The one of the system cannot
+# be ejected. When it is pulled out all the same, what is said is what was always said, and
+# the computer can still be switched off, with another stick in it that came meanwhile.
+option features test-mirror,start-windows
+option disk-bus usb
+option target-disk 48 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "as disk 1 (" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
+wait-serial "desktop| notice: STICK was opened. " 10
+line "eject DUFFOS /; cat /Volumes/STICK/hello.txt; eject STICK"
+wait-serial "shell| eject: DUFFOS: not allowed (the system runs from it)" 20
+wait-serial "shell| eject: /: not allowed (the system runs from it)" 20
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell| STICK can be taken out now." 20
+wait-serial "shell? /> " 20
+line "cat samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+usb-unplug target
+wait-serial "[ INFO ] USB device on port 2 was removed: " 20
+reject-serial "Disk 0 can be taken out"
+reject-serial "DUFFOS can be taken out"
+reject-serial "[ WARN ]"
+
+usb-unplug disk
+wait-serial "[ WARN ] Disk 0 — its USB device was removed; what was not written to it yet is lost" 20
+line "ls docs/none; cat samples/numbers.txt"
+wait-serial "shell| cat: samples/numbers.txt: disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+# The number of the disk of the system is not given to another one.
+usb-plug target
+wait-serial "as disk 1 (" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
+line "cat /Volumes/STICK/hello.txt; echo saved > /Volumes/STICK/saved.txt"
+wait-serial "shell| Hello from STICK." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 90
+wait-serial "[FAILED] Unmounting / — " 60
+wait-exit 90
+expect-serial "[FAILED] Stopping disk 0 (QEMU QEMU HARDDISK on USB port 1) — device is no longer connected"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "desktop| notice: DUFFOS"
+reject-serial "kernel panic"
+host-on target
+host-file "/saved.txt" "saved"

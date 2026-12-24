@@ -1,0 +1,53 @@
+# Sticks on a hub: one that is plugged in there, and one that the computer had from the
+# start. The hub is pulled out with both of them while something is written to one, and
+# everything on it is gone at once. Then the stick is plugged into the computer itself, and
+# the hub comes back with nothing on it.
+option features test-mirror,start-windows
+option disk-bus sata
+option usb hub@1
+option target-disk 64 fat32:STICK usb later
+option target-disk 48 duff:Data usb@1.2
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o Data"
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 1; {n} MiB total" 20
+wait-serial "shell? /> " 20
+usb-plug target@1.4
+wait-serial "[  OK  ] Detected USB disk on port 5-4 as disk 2 (" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 2, partition 1; " 30
+wait-serial "desktop| notice: STICK was opened. " 10
+line "echo kept > /Volumes/STICK/kept.txt; sync /Volumes/STICK; ls /Volumes"
+wait-serial "<DIR>  Data" 20
+wait-serial "<DIR>  STICK" 5
+wait-serial "shell? /> " 20
+
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+line "cp -r /samples /Volumes/STICK"
+sleep 2000
+usb-unplug hub@1
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 10
+wait-serial "[ WARN ] Disk 2 — its USB device was removed; what was not written to it yet is lost" 5
+wait-aside "disk error (device is no longer connected)" 5
+wait-log "[ WARN ] Volume STICK went with disk 2 while it was being changed; it will be checked when it comes back" 10
+wait-log "[ INFO ] Volume Data went with disk 1; everything on it was written" 10
+wait-serial "shell? /> " 60
+line "disks; ls /Volumes"
+wait-serial "    /\nshell| ls: /Volumes: no such file or folder\nshell? /> " 20
+
+usb-plug target@2
+wait-serial "[  OK  ] Detected USB disk on port 2 as disk 1 (" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 60
+usb-plug hub@1
+wait-serial "[  OK  ] Started USB hub on port 5 (8 ports, tier 1)" 20
+line "cat /Volumes/STICK/kept.txt; eject STICK"
+wait-serial "shell| kept" 20
+wait-serial "shell| STICK can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "device did not respond"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/kept.txt" "kept"

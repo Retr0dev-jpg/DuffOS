@@ -1,0 +1,21 @@
+# The computer is switched off while a stick that was just plugged in does not get on: 64
+# bytes in a second, so the table of its partitions takes a minute. The shutdown waits for
+# one answer of it and no longer, and what the system runs from is in order.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo kept > /note.txt"
+wait-serial "shell? /> " 20
+usb-plug target
+monitor "block_set_io_throttle target 64 0 0 0 0 0"
+wait-serial "[  OK  ] Detected USB disk on port {n} as disk 1 (" 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "Powering off: entering ACPI sleep state S5" 90
+wait-exit 60
+reject-serial "Opened FAT32 volume \"STICK\""
+reject-serial "desktop| notice"
+reject-serial "kernel panic"
+host-file "/note.txt" "kept"
