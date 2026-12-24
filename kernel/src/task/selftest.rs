@@ -87,7 +87,15 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
         }
     })
     .map_err(SelfTestError::Spawn)?;
-    sleep_ms(3 * time::MS_PER_TICK);
+    // Where a virtual machine stands still right before the sleep, that is over before it has
+    // begun, and the spinner had no turn yet.
+    let no_turn = time::Deadline::after_ms(2_000);
+    loop {
+        sleep_ms(3 * time::MS_PER_TICK);
+        if SPINS.load(Ordering::SeqCst) > 0 || no_turn.expired() {
+            break;
+        }
+    }
     STOP.store(true, Ordering::SeqCst);
     if !join(spinner, 4_000) {
         return Err(SelfTestError::Join);
