@@ -3,7 +3,7 @@
 # something has been removed.
 #
 # The data partition holds 84.6 MiB. The files made here by copying grow to
-# 220 KB, 880 KB, 3.5 MB, 14 MB and 53 MB, 71 MB together.
+# 220 KB, 880 KB, 3.5 MB, 14 MB and 46 MB, 64 MB together.
 option features test-mirror,start-windows
 on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n:free} MiB free" 120
 on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; 82.2 MiB total, {n:free} MiB free" 120
@@ -19,7 +19,7 @@ line "cat b b b b > c"
 wait-serial "shell? /tmp> " 120
 line "cat c c c c > d"
 wait-serial "shell? /tmp> " 300
-line "cat d d d c c c > e"
+line "cat d d d c > e"
 wait-serial "shell? /tmp> " 600
 
 # The explorer shows the folder while it fills up.
@@ -31,7 +31,8 @@ key ret
 wait-log "explorer| /tmp: 5 items" 20
 key alt-tab
 
-# 3 MB are left; another 14 MB do not fit.
+# About 10 MB are left; another 14 MB do not fit. The image may get as many larger, or 3 MB
+# smaller, before this has to change.
 line "cat d > f"
 wait-serial "shell| cat: f: no space left" 300
 wait-serial "shell? /tmp> " 20
@@ -41,7 +42,7 @@ wait-serial "shell|     220000  a" 20
 wait-serial "shell|     880000  b" 20
 wait-serial "shell|    3520000  c" 20
 wait-serial "shell|   14080000  d" 20
-wait-serial "shell|   52800000  e" 20
+wait-serial "shell|   45760000  e" 20
 wait-serial "  f" 20
 wait-serial "shell? /tmp> " 20
 # The user hears of it as well: that it is full, or nearly, depends on
