@@ -18,6 +18,7 @@
 # --- What kind of file it is ------------------------------------------------------
 
 "more than eight channels" = "più di otto canali"
+"less than 4,000 or more than 384,000 frames a second" = "meno di 4.000 o più di 384.000 campioni al secondo"
 "a WAV that is packed" = "un WAV compresso"
 "a WAV that is packed as ADPCM" = "un WAV compresso come ADPCM"
 "a WAV with an MP3 in it" = "un WAV che contiene un MP3"

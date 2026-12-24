@@ -57,6 +57,7 @@ use alloc::vec::Vec;
 use core::fmt;
 use core::hint::black_box;
 
+use duffos_audio::resample::{LEAST_RATE, MOST_RATE};
 use duffos_lang::{Say, Speaker, Word, say, t};
 
 pub use duffos_audio::Frame;
@@ -144,6 +145,17 @@ pub trait Source: Send {
 /// are; these are read from the front to the end, because nothing but counting the frames
 /// can tell.
 pub fn open(bytes: Box<dyn Bytes>) -> Result<Box<dyn Source>, MediaError> {
+    let source = recognize(bytes)?;
+    // Whoever plays it makes the rate of the system out of its own, and cannot do that with
+    // any number that a file may say.
+    match (LEAST_RATE..=MOST_RATE).contains(&source.info().rate) {
+        true => Ok(source),
+        false => Err(MediaError::ODD_RATE),
+    }
+}
+
+/// The same, whatever rate it has.
+fn recognize(bytes: Box<dyn Bytes>) -> Result<Box<dyn Source>, MediaError> {
     let mut input = Input::new(bytes);
     // Some programs put the tags of MP3 in front of other kinds as well.
     let mut notes = tags::Notes::default();
@@ -235,6 +247,7 @@ pub enum MediaError {
 impl MediaError {
     const NO_FORM: Self = MediaError::Damaged(t!("it does not say how its samples are written"));
     const MANY_CHANNELS: Self = MediaError::NotSupported(t!("more than eight channels"));
+    const ODD_RATE: Self = MediaError::NotSupported(t!("less than 4,000 or more than 384,000 frames a second"));
 }
 
 /// What can be wrong with the packets in front of a Vorbis.

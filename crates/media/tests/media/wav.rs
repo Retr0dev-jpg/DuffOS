@@ -103,6 +103,21 @@ fn the_picture_of_a_wav() {
 }
 
 #[test]
+fn a_rate_that_cannot_be_played_is_not_passed_off_as_another() {
+    let at = |rate: u32| {
+        let mut form = form(1, 2, 4, 16);
+        form[12..16].copy_from_slice(&rate.to_le_bytes());
+        open(Box::new(wav(&[form, chunk(b"data", &SAMPLES)]))).map(|source| source.info().rate).map_err(|error| error.to_string())
+    };
+    for rate in [4_000, 8_000, 48_000, 384_000] {
+        assert_eq!(at(rate), Ok(rate));
+    }
+    for rate in [1, 3_999, 384_001, u32::MAX] {
+        assert_eq!(at(rate).unwrap_err(), "this kind of file is not read here (less than 4,000 or more than 384,000 frames a second)");
+    }
+}
+
+#[test]
 fn samples_that_take_more_room_than_they_need() {
     // 20 bits in three bytes and in four, 12 in two: in the upper part of them.
     let three = [0xF0, 0xFF, 0x7F, 0, 0, 0x80];
