@@ -13,7 +13,7 @@ wait-idle
 shot i2-install-disk-01-desktop
 mouse-to 1215 660
 mouse-double-click
-wait-serial "icons| started /System/Apps/setup.app" 10
+wait-aside "icons| started /System/Apps/setup.app" 10
 wait-serial "setup| disks: QEMU HARDDISK (600 MB): empty" 60
 wait-idle
 shot i2-install-disk-02-where
