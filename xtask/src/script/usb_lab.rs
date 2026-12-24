@@ -8,8 +8,8 @@
 //!                               without the boot protocol; touchpad, one for five
 //!                               fingers and 105 by 65 mm large; echo, which no driver
 //!                               of the system wants, and which gives a program back what
-//!                               it gets; or liar, which is not
-//!                               as it should be. It is plugged in when the machine
+//!                               it gets; printer, one of several printers; or liar,
+//!                               which is not as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
 //!                               only there from the start with the name of its lie
@@ -26,6 +26,16 @@
 //!                               the same for the echo, which behaves as it is told
 //!                               here (`usblab/echo.rs`). The words can also stand
 //!                               behind its name in `option usb-lab`
+//! usb-lab plug [postscript | ipp | old | secret | rubbish] [slow] [no-serial | another]
+//!                               the same for the printer: which one it is
+//!                               (`usblab/printer.rs`). One with the same words still has
+//!                               what it had of a document. The words can also stand
+//!                               behind its name in `option usb-lab`
+//! usb-lab paper out | in        take the paper out of the printer, or put it in again
+//! usb-lab say "<text>"          the printer says a line to whoever listens
+//! usb-pages <number> ["<text>" ...]  read the document that came as the so-manyth to the
+//!                               printer, as `lab-pages` does, and fail unless each text
+//!                               is in what there is to say about it
 //! usb-lab ring                  ring the bell of the echo: its interrupt endpoint says
 //!                               how often that was done
 //! usb-lab key <name>            press a key of the keyboard, by the names of the step
@@ -64,21 +74,29 @@
 //! `configuration <n>` and `its reports are wanted`, which the firmware makes it
 //! say as well; `setting <n> of interface <n>`; `refused: ...` for a request it does not
 //! know; `called off: ...` for one that the machine does not wait for any more; `lights: ...`
-//! for those of the keyboard; and what the touchpad is told to be.
+//! for those of the keyboard; what the touchpad is told to be; and what the printer has got
+//! (`got <n> KiB: PCL, 3 pages`) and is told to forget (`forgets <n> KiB of a document`).
 
 use std::time::Duration;
 
 use duffos_kcore::keyboard::layout::Layout;
 
 use crate::usblab::{Lab, Wanted};
-use crate::{Output, Result};
+use crate::{Output, Result, lab_printer};
 
+use super::disk::says_all;
 use super::expect::Expected;
 use super::{Area, Runner, ScriptOptions, Words, input};
 
 pub(super) const AREA: Area = Area {
     options: &[("usb-lab", usb_lab)],
-    steps: &[("usb-lab", step), ("wait-usb", wait_usb), ("expect-usb", expect_usb), ("reject-usb", reject_usb)],
+    steps: &[
+        ("usb-lab", step),
+        ("usb-pages", usb_pages),
+        ("wait-usb", wait_usb),
+        ("expect-usb", expect_usb),
+        ("reject-usb", reject_usb),
+    ],
     check_options: |_| Ok(()),
     check_step,
 };
@@ -147,6 +165,13 @@ fn step(runner: &mut Runner, words: &Words) -> Result<()> {
     steps.iter().try_for_each(|step| lab.order(step, timeout))
 }
 
+fn usb_pages(runner: &mut Runner, words: &Words) -> Result<()> {
+    let number: usize = words.number(0)?;
+    let document = lab_of(runner)?.document(number).ok_or_else(|| format!("the printer has got no document {number}"))?;
+    let said = lab_printer::read(&document).map_err(|error| format!("document {number}: {error}"))?;
+    says_all(runner, "the document", &said, &words.words[1..])
+}
+
 fn wait_usb(runner: &mut Runner, words: &Words) -> Result<()> {
     let (text, timeout) = (words.text(0)?, runner.time_to_wait(words, 1, 30)?);
     let expected = Expected::new(text);
@@ -213,6 +238,7 @@ mod tests {
             "option usb-lab liar length-zero\n",
             "option usb-lab echo\nusb-lab ring\nusb-lab plug full\n",
             "option usb-lab echo with-keyboard\nusb-lab type \"a\"\nusb-lab plug\n",
+            "option usb-lab printer\nusb-lab paper out\nusb-lab say \"a word\"\nusb-lab plug ipp slow\nusb-pages 1 \"PCL\"\n",
             "option usb-lab liar\noption usb keyboard mouse\n",
         ] {
             assert!(parse(right).is_ok(), "{right:?}");
@@ -235,7 +261,9 @@ mod tests {
     fn what_the_device_cannot_do_is_said_before_the_start() {
         for wrong in [
             "option usb-lab\n",
-            "option usb-lab printer\n",
+            "option usb-lab scanner\n",
+            "option usb-lab printer ipp old\n",
+            "option usb-lab printer\nusb-lab paper wet\n",
             "option usb-lab touchpad large\n",
             "option usb-lab liar the-truth\n",
             "option usb-lab echo loud\n",

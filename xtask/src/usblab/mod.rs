@@ -14,6 +14,7 @@
 //! - [`keyboard`]: one with a bit for every key and without the boot protocol;
 //! - [`touchpad`]: one of the precision kind, for five fingers;
 //! - [`echo`]: one for programs, which gives back what it gets;
+//! - [`printer`]: one of several printers;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -31,6 +32,7 @@ mod descriptors;
 mod echo;
 mod keyboard;
 mod liar;
+mod printer;
 mod protocol;
 mod touchpad;
 
@@ -66,6 +68,9 @@ trait Device: Send {
     /// the lab's log goes to `said`.
     fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer;
 
+    /// An interface is in this setting from now on.
+    fn choose(&mut self, _interface: u8, _setting: u8) {}
+
     /// Takes bytes over a bulk endpoint. After [`Answer::Nothing`] it is asked again soon, until
     /// the machine does not want to wait any more.
     fn take(&mut self, _endpoint: u8, _data: &[u8]) -> Answer {
@@ -75,6 +80,24 @@ trait Device: Send {
     /// Gives up to `most` bytes over a bulk endpoint. [`Answer::Nothing`] as above.
     fn give(&mut self, _endpoint: u8, _most: usize) -> Answer {
         Answer::Stall
+    }
+
+    /// The machine does not wait any more for these bytes to be taken, or for some to be given.
+    /// Of the first QEMU tells it that they were taken, all of them. Whether that is worth a
+    /// line in the lab's log.
+    fn call_off(&mut self, _endpoint: u8, _data: &[u8]) -> bool {
+        true
+    }
+
+    /// The machine did not wait any more when these bytes were given, and QEMU has dropped them.
+    fn take_back(&mut self, _endpoint: u8, _data: &[u8]) {}
+
+    /// Time has passed: for one that does something by itself.
+    fn go_on(&mut self, _now: Instant, _said: &mut Vec<String>) {}
+
+    /// The documents that have come since the last time, for one that gets such.
+    fn documents(&mut self) -> Vec<Vec<u8>> {
+        Vec::new()
     }
 
     /// Does what a step of the scenario says: moves a finger, presses a key.
@@ -97,6 +120,7 @@ const DEVICES: &[Kind] = &[
     (keyboard::NAME, || Box::new(keyboard::Keyboard::new())),
     (touchpad::NAME, || Box::new(touchpad::Touchpad::new())),
     (echo::NAME, || Box::new(echo::Echo::new())),
+    (printer::NAME, || Box::new(printer::Printer::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 
@@ -237,6 +261,8 @@ struct Port {
     asked: bool,
     /// What the device has not answered yet, in the order in which it came.
     waiting: Vec<Waiting>,
+    /// What it gave last over each bulk endpoint, and in answer to which request.
+    given: Vec<(u64, u8, Vec<u8>)>,
     /// What the lab has to say.
     said: Vec<String>,
 }
@@ -255,6 +281,7 @@ impl Port {
             settings: Vec::new(),
             asked: false,
             waiting: Vec::new(),
+            given: Vec::new(),
             said: Vec::new(),
         };
         Reply::Hello.write(0, &mut port.out);
@@ -287,13 +314,16 @@ impl Port {
             self.say("unplugged");
         }
         self.waiting.clear();
+        self.given.clear();
         self.forget(0);
     }
 
     /// The device is as it is at the beginning, in this configuration.
     fn forget(&mut self, configuration: u8) {
         (self.configuration, self.asked) = (configuration, false);
-        self.settings.clear();
+        for (interface, _) in self.settings.drain(..) {
+            self.device.choose(interface, 0);
+        }
     }
 
     /// From now on QEMU can be told of a device, and is told of the one that is
@@ -361,6 +391,7 @@ impl Port {
                 if taken {
                     self.settings.retain(|(other, _)| *other != interface);
                     self.settings.push((interface, setting));
+                    self.device.choose(interface, setting);
                     let configuration = self.device.descriptors().configuration(self.configuration);
                     let tables = Tables::of(configuration.unwrap_or_default(), &self.settings);
                     self.tell_of(&tables);
@@ -399,6 +430,9 @@ impl Port {
                 // The answer may have crossed it.
                 if let Some(index) = self.waiting.iter().position(|waiting| waiting.number == number) {
                     self.call_off(index);
+                } else if let Some(index) = self.given.iter().position(|(other, ..)| *other == number) {
+                    let (_, endpoint, data) = self.given.remove(index);
+                    self.device.take_back(endpoint, &data);
                 }
             }
         }
@@ -424,8 +458,11 @@ impl Port {
                 Reply::Control(setup, &nothing).write(number, &mut self.out);
                 format!("called off: request {:02x} {:02x}", setup.request_type, setup.request)
             }
-            Request::Bulk { endpoint, length, .. } => {
+            Request::Bulk { endpoint, length, data } => {
                 Reply::Bulk(endpoint, 0, &nothing).write(number, &mut self.out);
+                if !self.device.call_off(endpoint, &data) {
+                    return;
+                }
                 format!("called off: {length} bytes, endpoint {endpoint:02x}")
             }
             _ => return,
@@ -435,7 +472,7 @@ impl Port {
 
     /// Asks the device once more for what it has not answered yet.
     fn go_on(&mut self) {
-        let Self { waiting, device, out, .. } = self;
+        let Self { waiting, device, out, given, .. } = self;
         waiting.retain(|Waiting { number, what }| {
             let Request::Bulk { endpoint, length, data } = what else {
                 return true;
@@ -444,12 +481,21 @@ impl Port {
             if answer != Answer::Nothing {
                 Reply::Bulk(*endpoint, *length, &answer).write(*number, out);
             }
+            if let Answer::Data(data) = &answer
+                && endpoint & 0x80 != 0
+            {
+                given.retain(|(_, other, _)| other != endpoint);
+                given.push((*number, *endpoint, data.clone()));
+            }
             answer == Answer::Nothing
         });
     }
 
     /// Sends the reports whose time has come, and what the device has an answer for now.
     fn poll(&mut self, now: Instant) {
+        let mut said = Vec::new();
+        self.device.go_on(now, &mut said);
+        said.iter().for_each(|line| self.say(line));
         self.go_on();
         while self.asked
             && let Some(report) = self.device.report(now)
@@ -483,6 +529,8 @@ impl Port {
 /// What the lab has said, a line each.
 struct Said {
     lines: Vec<String>,
+    /// The documents that a printer has got, in their order.
+    documents: Vec<Vec<u8>>,
     /// Where they are shown: with the lines of the scenario.
     output: Output,
 }
@@ -525,7 +573,7 @@ impl Lab {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let number = listener.local_addr()?.port();
         listener.set_nonblocking(true)?;
-        let said = Arc::new(Mutex::new(Said { lines: Vec::new(), output }));
+        let said = Arc::new(Mutex::new(Said { lines: Vec::new(), documents: Vec::new(), output }));
         let stop = Arc::new(AtomicBool::new(false));
         let (jobs, to_do) = mpsc::channel();
         let thread = std::thread::Builder::new().name("usb-lab".into()).spawn({
@@ -569,6 +617,11 @@ impl Lab {
             }
             Err(RecvTimeoutError::Disconnected) => Err(gone.into()),
         }
+    }
+
+    /// The document that came to the printer as the so-manyth, counted from 1.
+    pub fn document(&self, number: usize) -> Option<Vec<u8>> {
+        locked(&self.said).documents.get(number.checked_sub(1)?).cloned()
     }
 
     /// All the lab has said, a line each.
@@ -649,6 +702,8 @@ fn run(listener: &TcpListener, mut port: Port, to_do: &Receiver<Job>, said: &Mut
             }
         }
         port.poll(Instant::now());
+        // Whoever reads that one has come finds it.
+        locked(said).documents.append(&mut port.device.documents());
         match send_all(&mut stream, &port.out, stop) {
             Ok(()) => port.out.clear(),
             Err(error) if is_the_end(error.kind()) => return Ok(()),
@@ -1026,5 +1081,45 @@ mod tests {
             count += usize::from(at <= bytes.len());
         }
         count
+    }
+
+    #[test]
+    fn what_is_called_off_a_printer_still_gets_and_what_it_said_is_not_lost() {
+        let bulk = |number, endpoint: u8, length: u32, data: &[u8]| {
+            let body = [&[endpoint, 0][..], &(length as u16).to_le_bytes(), &[0; 6], data].concat();
+            packet(101, number, true, &body)
+        };
+        let mut port = known("printer");
+        answers(&mut port, &packet(6, 2, true, &[1]));
+        for order in ["paper out", "say hello"] {
+            port.order(&words(order)).unwrap();
+        }
+        // It takes what it has room for, and then nothing. The machine does not want to wait.
+        let now = Instant::now();
+        for number in 0..3 {
+            port.bytes_in(&bulk(10 + number, 0x02, 40_000, &[7; 40_000])).unwrap();
+            (0..3).for_each(|_| port.poll(now));
+        }
+        assert_eq!(port.waiting.len(), 2);
+        for number in [11, 12] {
+            port.bytes_in(&packet(21, number, true, &[])).unwrap();
+        }
+        assert!(port.waiting.is_empty() && !port.said.iter().any(|line| line.contains("called off")), "{:?}", port.said);
+        port.order(&words("paper in")).unwrap();
+        port.poll(now);
+        let mut said = Vec::new();
+        port.device.control(Setup { request_type: 0x21, request: 2, value: 0, index: 0, length: 0 }, &[], &mut said);
+        assert_eq!(said, ["forgets 118 KiB of a document"]);
+
+        // The first answer has crossed the word that nobody waits for it.
+        port.order(&words("say hello")).unwrap();
+        port.out.clear();
+        for number in [20, 21] {
+            port.bytes_in(&bulk(number, 0x82, 64, &[])).unwrap();
+            port.poll(now);
+            assert!(port.out.ends_with(b"hello\r\n"), "{number}");
+            port.out.clear();
+            port.bytes_in(&packet(21, number, true, &[])).unwrap();
+        }
     }
 }

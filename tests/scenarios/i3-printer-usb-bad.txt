@@ -1,0 +1,136 @@
+# Printers behind a USB cable that cannot be used, or not easily: one that knows only a language
+# of its maker, which is said; one whose every word makes no sense, and which the system bears; one so
+# old that it only listens. And two documents at once, of which the second waits until the
+# first is through.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option usb-lab printer rubbish
+wait-serial "USB device on port 5 is not used: " 120
+wait-serial "[  OK  ] Enumerated USB devices (1 connected, 0 in use, 8 ports)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+mouse-to 1200 500
+
+# It does not say what it reads. Its owner may know, and then it prints.
+line "/System/Apps/settings.app printers"
+wait-serial "Print — found USB printer on USB port 5: it does not say what it reads" 20
+wait-serial "settings| Printers: Save as PDF | USB printer; standard Save as PDF, marked Save as PDF, " 20
+key tab
+key down
+wait-serial "marked USB printer, paper A4, keyboard on Printers; USB printer reads no language that DuffOS knows, as far as it says." 10
+wait-idle
+shot i3-printer-usb-bad-01-says-nothing
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "mkdir /tmp/print"
+wait-serial "shell? /> " 20
+line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus 3" 10
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF | USB printer]" 10
+key tab
+key tab
+key down
+wait-serial "with USB printer" 10
+key ret
+wait-serial "print| says: The printer does not say which language it reads, and so DuffOS cannot print on it. [Try again | Close]" 60
+wait-idle
+shot i3-printer-usb-bad-02-not-said
+key esc
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reg set system/printers/1/language = pcl"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus " 10
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key tab
+key tab
+key down
+wait-serial "with USB printer" 10
+key ret
+wait-serial "print| says: Sent to USB printer. [Close]" 60
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 10
+usb-pages 1 "PCL, 3 pages\n"
+wait-serial "Stopped print (window " 20
+
+# It knows a language that is secret.
+usb-lab plug secret
+wait-serial "USB device on port 5 is not used: Lab Host 1 [1209:0009], full-speed, printer" 20
+key ctrl-p
+wait-serial "Print — found Lab Host 1 on USB port 5: it reads none of the languages there are here, but GDI, ZJS" 20
+wait-serial "print| now there are [Save as PDF | Lab Host 1]" 20
+key tab
+key tab
+key down
+wait-serial "with Lab Host 1" 10
+key ret
+wait-serial "print| says: The printer speaks a language of its own that DuffOS does not know. If it knows AirPrint, add it in the settings by its address on the network. [Try again | Close]" 60
+wait-log "Print — \"Guide.txt\" was given up: the printer reads none of the languages there are here" 10
+wait-idle
+shot i3-printer-usb-bad-03-secret
+key esc
+wait-serial "Stopped print (window " 20
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+# An old one, which says nothing and wants to be told to forget in the way of its time.
+usb-lab plug old slow
+wait-serial "USB device on port 5 is not used: Lab Dot 3 [1209:0008], full-speed, printer" 20
+line "/System/Apps/print.app --plugged"
+wait-serial "Print — found Lab Dot 3 on USB port 5 (PCL)" 20
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus " 10
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF | Lab Dot 3]" 10
+key tab
+key tab
+key down
+wait-serial "with Lab Dot 3" 10
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Dot 3 [Cancel]" 60
+key esc
+wait-usb "printer: forgets {n} KiB of a document" 20
+wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
+wait-serial "Stopped print (window " 20
+
+# Two at once. The second one says that the printer is busy, and prints when it is not.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key tab
+key tab
+key down
+wait-serial "with Lab Dot 3" 10
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Dot 3 [Cancel]" 60
+key alt-tab
+wait-serial "desktop| focus " 10
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key tab
+key tab
+key down
+wait-serial "with Lab Dot 3" 10
+key ret
+wait-serial "print| says: Lab Dot 3 is busy. Printing begins as soon as it has time. [Cancel]" 60
+wait-idle
+shot i3-printer-usb-bad-04-busy
+wait-serial "print| says: Sent to Lab Dot 3. [Close]" 120
+wait-serial "print| says: Page 1 of 3 to Lab Dot 3 [Cancel]" 60
+wait-serial "print| says: Sent to Lab Dot 3. [Close]" 120
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 60
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 120
+usb-pages 3 "PCL, 3 pages\n"
+reject-usb "no whole document"
+line "shutdown"
+quit

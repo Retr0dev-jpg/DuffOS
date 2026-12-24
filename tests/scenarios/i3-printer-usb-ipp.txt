@@ -1,0 +1,95 @@
+# A printer that speaks IPP over its USB cable. It says what it can do, as one on the network
+# does, and what becomes of a document: which page it prints, that it has no paper, that all of it
+# is printed. It gets a document of PDF as it is. One is given up when the printer has it, and
+# one in the middle.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option usb-lab printer ipp
+option add-file tests/files/pdf/guide.pdf /Home/Documents/Guide.pdf
+wait-serial "USB device on port 5 is not used: Lab Printer 400 [1209:0007], full-speed, printer" 120
+wait-serial "shell? /> " 120
+mouse-to 1200 500
+line "/System/Apps/print.app --plugged"
+wait-serial "Print — found Lab Printer 400 on USB port 5 (PWG raster)" 20
+wait-usb "printer: print: somebody asked /ipp/print what it is" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF | Lab Printer 400; standard Lab Printer 400, marked Lab Printer 400, paper A4, keyboard on Pages; Lab Printer 400: PWG raster, PDF, in colour, on both sides." 20
+wait-idle
+shot i3-printer-usb-ipp-01-page
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus 3" 10
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Lab Printer 400" 10
+key shift-tab
+key shift-tab
+key spc
+wait-serial "print| pages 1 to 3 on A4, 1 copies, both sides, in colour, with Lab Printer 400" 10
+usb-lab paper out
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Printer 400 [Cancel]" 60
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 60
+wait-log "Print — Lab Printer 400: the printer says media-empty-error" 10
+usb-lab paper in
+wait-serial "print| says: Lab Printer 400 is printing page {n} of 3 [Cancel]" 60
+wait-idle
+shot i3-printer-usb-ipp-02-printing
+wait-serial "print| says: Printed on Lab Printer 400. [Close]" 60
+wait-log "Print — \"Guide.txt\", 3 pages, sent to Lab Printer 400 (PWG raster, {n} KiB)" 10
+wait-usb "printer: print: /ipp/print got \"Guide.txt\" from somebody: image/pwg-raster, {n} KiB, 1 times, two-sided-long-edge" 10
+usb-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, 47 of 1000 drawn, all of it grey"
+wait-serial "desktop| focus 3" 10
+
+# Thought better of when the printer has it, and in the middle.
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Lab Printer 400" 10
+key ret
+wait-serial "print| says: Lab Printer 400 is printing page {n} of 3 [Cancel]" 60
+key esc
+wait-usb "printer: print: /ipp/print was told to cancel \"Guide.txt\"" 20
+wait-log "Print — Lab Printer 400: the printer has cancelled the job" 10
+wait-serial "desktop| focus 3" 10
+usb-lab paper out
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Lab Printer 400" 10
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+key esc
+wait-usb "printer: print: /ipp/print lost a document after {n} KiB" 20
+wait-serial "desktop| focus 3" 10
+usb-lab paper in
+key alt-f4
+wait-serial "desktop| focus 2" 10
+
+# A PDF, by the way the panel starts the program, and pulled out while it waits for paper.
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-serial "print| says: Printed on Lab Printer 400. [Close]" 60
+wait-usb "printer: print: /ipp/print got \"Guide.pdf\" from somebody: application/pdf, {n} KiB, 1 times, one-sided" 10
+wait-serial "desktop| focus 2" 10
+usb-lab paper out
+line "cp /Home/Documents/Guide.pdf /tmp/print/a"
+wait-serial "shell? /> " 20
+line "/System/Apps/print.app /tmp/print/a 1 --title Guide.pdf"
+wait-serial "print| says: The printer is out of paper." 60
+usb-lab unplug
+wait-serial "print| says: The printer is not connected. Is its cable plugged in, and is it switched on? [Try again | Close]" 30
+usb-lab plug ipp
+usb-lab paper in
+wait-serial "USB device on port 5 is not used: Lab Printer 400 [1209:0007]" 20
+key ret
+wait-serial "print| says: Printed on Lab Printer 400. [Close]" 60
+wait-serial "desktop| focus 2" 10
+reject-usb "sent what is no request"
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

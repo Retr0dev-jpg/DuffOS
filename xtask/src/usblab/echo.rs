@@ -117,6 +117,7 @@ fn described(configuration: &[u8]) -> Descriptors {
         device: device(PRODUCT, 1),
         configurations: vec![configuration.to_vec()],
         product: "Lab Echo",
+        texts: Vec::new(),
         report: Some(keyboard::REPORTS.to_vec()),
     }
 }

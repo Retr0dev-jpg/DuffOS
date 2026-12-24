@@ -79,6 +79,8 @@ pub struct Descriptors {
     pub configurations: Vec<Vec<u8>>,
     /// The name of the product.
     pub product: &'static str,
+    /// Other texts, by their numbers in the descriptors, as the bytes that go over the wire.
+    pub texts: Vec<(u8, Vec<u8>)>,
     /// What the reports mean. `None` for a device that does not say it.
     pub report: Option<Vec<u8>>,
 }
@@ -92,6 +94,7 @@ impl Descriptors {
             device: device(number, 1),
             configurations: vec![configuration(1, 1, &interface)],
             product,
+            texts: Vec::new(),
             report: Some(report),
         }
     }
@@ -124,13 +127,18 @@ impl Descriptors {
     }
 
     fn string(&self, index: u8) -> Option<Vec<u8>> {
-        let text: Vec<u8> = match index {
-            0 => LANGUAGE.into(),
-            PRODUCT => self.product.encode_utf16().flat_map(u16::to_le_bytes).collect(),
-            _ => return None,
-        };
-        Some([&[text.len() as u8 + 2, STRING], text.as_slice()].concat())
+        match index {
+            0 => Some([&[4, STRING], &LANGUAGE[..]].concat()),
+            PRODUCT => Some(text(self.product)),
+            index => self.texts.iter().find(|(number, _)| *number == index).map(|(_, text)| text.clone()),
+        }
     }
+}
+
+/// A text as it goes over the wire: how long it is, what it is, and its letters.
+pub fn text(text: &str) -> Vec<u8> {
+    let letters: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    [&[letters.len() as u8 + 2, STRING], &letters[..]].concat()
 }
 
 /// A device descriptor.

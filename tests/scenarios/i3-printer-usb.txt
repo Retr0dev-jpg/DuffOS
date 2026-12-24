@@ -1,0 +1,88 @@
+# A printer on a USB cable is in the list of the page "Printers" while it is plugged in, by the
+# name it gives itself. Nobody adds it. The first one becomes the standard, and is that again
+# when it is back: it is known by its serial number, and another one of the same make is
+# another printer. One without a number is known by its port.
+#
+# The runner plays the printer. The pictures are there to be looked at.
+option features test-mirror,start-windows
+option usb-lab printer
+wait-serial "USB device on port 5 is not used: Lab Laser 500 [1209:0005], full-speed, printer" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (" 20
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Laser 500 [1209:0005], printer" 20
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet. Plug one in, or add one by its address on the network." 20
+wait-idle
+shot i3-printer-usb-01-none
+
+usb-lab plug
+wait-serial "Print (program {n}) uses interface 0 of the USB device on port 5: Lab Laser 500 [1209:0005]" 20
+wait-serial "[  OK  ] Print — found Lab Laser 500 on USB port 5 (PCL)" 20
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500; standard Lab Laser 500, marked Save as PDF, paper A4, keyboard on Pages; The pages go into a file. This needs no printer." 20
+key tab
+key down
+wait-serial "marked Lab Laser 500, paper A4, keyboard on Printers; Lab Laser 500: PCL, in black, on both sides." 10
+wait-idle
+shot i3-printer-usb-02-there
+# It cannot be removed, and is the standard already: the next button is the test page.
+key tab
+wait-serial "keyboard on Add; " 10
+key tab
+wait-serial "keyboard on TestPage; " 10
+key ret
+wait-aside "print| \"Test page\", 1 pages on A4: on their way to Lab Laser 500" 30
+wait-serial "print| says: Sent to Lab Laser 500. [Close]" 60
+wait-idle
+shot i3-printer-usb-03-printed
+wait-log "Print — \"Test page\", 1 page, sent to Lab Laser 500 (PCL, {n} KiB)" 10
+wait-usb "printer: got {n} KiB: PCL, 1 page" 10
+usb-pages 1 "PCL, 1 page\n" "page 1: A4, black at 300 dpi, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# It is pulled out. What stands for it in the registry stays.
+usb-lab unplug
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on " 20
+wait-idle
+shot i3-printer-usb-04-gone
+usb-lab plug
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500; standard Lab Laser 500, " 20
+
+# Another one of the same make, at the same port, and the first again.
+usb-lab plug another
+wait-serial "[  OK  ] Print — found Lab Laser 500 (2) on USB port 5 (PCL)" 20
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500 (2); standard Save as PDF, " 20
+usb-lab plug
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500; standard Lab Laser 500, " 20
+
+# One that has no number.
+usb-lab plug no-serial
+wait-serial "[  OK  ] Print — found Lab Laser 500 (3) on USB port 5 (PCL)" 20
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500 (3); standard Save as PDF, marked " 20
+wait-idle
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reg system/printers"
+wait-serial "shell? /> " 20
+
+# The standard is a file again, while the standard printer is away.
+line "/System/Apps/settings.app printers"
+wait-serial "settings| Printers: Save as PDF | Lab Laser 500 (3); standard Save as PDF, marked Save as PDF, " 20
+key tab
+wait-serial "keyboard on Printers; The pages go into a file. This needs no printer." 10
+key ret
+wait-idle
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reg system/printers/default"
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+host-file "/System/Registry/system.txt" "address = \"usb:1209:0005:LAB0001\""
+host-file "/System/Registry/system.txt" "address = \"usb:1209:0005:LAB0002\""
+host-file "/System/Registry/system.txt" "address = usb:1209:0005@5"
+host-file "/System/Registry/system.txt" "usb port = "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

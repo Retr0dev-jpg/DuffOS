@@ -25,6 +25,8 @@
 //! What they have got they keep. `lab-pages` reads it: with the reader of the crate `print` what
 //! is PWG raster or PDF, and with those of its tests, which know nothing of the writers, what is
 //! PCL, PostScript or URF.
+//!
+//! The first of them is also behind a USB cable, for the USB lab ([`OverCable`]).
 
 #[path = "../../crates/print/tests/pages/pcl.rs"]
 mod pcl;
@@ -36,6 +38,7 @@ mod urf;
 use std::net::Ipv4Addr;
 use std::panic::catch_unwind;
 use std::sync::Arc;
+use std::time::Instant;
 
 use duffos_net::http::{Body, Framing, Head, HttpError};
 use duffos_print::address::RAW_PORT;
@@ -315,6 +318,93 @@ impl Stock {
 fn attributes(kind: u8, all: &[(&str, Vec<Value>)]) -> Group {
     let attributes = all.iter().map(|(name, values)| Attribute { name: (*name).into(), values: values.clone() });
     Group { kind, attributes: attributes.collect() }
+}
+
+// --- Behind a cable ---------------------------------------------------------------
+
+/// "Lab Printer 400" behind a USB cable, over which it speaks IPP on several lines. On each comes one
+/// request after the other, and nobody hangs up.
+pub struct OverCable {
+    /// Whether its lines are there for that now. (`usblab/printer.rs`)
+    pub is_in_use: bool,
+    stock: Stock,
+    lines: [Visit; 2],
+    /// What the machine believes to be taken already, for each line.
+    late: [Vec<u8>; 2],
+    began: Option<Instant>,
+}
+
+impl OverCable {
+    pub fn new() -> Self {
+        Self { is_in_use: false, stock: Stock::new(), lines: Default::default(), late: Default::default(), began: None }
+    }
+
+    /// Takes the paper out, or puts it in.
+    pub fn paper(&mut self, is_in: bool) {
+        self.stock.has_paper = is_in;
+    }
+
+    fn has_room(&self, line: usize) -> bool {
+        self.stock.has_paper || self.lines[line].has_room(false)
+    }
+
+    fn read(&mut self, line: usize, bytes: &[u8]) {
+        let visit = &mut self.lines[line];
+        if visit.is_over && visit.sent == visit.outgoing.len() {
+            *visit = Visit::default();
+        }
+        visit.take(&mut self.stock, bytes, None);
+    }
+
+    /// Takes bytes, if there is room for them.
+    pub fn take(&mut self, line: usize, bytes: &[u8]) -> bool {
+        let has_room = self.late[line].is_empty() && self.has_room(line);
+        if has_room {
+            self.read(line, bytes);
+        }
+        has_room
+    }
+
+    /// Keeps bytes for which there is no room yet.
+    pub fn take_late(&mut self, line: usize, bytes: &[u8]) {
+        self.late[line].extend(bytes);
+    }
+
+    /// Gives up to `most` bytes of the answer.
+    pub fn give(&mut self, line: usize, most: usize) -> Vec<u8> {
+        let visit = &mut self.lines[line];
+        let rest = &visit.outgoing[visit.sent..];
+        let given = rest[..rest.len().min(most)].to_vec();
+        visit.sent += given.len();
+        given
+    }
+
+    /// What was given last nobody has got.
+    pub fn take_back(&mut self, line: usize, bytes: &[u8]) {
+        self.lines[line].sent = self.lines[line].sent.saturating_sub(bytes.len());
+    }
+
+    /// Everything that is not whole yet is of no use any more.
+    pub fn forget(&mut self) {
+        self.late = Default::default();
+        for visit in &mut self.lines {
+            visit.end(&mut self.stock);
+        }
+    }
+
+    /// Prints for a while, and hands on what there is to say and what has come.
+    pub fn go_on(&mut self, now: Instant, said: &mut Vec<String>, documents: &mut Vec<Vec<u8>>) {
+        for line in 0..self.lines.len() {
+            if !self.late[line].is_empty() && self.has_room(line) {
+                let late = std::mem::take(&mut self.late[line]);
+                self.read(line, &late);
+            }
+        }
+        let began = *self.began.get_or_insert(now);
+        self.stock.pass(now.duration_since(began).as_millis() as u64);
+        said.append(&mut self.stock.said);
+        documents.append(&mut self.stock.documents);
+    }
 }
 
 // --- What has come ----------------------------------------------------------------

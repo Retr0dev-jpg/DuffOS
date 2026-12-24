@@ -1,0 +1,152 @@
+# Notepad prints on a printer behind a USB cable. It is plugged in while the panel asks where to
+# print, is chosen because it is the standard, and has no paper in the middle of the document.
+# A document is given up, and the printer forgets it before the next one comes. One is cut off by
+# the cable that somebody pulls out: the window says so, and when it tries again the printer is told
+# to forget the half it still has. A slow printer is waited for, and one with PostScript says
+# that it cannot go on with a document.
+#
+# The pictures are there to be looked at.
+option features test-mirror,start-windows
+option usb-lab printer
+wait-serial "USB device on port 5 is not used: Lab Laser 500 [1209:0005], full-speed, printer" 120
+wait-serial "shell? /> " 120
+mouse-to 1200 500
+usb-lab unplug
+line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+wait-serial "shell? /> " 20
+line "notepad /Home/Documents/Guide.txt"
+wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
+wait-log "desktop| focus 3" 10
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF]" 10
+wait-serial "print| pages 1 to 3 on A4" 10
+usb-lab plug
+wait-serial "Print — found Lab Laser 500 on USB port 5 (PCL)" 20
+wait-serial "print| now there are [Save as PDF | Lab Laser 500]" 20
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
+wait-idle
+shot i3-printer-usb-notepad-01-panel
+# Whoever has chosen something keeps it when a printer goes and comes.
+key tab
+key tab
+key up
+wait-serial "print| pages 1 to 3 on A4\n" 10
+usb-lab unplug
+wait-serial "print| now there are [Save as PDF]" 20
+usb-lab plug
+wait-serial "print| now there are [Save as PDF | Lab Laser 500]" 20
+wait-serial "print| pages 1 to 3 on A4\n" 10
+key down
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
+
+# The paper runs out in the middle.
+usb-lab paper out
+key ret
+wait-aside "status \"Sent to Lab Laser 500.\"" 60
+wait-serial "print| says: Looking for Lab Laser 500... [Cancel]" 60
+wait-serial "print| says: The printer is out of paper. Put some in; printing goes on by itself. [Cancel]" 60
+wait-idle
+shot i3-printer-usb-notepad-02-no-paper
+usb-lab paper in
+wait-serial "print| says: Lab Laser 500 is printing [Cancel]" 60
+wait-serial "print| says: Sent to Lab Laser 500. [Close]" 60
+wait-log "Print — \"Guide.txt\", 3 pages, sent to Lab Laser 500 (PCL, {n} KiB)" 10
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 10
+usb-pages 1 "PCL, 3 pages\n" "page 3: A4, black at 300 dpi, 2480 x 3508 dots"
+wait-serial "desktop| focus 3" 10
+
+# Thought better of, in the middle: the printer is told to forget it.
+usb-lab paper out
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+key esc
+wait-serial "print| says: Printing is being cancelled... [Close]" 10
+wait-usb "printer: forgets {n} KiB of a document" 10
+wait-log "Print — \"Guide.txt\" was given up: cancelled" 10
+wait-serial "desktop| focus 3" 10
+usb-lab paper in
+
+# The cable is pulled out in the middle, and plugged in again. The printer still has the half.
+usb-lab paper out
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 10
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+usb-lab unplug
+wait-serial "print| says: The printer is not connected. Is its cable plugged in, and is it switched on? [Try again | Close]" 20
+wait-log "Print — \"Guide.txt\" was given up: the printer is not connected" 10
+wait-idle
+shot i3-printer-usb-notepad-03-unplugged
+key ret
+wait-serial "print| answer: Try again" 10
+wait-serial "print| says: The printer is not connected." 20
+usb-lab plug
+usb-lab paper in
+key ret
+wait-serial "print| answer: Try again" 10
+wait-usb "printer: forgets {n} KiB of a document" 20
+wait-log "Print — Lab Laser 500: the last document was cut off, and the printer is told to forget what it has of it" 10
+wait-serial "print| says: Sent to Lab Laser 500. [Close]" 60
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 10
+usb-pages 2 "PCL, 3 pages\n"
+wait-serial "desktop| focus 3" 10
+
+# A slow one: that is no trouble.
+usb-lab plug slow
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4, 1 copies, with Lab Laser 500" 20
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Laser 500 [Cancel]" 60
+wait-serial "print| says: Page 2 of 3 to Lab Laser 500 [Cancel]" 60
+wait-idle
+shot i3-printer-usb-notepad-04-slow
+wait-serial "print| says: Sent to Lab Laser 500. [Close]" 120
+wait-usb "printer: got {n} KiB: PCL, 3 pages" 120
+usb-pages 3 "PCL, 3 pages\n"
+wait-serial "desktop| focus 3" 10
+
+# One that reads PostScript and says what it does; and then what is wrong with the document.
+usb-lab plug postscript slow
+wait-serial "USB device on port 5 is not used: Lab Script 20 [1209:0006], full-speed, printer" 20
+key ctrl-p
+wait-serial "print| asked for \"Guide.txt\" [Save as PDF]" 10
+wait-serial "Print — found Lab Script 20 on USB port 5 (PostScript)" 20
+wait-serial "print| now there are [Save as PDF | Lab Script 20]" 20
+wait-serial "print| pages 1 to 3 on A4\n" 10
+key tab
+key tab
+key down
+wait-serial "print| pages 1 to 3 on A4, 1 copies, in colour, with Lab Script 20" 10
+wait-idle
+shot i3-printer-usb-notepad-05-postscript
+key ret
+wait-serial "print| says: Page 1 of 3 to Lab Script 20 [Cancel]" 60
+wait-log "Print — Lab Script 20: the printer says %%[ status: processing ]%%" 20
+usb-lab say "%%[ Error: rangecheck; OffendingCommand: image ]%%"
+wait-serial "print| says: The printer could not print the document, and has given it up. [Try again | Close]" 60
+wait-log "Print — Lab Script 20: the printer says %%[ Error: rangecheck; OffendingCommand: image ]%%" 10
+wait-usb "printer: forgets {n} KiB of a document" 10
+wait-idle
+shot i3-printer-usb-notepad-06-given-up
+usb-lab plug postscript
+key ret
+wait-serial "print| answer: Try again" 10
+wait-serial "print| says: Sent to Lab Script 20. [Close]" 60
+wait-usb "printer: got {n} KiB: PostScript, 3 pages" 20
+usb-pages 4 "PostScript, 3 pages\n" "page 3: A4, "
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "desktop| focus 2" 10
+reject-usb "no whole document"
+
+line "ls /tmp/print"
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+host-missing "/tmp/print/Guide.txt.part"
+host-missing "/tmp/print/1.begun"
+host-missing "/tmp/print/2.begun"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

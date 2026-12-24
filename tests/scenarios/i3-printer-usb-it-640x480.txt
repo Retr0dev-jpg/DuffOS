@@ -1,0 +1,73 @@
+# Printers behind a USB cable in Italian, on the smallest screen and in the dark: the page of
+# Settings without one and with one, the panel of Notepad, and what the window says when there is
+# no paper, when the cable is pulled out, and of a printer that knows only a language of its maker. The
+# pictures are there to be looked at: no text may be cut off.
+option features test-mirror,small-screen
+option usb-lab printer
+wait-serial "USB device on port 5 is not used: Lab Laser 500 [1209:0005], full-speed, printer" 120
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+usb-lab unplug
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "cat /docs/explorer.txt > /Home/Documents/Guida.txt"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app printers"
+wait-serial "; Non c'è ancora nessuna stampante. Collegane una, o aggiungila con il suo indirizzo di rete." 20
+wait-idle
+shot i3-printer-usb-it-01-none
+usb-lab plug
+wait-serial "settings| Printers: Salva come PDF | Lab Laser 500; standard Lab Laser 500, " 20
+key tab
+key down
+wait-serial "marked Lab Laser 500, paper A4, keyboard on Printers; Lab Laser 500: PCL, in nero, fronte e retro." 10
+wait-idle
+shot i3-printer-usb-it-02-there
+usb-lab plug secret
+wait-serial "settings| Printers: Salva come PDF | Lab Host 1; standard Salva come PDF, " 20
+key down
+wait-serial "Lab Host 1 non legge nessun linguaggio che DuffOS conosca, a quanto dice." 10
+wait-idle
+shot i3-printer-usb-it-03-secret
+key alt-f4
+wait-serial "desktop| focus 1" 10
+line "notepad /Home/Documents/Guida.txt"
+wait-serial "notepad| opened /Home/Documents/Guida.txt" 20
+key ctrl-p
+wait-serial "print| pages 1 to 3 on A4" 10
+key tab
+key tab
+key down
+wait-serial "with Lab Host 1" 10
+key ret
+wait-serial "print| says: La stampante parla un linguaggio tutto suo, che DuffOS non conosce. Se conosce AirPrint, aggiungila nelle impostazioni con il suo indirizzo di rete. [Riprova | Chiudi]" 60
+wait-idle
+shot i3-printer-usb-it-04-refused
+key esc
+wait-serial "Stopped print (window " 20
+usb-lab plug
+wait-serial "USB device on port 5 is not used: Lab Laser 500 [1209:0005], full-speed, printer" 20
+usb-lab paper out
+key ctrl-p
+wait-serial "with Lab Laser 500" 20
+wait-idle
+shot i3-printer-usb-it-05-panel
+key ret
+wait-serial "print| says: La stampante ha finito la carta. Aggiungila: la stampa prosegue da sola. [Annulla]" 60
+usb-lab unplug
+wait-serial "print| says: La stampante non è collegata. Il cavo è inserito? È accesa? [Riprova | Chiudi]" 20
+wait-idle
+shot i3-printer-usb-it-06-unplugged
+quit

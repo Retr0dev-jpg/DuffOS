@@ -214,6 +214,7 @@ impl Liar {
                 device: device(PRODUCT, 0),
                 configurations: Vec::new(),
                 product: "Lab Liar",
+                texts: Vec::new(),
                 report: None,
             },
             has_protocols: false,
