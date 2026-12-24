@@ -14,6 +14,7 @@ extern crate alloc;
 mod acpi;
 mod apps;
 mod arch;
+mod audio;
 mod boot;
 mod clipboard;
 mod crash;

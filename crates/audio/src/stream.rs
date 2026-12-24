@@ -189,6 +189,12 @@ impl Stream {
         }
     }
 
+    /// How many of the frames that were taken are still to be heard, when the mixer's time
+    /// is heard up to `heard`.
+    pub fn ahead(&self, heard: u64) -> u64 {
+        self.heard_until.saturating_sub(heard)
+    }
+
     /// Whether all of it has been taken, and has been heard once the mixer's time is at
     /// `heard`.
     pub fn is_over(&self, heard: u64) -> bool {
@@ -399,6 +405,7 @@ mod tests {
         assert_eq!(run.take(), block(100, Gain::FULL, Gain::FULL));
         assert!(!run.stream.is_active());
         assert!(!run.stream.is_over(STEP as u64 + 99) && run.stream.is_over(STEP as u64 + 100));
+        assert_eq!((run.stream.ahead(STEP as u64), run.stream.ahead(run.time)), (100, 0));
         assert_eq!((run.take(), run.stream.missed()), (Block::EMPTY, 0));
         // The next one begins at once. This one ends together with a block.
         run.write(0, STEP);

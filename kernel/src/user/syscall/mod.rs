@@ -53,6 +53,7 @@ mod network;
 mod programs;
 mod registry;
 mod sockets;
+mod sound;
 mod starting;
 mod system;
 mod threads;
@@ -163,7 +164,7 @@ fn dispatch(thread: &Thread, frame: &InterruptFrame) -> Outcome {
         // 256: the network with addresses of both kinds, the firewall.
         16 => not_built(),
         // 272: sound.
-        17 => not_built(),
+        17 => sound::call(process, number, a),
         // 288: devices on the USB, Bluetooth.
         18 => not_built(),
         _ => Err(Error::BadCall).into(),

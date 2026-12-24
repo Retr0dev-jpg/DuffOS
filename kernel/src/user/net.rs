@@ -25,11 +25,11 @@ fn system_only(process: &Process) -> Result<(), Error> {
     if process.is_system() { Ok(()) } else { Err(Error::NotAllowed) }
 }
 
-/// Whether a call that waits for the network is to give up: its program
+/// Whether a call that waits for the network, or for sound, is to give up: its program
 /// is being ended, or the user asked it to stop what it is doing (Ctrl+C
 /// in its main window, or that window is to be closed). The program finds that
 /// request among its events afterwards.
-fn stopped(process: &Process) -> bool {
+pub(super) fn stopped(process: &Process) -> bool {
     process.is_killed() || process.windows.main().is_some_and(|window| window.wants_interrupt())
 }
 

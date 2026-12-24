@@ -298,6 +298,10 @@ pub struct Settings {
     pub power_button: PowerAction,
     /// What closing the lid does.
     pub lid: PowerAction,
+    /// How loud everything together is, 0 to 100.
+    pub volume: u8,
+    /// Nothing is heard, whatever the volume is.
+    pub muted: bool,
 }
 
 impl Settings {
@@ -321,6 +325,8 @@ impl Settings {
         processors: 0,
         power_button: PowerAction::ShutDown,
         lid: PowerAction::Nothing,
+        volume: 60,
+        muted: false,
     };
 }
 
@@ -394,6 +400,7 @@ mod tests {
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!(defaults.processors, 0);
         assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
+        assert_eq!((defaults.volume, defaults.muted), (60, false));
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }

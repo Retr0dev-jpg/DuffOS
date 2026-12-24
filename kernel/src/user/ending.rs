@@ -14,6 +14,7 @@ use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
 use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
+use crate::audio;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::task::{self, TaskId};
@@ -107,6 +108,15 @@ fn wind_up(process: &Process, ended: Ended) {
         log_info!(
             "Closed {} that {} (program {}) had open on the network",
             if sockets == 1 { String::from("the socket") } else { format!("the {sockets} sockets") },
+            process.name,
+            process.id
+        );
+    }
+    let streams = audio::close_all(process, matches!(ended, Ended::Exited(_)));
+    if streams > 0 {
+        log_info!(
+            "Closed {} of sound that {} (program {}) had open",
+            if streams == 1 { String::from("the stream") } else { format!("the {streams} streams") },
             process.name,
             process.id
         );

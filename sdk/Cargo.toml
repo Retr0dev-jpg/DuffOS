@@ -18,6 +18,8 @@ web = ["dep:duffos-fetch", "dep:duffos-tls"]
 
 [dependencies]
 duffos-abi = { path = "../crates/abi" }
+# Brings what a program plays into the form the system has, and makes tones.
+duffos-audio = { path = "../crates/audio" }
 duffos-gfx = { path = "../crates/gfx", optional = true }
 duffos-fs = { path = "../crates/fs", optional = true }
 duffos-text = { path = "../crates/text", optional = true }

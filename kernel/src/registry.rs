@@ -202,6 +202,7 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
         apps::registry_changed();
         // So are the settings of the network.
         crate::net::settings_changed();
+        crate::audio::settings_changed();
     }
     stored
 }

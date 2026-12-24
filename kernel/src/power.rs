@@ -178,6 +178,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     proof::stop();
     // After the programs, whose sockets it closes; before the disks.
     crate::net::stop();
+    crate::audio::stop();
     // While there is a volume to leave a seed on.
     crate::random::stop();
     stop_input();

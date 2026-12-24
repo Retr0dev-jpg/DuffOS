@@ -558,6 +558,7 @@ version = "0.6.0"
 dependencies = [
  "duffos-abi",
  "duffos-aml",
+ "duffos-audio",
  "duffos-boot",
  "duffos-bootui",
  "duffos-desk",
@@ -648,6 +649,7 @@ name = "duffos-sdk"
 version = "0.6.0"
 dependencies = [
  "duffos-abi",
+ "duffos-audio",
  "duffos-boot",
  "duffos-exe",
  "duffos-fetch",

@@ -162,8 +162,9 @@ impl Resampler {
         Some(new)
     }
 
-    /// Before the first frame there was silence.
-    fn start(&mut self) {
+    /// Forgets what came in: what follows is the beginning of another sound. Before it
+    /// there was silence.
+    pub fn start(&mut self) {
         self.behind = 0;
         self.kept.clear();
         self.kept.resize(self.side - 1, SILENCE);

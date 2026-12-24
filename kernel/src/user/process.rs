@@ -413,7 +413,7 @@ impl Process {
         if buffer.is_empty() {
             return Ok(0);
         }
-        let read = wait_for(self, timeout_ms, stop, || {
+        let read = wait_for(&self.watchers, timeout_ms, stop, || {
             // Asked before the pipe is looked at: what the program wrote
             // before it ended is in the pipe by then.
             let over = self.ended().is_some();
@@ -446,13 +446,13 @@ impl Process {
 
     /// Waits until the program has ended, for `timeout_ms` at most.
     pub(super) fn wait_ended(&self, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<Ended, Error> {
-        wait_for(self, timeout_ms, stop, || self.ended())
+        wait_for(&self.watchers, timeout_ms, stop, || self.ended())
     }
 
     /// Waits until the program has ended and everything it had has been
     /// freed, for `timeout_ms` at most.
     pub(super) fn wait_gone(&self, timeout_ms: u64, stop: &dyn Fn() -> bool) -> Result<Ended, Error> {
-        wait_for(self, timeout_ms, stop, || self.is_gone().then(|| self.ended()).flatten())
+        wait_for(&self.watchers, timeout_ms, stop, || self.is_gone().then(|| self.ended()).flatten())
     }
 }
 
@@ -511,10 +511,10 @@ impl Drop for Child {
 
 /// Waits until `ready` has something to return, for `timeout_ms` at most
 /// ([`duffos_abi::FOREVER`]: without a limit), or until `stop` says that
-/// the wait is no longer wanted. The calling task is one of those that
-/// `process` wakes when it writes or ends.
-fn wait_for<T>(
-    process: &Process,
+/// the wait is no longer wanted. The calling task is one of those in `list`
+/// meanwhile, who are woken when it may be so.
+pub(super) fn wait_for<T>(
+    list: &WaitList,
     timeout_ms: u64,
     stop: &dyn Fn() -> bool,
     mut ready: impl FnMut() -> Option<T>,
@@ -522,7 +522,7 @@ fn wait_for<T>(
     let started = time::ticks();
     let ticks = timeout_ms.div_ceil(time::MS_PER_TICK);
     let result = loop {
-        process.watchers.enter();
+        list.enter();
         // The kernel's own task is the one that cleans up after programs;
         // while it waits for one itself, nobody else would.
         if task::current() == TaskId::KERNEL {
@@ -541,6 +541,6 @@ fn wait_for<T>(
         let left = if timeout_ms == duffos_abi::FOREVER { u64::MAX } else { time::ms_of(ticks - waited) };
         task::wait_timeout(left.min(WAIT_STEP_MS));
     };
-    process.watchers.leave();
+    list.leave();
     result
 }
