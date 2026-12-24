@@ -13,7 +13,7 @@ wait-aside "faults| has {n} MiB and keeps them" 60
 wait-serial "shell? /> " 20
 line "crash memory end"
 wait-serial "[ WARN ] Memory — {n} MiB are left; ending Faults (program {n}), which has {n} MiB" 120
-wait-serial "[  OK  ] Stopped Faults (program {n}, 2 threads; it was ended from outside; {n} KiB given back)" 20
+wait-aside "[  OK  ] Stopped Faults (program {n}, 2 threads; it was ended from outside; {n} KiB given back)" 20
 wait-log "desktop| notice: Faults was ended because the memory of the computer ran out. Close programs you do not need." 10
 wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 20
 wait-idle
