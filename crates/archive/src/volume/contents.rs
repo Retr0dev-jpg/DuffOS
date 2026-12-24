@@ -174,9 +174,16 @@ pub struct Inside {
 /// What nobody can do in an archive that is only shown.
 const ONLY_SHOWN: FsError = FsError::NotAllowed(duffos_lang::t!("an archive is only changed by adding to it"));
 
+/// The inside of an archive with nothing in it.
+impl Default for Inside {
+    fn default() -> Self {
+        Self { folders: BTreeMap::from([(String::new(), Vec::new())]), packed: BTreeMap::new() }
+    }
+}
+
 impl Inside {
     pub fn new(contents: &Contents) -> Self {
-        let mut inside = Self { folders: BTreeMap::from([(String::new(), Vec::new())]), packed: BTreeMap::new() };
+        let mut inside = Self::default();
         // Of two things with one name, the one that came later is shown: that
         // is the newer one of a file that was added once more.
         let mut places: BTreeMap<String, usize> = BTreeMap::new();

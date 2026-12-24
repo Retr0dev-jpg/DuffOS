@@ -9,6 +9,7 @@
 //! * [`words`] says sizes and dates the way people do, [`several`] what is
 //!   done and asked, both in the language in use.
 //! * [`names`] finds names for new things and checks the ones that are typed.
+//! * [`archives`] knows an archive by its name.
 //! * [`ops`] copies, moves and removes files and whole folders.
 //!
 //! Nothing here knows about pixels or windows, and the disk is reached
@@ -19,6 +20,7 @@
 
 extern crate alloc;
 
+pub mod archives;
 pub mod drop;
 pub mod names;
 pub mod ops;

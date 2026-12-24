@@ -31,6 +31,13 @@ pub enum Task {
     /// Show an archive, or a window without one.
     Show(Option<String>),
     List(String),
+    Do(Job),
+}
+
+/// Work with an archive.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Job {
+    /// Make it, or add to it.
     Pack {
         archive: String,
         /// The folder in the archive.
@@ -135,13 +142,16 @@ pub fn read(words: &[&str], here: &str) -> Result<Task, Wrong> {
     let owned = |words: &[&str]| words.iter().map(|word| String::from(*word)).collect::<Vec<_>>();
     match letter {
         'c' if rest.is_empty() && more.is_none() => Err(Wrong::Path),
-        'c' => Ok(Task::Pack { archive: with_ending(archive), folder, things: rest.iter().map(|word| whole(word)).collect(), more }),
+        'c' => {
+            let things = rest.iter().map(|word| whole(word)).collect();
+            Ok(Task::Do(Job::Pack { archive: with_ending(archive), folder, things, more }))
+        }
         'x' => {
             let (into, names) = rest.split_first().map_or((".", &[][..]), |(into, names)| (*into, names));
-            Ok(Task::Unpack { archive, into: Some(whole(into)), folder, names: owned(names), more })
+            Ok(Task::Do(Job::Unpack { archive, into: Some(whole(into)), folder, names: owned(names), more }))
         }
         _ if !rest.is_empty() => Err(Wrong::Extra(String::from(rest[0]))),
-        'e' => Ok(Task::Unpack { archive, into: None, folder, names: Vec::new(), more: None }),
+        'e' => Ok(Task::Do(Job::Unpack { archive, into: None, folder, names: Vec::new(), more: None })),
         _ => Ok(Task::List(archive)),
     }
 }
@@ -166,13 +176,13 @@ mod tests {
     }
 
     fn unpack(archive: &str, into: Option<&str>, names: &[&str]) -> Result<Task, Wrong> {
-        Ok(Task::Unpack {
+        Ok(Task::Do(Job::Unpack {
             archive: archive.to_string(),
             into: into.map(String::from),
             folder: String::new(),
             names: owned(names),
             more: None,
-        })
+        }))
     }
 
     #[test]
@@ -185,7 +195,7 @@ mod tests {
         assert_eq!(told("-x a.zip ../to"), unpack("/Home/a.zip", Some("/to"), &[]));
         assert_eq!(told("-e a.zip"), unpack("/Home/a.zip", None, &[]));
         let pack = |archive: &str, things: &[&str]| {
-            Ok(Task::Pack { archive: archive.to_string(), folder: String::new(), things: owned(things), more: None })
+            Ok(Task::Do(Job::Pack { archive: archive.to_string(), folder: String::new(), things: owned(things), more: None }))
         };
         assert_eq!(told("-c a.zip notes.txt /docs"), pack("/Home/a.zip", &["/Home/notes.txt", "/docs"]));
         assert_eq!(told("-c a notes.txt"), pack("/Home/a.zip", &["/Home/notes.txt"]));
@@ -196,22 +206,22 @@ mod tests {
     fn names_can_stand_in_a_file_and_folders_in_the_archive() {
         assert_eq!(
             told("-c -f photos/sea/ -n /tmp/names a.zip"),
-            Ok(Task::Pack {
+            Ok(Task::Do(Job::Pack {
                 archive: "/Home/a.zip".to_string(),
                 folder: "photos/sea".to_string(),
                 things: Vec::new(),
                 more: Some("/tmp/names".to_string()),
-            })
+            }))
         );
         assert_eq!(
             told("-x -n names -f photos a.zip to one"),
-            Ok(Task::Unpack {
+            Ok(Task::Do(Job::Unpack {
                 archive: "/Home/a.zip".to_string(),
                 into: Some("/Home/to".to_string()),
                 folder: "photos".to_string(),
                 names: owned(&["one"]),
                 more: Some("/Home/names".to_string()),
-            })
+            }))
         );
     }
 

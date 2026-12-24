@@ -26,14 +26,13 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use crate::{ArchiveError, Bytes, Stop, shown};
 
 mod contents;
-mod kind;
 mod pack;
 #[cfg(test)]
 mod tests;
 mod unpack;
 
 pub use contents::{Contents, Inside};
-pub use kind::Kind;
+pub use duffos_explorer::archives::Kind;
 pub use pack::pack;
 pub use unpack::{Unpacking, folder_for, unpack};
 
@@ -65,6 +64,8 @@ pub enum Failure {
     NoKind,
     /// It is a gzip, and that holds one file and no more.
     OneFile,
+    /// Somebody else has changed the archive while something was added to it.
+    Changed,
 }
 
 impl From<ArchiveError> for Failure {
@@ -114,6 +115,7 @@ impl Say for Failure {
             }
             Failure::NoKind => say!(to, "its name has to end with .zip, .tar, .tar.gz, .tgz or .gz"),
             Failure::OneFile => say!(to, "a .gz holds one file and no more, and no folder"),
+            Failure::Changed => say!(to, "another program has changed it meanwhile"),
         }
     }
 }

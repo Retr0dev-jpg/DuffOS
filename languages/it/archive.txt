@@ -54,6 +54,7 @@
 "nothing is put into {folder}, which belongs to the system" = "non si mette niente in {folder}, che appartiene al sistema"
 "its name has to end with .zip, .tar, .tar.gz, .tgz or .gz" = "il nome deve finire con .zip, .tar, .tar.gz, .tgz o .gz"
 "a .gz holds one file and no more, and no folder" = "un .gz contiene un solo file e nessuna cartella"
+"another program has changed it meanwhile" = "intanto un altro programma lo ha modificato"
 "an archive is only changed by adding to it" = "un archivio si modifica solo aggiungendo qualcosa"
 
 # What is wrong with the words it is started with.

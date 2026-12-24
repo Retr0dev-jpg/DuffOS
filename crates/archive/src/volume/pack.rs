@@ -54,12 +54,13 @@ pub fn pack(
 fn pack_with(work: &Work<'_>, archive: &str, folder: &str, things: &[String], zone: Zone, done: &mut Done) -> Result<(), Failure> {
     let kind = Kind::of(archive).ok_or(Failure::NoKind)?;
     work.may_write(path::parent(archive))?;
-    let old = match work.with(|files| files.metadata(archive)) {
+    let there = match work.with(|files| files.metadata(archive)) {
         Ok(found) if found.is_dir => return Err(FsError::IsAFolder.into()),
-        Ok(_) => Some(Contents::read_with(work, archive, zone)?),
+        Ok(found) => Some(found),
         Err(FsError::NotFound) => None,
         Err(error) => return Err(error.into()),
     };
+    let old = there.as_ref().map(|_| Contents::read_with(work, archive, zone)).transpose()?;
     if kind == Kind::Gz && old.is_some() {
         return Err(Failure::OneFile);
     }
@@ -84,11 +85,12 @@ fn pack_with(work: &Work<'_>, archive: &str, folder: &str, things: &[String], zo
     };
     let result = result.and_then(|()| written.finish().map_err(|_| work.stopped()));
     let result = result.and_then(|()| {
-        work.with(|files| match &old {
-            Some(_) => files.replace(&written.path, archive),
-            None => files.rename(&written.path, archive),
+        work.with(|files| match &there {
+            // What somebody else has added to it meanwhile would be lost.
+            Some(there) if files.metadata(archive).as_ref() != Ok(there) => Err(Failure::Changed),
+            Some(_) => Ok(files.replace(&written.path, archive)?),
+            None => Ok(files.rename(&written.path, archive)?),
         })
-        .map_err(Failure::Disk)
     });
     if result.is_err() {
         written.give_up();

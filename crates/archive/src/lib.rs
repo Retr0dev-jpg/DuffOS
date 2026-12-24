@@ -314,10 +314,15 @@ impl fmt::Display for ArchiveError {
 }
 
 /// A name from an archive as it can be shown: without what is no character to
-/// print, and not longer than a line has room for.
-pub fn shown(name: &str) -> String {
+/// print.
+pub fn printable(name: &str) -> String {
+    name.chars().map(|ch| if ch.is_control() { '?' } else { ch }).collect()
+}
+
+/// The same, and not longer than a line of words has room for.
+fn shown(name: &str) -> String {
     const LONGEST: usize = 60;
-    let mut shown: String = name.chars().take(LONGEST).map(|ch| if ch.is_control() { '?' } else { ch }).collect();
+    let mut shown: String = printable(name).chars().take(LONGEST).collect();
     if name.chars().nth(LONGEST).is_some() {
         shown.push_str("...");
     }

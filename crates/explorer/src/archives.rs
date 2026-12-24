@@ -1,6 +1,7 @@
-//! The kinds of archives, told apart by their names.
+//! The kinds of archives there are, told apart by the names of their files.
+//! What is in one is for the crate `duffos-archive`.
 
-use duffos_explorer::names::split;
+use crate::names::split;
 
 /// A kind of archive.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

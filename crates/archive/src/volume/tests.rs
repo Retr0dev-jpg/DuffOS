@@ -581,6 +581,57 @@ fn an_archive_is_shown_folder_by_folder() {
     assert_eq!(inside.metadata("/photos/sea/1.jpg").unwrap().modified, Some(NOW));
 }
 
+/// Two windows can add to one archive at the same time.
+#[test]
+fn what_somebody_else_has_added_is_not_lost() {
+    struct Meddling(Disk, bool);
+    impl Files for Meddling {
+        fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+            self.0.list(path)
+        }
+        fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+            self.0.metadata(path)
+        }
+        fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+            self.0.read_at(path, offset, buffer)
+        }
+        fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+            if self.1 {
+                put(&mut self.0, "/Home/a.zip", &zip_of(&[("theirs.txt", b"theirs")]));
+            }
+            self.0.write(path, data, mode)
+        }
+        fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+            self.0.create_dir(path)
+        }
+        fn remove(&mut self, path: &str) -> Result<(), FsError> {
+            self.0.remove(path)
+        }
+        fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+            self.0.rename(from, to)
+        }
+        fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
+            self.0.replace(from, to)
+        }
+    }
+    let mut disk = Meddling(disk(), true);
+    put(&mut disk.0, "/Home/ours.txt", b"ours");
+    let things = [String::from("/Home/ours.txt")];
+    for there_already in [false, true] {
+        if there_already {
+            put(&mut disk.0, "/Home/a.zip", &zip_of(&[("first.txt", b"first")]));
+        }
+        let (_, end) = pack(&mut disk, "/Home/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
+        let why = if there_already { Failure::Changed } else { Failure::Disk(FsError::AlreadyExists) };
+        assert_eq!(end, Err(why));
+        assert_eq!(names(&tree(&mut disk.0, "/Home")), ["a.zip", "ours.txt"]);
+        assert_eq!(read(&mut disk.0, "/Home/a.zip").entries[0].name, "theirs.txt");
+    }
+    disk.1 = false;
+    let (_, end) = pack(&mut disk, "/Home/a.zip", "", &things, Zone::UTC, &mut watching(&[]));
+    assert_eq!((end, read(&mut disk.0, "/Home/a.zip").entries.len()), (Ok(()), 2));
+}
+
 /// What only Unix knows of a tar stays when something is added to it.
 #[test]
 fn the_links_in_a_tar_stay() {

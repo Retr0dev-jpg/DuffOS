@@ -3,7 +3,7 @@
 
 use duffos_archive::gzip;
 use duffos_archive::tar::{self, Plain, Source};
-use duffos_archive::{ArchiveError, Bytes, Entry, Method, Stop, extract, list, total_size};
+use duffos_archive::{ArchiveError, Bytes, Entry, Method, Stop, extract, list, safe_name, total_size};
 use duffos_fs::Timestamp;
 use duffos_net::time::Zone;
 
@@ -112,6 +112,31 @@ fn what_cannot_be_unpacked_is_listed_and_said() {
     assert_eq!((entries[0].size, entries[0].method), (2931, Method::Other(12)));
     let error = unpack_one(bytes, &entries[0]).unwrap_err();
     assert_eq!(error.to_string(), "it is packed in a way that is not read here (bzip2)");
+}
+
+#[test]
+fn what_means_harm_does_none() {
+    let names = list(&mut sample!("names.zip")).unwrap();
+    let whys: Vec<_> = names.iter().map(|entry| safe_name(&entry.name).err().map(|error| error.to_string())).collect();
+    for (entry, why) in names.iter().zip(&whys) {
+        println!("{}: {why:?}", entry.name);
+    }
+    assert_eq!(names.len(), 5);
+    assert!(whys[..4].iter().all(Option::is_some));
+    assert_eq!((names[4].name.as_str(), &whys[4]), ("good.txt", &None));
+
+    // The size in the archive is the most that is unpacked, and all of it is
+    // to be there: `unpack_one` counts.
+    for (name, archive, said, why) in [
+        ("small.zip", sample!("small.zip"), 10, "a file in it is longer than it says"),
+        ("large.zip", sample!("large.zip"), 3 << 30, "a file in it is shorter than it says"),
+    ] {
+        let entries = list(&mut { archive }).unwrap();
+        assert_eq!(entries[0].size, said, "{name}");
+        let error = unpack_one(archive, &entries[0]).unwrap_err().to_string();
+        assert!(error.contains(why), "{name}: {error}");
+        assert_eq!(unpack_one(archive, &entries[1]).unwrap(), b"Good.\n", "{name}");
+    }
 }
 
 /// Everything in a tar, and how much was left out of it.

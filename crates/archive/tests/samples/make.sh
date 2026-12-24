@@ -69,6 +69,25 @@ with tarfile.open(f'{here}/python.tar', 'w', format=tarfile.PAX_FORMAT) as made:
     link = tarfile.TarInfo('link')
     link.type, link.linkname = tarfile.SYMTYPE, 'letter.txt'
     made.addfile(link)
+
+# What no program makes, but somebody who means harm: names that lead elsewhere,
+# and sizes that lie. A size is in front of the file and in the list at the end.
+def written(name, things, lie=None):
+    with zipfile.ZipFile(f'{here}/{name}', 'w', zipfile.ZIP_DEFLATED) as made:
+        for path, text in things:
+            info = zipfile.ZipInfo(path, (2026, 12, 6, 12, 50, 10))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            made.writestr(info, text)
+    if lie:
+        archive = bytearray(open(f'{here}/{name}', 'rb').read())
+        for mark, size in ((b'PK\x03\x04', 22), (b'PK\x01\x02', 24)):
+            at = archive.index(mark) + size
+            archive[at:at + 4] = lie.to_bytes(4, 'little')
+        open(f'{here}/{name}', 'wb').write(archive)
+harm = 'This must not be outside of the folder.\n'
+written('names.zip', [('../up.txt', harm), ('/root.txt', harm), ('C:\\drive.txt', harm), ('in/../../out.txt', harm), ('good.txt', 'Good.\n')])
+written('small.zip', [('small.txt', 'A' * 2**20), ('good.txt', 'Good.\n')], lie=10)
+written('large.zip', [('large.txt', 'A' * 1000), ('good.txt', 'Good.\n')], lie=3 * 2**30)
 END
 
 ln letter.txt hard
