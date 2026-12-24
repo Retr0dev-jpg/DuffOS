@@ -42,7 +42,7 @@ use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
 use super::network::NetworkOptions;
-use super::packages::SignedPackage;
+use super::packages::PackageToMake;
 use super::{Area, Words};
 
 pub(super) const AREA: Area = Area {
@@ -75,7 +75,7 @@ pub struct ScriptOptions {
     /// What is done to its disks before it starts.
     pub disk: DiskOptions,
     /// The packages that are signed for its volume.
-    pub packages: Vec<SignedPackage>,
+    pub packages: Vec<PackageToMake>,
     /// What the other end of its network cable is.
     pub network: NetworkOptions,
     /// The USB device that the runner plays, if the machine has one.

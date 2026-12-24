@@ -1,0 +1,131 @@
+# A program that needs another one. Its package is refused as long as that one is missing
+# or too old, or the system is, and the Installer names what it is. When everything is
+# there it is installed. An older version of the other one can be put back, and the other
+# one can be taken off: whoever does it is told which program needs it, in Settings and at
+# the prompt. A script takes off nothing that others need, unless it says -f.
+option features test-mirror
+option package-that-needs /samples/curves.app /Home/curves.duff clock >= 2.1.0
+option package-that-needs /samples/curves.app /Home/later.duff clock, notepad >= 0.1, words >= 1.2, system >= 99.0
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+
+# It is not there at all.
+line "/System/Apps/installer.app /Home/curves.duff"
+wait-serial "installer| refused /Home/curves.duff: something it needs is missing: \"clock\" (version 2.1.0 or later)" 20
+wait-serial "installer| says: curves.duff cannot be installed: something it needs is missing: \"clock\" (version 2.1.0 or later). Nothing was changed. [Close]" 10
+wait-idle
+shot i4-needs-01-missing
+key ret
+wait-serial "shell? /> " 20
+
+# Several things at once. What is there is not named, a program of the system either.
+line "/System/Apps/installer.app /Home/later.duff"
+wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"clock\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.6.0)" 20
+wait-serial "installer| says: " 10
+wait-idle
+shot i4-needs-02-several
+key ret
+wait-serial "shell? /> " 20
+
+# It is there, and too old.
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? " 20
+key ret
+wait-serial "installer| says: Clock 2.0.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/curves.duff"
+wait-serial "installer| refused /Home/curves.duff: something it needs is missing: Clock (version 2.1.0 or later; 2.0.0 is installed)" 20
+wait-serial "installer| says: " 10
+wait-idle
+shot i4-needs-03-too-old
+key ret
+wait-serial "shell? /> " 20
+
+# With the right one it is installed, and what it needs is kept with it.
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? " 20
+key ret
+wait-serial "installer| says: Clock 2.1.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/curves.duff"
+wait-serial "installer| asks: Install Curves 0.6.0? " 20
+key ret
+wait-serial "installer| says: Curves 0.6.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+line "reg system/installed/curves"
+wait-serial "shell| system/installed/curves/needs = clock >= 2.1.0" 10
+wait-serial "shell? /> " 20
+
+# The older one again: the question says for whom it is too old.
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Replace Clock 2.1.0 with the older version 2.0.0? It is not signed: nothing says who made it. A later version is needed by Curves. [Replace | Cancel]" 20
+wait-idle
+shot i4-needs-04-older
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+
+# Settings says it too.
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 2 installed (" 20
+key tab
+wait-serial ", marked Clock, keyboard on Apps" 10
+key delete
+wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system? Its folder /Apps/Clock is removed with everything in it, and so is what the program has kept in the registry. Its shortcut on the desktop goes too. It is needed by Curves. [Uninstall | Cancel]" 10
+wait-idle
+shot i4-needs-05-settings
+key esc
+wait-serial "dialog| answer" 10
+key alt-f4
+wait-serial "shell? /> " 20
+
+# The prompt asks as well. A script is not asked, and refused.
+type "uninstall clock"
+key ret
+wait-serial "shell| Clock is needed by Curves." 10
+wait-serial "uninstall: take Clock 2.1.0 off the system, with all it has kept? (y/n)" 10
+wait-idle
+shot i4-needs-06-prompt
+type "n"
+key ret
+wait-serial "shell? /> " 20
+line "echo 'uninstall $*; echo it ends with $?' > /tmp/off.sh; /tmp/off.sh clock nothing"
+wait-serial "shell| /tmp/off.sh: line 1: uninstall: clock: it is needed by Curves (-f takes it off all the same)" 20
+wait-serial "shell| /tmp/off.sh: line 1: uninstall: nothing: no program with this name was installed from a package" 10
+wait-serial "shell| it ends with 1" 10
+wait-serial "shell? /> " 20
+line "/tmp/off.sh -f clock"
+wait-serial "shell| it ends with 0" 30
+wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 10
+wait-log "[  OK  ] Took Clock off the desktop (Clock.link)" 10
+wait-serial "shell? /> " 20
+
+# Curves is still there. It goes by its name, after a "y".
+type "uninstall Curves"
+key ret
+wait-serial "uninstall: take Curves 0.6.0 off the system, with all it has kept? (y/n)" 10
+type "y"
+key ret
+wait-log "[  OK  ] Uninstalled Curves 0.6.0 (/Apps/Curves)" 30
+wait-serial "shell? /> " 20
+line "reg system/installed"
+wait-serial "shell| reg: system/installed: nothing is stored at or below this key" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Apps/Clock"
+host-missing "/Apps/Curves"
+host-missing "/Home/Desktop/Clock.link"

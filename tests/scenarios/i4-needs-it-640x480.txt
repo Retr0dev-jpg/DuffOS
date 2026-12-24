@@ -1,0 +1,73 @@
+# What a program needs, in Italian and on the smallest screen: the refusal with the longest
+# words, the question about an older version, the one of Settings and the one of the
+# prompt. The pictures are there to be looked at: nothing may be cut off.
+option features test-mirror,small-screen
+option package-that-needs /samples/curves.app /Home/curves.duff clock >= 2.1.0
+option package-that-needs /samples/curves.app /Home/later.duff clock, dictionary, words >= 1.2, system >= 99.0
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Installare Orologio 2.1.0? " 20
+key ret
+wait-serial "installer| says: Clock 2.1.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/later.duff"
+wait-serial "installer| refused /Home/later.duff: something it needs is missing: \"dictionary\", \"words\" (version 1.2 or later), DuffOS (version 99.0 or later; this is 0.6.0)" 20
+wait-serial "installer| says: " 10
+wait-idle
+shot i4-needs-it-1-refused
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/curves.duff"
+wait-serial "installer| asks: " 20
+key ret
+wait-serial "installer| says: " 30
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Tornare da Orologio 2.1.0 alla versione 2.0.0? Non è firmato: nulla dice chi l'ha fatto. Una versione successiva serve a Curves. [Sostituisci | Annulla]" 20
+wait-idle
+shot i4-needs-it-2-older
+key esc
+wait-serial "installer| left /samples/clock-2.0.0.duff alone" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 2 installed (" 20
+key tab
+wait-serial ", marked Clock, keyboard on Apps" 10
+key delete
+wait-serial "Sparisce anche il suo collegamento sul desktop. Serve a Curves. [Disinstalla | Annulla]" 10
+wait-idle
+shot i4-needs-it-3-settings
+key esc
+wait-serial "dialog| answer" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "clear"
+wait-serial "shell? /> " 20
+type "uninstall orologio"
+key ret
+wait-serial "shell| Orologio serve a Curves." 10
+wait-serial "uninstall: togliere Orologio 2.1.0 dal sistema, con tutto quello che ha salvato?" 10
+wait-idle
+shot i4-needs-it-4-prompt
+type "n"
+key ret
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
