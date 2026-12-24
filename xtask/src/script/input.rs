@@ -79,6 +79,8 @@
 //!                               was on it
 //! ```
 
+use std::time::{Duration, Instant};
+
 use duffos_kcore::keyboard::layout::{Layout, Stroke, by_id};
 
 use crate::Result;
@@ -121,6 +123,8 @@ const KEY_HOLD_MS: u64 = 30;
 /// Between the end of one `sendkey` and the next.
 const KEY_REST_MS: u64 = 15;
 const KEY_GAP_MS: u64 = 45;
+/// How long QEMU may take to clear away a disk that was pulled out.
+const CLEARED_AWAY: Duration = Duration::from_secs(10);
 
 fn usb_devices(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let devices = options.config.usb.devices.get_or_insert_with(Vec::new);
@@ -445,7 +449,17 @@ fn disk_named<'a>(disks: &'a [Target], name: &str) -> Option<(&'a Target, Option
 fn usb_plug(runner: &mut Runner, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     if let Some((disk, port)) = disk_named(&runner.further_disks, name) {
-        return disk.plug(port)?.iter().try_for_each(|command| runner.monitor_quietly(command));
+        let commands = disk.plug(port)?;
+        // One that was pulled out a moment ago may still be there for QEMU, which clears it
+        // away once nothing in it is at work on the disk.
+        let started = Instant::now();
+        while runner.qmp.hmp("info block")?.contains(&format!("{} (#", disk.name)) {
+            if started.elapsed() > CLEARED_AWAY * runner.patience {
+                return Err(format!("QEMU still has {name:?} from the last time").into());
+            }
+            pause(10);
+        }
+        return commands.iter().try_for_each(|command| runner.monitor_quietly(command));
     }
     let device = usb::device(name).ok_or_else(|| format!("unknown USB device {name:?}"))?;
     runner.monitor_quietly(&format!("device_add {device}"))
