@@ -39,6 +39,46 @@ key esc
 wait-serial "guard| closed" 20
 wait-idle
 shot s5-admin-02-left-as-it-was
+# A yes to a change of the users is for that one change, and the panel does not say that it holds.
+# What Settings does next is asked about.
+key shift-tab
+wait-serial "keyboard on Pages" 10
+key end
+wait-serial "marked Bruno, locks after 10, keyboard on Pages" 20
+key tab
+key home
+wait-serial "marked Anna, locks after 10, keyboard on Users" 10
+key tab
+key tab
+key tab
+key tab
+key tab
+wait-serial "keyboard on Password" 10
+key ret
+wait-serial "guard| administrator: Settings (Give the user Anna another password), Anna, field empty" 20
+wait-idle
+shot s5-admin-03-once
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings may do one thing (allowed by Anna: Give the user Anna another password)" 30
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Pages" 10
+key home
+wait-serial "settings| Display: screen size automatic, now 1280x800" 20
+key tab
+wait-serial "keyboard on Sizes" 10
+key down
+key down
 key ret
 wait-serial "guard| administrator: Settings (Change the size of the screen), Anna, field empty" 20
 wait-idle
@@ -48,11 +88,54 @@ wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Change
 wait-log "[  OK  ] Changed registry (system/display/screen size = " 20
 wait-serial "settings| Display: screen size " 20
 wait-idle
-shot s5-admin-03-changed
+shot s5-admin-04-changed
 # Not again, as long as the window is open: the time that comes from the network is the computer's too.
 key home
 key ret
 wait-serial "settings| Display: screen size automatic" 20
+# But who is an administrator is asked about, whatever she has allowed before.
+key shift-tab
+wait-serial "keyboard on Pages" 10
+key end
+wait-serial "marked Bruno, locks after 10, keyboard on Pages" 20
+key tab
+key tab
+key tab
+wait-serial "keyboard on Administrator" 10
+key spc
+wait-serial "guard| administrator: Settings (Change the user Bruno), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+# With her leave each time, Bruno makes a user and takes him away again; the files that are kept go
+# to her, and not to the one who sits there.
+key shift-tab
+wait-serial "keyboard on Create" 10
+key ret
+wait-serial "dialog| Create a user: What is the name of the new user?" 10
+line "Eve"
+wait-serial "guard| administrator: Settings (Create the user Eve), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings may do one thing (allowed by Anna: Create the user Eve)" 30
+wait-serial "guard| new password: Eve, field empty, field empty" 20
+sleep 1500
+key tab
+key ret
+wait-serial "[  OK  ] Created the user Eve (standard user)" 30
+wait-serial "marked Eve, locks after 10, keyboard on Users" 20
+key delete
+wait-serial "dialog| Remove a user: What is to become of the files of Eve?" 10
+key ret
+wait-serial "guard| administrator: Settings (Remove the user Eve), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings may do one thing (allowed by Anna: Remove the user Eve)" 30
+wait-serial "[  OK  ] Moved the files of Eve, who is no user any more (to /Users/anna/Documents/" 30
+wait-serial "[  OK  ] Removed the user Eve" 20
+wait-serial "marked Bruno, locks after 10, keyboard on Users" 20
+wait-idle
 key alt-f4
 wait-idle
 
@@ -73,11 +156,11 @@ sleep 1500
 key esc
 wait-serial "wrong: No administrator has allowed it.; keyboard on Value switched to no" 20
 wait-idle
-shot s5-admin-04-registry
+shot s5-admin-05-registry
 key ret
 wait-serial "guard| administrator: Registry Editor (Change system/taskbar/date), Anna, field empty" 20
 wait-idle
-shot s5-admin-05-registry-asks
+shot s5-admin-06-registry-asks
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "[ INFO ] Registry Editor has administrator rights (allowed by Anna: Change system/taskbar/date)" 30
@@ -100,12 +183,12 @@ key ctrl-c
 key delete
 wait-serial "guard| administrator: File Explorer (Delete 2 things), Anna, field empty" 20
 wait-idle
-shot s5-admin-06-explorer-asks
+shot s5-admin-07-explorer-asks
 sleep 1500
 key esc
 wait-serial "explorer| no administrator has allowed it" 20
 wait-idle
-shot s5-admin-07-explorer-left
+shot s5-admin-08-explorer-left
 # Into a folder of the computer.
 key backspace
 wait-serial "explorer| /: " 10
@@ -133,7 +216,7 @@ wait-serial "shell? /> " 20
 line "admin"
 wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
 wait-idle
-shot s5-admin-08-prompt
+shot s5-admin-09-prompt
 sleep 1500
 key esc
 wait-serial "shell| admin: no administrator has allowed it" 20
@@ -152,12 +235,12 @@ line "crash detached /System/Apps/explorer.app /Users/anna"
 wait-aside "shell? /> " 20
 wait-serial "guard| administrator: File Explorer (Open /Users/anna), Anna, field empty" 30
 wait-idle
-shot s5-admin-09-home-of-anna
+shot s5-admin-10-home-of-anna
 sleep 1500
 key esc
 wait-serial "guard| closed" 20
 wait-idle
-shot s5-admin-10-not-shown
+shot s5-admin-11-not-shown
 key alt-f4
 wait-idle
 # Allowed, he sees them. Anna reads what for; the log, which everybody can read, does not say what
@@ -168,9 +251,9 @@ wait-serial "guard| administrator: File Explorer (Open /Users/anna/Documents), A
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Work with files of a user)" 30
-wait-serial "explorer| /Users/anna/Documents: 2 items" 20
+wait-serial "explorer| /Users/anna/Documents: 3 items" 20
 wait-idle
-shot s5-admin-11-allowed
+shot s5-admin-12-allowed
 key alt-f4
 wait-idle
 
@@ -182,7 +265,7 @@ wait-idle
 key ret
 wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
 wait-idle
-shot s5-admin-12-installer
+shot s5-admin-13-installer
 sleep 1500
 key esc
 wait-serial "installer| no administrator has allowed it" 20
@@ -206,7 +289,7 @@ wait-serial "dialog| Uninstall: Take Clock 2.1.0 off the system?" 20
 key ret
 wait-serial "guard| administrator: Settings (Uninstall Clock 2.1.0), Anna, field empty" 20
 wait-idle
-shot s5-admin-13-uninstall
+shot s5-admin-14-uninstall
 sleep 1500
 line "Quark-7-Zebra"
 wait-serial "settings| uninstalled clock 2.1.0" 60

@@ -54,6 +54,7 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
         reason: "Change the size of the screen".into(),
         who,
         own,
+        holds: true,
     };
     let mut panels = vec![
         ("sign-in", ask(Question::SignIn { users: users(4), chosen: 2 })),
@@ -70,6 +71,7 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 reason: "Change something that takes many words to say, because it is about more than one thing. ".repeat(5),
                 who: users(16),
                 own: false,
+                holds: true,
             }),
         ),
         ("elevate-open", ask(elevate(vec![users(2).remove(1)], true))),

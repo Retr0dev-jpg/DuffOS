@@ -36,7 +36,8 @@ fn permission() -> Question {
 }
 
 fn elevate(who: Vec<PanelUser>) -> Question {
-    Question::Elevate { program: "Settings".into(), reason: "Change the size of the screen".into(), who, own: true }
+    let (program, reason) = ("Settings".into(), "Change the size of the screen".into());
+    Question::Elevate { program, reason, who, own: true, holds: true }
 }
 
 /// A question that has been on the screen for a while.
@@ -526,7 +527,7 @@ fn the_users_of_the_list_are_the_ones_on_the_panel() {
     assert_eq!((chosen, shown[0].picture), (1, PEOPLE[0]));
     assert!(matches!(Question::sign_in(&users, Some(9)), Question::SignIn { chosen: 0, .. }));
 
-    let who = |signed_in| match Question::elevate(&users, signed_in, "Settings", "a reason") {
+    let who = |signed_in| match Question::elevate(&users, signed_in, "Settings", "a reason", true) {
         Question::Elevate { who, own, .. } => (who.iter().map(|user| user.number).collect::<Vec<_>>(), own),
         _ => panic!(),
     };
@@ -549,11 +550,31 @@ fn no_password_gets_into_a_line_for_the_log() {
     assert!(!format!("{:?}", panel.layout()).contains("topsecret"));
 }
 
+/// Whoever allows something reads for how long, if it is for more than this once.
+#[test]
+fn a_yes_for_one_thing_does_not_say_that_it_holds() {
+    let mut users = Users::default();
+    let anna = New { name: "Anna".into(), kind: Kind::Administrator, picture: 0, password: Password::None };
+    users.add(anna, |_| false).unwrap();
+    for holds in [true, false] {
+        let panel = asked(Question::elevate(&users, 1, "Settings", "Change the user Bruno", holds));
+        let texts = texts(&panel);
+        assert!(texts.contains(&"Change the user Bruno"), "{texts:?}");
+        assert_eq!(texts.contains(&"Holds until Settings is closed."), holds, "{texts:?}");
+    }
+}
+
 /// Without anybody who could allow it, nobody does. There is no such list, but a
 /// panel that says yes by itself would be the worst answer to one.
 #[test]
 fn nobody_to_ask_is_no_yes() {
-    let nobody = Question::Elevate { program: "Settings".into(), reason: String::new(), who: Vec::new(), own: false };
+    let nobody = Question::Elevate {
+        program: "Settings".into(),
+        reason: String::new(),
+        who: Vec::new(),
+        own: false,
+        holds: true,
+    };
     for question in [nobody, Question::SignIn { users: Vec::new(), chosen: 0 }] {
         let mut panel = asked(question);
         for button in [Button::Allow, Button::SignIn] {
@@ -584,7 +605,13 @@ fn whatever_happens_there_is_an_order_in_it() {
     let questions = |chance: &mut Chance| match chance.below(9) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
-        2 => Question::Elevate { program: "a".into(), reason: "b".into(), who: users(1 + chance.below(16)), own: false },
+        2 => Question::Elevate {
+            program: "a".into(),
+            reason: "b".into(),
+            who: users(1 + chance.below(16)),
+            own: false,
+            holds: chance.below(2) == 0,
+        },
         3 => elevate(users(2).split_off(chance.below(2)).into_iter().take(1).collect()),
         4 => permission(),
         5 => Question::NewPassword { whose: Whose::User("Anna".into()), old: chance.below(2) == 0 },

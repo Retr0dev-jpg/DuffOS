@@ -81,8 +81,9 @@ pub enum Question {
     Unlock { user: PanelUser },
     /// Whether a program of the system may change what is not the user's
     /// alone. `who` are those who can allow it: the user himself (`own`) if he
-    /// is an administrator, otherwise all administrators.
-    Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool },
+    /// is an administrator, otherwise all administrators. A yes is for all the
+    /// program does until it ends (`holds`), or for this one thing only.
+    Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool, holds: bool },
     /// Whether a program is given the permissions it asks for. `file` is where
     /// it was started from, as it is shown.
     Permission { program: String, icon: Icon, file: String, asks: Asks },
@@ -105,11 +106,12 @@ impl Question {
         Question::SignIn { users: shown, chosen }
     }
 
-    /// Whether `program` may change this computer, for the user `signed_in`.
-    pub fn elevate(users: &Users, signed_in: u16, program: &str, reason: &str) -> Self {
+    /// Whether `program` may change this computer, for the user `signed_in`: from
+    /// now on until it ends (`holds`), or once.
+    pub fn elevate(users: &Users, signed_in: u16, program: &str, reason: &str, holds: bool) -> Self {
         let own = users.administrators().any(|user| user.number == signed_in);
         let who = users.administrators().filter(|user| !own || user.number == signed_in).map(PanelUser::from).collect();
-        Question::Elevate { program: String::from(program), reason: String::from(reason), who, own }
+        Question::Elevate { program: String::from(program), reason: String::from(reason), who, own, holds }
     }
 
     /// That the list of the users cannot be read.

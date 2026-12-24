@@ -637,9 +637,11 @@ pub const USERS_LIST: u64 = 224;
 /// signed in from then on, and has the files that were there.
 ///
 /// This call and the next three need an administrator, except for what concerns the
-/// user who is signed in: the system asks for him, and for a yes for the program it
-/// holds until that ends ([`ELEVATE`]). [`super::Error::Cancelled`] if the user leaves
-/// a question. Why something cannot be done has [`ERROR_DETAIL`].
+/// user who is signed in: the system asks for him. If it is an administrator who is
+/// signed in, his yes holds until the program ends ([`ELEVATE`]); for anybody else one
+/// is asked at each call, whatever he has allowed before, and his yes is for that call.
+/// [`super::Error::Cancelled`] if the user leaves a question. Why something cannot be done
+/// has [`ERROR_DETAIL`].
 pub const USER_CREATE: u64 = 225;
 /// `(user, what, value or text)`: changes the name, the kind or the picture
 /// of a user ([`super::user::NAME`] and those after it). Whoever is signed in changes
@@ -658,10 +660,11 @@ pub const SESSION: u64 = 229;
 /// `(text reason, the same in English)`: programs of the system only: has the system
 /// ask an administrator whether the program may change what is not the user's alone.
 /// `reason` is what it wants to do, in the language in use, for the one who is asked:
-/// "Change the size of the screen"; the English one is for the log. A yes holds until the
-/// program ends, and nobody is asked again; on a computer without accounts nobody is asked
-/// at all. [`super::Error::Cancelled`] if it is no. What was refused for want of it, and only
-/// that, has [`super::user::NEEDS_ADMINISTRATOR`] behind [`ERROR_DETAIL`].
+/// "Change the size of the screen"; the English one is for the log, and is one line. A yes
+/// holds until the program ends, and nobody is asked again but for a change to the users
+/// ([`USER_CREATE`]); on a computer without accounts nobody is asked at all.
+/// [`super::Error::Cancelled`] if it is no. What was refused for want of it, and only that,
+/// has [`super::user::NEEDS_ADMINISTRATOR`] behind [`ERROR_DETAIL`].
 pub const ELEVATE: u64 = 230;
 /// `(address of a record, its length)`: any program: has the system show the
 /// panel for choosing a file. The program may then use what was chosen, even

@@ -12,6 +12,9 @@
 //! system may change them once an administrator has said so, with his password, and then until
 //! it ends ([`elevate`]). Without accounts there is nobody to be asked, and every program of
 //! the system may.
+//!
+//! A change to the users is asked about each time ([`allow_for_users`]): an administrator who
+//! has allowed somebody another size of the screen has not made him one.
 
 use alloc::format;
 use alloc::string::String;
@@ -21,6 +24,7 @@ use duffos_fs::{FsError, Metadata};
 use duffos_guard::asks::{Asks, Rights};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
 use duffos_guard::rules::{self, Asker, Need, Verdict};
+use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
 
@@ -126,9 +130,31 @@ pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
     if !process.is_system() || rules::administrator(&asker(process, &users::view())) == Verdict::Yes {
         return administrator(process);
     }
+    let by = ask_an_administrator(process, reason, true)?;
+    process.allow(by.number);
+    log_info!("{} has administrator rights (allowed by {}: {})", process.name(), by.name, English(reason));
+    Ok(())
+}
+
+/// Like [`elevate`], for a change to the users: who there is, who is an administrator, with which
+/// password somebody else signs in. That stays when the program has ended. So for somebody who is
+/// no administrator himself an earlier yes is not enough, whatever it was for, and this one is for
+/// the one change only. Answers the number of the administrator, if there are accounts.
+pub fn allow_for_users(process: &Process, reason: &dyn Say) -> Result<Option<u16>, Error> {
+    if !process.is_system() || users::signed_in().is_none_or(|user| user.kind == Kind::Administrator) {
+        return elevate(process, reason).map(|()| process.allowed_by());
+    }
+    let by = ask_an_administrator(process, reason, false)?;
+    log_info!("{} may do one thing (allowed by {}: {})", process.name(), by.name, English(reason));
+    Ok(Some(by.number))
+}
+
+/// Has the guard ask for an administrator, and says which one has said yes. The panel says whether
+/// that holds until the program ends.
+fn ask_an_administrator(process: &Process, reason: &dyn Say, holds: bool) -> Result<User, Error> {
     let (list, signed_in) = users::all();
-    let question =
-        Question::elevate(&list, signed_in.unwrap_or_default(), tr_name(process.name()), &format!("{}", shown(reason)));
+    let reason = format!("{}", shown(reason));
+    let question = Question::elevate(&list, signed_in.unwrap_or_default(), tr_name(process.name()), &reason, holds);
     let mut by = None;
     guard::ask(question, &|| process.is_killed(), |answer| {
         let Answer::Password { user, text } = answer else {
@@ -143,12 +169,7 @@ pub fn elevate(process: &Process, reason: &dyn Say) -> Result<(), Error> {
             Checked::Unknown(why) => Judged::Say(why),
         }
     });
-    let Some(by) = by else {
-        return Err(if process.is_killed() { Error::Interrupted } else { Error::Cancelled });
-    };
-    process.allow(by.number);
-    log_info!("{} has administrator rights (allowed by {}: {})", process.name(), by.name, English(reason));
-    Ok(())
+    by.ok_or(if process.is_killed() { Error::Interrupted } else { Error::Cancelled })
 }
 
 /// What is asked for, as the log says it.

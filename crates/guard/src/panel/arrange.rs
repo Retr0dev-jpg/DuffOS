@@ -309,14 +309,14 @@ impl Panel {
                 rows.gap();
                 rows.buttons(if is_locked { &[Button::Unlock, Button::ChangeUser] } else { &[Button::SignIn] });
             }
-            Question::Elevate { program, reason, own, .. } => {
+            Question::Elevate { program, reason, own, holds, .. } => {
                 let program = tidy(program, MAX_NAME);
                 let heading = tf!("{program} wants to change this computer", program = program);
                 let line = ((rows.width - PICTURE - GAP) / CELL_W as i32) as usize;
                 let reason = tidy(reason, if short { line } else { MAX_TEXT });
-                let holds = tf!("Holds until {program} is closed.", program = program);
-                let lines = [(reason.as_str(), Tone::Plain), (holds.as_str(), Tone::Muted)];
-                rows.heading(Icon::Shield, &heading, if short { &lines[..1] } else { &lines });
+                let how_long = tf!("Holds until {program} is closed.", program = program);
+                let lines = [(reason.as_str(), Tone::Plain), (how_long.as_str(), Tone::Muted)];
+                rows.heading(Icon::Shield, &heading, if short || !holds { &lines[..1] } else { &lines });
                 if !own {
                     if !short {
                         rows.gap();

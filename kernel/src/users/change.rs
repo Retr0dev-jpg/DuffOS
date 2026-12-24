@@ -1,7 +1,7 @@
 //! Users who come, go, and become different ones, at the wish of a program of the system.
 //!
 //! What concerns others than the one who is signed in takes an administrator: the system
-//! asks for him ([`rights::elevate`]). So it does for every password, in its own panel: no
+//! asks for him ([`rights::allow_for_users`]). So it does for every password, in its own panel: no
 //! program gets to see one.
 //!
 //! # The first user, and the last
@@ -133,13 +133,16 @@ pub fn create(process: &Process, name: &str, kind: Kind, picture: u8) -> Result<
     let user = |password| New { name: String::from(name), kind, picture, password };
     // Nobody types a password twice for a user there cannot be.
     all().0.add(user(Password::None), |_| false).map_err(|error| no(process, error))?;
-    rights::elevate(process, &Wish::Create(name))?;
+    let allowed_by = rights::allow_for_users(process, &Wish::Create(name))?;
     let password = new_password(process, name, None)?;
 
     let _change = CHANGE.lock();
     // Without accounts nobody had to allow this. Another program may have made the first user
-    // since then.
-    rights::administrator(process)?;
+    // since then. (A yes for this one change gives the program no rights, so it is not looked for
+    // where somebody has said it.)
+    if allowed_by.is_none() {
+        rights::administrator(process)?;
+    }
     let (mut users, _) = all();
     if session() == Session::NoUsers {
         if !users.is_empty() {
@@ -235,7 +238,7 @@ pub fn change(process: &Process, number: u16, change: Change) -> Result<(), Erro
     let name = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?.name.clone();
     apply(&mut users).map_err(|error| no(process, error))?;
     if signed_in != Some(number) || matches!(change, Change::Kind(_)) {
-        rights::elevate(process, &Wish::Change(&name))?;
+        rights::allow_for_users(process, &Wish::Change(&name))?;
     }
     let _change = CHANGE.lock();
     let (mut users, _) = all();
@@ -258,7 +261,7 @@ pub fn set_password(process: &Process, number: u16) -> Result<(), Error> {
     let user = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?;
     let own = signed_in.filter(|own| *own == number && user.password.hash().is_some());
     if signed_in != Some(number) {
-        rights::elevate(process, &Wish::SetPassword(&user.name))?;
+        rights::allow_for_users(process, &Wish::SetPassword(&user.name))?;
     }
     let password = new_password(process, &user.name, own)?;
     let has_one = password != Password::None;
@@ -296,7 +299,7 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     };
     let as_it_seems = files(&users, signed_in);
     users.leave(number, as_it_seems).map_err(|error| no(process, error))?;
-    rights::elevate(process, &Wish::Remove(&name))?;
+    let allowed_by = rights::allow_for_users(process, &Wish::Remove(&name))?;
 
     let _change = CHANGE.lock();
     // While the administrator was asked, others may have come. The files of somebody who is
@@ -305,7 +308,7 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     if may_go(process, &users, signed_in, number)? {
         return remove_last(process, &mut users, number, &name);
     }
-    let files = files(&users, process.allowed_by());
+    let files = files(&users, allowed_by);
     // Without anybody who gets them they are not deleted because of it.
     if keep && files == Files::Delete {
         return Err(no(process, UserError::NoSuchUser));

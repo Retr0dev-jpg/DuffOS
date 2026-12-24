@@ -54,6 +54,7 @@ fn question(which: u64) -> Option<Question> {
         reason: String::from("Change the size of the screen"),
         who,
         own,
+        holds: true,
     };
     let of_anna = || Whose::User(anna().name);
     Some(match which {
