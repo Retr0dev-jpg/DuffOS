@@ -105,6 +105,9 @@ struct Interrupting {
     registers: MmioRegion,
     /// Somebody waits for an answer. If not, a codec has said something by itself.
     is_asking: AtomicBool,
+    /// Whoever looks for answers has found some, and may have been faster than the
+    /// interrupt that came with them.
+    has_taken: AtomicBool,
     answered: Signal,
 }
 
@@ -154,8 +157,13 @@ fn on_interrupt(context: usize) -> bool {
     let this = unsafe { &*(context as *const Interrupting) };
     let status = this.registers.read32(reg::INTSTS);
     // All ones say that the controller is gone. Then it was somebody else on its line.
-    if status == u32::MAX || status & reg::INT_CONTROLLER == 0 {
+    if status == u32::MAX {
         return false;
+    }
+    if status & reg::INT_CONTROLLER == 0 {
+        // It was this one all the same if somebody has taken the answer already. A line
+        // that too often nobody says was his is given up, with all that are on it.
+        return this.has_taken.swap(false, Ordering::SeqCst);
     }
     this.registers.write(reg::RIRBSTS, reg::RIRBSTS_ANSWERS | reg::RIRBSTS_OVERRUN);
     this.answered.raise();
@@ -179,9 +187,10 @@ impl Controller {
         if !device.wake() {
             return Err(HdaError::Gone);
         }
-        // It must answer at its registers and may move data by itself. It does not pull its
-        // line before somebody listens there.
-        device.update_command(COMMAND_MEMORY | COMMAND_BUS_MASTER | COMMAND_INTERRUPT_DISABLE, 0);
+        // It must answer at its registers. It moves nothing by itself as long as it may still
+        // be at what the firmware wanted of it, and does not pull its line before somebody
+        // listens there.
+        device.update_command(COMMAND_MEMORY | COMMAND_INTERRUPT_DISABLE, COMMAND_BUS_MASTER);
         see_what_is_written(device);
         // SAFETY: BAR 0 of a controller for Intel HD Audio locates its registers, and this
         // driver is the only code that touches them.
@@ -208,6 +217,7 @@ impl Controller {
             interrupting: Box::new(Interrupting {
                 registers,
                 is_asking: AtomicBool::new(false),
+                has_taken: AtomicBool::new(false),
                 answered: Signal::new(),
             }),
             reports: Vec::new(),
@@ -215,6 +225,7 @@ impl Controller {
             is_gone: false,
         };
         controller.reset()?;
+        device.update_command(COMMAND_BUS_MASTER, 0);
         controller.start_rings()?;
         Ok(controller)
     }
@@ -236,6 +247,9 @@ impl Controller {
         // Nothing moves any more, nothing interrupts, nothing wakes the computer.
         registers.write32(reg::INTCTL, 0);
         registers.write::<u16>(reg::WAKEEN, 0);
+        // Which codecs have reported is remembered through a reset, and it is waited for the
+        // first one of them.
+        registers.write(reg::STATESTS, reg::STATESTS_ALL);
         registers.write32(reg::GCTL, 0);
         let is = |wanted: u32| {
             let deadline = Deadline::after_ms(RESET_MS);
@@ -356,6 +370,8 @@ impl Controller {
 
     /// Reads what has come, and returns the answer of `codec` if it is among that.
     fn take_answers(&mut self, codec: u8) -> Option<u32> {
+        // First this and then the look: whatever comes behind the look interrupts.
+        self.registers.write(reg::RIRBSTS, reg::RIRBSTS_ANSWERS | reg::RIRBSTS_OVERRUN);
         let last = self.last_answer().filter(|&last| last != self.answers.at)?;
         let mut answer = None;
         while self.answers.at != last {
@@ -369,6 +385,7 @@ impl Controller {
             }
             self.rings.write(at, &NO_ANSWER);
             self.answers.at = next;
+            self.interrupting.has_taken.store(true, Ordering::SeqCst);
             let word = |at: usize| u32::from_le_bytes([words[at], words[at + 1], words[at + 2], words[at + 3]]);
             match Answer::new(word(0), word(4)) {
                 Answer { codec, reported_by: Some(number), .. } => {
@@ -382,7 +399,6 @@ impl Controller {
                 _ => {}
             }
         }
-        self.registers.write(reg::RIRBSTS, reg::RIRBSTS_ANSWERS | reg::RIRBSTS_OVERRUN);
         answer
     }
 
@@ -473,17 +489,19 @@ impl Drop for Controller {
 fn see_what_is_written(device: &pci::Device) {
     const INTEL: u16 = 0x8086;
     const ATI: u16 = 0x1002;
+    const AMD: u16 = 0x1022;
     device.keep_transfers_seen();
-    match device.vendor_id {
-        INTEL => {
+    match (device.vendor_id, device.device_id) {
+        (INTEL, _) => {
             // The register for the class of the transfers. Only class 0 is always seen.
             // SAFETY: the lower three bits of this register, which all of Intel's have, are
             // the class; the other bits of the word stay as they are.
             unsafe { device.change_own_register(0x44, 0, 0b111) };
         }
-        ATI => {
-            // In the southbridges of ATI, and of AMD after it, bit 1 of the byte 0x42 has
-            // transfers seen, of the three that say so.
+        // The southbridges of ATI, and the first of AMD after it. Not the graphics cards of
+        // the same maker, whose controllers have something else there.
+        (ATI, 0x437B | 0x4383) | (AMD, 0x780D) => {
+            // Bit 1 of the byte 0x42 has transfers seen, of the three that say so.
             // SAFETY: as above.
             unsafe { device.change_own_register(0x40, 0b010 << 16, 0b101 << 16) };
         }

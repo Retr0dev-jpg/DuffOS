@@ -1,7 +1,7 @@
 //! The stream that plays: the controller goes around in a buffer of 80 ms, piece after
 //! piece, and says where it is. Whoever writes is ahead of it.
 //!
-//! What has been played is cleared at each look. So when nobody writes any more,
+//! What has been played is cleared at each look. So when nothing is written any more,
 //! the controller comes around to silence, not to the same 80 ms again.
 
 use duffos_audio::hda::{self, reg, stream};
@@ -162,7 +162,6 @@ impl Playing {
     pub fn end(&mut self) {
         if self.is_running {
             self.is_running = false;
-            *PLAYING.lock() = None;
             let control = self.registers.read32(stream::CTL);
             if control != u32::MAX {
                 self.registers.write32(stream::CTL, control & 0xFF_FFFF & !stream::CTL_RUN);
@@ -170,6 +169,7 @@ impl Playing {
                 // beginning says so.
                 let _ = self.wait_for(stream::CTL_RUN, false);
             }
+            *PLAYING.lock() = None;
         }
     }
 

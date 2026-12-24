@@ -26,6 +26,8 @@ pub mod reg {
     /// Which codecs have reported since the reset, 16 bits: one for each
     /// address. Writing a one takes it back.
     pub const STATESTS: usize = 0x0E;
+    /// `STATESTS`: all of the 15 there can be.
+    pub const STATESTS_ALL: u16 = 0x7FFF;
     /// 32 bits: [`INT_ALL`], [`INT_CONTROLLER`] and one for each stream.
     pub const INTCTL: usize = 0x20;
     /// What an interrupt was for: the same bits. They go when their cause does.

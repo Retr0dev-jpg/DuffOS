@@ -212,17 +212,18 @@ impl Card {
 
     /// Asks every socket that can tell whether something is in it.
     fn look_at_sockets(&mut self) {
-        for at in 0..self.ways.len() {
-            let Way { codec, ref route, pin, .. } = self.ways[at];
-            if !route.detect {
-                continue;
-            }
-            let (address, node) = (self.codecs[codec].address, route.pin);
-            if pin.caps.has_to_look() {
-                self.controller.ask(address, node, verb::LOOK);
-                task::wait_timeout(time::MS_PER_TICK);
-            }
-            self.ways[at].is_plugged = self.controller.ask(address, node, verb::SENSE).map(verb::is_plugged);
+        let mut has_to_wait = false;
+        for way in self.ways.iter().filter(|way| way.route.detect && way.pin.caps.has_to_look()) {
+            self.controller.ask(self.codecs[way.codec].address, way.route.pin, verb::LOOK);
+            has_to_wait = true;
+        }
+        // Once for all of them: something may be playing, and nobody mixes meanwhile.
+        if has_to_wait {
+            task::wait_timeout(time::MS_PER_TICK);
+        }
+        for way in self.ways.iter_mut().filter(|way| way.route.detect) {
+            let sense = self.controller.ask(self.codecs[way.codec].address, way.route.pin, verb::SENSE);
+            way.is_plugged = sense.map(verb::is_plugged);
         }
     }
 
