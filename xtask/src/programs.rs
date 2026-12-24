@@ -585,7 +585,7 @@ mod tests {
             let single = if system.single { "\nsingle = yes" } else { "" };
             let note = format!("name = {}\nid = {}\nicon = {}{single}", system.name, system.id, system.icon);
             assert_eq!(check(&note, system.file), Ok(()), "{}", system.id);
-            assert!(Icon::from_name(system.icon).is_some(), "{}", system.id);
+            assert!(Icon::from_description(system.icon).is_ok(), "{}", system.id);
         }
     }
 
