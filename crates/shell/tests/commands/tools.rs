@@ -438,7 +438,7 @@ fn no_call_is_too_odd() {
     ];
     let mut env = TestEnv::new();
     let mut chance = Chance(0x0dd0_0dd0_0dd0_0dd1);
-    for round in 0..8_000 {
+    for round in 0..40_000 {
         let mut shell = Shell::new();
         if round % 20 == 0 {
             env.interrupt_after = None;
