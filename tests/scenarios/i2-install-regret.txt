@@ -1,0 +1,51 @@
+# Somebody sees that it is the wrong disk in the moment after they have agreed to erase it.
+# The disk is looked at once more before the first write, which takes a while on a slow one.
+# They are asked, and hear that nothing was changed yet; as long as they think about it that
+# stays so. They stop it, and the disk is what it was, byte for byte.
+option media iso
+option target-disk 900 windows
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+key up
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS " 20
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (900 MB): " 10
+monitor "block_set_io_throttle target 0 100000 0 0 0 0"
+key left
+key ret
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (whole disk)" 20
+key esc
+wait-serial "dialog| Stop the installation?: Nothing on the disk was changed yet. [Stop installing | Continue]" 10
+wait-idle
+shot i2-install-regret-01-stop
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+sleep 4000
+reject-serial "setup| step: "
+key left
+key ret
+wait-serial "dialog| answer: Stop installing" 10
+wait-serial "[ INFO ] The installation on disk 1 was stopped. Nothing on the disk was changed." 60
+wait-serial "setup| says: The installation was stopped. Nothing on the disk was changed. [Start again | Close]" 10
+wait-idle
+shot i2-install-regret-02-stopped
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-same

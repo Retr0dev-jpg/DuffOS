@@ -1,0 +1,45 @@
+# Another program has claimed a few sectors of the room that DuffOS is to go to. The page with
+# the plan says that before anybody has agreed to anything, and there is nothing to press.
+# When the other one has ended it can be done. Whoever clicks twice on "Next" gets no further
+# than the plan, although the button that begins is in the same place there: that takes a
+# click of its own.
+option media iso
+option target-disk 900 windows
+option features test-mirror,crash-test,start-windows
+wait-serial "shell? /> " 180
+line "crash disks hold 1 400000 8"
+wait-serial "shell| They are this program's until it ends." 20
+wait-serial "shell? /> " 20
+# Detached, so that it does not end together with the prompt.
+line "crash detached /System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (900 MB): Windows, 2 more partitions" 60
+key ret
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
+key ret
+wait-serial "setup| plan: refused, it is in use" 20
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-busy-01-in-use
+mouse-to 466 487
+mouse-click
+wait-idle
+key backspace
+wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 10
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+key alt-f4
+wait-serial "has given back sectors 400000 to 400007 of disk 1 (0 KiB written)" 20
+wait-serial "desktop| focus {n} Install DuffOS" 10
+wait-idle
+mouse-double-click
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-busy-02-free
+reject-serial "[ INFO ] Installing DuffOS"
+# Later than a third click of the same series would be.
+sleep 2000
+mouse-click
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (beside what is there, 750 MB)" 20
+quit
+reject-serial "kernel panic"
+host-table target "3 partitions"
