@@ -45,6 +45,9 @@ But for `language.txt`, a line is a text and its translation:
 * The name of a program may be translated, and need not be.
 * The font has the letters of the languages of Europe that are written in Latin
   letters.
+* What a command of the prompt tells somebody is translated: help, questions,
+  reports, what went wrong. What a command finds, and what another command or a
+  script can take on, is the same in every language, so none of that is here.
 
 ```
 cargo xtask words
