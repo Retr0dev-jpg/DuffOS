@@ -14,7 +14,7 @@ use duffos_fs::gpt::{GptPartition, Guid, Table};
 
 use crate::{Result, image};
 
-use super::{ImageFile, MIB, new_file, own_guid};
+use super::{ImageFile, MIB, files, new_file, own_guid};
 
 /// Sectors in a mebibyte.
 const MIB_SECTORS: u64 = MIB / SECTOR_SIZE as u64;
@@ -71,9 +71,7 @@ pub fn make(file: &Path, index: usize, mib: u32, stand_in: &[u8]) -> Result<()> 
 /// The EFI partition: FAT32, with the boot program in both of its places.
 fn boot_volume(sectors: u64, stand_in: &[u8]) -> Result<Vec<u8>> {
     let mut volume = image::format_fat32(sectors, image::USUAL_SECTOR_BYTES, b"SYSTEM     ")?.into_inner();
-    for path in BOOT_PROGRAM {
-        image::add_to_volume(&mut volume, path, stand_in)?;
-    }
+    files::change(&mut volume, |volume| BOOT_PROGRAM.iter().try_for_each(|path| volume.put(path, stand_in)))?;
     Ok(volume)
 }
 

@@ -9,7 +9,8 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "Detected SATA disk on AHCI port 2 as disk 0 (QEMU HARDDISK, 160.0 MiB, 327680 sectors)"
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-fat32 expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-duff expect-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)"
 line "cat tmp/where.txt"
 wait-serial "shell| cat: tmp/where.txt: no such file or folder" 20
 wait-serial "shell? /> " 20

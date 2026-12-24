@@ -4,8 +4,9 @@
 option keep-image
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-expect-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it"
-expect-serial "[  OK  ] Checked root file system"
+on-fat32 expect-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it"
+on-duff expect-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} change"
+on-fat32 expect-serial "[  OK  ] Checked root file system"
 line "cat /tmp/outage/note.txt"
 wait-serial "shell| written before the power failed" 20
 wait-serial "shell? /> " 20

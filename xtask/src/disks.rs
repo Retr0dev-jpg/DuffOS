@@ -3,11 +3,10 @@
 //! before the machine starts, and looked at after it has ended.
 //!
 //! The partition table is read with the code of the kernel (`crates/fs`),
-//! the FAT volumes in the partitions with the `fatfs` crate, which shares
-//! nothing with the driver that wrote to them.
+//! the volumes in the partitions as [`files`] says.
 
 use std::fs::{self, File};
-use std::io::{Cursor, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::path::Path;
 
@@ -15,13 +14,18 @@ use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::gpt::{self, GptPartition, Guid, Table};
 
-use crate::image::{self, USUAL_SECTOR_BYTES};
+use crate::image::{MadeFor, USUAL_SECTOR_BYTES};
 use crate::Result;
 
+pub mod files;
+mod newer;
 mod original;
+pub mod overlay;
 mod table;
 mod windows;
 
+use files::Entry;
+pub use newer::{Newer, make_newer};
 pub use original::Original;
 pub use table::describe;
 
@@ -69,23 +73,24 @@ impl Contents {
 
 /// What the further disks hold that is built first.
 pub trait Sources {
-    /// Writes the disk image to a file, for a disk with sectors of `sector_bytes`
-    /// bytes.
-    fn system(&self, file: &Path, sector_bytes: u32) -> Result<()>;
+    /// Writes the disk image to a file.
+    fn system(&self, file: &Path, made_for: MadeFor) -> Result<()>;
     /// The program that plays another system.
     fn stand_in(&self) -> Result<Vec<u8>>;
 }
 
 /// Makes the file of the further disk with this index, counted from 0, of
-/// `mib` MiB. Its sectors have `sector_bytes` bytes.
+/// `mib` MiB. The file system it is made for is that of the system, if it holds
+/// one.
 pub fn make(
     file: &Path,
     index: usize,
     mib: u32,
     contents: Contents,
-    sector_bytes: u32,
+    made_for: MadeFor,
     sources: &impl Sources,
 ) -> Result<()> {
+    let sector_bytes = made_for.sector_bytes;
     match contents {
         Contents::Empty => new_file(file, mib).map(drop),
         Contents::Mbr => {
@@ -93,11 +98,11 @@ pub fn make(
             Ok(new_file(file, mib)?.write_all(&sector)?)
         }
         Contents::System => {
-            sources.system(file, sector_bytes)?;
+            sources.system(file, made_for)?;
             grow(file, u64::from(mib)).map(drop)
         }
         Contents::Installed => {
-            sources.system(file, sector_bytes)?;
+            sources.system(file, made_for)?;
             grow(file, u64::from(mib))?;
             identify(file, index)
         }
@@ -204,12 +209,13 @@ pub fn write_boot_options(image: &Path, text: &str) -> Result<Vec<Range<u64>>> {
 }
 
 /// The same on the volume itself, before it goes on a medium.
-pub fn put_boot_options(volume: &mut [u8], text: &str) -> Result<()> {
-    image::add_to_volume(volume, volume::OPTIONS, format!("{text}\r\n").as_bytes())
+pub fn put_boot_options(volume: &mut Vec<u8>, text: &str) -> Result<()> {
+    files::change(volume, |volume| volume.put(volume::OPTIONS, format!("{text}\r\n").as_bytes()))
 }
 
-/// The file of a disk, for the code that reads partition tables.
-struct ImageFile {
+/// The file of a disk, for the code of the kernel. It can also be a disk of this
+/// computer, where the system shows one as a file.
+pub struct ImageFile {
     file: File,
     sectors: u64,
     /// Bytes in the sectors of the disk. It takes smaller requests all the same.
@@ -217,17 +223,19 @@ struct ImageFile {
 }
 
 impl ImageFile {
-    fn open(image: &Path) -> Result<Self> {
+    pub fn open(image: &Path) -> Result<Self> {
         Self::with(image, File::open(image))
     }
 
-    fn open_to_change(image: &Path) -> Result<Self> {
+    pub fn open_to_change(image: &Path) -> Result<Self> {
         Self::with(image, fs::OpenOptions::new().read(true).write(true).open(image))
     }
 
     fn with(image: &Path, file: std::io::Result<File>) -> Result<Self> {
-        let file = file.map_err(|e| format!("cannot open {}: {e}", image.display()))?;
-        let sectors = file.metadata()?.len() / SECTOR_SIZE as u64;
+        let said = |e: std::io::Error| format!("cannot open {}: {e}", image.display());
+        let mut file = file.map_err(said)?;
+        // Of a disk only its end says how large it is.
+        let sectors = file.seek(SeekFrom::End(0)).map_err(said)? / SECTOR_SIZE as u64;
         Ok(Self { file, sectors, sector_bytes: USUAL_SECTOR_BYTES })
     }
 
@@ -313,9 +321,9 @@ fn partition_named(image: &Path, name: &str) -> Result<GptPartition> {
 
 /// Loads the partition with the name `name` of a disk into memory, so that
 /// the volume in it can be looked at.
-fn load_partition(image: &Path, name: &str) -> Result<Cursor<Vec<u8>>> {
+fn load_partition(image: &Path, name: &str) -> Result<Vec<u8>> {
     let partition = partition_named(image, name)?;
-    Ok(Cursor::new(ImageFile::open(image)?.contents(&partition)?))
+    ImageFile::open(image)?.contents(&partition)
 }
 
 fn partition_bytes(partition: &GptPartition) -> Result<usize> {
@@ -329,79 +337,58 @@ fn partition_bytes(partition: &GptPartition) -> Result<usize> {
 /// partition, so it is found from there.
 pub fn first_free_sector(image: &Path, partition: &str) -> Result<u64> {
     let place = partition_named(image, partition)?;
-    let mut volume = load_partition(image, partition)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let room = fs.stats()?;
-    let free = u64::from(room.free_clusters()) * u64::from(room.cluster_size()) / SECTOR_SIZE as u64;
-    Ok(place.first_lba + place.sectors() - free)
+    let free = files::look_at(load_partition(image, partition)?, |volume| volume.free_at_the_end())?;
+    Ok(place.first_lba + place.sectors() - free / SECTOR_SIZE as u64)
 }
 
 /// Reads one file from a partition of a disk.
 pub fn read_guest_file(image: &Path, partition: &str, path: &str) -> Result<Vec<u8>> {
-    let mut volume = load_partition(image, partition)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let mut file = fs.root_dir().open_file(path.trim_start_matches('/'))?;
-    let mut contents = Vec::new();
-    file.read_to_end(&mut contents)?;
-    Ok(contents)
+    files::look_at(load_partition(image, partition)?, |volume| volume.read(path))
 }
 
-/// Lists a folder of a partition of a disk as `(name, is_dir, size)`.
-pub fn list_guest_dir(image: &Path, partition: &str, path: &str) -> Result<Vec<(String, bool, u64)>> {
-    let mut volume = load_partition(image, partition)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let trimmed = path.trim_matches('/');
-    let dir = if trimmed.is_empty() {
-        fs.root_dir()
-    } else {
-        fs.root_dir().open_dir(trimmed)?
-    };
-    let mut entries = Vec::new();
-    for entry in dir.iter() {
-        let entry = entry?;
-        let name = entry.file_name();
-        if name != "." && name != ".." {
-            entries.push((name, entry.is_dir(), entry.len()));
-        }
-    }
-    Ok(entries)
+/// Lists a folder of a partition of a disk.
+pub fn list_guest_dir(image: &Path, partition: &str, path: &str) -> Result<Vec<Entry>> {
+    files::look_at(load_partition(image, partition)?, |volume| volume.list(path))
 }
 
 /// Whether a partition of a disk has a file or a folder at `path`. What
 /// cannot be read is an error, and no answer.
 pub fn has_guest_path(image: &Path, partition: &str, path: &str) -> Result<bool> {
-    let mut volume = load_partition(image, partition)?;
-    let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
-    let mut folder = Some(fs.root_dir());
-    for name in path.split('/').filter(|name| !name.is_empty()) {
-        // A file is no folder that could hold something with this name.
-        let Some(here) = folder else {
-            return Ok(false);
-        };
-        let mut found = None;
-        for entry in here.iter() {
-            let entry = entry?;
-            if entry.file_name().eq_ignore_ascii_case(name) {
-                found = Some(entry);
-                break;
+    files::look_at(load_partition(image, partition)?, |volume| {
+        let mut folder = String::from("/");
+        let mut is_folder = true;
+        for name in path.split('/').filter(|name| !name.is_empty()) {
+            // A file is no folder that could hold something with this name.
+            if !is_folder {
+                return Ok(false);
             }
+            let entries = volume.list(&folder)?;
+            let Some((name, is_dir, _)) = entries.into_iter().find(|(there, ..)| there.eq_ignore_ascii_case(name)) else {
+                return Ok(false);
+            };
+            folder = format!("{}/{name}", folder.trim_end_matches('/'));
+            is_folder = is_dir;
         }
-        match found {
-            Some(entry) => folder = entry.is_dir().then(|| entry.to_dir()),
-            None => return Ok(false),
-        }
-    }
-    Ok(true)
+        Ok(true)
+    })
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::image;
+    use duffos_fs::block::MemoryDisk;
+    use duffos_fs::duff::Duff;
+    use duffos_fs::{Timestamp, VolumeKind};
     use std::path::PathBuf;
+
+    /// Nothing special, and a disk with large sectors.
+    const USUAL: MadeFor = MadeFor::USUAL;
+    const LARGE: MadeFor = MadeFor { sector_bytes: 4096, ..USUAL };
 
     /// A file in the folder for temporary files that goes when the test
     /// ends, and the one of the copy that can belong to it.
-    pub(super) struct Temporary(pub PathBuf);
+    pub(crate) struct Temporary(pub PathBuf);
 
     impl Temporary {
         pub fn new(name: &str) -> Self {
@@ -420,7 +407,7 @@ mod tests {
     pub(super) struct NothingBuilt;
 
     impl Sources for NothingBuilt {
-        fn system(&self, _: &Path, _: u32) -> Result<()> {
+        fn system(&self, _: &Path, _: MadeFor) -> Result<()> {
             panic!("no system goes on this disk");
         }
 
@@ -438,10 +425,10 @@ mod tests {
     }
 
     impl Sources for Small {
-        fn system(&self, file: &Path, sector_bytes: u32) -> Result<()> {
+        fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
             let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
             let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], added: &[] };
-            image::build_image(&kernel(), &contents, sector_bytes, file)
+            image::build_image(&kernel(), &contents, made_for, file)
         }
 
         fn stand_in(&self) -> Result<Vec<u8>> {
@@ -509,7 +496,7 @@ mod tests {
     fn a_further_disk_is_empty_or_that_of_an_older_computer() {
         let disk = Temporary::new("further");
         let image = &disk.0;
-        make(image, 0, 3, Contents::Mbr, 512, &NothingBuilt).unwrap();
+        make(image, 0, 3, Contents::Mbr, USUAL, &NothingBuilt).unwrap();
         let bytes = fs::read(image).unwrap();
         assert_eq!(bytes.len(), 3 * MIB as usize);
         assert_eq!(bytes[510..512], [0x55, 0xAA]);
@@ -522,11 +509,11 @@ mod tests {
         assert!(list_guest_dir(image, "DuffOS", "/").is_err());
 
         // What was there before is gone from an empty one.
-        make(image, 1, 1, Contents::Empty, 512, &NothingBuilt).unwrap();
+        make(image, 1, 1, Contents::Empty, USUAL, &NothingBuilt).unwrap();
         assert_eq!(fs::read(image).unwrap(), vec![0; MIB as usize]);
 
         // The same partition in larger sectors.
-        make(image, 0, 3, Contents::Mbr, 4096, &NothingBuilt).unwrap();
+        make(image, 0, 3, Contents::Mbr, LARGE, &NothingBuilt).unwrap();
         let bytes = fs::read(image).unwrap();
         assert_eq!(bytes[446 + 8..446 + 12], 256u32.to_le_bytes());
         assert_eq!(bytes[446 + 12..446 + 16], 512u32.to_le_bytes());
@@ -535,8 +522,8 @@ mod tests {
     #[test]
     fn a_disk_the_system_was_installed_on_is_not_a_copy_of_the_disk_image() {
         let (copy, installed) = (Temporary::new("copy"), Temporary::new("installed"));
-        make(&copy.0, 0, 160, Contents::System, 512, &Small).unwrap();
-        make(&installed.0, 1, 160, Contents::Installed, 512, &Small).unwrap();
+        make(&copy.0, 0, 160, Contents::System, USUAL, &Small).unwrap();
+        make(&installed.0, 1, 160, Contents::Installed, USUAL, &Small).unwrap();
         let (copied, own) = (table_of(&copy.0).unwrap(), table_of(&installed.0).unwrap());
         let guids = |table: &gpt::Gpt| -> Vec<String> {
             let partitions = table.partitions.iter().map(|partition| partition.unique_guid.to_string());
@@ -562,7 +549,7 @@ mod tests {
     fn the_system_goes_on_a_disk_with_large_sectors() {
         let (disk, kept) = (Temporary::new("large"), Temporary::new("large-kept"));
         let image = &disk.0;
-        make(image, 0, 600, Contents::Installed, 4096, &Small).unwrap();
+        make(image, 0, 600, Contents::Installed, LARGE, &Small).unwrap();
         // Both copies of the table are in order, and count in those sectors.
         assert_eq!(table_of(image).unwrap().sector_bytes, 4096);
         assert_eq!(
@@ -574,7 +561,7 @@ mod tests {
         );
         // So do the volumes, which the host can read and write.
         for partition in ["EFI System", "DuffOS"] {
-            let volume = load_partition(image, partition).unwrap().into_inner();
+            let volume = load_partition(image, partition).unwrap();
             assert_eq!(volume[11..13], 4096u16.to_le_bytes(), "{partition}");
         }
         assert!(read_guest_file(image, "DuffOS", "/samples/hello.txt").is_ok());
@@ -592,17 +579,61 @@ mod tests {
 
         // An image for the usual sectors is another one, and there is none for any
         // other size; the one that plays Windows is for the usual ones only.
-        make(&kept.0, 0, 128, Contents::System, 512, &Small).unwrap();
+        make(&kept.0, 0, 128, Contents::System, USUAL, &Small).unwrap();
         assert_eq!(table_of(&kept.0).unwrap().sector_bytes, 512);
-        assert!(make(&kept.0, 0, 600, Contents::System, 2048, &Small).is_err());
-        assert!(make(&kept.0, 0, 600, Contents::Windows, 4096, &Small).is_err());
+        assert!(make(&kept.0, 0, 600, Contents::System, MadeFor { sector_bytes: 2048, ..USUAL }, &Small).is_err());
+        assert!(make(&kept.0, 0, 600, Contents::Windows, LARGE, &Small).is_err());
+    }
+
+    #[test]
+    fn the_system_can_be_on_a_duff_volume() {
+        let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
+        for (made_for, mib) in [(duff, 160), (MadeFor { sector_bytes: 4096, ..duff }, 400)] {
+            let disk = Temporary::new(&format!("duff-{mib}"));
+            let image = &disk.0;
+            make(image, 0, mib, Contents::Installed, made_for, &Small).unwrap();
+            assert!(describe(image).unwrap().contains("\"DuffOS\" (DuffOS data partition, 86.0 MiB "));
+            let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
+            assert!(partition.first_lba.is_multiple_of(8));
+            assert!(read_guest_file(image, SYSTEM_PARTITION, "/samples/hello.txt").is_ok());
+            assert!(has_guest_path(image, SYSTEM_PARTITION, "/HOME/documents").unwrap());
+            assert!(!has_guest_path(image, SYSTEM_PARTITION, "/samples/hello.txt/more").unwrap());
+            assert!(read_guest_file(image, "EFI System", "/EFI/BOOT/BOOTX64.EFI").is_ok());
+
+            // One of a version to come says so in both superblocks.
+            let device = |newer: Newer| {
+                assert_eq!(make_newer(image, newer).unwrap().len(), 2, "{newer:?}");
+                let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
+                Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH)
+            };
+            assert!(device(Newer::OnlyToRead).is_ok_and(|volume| volume.is_newer()));
+            let error = device(Newer::Unreadable).err().unwrap().to_string();
+            assert_eq!(error, "unsupported volume (made by a newer version of DuffOS)");
+        }
+    }
+
+    #[test]
+    fn the_free_room_of_a_duff_volume_is_empty() {
+        let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
+        for (made_for, mib) in [(duff, 161), (MadeFor { sector_bytes: 4096, ..duff }, 401)] {
+            let disk = Temporary::new(&format!("duff-{mib}"));
+            let image = &disk.0;
+            make(image, 0, mib, Contents::Installed, made_for, &Small).unwrap();
+            let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
+            // Behind the first free sector is nothing but the copy of the superblock.
+            let free = first_free_sector(image, SYSTEM_PARTITION).unwrap();
+            let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
+            let (used, rest) = volume.split_at((free - partition.first_lba) as usize * SECTOR_SIZE);
+            assert!(used[used.len() - 4096..].iter().any(|&byte| byte != 0));
+            assert!(rest[..rest.len() - 4096].iter().all(|&byte| byte == 0));
+        }
     }
 
     #[test]
     fn what_the_kernel_is_told_is_on_the_volume_the_firmware_starts_from() {
         let disk = Temporary::new("told");
         let image = &disk.0;
-        make(image, 0, 128, Contents::System, 512, &Small).unwrap();
+        make(image, 0, 128, Contents::System, USUAL, &Small).unwrap();
         for text in ["safe root=D0FF05DA-5C02-4D1F-8103-445546464F53", "choices"] {
             let changed = write_boot_options(image, text).unwrap();
             assert!(!changed.is_empty());
@@ -615,7 +646,7 @@ mod tests {
         assert_eq!(read_guest_file(image, "EFI System", "/EFI/BOOT/BOOTX64.EFI").unwrap(), fs::read(kernel()).unwrap());
         assert!(!has_guest_path(image, "DuffOS", "/DUFFOS").unwrap());
 
-        make(image, 0, 3, Contents::Mbr, 512, &NothingBuilt).unwrap();
+        make(image, 0, 3, Contents::Mbr, USUAL, &NothingBuilt).unwrap();
         assert!(write_boot_options(image, "safe").is_err());
     }
 
@@ -623,7 +654,7 @@ mod tests {
     fn telling_the_kernel_something_hides_nothing_that_was_written_before() {
         let disk = Temporary::new("told-later");
         let (image, original) = (&disk.0, Original::of(&disk.0));
-        make(image, 0, 128, Contents::System, 512, &Small).unwrap();
+        make(image, 0, 128, Contents::System, USUAL, &Small).unwrap();
         original.take(image).unwrap();
         // The last sector of the EFI partition, which no file is in, was
         // written to by the machine that had the disk before.

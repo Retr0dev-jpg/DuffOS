@@ -5,7 +5,8 @@
 # a file and not a key, and the same program can be installed afterwards.
 option keep-image
 option features test-mirror,start-windows
-wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+on-fat32 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+on-duff wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} change" 120
 wait-serial "[ WARN ] Installer — the installation of clock in /Apps/Clock had not ended; it was undone, and nothing of it is left" 60
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 10

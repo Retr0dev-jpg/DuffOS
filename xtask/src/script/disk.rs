@@ -25,6 +25,16 @@
 //!                               such disks on SATA. `cargo xtask test --sector-size
 //!                               <bytes>` says it for every scenario that does not say
 //!                               itself how its disk is attached
+//! option file-system <name>     what the volume of the system is, on the disk image and
+//!                               on the further disks that hold the system: fat32
+//!                               (default) or duff, DuffFS. The volume of the ISO image
+//!                               is always FAT32. `cargo xtask test --file-system
+//!                               <name>` says it for every scenario that does not say it
+//!                               itself; one that is about one of the two says it
+//! option newer-volume <what>    make the volume of the system on the disk image one that
+//!                               a version of DuffOS to come has made: only-to-read, or
+//!                               unreadable for the version of today. Needs `option
+//!                               file-system duff`
 //! option disk-fault <kind> <n>  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -103,8 +113,10 @@
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use crate::disks::{self, Contents, Original, Sources};
-use crate::image::{AddedFile, USUAL_SECTOR_BYTES};
+use duffos_fs::VolumeKind;
+
+use crate::disks::{self, Contents, Newer, Original, Sources, files};
+use crate::image::{AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
 use crate::qemu::disk::{Bus, DiskFault, FaultPlace, Media, Target};
@@ -119,6 +131,8 @@ pub(super) const AREA: Area = Area {
         ("media", media),
         ("disk-bus", disk_bus),
         ("sector-size", sector_size),
+        ("file-system", file_system),
+        ("newer-volume", newer_volume),
         ("disk-fault", disk_fault),
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
@@ -147,8 +161,12 @@ pub struct DiskOptions {
     pub keep_image: bool,
     /// The script says how the disk is attached that the machine starts from.
     pub names_its_bus: bool,
+    /// The file system of the volumes of the system, if anybody says it.
+    pub file_system: Option<VolumeKind>,
     /// The size the disk image file is grown to, in MiB.
     grown_to_mib: Option<u64>,
+    /// The volume on it says that a newer version has made it.
+    newer: Option<Newer>,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
     /// Files put on the volume, by their paths from the root of the
@@ -170,6 +188,11 @@ pub struct Further {
 }
 
 impl DiskOptions {
+    /// The file system of the volumes of the system.
+    pub fn system_is_on(&self) -> VolumeKind {
+        self.file_system.unwrap_or(MadeFor::USUAL.file_system)
+    }
+
     /// Whether one of the further disks holds the system.
     pub fn has_further_system(&self) -> bool {
         self.targets.iter().any(|further| further.contents.is_duffos())
@@ -212,6 +235,17 @@ fn sectors_of(word: &str) -> Option<(u32, u32)> {
 
 fn sector_size(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     options.config.disks.sector_bytes = sector_bytes_of(words.text(0)?)?;
+    Ok(())
+}
+
+fn file_system(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.disk.file_system = Some(files::kind_of(words.text(0)?)?);
+    Ok(())
+}
+
+fn newer_volume(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let name = words.text(0)?;
+    options.disk.newer = Some(Newer::parse(name).ok_or_else(|| format!("a newer volume is not {name:?}"))?);
     Ok(())
 }
 
@@ -290,6 +324,12 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
+    if disk.newer.is_some() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Duff)) {
+        return Err("newer-volume is about a disk image with option file-system duff".into());
+    }
+    if disk.file_system.is_some() && !media.has_disk_image() && !disk.has_further_system() {
+        return Err("file-system is about the disk image or a further disk that holds the system".into());
+    }
     let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
     if disk.targets.iter().any(|further| further.contents == Contents::Windows && is_large(further)) {
         return Err("a disk with another system (windows) is made for sectors of 512 bytes".into());
@@ -330,21 +370,28 @@ pub(super) fn prepare(
     built: &Built,
     output: &Output,
 ) -> Result<FromTheHost> {
-    let DiskOptions { keep_image, grown_to_mib, zero_sectors, added_files, boot_options, targets, .. } = &options.disk;
+    let DiskOptions { keep_image, grown_to_mib, newer, zero_sectors, added_files, boot_options, targets, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let added_files: Vec<AddedFile> = added_files.iter().map(in_repository).collect();
     let boot_options = boot_options.as_deref();
+    let file_system = options.disk.system_is_on();
     let media = options.config.disks.media;
     let mut files = Vec::new();
     if media.has_disk_image() {
         let image = folder.join("duffos.img");
-        let make = || built.disk_image(features, &added_files, options.config.disks.sector_bytes, &image);
+        let make = || {
+            let made_for = MadeFor { sector_bytes: options.config.disks.sector_bytes, file_system };
+            built.disk_image(features, &added_files, made_for, &image)
+        };
         let change = || {
             let mut changed = Vec::new();
             if let Some(text) = boot_options {
                 changed.extend(disks::write_boot_options(&image, text)?);
+            }
+            if let Some(newer) = *newer {
+                changed.extend(disks::make_newer(&image, newer)?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&image, sector)?);
@@ -363,7 +410,8 @@ pub(super) fn prepare(
     for (index, (target, &further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let Further { mib, contents, sector_bytes } = further;
         let file = folder.join(target.file());
-        let make = || disks::make(&file, index, mib, contents, sector_bytes, &sources);
+        let made_for = MadeFor { sector_bytes, file_system };
+        let make = || disks::make(&file, index, mib, contents, made_for, &sources);
         let told = boot_options.filter(|_| contents.is_duffos());
         let change = || told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text));
         if make_ready(&file, *keep_image, make, change)? {
@@ -419,8 +467,8 @@ struct FromTheBuild<'a> {
 }
 
 impl Sources for FromTheBuild<'_> {
-    fn system(&self, file: &Path, sector_bytes: u32) -> Result<()> {
-        self.built.disk_image(self.features, self.added_files, sector_bytes, file)
+    fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
+        self.built.disk_image(self.features, self.added_files, made_for, file)
     }
 
     fn stand_in(&self) -> Result<Vec<u8>> {
@@ -635,6 +683,25 @@ mod tests {
             "option target-disk 600 usb 4096-on-\n",
             "option target-disk 600 usb 4096-on-1024\n",
             "option media iso-as-disk\noption disk-bus usb\noption sector-size 4096\n",
+        ] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_says_which_file_system_the_system_is_on() {
+        assert_eq!(options("sleep 5\n").disk.file_system, None);
+        assert_eq!(options("option file-system duff\n").disk.file_system, Some(VolumeKind::Duff));
+        let further = "option media target\noption target-disk 160 installed\noption file-system fat32\n";
+        assert_eq!(options(further).disk.file_system, Some(VolumeKind::Fat32));
+        for wrong in [
+            "option file-system\n",
+            "option file-system ext4\n",
+            "option media iso\noption file-system duff\n",
+            "option file-system duff\noption newer-volume broken\n",
+            "option newer-volume unreadable\n",
+            "option file-system fat32\noption newer-volume unreadable\n",
+            "option media iso\noption target-disk 64\noption file-system duff\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
         }

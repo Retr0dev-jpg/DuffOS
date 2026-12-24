@@ -20,7 +20,8 @@ expect-serial "[  OK  ] Read partition table of disk 1 (GPT, 2 partitions)"
 expect-serial "[ INFO ] Disk 1 partition 2 is not used: disk 0 already provides the root file system"
 expect-serial "[ INFO ] Disk 2 has no GUID partition table and is not used"
 expect-serial "[ INFO ] Disk 3 has no GUID partition table and is not used"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-fat32 expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-duff expect-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)"
 
 line "echo on the first disk > tmp/where.txt"
 wait-serial "shell? /> " 20

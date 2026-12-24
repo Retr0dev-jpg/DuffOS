@@ -8,7 +8,8 @@ wait-serial "[  OK  ] Detected USB disk on port 1 as disk 0 (QEMU QEMU HARDDISK,
 wait-serial "[  OK  ] Started storage driver (USB, 1 disk)" 10
 wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte blocks)" 10
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[ INFO ] Started from partition 1 of a USB disk on port 1"
@@ -30,7 +31,8 @@ wait-serial "shell? /tmp> " 120
 line "reboot"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "[  OK  ] Stopped disk 0 (QEMU QEMU HARDDISK on USB port 1; write cache flushed)" 20
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; " 120
 wait-serial "shell? /> " 120
 line "cat tmp/note.txt"
 wait-serial "shell| written to a USB disk\nshell| in pieces of 4096 bytes" 20

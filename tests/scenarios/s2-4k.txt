@@ -15,7 +15,8 @@ wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[ INFO ] Disk 0 partition 1: EFI system partition \"EFI System\", 264.0 MiB, first sector 2048" 10
 wait-serial "[ INFO ] Disk 0 partition 2: basic data partition \"DuffOS\", 264.0 MiB, first sector 542720" 10
 wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 10
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte clusters)" 10
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte blocks)" 10
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[ INFO ] Started from partition 1 of an NVMe disk, namespace 1"

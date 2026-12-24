@@ -3,6 +3,8 @@
 # Written by hand here: a large size, a small one, a size the firmware does
 # not offer, and a line that says nothing. Each time the desktop lays itself
 # out for the screen it gets, and the pointer reaches its corners.
+# The firmware reads the registry for this, and it only knows FAT32.
+option file-system fat32
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "Started desktop (1280x800, 2 windows)" 20

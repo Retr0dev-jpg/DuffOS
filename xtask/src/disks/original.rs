@@ -119,6 +119,7 @@ fn read_at(file: &mut File, bytes: &Range<u64>) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    use crate::image::MadeFor;
     use super::super::{Contents, grow, make, tests::NothingBuilt, tests::Temporary, windows, zero_sector};
     use super::*;
 
@@ -168,7 +169,7 @@ mod tests {
         let disk = Temporary::new("original-mbr");
         let (disk, original) = (&disk.0, Original::of(&disk.0));
         // Nothing to take over yet, which is no mistake.
-        make(disk, 0, 3, Contents::Mbr, 512, &NothingBuilt).unwrap();
+        make(disk, 0, 3, Contents::Mbr, MadeFor::USUAL, &NothingBuilt).unwrap();
         original.follow(disk, 0..512).unwrap();
         original.take(disk).unwrap();
         assert!(original.compare(disk, None).is_ok());

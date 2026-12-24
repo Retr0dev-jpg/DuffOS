@@ -10,7 +10,8 @@ wait-serial "Unmounted / (volume marked clean)" 30
 wait-serial "Restarting: writing" 30
 # The second boot.
 wait-serial "is starting" 60
-wait-serial "Mounted FAT32 volume" 60
+on-fat32 wait-serial "Mounted FAT32 volume" 60
+on-duff wait-serial "Mounted DuffFS volume" 60
 wait-serial "shell? /> " 120
 line "cat /tmp/reboot.txt"
 wait-serial "shell| survives a reboot" 20

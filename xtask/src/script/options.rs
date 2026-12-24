@@ -29,6 +29,8 @@
 //!                               processors, whatever `cargo xtask test --smp` says
 //! ```
 
+use duffos_fs::VolumeKind;
+
 use crate::Result;
 use crate::acpi;
 use crate::lab;
@@ -124,6 +126,8 @@ pub struct ForAll {
     /// How long the sectors of that disk are, unless its script says how it is
     /// attached or it does not hold the disk image.
     pub sector_bytes: Option<u32>,
+    /// The file system of the system's volumes, unless its script names one.
+    pub file_system: Option<VolumeKind>,
 }
 
 impl ForAll {
@@ -142,6 +146,7 @@ impl ForAll {
         {
             options.config.disks.sector_bytes = bytes;
         }
+        options.disk.file_system = options.disk.file_system.or(self.file_system);
     }
 }
 
@@ -252,6 +257,17 @@ mod tests {
         assert_eq!(size("sleep 5\n"), 4096);
         assert_eq!(size("option disk-bus sata\n"), 512);
         assert_eq!(size("option media iso\n"), 512);
+    }
+
+    #[test]
+    fn the_file_system_of_all_is_not_for_a_script_that_names_one() {
+        let kind = |script: &str| {
+            let (mut options, _) = parse(script).unwrap();
+            ForAll { file_system: Some(VolumeKind::Duff), ..ForAll::default() }.apply_to(&mut options);
+            options.disk.file_system
+        };
+        assert_eq!(kind("sleep 5\n"), Some(VolumeKind::Duff));
+        assert_eq!(kind("option file-system fat32\n"), Some(VolumeKind::Fat32));
     }
 
     #[test]

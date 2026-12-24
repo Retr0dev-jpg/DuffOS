@@ -1,13 +1,16 @@
 //! Disk image creation.
 //!
-//! The image is a GPT disk with two FAT32 partitions:
+//! The image is a GPT disk with two partitions:
 //!
 //! 1. the EFI System Partition, holding the kernel as `\EFI\BOOT\BOOTX64.EFI`;
 //! 2. the DuffOS data partition, mounted by the kernel as `/` and populated
 //!    from the `rootfs/` directory of the repository.
 //!
-//! Both file systems are formatted with the `fatfs` crate, an independent
-//! FAT implementation, so the kernel's own FAT32 driver is always exercised
+//! The first one is FAT32, because the firmware reads it. The second one is FAT32
+//! as well, unless DuffFS is asked for ([`MadeFor::file_system`]).
+//!
+//! FAT32 is formatted with the `fatfs` crate, an independent FAT
+//! implementation, so the kernel's own FAT32 driver is always exercised
 //! against volumes it did not create itself. What that crate gets wrong at
 //! the start of a folder is put right afterwards (see `fatfix.rs`).
 //!
@@ -26,8 +29,10 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use duffos_desk::standard;
+use duffos_fs::VolumeKind;
 use duffos_fs::fat32::efi_partition_bytes;
 
+use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
 use crate::programs::Program;
 use crate::{Result, fatfix, fonts};
@@ -42,6 +47,24 @@ const MIB: u64 = 1024 * 1024 / SECTOR;
 
 /// First sector of the EFI System Partition (1 MiB alignment).
 const ESP_START: u64 = MIB;
+
+/// What a disk image is made for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MadeFor {
+    /// Bytes in the sectors of the disk: 512, as nearly all disks have them, or
+    /// 4096.
+    pub sector_bytes: u32,
+    /// The file system of the volume that is mounted as `/`.
+    pub file_system: VolumeKind,
+}
+
+impl MadeFor {
+    /// What every image is made for of which nothing else is said.
+    pub const USUAL: Self = Self {
+        sector_bytes: USUAL_SECTOR_BYTES,
+        file_system: VolumeKind::Fat32,
+    };
+}
 
 /// How large the parts of a disk image are. The data partition is right behind the
 /// EFI System Partition, and the last mebibyte holds the backup GPT.
@@ -69,12 +92,16 @@ impl Layout {
         data_sectors: efi_partition_bytes(4096) / SECTOR,
     };
 
-    /// The one for a disk with sectors of `sector_bytes` bytes.
-    fn of(sector_bytes: u32) -> Result<Self> {
-        [Self::USUAL, Self::LARGE_SECTORS]
-            .into_iter()
-            .find(|layout| layout.sector_bytes == sector_bytes)
-            .ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes").into())
+    /// The one of a disk image that is made for `made_for`.
+    fn of(made_for: MadeFor) -> Result<Self> {
+        let sector_bytes = made_for.sector_bytes;
+        let layout = [Self::USUAL, Self::LARGE_SECTORS].into_iter().find(|layout| layout.sector_bytes == sector_bytes);
+        let layout = layout.ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes"))?;
+        Ok(match made_for.file_system {
+            VolumeKind::Fat32 => layout,
+            // Its blocks are the same everywhere, and there may be few of them.
+            VolumeKind::Duff => Self { data_sectors: Self::USUAL.data_sectors, ..layout },
+        })
     }
 
     /// First sector of the DuffOS data partition.
@@ -138,6 +165,9 @@ impl Guid {
 const TYPE_ESP: Guid = Guid(0xC12A7328, 0xF81F, 0x11D2, [0xBA, 0x4B, 0x00, 0xA0, 0xC9, 0x3E, 0xC9, 0x3B]);
 /// Microsoft basic data partition type, so other systems can mount the volume.
 const TYPE_BASIC_DATA: Guid = Guid(0xEBD0A0A2, 0xB9E5, 0x4433, [0x87, 0xC0, 0x68, 0xB6, 0xB7, 0x26, 0x99, 0xC7]);
+/// The type of a partition with a DuffFS volume, so that no other system offers to
+/// format it.
+const TYPE_DUFFOS_DATA: Guid = Guid(0xD0FF0500, 0x5C21, 0x4D1F, [0x80, 0x21, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 // Fixed identifiers keep the image reproducible from build to build.
 const DISK_GUID: Guid = Guid(0xD0FF05D1, 0x5C00, 0x4D1F, [0x80, 0x01, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 const ESP_GUID: Guid = Guid(0xD0FF05E5, 0x5C01, 0x4D1F, [0x80, 0x02, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
@@ -253,22 +283,21 @@ pub(crate) fn format_fat32(sectors: u64, sector_bytes: u32, label: &[u8; 11]) ->
     Ok(volume)
 }
 
-/// Recursively copies a host directory into a FAT directory. Files named
-/// `.gitkeep` only exist to keep empty directories in version control and are
-/// skipped.
-fn copy_tree<T: fatfs::ReadWriteSeek>(source: &Path, target: &fatfs::Dir<'_, T>) -> Result<()> {
+/// Recursively copies a host directory into the folder `target` of a volume, the
+/// root folder if that is empty. Files named `.gitkeep` only exist to keep empty
+/// directories in version control and are skipped.
+pub fn copy_tree(source: &Path, target: &str, volume: &mut dyn Files) -> Result<()> {
     let mut entries: Vec<_> = fs::read_dir(source)?.collect::<std::io::Result<_>>()?;
     entries.sort_by_key(|entry| entry.file_name());
     for entry in entries {
         let name = entry.file_name();
         let name = name.to_str().ok_or("non-UTF-8 file name in rootfs")?;
+        let path = format!("{target}/{name}");
         if entry.file_type()?.is_dir() {
-            let child = target.create_dir(name)?;
-            copy_tree(&entry.path(), &child)?;
+            volume.make_folder(&path)?;
+            copy_tree(&entry.path(), &path, volume)?;
         } else if name != ".gitkeep" {
-            let mut file = target.create_file(name)?;
-            file.truncate()?;
-            file.write_all(&fs::read(entry.path())?)?;
+            volume.put(&path, &fs::read(entry.path())?)?;
         }
     }
     Ok(())
@@ -328,95 +357,55 @@ pub struct AddedFile {
     pub volume_path: Vec<String>,
 }
 
-/// Writes a file of the volume (`path`, with `/` between the names), making
-/// the folders on its way.
-fn put_file<T: fatfs::ReadWriteSeek>(contents: &[u8], path: &str, root: fatfs::Dir<'_, T>) -> Result<()> {
-    let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
-    let mut file = folder_at(root, folders)?.create_file(name)?;
-    file.truncate()?;
-    file.write_all(contents)?;
-    file.flush()?;
-    Ok(())
-}
-
 /// Puts a file of this computer on the volume, making the folders on its
 /// way. A file that is there already is replaced.
-fn copy_file<T: fatfs::ReadWriteSeek>(source: &Path, volume_path: &[String], root: fatfs::Dir<'_, T>) -> Result<()> {
+fn copy_file(source: &Path, volume_path: &[String], volume: &mut dyn Files) -> Result<()> {
     if volume_path.is_empty() {
         return Err(format!("{} has no place on the volume", source.display()).into());
     }
     let path = volume_path.join("/");
     let contents = fs::read(source).map_err(|e| format!("cannot read {}: {e}", source.display()))?;
-    put_file(&contents, &path, root)
+    volume
+        .put(&path, &contents)
         .map_err(|e| format!("cannot put {} on the volume as /{path}: {e}", source.display()).into())
-}
-
-/// Puts a file on a volume that is there already, as its bytes, the way
-/// [`put_file`] does.
-pub fn add_to_volume(volume: &mut [u8], path: &str, contents: &[u8]) -> Result<()> {
-    {
-        let mut bytes = Cursor::new(&mut *volume);
-        let fs = fatfs::FileSystem::new(&mut bytes, fatfs::FsOptions::new())?;
-        put_file(contents, path, fs.root_dir())?;
-        fs.unmount()?;
-    }
-    fatfix::tidy_folders(volume)?;
-    Ok(())
-}
-
-/// The folder at `path` (a path of the volume, with `/` between the names),
-/// made with the folders on its way if it is not there.
-fn folder_at<'a, T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'a, T>, path: &str) -> Result<fatfs::Dir<'a, T>> {
-    let mut folder = root;
-    for name in path.split('/').filter(|name| !name.is_empty()) {
-        // Opens the folder if it is there already.
-        folder = folder.create_dir(name)?;
-    }
-    Ok(folder)
 }
 
 /// Puts the icons of a new desktop on the volume: the folder of the desktop
 /// with one shortcut for each. They are files like any others from then on;
 /// the kernel makes the same ones on a volume that has no such folder.
-fn desktop_icons<T: fatfs::ReadWriteSeek>(root: fatfs::Dir<'_, T>) -> Result<()> {
-    let folder = folder_at(root, standard::FOLDER)?;
+fn desktop_icons(volume: &mut dyn Files) -> Result<()> {
+    volume.make_folder(standard::FOLDER)?;
     for icon in standard::SEVEN {
-        let mut file = folder.create_file(&icon.file_name())?;
-        file.truncate()?;
-        file.write_all(icon.shortcut().text().as_bytes())?;
-        file.flush()?;
+        volume.put(&format!("{}/{}", standard::FOLDER, icon.file_name()), icon.shortcut().text().as_bytes())?;
     }
     Ok(())
 }
 
 /// Formats the volume the kernel mounts as `/` and fills it.
-fn data_volume(contents: &Contents<'_>, sectors: u64, sector_bytes: u32) -> Result<Vec<u8>> {
-    let mut volume = format_fat32(sectors, sector_bytes, b"DUFFOS     ")?;
-    {
-        let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new())?;
+fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor) -> Result<Vec<u8>> {
+    let mut volume = files::new_volume(made_for.file_system, sectors, made_for.sector_bytes, "DUFFOS")?;
+    files::change(&mut volume, |volume| {
         // First, so that the folder of the desktop stands before the other
         // folders of the user, as its name does.
-        desktop_icons(fs.root_dir())?;
-        copy_tree(contents.rootfs, &fs.root_dir())?;
+        desktop_icons(volume)?;
+        copy_tree(contents.rootfs, "", volume)?;
         for (path, font) in fonts::files() {
-            put_file(&font, &path, fs.root_dir())?;
+            volume.put(&path, &font)?;
         }
         for (path, text) in contents.languages {
-            put_file(text.as_bytes(), path, fs.root_dir())?;
+            volume.put(path, text.as_bytes())?;
         }
         for program in contents.programs {
-            copy_file(&program.file, &program.volume_path, fs.root_dir())?;
+            copy_file(&program.file, &program.volume_path, volume)?;
         }
         // Where what the user deletes waits: the Recycle Bin.
-        folder_at(fs.root_dir(), standard::BIN)?;
+        volume.make_folder(standard::BIN)?;
         // Last, because it may take the place of what is there.
         for added in contents.added {
-            copy_file(&added.file, &added.volume_path, fs.root_dir())?;
+            copy_file(&added.file, &added.volume_path, volume)?;
         }
-        fs.unmount()?;
-    }
-    let mut volume = volume.into_inner();
-    fatfix::tidy_folders(&mut volume)?;
+        Ok(())
+    })?;
     Ok(volume)
 }
 
@@ -462,12 +451,12 @@ fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition
     Ok(())
 }
 
-/// Builds the complete disk image, for a disk with sectors of `sector_bytes` bytes:
-/// 512, as nearly all disks have them, or 4096.
-pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, sector_bytes: u32, out: &Path) -> Result<()> {
-    let layout = Layout::of(sector_bytes)?;
+/// Builds the complete disk image.
+pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor, out: &Path) -> Result<()> {
+    let layout = Layout::of(made_for)?;
+    let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, layout.esp_sectors, sector_bytes, None)?;
-    let data = data_volume(contents, layout.data_sectors, sector_bytes)?;
+    let data = data_volume(contents, layout.data_sectors, made_for)?;
     let partitions = [
         (
             Partition {
@@ -481,7 +470,10 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, sector_bytes: u32
         ),
         (
             Partition {
-                type_guid: TYPE_BASIC_DATA,
+                type_guid: match made_for.file_system {
+                    VolumeKind::Fat32 => TYPE_BASIC_DATA,
+                    VolumeKind::Duff => TYPE_DUFFOS_DATA,
+                },
                 unique_guid: DATA_GUID,
                 first_lba: layout.data_start(),
                 sectors: layout.data_sectors,
@@ -497,9 +489,10 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, sector_bytes: u32
 
 /// Builds the live image: a GPT disk, in memory, with the data partition
 /// alone. The kernel finds the root file system on it the way it does on
-/// the disk image.
+/// the disk image. That is FAT32: the image is made for memory, where no power cut
+/// leaves anything behind, and another computer can read what is on the medium.
 pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
-    let data = data_volume(contents, LIVE_DATA_SECTORS, USUAL_SECTOR_BYTES)?;
+    let data = data_volume(contents, LIVE_DATA_SECTORS, MadeFor::USUAL)?;
     let partitions = [(
         Partition {
             type_guid: TYPE_BASIC_DATA,
@@ -525,8 +518,6 @@ pub fn build_live_boot_volume(kernel_efi: &Path, contents: &Contents<'_>) -> Res
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
-
     use super::*;
 
     #[test]
@@ -545,6 +536,12 @@ mod tests {
     }
 
     #[test]
+    fn the_type_of_the_partition_says_which_file_system_it_has() {
+        assert_eq!(TYPE_BASIC_DATA.to_disk(), duffos_fs::gpt::Guid::BASIC_DATA.0);
+        assert_eq!(TYPE_DUFFOS_DATA.to_disk(), duffos_fs::gpt::Guid::DUFFOS_DATA.0);
+    }
+
+    #[test]
     fn a_file_that_is_added_is_on_the_volume_whatever_was_there() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
         let numbers = rootfs.join("samples/numbers.txt");
@@ -552,36 +549,39 @@ mod tests {
             file: file.to_path_buf(),
             volume_path: crate::programs::names_in(path).unwrap(),
         };
-        let volume_with = |added: &[AddedFile]| {
-            data_volume(&Contents { rootfs: &rootfs, programs: &[], languages: &[], added }, LIVE_DATA_SECTORS, USUAL_SECTOR_BYTES)
-        };
-        // Into folders that are not there, in place of a file, and in place
-        // of a longer one under a name in other letters.
         let long = rootfs.join("Home/Documents/Welcome.txt");
-        let volume = volume_with(&[
-            added(&numbers, "/Old Programs/2026/a file with a long name.txt"),
-            added(&long, "/samples/hello.txt"),
-            added(&numbers, "/HOME/documents/welcome.TXT"),
-        ])
-        .unwrap();
-        let mut volume = Cursor::new(volume);
-        let fs = fatfs::FileSystem::new(&mut volume, fatfs::FsOptions::new()).unwrap();
-        for (path, source) in [
-            ("Old Programs/2026/a file with a long name.txt", &numbers),
-            ("samples/hello.txt", &long),
-            ("Home/Documents/Welcome.txt", &numbers),
-            // What was not named is as it was.
-            ("samples/numbers.txt", &numbers),
-        ] {
-            let mut contents = Vec::new();
-            fs.root_dir().open_file(path).unwrap().read_to_end(&mut contents).unwrap();
-            assert_eq!(contents, std::fs::read(source).unwrap(), "{path}");
-        }
+        for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
+            let volume_with = |added: &[AddedFile]| {
+                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], added };
+                data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL })
+            };
+            // Into folders that are not there, in place of a file, and in place
+            // of a longer one under a name in other letters.
+            let volume = volume_with(&[
+                added(&numbers, "/Old Programs/2026/a file with a long name.txt"),
+                added(&long, "/samples/hello.txt"),
+                added(&numbers, "/HOME/documents/welcome.TXT"),
+            ])
+            .unwrap();
+            files::look_at(volume, |volume| {
+                for (path, source) in [
+                    ("Old Programs/2026/a file with a long name.txt", &numbers),
+                    ("samples/hello.txt", &long),
+                    ("Home/Documents/Welcome.txt", &numbers),
+                    // What was not named is as it was.
+                    ("samples/numbers.txt", &numbers),
+                ] {
+                    assert_eq!(volume.read(path)?, std::fs::read(source)?, "{path}");
+                }
+                Ok(())
+            })
+            .unwrap();
 
-        // A file this computer does not have, and one below a file.
-        let error = volume_with(&[added(&rootfs.join("nothing"), "/nothing")]).unwrap_err().to_string();
-        assert!(error.starts_with("cannot read "), "{error}");
-        let error = volume_with(&[added(&numbers, "/samples/hello.txt/more")]).unwrap_err().to_string();
-        assert!(error.starts_with("cannot put ") && error.contains(" as /samples/hello.txt/more: "), "{error}");
+            // A file this computer does not have, and one below a file.
+            let error = volume_with(&[added(&rootfs.join("nothing"), "/nothing")]).unwrap_err().to_string();
+            assert!(error.starts_with("cannot read "), "{error}");
+            let error = volume_with(&[added(&numbers, "/samples/hello.txt/more")]).unwrap_err().to_string();
+            assert!(error.starts_with("cannot put ") && error.contains(" as /samples/hello.txt/more: "), "{error}");
+        }
     }
 }

@@ -6,6 +6,7 @@
 # There is a second table behind the first one. The whole volume is walked
 # through with it, and it takes the place of the first. Then the machine is
 # switched off half a minute after the last change, without a shutdown.
+option file-system fat32
 option features test-mirror,start-windows
 option zero-sector 83976
 wait-serial "[ WARN ] Root file system — its file allocation table is damaged; the second copy was used and put in its place" 120

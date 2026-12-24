@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::disks::files;
 use crate::qemu::Need;
 use crate::script::{ForAll, ScriptOptions};
 use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script};
@@ -93,16 +94,15 @@ impl Built {
     }
 
     /// Writes the disk image of the system with the kernel of `features`
-    /// and the files a scenario adds, for a disk with sectors of `sector_bytes`
-    /// bytes.
+    /// and the files a scenario adds.
     pub fn disk_image(
         &self,
         features: Option<&str>,
         added: &[image::AddedFile],
-        sector_bytes: u32,
+        made_for: image::MadeFor,
         out: &Path,
     ) -> Result<()> {
-        image::build_image(self.kernel(features)?, &self.contents(added), sector_bytes, out)
+        image::build_image(self.kernel(features)?, &self.contents(added), made_for, out)
     }
 
     /// Writes the ISO image of the system with the kernel of `features`,
@@ -312,6 +312,9 @@ pub fn run(paths: &Paths, filters: &[String], jobs: usize, part: Option<Part>, f
 
     if let Some(processors) = for_all.processors {
         println!("Processors: {processors}, but for the scenarios that say themselves how many they want");
+    }
+    if let Some(kind) = for_all.file_system {
+        println!("The system is on {}, but for the scenarios that say themselves what it is on", files::name_of(kind));
     }
     if let Some(bytes) = for_all.sector_bytes {
         println!("The disk has sectors of {bytes} bytes, but for the scenarios that say themselves how it is attached");

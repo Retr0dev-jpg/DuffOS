@@ -6,6 +6,7 @@
 #
 # The firmware starts from another view of the same image, as in s2-repair-table, or it
 # would put the table in order itself.
+option file-system fat32
 option features test-mirror,start-windows
 option disk-bus nvme
 option sector-size 4096

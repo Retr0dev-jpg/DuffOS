@@ -54,8 +54,9 @@ wait-serial "shell? /> " 20
 # The computer is switched off just like that, so the next start looks at all of the
 # volume. The two tables are the same, and nothing was lost.
 monitor "system_reset"
-wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
-wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+on-fat32 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+on-duff wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} change" 120
+on-fat32 wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
 wait-serial "shell? /> " 120
 line "shutdown"
 wait-exit 60

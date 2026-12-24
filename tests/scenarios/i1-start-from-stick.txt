@@ -17,7 +17,8 @@ expect-serial "[  OK  ] Detected USB disk on port 1 as disk 1 (QEMU QEMU HARDDIS
 expect-serial "[ INFO ] Several disks have the volume that is meant; the port says which of them the system was started from"
 expect-serial "[  OK  ] The system was started from disk 1; its volume is used"
 expect-serial "[ INFO ] Disk 0 partition 2 is not used: disk 1 already provides the root file system"
-expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-fat32 expect-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 1, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)"
+on-duff expect-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 1, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)"
 
 line "echo on the stick > tmp/where.txt"
 wait-serial "shell? /> " 20

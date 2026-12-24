@@ -7,6 +7,15 @@
 //! order. Double quotes keep words together; `\"`, `\\` and `\n` stand for a
 //! quote, a backslash and the end of a line inside them.
 //!
+//! What the system says about its volume depends on the file system, which the
+//! command line can choose for all scenarios. A step behind the word `on-fat32` or
+//! `on-duff` is only done if the volume of the system is that one:
+//!
+//! ```text
+//! on-fat32 expect-serial "Mounted FAT32 volume"
+//! on-duff expect-serial "Mounted DuffFS volume"
+//! ```
+//!
 //! The options and the steps are described at the top of the file they are
 //! in, one for each area:
 //!
@@ -31,8 +40,10 @@ use std::process::Child;
 use std::str::FromStr;
 use std::time::{Duration, Instant};
 
+use duffos_fs::VolumeKind;
 use duffos_kcore::keyboard::layout::{self, Layout};
 
+use crate::disks::files;
 use crate::lab::Lab;
 use crate::qemu::{self, Qmp};
 use crate::scenarios::Built;
@@ -121,6 +132,8 @@ impl Words {
 /// A step of a script, and the line it is on.
 struct Command {
     line_number: usize,
+    /// The step is about a system on this file system, and left out on another.
+    only_on: Option<VolumeKind>,
     step: Step,
     words: Words,
 }
@@ -178,8 +191,15 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
         if words.is_empty() {
             continue;
         }
-        let name = words.remove(0);
-        if name == "option" {
+        let mut name = words.remove(0);
+        let only_on = name.strip_prefix("on-").map(files::kind_of).transpose().map_err(on_line)?;
+        if only_on.is_some() {
+            if words.is_empty() {
+                return Err(on_line(format!("{name} needs a step").into()));
+            }
+            name = words.remove(0);
+        }
+        if name == "option" && only_on.is_none() {
             if words.is_empty() {
                 return Err(on_line("which option?".into()));
             }
@@ -194,7 +214,7 @@ fn parse(text: &str) -> Result<(ScriptOptions, Vec<Command>)> {
             let Some(&(_, step)) = known else {
                 return Err(on_line(format!("unknown command {name:?}").into()));
             };
-            commands.push(Command { line_number, step, words: Words { name, words } });
+            commands.push(Command { line_number, only_on, step, words: Words { name, words } });
         }
     }
     options.config.check()?;
@@ -356,7 +376,10 @@ pub fn run_in(
         patience: for_all.patience.unwrap_or(1),
     };
 
-    for Command { line_number, step, words } in &commands {
+    for Command { line_number, only_on, step, words } in &commands {
+        if only_on.is_some_and(|kind| kind != options.disk.system_is_on()) {
+            continue;
+        }
         runner.say(&format!("{} {}", words.name, words.words.join(" ")));
         if ACTIONS.contains(&words.name.as_str()) || words.name.starts_with("mouse-") {
             runner.log.action();
@@ -393,6 +416,13 @@ mod tests {
     }
 
     #[test]
+    fn a_step_can_be_for_one_file_system_only() {
+        let (_, commands) = parse("sleep 1\non-fat32 sleep 2\non-duff type \"on-duff\"\n").unwrap();
+        let steps: Vec<_> = commands.iter().map(|command| (command.only_on, command.words.name.as_str())).collect();
+        assert_eq!(steps, [(None, "sleep"), (Some(VolumeKind::Fat32), "sleep"), (Some(VolumeKind::Duff), "type")]);
+    }
+
+    #[test]
     fn what_is_wrong_with_a_script_is_said_with_its_line() {
         for (script, wanted) in [
             ("option bogus\n", "line 1: unknown option \"bogus\""),
@@ -403,6 +433,9 @@ mod tests {
             ("type \"open\n", "line 1: unterminated string"),
             ("sleep 5\ncable out\n", "line 2: cable needs a network (option network)"),
             ("option media iso\nquit\nhost-ls /\n", "line 3: host-ls looks at a disk, which this machine does not have"),
+            ("on-ntfs sleep 5\n", "line 1: the file systems are fat32 and duff, not \"ntfs\""),
+            ("on-duff\n", "line 1: on-duff needs a step"),
+            ("on-duff option no-reboot\n", "line 1: unknown command \"option\""),
             // More devices than the machine has ports for.
             (
                 "option disk-bus usb\noption target-disk 64 usb\noption usb keyboard mouse\n",

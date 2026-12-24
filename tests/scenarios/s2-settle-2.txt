@@ -4,7 +4,8 @@
 # shutdown marks it as clean, as always.
 option keep-image
 option features test-mirror,start-windows
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 120
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 120
 wait-serial "shell? /> " 120
 line "cat /tmp/settled.txt"
 wait-serial "shell| nobody shut this down" 20

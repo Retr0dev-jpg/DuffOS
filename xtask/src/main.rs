@@ -10,6 +10,7 @@
 //!                              several machines at once
 //! cargo xtask vmware           build everything and write a VMware virtual machine
 //! cargo xtask dist             build everything and collect the files of a release
+//! cargo xtask volume <what>    make, read, change, check or repair a volume
 //! cargo xtask words            say which texts have no translation
 //! cargo xtask acpi-tables      make the ACPI tables of the tests anew
 //! ```
@@ -32,6 +33,7 @@ mod scenarios;
 mod script;
 mod usblab;
 mod vmware;
+mod volume;
 mod words;
 
 use std::env;
@@ -40,6 +42,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Mutex};
 
+use disks::files;
+use duffos_fs::VolumeKind;
+use image::MadeFor;
 use qemu::disk::{Bus, Media};
 use qemu::network::Network;
 
@@ -99,6 +104,9 @@ pub struct Paths {
     pub apps: Option<PathBuf>,
 }
 
+/// The file system of the volume of the system where nothing else is asked for.
+const USUAL_FILE_SYSTEM: VolumeKind = MadeFor::USUAL.file_system;
+
 const KERNEL_TARGET: &str = "x86_64-unknown-uefi";
 
 const HELP: &str = "\
@@ -124,6 +132,17 @@ COMMANDS:
                          adapter on VMware's NAT network
     dist                 Build everything and collect the files of a release in build/dist:
                          the ISO image, a folder for VMware and a folder for QEMU
+    volume <what> ...    Work with the volume in a file or on a Linux block device: a
+                         volume alone, or the partition DuffOS of a disk image. Both
+                         file systems are understood. Builds nothing
+        make <file>          Make an empty volume, or one with a folder of this computer
+        list <file> [<path>] List a folder, the root folder if none is said
+        read <file> <path> [<to>]
+                             Write a file of the volume to one of this computer, or out
+        write <file> <path> <from>
+                             Put a file of this computer on the volume
+        check <file>         Say what is wrong with it, and change nothing
+        repair <file>        Put it in order
     words                Say which texts of the system and its programs have no translation
                          in one of the languages in the folders `languages`, and what
                          is wrong in the files there. Builds nothing
@@ -167,6 +186,19 @@ OPTIONS for test and script:
     --sector-size <n>    Give the disk every machine starts from sectors of n bytes, 512
                          or 4096, unless its scenario says itself how the disk is
                          attached. QEMU has such disks on nvme, usb and virtio only
+
+OPTIONS for image, run, vmware, test and script:
+    --file-system <name> What the volume of the system is on the disk image: fat32
+                         (default) or duff, DuffFS. A scenario that says it itself
+                         (`option file-system ...`) stays with that. The ISO image has
+                         FAT32
+
+OPTIONS for volume:
+    --partition <name>   Which partition of a disk image is meant (default: DuffOS)
+    --file-system <name> For make: duff (default) or fat32
+    --size <MiB>         For make: how large the volume is (default: 64)
+    --label <name>       For make: what the volume is called (default: DUFFOS)
+    --from <folder>      For make: put everything in this folder on the volume
 
 OPTIONS for acpi-tables:
     --check              Change nothing, and say what is not as it would be made. What
@@ -256,9 +288,9 @@ pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
     Ok(paths.root.join("target").join(KERNEL_TARGET).join("release").join("duffos-stand-in.efi"))
 }
 
-/// Builds the kernel, the programs and the disk image and returns the
-/// image path.
-pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
+/// Builds the kernel, the programs and the disk image, with the volume of the
+/// system in `file_system`, and returns the image path.
+pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind) -> Result<PathBuf> {
     let programs = programs::build(paths)?;
     let kernel = build_kernel(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
@@ -270,7 +302,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         languages: &languages::all(paths, &programs)?,
         added: &[],
     };
-    image::build_image(&kernel, &contents, image::USUAL_SECTOR_BYTES, &image)?;
+    image::build_image(&kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
     println!("Disk image: {}", image.display());
     Ok(image)
 }
@@ -353,6 +385,11 @@ fn take_sector_size(args: &mut Vec<String>) -> Result<Option<u32>> {
     take_option(args, "--sector-size")?.as_deref().map(script::sector_bytes_of).transpose()
 }
 
+/// Removes `--file-system <name>` from the argument list and returns the file system.
+fn take_file_system(args: &mut Vec<String>) -> Result<Option<VolumeKind>> {
+    take_option(args, "--file-system")?.as_deref().map(files::kind_of).transpose()
+}
+
 /// Removes from the argument list what it says about the machines of all scripts.
 fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
     Ok(script::ForAll {
@@ -360,6 +397,7 @@ fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
         disk_bus: take_disk_bus(args)?,
         patience: take_patience(args)?,
         sector_bytes: take_sector_size(args)?,
+        file_system: take_file_system(args)?,
     })
 }
 
@@ -390,8 +428,9 @@ fn run() -> Result<()> {
             println!("Kernel: {}", kernel.display());
         }
         "image" => {
+            let file_system = take_file_system(&mut args)?;
             reject_leftovers(&args)?;
-            make_image(&paths, features.as_deref())?;
+            make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
         }
         "iso" => {
             reject_leftovers(&args)?;
@@ -411,6 +450,7 @@ fn run() -> Result<()> {
                 config.machine.memory_mib = memory.parse()?;
             }
             config.machine.processors = take_processors(&mut args)?;
+            let file_system = take_file_system(&mut args)?;
             if take_flag(&mut args, "--iso") {
                 config.disks.media = Media::Iso;
             }
@@ -428,10 +468,12 @@ fn run() -> Result<()> {
                 config.extra_args.extend(["-machine".into(), "i8042=off".into()]);
             }
             reject_leftovers(&args)?;
-            if config.disks.media == Media::Iso {
-                make_iso(&paths, features.as_deref())?;
+            if config.disks.media != Media::Iso {
+                make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
+            } else if file_system.is_some() {
+                return Err("the volume of the ISO image is always FAT32".into());
             } else {
-                make_image(&paths, features.as_deref())?;
+                make_iso(&paths, features.as_deref())?;
             }
             let _ = fs::remove_file(paths.build.join("serial.log"));
             if config.console.headless {
@@ -445,8 +487,9 @@ fn run() -> Result<()> {
         }
         "vmware" => {
             let usb = take_flag(&mut args, "--usb");
+            let file_system = take_file_system(&mut args)?;
             reject_leftovers(&args)?;
-            let image = make_image(&paths, features.as_deref())?;
+            let image = make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
             let folder = if usb { "vmware-usb" } else { "vmware" };
             let vmx = vmware::write_vm(&paths.build.join(folder), &image, usb)?;
             println!("VMware virtual machine: {}", vmx.display());
@@ -494,6 +537,7 @@ fn run() -> Result<()> {
             reject_leftovers(&args)?;
             acpi::run(&paths, check)?;
         }
+        "volume" => volume::run(args)?,
         "words" => {
             reject_leftovers(&args)?;
             words::run(&paths)?;
@@ -543,5 +587,8 @@ mod tests {
         let large = take_for_all(&mut words("--sector-size 4096")).unwrap();
         assert_eq!(large.sector_bytes, Some(4096));
         assert!(take_for_all(&mut words("--sector-size 2048")).is_err());
+        let duff = take_for_all(&mut words("--file-system duff")).unwrap();
+        assert_eq!(duff.file_system, Some(VolumeKind::Duff));
+        assert!(take_for_all(&mut words("--file-system ntfs")).is_err());
     }
 }

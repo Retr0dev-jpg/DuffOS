@@ -7,8 +7,9 @@ option keep-image
 option features test-mirror,crash-test,start-windows
 option disk-bus nvme
 option sector-size 4096
-wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
-wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed {n} lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+on-fat32 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+on-duff wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} change" 120
+on-fat32 wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed {n} lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "cd tmp"
@@ -63,7 +64,8 @@ line "reboot"
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
 wait-serial "[  OK  ] Stopped disk 0 (QEMU NVMe Ctrl on controller 00:02.0; write cache flushed, shut down)" 10
 wait-serial "[ INFO ] Restarting: writing 0x0f to the ACPI reset register" 30
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 120
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; " 120
 wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 10
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20

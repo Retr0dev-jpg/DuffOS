@@ -4,6 +4,8 @@
 # size for the screen. The system
 # restarts at 1024x768 and the pointer works there; "Automatic", chosen with
 # the keyboard, brings back the size the system picks by itself.
+# The firmware reads the registry for this, and it only knows FAT32.
+option file-system fat32
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20

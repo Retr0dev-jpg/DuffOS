@@ -6,6 +6,7 @@
 #
 # The volume must be refused with a reason, and the system has to come up
 # without a file system and say so wherever files are asked for.
+option file-system fat32
 option features test-mirror
 option zero-sector 83968
 option zero-sector 83974

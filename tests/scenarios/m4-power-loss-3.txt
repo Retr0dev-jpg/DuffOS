@@ -3,7 +3,8 @@
 option keep-image
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
-expect-serial "Mounted FAT32 volume"
+on-fat32 expect-serial "Mounted FAT32 volume"
+on-duff expect-serial "Mounted DuffFS volume"
 reject-serial "not unmounted cleanly"
 reject-serial "[ WARN ]"
 reject-serial "[FAILED]"

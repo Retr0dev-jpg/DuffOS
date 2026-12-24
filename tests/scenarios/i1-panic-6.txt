@@ -3,8 +3,9 @@
 # kernel has noted about the place for the report: it notices, and writes nowhere.
 option keep-image
 option features test-mirror,crash-test,start-windows
-wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
-wait-serial "[  OK  ] Checked root file system (" 20
+on-fat32 wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 120
+on-duff wait-serial "[ INFO ] Root file system — it was not unmounted cleanly; {n} change" 120
+on-fat32 wait-serial "[  OK  ] Checked root file system (" 20
 wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested while another task writes to the disk; the report is /System/Logs/failure.txt" 20
 wait-serial "shell? /> " 120
 wait-log "notice: DuffOS stopped with an error the last time." 20

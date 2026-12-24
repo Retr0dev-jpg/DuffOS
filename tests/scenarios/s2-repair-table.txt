@@ -18,7 +18,8 @@ option qemu -drive id=second,if=none,format=raw,snapshot=on,file=duffos.img -dev
 wait-serial "[ WARN ] Partition table of disk 0 — the primary copy is damaged; using the backup copy" 120
 wait-serial "[  OK  ] Read partition table of disk 0 (GPT, 2 partitions)" 10
 wait-serial "[  OK  ] Repaired partition table of disk 0 (the primary copy was written again from the backup copy)" 20
-wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; 84.6 MiB total, {n} MiB free, 512-byte clusters)" 10
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; 82.2 MiB total, {n} MiB free, 4096-byte blocks)" 10
 wait-serial "shell? /> " 120
 wait-log "notice: Il disco era danneggiato ed è stato riparato. I tuoi file ci sono ancora. Se succede di nuovo, copiali su un altro disco." 20
 expect-serial "[  OK  ] Started storage driver (AHCI, 1 disk)"
