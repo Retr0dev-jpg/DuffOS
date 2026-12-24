@@ -237,6 +237,11 @@ pub fn root() -> Option<Root> {
     ROOT.get().copied()
 }
 
+/// Whether the system was started from the disk with this number, or runs from it.
+pub fn is_of_the_system(disk: usize) -> bool {
+    self::disk() == Some(disk) || root().is_some_and(|root| root.disk == disk)
+}
+
 impl Answers {
     /// The device path of the volume the kernel was started from, for the log.
     /// Empty if the firmware does not say.

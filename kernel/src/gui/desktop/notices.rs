@@ -29,8 +29,8 @@ use duffos_abi::Error;
 use duffos_desk::notices::{KEPT, Kind, Limit, Notice, Notices, Welcome, Words};
 use duffos_gfx::controls::wrap;
 use duffos_guard::panel::STRIP;
-use duffos_lang::{Moment, tr};
-use duffos_registry::Value;
+use duffos_lang::{Moment, shown, tf, tr};
+use duffos_registry::{Value, programs};
 use duffos_registry::system::SHOW_NOTICES;
 
 use super::geometry::Hit;
@@ -106,6 +106,8 @@ const DO_NOT_DISTURB: u8 = 2;
 pub(super) struct Source {
     /// The program that tells it; none if the system itself does.
     pub(super) sender: Option<Sender>,
+    /// The folder that a notice of the system is about: a click shows it.
+    folder: Option<String>,
     /// What the clock showed.
     pub(super) at: Moment,
 }
@@ -146,16 +148,26 @@ pub fn notify_as(kind: Kind, notification: Notification<'_>) {
     tell(kind, notification);
 }
 
-fn tell(kind: Kind, notification: Notification<'_>) {
-    let words = Words {
-        title: String::from(notification.title),
-        text: String::from(notification.text),
-    };
-    add(kind, words, None);
+/// Like [`notify_as`], for something that is about a folder: a click on it shows that.
+pub fn notify_with_folder(kind: Kind, notification: Notification<'_>, folder: String) {
+    add(kind, notification.words(), None, Some(folder));
 }
 
-fn add(kind: Kind, words: Words, sender: Option<Sender>) -> u32 {
-    let source = Source { sender, at: moment() };
+fn tell(kind: Kind, notification: Notification<'_>) {
+    add(kind, notification.words(), None, None);
+}
+
+impl Notification<'_> {
+    fn words(&self) -> Words {
+        Words {
+            title: String::from(self.title),
+            text: String::from(self.text),
+        }
+    }
+}
+
+fn add(kind: Kind, words: Words, sender: Option<Sender>, folder: Option<String>) -> u32 {
+    let source = Source { sender, folder, at: moment() };
     let number = TOLD.lock().notices.add(kind, words, source);
     post(Command::Notices);
     number
@@ -185,7 +197,7 @@ pub fn notify_from(process: &Process, kind: Kind, words: Words, argument: Option
     if !TOLD.lock().limit.allows(sender.program.clone(), now()) {
         return Err(Error::Busy);
     }
-    Ok(add(kind, words, Some(sender)))
+    Ok(add(kind, words, Some(sender), None))
 }
 
 /// A program takes a notice back. `false` if there is none with this number
@@ -478,15 +490,26 @@ impl Desktop {
 
     /// The user has clicked on a notice, on the screen or in the list. That of
     /// a program brings its window to the front, or starts the program again if
-    /// it has ended. One of the system, or of a program that has no window, has
-    /// nothing to show: it goes.
+    /// it has ended. One of the system may be about a folder, which the File
+    /// Explorer shows then. Any other, also that of a program that has no window,
+    /// has nothing to show: it goes.
     pub(super) fn answer_notice(&mut self, number: u32) {
-        let sender = {
+        let (sender, folder) = {
             let notices = &mut TOLD.lock().notices;
             notices.answered(number);
-            notices.get(number).and_then(|notice| notice.about.sender.clone())
+            notices.get(number).map_or((None, None), |notice| (notice.about.sender.clone(), notice.about.folder.clone()))
         };
         self.update_notices();
+        if let Some(folder) = folder {
+            mirror!("notice {number}: answered; {folder} is shown");
+            self.close_history();
+            self.close_sound();
+            // If the folder is not there any more, the File Explorer says so.
+            if let Err(error) = apps::launch_own(programs::EXPLORER, Some(folder)) {
+                notice(&tf!("File Explorer cannot be opened: {error}.", error = shown(&error)));
+            }
+            return;
+        }
         let Some((sender, window)) = sender.and_then(|sender| sender.window.map(|window| (sender, window))) else {
             mirror!("notice {number}: answered");
             return;

@@ -44,6 +44,16 @@ pub enum Content {
     Swap = 11,
 }
 
+impl Content {
+    /// Whether it is a volume of another system, whose format has a name that people know.
+    pub fn is_foreign(self) -> bool {
+        matches!(
+            self,
+            Content::Fat16 | Content::ExFat | Content::Ntfs | Content::BitLocker | Content::Ext | Content::Luks
+        )
+    }
+}
+
 impl fmt::Display for Content {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {

@@ -21,6 +21,7 @@ use super::thread::{self, FIRST};
 use super::windows::Windows;
 use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, syscall};
 use crate::apps::{self, Place, WindowError};
+use crate::drivers::disk;
 use crate::gui::window::Window;
 use crate::klog::{log_fail, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
@@ -336,6 +337,7 @@ fn start_loaded(
         folder: Mutex::new("program-folder", String::from(folder)),
         long_data: Mutex::new("program-long-data", ()),
         windows: Windows::new(window),
+        disks_known: AtomicU64::new(disk::registered()),
     });
 
     {

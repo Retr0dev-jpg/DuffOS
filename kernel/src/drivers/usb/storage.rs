@@ -20,12 +20,21 @@
 //! after anything else the device is told to forget the command it was
 //! working on. A command the device says has failed is followed by the
 //! question why.
+//!
+//! A disk can be plugged in and pulled out at any moment. One that comes while the
+//! system runs is asked what it is by a task of its own, which ends when the disk is in
+//! the list and its volumes are open ([`crate::volumes::disk_came`]). When it is pulled out,
+//! every transfer ends at once. The controller may still be at work on one of them for a
+//! moment, so the buffers stay with it until it has let go of the device
+//! ([`xhci::leave_memory`]).
 
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::sync::Arc;
 use alloc::vec;
 use core::fmt;
+use core::mem;
 
 use duffos_fs::block::{BlockDevice, BlockError, Sectors};
 use duffos_fs::disk::{About, Disk};
@@ -37,11 +46,12 @@ use duffos_kcore::scsi::{
 use duffos_kcore::usb::configuration::Group;
 use duffos_kcore::usb::{Kind, Speed, TransferType};
 
-use crate::drivers::disk;
+use crate::drivers::disk::{self, DiskRef};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::mm::dma::DmaBuffer;
-use crate::task;
+use crate::sync::Mutex;
 use crate::time::Deadline;
+use crate::{task, volumes};
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology::Place;
@@ -112,18 +122,31 @@ impl ClassDriver for Driver {
                     bulk_in: Pipe { index: bulk_in.index() },
                     bulk_out: Pipe { index: bulk_out.index() },
                 },
-                disk: None,
+                state: Arc::new(Mutex::new("usb-disk", State::NoDisk)),
             }),
         })
     }
 }
 
+/// What is in the log about a device that is no disk for some reason.
+const NAME: &str = "storage device";
+
 /// A mass-storage interface, and the disk that it is.
 struct Storage {
     interface: Interface,
-    /// The number of the disk, once it is in the list of the disks. The list has
-    /// the [`UsbDisk`] itself.
-    disk: Option<usize>,
+    /// The USB task shares it with the one that sets a disk up that came late. Nobody
+    /// waits for the device while it has the lock.
+    state: Arc<Mutex<State>>,
+}
+
+/// What has become of a mass-storage interface.
+enum State {
+    /// Not yet in the list of the disks, or not a disk that can be used.
+    NoDisk,
+    /// This one of the list, which has the [`UsbDisk`] itself.
+    Disk(DiskRef),
+    /// The device was unplugged.
+    Removed,
 }
 
 impl Function for Storage {
@@ -132,7 +155,7 @@ impl Function for Storage {
     }
 
     fn name(&self) -> &'static str {
-        "storage device"
+        NAME
     }
 
     fn stage(&self) -> Stage {
@@ -140,35 +163,59 @@ impl Function for Storage {
     }
 
     fn start(&mut self, device: &DeviceInfo) -> Result<(), StartError> {
-        if device.came_late {
-            return Err(StartError::NotUsed("disks are only looked for when the system starts".into()));
+        let (id, place, interface, speed) = (device.id, device.place, self.interface, device.speed);
+        if !device.came_late {
+            // Which of its volumes is wanted is known once all disks are there.
+            return set_up(probe(id, place, interface, speed)?, &self.state).map(drop);
         }
-        let place = device.place;
-        let found = probe(device.id, place, self.interface, device.speed)?;
-        let info = found.info;
-        let title = format!("{} {} on USB port {place}", info.vendor, info.product);
-        let registered = disk::register(title, place.for_disk(), found)
-            .map_err(|error| StartError::NotUsed(format!("it has {error}")))?;
-        let number = registered.number();
-        self.disk = Some(number);
-        log_ok!("Detected USB disk on port {place} as {}", registered.description());
-        log_info!(
-            "Disk {number}: revision {}, {}{}",
-            info.revision,
-            if info.removable { "removable medium" } else { "fixed medium" },
-            if info.units > 1 { "; only the first of its logical units is used" } else { "" }
-        );
-        Ok(())
+        let state = self.state.clone();
+        let look = move || match probe(id, place, interface, speed).map_err(StartError::from) {
+            Ok(found) => match set_up(found, &state) {
+                Ok(Some(disk)) => volumes::disk_came(&disk),
+                Ok(None) => {}
+                Err(error) => error.log(NAME, place),
+            },
+            // What came of it when it was unplugged says nothing about the device.
+            Err(_) if matches!(*state.lock(), State::Removed) => {}
+            Err(error) => error.log(NAME, place),
+        };
+        super::run_aside("new disk", look).map_err(|error| StartError::Failed(error.to_string()))
     }
 
     fn removed(&mut self, _device: &DeviceInfo) {
+        let State::Disk(disk) = mem::replace(&mut *self.state.lock(), State::Removed) else {
+            return;
+        };
         // Nothing is lost with one that was stopped before it was pulled out.
-        if let Some(number) = self.disk
-            && disk::mark_gone(number)
-        {
-            log_warn!("Disk {number} — its USB device was removed; what was not written to it yet is lost");
+        if disk.mark_gone() {
+            log_warn!("Disk {} — its USB device was removed; what was not written to it yet is lost", disk.number());
         }
+        volumes::disk_went(&disk);
     }
+}
+
+/// Puts a disk that has said what it is into the list of the disks. Nothing if it was
+/// unplugged meanwhile.
+fn set_up(found: UsbDisk, state: &Mutex<State>) -> Result<Option<DiskRef>, StartError> {
+    let (info, place) = (found.info, found.place);
+    let title = format!("{} {} on USB port {place}", info.vendor, info.product);
+    // Whoever takes it out of the list again is kept waiting for as long as that takes.
+    let mut state = state.lock();
+    if matches!(*state, State::Removed) {
+        return Ok(None);
+    }
+    let disk = disk::register(title, place.for_disk(), found)
+        .map_err(|error| StartError::NotUsed(format!("it has {error}")))?;
+    *state = State::Disk(disk.clone());
+    log_ok!("Detected USB disk on port {place} as {}", disk.description());
+    log_info!(
+        "Disk {}: revision {}, {}{}",
+        disk.number(),
+        info.revision,
+        if info.removable { "removable medium" } else { "fixed medium" },
+        if info.units > 1 { "; only the first of its logical units is used" } else { "" }
+    );
+    Ok(Some(disk))
 }
 
 /// Why a command did not do what it was meant to.
@@ -297,8 +344,7 @@ struct UsbDisk {
 impl Drop for UsbDisk {
     fn drop(&mut self) {
         if self.stuck {
-            self.wrappers.abandon();
-            self.data.abandon();
+            xhci::leave_memory(self.id, [self.wrappers.take(), self.data.take()]);
         }
     }
 }

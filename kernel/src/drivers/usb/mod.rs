@@ -34,11 +34,12 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::Write;
+use core::mem;
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::drivers::pci;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
-use crate::sync::SpinLock;
+use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, Level, TaskError, TaskId};
 use crate::time;
 
@@ -64,6 +65,8 @@ static CONTROLLERS: AtomicUsize = AtomicUsize::new(0);
 static TASK: SpinLock<Option<TaskId>> = SpinLock::new("usb-task", None);
 /// Tells the USB task to end.
 static STOP: AtomicBool = AtomicBool::new(false);
+/// The tasks of [`run_aside`] that nobody has cleaned up after yet.
+static ASIDE: Mutex<Vec<TaskId>> = Mutex::new("usb-aside", Vec::new());
 
 /// Lets `look` act on what each controller has reported since the last time,
 /// then runs `f` on the controllers. Every access to them goes through here.
@@ -245,6 +248,23 @@ fn start_task() -> Result<(), TaskError> {
     Ok(())
 }
 
+/// Runs what a driver has to do for a device that was plugged in and that takes long, in a
+/// task of its own: the USB task looks after the other ports meanwhile, and after this one,
+/// for the device may be pulled out again.
+fn run_aside(name: &str, work: impl FnOnce() + Send + 'static) -> Result<(), TaskError> {
+    let task = task::spawn(name, work)?;
+    ASIDE.lock().push(task);
+    Ok(())
+}
+
+/// Frees what those tasks had that are over. The others wake the USB task, which calls this,
+/// when they are.
+fn clean_up() {
+    let tasks = mem::take(&mut *ASIDE.lock());
+    let still_at_work: Vec<_> = tasks.into_iter().filter(|&task| !task::join(task, 0)).collect();
+    ASIDE.lock().extend(still_at_work);
+}
+
 /// Whether the USB task is to end. Whatever it does that takes long looks at
 /// this now and then.
 fn is_stopping() -> bool {
@@ -261,6 +281,7 @@ fn task_main() {
         topology::scan(&mut records, false);
         topology::service(&mut records);
         drop(records);
+        clean_up();
         if is_stopping() {
             break;
         }

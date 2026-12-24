@@ -88,7 +88,9 @@ mod sound;
 mod tray;
 mod windows;
 
-pub use notices::{Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, withdraw};
+pub use notices::{
+    Notification, keep_answer, log_start, log_stop, notice, notify, notify_as, notify_from, notify_with_folder, withdraw,
+};
 
 use alloc::boxed::Box;
 use alloc::sync::Arc;

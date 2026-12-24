@@ -118,6 +118,17 @@ impl DmaBuffer {
         unsafe { core::ptr::copy_nonoverlapping(self.pointer().add(offset), data.as_mut_ptr(), data.len()) };
     }
 
+    /// Hands the memory to somebody else, for a driver that ends before its device has let
+    /// go of it. What is left here has no bytes.
+    pub fn take(&mut self) -> Self {
+        let rest = Self {
+            address: self.address,
+            pages: 0,
+            abandoned: true,
+        };
+        core::mem::replace(self, rest)
+    }
+
     /// Keeps the memory out of circulation for good, even after the buffer
     /// is dropped. For a driver whose device could not be stopped and may
     /// still write to the memory.

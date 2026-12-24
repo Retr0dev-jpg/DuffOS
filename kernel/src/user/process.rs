@@ -289,6 +289,9 @@ pub struct Process {
     pub(super) long_data: Mutex<()>,
     /// Its windows, if it has any.
     pub(super) windows: Windows,
+    /// How many disks there had been when it last asked which there are, or when it
+    /// began: it cannot mean one that has come since by the number of a disk.
+    pub(super) disks_known: AtomicU64,
 }
 
 // Nobody asks whether there is memory for it, so it has to be one of the small things for which
@@ -305,6 +308,12 @@ impl Process {
     /// what it has asked for since. Zero once it has been given back.
     pub fn memory_bytes(&self) -> u64 {
         self.memory.lock().as_ref().map_or(0, |memory| memory.space.frames() as u64 * PAGE_SIZE)
+    }
+
+    /// The program has been told which disks there are, of the first `known` that there were
+    /// since the start.
+    pub(super) fn note_disks(&self, known: u64) {
+        self.disks_known.store(known, Ordering::Relaxed);
     }
 
     pub fn is_system(&self) -> bool {

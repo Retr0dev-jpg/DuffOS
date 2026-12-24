@@ -91,12 +91,15 @@ fn allowed(process: &Process) -> Result<(), Error> {
     rights::administrator(process)
 }
 
-/// The disk with a number that a program has named. One that has been taken away
-/// still has its number, and answers so.
-fn disk_of(number: u64) -> Result<DiskRef, Error> {
+/// The disk with a number that a program has named.
+///
+/// The number of a disk that has been taken away is given to another one in time. A program
+/// that has seen the first one in the list and not looked at the list since means that
+/// one, and hears that it is gone.
+fn disk_of(process: &Process, number: u64) -> Result<DiskRef, Error> {
     let number = usize::try_from(number).ok().filter(|&number| number < disk::count()).ok_or(Error::NoSuchDevice)?;
     cpu::speculation_barrier();
-    disk::open(number).ok_or(Error::NoSuchDevice)
+    disk::open(number).filter(|disk| disk.serial() < process.disks_known.load(Ordering::Relaxed)).ok_or(Error::DiskRemoved)
 }
 
 /// The length of a request, which is a number of whole sectors.
@@ -120,8 +123,10 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         return Err(Error::NotAllowed);
     }
     let root = origin::root().map(|root| root.disk);
+    // Asked first: a disk that comes meanwhile is for the next time.
+    let known = disk::registered();
     let mut records = Vec::new();
-    for disk in (0..disk::count()).filter_map(disk::open).filter(|disk| !disk.is_gone()) {
+    for disk in (0..disk::count()).filter_map(disk::open).filter(|disk| !disk.is_gone() && disk.serial() < known) {
         let about = disk.about();
         let mut record = DiskRecord::empty();
         record.number = disk.number() as u32;
@@ -147,12 +152,14 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
         }
         records.push(record);
     }
-    records_out(process, &records, buffer, buffer_len)
+    let bytes = records_out(process, &records, buffer, buffer_len)?;
+    process.note_disks(known);
+    Ok(bytes)
 }
 
 pub(super) fn read(process: &Process, number: u64, first: u64, buffer: u64, bytes: u64) -> Result<u64, Error> {
     allowed(process)?;
-    let mut disk = disk_of(number)?;
+    let mut disk = disk_of(process, number)?;
     let bytes = bytes_of_request(bytes)?;
     // Asked here, because what a program gets wrong is no failure of the disk.
     check_range(disk.sector_count(), first, bytes).map_err(|error| disk_failed(process, error))?;
@@ -171,7 +178,7 @@ pub(super) fn read(process: &Process, number: u64, first: u64, buffer: u64, byte
 
 pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) -> Result<u64, Error> {
     allowed(process)?;
-    let disk = disk_of(number)?;
+    let disk = disk_of(process, number)?;
     let whole = (disk.native_sector_bytes() as usize / SECTOR_SIZE) as u64;
     if sectors == 0 || !first.is_multiple_of(whole) || !sectors.is_multiple_of(whole) {
         return Err(Error::BadArgument);
@@ -279,7 +286,7 @@ fn give_back(process: &Process, entry: Entry) {
     );
     // It may have become another disk by that: with other partitions, or with a volume.
     if written.load(Ordering::Relaxed) != 0 {
-        volumes::disk_has_changed(Some(disk.number()));
+        volumes::disk_has_changed(Some(disk));
     }
 }
 

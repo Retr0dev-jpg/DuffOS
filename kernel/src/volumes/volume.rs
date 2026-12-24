@@ -12,15 +12,15 @@ use duffos_fs::parts::Part;
 use duffos_fs::probe::Content;
 use duffos_fs::upkeep::Upkeep;
 use duffos_fs::{FsError, VolumeKind};
-use duffos_lang::{tf, tr};
+use duffos_lang::{shown, tf, tr};
 
 use super::check::Report;
-use super::{FOLDER, NEXT_ID, OPEN, SETTLES, SYNCS, TABLE, wake_task};
+use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, wake_task};
 use crate::drivers::disk::DiskRef;
 use crate::fs::open::{self as opening, Called};
 use crate::fs::{self, BUSY_MS, Done, Mounted};
 use crate::gui::desktop::{self, Notification};
-use crate::klog::{log_fail, log_ok, log_warn};
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::{Mutex, MutexGuard, SpinLock};
 use crate::util::Mib;
 
@@ -112,6 +112,11 @@ impl Volume {
         self.is_held.load(Ordering::Acquire)
     }
 
+    /// Whether it is one that DuffOS opens: for files, and in a format that it reads.
+    pub(super) fn is_for_files(&self) -> bool {
+        !self.part.is_system && matches!(self.part.content, Content::Fat32 | Content::Duff)
+    }
+
     /// Whether it is being checked.
     pub(super) fn is_busy(&self) -> bool {
         self.is_busy.load(Ordering::Acquire)
@@ -194,18 +199,68 @@ impl Volume {
             }
         }
         *mounted = None;
-        self.leave(true);
+        self.leave();
         Ok(())
     }
 
     /// Nobody has the volume any more, which was open or not.
-    pub(super) fn leave(&self, was_open: bool) {
+    pub(super) fn leave(&self) {
         let _table = TABLE.lock();
-        if was_open {
-            self.is_open.store(false, Ordering::Release);
+        if self.is_open.swap(false, Ordering::AcqRel) {
             OPEN.fetch_sub(1, Ordering::Release);
         }
         self.is_held.store(false, Ordering::Release);
+    }
+
+    /// Closes it after its disk was pulled out. Waits for whoever is in the middle of
+    /// something on it, who does not get far any more.
+    pub(super) fn let_go(&self) {
+        self.close_pulled_out(&mut self.mounted.lock());
+    }
+
+    /// Closes it after its disk was pulled out, and says whether something is missing there.
+    pub(super) fn close_pulled_out(&self, mounted: &mut Option<Mounted>) {
+        self.leave();
+        let Some(open) = mounted.take() else {
+            return;
+        };
+        let (name, number) = (&self.name, self.disk.number());
+        let health = open.volume.health();
+        // One that cannot be changed may have the mark for another reason.
+        let is_marked = health.marked && health.read_only.is_none() && !self.is_past_changing();
+        if !health.unsynced && !is_marked {
+            log_info!("Volume {name} went with disk {number}; everything on it was written");
+            return;
+        }
+        log_warn!(
+            "Volume {name} went with disk {number} while it was being changed; it will be checked when it comes back"
+        );
+        // With the mark alone it only looks as if something was missing.
+        if health.unsynced {
+            desktop::notify_as(Kind::Problem, Notification {
+                title: &tf!("{name} was taken out while it was being changed", name = name),
+                text: tr("What was saved on it last may be missing. It is checked when it is connected again."),
+            });
+        }
+    }
+
+    /// Tells the user that a disk was plugged in and this volume on it was opened.
+    pub(super) fn tell_that_it_came(&self) {
+        let facts = *self.facts.lock();
+        let (kind, text) = if facts.is_damaged {
+            (Kind::Warning, tr("It is damaged: your files can be read, but nothing can be saved on it."))
+        } else if facts.is_read_only {
+            (Kind::Warning, tr("Your files can be read, but nothing can be saved on it."))
+        } else {
+            (Kind::Info, tr("Click here to see what is on it."))
+        };
+        let title = tf!("{name} was opened", name = self.name);
+        desktop::notify_with_folder(kind, Notification { title: &title, text }, self.path());
+    }
+
+    /// Tells the user that a disk was plugged in and this volume on it could not be opened.
+    pub(super) fn tell_that_it_stays_closed(&self, error: &FsError) {
+        desktop::notice(&tf!("{name} cannot be opened: {error}.", name = self.name, error = shown(error)));
     }
 
     /// Whether it is a FAT32 volume with damage. Nothing repairs that, and every change could
@@ -257,7 +312,8 @@ impl Volume {
     fn with<R>(&self, f: impl FnOnce(&mut Mounted) -> (Result<R, FsError>, bool)) -> Result<R, FsError> {
         let mut mounted = self.take()?;
         // It may have been closed since the path has led to it.
-        let (result, wake) = f(mounted.as_mut().ok_or(FsError::NotFound)?);
+        let closed = if self.disk.is_gone() { PULLED_OUT } else { FsError::NotFound };
+        let (result, wake) = f(mounted.as_mut().ok_or(closed)?);
         drop(mounted);
         if wake {
             wake_task();

@@ -12,10 +12,15 @@
 //! which is only held to look a disk up or to add one. What is known about a
 //! disk is kept beside it, so that asking for it does not wait for the disk.
 //!
-//! A disk can go while the system runs. Whoever notices says so with
-//! [`mark_gone`], and every request to it fails from then on. It stays in the
-//! list, so that its number is never given to another disk: whoever still
-//! has the number must not find a different disk under it.
+//! A disk can come and go while the system runs. Whoever notices that it is gone says so
+//! with [`DiskRef::mark_gone`], and every request to it fails from then on. The list lets
+//! go of it at that moment: what is left of it, and its number, last as long as anybody
+//! has a [`DiskRef`]. So nobody who has one ever finds a different disk behind it. The
+//! number alone does not say that: it is given to another disk once nobody has the old one
+//! any more, or the numbers would grow with every stick that is plugged in. Whoever
+//! keeps a number for long compares the serial number as well ([`DiskRef::serial`]), of
+//! which there are no two alike. The disk that the system was started from and the one
+//! that it runs from keep their numbers until the end.
 //!
 //! It is also the place where failed requests are noticed: the caller gets
 //! the error, and the log gets a line about it.
@@ -27,7 +32,7 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
-use alloc::sync::Arc;
+use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -35,6 +40,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, Whole};
 use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
 
+use crate::boot::origin;
 use crate::drivers::pci;
 use crate::klog::{log_info, log_warn};
 use crate::sync::Mutex;
@@ -50,6 +56,8 @@ const LOGGED_FAILURES: u64 = 4;
 /// A disk in the list.
 struct Slot {
     number: usize,
+    /// How many disks there were before it. No other disk has the same.
+    serial: u64,
     /// Describes the disk in the log.
     name: String,
     place: Place,
@@ -66,9 +74,32 @@ struct Slot {
     disk: Mutex<Option<Box<dyn Disk>>>,
 }
 
-/// All disks there ever were, by number. The lock is let go of before a disk
-/// is asked for anything.
-static DISKS: Mutex<Vec<Arc<Slot>>> = Mutex::new("disks", Vec::new());
+/// What the list has at a number.
+enum Entry {
+    There(Arc<Slot>),
+    /// The disk is gone. Whoever used it may not have noticed yet, and has the number as
+    /// long as that.
+    Gone(Weak<Slot>),
+}
+
+impl Entry {
+    fn slot(&self) -> Option<Arc<Slot>> {
+        match self {
+            Entry::There(slot) => Some(slot.clone()),
+            Entry::Gone(slot) => slot.upgrade(),
+        }
+    }
+
+    /// Whether the number can be given to another disk.
+    fn is_free(&self) -> bool {
+        matches!(self, Entry::Gone(slot) if slot.strong_count() == 0)
+    }
+}
+
+/// The disks, by number. The lock is let go of before a disk is asked for anything.
+static DISKS: Mutex<Vec<Entry>> = Mutex::new("disks", Vec::new());
+/// How many disks were registered since the start.
+static REGISTERED: AtomicU64 = AtomicU64::new(0);
 
 /// Why a disk is not used: the bytes in its sectors, which are no number that a
 /// sector can have here.
@@ -92,8 +123,10 @@ pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result
     };
     let (about, sectors) = (disk.about(), disk.sector_count());
     let mut disks = DISKS.lock();
+    let number = disks.iter().position(Entry::is_free).unwrap_or(disks.len());
     let slot = Arc::new(Slot {
-        number: disks.len(),
+        number,
+        serial: REGISTERED.fetch_add(1, Ordering::Relaxed),
         name,
         place,
         about,
@@ -104,57 +137,30 @@ pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result
         in_use: Mutex::new("disk-sectors", SectorsInUse::new(sectors)),
         disk: Mutex::new("disk", Some(disk)),
     });
-    disks.push(slot.clone());
+    let entry = Entry::There(slot.clone());
+    match disks.get_mut(number) {
+        Some(place) => *place = entry,
+        None => disks.push(entry),
+    }
     Ok(DiskRef { slot })
 }
 
-/// How many disks were registered. Their numbers are those below.
+/// The numbers of the disks are those below. Not every one of them has a disk.
 pub fn count() -> usize {
     DISKS.lock().len()
 }
 
-/// Gives access to disk `number`, if there is or was one.
+/// How many disks were registered since the start: every disk that there was so far has a
+/// smaller serial number.
+pub fn registered() -> u64 {
+    REGISTERED.load(Ordering::Relaxed)
+}
+
+/// Gives access to disk `number`, if there is one, or if somebody still uses the one that
+/// there was.
 pub fn open(number: usize) -> Option<DiskRef> {
-    let slot = DISKS.lock().get(number)?.clone();
+    let slot = DISKS.lock().get(number)?.slot()?;
     Some(DiskRef { slot })
-}
-
-/// Says that a disk is not there any more. Every request to it fails with
-/// [`BlockError::Removed`] from now on, also one that is under way.
-///
-/// This does not wait for the disk, so the task that looks after the USB ports
-/// can call it while a request hangs because of the very stick that is gone. The
-/// result is whether that is news: a disk that was stopped for it ([`take_out`])
-/// counts as gone already.
-pub fn mark_gone(number: usize) -> bool {
-    open(number).is_some_and(|disk| !disk.slot.gone.swap(true, Ordering::AcqRel))
-}
-
-/// Takes a disk out of the list, to be stopped and dropped by the caller.
-/// `None` if that was done before, or if there never was such a disk. Its
-/// number stays taken; requests to it fail with [`BlockError::DeviceError`],
-/// or with [`BlockError::Removed`] if it was said to be gone.
-///
-/// A request that is under way is waited for, but not for longer than
-/// `timeout_ms` milliseconds.
-pub fn take(number: usize, timeout_ms: u64) -> Result<Option<Box<dyn Disk>>, StopError> {
-    let Some(disk) = open(number) else {
-        return Ok(None);
-    };
-    let mut disk = disk.slot.disk.lock_timeout(timeout_ms).ok_or(StopError::Busy)?;
-    Ok(disk.take())
-}
-
-/// Stops a disk that is to be taken out. Every request to it fails from then on, as if it
-/// was gone already. A request that is under way is waited for, but not for longer than
-/// `timeout_ms` milliseconds. The result is what the disk has done.
-pub fn take_out(number: usize, timeout_ms: u64) -> Result<&'static str, StopError> {
-    let taken = take(number, timeout_ms)?;
-    mark_gone(number);
-    match taken {
-        Some(mut disk) => disk.stop(true).map_err(StopError::Disk),
-        None => Err(StopError::Disk(BlockError::Removed)),
-    }
 }
 
 /// Why a disk could not be stopped.
@@ -191,10 +197,11 @@ pub fn stop_all(
 ) -> bool {
     let mut left = timeout_ms;
     let mut all = true;
-    for DiskRef { slot } in (0..count()).filter_map(open) {
+    for disk in (0..count()).filter_map(open) {
         let start = time::uptime_ms();
-        let taken = take(slot.number, left);
+        let taken = disk.take(left);
         left = left.saturating_sub(time::uptime_ms() - start);
+        let DiskRef { slot } = disk;
         let result = match taken {
             Ok(None) => continue,
             // It cannot be told to do anything any more.
@@ -331,6 +338,53 @@ impl DiskRef {
         self.slot.number
     }
 
+    /// How many disks there were before it since the start. No other disk has the same.
+    pub fn serial(&self) -> u64 {
+        self.slot.serial
+    }
+
+    /// Says that the disk is not there any more. Every request to it fails with
+    /// [`BlockError::Removed`] from now on, also one that is under way.
+    ///
+    /// This does not wait for the disk, so the task that looks after the USB ports
+    /// can call it while a request hangs because of the very stick that is gone. The
+    /// result is whether that is news: a disk that was stopped for it ([`Self::take_out`])
+    /// counts as gone already.
+    pub fn mark_gone(&self) -> bool {
+        let is_news = !self.slot.gone.swap(true, Ordering::AcqRel);
+        // What became of the disk of the system is said at the shutdown.
+        if !origin::is_of_the_system(self.number())
+            && let Some(entry) = DISKS.lock().get_mut(self.number())
+            && matches!(entry, Entry::There(slot) if Arc::ptr_eq(slot, &self.slot))
+        {
+            *entry = Entry::Gone(Arc::downgrade(&self.slot));
+        }
+        is_news
+    }
+
+    /// Takes the driver of the disk out of the list, to be stopped and dropped by the
+    /// caller. `None` if that was done before. Requests fail with
+    /// [`BlockError::DeviceError`] from then on, or with [`BlockError::Removed`] if the disk
+    /// was said to be gone.
+    ///
+    /// A request that is under way is waited for, but not for longer than
+    /// `timeout_ms` milliseconds.
+    fn take(&self, timeout_ms: u64) -> Result<Option<Box<dyn Disk>>, StopError> {
+        Ok(self.slot.disk.lock_timeout(timeout_ms).ok_or(StopError::Busy)?.take())
+    }
+
+    /// Stops the disk, which is to be taken out. Every request to it fails from then on, as
+    /// if it was gone already. A request that is under way is waited for, but not for longer
+    /// than `timeout_ms` milliseconds. The result is what the disk has done.
+    pub fn take_out(&self, timeout_ms: u64) -> Result<&'static str, StopError> {
+        let taken = self.take(timeout_ms)?;
+        self.mark_gone();
+        match taken {
+            Some(mut disk) => disk.stop(true).map_err(StopError::Disk),
+            None => Err(StopError::Disk(BlockError::Removed)),
+        }
+    }
+
     /// Its number, its model and its size, for the log. How large its sectors are is
     /// only said if they are others than those that everything is counted in.
     pub fn description(&self) -> String {
@@ -358,7 +412,7 @@ impl DiskRef {
         self.about().removable || matches!(self.place(), Place::Usb { .. })
     }
 
-    /// Whether it was said that the disk is not there any more ([`mark_gone`]).
+    /// Whether it was said that the disk is not there any more ([`Self::mark_gone`]).
     pub fn is_gone(&self) -> bool {
         self.slot.is_gone()
     }

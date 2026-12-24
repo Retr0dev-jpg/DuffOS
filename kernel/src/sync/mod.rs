@@ -60,7 +60,9 @@
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
 //!   since a stick that is plugged in becomes one, and before a disk; a disk
 //!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
-//!   then the spin lock `usb`).
+//!   then the spin lock `usb`). What has become of a stick (`usb-disk`) comes in between,
+//!   for the task that puts it into the list and the one that takes it out again. That one
+//!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
 //!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
@@ -141,7 +143,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 23] = [
+const RULES: [&[&str]; 24] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
@@ -156,7 +158,8 @@ const RULES: [&[&str]; 23] = [
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],
-    &["usb-ports", "disks"],
+    &["usb-ports", "usb-disk", "disks"],
+    &["usb-ports", "volume-table"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
     &["usb-ports", "usb-interfaces"],
     &["usb-setup", "usb-control"],

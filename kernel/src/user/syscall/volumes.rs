@@ -132,6 +132,7 @@ fn hand_out(process: &Process, bytes: &[u8], buffer: u64, buffer_len: u64) -> Re
 }
 
 fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    let known = disk::registered();
     let mut bytes = Vec::new();
     match root() {
         Ok(root) => push_record(&mut bytes, &root, true),
@@ -142,7 +143,9 @@ fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, E
     for info in volumes::list() {
         push_record(&mut bytes, &info, false);
     }
-    hand_out(process, &bytes, buffer, buffer_len)
+    let length = hand_out(process, &bytes, buffer, buffer_len)?;
+    process.note_disks(known);
+    Ok(length)
 }
 
 fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
@@ -153,6 +156,7 @@ fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_le
         At::Volume(volume, _) => push_record(&mut bytes, &volume.info(), false),
         // The folder that they are in is on none.
         At::Folder | At::Nothing => return Err(Error::NotFound),
+        At::PulledOut => return Err(failed(process, volumes::PULLED_OUT)),
     }
     hand_out(process, &bytes, buffer, buffer_len)
 }

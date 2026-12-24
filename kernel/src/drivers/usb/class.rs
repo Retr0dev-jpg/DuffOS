@@ -112,6 +112,17 @@ pub enum StartError {
     NotUsed(String),
 }
 
+impl StartError {
+    /// Says it in the log, about the function `name` of the device at `place`.
+    pub fn log(&self, name: &str, place: Place) {
+        match self {
+            StartError::Failed(reason) => log_fail!("USB {name} on port {place} — {reason}"),
+            StartError::Unusable(reason) => log_warn!("USB {name} on port {place} — {reason}; not used"),
+            StartError::NotUsed(reason) => log_info!("USB {name} on port {place} is not used: {reason}"),
+        }
+    }
+}
+
 /// Something that a device does.
 pub trait Function: Send {
     /// What it is, in a line about its device.
@@ -125,7 +136,9 @@ pub trait Function: Send {
     fn stage(&self) -> Stage;
 
     /// Begins to use it. The device has its configuration by now. The function
-    /// says itself in the log what it has started.
+    /// says itself in the log what it has started. If it has to ask a device that came
+    /// late for something that can take long, a task of its own does that: nobody but the
+    /// USB task, which calls this, notices that the device was unplugged.
     fn start(&mut self, device: &DeviceInfo) -> Result<(), StartError>;
 
     /// The work that takes time. The USB task calls this when a report of the
@@ -168,11 +181,7 @@ pub fn find_drivers(device: &DeviceInfo) -> (Vec<Claim>, Vec<ClassCode>) {
 
 /// Starts a function of a device, and says in the log if that does not work.
 pub fn start(function: &mut dyn Function, device: &DeviceInfo) {
-    let (name, place) = (function.name(), device.place);
-    match function.start(device) {
-        Ok(()) => {}
-        Err(StartError::Failed(reason)) => log_fail!("USB {name} on port {place} — {reason}"),
-        Err(StartError::Unusable(reason)) => log_warn!("USB {name} on port {place} — {reason}; not used"),
-        Err(StartError::NotUsed(reason)) => log_info!("USB {name} on port {place} is not used: {reason}"),
+    if let Err(error) = function.start(device) {
+        error.log(function.name(), device.place);
     }
 }

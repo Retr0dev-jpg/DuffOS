@@ -36,8 +36,8 @@ pub mod disk {
 pub struct DiskRecord {
     /// Its size, in sectors of 512 bytes.
     pub sectors: u64,
-    /// The number the calls know it by. It has it until the system ends: no other
-    /// disk gets it when this one is taken away.
+    /// The number the calls know it by. When the disk is taken away, another one can get
+    /// it; see [`super::call::DISK_LIST`].
     pub number: u32,
     /// Flags of [`disk`]: [`disk::REMOVABLE`] and the ones after it.
     pub flags: u32,

@@ -41,7 +41,7 @@ use crate::drivers::disk::InUse;
 use crate::gui::desktop::{self, Notification};
 use crate::klog::log_warn;
 use crate::room;
-use crate::volumes::{self, At};
+use crate::volumes::{self, At, PULLED_OUT};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 
@@ -151,6 +151,7 @@ fn read_only<R>(path: &str, f: impl FnOnce(&mut AnyVolume, &str) -> Result<R, Fs
         At::Volume(volume, inside) => volume.read(|volume| f(volume, &inside)),
         At::Folder => Err(FsError::IsAFolder),
         At::Nothing => Err(FsError::NotFound),
+        At::PulledOut => Err(PULLED_OUT),
     }
 }
 
@@ -172,6 +173,7 @@ fn modifying(
         At::Volume(volume, inside) => volume.change(|volume| f(volume, &inside)),
         At::Folder => Err(IN_THE_FOLDER_OF_VOLUMES),
         At::Nothing => Err(FsError::NotFound),
+        At::PulledOut => Err(PULLED_OUT),
     };
     // A failed operation counts too, here and below: it may have been carried
     // out in part.
@@ -227,6 +229,7 @@ pub fn sync(path: &str) -> Result<(), FsError> {
         At::Root | At::Reserved => ROOT.lock().as_mut().ok_or(FsError::NotMounted)?.write_out(false),
         At::Volume(volume, _) => volume.sync(),
         At::Folder | At::Nothing => Err(FsError::NotFound),
+        At::PulledOut => Err(PULLED_OUT),
     }
 }
 
@@ -414,6 +417,7 @@ fn from_one_to_another(
         (At::Volume(one, _), At::Volume(other, inside)) if one.id() == other.id() => inside,
         (At::Folder, _) | (_, At::Folder) => return Err(IN_THE_FOLDER_OF_VOLUMES),
         (At::Nothing, _) | (_, At::Nothing) => return Err(FsError::NotFound),
+        (At::PulledOut, _) | (_, At::PulledOut) => return Err(PULLED_OUT),
         _ => return Err(FsError::OtherVolume),
     };
     modifying(at, from, |volume, from| f(volume, from, to))

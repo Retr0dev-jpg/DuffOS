@@ -573,11 +573,14 @@ pub const SCREEN_SET: u64 = 200;
 
 /// `(bytes buffer)`: the disks that are there, a [`super::DiskRecord`] for each. Answers
 /// how many bytes they take; if that is more than the buffer holds, nothing was
-/// written.
+/// written. A disk that is plugged in later can get the number of one that is gone. The
+/// program can use it by that number once it has asked for this list again, or for that of
+/// the volumes ([`VOLUME_LIST`]).
 pub const DISK_LIST: u64 = 208;
 /// `(disk, first sector, bytes buffer)`: reads whole sectors of a disk,
 /// [`super::disk::MAX_BYTES`] at most. [`super::Error::NoSuchDevice`] if there never was
-/// a disk with this number, [`super::Error::DiskRemoved`] if it is not there any more.
+/// a disk with this number, [`super::Error::DiskRemoved`] if the one that the program has
+/// seen in the list is not there any more.
 /// What a file system has not written yet is not on the disk, so what is read of a
 /// volume that is mounted need not fit together.
 pub const DISK_READ: u64 = 209;

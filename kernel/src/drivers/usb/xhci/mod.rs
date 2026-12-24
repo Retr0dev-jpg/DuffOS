@@ -647,6 +647,9 @@ struct Slot {
     highest_endpoint: u8,
     /// Set as soon as the device is known to be gone, or is being let go.
     removed: bool,
+    /// Memory of a driver that has ended, which a transfer may still go to
+    /// ([`leave_memory`]).
+    left: Vec<DmaBuffer>,
 }
 
 impl Slot {
@@ -709,6 +712,7 @@ impl Slot {
         self.output.abandon();
         self.input.abandon();
         self.control_data.abandon();
+        self.left.iter_mut().for_each(DmaBuffer::abandon);
         for endpoint in self.endpoints.iter_mut().chain(&mut self.coming) {
             endpoint.abandon();
         }
@@ -829,6 +833,8 @@ pub struct Host {
     failed: bool,
     /// Set when the driver has stopped the controller.
     stopped: bool,
+    /// Set when it did not give up a slot when it was told to.
+    keeps_slot: bool,
 }
 
 /// Follows the list of extended capabilities: takes the controller from
@@ -993,6 +999,7 @@ pub fn init(device: &pci::Device, index: u8) -> Result<(Host, HostInfo), XhciErr
         behind: false,
         failed: false,
         stopped: false,
+        keeps_slot: false,
     };
     host.operational.write32(OP_USBCMD, CMD_RUN);
     if !wait_until(HALT_TIMEOUT_MS, || host.operational.read32(OP_USBSTS) & STS_HALTED == 0) {
@@ -1874,6 +1881,7 @@ pub fn open_device(connection: &Connection) -> Result<DeviceId, UsbError> {
         coming: Vec::new(),
         highest_endpoint: CONTROL_ENDPOINT,
         removed: false,
+        left: Vec::new(),
     };
     // The input context: the slot and the control endpoint are new.
     slot.prepare_input(0, 0b11, CONTROL_ENDPOINT);
@@ -2118,17 +2126,45 @@ pub fn close_device(id: DeviceId) -> Result<(), UsbError> {
         }
         if disabled.is_ok() {
             host.device_contexts.clear(id.slot as usize * 8, 8);
+        } else {
+            host.keeps_slot = true;
         }
         host.slots[id.slot as usize].take()
     });
     if let Some(mut slot) = slot {
-        // A slot the controller did not give up may still be written to.
+        // A slot the controller did not give up may still be written to, and
+        // so may the memory of its transfers.
         if disabled.is_err() {
             slot.abandon();
         }
         drop(slot);
     }
     disabled.map(|_| ())
+}
+
+/// Takes the memory of a driver that has ended while a transfer to or from it may still be
+/// under way, because the device was pulled out in the middle of one or its endpoint did not
+/// stop. It is free again as soon as the controller has given up the slot of the device,
+/// which ends all its transfers. Does not wait for that.
+pub fn leave_memory(id: DeviceId, memory: [DmaBuffer; 2]) {
+    let not_taken = super::poll(|hosts| {
+        let Some(host) = hosts.get_mut(id.host as usize) else {
+            return Some((memory, true));
+        };
+        let slot = host.slots.get_mut(id.slot as usize).and_then(Option::as_mut);
+        match slot.filter(|slot| slot.serial == id.serial) {
+            Some(slot) => {
+                slot.left.extend(memory);
+                None
+            }
+            // The slot was given up before, if none was kept back: which one that
+            // was nobody remembers.
+            None => Some((memory, host.keeps_slot)),
+        }
+    });
+    if let Some((mut memory, true)) = not_taken {
+        memory.iter_mut().for_each(DmaBuffer::abandon);
+    }
 }
 
 /// Stops a controller. Its devices cannot be reached afterwards.
