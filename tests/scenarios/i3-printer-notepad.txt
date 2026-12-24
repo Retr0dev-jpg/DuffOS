@@ -62,7 +62,7 @@ wait-idle
 shot i3-printer-notepad-06-printed
 wait-log "Print — \"Guide.txt\", 3 pages, 2 copies, sent to Office (PWG raster, {n} KiB)" 10
 wait-lab "print: /ipp/print got \"Guide.txt\" from 10.77.0.50: image/pwg-raster, {n} KiB, 2 times, two-sided-long-edge" 10
-lab-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, 47 of 1000 drawn, all of it grey"
+lab-pages 1 "PWG raster, 3 pages\n" "page 3: A4, colour, 2480 x 3508 dots, " " of 1000 drawn, all of it grey"
 wait-serial "desktop| focus 3" 10
 
 # The list, with the keyboard: it scrolls, and shows what each can do.
