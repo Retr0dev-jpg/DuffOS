@@ -50,6 +50,7 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
     static STEPS: AtomicUsize = AtomicUsize::new(0);
     static STOP: AtomicBool = AtomicBool::new(false);
     static SPINS: AtomicUsize = AtomicUsize::new(0);
+    static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
     let started = time::ticks();
     let switches_before = switch_count();
@@ -70,27 +71,31 @@ pub fn self_test() -> Result<SelfTest, SelfTestError> {
         return Err(SelfTestError::Cooperation);
     }
 
-    // A task that only stops when it is told to, or after half a second.
+    // A task that only stops when it is told to, or gives up after two seconds.
     STOP.store(false, Ordering::SeqCst);
     SPINS.store(0, Ordering::SeqCst);
+    GAVE_UP.store(false, Ordering::SeqCst);
     let spinner = spawn("self-test 3", || {
-        let give_up = time::Deadline::after_ms(500);
-        while !STOP.load(Ordering::SeqCst) && !give_up.expired() {
+        let give_up = time::Deadline::after_ms(2_000);
+        while !STOP.load(Ordering::SeqCst) {
+            if give_up.expired() {
+                GAVE_UP.store(true, Ordering::SeqCst);
+                break;
+            }
             SPINS.fetch_add(1, Ordering::Relaxed);
             core::hint::spin_loop();
         }
     })
     .map_err(SelfTestError::Spawn)?;
-    let asleep = time::ticks();
     sleep_ms(3 * time::MS_PER_TICK);
-    let slept = time::ticks() - asleep;
     STOP.store(true, Ordering::SeqCst);
-    if !join(spinner, 2000) {
+    if !join(spinner, 4_000) {
         return Err(SelfTestError::Join);
     }
-    // Without preemption the sleeper only continues once the spinner has
-    // given up by itself, far too late; and the spinner must have run.
-    if slept > 20 || SPINS.load(Ordering::SeqCst) == 0 {
+    // Without preemption the sleeper only continues once the spinner has given up by
+    // itself; and the spinner must have run. How long the sleeper has slept says less: a
+    // virtual machine whose host has much to do can stand still for that long.
+    if GAVE_UP.load(Ordering::SeqCst) || SPINS.load(Ordering::SeqCst) == 0 {
         return Err(SelfTestError::Preemption);
     }
 
