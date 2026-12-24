@@ -1,0 +1,23 @@
+# Phase 7, step 6.8: an embedded controller that always has something more to say. Its
+# method runs for each of the first 999 times. Then it is not listened to any more, and
+# it can still be asked. The power button waits for none of that.
+option features test-mirror,start-windows,crash-test
+option acpi-table ec
+option qemu -chardev null,id=ec -device isa-debugcon,iobase=0x66,readback=0x21,chardev=ec
+wait-serial "[  OK  ] Started embedded controller driver (\\_SB.PCI0.EC1, ports 0xe0 and 0x66, event 0x17)" 120
+wait-serial "shell? /> " 120
+wait-log "[ WARN ] Embedded controller — it had something to say 1000 times in 10 s; it is not listened to any more, and only asked" 30
+# 999 is 0x3e7.
+expect-monitor "i /b 0xe2" "= 0xe7"
+line "crash event 23"
+wait-serial "shell| The system does not listen to event 23." 20
+line "crash event 24"
+wait-serial "shell| Event 24 was reported." 20
+expect-monitor "i /b 0xe1" "= 0x10"
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Stopped ACPI events (1001 since boot)" 60
+wait-serial "[  OK  ] Stopped embedded controller driver (answers since boot: 1001, with events: 999)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

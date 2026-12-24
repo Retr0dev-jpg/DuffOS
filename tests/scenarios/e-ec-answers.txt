@@ -1,0 +1,33 @@
+# Phase 7, step 6.8: an embedded controller that answers. QEMU has none, so two of its
+# devices play one: see tests/acpi/ec.asl. Each of its bytes holds its own address. It
+# is there once its device says where, which is after the devices were got ready: the one
+# that would have asked it then has not.
+option features test-mirror,start-windows,crash-test
+option acpi-table ec
+option qemu -chardev null,id=ec -device isa-debugcon,iobase=0x66,readback=0x01,chardev=ec
+wait-serial "[  OK  ] Started embedded controller driver (\\_SB.PCI0.EC1, ports 0xe0 and 0x66, event 0x17)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+expect-monitor "i /b 0xe3" "= 0x01"
+expect-monitor "i /b 0xe1" "= 0x00"
+line "crash event 24"
+wait-serial "shell| Event 24 was reported." 20
+expect-monitor "i /b 0xe1" "= 0x10"
+line "crash event 25"
+wait-serial "shell| Event 25 was reported." 20
+expect-monitor "i /b 0xe1" "= 0x31"
+line "crash event 26"
+wait-serial "shell| Event 26 was reported." 20
+expect-monitor "i /b 0xe0" "= 0x77"
+# It raises its event, and has nothing to say.
+line "crash event 23 5"
+wait-serial "shell| Event 23 was reported." 20
+expect-monitor "i /b 0xe0" "= 0x77"
+expect-monitor "i /b 0xe2" "= 0x00"
+line "shutdown"
+wait-serial "[  OK  ] Stopped ACPI events (3 since boot)" 60
+wait-serial "[  OK  ] Stopped embedded controller driver (answers since boot: 5, with events: 0)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

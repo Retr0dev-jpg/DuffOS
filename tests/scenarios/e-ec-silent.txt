@@ -1,0 +1,23 @@
+# Phase 7, step 6.8: an embedded controller that never answers. Nobody is at its ports,
+# where all bits are 1 then, also the one that says that something has happened. It is
+# asked three times and given up. The start does not wait for it, and later whoever
+# reads a battery that hangs on it finds out at once: ninety times half a second would be
+# three quarters of a minute.
+option features test-mirror,start-windows,crash-test
+option acpi-table controller
+wait-serial "[  OK  ] Started embedded controller driver (\\_SB.PCI0.EC0, ports 0x62 and 0x66, event 0x17)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-log "[ WARN ] Embedded controller — it does not answer; what depends on it (battery, lid) is not used" 20
+line "crash event 24 90"
+wait-serial "[ WARN ] ACPI event 0x18 — embedded controller 0x10: it does not answer (" 10
+wait-serial "shell| Event 24 was reported." 8
+line "crash event 23"
+wait-serial "shell| The system does not listen to event 23." 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Stopped ACPI events (91 since boot)" 60
+wait-serial "[  OK  ] Stopped embedded controller driver (answers since boot: 0, with events: 0)" 20
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

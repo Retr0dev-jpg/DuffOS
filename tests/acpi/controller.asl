@@ -1,5 +1,5 @@
 // An embedded controller that never answers: nobody is at its ports, and what
-// is read there has all bits set. A battery hangs on it, so that somebody asks.
+// is read there has all bits set. A battery hangs on it, and event 0x18 asks for it.
 DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TSILENT", 1)
 {
     External (\_SB.PCI0, DeviceObj)
@@ -41,5 +41,10 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TSILENT", 1)
                 }
             }
         }
+    }
+
+    Scope (\_GPE)
+    {
+        Method (_L18) { \_SB.PCI0.EC0.BAT1._BST () }
     }
 }
