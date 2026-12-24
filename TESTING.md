@@ -740,7 +740,11 @@ or so many milliseconds of silence, and `host-played-at-most <ms>` is for a
 device that should have stopped. `beep.app` plays the tones. An emulated
 machine on a busy computer does not play without a gap, so one of ten pieces of
 50 ms may be without the tone: that a real one plays without gaps is not tested
-by any of this. To hear something oneself there is section 5. The songs for
+by any of this. With four processors QEMU has a thread for each, and where the
+computer has none left for one of them there are gaps enough for a scenario to
+fail (the log then says how often the sound ran dry). If it passes with
+`option qemu -accel tcg,thread=single`, which lets the four take turns in one
+thread, it was the computer and not the system. To hear something oneself there is section 5. The songs for
 Player are in `tests/files/sounds`, each a tone of its own, so that one can hear
 which one is played; `make.py` beside them makes them with `ffmpeg` and Pillow,
 and they are in the repository so that nobody else needs the two.
