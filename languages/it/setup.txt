@@ -88,6 +88,11 @@
 "The computer starts DuffOS first from then on." = "Da quel momento il computer avvia per primo DuffOS."
 "At every start you have {seconds} seconds to choose another system ({others})." = "A ogni avvio hai {seconds} secondi per scegliere un altro sistema ({others})."
 "At every start you have {seconds} seconds to choose another system." = "A ogni avvio hai {seconds} secondi per scegliere un altro sistema."
+"Secure Boot is on, and the files that start DuffOS are signed with the key \"{name}\"." = "Secure Boot è attivo e i file che avviano DuffOS sono firmati con la chiave \"{name}\"."
+"Secure Boot is on, and nobody has signed the files that start DuffOS: the computer refuses to start them until you turn Secure Boot off." = "Secure Boot è attivo e nessuno ha firmato i file che avviano DuffOS: il computer si rifiuta di avviarli finché non disattivi Secure Boot."
+"Secure Boot is on: the computer starts this DuffOS only if it is signed with a key that the firmware knows." = "Secure Boot è attivo: il computer avvia questo DuffOS solo se è firmato con una chiave che il firmware conosce."
+"Secure Boot is off. If you turn it on, DuffOS starts only if the firmware knows the certificate \"{name}\"." = "Secure Boot è disattivato. Se lo attivi, DuffOS si avvia solo se il firmware conosce il certificato \"{name}\"."
+"Secure Boot has to stay off, because nobody has signed the files that start DuffOS." = "Secure Boot deve restare disattivato, perché nessuno ha firmato i file che avviano DuffOS."
 "Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there." = "Adesso Windows non deve essere sospeso. Se hai spento il computer da Windows, avvialo ancora una volta e scegli Riavvia il sistema."
 "Have the recovery key of BitLocker at hand: when another system starts first, Windows can ask for it." = "Tieni a portata di mano la chiave di ripristino di BitLocker: quando un altro sistema si avvia per primo, Windows può chiederla."
 

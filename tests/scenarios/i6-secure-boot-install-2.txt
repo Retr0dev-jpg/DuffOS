@@ -1,0 +1,18 @@
+# Beside Windows with Secure Boot, part 2 of 2: the medium is gone, and the firmware starts
+# what was installed.
+option secure-boot
+option media target
+option target-disk 1500 windows
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Showing the choices: they are shown at every start" 240
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

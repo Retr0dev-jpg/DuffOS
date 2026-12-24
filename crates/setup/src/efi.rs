@@ -13,6 +13,7 @@ use core::fmt;
 
 use duffos_boot::record::Record;
 pub use duffos_boot::volume::WithoutEntry;
+use duffos_boot::signature::{self, Signer};
 use duffos_boot::volume::{self, BOOT_MANAGER, ProgramError, WITHOUT_ENTRY};
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use duffos_fs::fat32::{Clock, Fat32};
@@ -22,7 +23,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::{SUMS_FILE, Sha256, Sums};
 
 use crate::device::Untouched;
-use crate::source::{KERNEL_FILE, MANAGER_FILE, Source, version_file};
+use crate::source::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, Source, version_file};
 use crate::words::{ContentName, Size};
 
 /// The least room an EFI partition of another system must have: for three
@@ -203,6 +204,9 @@ pub struct BootFiles {
     version: String,
     kernel: Vec<u8>,
     manager: Vec<u8>,
+    /// The certificate of whoever has signed them for Secure Boot. It goes beside them for
+    /// the setup of the firmware, which nothing else here can show it to.
+    certificate: Option<Vec<u8>>,
 }
 
 /// Why the boot files of a version were not read. All have the path of the file.
@@ -242,10 +246,10 @@ impl BootFiles {
             Err(FsError::NotFound) => None,
             Err(error) => return Err(NoBootFiles::File(list, error)),
         };
-        let mut program = |name: &str| {
+        let mut file = |name: &str, begins_with: &[u8]| {
             let path = version_file(version, name);
             match whole(source, &path) {
-                Ok(contents) if !contents.starts_with(PROGRAM) => Err(NoBootFiles::NoProgram(path)),
+                Ok(contents) if !contents.starts_with(begins_with) => Err(NoBootFiles::NoProgram(path)),
                 Ok(contents) if sums.as_ref().is_some_and(|sums| sums.of(name) != Some(&Sha256::of(&contents))) => {
                     Err(NoBootFiles::Damaged(path))
                 }
@@ -253,11 +257,32 @@ impl BootFiles {
                 Err(error) => Err(NoBootFiles::File(path, error)),
             }
         };
-        Ok(Self {
-            version: version.into(),
-            kernel: program(KERNEL_FILE)?,
-            manager: program(MANAGER_FILE)?,
-        })
+        let kernel = file(KERNEL_FILE, PROGRAM)?;
+        let manager = file(MANAGER_FILE, PROGRAM)?;
+        let certificate = match file(CERTIFICATE_FILE, &[]) {
+            Ok(certificate) => Some(certificate),
+            // Nobody has signed them, unless the list says otherwise.
+            Err(NoBootFiles::File(_, FsError::NotFound)) if sums.as_ref().is_none_or(|sums| sums.of(CERTIFICATE_FILE).is_none()) => None,
+            Err(why) => return Err(why),
+        };
+        Ok(Self { version: version.into(), kernel, manager, certificate })
+    }
+
+    /// Whose key both programs are signed with for Secure Boot, by the name in the
+    /// certificate. `None` if one of them is not signed, or if two people have signed them:
+    /// then a firmware that starts the one may refuse the other.
+    pub fn signer(&self) -> Option<String> {
+        let by = |program: &[u8]| -> Option<Signer> {
+            let read = |at: u64, into: &mut [u8]| -> Result<usize, FsError> {
+                let rest = usize::try_from(at).ok().and_then(|at| program.get(at..)).unwrap_or_default();
+                let count = rest.len().min(into.len());
+                into[..count].copy_from_slice(&rest[..count]);
+                Ok(count)
+            };
+            signature::signer(read).ok()?
+        };
+        let (kernel, manager) = (by(&self.kernel)?, by(&self.manager)?);
+        (kernel.certificate == manager.certificate).then(|| kernel.name.unwrap_or_else(|| "?".into()))
     }
 
     pub fn version(&self) -> &str {
@@ -267,7 +292,7 @@ impl BootFiles {
     /// Bytes they take on the EFI partition. The boot manager can be there
     /// twice.
     pub(crate) fn bytes(&self) -> u64 {
-        (self.kernel.len() + 2 * self.manager.len()) as u64
+        (self.kernel.len() + 2 * self.manager.len() + self.certificate.as_ref().map_or(0, Vec::len)) as u64
     }
 }
 
@@ -337,6 +362,14 @@ pub fn write_boot_files(volume: &mut dyn FileSystem, files: &BootFiles, record: 
         if volume::read_record(volume).as_ref() != Ok(record) {
             return Err(BootError::Differs);
         }
+    }
+    match &files.certificate {
+        Some(certificate) => volume::write_program(volume, signature::CERTIFICATE, certificate)?,
+        // One that is there belongs to files that are being replaced.
+        None => match volume.remove(signature::CERTIFICATE) {
+            Ok(()) | Err(FsError::NotFound) => {}
+            Err(error) => return Err(error.into()),
+        },
     }
     volume::write_program(volume, BOOT_MANAGER, &files.manager)?;
     if volume::without_entry(volume)? != WithoutEntry::Another {

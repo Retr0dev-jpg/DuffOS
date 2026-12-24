@@ -1,0 +1,27 @@
+# Secure Boot with an installed DuffOS, part 3 of 3: the same update, signed with the key
+# that the firmware knows. It proves itself, and because its boot manager is signed with the
+# key of the kernel that runs, it takes the place of the older one. The computer starts with
+# it once more.
+option secure-boot
+option media target
+option target-disk 600 setup
+option boot-files update test-mirror,start-windows
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 240
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "[  OK  ] Put the boot manager of version {n:new} in its place (disk 0, partition 1)" 20
+line "reboot"
+wait-serial "DuffOS boot manager {n:new}" 240
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "The firmware refused"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -9,6 +9,7 @@
 use std::fs;
 use std::path::Path;
 
+use duffos_boot::secure::SecureBoot;
 use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, Timestamp, VolumeKind};
@@ -70,7 +71,7 @@ fn install_from(medium: &Path, file: &Path, index: usize, sector_bytes: u32, bes
         Some(&run) if beside_windows => Way::Beside(run),
         _ => Way::Erase,
     };
-    let wish = Wish { way, kind: VolumeKind::Fat32, swap: None, others: &[], in_use: &[] };
+    let wish = Wish { way, kind: VolumeKind::Fat32, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered };
     let plan = plan(&view, &wish, Some(&load), &volumes).map_err(|why| english(&why))?;
 
     // No two disks have the same identifiers, and every run makes the same ones.

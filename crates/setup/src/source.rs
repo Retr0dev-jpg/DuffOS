@@ -98,7 +98,8 @@ pub const MANAGER_FILE: &str = "bootmgr.efi";
 pub const CERTIFICATE_FILE: &str = "duffos.cer";
 
 /// The path of a file that belongs to a version of the system: [`KERNEL_FILE`],
-/// [`MANAGER_FILE`], or the list of their sums, `duffos_pack::SUMS_FILE`.
+/// [`MANAGER_FILE`], [`CERTIFICATE_FILE`], or the list of their sums,
+/// `duffos_pack::SUMS_FILE`.
 pub fn version_file(version: &str, name: &str) -> String {
     [VERSIONS, "/", version, "/", name].concat()
 }
@@ -239,6 +240,8 @@ pub struct Load {
     pub largest: (String, u64),
     /// Bytes of the files that start it.
     pub boot: u64,
+    /// Whose key these are signed with for Secure Boot, if it is one for all of them.
+    pub signer: Option<String>,
 }
 
 impl Load {
@@ -287,6 +290,7 @@ pub fn survey(source: &mut dyn Source, version: &str, along: bool) -> Result<Loa
         bytes: 0,
         largest: (String::new(), 0),
         boot: boot.bytes(),
+        signer: boot.signer(),
     };
     for item in items {
         if item.is_dir {

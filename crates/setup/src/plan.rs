@@ -6,6 +6,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_boot::record::{Record, WAIT_BESIDE_OTHERS};
+use duffos_boot::secure::SecureBoot;
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_fs::gpt::Guid;
 use duffos_fs::probe::Content;
@@ -52,6 +53,8 @@ pub struct Wish<'a> {
     pub others: &'a [DiskView],
     /// The parts of this disk that are in use: volumes that are mounted.
     pub in_use: &'a [Run],
+    /// Whether the firmware of the computer asks for signatures.
+    pub secure_boot: SecureBoot,
 }
 
 impl Wish<'_> {
@@ -237,6 +240,24 @@ pub struct Plan {
     /// Whether Windows has encrypted something that is there afterwards, on this
     /// disk or on another one.
     has_bitlocker: bool,
+    /// Whether the firmware asks for signatures, and who has signed the boot files.
+    secure_boot: SecureBoot,
+    signed: Signed,
+}
+
+/// Whose signature for Secure Boot the boot files have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Signed {
+    Nobodys,
+    Of(String),
+    /// They come from the volume that is repaired, and nobody has looked at them yet.
+    Unread,
+}
+
+impl Signed {
+    fn of(load: &Load) -> Self {
+        load.signer.clone().map_or(Signed::Nobodys, Signed::Of)
+    }
 }
 
 /// Why a second EFI partition is made.
@@ -331,6 +352,8 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         neighbours: Vec::new(),
         local_clock: wish.others.iter().any(DiskView::has_windows),
         has_bitlocker: wish.others.iter().any(DiskView::has_bitlocker),
+        secure_boot: wish.secure_boot,
+        signed: Signed::of(load),
     };
     let (room, least_root) = match wish.way {
         Way::Beside(run) => {
@@ -589,6 +612,7 @@ impl Plan {
             });
         }
         words.push(said!("The computer starts DuffOS first from then on."));
+        words.extend(self.say_secure_boot());
         if self.wait() > 0 {
             let seconds = Plain(self.wait());
             words.push(match joined(self.neighbours.iter().map(|system| Said::of(system)).collect()) {
@@ -613,6 +637,32 @@ impl Plan {
             ));
         }
         words
+    }
+
+    /// What Secure Boot means for the system that is installed. Nothing where the
+    /// firmware does not have it.
+    fn say_secure_boot(&self) -> Option<Said> {
+        Some(match (self.secure_boot, &self.signed) {
+            (SecureBoot::NotOffered, _) => return None,
+            (SecureBoot::On, Signed::Of(name)) => said!(
+                "Secure Boot is on, and the files that start DuffOS are signed with the key \"{name}\".",
+                name = Plain(name)
+            ),
+            (SecureBoot::On, Signed::Nobodys) => said!(
+                "Secure Boot is on, and nobody has signed the files that start DuffOS: the computer refuses to start them until you turn Secure Boot off."
+            ),
+            (SecureBoot::On, Signed::Unread) => said!(
+                "Secure Boot is on: the computer starts this DuffOS only if it is signed with a key that the firmware knows."
+            ),
+            (SecureBoot::Off | SecureBoot::SetupMode, Signed::Of(name)) => said!(
+                "Secure Boot is off. If you turn it on, DuffOS starts only if the firmware knows the certificate \"{name}\".",
+                name = Plain(name)
+            ),
+            (SecureBoot::Off | SecureBoot::SetupMode, Signed::Nobodys) => {
+                said!("Secure Boot has to stay off, because nobody has signed the files that start DuffOS.")
+            }
+            (SecureBoot::Off | SecureBoot::SetupMode, Signed::Unread) => return None,
+        })
     }
 
     /// Where the boot files go, and what becomes of those that are there.
@@ -708,6 +758,8 @@ fn repair(
         neighbours: systems_of(view.parts.iter().filter(|other| other.number != number)),
         local_clock: false,
         has_bitlocker: wish.others.iter().chain([view]).any(DiskView::has_bitlocker),
+        secure_boot: wish.secure_boot,
+        signed: load.filter(|_| mend != Mend::BootOnly).map_or(Signed::Unread, Signed::of),
     };
     let efi = |at_last| choose_efi(view, wish, Some(id), load.map_or(0, |load| load.boot), at_last, is_in_use);
     let sectors = efi_partition_bytes(view.sector_bytes) / 512;

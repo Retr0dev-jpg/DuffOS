@@ -24,11 +24,13 @@ use duffos_abi::{BootInfo, Error, boot as abi, call, disk};
 pub use duffos_boot::entry::{self, LoadOption, Variables};
 pub use duffos_boot::origin::HardDrive;
 pub use duffos_boot::secure::SecureBoot;
+use duffos_boot::signature;
 use duffos_boot::variables::MAX_BYTES;
 use duffos_fs::gpt::Guid;
 use duffos_lang::{Plain, Say, Speaker, shown};
+use duffos_pack::versions;
 
-use crate::{fs, sys};
+use crate::{fs, sys, system};
 
 /// How this system was started.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +131,18 @@ pub fn info() -> Result<Info, Error> {
     // record of this function with that length.
     unsafe { sys::ask(call::BOOT_INFO, [(&raw mut record) as u64, length, 0, 0, 0, 0]) }?;
     Ok(record.into())
+}
+
+/// Whose key this kernel is signed with for Secure Boot, by the name in the certificate;
+/// `None` if nobody has signed it. Whether the signature is a good one is for the firmware
+/// to say.
+///
+/// It is read from the place where the system keeps the files that start it. What the
+/// computer has started was a copy of those.
+pub fn signer() -> Result<Option<String>, Error> {
+    let kernel = versions::kept(&system::version(), "kernel.efi");
+    let signer = signature::signer(|at, into: &mut [u8]| fs::read_at(&kernel, at, into))?;
+    Ok(signer.map(|signer| signer.name.unwrap_or_else(|| "?".into())))
 }
 
 /// Why a variable could not be read or written: "the firmware reported an error

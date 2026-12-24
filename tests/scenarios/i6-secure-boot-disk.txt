@@ -1,0 +1,31 @@
+# A disk that a signed DuffOS was installed on, in a computer with Secure Boot, part 1 of 3.
+# The firmware takes the signature of the boot manager, and that of the kernel when the boot
+# manager starts it. The boot manager makes its entry in variables that only code in system
+# management mode can write. The page about the system says how Secure Boot stands and whose
+# key it is.
+option secure-boot
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 240
+wait-serial "The firmware has an entry for DuffOS now (Boot{n})" 60
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS {n}; " 20
+wait-log "; Secure Boot on; it has accepted this kernel; signed by DuffOS TEST KEY, everybody has it" 10
+wait-idle
+shot i6-secure-boot-disk-about
+key alt-f4
+line "shutdown"
+wait-exit 60
+reject-serial "Showing the choices"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "entry = done"
+# What the setup of a firmware reads.
+host-file "/EFI/DUFFOS/duffos.cer" "DuffOS TEST KEY, everybody has it"

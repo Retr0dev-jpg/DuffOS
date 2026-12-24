@@ -7,6 +7,7 @@ use std::io::{Read, Write};
 use std::rc::Rc;
 
 use duffos_boot::entry::{self, LoadOption, Variables};
+use duffos_boot::secure::SecureBoot;
 use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{self, Fat32};
@@ -461,7 +462,7 @@ pub fn look_at(disk: &Contents) -> DiskView {
 }
 
 pub fn wish(way: Way) -> Wish<'static> {
-    Wish { way, kind: VolumeKind::Fat32, swap: None, others: &[], in_use: &[] }
+    Wish { way, kind: VolumeKind::Fat32, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered }
 }
 
 /// The plan that puts DuffOS into the largest free piece.
