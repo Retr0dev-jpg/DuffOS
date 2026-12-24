@@ -123,11 +123,11 @@ pub fn open(number: usize) -> Option<DiskRef> {
 /// [`BlockError::Removed`] from now on, also one that is under way.
 ///
 /// This does not wait for the disk, so the task that looks after the USB ports
-/// can call it while a request hangs because of the very stick that is gone.
-pub fn mark_gone(number: usize) {
-    if let Some(disk) = open(number) {
-        disk.slot.gone.store(true, Ordering::Release);
-    }
+/// can call it while a request hangs because of the very stick that is gone. The
+/// result is whether that is news: a disk that was stopped for it ([`take_out`])
+/// counts as gone already.
+pub fn mark_gone(number: usize) -> bool {
+    open(number).is_some_and(|disk| !disk.slot.gone.swap(true, Ordering::AcqRel))
 }
 
 /// Takes a disk out of the list, to be stopped and dropped by the caller.

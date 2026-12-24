@@ -162,8 +162,10 @@ impl Function for Storage {
     }
 
     fn removed(&mut self, _device: &DeviceInfo) {
-        if let Some(number) = self.disk {
-            disk::mark_gone(number);
+        // Nothing is lost with one that was stopped before it was pulled out.
+        if let Some(number) = self.disk
+            && disk::mark_gone(number)
+        {
             log_warn!("Disk {number} — its USB device was removed; what was not written to it yet is lost");
         }
     }

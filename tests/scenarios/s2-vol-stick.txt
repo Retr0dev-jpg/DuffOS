@@ -114,6 +114,9 @@ wait-serial "[  OK  ] Disk 1 can be taken out (write cache flushed, stopped)" 20
 wait-serial "shell| Data can be taken out now." 20
 wait-serial "shell| ls: /Volumes: no such file or folder" 20
 wait-serial "    /\nshell? /> " 20
+# Now it is pulled out, and nobody says that something may be lost.
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
 line "shutdown"
 wait-serial "[  OK  ] Stopped background sync of the other volumes ({n} syncs since boot, {n} of them marked one clean)" 60
 wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
