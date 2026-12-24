@@ -4520,11 +4520,11 @@ volume do something now, the loudspeaker has its sign beside the clock as well,
 and Player plays music. A new version of the system brings its own programs, and
 if it does not get to the desktop, the computer goes back to the one before,
 with the programs of that one, and says so. **Nobody can install or fetch one
-yet**: so far the scenarios put it on the disk. And when the memory of the kernel
-runs out, one program is ended and named, where the whole system stopped before.
-All of it speaks Italian. **Not one laptop has run it**: every battery, every fan
-and every screen that was dimmed so far is a table that was written for the
-tests.
+yet**: so far the scenarios put it on the disk. And when the memory of the
+kernel runs out, one program is ended and named, where the whole system stopped
+before. All of it speaks Italian. **Not one laptop has run it**: every battery,
+every fan and every screen that was dimmed so far is a table that was written
+for the tests.
 
 The version is still 0.6.0. It becomes 0.7.0 at the end of the phase.
 
@@ -7122,8 +7122,8 @@ branches, each step was reviewed, and what the reviews found is below.
 
 * **The kernel looks after what the tables of the firmware know of a laptop**:
   batteries, however many there are, the plug, the zones that have a
-  temperature, the fans and the brightness of the screen. The task `power`, which
-  was there for the button, reads them every 30 seconds, at once when the
+  temperature, the fans and the brightness of the screen. The task `power`,
+  which was there for the button, reads them every 30 seconds, at once when the
   firmware says that something has changed, and every second at the very end.
   Everybody else gets a copy and never waits for the firmware.
 * **A battery at its end shuts the computer down before the power goes.** At
@@ -7184,9 +7184,9 @@ branches, each step was reviewed, and what the reviews found is below.
   second later and there again after the next start.
 * **Settings has a page Sound** with the same, and a test: a tone at the left,
   then one at the right.
-* **Player plays WAV, FLAC, MP3 and Ogg Vorbis**: the files of a folder one after
-  the other and without a gap, with title, artist, album and cover, a knob for
-  the place in the song, a volume of its own, and the whole list or one song
+* **Player plays WAV, FLAC, MP3 and Ogg Vorbis**: the files of a folder one
+  after the other and without a gap, with title, artist, album and cover, a knob
+  for the place in the song, a volume of its own, and the whole list or one song
   again. A double click on such a file opens it. A file that is damaged is
   played as far as it goes, and one that cannot be played has a sentence that
   says why.
@@ -7218,11 +7218,11 @@ branches, each step was reviewed, and what the reviews found is below.
 
 **The runner** puts a whole version on a disk as an update does (`option
 boot-files update`, `version`, `update-without-programs`), types numbers it has
-seen before (`{n:<name>}`), hears on which side a tone was (`host-sound ... left`),
-and presses the keys for the brightness on a keyboard of the USB lab. **Test
-builds** have the commands `crash memory back`, `end`, `refuse` and `trial`,
-`crash update <version>`, and `crash event ... in <seconds>`; `faults.app` has a
-mode more, `hold`, and so 43.
+seen before (`{n:<name>}`), hears on which side a tone was
+(`host-sound ... left`), and presses the keys for the brightness on a keyboard
+of the USB lab. **Test builds** have the commands `crash memory back`, `end`,
+`refuse` and `trial`, `crash update <version>`, and
+`crash event ... in <seconds>`; `faults.app` has a mode more, `hold`, and so 43.
 
 **The contract**: 112 calls are answered, three more than before, for the
 battery and the brightness; two records are new, `PowerInfo` and `BatteryInfo`,
@@ -7237,23 +7237,23 @@ and the three `version.txt` on a system that was installed.
 
 **Scenarios**: 477, of which 25 are new. 42 older ones were changed: most of
 them because Player is one line more in the Menu and one file more in
-`/System/Apps`; three because Settings has two pages more; four because an update
-brings its programs now; two because the system may have tasks of its own; two
-because the registry and the list of the commands are longer; and four that had
-waited for the wrong thing or measured too closely.
+`/System/Apps`; three because Settings has two pages more; four because an
+update brings its programs now; two because the system may have tasks of its
+own; two because the registry and the list of the commands are longer; and four
+that had waited for the wrong thing or measured too closely.
 
 ## Decisions that depart from the plan (phase 7, wave 5, first part)
 
 * **Wave 5 began before wave 4 was whole.** The installer needs more time than
   the rest, and what hangs on nothing else came first.
 * **What the battery, the plug and the heat mean is a crate**, `crates/power`,
-  and not a part of the kernel: the sign, the page, the prompt and the kernel say
-  the same words about the same numbers. How long the battery lasts is not said
-  in the first minute after the plug was moved, because the computers say
+  and not a part of the kernel: the sign, the page, the prompt and the kernel
+  say the same words about the same numbers. How long the battery lasts is not
+  said in the first minute after the plug was moved, because the computers say
   anything until then.
 * **A key for the brightness is one level, and the firmware is not told to leave
-  the keys alone** (`_DOS`): the plan does not name it. If a real laptop goes two
-  levels at one press, that is the first thing to look at.
+  the keys alone** (`_DOS`): the plan does not name it. If a real laptop goes
+  two levels at one press, that is the first thing to look at.
 * **There is no word "Sleep" anywhere yet**, neither in the Menu nor on the page
   Power nor for the lid: it comes with 6.14. The page has no block for the speed
   of the processor either (6.12).
@@ -7332,10 +7332,10 @@ Of the new code, found by its review or by the runs:
   the wrong one was kept**: the broken one, and what had worked was removed. A
   repair took the version that ran last for the one that is installed. A trial
   whose programs did not say whose they are counted as a good one.
-* **A song was never played**, if an order that came to nothing had called off its
-  opening; the same file twice in the list went round for ever; and an Ogg that
-  lies about its length ended the program when the knob was moved. A sound with
-  a rate that nobody can play was played at another one.
+* **A song was never played**, if an order that came to nothing had called off
+  its opening; the same file twice in the list went round for ever; and an Ogg
+  that lies about its length ended the program when the knob was moved. A sound
+  with a rate that nobody can play was played at another one.
 * **A volume that was changed in the taskbar was lost** if Settings changed
   something else of the sound in the same half second. And the key for silence
   worked once only on a laptop that never says that it was let go, as some do.
@@ -7391,9 +7391,9 @@ Run along the way, on the parts, and not again on the merged source:
   After the review 58 with one and 38 with four: all passed.
 * **The power, cut at every write of the first start of an update**: 114 starts
   from as many disks, all of them good ones, 76 with the version before and 38
-  with the new one; and 38 more for the boot manager. That was before the review,
-  and shows only what a disk does that keeps to the order. The orders it need
-  not keep to are in the tests of the build machine, for FAT32 and DuffFS.
+  with the new one; and 38 more for the boot manager. That was before the
+  review, and shows only what a disk does that keeps to the order. The orders it
+  need not keep to are in the tests of the build machine, for FAT32 and DuffFS.
 * **Sound and Player**: 52 scenarios with one processor and 79 with four. Two
   failed once each with four, because a song was not heard for as long as they
   want it on a busy computer; it plays longer in them now. After the review the

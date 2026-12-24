@@ -764,9 +764,10 @@ snap to the edges of the screen*. The keys always do it.
 * **Menu**, at the left end (or the Windows key, pressed and let go alone, or
   Ctrl+Esc): opens the programs (Notepad, File Explorer, Command Prompt,
   Calculator and Player, then the programs that were installed, then Settings,
-  Task Manager and Registry Editor), and restarts or shuts down the computer. While
-  it is open it stays as it is when a setting changes that it does not show; it
-  closes when what it lists changes, such as its programs or the language.
+  Task Manager and Registry Editor), and restarts or shuts down the computer.
+  While it is open it stays as it is when a setting changes that it does not
+  show; it closes when what it lists changes, such as its programs or the
+  language.
 * One button per program that is open. While the program has one window,
   a click brings that window to the front; a click on the button of the
   window that already is in front puts it away, and another click brings
@@ -825,14 +826,14 @@ closes with Escape or a click anywhere else:
 
 The keys for louder, softer and silent, on a keyboard that has them, work in
 every program, and go on while they are held. The volume shows for two seconds
-then, and a short tick lets one hear it. Louder ends the silence too; softer does
-not. Headphones have a volume of their own, because they are at the ear. What is
-plugged in is used by itself until somebody chooses something else, and what was
-chosen is used whenever it is there. All of that is there again after the next
-start.
+then, and a short tick lets one hear it. Louder ends the silence too; softer
+does not. Headphones have a volume of their own, because they are at the ear.
+What is plugged in is used by itself until somebody chooses something else, and
+what was chosen is used whenever it is there. All of that is there again after
+the next start.
 
-The keys for music (play and pause, the next one, the one before, stop) go to the
-program that has played something last, whichever window is in front.
+The keys for music (play and pause, the next one, the one before, stop) go to
+the program that has played something last, whichever window is in front.
 
 **Notifications.** What the system or a program has to tell while the user
 is busy with something else comes up in a panel at the lower right, with the
@@ -1139,8 +1140,8 @@ and too much heat: see the next section.
 
 **The battery, the brightness and the heat**
 
-On a laptop the taskbar has the sign of the battery, the page *Power* of Settings
-says all there is to know about it, and so does the command `power`:
+On a laptop the taskbar has the sign of the battery, the page *Power* of
+Settings says all there is to know about it, and so does the command `power`:
 
 ```
 /> power
@@ -1169,9 +1170,9 @@ answer. Fans that are the system's to switch are switched on and off; most
 computers do that by themselves, and those are left alone.
 
 **The brightness of the screen** goes with the keys for it, on the page *Power*,
-and with `power /brightness 60`, and is the same after the next start. It goes in
-the steps the firmware offers. It is offered on computers that have a battery or
-a lid, and only if the firmware has a program for it; if the screen does not
+and with `power /brightness 60`, and is the same after the next start. It goes
+in the steps the firmware offers. It is offered on computers that have a battery
+or a lid, and only if the firmware has a program for it; if the screen does not
 follow twice, it is not offered any more until the next start. The darkest step
 can be black on some screens: the key for more light, or the command, brings the
 picture back.
@@ -1429,11 +1430,11 @@ Closing its window ends the music.
 
 A file that cannot be played has a sign in the list and a sentence that says
 why, and is passed over in the middle of others. One that was cut off is played
-as far as it goes. On a computer without a device for sound the time goes on, and
-Player says that nobody hears it.
+as far as it goes. On a computer without a device for sound the time goes on,
+and Player says that nobody hears it.
 
-What it does not do: `.m4a`, `.aac`, `.wma` and `.opus`; lists that are kept in a
-file; changing what a file says about itself; an equalizer. It has one window,
+What it does not do: `.m4a`, `.aac`, `.wma` and `.opus`; lists that are kept in
+a file; changing what a file says about itself; an equalizer. It has one window,
 and it does not keep a computer awake, which nothing sends to sleep yet.
 `/docs/player.txt` has its keys.
 
@@ -1652,15 +1653,15 @@ goes first, and the program whose window is in front goes before the others.
 starts. It holds until the program ends.
 
 **When memory runs out.** Programs do not get the last part of the memory: one
-that asks for more is told that there is none, and says so or ends. If the system
-itself has used up half of what is kept back for it, it ends a program, and
-another one if that was not enough. A notice says which: "Notepad was ended
+that asks for more is told that there is none, and says so or ends. If the
+system itself has used up half of what is kept back for it, it ends a program,
+and another one if that was not enough. A notice says which: "Notepad was ended
 because the memory of the computer ran out". The one that is chosen is the one
 whose end costs the least: one that is not of the system before one that is, one
 without unsaved work before one that has some, one that is behind before the one
 in front, and a large one before a small one. **The program is not asked, and
-what is not saved in it is lost**; the Desktop is left alone. The computer has no
-swap file, so memory is all there is.
+what is not saved in it is lost**; the Desktop is left alone. The computer has
+no swap file, so memory is all there is.
 
 **Registry Editor**
 
@@ -1941,17 +1942,17 @@ and a few files to try things on; `/Home/.profile`, which is not there until
 somebody writes it, is for the Command Prompt. `/readme.txt` and the texts in
 `/docs` (`desktop.txt`, `notepad.txt`, `explorer.txt`, `archive.txt`,
 `pictures.txt`, `player.txt`, `pdf.txt`, `calculator.txt`, `shell.txt`,
-`programs.txt`, `network.txt`) describe the system from the inside, and `/samples` has files
-for the commands of the Command Prompt, seven programs and the two packages.
-`/System/Apps` holds the programs of the system, `/System/Registry` the
-registry, `/System/Fonts` the font in four sizes with its licence,
-`/System/Languages` the texts of the other languages, `/System/Certificates`
-the certificates of this computer (see [The network](#the-network)),
-`/System/Versions` the kernel and the boot manager of this version, with their
-sums (and, on a disk that DuffOS is installed on, whole versions that are not in
-use, see [Starting an installed system](#starting-an-installed-system)),
-`/System/Logs` the log of this start and of
-the two before it and the reports of a system that has failed (see [The
+`programs.txt`, `network.txt`) describe the system from the inside, and
+`/samples` has files for the commands of the Command Prompt, seven programs and
+the two packages. `/System/Apps` holds the programs of the system,
+`/System/Registry` the registry, `/System/Fonts` the font in four sizes with its
+licence, `/System/Languages` the texts of the other languages,
+`/System/Certificates` the certificates of this computer (see [The
+network](#the-network)), `/System/Versions` the kernel and the boot manager of
+this version, with their sums (and, on a disk that DuffOS is installed on, whole
+versions that are not in use, see [Starting an installed
+system](#starting-an-installed-system)), `/System/Logs` the log of this start
+and of the two before it and the reports of a system that has failed (see [The
 log](#the-log)), and `/Apps` (once something was installed) a folder for each
 installed program. A program may change files anywhere but under `/System` and
 `/Apps`, by whatever name: on FAT32 a folder can have a short one beside its
@@ -2037,10 +2038,10 @@ does nothing any more.
 * **Each version has its own programs**, texts and fonts, and they change places
   with it. Those of the version that runs are in `/System/Apps`,
   `/System/Languages` and `/System/Fonts`, where a file `version.txt` says whose
-  they are; those of the other one lie in `/System/Versions/<version>`, beside its
-  kernel and its boot manager. The kernel moves its own ones into place before it
-  reads anything from there. If the power goes in the middle of that, the next
-  start puts it right, whichever version it is.
+  they are; those of the other one lie in `/System/Versions/<version>`, beside
+  its kernel and its boot manager. The kernel moves its own ones into place
+  before it reads anything from there. If the power goes in the middle of that,
+  the next start puts it right, whichever version it is.
 * **A new version has one try.** It counts as good when the desktop has been
   there for ten seconds, or when the computer is shut down in an orderly way
   before that. If it panics, the report is shown and saved as always, the
@@ -2050,15 +2051,16 @@ does nothing any more.
   had its try as well: the record says *tried* before the kernel is loaded. One
   that does not find its own programs goes back at once.
 * **The user is told.** After a good start a notice says "DuffOS 0.8.0 is used
-  from now on", and that the version before can be started with F8; after a start
-  that went wrong, "DuffOS 0.8.0 did not get to the desktop. The computer went
-  back to DuffOS 0.7.0." The page *About* of Settings names both versions
+  from now on", and that the version before can be started with F8; after a
+  start that went wrong, "DuffOS 0.8.0 did not get to the desktop. The computer
+  went back to DuffOS 0.7.0." The page *About* of Settings names both versions
   afterwards.
 * **What nobody needs any more goes** after a good start: the kernels and the
   versions but for the one that is used and the one before it, and one that has
-  failed. The boot manager of the new version takes the place of the old one. The
-  copy of it with which a disk starts anywhere (`\EFI\BOOT\BOOTX64.EFI`) follows
-  one start later, when the new one has shown that it can start this computer.
+  failed. The boot manager of the new version takes the place of the old one.
+  The copy of it with which a disk starts anywhere (`\EFI\BOOT\BOOTX64.EFI`)
+  follows one start later, when the new one has shown that it can start this
+  computer.
 * **Two starts in a row that do not get to the desktop** bring up the list of
   the choices with a sentence that says so, and with *Safe mode* marked.
 * **F8 or the space bar**, held or pressed during the first half second, brings
@@ -2071,18 +2073,18 @@ does nothing any more.
 * It speaks the language that is chosen in Settings, and takes a damaged boot
   record, or a disk that cannot be written, for no reason not to start.
 
-**What there is no way back from.** One can go back to the version before, and to
-no other. What belongs to no version stays as the newer one has left it: the
+**What there is no way back from.** One can go back to the version before, and
+to no other. What belongs to no version stays as the newer one has left it: the
 registry, the files in `/Home`, the programs that were installed, and the
 certificates. A version that cannot read the volume is not offered, and before
 0.7.0 none can read DuffFS. If somebody has taken the programs of a version away
 that has proved itself, it runs with those that are there, and a notice says so.
 
 What is not there: the installer, the updates themselves (nothing fetches a
-version, checks who has made it, or puts it on the disk), a program for recovery,
-and a signature for Secure Boot. The two halves of an update that are there, how
-much room it needs and the change to it at the next start, wait for that in the
-SDK (`duffos_sdk::update`), and only a test build calls them.
+version, checks who has made it, or puts it on the disk), a program for
+recovery, and a signature for Secure Boot. The two halves of an update that are
+there, how much room it needs and the change to it at the next start, wait for
+that in the SDK (`duffos_sdk::update`), and only a test build calls them.
 
 ### DuffFS
 
@@ -2328,8 +2330,8 @@ made up for the tests.
   taskbar, with the keys for it on a keyboard, and on the page *Sound* of
   Settings (see **How loud it is** in [Using DuffOS](#using-duffos)); the
   registry has it in `system/sound/`, so `reg set system/sound/volume = 35`
-  counts at once as well. What was changed is on the disk half a second after the
-  last change.
+  counts at once as well. What was changed is on the disk half a second after
+  the last change.
 * **What is plugged in is what is heard**, headphones first; then what is built
   in. When something is plugged in or pulled out the sound moves in the middle
   of a tone. Another output can be chosen, in the panel of the taskbar or in
@@ -2362,15 +2364,16 @@ Ctrl+C. Where nobody can hear it, it says that.
 an output for as many numbers a second as its sound has, writes, and waits
 while there is a third of a second still to be heard. It can stop, go on, throw
 away what waits, and ask how far it is. It has eight outputs at most, and all
-programs together thirty-two. The keys for music (play and pause, next, previous,
-stop) come to the window of the program that has opened a sound, or gone on with
-one, last.
+programs together thirty-two. The keys for music (play and pause, next,
+previous, stop) come to the window of the program that has opened a sound, or
+gone on with one, last.
 
 **What the sound of this version does not do:** record; more than two channels;
 sound over a cable to a screen (HDMI, DisplayPort) or by a digital output; a
-volume for each program in the panel of the taskbar; loudspeakers and headphones on USB; the second pair of loudspeakers that some
-laptops have, for the low tones; a codec that stays silent until it is told
-something only its maker knows.
+volume for each program in the panel of the taskbar; loudspeakers and headphones
+on USB; the second pair of loudspeakers that some laptops have, for the low
+tones; a codec that stays silent until it is told something only its maker
+knows.
 
 ## The log
 
@@ -3027,10 +3030,10 @@ responding.
   registry, the windows (their events, drawing, menus), the clipboard, what the
   mouse carries from one window to another, notifications, the network (how it
   stands, names, echo requests, and eight calls for sockets), sound, the battery
-  and the brightness, a few for the programs of the system (the list of tasks, the sizes of the screen,
-  shutting down, the log, the disks as such), and two that only a test build
-  answers. 72 of them came with version 1 of the contract. The other
-  forty are new and belong to the next version:
+  and the brightness, a few for the programs of the system (the list of tasks,
+  the sizes of the screen, shutting down, the log, the disks as such), and two
+  that only a test build answers. 72 of them came with version 1 of the
+  contract. The other forty are new and belong to the next version:
 
   | Calls | What for |
   |---|---|
@@ -3366,8 +3369,8 @@ test fails, user space stays closed and the log says why.
   (`_PRT`), what an event means and whether the lid is closed (see the next two
   entries), and at a power-off what the chipset wants to be told (`_S5`) and
   what is to be done before (`_PTS`). The devices of a laptop on its I2C bus, a
-  touchpad for example, take more than that and are to come. If the tables have no
-  `_S5`, or are not run, the kernel reads the package out of the DSDT by
+  touchpad for example, take more than that and are to come. If the tables have
+  no `_S5`, or are not run, the kernel reads the package out of the DSDT by
   pattern, the way small kernels commonly do.
 * **The events of the firmware** (`kernel/src/acpi/events.rs`, `task.rs`): the
   firmware has one interrupt for everything it reports, and registers that say
@@ -3391,15 +3394,15 @@ test fails, user space stays closed and the log says why.
   tables. One that does not answer half a second, three times, is given up,
   with a line in the log; the start does not wait for it any further.
 * **The battery, the heat and the brightness** (`kernel/src/acpi/devices/`,
-  `crates/aml/src/devices/`): found before the desktop comes, and looked after by
-  the task `power`. Batteries and the plug are read every 30 seconds, at once and
-  again after three when the firmware reports something, and every second at 3 %
-  and below; the temperatures as often as the tables want it. Whoever wants to
-  know gets a copy of what was read last and never waits for a method. A battery
-  that gives nothing of use three times in a row has a line in the log and no
-  values, and holds warnings about the others up for a minute at most; whether
-  the computer runs from its plug is believed before what a battery says of
-  itself. The brightness goes to the nearest level of `_BCL`, by `_BCM`, and
+  `crates/aml/src/devices/`): found before the desktop comes, and looked after
+  by the task `power`. Batteries and the plug are read every 30 seconds, at once
+  and again after three when the firmware reports something, and every second at
+  3 % and below; the temperatures as often as the tables want it. Whoever wants
+  to know gets a copy of what was read last and never waits for a method. A
+  battery that gives nothing of use three times in a row has a line in the log
+  and no values, and holds warnings about the others up for a minute at most;
+  whether the computer runs from its plug is believed before what a battery says
+  of itself. The brightness goes to the nearest level of `_BCL`, by `_BCM`, and
   `_BQC` is asked whether it is so; a screen that does not follow twice is left
   alone. Nothing here was ever asked of a real computer.
 * **What those programs are kept from** (`crates/kcore/src/acpi_reach.rs`). They
@@ -3452,9 +3455,10 @@ test fails, user space stays closed and the log says why.
   clusters; a volume that was not unmounted cleanly, or whose disk failed a
   request, is checked at the next boot and the clusters are given back. A file
   can be put in the place of another one in one step, so that there is no
-  moment without either. A disk may bring what waits in its cache to the medium in
-  any order, so whatever gets another name or another folder on FAT32 is flushed
-  between the new entry and the end of the old one: at no power cut are both gone.
+  moment without either. A disk may bring what waits in its cache to the medium
+  in any order, so whatever gets another name or another folder on FAT32 is
+  flushed between the new entry and the end of the old one: at no power cut are
+  both gone.
 * **What is there twice is put in order.** The partition table, the boot
   sector of a FAT32 volume and its file allocation table each have a second
   copy on the disk. Where the first one is damaged, the second is used, and
@@ -3793,10 +3797,10 @@ Physical memory:
   computer starts, or to turn it off when nothing else works), the processor
   has page tables of the firmware's own, in which its code runs and its data
   can be written.
-* What the kernel asks for in one piece of 64 KiB or more (the pixels of a window,
-  a file that a program writes in one go) has pages of its own, and they are
-  free again in the moment it is given back. The heap, where everything smaller
-  goes, keeps what it has grown by, and uses it again.
+* What the kernel asks for in one piece of 64 KiB or more (the pixels of a
+  window, a file that a program writes in one go) has pages of its own, and they
+  are free again in the moment it is given back. The heap, where everything
+  smaller goes, keeps what it has grown by, and uses it again.
 * The kernel image is about 3.6 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 456 MiB are free
   before the first program is started.
@@ -3821,12 +3825,12 @@ this happens in turn:
 2. A small one is met from the cushion, which nobody else gets anything of.
 3. If that is empty, whoever can wait does so, for up to five seconds, until the
    memory keeper has made room. It looks ten times a second whether the kernel
-   still has half of what is kept back for it, and if not, ends one program after
-   the other: first one that is ending anyway, then those that are not of the
-   system before those that are, those without unsaved work before those with
-   some, those behind before the one in front, the larger one first. It takes the
-   memory of the program away before the program is over, so that it does not
-   have to wait for anybody who may be waiting for memory himself.
+   still has half of what is kept back for it, and if not, ends one program
+   after the other: first one that is ending anyway, then those that are not of
+   the system before those that are, those without unsaved work before those
+   with some, those behind before the one in front, the larger one first. It
+   takes the memory of the program away before the program is over, so that it
+   does not have to wait for anybody who may be waiting for memory himself.
 4. Only then, or where nobody can wait and the cushion is empty, is it a panic,
    as it always was before.
 
@@ -3935,12 +3939,13 @@ in files of their own). In order, each step with its own log line:
     start may have left there; on a disk with the boot manager, whether this is
     the first start of a new version, and the programs, texts and fonts of the
     version that runs, which are put into their place if another one ran last;
-    whether the variables of the firmware may be used; the registry, with the number of branches and values it found in
-    `/System/Registry` (a settings file of 0.3 is taken over into it, and what
-    a change that was cut short left behind is cleared); then an installation
-    that was cut off is undone, if its journal is there. (On a computer whose
-    processor and firmware have no generator of random numbers, the seed of the
-    last run is read before the registry, and another one put in its place.)
+    whether the variables of the firmware may be used; the registry, with the
+    number of branches and values it found in `/System/Registry` (a settings
+    file of 0.3 is taken over into it, and what a change that was cut short left
+    behind is cleared); then an installation that was cut off is undone, if its
+    journal is there. (On a computer whose processor and firmware have no
+    generator of random numbers, the seed of the last run is read before the
+    registry, and another one put in its place.)
 13. **Network**: every adapter there is a driver for, with its address on
     the cable; the one that is used started, with the way it interrupts; the
     stack and its task, with the name of the computer and where the address
@@ -3966,8 +3971,9 @@ in files of their own). In order, each step with its own log line:
     boot console. (On a machine without a volume there is no file to start
     anything from: the Command Prompt that the kernel carries is opened
     instead, and the desktop has no icons.)
-18. **The memory keeper**, with how little memory has to be left before it ends a
-    program. Before that a start with too little memory says so and goes without.
+18. **The memory keeper**, with how little memory has to be left before it ends
+    a program. Before that a start with too little memory says so and goes
+    without.
 19. **The events of the firmware**: from here on the power button counts. The
     line says which buttons are among the events, and for how many others the
     tables have a method.
@@ -4087,8 +4093,8 @@ changed:
 (All four processors were emulated in this run, on a computer that did other
 work as well: hence the nanoseconds. What an emulated processor lacks against
 speculation, a real one mostly has. The lines about the levels, the firmware,
-its tables and its events, the memory, the battery, the guard and the report of a
-panic, and the sizes, are from later runs.)
+its tables and its events, the memory, the battery, the guard and the report of
+a panic, and the sizes, are from later runs.)
 
 This is what the log says about sound in QEMU, with a controller for Intel HD
 Audio and one codec; the codec of a real computer has a line for each
@@ -4154,8 +4160,8 @@ reason. A change to the registry outside the programs' own branches is a line
 (`Changed registry (system/desktop/colour = Sage; saved to
 /System/Registry/system.txt)`), and so is a change of the Menu (`Changed the
 programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator,
-Player, Settings, Task Manager, Registry Editor, Clock)`), an installation (`Installed
-Clock 2.0.0 in /Apps/Clock (from
+Player, Settings, Task Manager, Registry Editor,
+Clock)`), an installation (`Installed Clock 2.0.0 in /Apps/Clock (from
 /samples/clock-2.0.0.duff)`), a removal (`Uninstalled Clock 2.1.0
 (/Apps/Clock)`), a program that was ended from the Task Manager, and one that
 the system ended for what it did:
@@ -4235,9 +4241,9 @@ without anybody. It undoes the boot in reverse, with a log line per step:
    shows a question in one of them, that one is brought to the front and the
    shutdown waits for the answer. (Once a computer can be locked: behind a lock
    nobody can be asked, so the shutdown is called off if there is such work).
-   Where the power is about to go, at 1 % of the battery or after a minute of too
-   much heat, nobody is asked, a question that is open is ended, and a restart
-   becomes a power-off;
+   Where the power is about to go, at 1 % of the battery or after a minute of
+   too much heat, nobody is asked, a question that is open is ended, and a
+   restart becomes a power-off;
 2. the programs are told to end, the one started last first, and are waited for
    (10 seconds at most; one that does not react is ended, with a `[ WARN ]`
    line), the Desktop last of them; then the program manager, user space (which
@@ -4271,8 +4277,8 @@ without anybody. It undoes the boot in reverse, with a log line per step:
    restart, the firmware) uses for something else; then the events of the
    firmware, with how many there were (one of its methods that still runs is
    waited for, two seconds at most), and how often the battery and the
-   temperatures were read, if there are any; before a power-off the tables of the
-   firmware are asked how the chipset is switched off, and told that it will
+   temperatures were read, if there are any; before a power-off the tables of
+   the firmware are asked how the chipset is switched off, and told that it will
    be; the embedded controller;
 8. the memory keeper, with how many programs it had to end; the further
    processors, which are halted; the scheduler, the timer, the
@@ -4529,7 +4535,8 @@ was asked for was taken:
   least 65525 clusters and the image should stay small.
 * **Fatal errors stay fatal.** A panic or an exception in the kernel halts
   the machine with a report instead of trying to carry on in an unknown
-  state. That includes running out of kernel memory.
+  state. Up to phase 7 that included running out of kernel memory; since the
+  first part of its fifth wave a program goes first (see below).
 
 Phase 3 (a Task Manager, one taskbar button per program, a screen size
 that follows the screen, Settings, icons on the desktop) was asked for in
@@ -5189,11 +5196,11 @@ decided in it:
 * **What can be written ahead is a library.** Seven more crates waited for
   their turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`,
   `print`), and in the folder of the programs the one that draws PDF: each
-  whole and tested before anything of the system used it. `aml`, `print` and
-  the one that draws PDF have had their turn since, and so have `archive`,
-  `calc`, `picture`, `audio` and a part of `guard` of those before. What they
-  decide about data and about strangers was easier to get right without a
-  computer around it.
+  whole and tested before anything of the system used it. `aml`, `print`,
+  `media` and the one that draws PDF have had their turn since, and so have
+  `archive`, `calc`, `picture`, `audio` and a part of `guard` of those before.
+  What they decide about data and about strangers was easier to get right
+  without a computer around it.
 
 The second part of the third wave brought threads and several windows for
 programs, safe mode with the choices of a start, the disks as such for the
@@ -5400,11 +5407,62 @@ decided in it:
 * **A link to the web is shown and not opened**, for there is no browser. The
   address can be copied.
 
+The first part of the fifth wave brought the battery, the heat and the
+brightness, versions of the system that take their programs with them, the
+volume in the taskbar, Player, and a system that ends a program instead of
+itself when memory runs out. What was decided in it:
+
+* **A battery at its end has the last word, and heat has it too.** At 3 % a
+  shutdown is a click on *Shut down*, with every question and a *Cancel*; at 1 %
+  it asks nobody, because the next thing that happens is that the power is gone.
+  Two readings have to agree before anything is said or done, and a battery that
+  gives nothing of use keeps quiet about itself and not about the others for
+  long.
+* **Nobody waits for the firmware but the one task that asks it.** What a
+  battery says can take the embedded controller a while. So everybody else gets
+  what was read last, which is half a minute old at most, and the sign, the page
+  of Settings and the prompt say the same words, out of one crate.
+* **What is shown is what the computer has.** No sign without a battery, no
+  brightness without a place for a battery or a lid, on the page *Power* no line
+  that would stay empty. And no word about sleep anywhere, until there is some.
+* **A version is everything that belongs to it, and what users have made belongs
+  to none.** The kernel of one version with the programs of another is a system
+  nobody has tried. So programs, texts and fonts change places with the kernel,
+  and certificates, the registry and what was installed do not.
+* **The kernel that runs decides whose programs are used**, before it reads any
+  of them, and not who puts a version on the disk. Whichever version starts
+  after a power cut, or because somebody chose it from the list, finds its own
+  ones.
+* **A new boot manager has to prove itself too.** The entry of the firmware
+  leads to the new one, and the copy that every firmware falls back to stays the
+  old one until the new one has started a system on this computer.
+* **The volume is in the taskbar, because it is wanted in the middle of
+  something.** The panel for the keys shows itself for two seconds and takes
+  nothing away from whoever types. Headphones have a volume of their own, so
+  that nobody gets the one of the loudspeakers into his ears.
+* **The keys for music are for who made the last sound**, and not for the window
+  in front: whoever presses *Pause* means what he hears.
+* **What a player does is a library** (`crates/player`), tested with songs whose
+  numbers say which they are; the window around it only draws and passes keys
+  on. Its second thread reads and plays, so that a slow disk stops neither the
+  music nor the window.
+* **Large pieces of the kernel's memory are pages, and small ones a heap.** A
+  heap cannot give back what has something small in it that stays; a window of 4
+  MB can be given back whole.
+* **What somebody else has said the size of can be refused, and what is small
+  cannot.** To write an answer for every line of text the kernel makes would
+  have been a system full of answers nobody has ever tried. So there is a
+  cushion for those, and a task that sees to it that the cushion is there.
+* **One program goes, chosen by what the user loses, and it is said which.** To
+  wait would be to stop: whoever could save its work first would need the memory
+  that is not there. The Task Manager and the other programs of the system go
+  last, for they are what one gets the computer back in order with.
+
 ## Dependencies
 
 The kernel has five dependencies outside this repository. Two of them, the
 font and `zeroize`, are in every program with a window as well. One more is in
-programs only, those that say `float`, and the last two rows are in single
+programs only, those that say `float`, and the last three rows are in single
 programs. HTTPS and the PDF Viewer have tables of their own further down:
 
 | Crate | Used for | Why not written here |
@@ -5416,7 +5474,8 @@ programs. HTTPS and the PDF Viewer have tables of their own further down:
 | [`smoltcp`](https://crates.io/crates/smoltcp) 0.14.0 (without default features; licence 0BSD) | the TCP/IP stack of the network: Ethernet frames, ARP, IPv4, ICMP, UDP, TCP, and its clients for DHCP and DNS | a stack that has been run against real networks for years is worth more than one written in a few weeks; see [Design decisions](#design-decisions) |
 | [`libm`](https://crates.io/crates/libm) 0.2.16 (without default features, with `arch`; licence MIT) | in programs with floating-point numbers only: sine, square root, logarithm and the other functions that `core` does not have, as `duffos_sdk::float::math` | it is of the Rust project itself, in Rust alone, and is what Rust uses where there is no C library; functions like these are right to the last bit only after years of others looking at them |
 | [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (without default features; licence MIT, Apache-2.0 or Zlib) | in Archive, by way of `crates/archive`, and in the PDF Viewer: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
-| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed; the one for JPEG is in the PDF Viewer as well | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed; all of them are in Player too, for the covers, and the one for JPEG in the PDF Viewer | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+| [`nanomp3-core`](https://crates.io/crates/nanomp3-core) 0.2.0 (MIT or Apache-2.0) | in Player, by way of `crates/media`: what is in one frame of an MP3; finding the frames, what stands before and behind them, and WAV, FLAC and Ogg Vorbis are written here | the tables and filters of MP3 are long and exactly specified; the crate has no `unsafe` in it, needs neither memory nor a system, and 5,000,000 frames of noise did not end it |
 
 All of them are `no_std`. `uefi` pulls in a few small helper crates for its
 types and no further run-time code. The boot manager has `uefi` and nothing
@@ -5435,10 +5494,10 @@ dependency of `crates/bootui` too, which asks the firmware for keys and is part
 of the kernel and of the boot manager. The font and `zeroize` are dependencies
 of `crates/gfx`, so the programs carry them too. They and the SDK have no other
 dependency outside this repository but `libm`, for the programs that ask for
-it, what archives, pictures and PDF documents take, for the programs that open
-them, and what HTTPS takes, for those that have the feature `web` (`curl` and
-`knock.app` so far): the stack and the cipher of the random numbers are in the
-kernel alone.
+it, what archives, pictures, MP3 files and PDF documents take, for the programs
+that open them, and what HTTPS takes, for those that have the feature `web`
+(`curl` and `knock.app` so far): the stack and the cipher of the random numbers
+are in the kernel alone.
 
 **HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates
 in a program that has it, all of them Rust, and none that runs a C compiler.
@@ -5480,7 +5539,7 @@ its library asks for by name:
 The fourteen fonts that a document may use without bringing them are those of
 PDFium, by Foxit, under a licence of the BSD kind.
 
-The seven crates that are written ahead (see [Workspace](#workspace)) bring
+The six crates that are written ahead (see [Workspace](#workspace)) bring
 some of their own, none of which is in the kernel or in a program for their
 sake yet. Each is pinned to one version and comes without default features:
 
@@ -5488,13 +5547,12 @@ sake yet. Each is pinned to one version and comes without default features:
 |-------|----------|----------------------|
 | [`argon2`](https://crates.io/crates/argon2) 0.6.0 and [`chacha20poly1305`](https://crates.io/crates/chacha20poly1305) 0.11.0, with [`base64ct`](https://crates.io/crates/base64ct) 1.8.3 (each MIT or Apache-2.0) and [`subtle`](https://crates.io/crates/subtle) 2.6.1 (BSD-3-Clause) | `crates/secrets`: a key made of a password (Argon2id), the key of a disk wrapped with it, the text that is kept of a password, two hashes compared in a time that does not say where they differ | a mistake in cryptography shows nowhere; these are the crates of the project RustCrypto and of those it builds on, and what comes out of them is held here against the examples of the standards |
 | [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
-| [`nanomp3-core`](https://crates.io/crates/nanomp3-core) 0.2.0 (MIT or Apache-2.0), with [`libm`](https://crates.io/crates/libm) 0.2.16 (MIT) | `crates/media`: what is in one frame of an MP3; finding the frames, what stands before and behind them, and WAV, FLAC and Ogg Vorbis are written here | the tables and filters of MP3 are long and exactly specified; the crate has no `unsafe` in it, needs neither memory nor a system, and 5,000,000 frames of noise did not end it |
 
 `zeroize` is in two of them as well (`secrets` and `crypt`), and in `guard`,
 which the kernel uses; `miniz_oxide` is in `backup`, by way of `archive`.
 `setup`, `catalogue` and `bluetooth` have no dependency outside this
-repository, and neither have `hid`, `aml` and `audio`, which the kernel uses,
-and `calc`; `print` has only the font and `zeroize`, by way of `gfx`. The
+repository, and neither have `hid`, `aml`, `audio` and `power`, which the kernel
+uses, and `calc`; `print` has only the font and `zeroize`, by way of `gfx`. The
 ciphers are told, like `chacha20`, to use their forms without vector
 instructions, for the kernel and for programs (`.cargo/config.toml`); without
 that the compiler gives up on two of them. The tests of `crypt` compare it with
@@ -5701,7 +5759,10 @@ How far each part could be run:
 | The programs in the tables of the firmware (AML) | run in QEMU with its own table of 8 KiB, and with tables written for it: one that reaches for the kernel, the interrupts, the screen and the disks, ones that never end, one that is damaged, devices that are switched on and off, events, a method before the power goes. **The tables of a real computer were never run**: they are thirty times as long, talk to the embedded controller all the time, and may hold a lock that the kernel waits for. If a computer stops or misbehaves right after the list of its PCI devices, `acpi=off` is the first thing to try |
 | The power button, the lid and the other events of the firmware | run in QEMU: the button as its monitor presses it, and a processor that is put into the running machine; everything else with tables written for it (`tests/acpi/laptop.asl`, `events.asl`): buttons that are devices, a lid, an event without end, a method without end, a line that somebody pulls for ever. **Never run**: a real board; a second block of registers for events, or for the button; a computer without these registers (*hardware-reduced*), as some tablets are, on which the button is not listened to |
 | The embedded controller of a laptop | QEMU has none. What it says and is told was run against one that two devices of QEMU play together, with tables written for it: one that answers, one that never does, one that reports without end, one that reports and has nothing to say, one whose ports belong to somebody else. **No real one was ever asked**, and that the lid or the battery of a laptop works through it was never seen |
+| The battery, the plug, the temperatures, the fans and the brightness of the screen | run in QEMU with tables written for it (`tests/acpi/laptop.asl`, `batteries.asl`, `plug.asl`): one battery and two, one that counts in mAh, one that is taken out, one that never answers, a package that is too short, the way from 10 to 1 % with work that is not saved, a minute of too much heat, a screen that does not follow, the keys for the brightness on a USB keyboard and those of the firmware. **No laptop has ever run it**: whether its battery says what the specification has it say, how old a reading is, whether one press of a key is one level or two (the firmware of some changes the brightness as well), and screens whose firmware has no program for it, which have no brightness here |
 | Sound with Intel HD Audio | heard in QEMU, from two kinds of controllers and three of codecs, by a program that looks for the tones in what was played: several programs at once, a controller that has only a line to interrupt with, one that disappears in the middle, a panic. QEMU's codecs have two or three parts; those of real computers have thirty, sockets that say what is plugged in, and amplifiers that have to be switched on. How a way is found through those is tested with made-up ones on the build machine. **No real codec was ever met**, and neither was VMware's. How long the mixer lasts without a gap was not measured on a computer that is not busy with other work |
+| The volume, its keys and the choice of the output | run in QEMU with one output and with two, with keys on a PS/2 and on a USB keyboard. QEMU can neither pull a plug nor has headphones, so **that the sound moves with a plug, and that headphones have their own volume, was never heard**: the choice is tested on the build machine. The keys of a laptop often come from its firmware, in ways nobody here has seen; a key for silence that never says it was let go is served as one was described |
+| Player, and the reading of sound files | heard in QEMU: songs of WAV, FLAC, MP3 and Ogg Vorbis that were made for the tests, one after the other without a gap, beside a program that computes without a rest, and from a disk that gives 40,000 bytes a second; and files that are cut off, damaged, hollow, or lie about their length. On the build machine the reading was compared with `ffmpeg`, and one frame of MP3 with 5,000,000 of noise. **Nobody has listened to it**, on no real computer, and no album of anybody's was played with it |
 | Interrupts by message (MSI, MSI-X) | run in QEMU with the AHCI controller, NVMe, xHCI and two network adapters (82574L, 82576), and with messages that are lost on purpose. How the chipset of a real board takes them was never seen, and neither was VMware |
 | NVMe disks | run in QEMU, with one and several disks and namespaces, a block that cannot be written, a disk that stops answering, small requests and lost interrupts; and with a controller made up for it, outside this repository, that misbehaves in every way that came to mind. A real one was **never** tried, nor VMware's |
 | Several processors | run in QEMU with two to eight, under emulation: processors that are not alike, places without a processor, half a minute in which four get in each other's way as much as they can. **Never run**: a real computer; a firmware that leaves processors in an odd state; two kinds of cores in one processor; more than eight; hardware virtualization. A processor that does not answer was made with a changed kernel; that there is no free page below 1 MiB is read and not run |
@@ -5712,6 +5773,8 @@ How far each part could be run:
 | The registers of a program: AVX-512; the exception for a mistake in SSE | written, **never run**: QEMU emulates no AVX-512 and never raises that exception (`faults.app sse` is there for a real processor). Programs that calculate with SSE2 and AVX2 were run in QEMU (`curves.app`) |
 | Which disk the system was started from | run in QEMU with SATA, NVMe and USB disks, behind a hub too, and with copies of one disk. The way a real board, or VMware, names its disks was never seen; if the kernel does not know it, the log has it in full |
 | The boot manager, and going back to the version before | run in QEMU with OVMF, on disks that the build tool made: the first start, a new version that works, one that panics, one that resets the computer before its first line, one that stands still, a damaged record, a disk that refuses the write, and another system beside. **No real firmware** has ever had an entry made by it or started one; some of them sort their entries anew or forget them. The other system was a small program that plays one, never Windows. Nothing is signed |
+| Versions that bring their programs, and the way back with them | run in QEMU: an update that works, one that panics, one without its programs, one whose note the disk refuses, a reset right after the programs have changed places; the power cut at every write of the first start of an update, by hand; and on the build machine at every write on FAT32 and DuffFS, on a disk that writes in any order. The version that comes is always the present one with another number. **Never run**: two versions that really differ, a real disk that loses its power, a firmware that starts `BOOTX64.EFI` whatever its entries say, an EFI partition that is full (tested on the build machine only). Nothing fetches or installs a version yet |
+| Memory that runs out | run in QEMU: a program that fills the memory in two threads while the kernel takes the rest, with one and with four processors; six programs ended one after the other; requests of the kernel that are refused from the hundredth on, or one in twenty, or, with a kernel changed for it, three in ten, while programs, files, windows and the network are in use. **What nobody has seen** is a day of ordinary use on a computer with little memory. A megabyte of small requests at a moment in which nobody can wait is still a panic |
 | Secure Boot | the firmware of QEMU with keys refuses the kernel, as it has to, and starts it without keys (*setup mode*). A kernel that is signed does not exist yet |
 | Random numbers of the firmware | run in QEMU, whose firmware passes on what a device of the machine gives. That a real firmware has a generator, often in the chip that holds its keys, was not seen |
 | What a power cut costs | tested with virtual machines that are switched off, and on the build machine with a disk made up for it, which writes in any order until it is told to empty its cache. A real disk that loses its power was **never** tried |
@@ -5735,7 +5798,7 @@ How far each part could be run:
 | Pictures and archives | run in QEMU with files of other programs: 23 archives, three of which mean harm, and pictures made for the tests, damaged ones among them. That a photograph of 12 million pixels is there in a second or two was measured on the build machine; how long it takes on a real computer with a slow disk was **never** seen |
 | Printing | run in QEMU into PDF files, from Notepad and from the PDF Viewer, also onto a disk that is full; the files were read back on the build machine (so many pages, on that paper), where other programs have read, dot by dot, what the same code writes. **Never** on paper. The languages of printers, and the words one is spoken to with on the network, are tested on the build machine only; **no printer was ever spoken to**, and the system cannot do it yet |
 | The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine of those that its library is tested with: five were written by a browser, an office program and a library for reports, the others were put together for what those programs do not use. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
-| Bluetooth, installing beside another system, backups, a catalogue, sound in files | the crates `bluetooth`, `setup`, `backup`, `catalogue` and `media`: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| Bluetooth, installing beside another system, backups, a catalogue | the crates `bluetooth`, `setup`, `backup` and `catalogue`: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -5751,12 +5814,13 @@ How far each part could be run:
   USB, and Wi-Fi.
 * A signature on the kernel, for computers whose Secure Boot cannot be
   switched off.
-* What the tables of the firmware know about and no driver uses yet: the
-  battery of a laptop, and its devices on the I2C bus.
+* What the tables of the firmware know about and no driver uses yet: the devices
+  of a laptop on its I2C bus, and slower or faster processors. The brightness of
+  a laptop whose tables have no program for it.
 * Sound over the cable to a screen, over USB and from a microphone, and the
   amplifiers of laptops that only their makers know how to switch on.
-* The installer: the boot manager and the way back to the version before wait
-  for it.
+* The installer and the updates: the boot manager, the versions beside each
+  other and the way back to the one before wait for them.
 * Printers: programs print into a file so far.
 
 ## Testing
@@ -5840,7 +5904,12 @@ In short:
   silent or lies; what is heard of a program that is late, stops or throws away
   what it has written, the sounds of several mixed and compared with the same
   calculated with floating point, the way of a sound through codecs that were
-  made up for it, and a device that plays and says what cannot be; which
+  made up for it, and a device that plays and says what cannot be; what a
+  battery says that is empty, new, silent, or lies, when somebody has to be
+  told, and how long it lasts; a player whose songs say in every number which
+  they are, with jumps, lists that change and files that are hollow; versions of
+  the system that change places, with the power cut at every write; which
+  program goes when there is no more memory; which
   question of the system comes first, and what comes of an answer to one that
   is gone; and that the careful way into the kernel goes nowhere by a register
   or by memory; and a page that is read back from the PDF file it was printed
@@ -5850,7 +5919,7 @@ In short:
   with damaged data. (`cargo test` counts 2892, because 33 of them, for the
   ciphers, run once more in the form that the kernel would use.) Another 49
   take long, or need a program that not everybody has, and are run by hand.
-* `cargo xtask test`: 452 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 477 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -6011,9 +6080,21 @@ In short:
   replaced, onto a disk that gets full, and given up in the middle, and the
   files read back; and the PDF Viewer with a document of 26 pages, one of 2,000,
   ones that other programs have written, one with a password, ones that want all
-  the memory or all the time there is, on a computer with 160 MB too. Three
-  hundred and seventy-nine of all run with a test build that opens the two
-  windows of the old start, so that they test what they tested. Several machines
+  the memory or all the time there is, on a computer with 160 MB too.
+  Twenty-five more came with the first part of the fifth wave: a battery from
+  the plug that is pulled to its last per cent, two of them, one that says
+  nothing any more, its sign in the taskbar and the page *Power* in both
+  languages; a computer that is too hot, and the brightness; an update that
+  brings its programs, entered by the running system, one that has lost them,
+  one that is cut off in the middle, one that fails, and one whose good start
+  cannot be written down; the volume with the mouse, the wheel and the keys, on
+  two outputs, and a test that is heard at the left and then at the right;
+  Player, listened to song by song, with files that are damaged or lie, beside a
+  program that takes all the time it can get, in Italian on the small screen;
+  and memory that comes back, memory that is refused, and memory that runs out
+  while two threads of a program and the kernel fight for the rest. Four hundred
+  and two of all run with a test build that opens the two windows of the old
+  start, so that they test what they tested. Several machines
   run at once, each in a folder of its own, and each can have several processors
   (`--smp 4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A
   scenario that needs something the QEMU at hand does not have is skipped, and
@@ -6158,11 +6239,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 ## Known limitations
 
 * **Processors**: at most 64. All interrupts of devices go to the first one. Of
-  the programs of the system only the PDF Viewer has more than one thread, and
-  Notepad while it prints; each of the others runs on one processor at a time.
-  A program or a task is moved to any processor that is free, without regard to
-  which cores are fast and which are slow, or which two are threads of one
-  core. A processor with nothing to do is halted; nothing makes it use less
+  the programs of the system only the PDF Viewer and Player have more than one
+  thread, and Notepad while it prints; each of the others runs on one processor
+  at a time. A program or a task is moved to any processor that is free, without
+  regard to which cores are fast and which are slow, or which two are threads of
+  one core. A processor with nothing to do is halted; nothing makes it use less
   power beyond that, and nothing changes its speed. How much faster anything is
   with several was not measured yet.
 * **Who goes first**: the levels are strict. On a computer with one processor
@@ -6263,6 +6344,13 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   pictures of the files in place of their icons.
 * **Calculator**: no units and no currencies. A result has 34 digits at most,
   in groups only in the mode *Programmer*.
+* **Player**: WAV, FLAC, MP3 and Ogg Vorbis, with 4,000 to 384,000 frames a
+  second; no AAC, no WMA, no Opus. Its list is that of a folder, or what was
+  dropped on it, and is forgotten when it closes; it has no sleep timer and no
+  equalizer. If repeating is switched off in the last second or so of a song,
+  what was read ahead is still played. An Ogg that says it is longer than it is
+  goes on in silence until somebody chooses the next one. The keys for music do
+  nothing while its panel for choosing a file is open.
 * **Archive**: ZIP, tar and gzip, and of the ZIP archives those without a
   password whose files are stored or packed with Deflate. Another kind is
   named and not unpacked. A program that is ended by force while it packs
@@ -6371,9 +6459,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   of a mouse and the button "forward" have no use, nor has a wheel that tilts;
   how fast the pointer is and which hand the mouse lies in are set in the
   registry. A touch screen has one finger: no gestures. Touchpads are not used,
-  but for those that play a mouse. The keys for the volume and the like do
-  nothing yet: the volume is a value of the registry. Each USB keyboard has its
-  own Caps Lock and Num Lock.
+  but for those that play a mouse. Of the keys that many keyboards have besides,
+  those for the volume, for music and for the brightness do something; the
+  others, for a browser or the calculator, do nothing. The signs in the taskbar
+  cannot be reached with the keyboard. Each USB keyboard has its own Caps Lock
+  and Num Lock.
 * **Graphics**: the firmware's framebuffer, drawn by the CPU, in one of
   the sizes the firmware offers. No mode switch after boot (another size
   needs a restart), no acceleration, no scaling: text and icons have the
@@ -6386,7 +6476,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   else, and not when it happens before the volume is mounted; a computer that
   stands still without such an error leaves nothing.
 * **The start**: the [boot manager](#starting-an-installed-system) is only on a
-  disk that DuffOS is installed on, and nothing installs it yet. From an image
+  disk that DuffOS is installed on, and nothing installs it yet. Nothing fetches
+  a new version either. One can go back to one version, the one before, and what
+  the newer one has written into the registry stays. From an image
   or a stick the choices of a start (see [Safe mode](#safe-mode)) are shown by
   the kernel itself, so they cannot offer an earlier version of the system or
   another system, and a kernel that does not start shows none. There is no
@@ -6404,26 +6496,30 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Task Manager**: the memory of a program is the page frames of its
   address space; what the kernel keeps for it, the pixels of its window
   above all, is not counted. The tasks of the system cannot be ended.
-* **Memory**: running out of kernel memory is a fatal error (panic screen).
-  Under QEMU's firmware, at 1280x800, DuffOS needs 76 MiB of RAM for the icons
-  of the desktop and two programs at work (a File Explorer and a Command
-  Prompt), and 73 MiB for the icons and one program. That is 6 MiB more than
-  0.4 needed: the icons are drawn by a program now, and the kernel keeps the
-  picture of the background as it keeps the picture of every window, which is
-  3.7 MiB at this size. (The one program ran with 72 MiB up to 0.5; the
-  network made the kernel a third of a megabyte larger.) With 72 MiB the icons
-  are there and a program that is opened gives up for want of memory. With 64
-  MiB the desktop comes up plain: a notice says that the icons cannot be
-  shown, a program that is asked for gets the notice that there is not enough
-  memory, and *Shut down* in the Menu works. With 53 MiB or less the start
-  ends with a line that says what is missing. In VMware it was run with 128 MB
-  and 512 MB. (All these numbers are those of 0.6.0. The kernel is more than two
-  megabytes larger since, and the programs have grown, too. It was not measured
-  again on the computer these numbers are from; on another one five of the
-  scenarios for it, with 51, 52, 53, 64 and 73 MiB, failed before phase 7
-  began and do now, because its QEMU brings another firmware, which takes more
-  for itself.) 128 MiB or more is recommended. Memory used by the firmware's
-  boot services is not reclaimed.
+* **Memory**: there is no swap file. When the kernel has too little left it ends
+  a program without asking it, and what is not saved in it is lost (see [Memory
+  layout](#memory-layout)). Running out of memory is still a panic where a
+  megabyte of small things is wanted at once in places that cannot wait; the
+  driver of DuffFS, and the Menu with more than some 170 installed programs, ask
+  for larger pieces as if there were always enough. Under QEMU's firmware, at
+  1280x800, DuffOS needs 76 MiB of RAM for the icons of the desktop and two
+  programs at work (a File Explorer and a Command Prompt), and 73 MiB for the
+  icons and one program. That is 6 MiB more than 0.4 needed: the icons are drawn
+  by a program now, and the kernel keeps the picture of the background as it
+  keeps the picture of every window, which is 3.7 MiB at this size. (The one
+  program ran with 72 MiB up to 0.5; the network made the kernel a third of a
+  megabyte larger.) With 72 MiB the icons are there and a program that is opened
+  gives up for want of memory. With 64 MiB the desktop comes up plain: a notice
+  says that the icons cannot be shown, a program that is asked for gets the
+  notice that there is not enough memory, and *Shut down* in the Menu works.
+  With 53 MiB or less the start ends with a line that says what is missing. In
+  VMware it was run with 128 MB and 512 MB. (All these numbers are those of
+  0.6.0. The kernel is more than two megabytes larger since, and the programs
+  have grown, too. It was not measured again on the computer these numbers are
+  from; on another one five of the scenarios for it, with 51, 52, 53, 64 and 73
+  MiB, failed before phase 7 began and do now, because its QEMU brings another
+  firmware, which takes more for itself.) 128 MiB or more is recommended. Memory
+  used by the firmware's boot services is not reclaimed.
 * **Shell**: nothing runs in the background (no `&`, no `jobs`), and a program
   that is started at the prompt holds the prompt until it ends. The commands
   of a pipeline run one after the other. A program can write into a `|` or a
@@ -6440,13 +6536,18 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   `/Home/.profile` has the prompt, a program of the system, do what it says:
   every program can.
 * **Power**: the power button and the lid can shut the computer down or do
-  nothing, and that is set in the registry only. DuffOS cannot put a computer
-  to sleep, switch only the screen off, or show how full the battery of a
-  laptop is. Whoever presses the button while a method of the firmware runs
-  waits for that, ten seconds at most. The button is not listened to on a
-  computer without the registers for it, as some tablets are
-  (*hardware-reduced*). After a panic the machine has to be switched off by
-  hand, unless a new version of the system was being tried.
+  nothing. DuffOS cannot put a computer to sleep or switch only the screen off,
+  not even when nobody is there for hours, and it does not slow a processor down
+  to save the battery. The brightness goes only where the tables of the firmware
+  have a program for it (`_BCM`), and one level at a press, also on a screen
+  with a hundred of them. Whoever calls the shutdown off at 3 % of the battery
+  is not asked again before 1 %. A sensor that always says that it is too hot
+  switches the computer off at every start, until `acpi=off` leaves the tables
+  out. Whoever presses the button while a method of the firmware runs waits for
+  that, ten seconds at most, and for that long nobody looks at the battery
+  either. The button is not listened to on a computer without the registers for
+  it, as some tablets are (*hardware-reduced*). After a panic the machine has to
+  be switched off by hand, unless a new version of the system was being tried.
 * **The programs of the firmware**: they are kept from the memory of the kernel
   and from the disks, and one that does not end is given up. What they do with
   the rest of the board, which is what they are for, nobody can check. An event
@@ -6454,13 +6555,13 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   until the next start, and what depended on it is lost with it: with some
   mistakes in the tables of a laptop that is its lid.
 * **Sound**: Intel HD Audio only, to be heard and not recorded, two channels at
-  48,000 frames a second. It goes to one place at a time: to what is plugged
-  in, or to what is built in, and nobody can choose. Of a laptop with a second
-  pair of loudspeakers for the low tones only the first is heard, and a codec
-  that needs a word of its maker before it plays stays silent. Nothing goes to
-  a screen over its cable, to a digital output or to a device on USB. The
-  volume is set in the registry only. No program of the system plays anything
-  yet, and there is no player (see [Sound](#sound)).
+  48,000 frames a second. It goes to one place at a time. Of a laptop with a
+  second pair of loudspeakers for the low tones only the first is heard, and a
+  codec that needs a word of its maker before it plays stays silent. Nothing
+  goes to a screen over its cable, to a digital output or to a device on USB.
+  There is no volume for each program in the taskbar; Player has one of its own.
+  The alarm of Clock and the notifications make no sound yet (see
+  [Sound](#sound)).
 * **Time**: one zone for the whole system and no rules for summer time.
   Without a network, files get the date and time the machine's real-time clock
   shows, which can be set in Settings. With one, the zone is what lies between
