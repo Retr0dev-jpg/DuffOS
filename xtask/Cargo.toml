@@ -42,6 +42,9 @@ noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = 
 duffos-pack = { path = "../crates/pack", features = ["std"] }
 # The icons of a new desktop, which go on the volume as files.
 duffos-desk = { path = "../crates/desk" }
+# Installs the system onto the disks of the scenarios that start with the boot
+# manager, as the program for that does.
+duffos-setup = { path = "../crates/setup" }
 # Holds the texts of the system and its programs against their translations.
 duffos-lang = { path = "../crates/lang", features = ["std"] }
 # Dates, the time protocol and the words for amounts, which the lab of the

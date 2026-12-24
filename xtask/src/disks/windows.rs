@@ -30,10 +30,13 @@ const VOLUME: Guid = Guid::from_fields(0x57494E03, 0x5C50, 0x4D1F, [0x80, 0x04, 
 const MICROSOFT_RESERVED: Guid =
     Guid::from_fields(0xE3C9E316, 0x0B5C, 0x4DB8, [0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE]);
 
+/// What the EFI partition is called.
+pub const EFI_NAME: &str = "EFI system partition";
+
 /// The partitions with the names and, but for the volume, the sizes that the
 /// setup of Windows gives them: type, identifier, MiB, name.
 const PARTITIONS: [(Guid, Guid, u64, &str); 3] = [
-    (Guid::EFI_SYSTEM, EFI, 100, "EFI system partition"),
+    (Guid::EFI_SYSTEM, EFI, 100, EFI_NAME),
     (MICROSOFT_RESERVED, RESERVED, 16, "Microsoft reserved partition"),
     (Guid::BASIC_DATA, VOLUME, 32, "Basic data partition"),
 ];

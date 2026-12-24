@@ -3,8 +3,8 @@
 //! divides them among several jobs.
 //!
 //! Everything a scenario starts is built first, one thing after the other:
-//! the programs, and a kernel for each set of features the scenarios ask
-//! for. Then the machines run, each in a folder of its own, and whichever is
+//! the programs, the boot manager, and a kernel for each set of features the
+//! scenarios ask for. Then the machines run, each in a folder of its own, and whichever is
 //! free takes the next scenario in the order of their names. Nothing is
 //! built while machines run, so `cargo` never runs twice at once.
 
@@ -26,8 +26,8 @@ const MOST_JOBS: usize = 6;
 /// The name of the kernel built without features.
 const PLAIN: &str = "plain";
 
-/// What is built before any machine starts: the programs, and the kernel
-/// for each set of features the scenarios ask for. Cargo builds every
+/// What is built before any machine starts: the programs, the boot manager, and
+/// the kernel for each set of features the scenarios ask for. Cargo builds every
 /// kernel into the same file, so each is copied to a file of its own,
 /// `build/kernels/<features>.efi`, with its link map beside it
 /// (`<features>.map`), where the addresses on a panic screen can be looked
@@ -37,6 +37,7 @@ pub struct Built {
     rootfs: PathBuf,
     programs: Vec<programs::Program>,
     languages: Vec<languages::LanguageFile>,
+    boot_manager: PathBuf,
     /// The name of each set of features, and its kernel.
     kernels: Vec<(String, PathBuf)>,
     /// The program that plays another system, if one of the scenarios has a
@@ -49,6 +50,7 @@ impl Built {
     /// for each set of features (one that comes twice is built once).
     pub fn build<'a>(paths: &Paths, scripts: impl IntoIterator<Item = &'a ScriptOptions>) -> Result<Self> {
         let programs = programs::build(paths)?;
+        let boot_manager = crate::build_boot_manager(paths)?;
         let folder = paths.build.join("kernels");
         fs::create_dir_all(&folder)?;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
@@ -57,20 +59,23 @@ impl Built {
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
-            let (name, cargo_features) = features_name(options.features.as_deref());
-            if kernels.iter().any(|(known, _)| *known == name) {
-                continue;
+            for features in [Some(options.features.as_deref()), options.disk.update().map(Some)].into_iter().flatten() {
+                let (name, cargo_features) = features_name(features);
+                if kernels.iter().any(|(known, _)| *known == name) {
+                    continue;
+                }
+                let efi = crate::build_kernel(paths, cargo_features.as_deref(), &programs)?;
+                let copy = folder.join(format!("{name}.efi"));
+                fs::copy(&efi, &copy).map_err(|e| format!("cannot copy the kernel to {}: {e}", copy.display()))?;
+                let _ = fs::copy(paths.build.join("duffos-kernel.map"), folder.join(format!("{name}.map")));
+                kernels.push((name, copy));
             }
-            let efi = crate::build_kernel(paths, cargo_features.as_deref(), &programs)?;
-            let copy = folder.join(format!("{name}.efi"));
-            fs::copy(&efi, &copy).map_err(|e| format!("cannot copy the kernel to {}: {e}", copy.display()))?;
-            let _ = fs::copy(paths.build.join("duffos-kernel.map"), folder.join(format!("{name}.map")));
-            kernels.push((name, copy));
         }
         Ok(Self {
             rootfs: paths.root.join("rootfs"),
             languages: languages::all(paths, &programs)?,
             programs,
+            boot_manager,
             kernels,
             stand_in,
         })
@@ -84,13 +89,28 @@ impl Built {
         }
     }
 
-    fn contents<'a>(&'a self, added: &'a [image::AddedFile]) -> image::Contents<'a> {
+    fn contents<'a>(&'a self, boot_files: &'a image::BootFiles, added: &'a [image::AddedFile]) -> image::Contents<'a> {
         image::Contents {
             rootfs: &self.rootfs,
             programs: &self.programs,
             languages: &self.languages,
+            boot_files: Some(boot_files),
             added,
         }
+    }
+
+    /// What a computer starts with that this system is installed on.
+    fn boot_files(&self, features: Option<&str>) -> Result<image::BootFiles> {
+        Ok(image::BootFiles {
+            version: crate::version_of(features),
+            kernel: self.kernel(features)?.into(),
+            manager: self.boot_manager.clone(),
+        })
+    }
+
+    /// The kernel of an update: its version, and the file itself.
+    pub fn update(&self, features: &str) -> Result<(String, Vec<u8>)> {
+        Ok((crate::version_of(Some(features)), fs::read(self.kernel(Some(features))?)?))
     }
 
     /// Writes the disk image of the system with the kernel of `features`
@@ -102,7 +122,8 @@ impl Built {
         made_for: image::MadeFor,
         out: &Path,
     ) -> Result<()> {
-        image::build_image(self.kernel(features)?, &self.contents(added), made_for, out)
+        let boot_files = self.boot_files(features)?;
+        image::build_image(&boot_files.kernel, &self.contents(&boot_files, added), made_for, out)
     }
 
     /// Writes the ISO image of the system with the kernel of `features`,
@@ -114,7 +135,8 @@ impl Built {
         boot_options: Option<&str>,
         out: &Path,
     ) -> Result<()> {
-        let mut boot_volume = image::build_live_boot_volume(self.kernel(features)?, &self.contents(added))?;
+        let boot_files = self.boot_files(features)?;
+        let mut boot_volume = image::build_live_boot_volume(&boot_files.kernel, &self.contents(&boot_files, added))?;
         if let Some(text) = boot_options {
             disks::put_boot_options(&mut boot_volume, text)?;
         }

@@ -1,7 +1,8 @@
 //! Build tool for DuffOS.
 //!
 //! ```text
-//! cargo xtask build            build the kernel (a UEFI executable) and the programs
+//! cargo xtask build            build the kernel and the boot manager (UEFI executables)
+//!                              and the programs
 //! cargo xtask image            build everything and the bootable disk image
 //! cargo xtask iso              build everything and the bootable ISO image
 //! cargo xtask run [options]    build everything and boot it in QEMU
@@ -116,8 +117,8 @@ USAGE:
     cargo xtask <command> [options]
 
 COMMANDS:
-    build                Build the kernel (target/x86_64-unknown-uefi/release/duffos-kernel.efi)
-                         and the programs
+    build                Build the kernel (target/x86_64-unknown-uefi/release/duffos-kernel.efi),
+                         the boot manager (duffos-bootmgr.efi beside it) and the programs
     image                Build everything and the disk image (build/duffos.img)
     iso                  Build everything and the ISO image (build/duffos.iso), a live
                          medium: started from it, DuffOS keeps its files in memory
@@ -275,24 +276,56 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs:
         .join("duffos-kernel.efi"))
 }
 
-/// Builds the program that plays another system in the scenarios (see
-/// `tests/stand-in`) and returns the path of the EFI executable.
-pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
+/// Builds a program for the firmware, a package of the workspace, and returns
+/// the path of the EFI executable.
+fn build_efi_program(paths: &Paths, package: &str) -> Result<PathBuf> {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
     command.current_dir(&paths.root);
-    command.args(["build", "--package", "duffos-stand-in", "--release", "--target", KERNEL_TARGET]);
+    command.args(["build", "--package", package, "--release", "--target", KERNEL_TARGET]);
     if !command.status()?.success() {
-        return Err("the build of the stand-in for another system failed".into());
+        return Err(format!("the build of {package} failed").into());
     }
-    Ok(paths.root.join("target").join(KERNEL_TARGET).join("release").join("duffos-stand-in.efi"))
+    Ok(paths.root.join("target").join(KERNEL_TARGET).join("release").join(format!("{package}.efi")))
+}
+
+/// Builds the program that plays another system in the scenarios (see
+/// `tests/stand-in`).
+pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
+    build_efi_program(paths, "duffos-stand-in")
+}
+
+/// Builds the boot manager, which starts the kernel on a disk that DuffOS is
+/// installed on (see `bootmgr/`).
+pub fn build_boot_manager(paths: &Paths) -> Result<PathBuf> {
+    build_efi_program(paths, "duffos-bootmgr")
+}
+
+/// The version that a kernel with these features says it is. One of them makes it
+/// a later one, for updates in the scenarios.
+pub fn version_of(features: Option<&str>) -> String {
+    let is_next = features.unwrap_or("").split(',').any(|feature| feature.trim() == "next-version");
+    if is_next { format!("{}.1", dist::VERSION) } else { dist::VERSION.into() }
+}
+
+/// Builds what a computer starts with that DuffOS is installed on.
+fn build_boot_files(
+    paths: &Paths,
+    features: Option<&str>,
+    programs: &[programs::Program],
+) -> Result<image::BootFiles> {
+    Ok(image::BootFiles {
+        version: version_of(features),
+        kernel: build_kernel(paths, features, programs)?,
+        manager: build_boot_manager(paths)?,
+    })
 }
 
 /// Builds the kernel, the programs and the disk image, with the volume of the
 /// system in `file_system`, and returns the image path.
 pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind) -> Result<PathBuf> {
     let programs = programs::build(paths)?;
-    let kernel = build_kernel(paths, features, &programs)?;
+    let boot_files = build_boot_files(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
     let image = paths.build.join("duffos.img");
     let rootfs = paths.root.join("rootfs");
@@ -300,9 +333,10 @@ pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind
         rootfs: &rootfs,
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
+        boot_files: Some(&boot_files),
         added: &[],
     };
-    image::build_image(&kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
+    image::build_image(&boot_files.kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
     println!("Disk image: {}", image.display());
     Ok(image)
 }
@@ -311,7 +345,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind
 /// path.
 pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
     let programs = programs::build(paths)?;
-    let kernel = build_kernel(paths, features, &programs)?;
+    let boot_files = build_boot_files(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
     let iso = paths.build.join("duffos.iso");
     let rootfs = paths.root.join("rootfs");
@@ -319,9 +353,10 @@ pub fn make_iso(paths: &Paths, features: Option<&str>) -> Result<PathBuf> {
         rootfs: &rootfs,
         programs: &programs,
         languages: &languages::all(paths, &programs)?,
+        boot_files: Some(&boot_files),
         added: &[],
     };
-    let boot_volume = image::build_live_boot_volume(&kernel, &contents)?;
+    let boot_volume = image::build_live_boot_volume(&boot_files.kernel, &contents)?;
     iso::build_iso(&boot_volume, &iso)?;
     println!("ISO image: {}", iso.display());
     Ok(iso)
@@ -424,8 +459,9 @@ fn run() -> Result<()> {
         "build" => {
             reject_leftovers(&args)?;
             let programs = programs::build(&paths)?;
-            let kernel = build_kernel(&paths, features.as_deref(), &programs)?;
-            println!("Kernel: {}", kernel.display());
+            let boot_files = build_boot_files(&paths, features.as_deref(), &programs)?;
+            println!("Kernel: {}", boot_files.kernel.display());
+            println!("Boot manager: {}", boot_files.manager.display());
         }
         "image" => {
             let file_system = take_file_system(&mut args)?;

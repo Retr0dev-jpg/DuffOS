@@ -17,15 +17,18 @@ use duffos_fs::gpt::{self, GptPartition, Guid, Table};
 use crate::image::{MadeFor, USUAL_SECTOR_BYTES};
 use crate::Result;
 
+mod boot;
 pub mod cuts;
 pub mod files;
 mod newer;
 mod original;
 pub mod overlay;
 pub mod recording;
+mod setup;
 mod table;
 mod windows;
 
+pub use boot::{BootChange, sector_of_record};
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
@@ -52,6 +55,11 @@ pub enum Contents {
     /// Another system, in the way Windows divides a disk, and free room
     /// behind it (see `windows.rs`).
     Windows,
+    /// DuffOS as its own installation puts it on an empty disk: it starts with
+    /// the boot manager (see `setup.rs`).
+    Setup,
+    /// The same beside the other system, in the room behind it.
+    WindowsAndSetup,
 }
 
 impl Contents {
@@ -63,13 +71,25 @@ impl Contents {
             "system" => Some(Contents::System),
             "installed" => Some(Contents::Installed),
             "windows" => Some(Contents::Windows),
+            "setup" => Some(Contents::Setup),
+            "windows+setup" => Some(Contents::WindowsAndSetup),
             _ => None,
         }
     }
 
     /// Whether DuffOS starts from such a disk.
     pub fn is_duffos(self) -> bool {
-        matches!(self, Contents::System | Contents::Installed)
+        matches!(self, Contents::System | Contents::Installed) || self.has_boot_manager()
+    }
+
+    /// Whether the boot manager starts it.
+    pub fn has_boot_manager(self) -> bool {
+        matches!(self, Contents::Setup | Contents::WindowsAndSetup)
+    }
+
+    /// Whether another system is on it.
+    pub fn has_windows(self) -> bool {
+        matches!(self, Contents::Windows | Contents::WindowsAndSetup)
     }
 }
 
@@ -108,10 +128,13 @@ pub fn make(
             grow(file, u64::from(mib))?;
             identify(file, index)
         }
-        Contents::Windows if sector_bytes != USUAL_SECTOR_BYTES => {
+        Contents::Windows | Contents::WindowsAndSetup if sector_bytes != USUAL_SECTOR_BYTES => {
             Err(format!("a disk with another system is not made for sectors of {sector_bytes} bytes").into())
         }
         Contents::Windows => windows::make(file, index, mib, &sources.stand_in()?),
+        Contents::Setup | Contents::WindowsAndSetup => {
+            setup::make(file, index, mib, sector_bytes, contents.has_windows(), sources)
+        }
     }
 }
 
@@ -201,12 +224,25 @@ pub fn grow(image: &Path, mib: u64) -> Result<Range<u64>> {
 /// that a person can write for it on the volume the firmware starts from.
 /// Returns which bytes of the disk are others now.
 pub fn write_boot_options(image: &Path, text: &str) -> Result<Vec<Range<u64>>> {
-    let mut disk = ImageFile::open_to_change(image)?;
-    let table = gpt::read(&mut disk).map_err(|e| format!("{}: {e}", image.display()))?;
+    change_efi_partition(image, |mut volume| {
+        put_boot_options(&mut volume, text)?;
+        Ok(volume)
+    })
+}
+
+/// The EFI partition of a disk.
+fn efi_partition(image: &Path) -> Result<GptPartition> {
+    let table = gpt::read(&mut ImageFile::open(image)?).map_err(|e| format!("{}: {e}", image.display()))?;
     let efi = table.partitions.iter().find(|partition| partition.type_guid == Guid::EFI_SYSTEM);
-    let efi = efi.ok_or_else(|| format!("{} has no EFI partition", image.display()))?;
-    let mut volume = disk.contents(efi)?;
-    put_boot_options(&mut volume, text)?;
+    Ok(efi.ok_or_else(|| format!("{} has no EFI partition", image.display()))?.clone())
+}
+
+/// Has `change` make another one of the EFI partition of a disk, which it gets as
+/// its bytes. Returns which bytes of the disk are others now.
+fn change_efi_partition(image: &Path, change: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>) -> Result<Vec<Range<u64>>> {
+    let efi = efi_partition(image)?;
+    let mut disk = ImageFile::open_to_change(image)?;
+    let volume = change(disk.contents(&efi)?)?;
     disk.write_changes(efi.first_lba, &volume)
 }
 
@@ -419,7 +455,7 @@ pub(crate) mod tests {
     }
 
     /// A small system without programs, and what plays another one.
-    struct Small;
+    pub(super) struct Small;
 
     /// A file that plays the kernel.
     fn kernel() -> PathBuf {
@@ -429,8 +465,20 @@ pub(crate) mod tests {
     impl Sources for Small {
         fn system(&self, file: &Path, made_for: MadeFor) -> Result<()> {
             let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-            let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], added: &[] };
-            image::build_image(&kernel(), &contents, made_for, file)
+            // A program for the firmware begins with these two letters.
+            let program = file.with_extension("program");
+            fs::write(&program, "MZ plays the kernel and the boot manager of DuffOS")?;
+            let boot_files = image::BootFiles { version: "0.0.1".into(), kernel: program.clone(), manager: program.clone() };
+            // An installation says in the folder of the programs which version they are of.
+            let added = [image::AddedFile {
+                file: program.clone(),
+                volume_path: ["System", "Apps", "test.app"].map(String::from).to_vec(),
+            }];
+            let contents =
+                image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: Some(&boot_files), added: &added };
+            let built = image::build_image(&kernel(), &contents, made_for, file);
+            fs::remove_file(&program)?;
+            built
         }
 
         fn stand_in(&self) -> Result<Vec<u8>> {
@@ -445,7 +493,7 @@ pub(crate) mod tests {
     #[test]
     fn a_volume_is_looked_at_by_the_name_of_its_partition() {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
-        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], added: &[] };
+        let contents = image::Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &[] };
         let disk = Temporary::new("volume");
         let image = &disk.0;
         // The live image is a disk with one partition, the volume of the

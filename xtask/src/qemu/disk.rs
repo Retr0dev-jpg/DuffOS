@@ -147,6 +147,8 @@ pub enum FaultPlace {
     /// before the machine starts. What a scenario writes goes there one after
     /// the other, however much the system itself takes by now.
     Free(u64),
+    /// The one with the boot record, on a disk that starts with the boot manager.
+    Record,
 }
 
 /// A further disk of a machine. Its file is `<name>.img`.
@@ -246,12 +248,14 @@ impl Disks {
         let Some(fault) = self.fault else {
             return Ok(());
         };
+        let disk = || match self.medium_of_the_system() {
+            Some(file) if file != CD => Ok(folder.join(file)),
+            _ => Err("where something is on a volume is only known of a disk"),
+        };
         let sector = match fault.place {
             FaultPlace::Sector(sector) => sector,
-            FaultPlace::Free(sectors) => match self.medium_of_the_system() {
-                Some(file) if file != CD => disks::first_free_sector(&folder.join(file), SYSTEM_PARTITION)? + sectors,
-                _ => return Err("the free room of a volume is only known of a disk".into()),
-            },
+            FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, SYSTEM_PARTITION)? + sectors,
+            FaultPlace::Record => disks::sector_of_record(&disk()?)?,
         };
         let kind = if fault.write { "write" } else { "read" };
         let rules = [

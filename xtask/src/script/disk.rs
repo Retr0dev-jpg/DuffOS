@@ -45,7 +45,8 @@
 //!                               512 bytes, from the start of the disk, or with
 //!                               free+<n> from where the free room of the system's
 //!                               volume begins: what the script writes goes there, one
-//!                               file after the other
+//!                               file after the other. With record it is the sector of
+//!                               the boot record, on a disk with the boot manager
 //! option record-writes          have QEMU write down everything that the disk with the
 //!                               system is told to write, and when it is told to empty
 //!                               its cache, for `host-cuts`. Not with `disk-fault`, and
@@ -78,6 +79,13 @@
 //!                               that plays Windows, see tests/stand-in), "Microsoft
 //!                               reserved partition" (16 MiB) and "Basic data
 //!                               partition" (32 MiB, known bytes in place of NTFS).
+//!                               With setup the system is on it as its own installation
+//!                               puts it there: it starts with the boot manager, and the
+//!                               volume is as large as the disk allows (512 MiB at
+//!                               least). The first start makes the entry in the firmware.
+//!                               With windows+setup it was installed beside the other
+//!                               system (700 MiB at least), which the firmware starts as
+//!                               long as it has no entry
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
@@ -89,6 +97,14 @@
 //!                               and the CD drive, unless it has an order of its own
 //!                               (`option keep-firmware`). The SATA ports from the third
 //!                               on are theirs
+//! option boot-files <change>    do something to the boot files of every disk that starts
+//!                               with the boot manager, before the machine starts: update
+//!                               [<features>] puts the kernel of a later version there
+//!                               (<version>.1), which is tried at the next start, built
+//!                               with the feature next-version and those named here;
+//!                               damaged-record changes a byte of the boot record;
+//!                               no-record removes it; no-kernel removes the kernel of the
+//!                               version that is used
 //! option keep-image             start from the disk image, and with the further disks,
 //!                               that the scenario before this one left, instead of new
 //!                               ones; `cargo xtask test` runs the two one after the
@@ -140,7 +156,7 @@ use std::path::{Path, PathBuf};
 use duffos_fs::VolumeKind;
 
 use crate::disks::recording::{self, Recording};
-use crate::disks::{self, Contents, Newer, Original, Sources, cuts, files};
+use crate::disks::{self, BootChange, Contents, Newer, Original, Sources, cuts, files};
 use crate::image::{AddedFile, MadeFor, USUAL_SECTOR_BYTES};
 use crate::programs::names_in;
 use crate::disks::SYSTEM_PARTITION;
@@ -165,6 +181,7 @@ pub(super) const AREA: Area = Area {
         ("zero-sector", zero_sector),
         ("add-file", add_file),
         ("target-disk", target_disk),
+        ("boot-files", boot_files),
         ("keep-image", keep_image),
     ],
     steps: &[
@@ -207,6 +224,8 @@ pub struct DiskOptions {
     pub boot_options: Option<String>,
     /// How each further disk is made, in the order of `Disks::targets`.
     pub targets: Vec<Further>,
+    /// What is done to the boot files of those with the boot manager.
+    boot_changes: Vec<BootChange>,
 }
 
 /// How a further disk is made.
@@ -230,9 +249,23 @@ impl DiskOptions {
         self.targets.iter().any(|further| further.contents.is_duffos())
     }
 
+    /// Whether the first of them is one that DuffOS was installed on. The installation
+    /// makes volumes with FAT32.
+    pub fn is_first_one_installed(&self) -> bool {
+        self.targets.first().is_some_and(|further| further.contents.has_boot_manager())
+    }
+
     /// Whether one of them needs the program that plays another system.
     pub fn needs_stand_in(&self) -> bool {
-        self.targets.iter().any(|further| further.contents == Contents::Windows)
+        self.targets.iter().any(|further| further.contents.has_windows())
+    }
+
+    /// The features of the kernel that is put on a disk as an update.
+    pub fn update(&self) -> Option<&str> {
+        self.boot_changes.iter().find_map(|change| match change {
+            BootChange::Update(features) => Some(features.as_str()),
+            _ => None,
+        })
     }
 }
 
@@ -292,9 +325,14 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "write" => true,
         other => return Err(format!("unknown kind of disk fault {other:?}").into()),
     };
-    let place = match words.text(1)?.strip_prefix("free+") {
-        Some(sectors) => FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?),
-        None => FaultPlace::Sector(words.number(1)?),
+    let place = match words.text(1)? {
+        "record" => FaultPlace::Record,
+        text => match text.strip_prefix("free+") {
+            Some(sectors) => {
+                FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?)
+            }
+            None => FaultPlace::Sector(words.number(1)?),
+        },
     };
     options.config.disks.fault = Some(DiskFault { write, place });
     Ok(())
@@ -346,6 +384,22 @@ fn target_disk(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn boot_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    let change = match words.text(0)? {
+        "update" => {
+            // The feature that makes it a later version goes with every update.
+            let features = words.words.get(1).map(|more| format!(",{more}")).unwrap_or_default();
+            BootChange::Update(format!("next-version{features}"))
+        }
+        "damaged-record" => BootChange::DamagedRecord,
+        "no-record" => BootChange::NoRecord,
+        "no-kernel" => BootChange::NoKernel,
+        other => return Err(format!("unknown change of the boot files {other:?}").into()),
+    };
+    options.disk.boot_changes.push(change);
+    Ok(())
+}
+
 fn keep_image(options: &mut ScriptOptions, _: &Words) -> Result<()> {
     options.disk.keep_image = true;
     Ok(())
@@ -377,8 +431,13 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("file-system is about the disk image or a further disk that holds the system".into());
     }
     let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
-    if disk.targets.iter().any(|further| further.contents == Contents::Windows && is_large(further)) {
+    if disk.targets.iter().any(|further| further.contents.has_windows() && is_large(further)) {
         return Err("a disk with another system (windows) is made for sectors of 512 bytes".into());
+    }
+    let is_about_boot_files =
+        !disk.boot_changes.is_empty() || config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::Record);
+    if is_about_boot_files && !disk.targets.iter().any(|further| further.contents.has_boot_manager()) {
+        return Err("boot-files and disk-fault with record need a disk with the boot manager (setup)".into());
     }
     if media == Media::Target && disk.targets.is_empty() {
         return Err("option media target needs option target-disk".into());
@@ -420,7 +479,7 @@ pub(super) fn prepare(
     output: &Output,
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
-    let DiskOptions { added_files, boot_options, targets, .. } = &options.disk;
+    let DiskOptions { added_files, boot_options, targets, boot_changes, .. } = &options.disk;
     let features = options.features.as_deref();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
@@ -466,7 +525,13 @@ pub(super) fn prepare(
         let made_for = MadeFor { sector_bytes, file_system };
         let make = || disks::make(&file, index, mib, contents, made_for, &sources);
         let told = boot_options.filter(|_| contents.is_duffos());
-        let change = || told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text));
+        let change = || {
+            let mut changed = told.map_or(Ok(Vec::new()), |text| disks::write_boot_options(&file, text))?;
+            for change in boot_changes.iter().filter(|_| contents.has_boot_manager()) {
+                changed.extend(change.apply(&file, |features| built.update(features))?);
+            }
+            Ok(changed)
+        };
         if make_ready(&file, *keep_image, make, change)? {
             output.line(&format!("Further disk: {}", file.display()));
         }
@@ -757,6 +822,9 @@ mod tests {
             options.disk.targets,
             [further(160, Contents::System), further(48, Contents::Mbr), further(64, Contents::Empty)]
         );
+        let with_manager = self::options("option target-disk 600 setup\noption target-disk 700 windows+setup nvme\n").disk;
+        assert_eq!(with_manager.targets, [further(600, Contents::Setup), further(700, Contents::WindowsAndSetup)]);
+        assert!(with_manager.has_further_system() && with_manager.needs_stand_in());
         for wrong in [
             "option target-disk\n",
             "option target-disk system\n",
@@ -764,6 +832,23 @@ mod tests {
             "option target-disk 64 full\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn something_is_done_to_the_boot_files() {
+        let with = |lines: &str| parse(&format!("option target-disk 600 setup\n{lines}")).map(|(options, _)| options);
+        let options = with("option boot-files damaged-record\noption boot-files update\n").unwrap().disk;
+        assert_eq!(options.boot_changes, [BootChange::DamagedRecord, BootChange::Update("next-version".into())]);
+        assert_eq!(options.update(), Some("next-version"));
+        let update = with("option boot-files update fails-at-start,crash-test\n").unwrap().disk;
+        assert_eq!(update.update(), Some("next-version,fails-at-start,crash-test"));
+        assert_eq!(with("option disk-fault write record\n").unwrap().disk.update(), None);
+        assert!(with("option boot-files\n").is_err());
+        assert!(with("option boot-files other\n").is_err());
+        for wrong in ["option boot-files no-record\n", "option disk-fault write record\n"] {
+            assert!(parse(wrong).is_err(), "{wrong:?}");
+            assert!(parse(&format!("option target-disk 160 installed\n{wrong}")).is_err(), "{wrong:?}");
         }
     }
 
@@ -791,6 +876,7 @@ mod tests {
             "option sector-size 4096\n",
             "option target-disk 600 installed 4096\n",
             "option target-disk 600 windows nvme 4096\n",
+            "option target-disk 900 windows+setup nvme 4096\n",
             "option target-disk 600 usb 4096-on-\n",
             "option target-disk 600 usb 4096-on-1024\n",
             "option media iso-as-disk\noption disk-bus usb\noption sector-size 4096\n",

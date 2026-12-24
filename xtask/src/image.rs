@@ -4,7 +4,10 @@
 //!
 //! 1. the EFI System Partition, holding the kernel as `\EFI\BOOT\BOOTX64.EFI`;
 //! 2. the DuffOS data partition, mounted by the kernel as `/` and populated
-//!    from the `rootfs/` directory of the repository.
+//!    from the `rootfs/` directory of the repository. It has the kernel and the
+//!    boot manager once more, in `/System/Versions`: from there they go onto a
+//!    disk that DuffOS is installed on. The image itself does without a boot
+//!    manager.
 //!
 //! The first one is FAT32, because the firmware reads it. The second one is FAT32
 //! as well, unless DuffFS is asked for ([`MadeFor::file_system`]).
@@ -31,6 +34,8 @@ use std::path::{Path, PathBuf};
 use duffos_desk::standard;
 use duffos_fs::VolumeKind;
 use duffos_fs::fat32::efi_partition_bytes;
+use duffos_pack::{SUMS_FILE, Sums};
+use duffos_setup::{KERNEL_FILE, MANAGER_FILE, version_file};
 
 use crate::disks::files::{self, Files};
 use crate::languages::LanguageFile;
@@ -330,6 +335,30 @@ fn boot_volume(
     Ok(volume)
 }
 
+/// What a version of the system is started with where it is installed.
+pub struct BootFiles {
+    pub version: String,
+    /// The two programs, on this computer.
+    pub kernel: PathBuf,
+    pub manager: PathBuf,
+}
+
+impl BootFiles {
+    /// The files of the version by their paths on the volume, and the list with
+    /// their sums.
+    fn files(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut sums = Sums::default();
+        let mut files = Vec::new();
+        for (name, file) in [(KERNEL_FILE, &self.kernel), (MANAGER_FILE, &self.manager)] {
+            let contents = fs::read(file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+            sums.add(name, &contents);
+            files.push((version_file(&self.version, name), contents));
+        }
+        files.push((version_file(&self.version, SUMS_FILE), sums.text().into_bytes()));
+        Ok(files)
+    }
+}
+
 /// What goes on the volume the kernel mounts as `/`.
 pub struct Contents<'a> {
     /// The `rootfs` directory of the repository: the files of the system
@@ -340,6 +369,9 @@ pub struct Contents<'a> {
     pub programs: &'a [Program],
     /// The texts of the languages other than English.
     pub languages: &'a [LanguageFile],
+    /// What an installation of this system needs. Without it nothing can be
+    /// installed from the volume.
+    pub boot_files: Option<&'a BootFiles>,
     /// What a scenario puts there besides (`option add-file`).
     pub added: &'a [AddedFile],
 }
@@ -392,6 +424,9 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor) -> Resu
         }
         for program in contents.programs {
             copy_file(&program.file, &program.volume_path, volume)?;
+        }
+        for (path, contents) in contents.boot_files.map_or(Ok(Vec::new()), BootFiles::files)? {
+            volume.put(&path, &contents)?;
         }
         // Where what the user deletes waits: the Recycle Bin.
         volume.make_folder(standard::BIN)?;
@@ -547,7 +582,7 @@ mod tests {
         let long = rootfs.join("Home/Documents/Welcome.txt");
         for file_system in [VolumeKind::Fat32, VolumeKind::Duff] {
             let volume_with = |added: &[AddedFile]| {
-                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], added };
+                let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added };
                 data_volume(&contents, LIVE_DATA_SECTORS, MadeFor { file_system, ..MadeFor::USUAL })
             };
             // Into folders that are not there, in place of a file, and in place

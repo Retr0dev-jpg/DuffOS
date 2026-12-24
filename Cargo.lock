@@ -1830,6 +1830,7 @@ dependencies = [
  "duffos-net",
  "duffos-pack",
  "duffos-registry",
+ "duffos-setup",
  "duffos-tls",
  "fatfs",
  "noto-sans-mono-bitmap",
