@@ -349,6 +349,9 @@ way, of which only a part is done. What it writes goes through the log like any 
 volume is no more damaged than it was; but it must not be changed until the repair was done again
 from the beginning (section 8.1).
 
+No volume lives long enough for its epoch to come to the end of 64 bits. The driver changes nothing
+on one that says that it has.
+
 ### 7.2 Record
 
 A record begins at the beginning of a block of the log. Its head fills whole blocks; the images

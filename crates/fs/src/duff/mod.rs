@@ -99,6 +99,9 @@ fn broken(rule: Rule) -> bool {
     tests::BROKEN.get() == Some(rule)
 }
 
+/// A block of the volume by its number, and what has to be in it.
+type NumberedBlock = (u32, Box<Block>);
+
 /// A mounted DuffFS volume.
 pub struct Duff<D: BlockDevice> {
     store: Store<D>,
@@ -112,7 +115,7 @@ pub struct Duff<D: BlockDevice> {
     frozen: bool,
     replayed: u32,
     /// The superblock that is damaged, and what has to be there.
-    superblock_waits: Option<(u32, Box<Block>)>,
+    superblock_waits: Option<NumberedBlock>,
     superblock_restored: bool,
     /// Whether there may be something in the attic.
     attic_waits: bool,
@@ -734,7 +737,7 @@ impl<D: BlockDevice> Duff<D> {
 /// Reads the superblock, or its copy where the first one is damaged. Also
 /// returns the number of the one that is to be written anew, and what has to be
 /// there: all that the other one has, also what this driver does not know of.
-fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<(u32, Box<Block>)>), FsError> {
+fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<NumberedBlock>), FsError> {
     let room = device.sector_count() / BLOCK_SECTORS;
     // The least a volume has: its fixed blocks, the log, one block of each map
     // and of nodes, and the block of the attic.
