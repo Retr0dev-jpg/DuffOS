@@ -2790,8 +2790,10 @@ responding.
   are either (UMIP). **On Intel processors from before about 2019 programs run
   with page tables that do not have the kernel**, so that they cannot read its
   memory that way (Meltdown). What is left in those tables are seven pages that
-  lead into the kernel, and one for each further processor; so what is left to
-  guess is where a few parts of the kernel are.
+  lead into the kernel, and one for each further processor. A program can still
+  find out what is in those: where a few parts of the kernel are, and where the
+  programs on the other processors run at that moment and have their stacks. The
+  numbers that these, or the kernel, calculate with are not there.
 
   For that there are two ways into the kernel. The *short* one is the one it
   always had, for a processor that needs nothing on the way. The *careful* one
@@ -3321,25 +3323,25 @@ lock primitives, the space for the settings of a PCI device, the framebuffer
 writes, the RAM disk (copying to and from the memory of the live image), the
 address spaces of programs (`mm/user.rs`: their page tables, and the copies
 between a program's memory and the kernel's), the entry into ring 3, what the
-programs in the ACPI tables read and write (`acpi/host.rs`), the
-firmware while the system runs (`firmware.rs`: the calls, and
-`mm/firmware.rs`: the page tables they run with), the report of a panic
-(`crash.rs`: the memory that is there for it), the ports of the real-time
-clock, and the heap allocator in `crates/kcore`. Each block has a `SAFETY`
-comment, and each module offers a safe interface: drivers such as AHCI, NVMe,
-xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer` and `Port` and
-contain almost no `unsafe` themselves. The whole of the USB code, hubs
-included, has one `unsafe` block, the one that maps the registers of a
-controller; the rings, the contexts and the data it shares with the controller
-lie in `DmaBuffer`s. `crates/bootui` has two, for the question whether the
-firmware has a console and for the files it reads through it, and the boot
-manager has two, one of which hands the kernel its options. The network has
-two: the one that maps the registers of the adapter, for all three drivers, and
-the read of the one byte by which the timer sees that a frame waits. The
-sound has five, all of them in the file of its controller: mapping the registers,
-the handler of the interrupt finding its own device again, and a register of the
-bus for the chipsets of Intel and of AMD. The interrupts of devices and the
-random numbers have none outside `arch/`.
+programs in the ACPI tables read and write (`acpi/host.rs`), the registers that
+these tables name (`acpi/registers.rs`), the firmware while the system runs
+(`firmware.rs`: the calls, and `mm/firmware.rs`: the page tables they run
+with), the report of a panic (`crash.rs`: the memory that is there for it), the
+ports of the real-time clock, and the heap allocator in `crates/kcore`. Each
+block has a `SAFETY` comment, and each module offers a safe interface: drivers
+such as AHCI, NVMe, xHCI or PS/2 are written against `MmioRegion`, `DmaBuffer`
+and `Port` and contain almost no `unsafe` themselves. The whole of the USB
+code, hubs included, has one `unsafe` block, the one that maps the registers of
+a controller; the rings, the contexts and the data it shares with the
+controller lie in `DmaBuffer`s. `crates/bootui` has two, for the question
+whether the firmware has a console and for the files it reads through it, and
+the boot manager has two, one of which hands the kernel its options. The
+network has two: the one that maps the registers of the adapter, for all three
+drivers, and the read of the one byte by which the timer sees that a frame
+waits. The sound has five, all of them in the file of its controller: mapping
+the registers, the handler of the interrupt finding its own device again, and a
+register of the bus for the chipsets of Intel and of AMD. The interrupts of
+devices and the random numbers have none outside `arch/`.
 Assembly appears in twelve files of the kernel: `arch/port.rs` (port input and
 output), `arch/cpu.rs` (flags, control registers, model-specific registers,
 CPUID, halting), `arch/gdt.rs` (loading the GDT and the task register),
@@ -4951,8 +4953,10 @@ system will ask for passwords. What was decided in it:
 * **A processor takes the way into the kernel that it needs, and no other pays
   for it.** There are two ways, whole, one beside the other, and not one with
   questions in it. The one with the guards has pages of its own for its code
-  and its few numbers, since a program that is open to Meltdown can find out
-  what is in them: nothing stands there that it must not know.
+  and its few numbers, since on a processor that is open to Meltdown a program
+  can find out what is in them. So as little as possible stands there: where a
+  program was interrupted and where its stack is, and none of the numbers it
+  calculates with.
 * **The first processor decides for all.** A computer whose processors need
   different things runs on those that need no more than the first one.
 * **Sound is mixed in the kernel, by the most urgent task there is.** It is the
@@ -5553,12 +5557,12 @@ In short:
   on a computer without a screen; a lid; events of the firmware that have a
   method, that never end and that nobody has a method for, and a line that is
   pulled for ever; an embedded controller that answers, one that is silent, one
-  that has too much to say and one at the wrong ports; a program that reads the
-  kernel from its own side and finds no page, on a processor that is open to
-  Meltdown and on one that is not, with interrupts that nothing can mask at
-  every step of the way between the two, and panics on it; tones that a program
-  plays, listened to in what the machine has played, alone and together, on
-  four controllers, without any, in safe mode, up to a panic and through a
+  that has too much to say and one at the wrong ports; a program that tries to
+  read the kernel, on a processor that is open to Meltdown, where it finds no
+  page, and on one that is not, with interrupts that nothing can mask at every
+  step of the way between the two, and panics on it; tones that a program
+  plays, listened to in what the machine has played, alone and together, on two
+  kinds of controllers, without any, in safe mode, up to a panic and through a
   controller that disappears; and the panel in which the system asks for
   passwords, every question of it, over busy programs, over a desktop that is
   not to notice anything, on two sizes of the screen, in both languages, and
@@ -5731,14 +5735,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   processor has guessed about the kernel or about each other wherever the log
   says *Left open to speculation*. On Intel processors from before about 2019
   programs run with page tables that do not have the kernel, so that they
-  cannot read its memory that way; what is left to guess is where a few parts
-  of it are. That costs time with every system call and every interrupt, and it
-  was tried on emulated processors only. A further processor that needs more
-  than the first one is not used. Nothing helps yet where a program can teach
-  the processor where a function of the kernel returns to, nor between two
-  programs on the two threads of a core beyond what STIBP does. A program that
-  is not trusted does not belong on this system (see "Processors that guess"
-  under [User space](#user-space)).
+  cannot read its memory that way; they can still find out where a few parts
+  of it are, and where the programs on the other processors run at that moment.
+  That costs time with every system call and every interrupt, and it was tried
+  on emulated processors only. A further processor that needs more than the
+  first one is not used. Nothing helps yet where a program can teach the
+  processor where a function of the kernel returns to, nor between two programs
+  on the two threads of a core beyond what STIBP does. A program that is not
+  trusted does not belong on this system (see "Processors that guess" under
+  [User space](#user-space)).
 * **Programs**: sixteen at once, twelve of them with a window, each with a
   quarter of the machine's memory at most (127.5 MiB of 512). There are no
   shared libraries: every program carries its own copy of the SDK, the font and
