@@ -10,6 +10,8 @@ option features test-mirror,start-windows
 option disk-bus usb
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
+# Nobody else is to read when the disk stops answering.
+wait-log "icons| they stand at" 60
 line "cat samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /> " 20
