@@ -17,6 +17,9 @@
 //! * **Ports.** Those that Windows and Linux keep from the tables, too, and those of
 //!   the controllers of the disks.
 //! * **The memory of the clock.** The bytes with the date and the time can be read.
+//!
+//! What the tables read and write in the embedded controller goes to it as questions
+//! ([`super::ec`]).
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -24,11 +27,14 @@ use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_aml::{Fault, Host, Space};
 use duffos_fs::disk::Place as DiskPlace;
-use duffos_kcore::acpi::{FACS_GLOBAL_LOCK, FACS_LEN, GenericAddress, lock_given_back, lock_taken, parse_facs, parse_mcfg};
+use duffos_kcore::acpi::{AddressSpace, FACS_GLOBAL_LOCK, FACS_LEN, GenericAddress, lock_given_back, lock_taken, parse_facs, parse_mcfg};
 use duffos_kcore::acpi_reach::{CONFIG_BYTES, Guard, Place, Port, Reach, Span, Window};
+use duffos_kcore::ec::Transaction;
 use duffos_kcore::pci::{Bar, CLASS_STORAGE};
 
-use super::{Acpi, registers};
+use super::ec::Controller;
+use super::registers::{self, Reached};
+use super::Acpi;
 use crate::arch::{apic, cpu, port};
 use crate::boot::origin;
 use crate::drivers::{disk, framebuffer, pci, rtc};
@@ -72,6 +78,10 @@ pub struct KernelHost {
     /// The pages with registers that were mapped so far.
     pages: BTreeMap<u64, MmioRegion>,
     lock: Option<SharedLock>,
+    /// Whether the tables have it just now.
+    has_lock: bool,
+    /// The embedded controller, once it was found.
+    pub(super) controller: Option<Controller>,
     acpi: &'static Acpi,
     lines: u32,
     /// Whether the log says already that a port was passed over.
@@ -158,6 +168,8 @@ impl KernelHost {
             disks: controllers.iter().map(|device| place_of(device.location)).collect(),
             pages: BTreeMap::new(),
             lock: None,
+            has_lock: false,
+            controller: None,
             acpi,
             lines: 0,
             passed_over: false,
@@ -177,6 +189,41 @@ impl KernelHost {
             disks: &self.disks,
             bridges: &self.bridges,
         }
+    }
+
+    /// A register of 8 bits that the tables tell of; `None` if it belongs to the kernel,
+    /// or there is no way to it.
+    pub(super) fn register(&self, register: &GenericAddress) -> Option<Reached> {
+        let is_free = match register.space {
+            AddressSpace::Io => self.reach().port(register.address) == Port::Open,
+            AddressSpace::Memory => self.reach().memory(register.address, 1, true),
+            _ => false,
+        };
+        Reached::narrow(register).filter(|_| is_free)
+    }
+
+    /// Asks the embedded controller something. If the firmware talks to it as well, with
+    /// the lock that the two share.
+    pub(super) fn ask_controller(&mut self, transaction: Transaction) -> Result<u8, Fault> {
+        let mut controller = self.controller.take().ok_or(Fault::NoSuchSpace)?;
+        // A field can have been declared with the lock, and then it is held already.
+        let takes_lock = controller.needs_lock() && !self.has_lock;
+        let answer = if takes_lock && !self.global_lock(true) { Err(controller.cannot_be_asked()) } else { controller.ask(transaction) };
+        if takes_lock && self.has_lock {
+            self.global_lock(false);
+        }
+        self.controller = Some(controller);
+        answer
+    }
+
+    /// Reads or writes some of the 256 bytes of the controller, one after the other.
+    fn controller_bytes(&mut self, address: u64, bytes: u8, transaction: impl Fn(u8, u8) -> Transaction) -> Result<u64, Fault> {
+        let mut value = 0;
+        for at in 0..bytes {
+            let address = u8::try_from(address + u64::from(at)).map_err(|_| Fault::Refused)?;
+            value |= u64::from(self.ask_controller(transaction(address, at))?) << (8 * at);
+        }
+        Ok(value)
     }
 
     /// The page with an address in it, and where in it the address is.
@@ -355,7 +402,7 @@ impl Host for KernelHost {
                     Err(address) => self.read_memory(address, bytes),
                 }
             }
-            Space::EmbeddedControl => Err(Fault::NoSuchSpace),
+            Space::EmbeddedControl => self.controller_bytes(address, bytes, |address, _| Transaction::read(address)),
             Space::Cmos => rtc::cmos_read(address).map(u64::from).ok_or(Fault::Refused),
         }
     }
@@ -386,7 +433,9 @@ impl Host for KernelHost {
                 }
                 Ok(())
             }
-            Space::EmbeddedControl => Err(Fault::NoSuchSpace),
+            Space::EmbeddedControl => {
+                self.controller_bytes(address, bytes, |address, at| Transaction::write(address, (value >> (8 * at)) as u8)).map(drop)
+            }
             Space::Cmos => rtc::cmos_write(address, value as u8).then_some(()).ok_or(Fault::Refused),
         }
     }
@@ -407,9 +456,11 @@ impl Host for KernelHost {
         // Without a FACS there is nobody to share it with.
         let Some(lock) = &self.lock else { return true };
         if take {
-            return lock.take();
+            self.has_lock = lock.take();
+            return self.has_lock;
         }
         lock.give_back();
+        self.has_lock = false;
         true
     }
 

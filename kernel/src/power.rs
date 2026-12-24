@@ -18,7 +18,7 @@ use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 
-use crate::acpi::{self, events, interpreter, registers};
+use crate::acpi::{self, ec, events, interpreter, registers};
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
 use crate::drivers::{disk, ps2, serial, usb};
 use crate::clipboard::{self, Content};
@@ -193,6 +193,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
         Action::PowerOff => prepare_firmware(),
         Action::Reboot => None,
     };
+    stop_controller();
     stop_processors();
     stop_interrupts();
     serial::flush();
@@ -388,6 +389,14 @@ fn stop_events() {
         log_ok!("Stopped ACPI events ({count} since boot)");
     } else {
         log_warn!("Stopping ACPI events — a method of the firmware is still running; it is left alone");
+    }
+}
+
+/// The embedded controller is asked nothing more. Behind the last word to the firmware,
+/// whose methods for that ask it, too.
+fn stop_controller() {
+    if let Some((answers, events)) = ec::counts() {
+        log_ok!("Stopped embedded controller driver (answers since boot: {answers}, with events: {events})");
     }
 }
 

@@ -6,6 +6,10 @@
 //! mean is in [`duffos_aml::meaning`]. The power button of most computers is an event of
 //! its own and takes no method.
 //!
+//! The embedded controller of a laptop has an event as well. Its method, if there is one, is
+//! not run: the controller is asked what has happened, and answers with the number of
+//! a method of its own ([`super::ec`]).
+//!
 //! What the button and the lid do is for the user to say (`system/power` in the
 //! registry). Switching the computer off goes the same way as in the Menu: programs with
 //! work that is not saved ask about it first.
@@ -21,6 +25,7 @@ use alloc::vec::Vec;
 use duffos_aml::{Error, Happened, NodeId, Role, Trigger, Value, Wake, Why, meaning};
 use duffos_kcore::acpi_events::{Annoyance, PM1_POWER_BUTTON, Patience, pm1_bit};
 
+use super::ec::{self, News};
 use super::events;
 use super::interpreter::{Firmware, ask};
 use crate::irq::Interrupts;
@@ -50,6 +55,8 @@ pub struct Methods {
     pub listened: BTreeMap<u16, Trigger>,
     /// How many are only there to wake the computer when it sleeps.
     pub waking: usize,
+    /// The event of the embedded controller.
+    pub controller: Option<u16>,
 }
 
 /// Asks the tables for them. There are none if nobody runs the tables.
@@ -67,8 +74,12 @@ pub fn methods() -> Methods {
                 };
             }
         }
+        let controller = ec::event(host);
         let (mut listened, mut only_waking) = (BTreeMap::new(), 0);
         for (number, trigger) in machine.event_methods() {
+            if controller == Some(number) {
+                continue;
+            }
             if waking.contains(&number) && !always.contains(&number) {
                 only_waking += 1;
             } else {
@@ -77,7 +88,7 @@ pub fn methods() -> Methods {
         }
         // What was said while the devices were started is what they are like now.
         machine.take_notifications();
-        Methods { listened, waking: only_waking }
+        Methods { listened, waking: only_waking, controller }
     });
     asked.unwrap_or_default()
 }
@@ -99,25 +110,45 @@ struct Report {
     closed: Option<bool>,
 }
 
+/// What has come of an event of the embedded controller.
+struct Answer {
+    /// `None` if it had nothing to say.
+    news: Option<News>,
+    /// There is more, and no event tells of it again.
+    more: bool,
+    /// It does not answer any more.
+    given_up: bool,
+}
+
 struct Power {
     listeners: BTreeMap<u16, Listener>,
+    /// The event of the embedded controller.
+    controller: Option<(u16, Patience)>,
     /// How long the buttons are put up with.
     buttons: BTreeMap<u16, Patience>,
     /// Whether the lid was closed when it last moved.
     lid_closed: bool,
     /// What the log was told of what nothing is done with.
     told: BTreeSet<(String, u32)>,
+    /// What the embedded controller has said that nothing came of.
+    answers: BTreeSet<u8>,
 }
 
 /// What the task does, until the events are [stopped](events::stop).
-pub fn run(interrupts: Interrupts, methods: BTreeMap<u16, Trigger>) {
+pub fn run(interrupts: Interrupts, methods: Methods) {
     let listener = |(number, trigger)| (number, Listener { trigger, patience: Patience::new(), fails: false });
     let mut power = Power {
-        listeners: methods.into_iter().map(listener).collect(),
+        listeners: methods.listened.into_iter().map(listener).collect(),
+        controller: methods.controller.map(|number| (number, Patience::with_controller())),
         buttons: BTreeMap::new(),
         lid_closed: false,
         told: BTreeSet::new(),
+        answers: BTreeSet::new(),
     };
+    // It may have something to say since the start, and says so only once.
+    if let Some(number) = methods.controller {
+        events::raise(number);
+    }
     while events::are_wanted() {
         // It can be over with the line at any moment.
         let interrupted = interrupts.arrive();
@@ -128,6 +159,7 @@ pub fn run(interrupts: Interrupts, methods: BTreeMap<u16, Trigger>) {
         while let Some(number) = events::next() {
             match pm1_bit(number) {
                 Some(bit) => power.button(number, bit),
+                None if methods.controller == Some(number) => power.controller(number),
                 None => power.event(number),
             }
             power.hear();
@@ -142,12 +174,11 @@ impl Power {
     fn button(&mut self, number: u16, bit: u16) {
         if self.buttons.entry(number).or_default().came(time::uptime_ms()).is_some() {
             let name = if bit == PM1_POWER_BUTTON { "power" } else { "sleep" };
-            log_warn!("The {name} button — it was pressed {}; it is not listened to any more", times());
+            log_warn!("The {name} button — it was pressed {}; it is not listened to any more", times(Patience::MOST));
             events::ignore(number);
-        } else if bit == PM1_POWER_BUTTON {
-            power_button();
         } else {
-            sleep_button();
+            events::count();
+            if bit == PM1_POWER_BUTTON { power_button() } else { sleep_button() }
         }
         task::sleep_ms(BUTTON_REST_MS);
         events::forget(number);
@@ -159,6 +190,7 @@ impl Power {
         if let Some(listener) = self.listeners.get_mut(&number) {
             let mut annoyance = listener.patience.came(time::uptime_ms());
             if annoyance.is_none() {
+                events::count();
                 let trigger = listener.trigger;
                 // What an edge stands for is over, and the next one is another event. A
                 // level is there until the method has done away with the reason for it.
@@ -169,8 +201,7 @@ impl Power {
                 if trigger == Trigger::Level {
                     events::forget(number);
                 }
-                let cut_off = matches!(&outcome, Err(Error { why: Why::TooManySteps | Why::TooLong, .. }));
-                annoyance = listener.patience.dealt_with(cut_off);
+                annoyance = listener.patience.dealt_with(is_cut_off(&outcome));
                 if let Err(error) = outcome
                     && !core::mem::replace(&mut listener.fails, true)
                 {
@@ -179,7 +210,7 @@ impl Power {
             }
             if let Some(annoyance) = annoyance {
                 match annoyance {
-                    Annoyance::TooOften => log_warn!("ACPI event {number:#04x} — it came {} and is switched off", times()),
+                    Annoyance::TooOften => log_warn!("ACPI event {number:#04x} — it came {} and is switched off", times(Patience::MOST)),
                     Annoyance::NeverEnds => log_warn!(
                         "ACPI event {number:#04x} — its method was cut off {} times in a row; it is switched off",
                         Patience::CUT_OFF
@@ -189,6 +220,48 @@ impl Power {
             }
         }
         events::done_with(number);
+    }
+
+    /// The event of the embedded controller: asks it what has happened, once. If there is
+    /// more, the others have their turn before it is asked again.
+    fn controller(&mut self, number: u16) {
+        let Some((_, patience)) = &mut self.controller else { return };
+        let mut annoyance = patience.came(time::uptime_ms());
+        let mut more = false;
+        if annoyance.is_none() {
+            let answer = ask_controller();
+            more = answer.more;
+            if answer.given_up {
+                events::ignore(number);
+            }
+            if let Some(News { number: what, outcome }) = answer.news {
+                events::count();
+                annoyance = patience.dealt_with(is_cut_off(&outcome));
+                match outcome {
+                    Ok(true) => {}
+                    _ if !self.answers.insert(what) => {}
+                    Ok(false) => log_info!("The embedded controller reports {what:#04x}, which the firmware has no method for"),
+                    Err(error) => log_warn!("Embedded controller, event {what:#04x} — {error}"),
+                }
+            }
+        }
+        if let Some(annoyance) = annoyance {
+            match annoyance {
+                Annoyance::TooOften => log_warn!(
+                    "Embedded controller — it had something to say {}; it is not listened to any more, and only asked",
+                    times(Patience::MOST_OF_CONTROLLER)
+                ),
+                Annoyance::NeverEnds => log_warn!(
+                    "Embedded controller — its methods were cut off {} times in a row; it is not listened to any more, and only asked",
+                    Patience::CUT_OFF
+                ),
+            }
+            events::ignore(number);
+        }
+        events::done_with(number);
+        if more {
+            events::raise(number);
+        }
     }
 
     /// Does what the tables have asked for.
@@ -234,8 +307,8 @@ impl Power {
 }
 
 /// How often is too often, for the log.
-fn times() -> String {
-    format!("{} times in {} s", Patience::MOST, Patience::WITHIN_MS / 1000)
+fn times(most: u32) -> String {
+    format!("{most} times in {} s", Patience::WITHIN_MS / 1000)
 }
 
 fn power_button() {
@@ -270,6 +343,20 @@ fn run_method(number: u16, trigger: Trigger) -> Result<(), Error> {
     };
     let path = format!("\\_GPE._{kind}{number:02X}");
     ask(move |Firmware { machine, host, .. }| machine.evaluate(host, &path, &[]).map(|_| ())).unwrap_or(Ok(()))
+}
+
+/// Whether a method came to no end by itself.
+fn is_cut_off<T>(outcome: &Result<T, Error>) -> bool {
+    matches!(outcome, Err(Error { why: Why::TooManySteps | Why::TooLong, .. }))
+}
+
+/// Asks the embedded controller what has happened, and runs the method for that.
+fn ask_controller() -> Answer {
+    let asked = ask(|Firmware { machine, host, .. }| {
+        let news = ec::hear(machine, host);
+        Answer { news, more: ec::has_news(host), given_up: ec::event(host).is_none() }
+    });
+    asked.unwrap_or(Answer { news: None, more: false, given_up: true })
 }
 
 /// What the tables have said about their devices since the last time.

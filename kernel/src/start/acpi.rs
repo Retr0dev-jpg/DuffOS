@@ -10,8 +10,10 @@ use alloc::format;
 use alloc::string::String;
 use core::fmt::Write;
 
+use duffos_aml::Started;
 use duffos_kcore::acpi_events::{PM1_POWER_BUTTON, PM1_SLEEP_BUTTON, pm1_buttons, pm1_number};
 
+use crate::acpi::ec::Found;
 use crate::acpi::events::{self, Registers};
 use crate::acpi::{self, interpreter, task};
 use crate::irq::Mode;
@@ -79,12 +81,7 @@ pub fn start_acpi() {
         log_warn!("Devices of the firmware — it does not take that interrupts go to the I/O APIC: {error}");
     }
     let started = &ready.started;
-    for error in &started.faults {
-        log_warn!("Devices of the firmware — {error}");
-    }
-    if started.more_faults > 0 {
-        log_warn!("Devices of the firmware — {} more of them failed in some way", started.more_faults);
-    }
+    log_faults(started);
     log_ok!(
         "Started the devices of the firmware ({} {}, {} {}; interrupts go to the I/O APIC; {} ms)",
         started.initialized,
@@ -93,6 +90,23 @@ pub fn start_acpi() {
         if started.told == 1 { "_REG method" } else { "_REG methods" },
         elapsed_ms()
     );
+    if let Some(Found { path, place, told }) = &ready.controller {
+        match place {
+            Ok(place) => log_ok!("Started embedded controller driver ({path}, {place})"),
+            Err(why) => log_warn!("Embedded controller {path} — {why}; what depends on it (battery, lid) is not used"),
+        }
+        log_faults(told);
+    }
+}
+
+/// What went wrong while devices were got ready.
+fn log_faults(started: &Started) {
+    for error in &started.faults {
+        log_warn!("Devices of the firmware — {error}");
+    }
+    if started.more_faults > 0 {
+        log_warn!("Devices of the firmware — {} more of them failed in some way", started.more_faults);
+    }
 }
 
 /// Listens to the events of the firmware: the power button, and whatever its tables have
@@ -115,13 +129,15 @@ pub fn start_events() {
     let mut methods = task::methods();
     let buttons = pm1_buttons(fadt);
     let of_its_own = [PM1_POWER_BUTTON, PM1_SLEEP_BUTTON].into_iter().filter(|button| buttons & button != 0).map(pm1_number);
-    let listened = events::prepare(registers, of_its_own.chain(methods.listened.keys().copied()));
+    let with_method = methods.listened.keys().chain(&methods.controller).copied();
+    let listened = events::prepare(registers, of_its_own.chain(with_method));
     if listened.is_empty() {
         events::stop();
         log_info!("ACPI events: this computer has neither a button that is one of them nor a method for any");
         return;
     }
     methods.listened.retain(|number, _| listened.contains(number));
+    methods.controller = methods.controller.filter(|number| listened.contains(number));
 
     let has = |button| listened.contains(&pm1_number(button));
     let shown_buttons = match (has(PM1_POWER_BUTTON), has(PM1_SLEEP_BUTTON)) {
@@ -139,8 +155,7 @@ pub fn start_events() {
         let _ = write!(shown_methods, ", {} more only wake the computer", methods.waking);
     }
     let number = fadt.sci_interrupt;
-    let listened_to = methods.listened;
-    match events::listen(number, &listened, move |interrupts| task::run(interrupts, listened_to)) {
+    match events::listen(number, &listened, move |interrupts| task::run(interrupts, methods)) {
         Err(error) => log_warn!("ACPI events — {error}; the power button is not listened to"),
         Ok(Ok(Mode::Line(line))) => {
             log_ok!("Started ACPI events (interrupt {number} on interrupt line {line}; {shown_buttons}; {shown_methods})");

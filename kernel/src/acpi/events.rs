@@ -19,6 +19,10 @@
 //!   registers twice a second instead.
 //! * An event that cannot be switched off is not listened to from the start.
 //!
+//! The embedded controller has an event, too, which it also raises for its own reasons
+//! while somebody asks it something. For that time it is not let through
+//! ([`super::ec`]).
+//!
 //! [`Patience`]: duffos_kcore::acpi_events::Patience
 
 use alloc::vec::Vec;
@@ -130,6 +134,13 @@ impl Registers {
         }
     }
 
+    /// Does not let a general purpose event through any more.
+    fn switch_off(&self, number: u16) {
+        if let Some((pair, bit)) = self.find_event(number) {
+            pair.enable.write(pair.enable.read() & !bit);
+        }
+    }
+
     /// Looks what has happened. Each event that was raised and let through is switched
     /// off, and `books` say whether it is news. Returns whether anything was.
     fn look(&self, books: &mut Books) -> bool {
@@ -217,9 +228,13 @@ pub(super) fn forget(number: u16) {
     }
 }
 
+/// Something has happened, and something was done about it.
+pub(super) fn count() {
+    COUNT.fetch_add(1, Ordering::Relaxed);
+}
+
 /// Lets an event through again after it was dealt with.
 pub(super) fn done_with(number: u16) {
-    COUNT.fetch_add(1, Ordering::Relaxed);
     if let Some(events) = EVENTS.lock().as_mut()
         && events.books.done(number)
     {
@@ -231,6 +246,37 @@ pub(super) fn done_with(number: u16) {
 pub(super) fn ignore(number: u16) {
     if let Some(events) = EVENTS.lock().as_mut() {
         events.books.ignore(number);
+    }
+}
+
+/// Raises an event that no register tells of. Nothing happens if nobody listens to it, or
+/// if it is being dealt with already.
+pub(super) fn raise(number: u16) -> bool {
+    let news = EVENTS.lock().as_mut().is_some_and(|events| events.books.raise(number));
+    if news {
+        NEWS.raise();
+    }
+    news
+}
+
+/// Does not let an event through for a while, in which there are other reasons for it.
+pub(super) fn hold(number: u16) {
+    if let Some(events) = EVENTS.lock().as_mut()
+        && events.books.is_open(number)
+    {
+        events.registers.switch_off(number);
+    }
+}
+
+/// The end of that. Whoever has held it has looked whether something `happened`. If the
+/// task is at it, it will let the event through itself.
+pub(super) fn let_go(number: u16, happened: bool) {
+    if happened {
+        raise(number);
+    } else if let Some(events) = EVENTS.lock().as_mut()
+        && events.books.is_open(number)
+    {
+        events.registers.let_through(number);
     }
 }
 
@@ -297,7 +343,7 @@ pub fn stop() -> Option<Stopped> {
 /// Test builds only: what `crash event` does.
 #[cfg(feature = "crash-test")]
 pub mod test_hooks {
-    use super::{EVENTS, NEWS};
+    use super::EVENTS;
     use crate::task;
     use crate::time::Deadline;
 
@@ -308,13 +354,9 @@ pub mod test_hooks {
     /// if a register had told of it. Whether somebody listens to it.
     pub fn raise(number: u16, times: u64) -> bool {
         for _ in 0..times {
-            {
-                let mut events = EVENTS.lock();
-                if !events.as_mut().is_some_and(|events| events.books.raise(number)) {
-                    return false;
-                }
+            if !super::raise(number) {
+                return false;
             }
-            NEWS.raise();
             let deadline = Deadline::after_ms(TIMEOUT_MS);
             while EVENTS.lock().as_ref().is_some_and(|events| events.books.is_at_work(number)) && !deadline.expired() {
                 task::sleep_ms(1);

@@ -17,6 +17,7 @@ use alloc::vec::Vec;
 use duffos_aml::{Error, Limits, Loaded, Machine, PciRoot, Started, Value};
 use duffos_kcore::acpi::SleepType;
 
+use super::ec::{self, Found};
 use super::host::KernelHost;
 use super::{Acpi, Table, events};
 use crate::klog::log_info;
@@ -26,7 +27,7 @@ use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
 
 /// The spaces the devices are told of, by their numbers in a table: the configuration
-/// of the PCI devices, and the memory of the clock.
+/// of the PCI devices, and the memory of the clock. The third is [`ec`]'s.
 const PCI_CONFIGURATION: u8 = 2;
 const CLOCK: u8 = 5;
 
@@ -147,6 +148,8 @@ pub struct Ready {
     /// Why the firmware was not told that the interrupts go to the I/O APICs, if it has
     /// a method for that.
     pub not_told: Option<Error>,
+    /// The embedded controller, if this computer has one.
+    pub controller: Option<Found>,
 }
 
 /// Tells the firmware which interrupt controllers are in use and which spaces its
@@ -161,9 +164,10 @@ pub fn start_devices() -> Option<Ready> {
         // turn.
         machine.connect_region(host, PCI_CONFIGURATION);
         machine.connect_region(host, CLOCK);
+        ec::connect_early(machine, host);
         let started = machine.start(host);
         *roots = machine.pci_roots(host);
-        Ready { started, not_told: told.and_then(Result::err) }
+        Ready { started, not_told: told.and_then(Result::err), controller: ec::connect(machine, host) }
     })
 }
 
