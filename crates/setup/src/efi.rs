@@ -358,14 +358,7 @@ pub fn write_boot_files(volume: &mut dyn FileSystem, files: &BootFiles, record: 
             return Err(BootError::Differs);
         }
     }
-    match &files.certificate {
-        Some(certificate) => volume::write_program(volume, signature::CERTIFICATE, certificate)?,
-        // One that is there belongs to files that are being replaced.
-        None => match volume.remove(signature::CERTIFICATE) {
-            Ok(()) | Err(FsError::NotFound) => {}
-            Err(error) => return Err(error.into()),
-        },
-    }
+    volume::write_certificate(volume, files.certificate.as_deref())?;
     volume::write_program(volume, BOOT_MANAGER, &files.manager)?;
     if volume::without_entry(volume)? != WithoutEntry::Another {
         volume::write_program(volume, WITHOUT_ENTRY, &files.manager)?;

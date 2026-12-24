@@ -4,6 +4,7 @@ use duffos_fs::gpt::Guid;
 use duffos_fs::{Timestamp, WriteMode};
 
 use super::*;
+use crate::signature::CERTIFICATE;
 use crate::volume::{BOOT_MANAGER, WITHOUT_ENTRY, kernels, read_record, write_kernel, write_program, write_record};
 
 fn clock() -> Timestamp {
@@ -194,17 +195,27 @@ fn a_newer_boot_manager_takes_the_place_of_the_older_one() {
     assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.8.0"));
 }
 
+/// A program signed by `sbsign`.
+const SIGNED: &[u8] = include_bytes!("../../../../tests/secure-boot/small-signed.efi");
+
+/// The same program with the certificate of somebody else: a letter of the name is another
+/// one. It stands there twice, as whoever has made the certificate and as whose it is; the
+/// signature refers to the first.
+fn signed_by_another() -> Vec<u8> {
+    let mut program = SIGNED.to_vec();
+    let name = SIGNED.windows(8).enumerate().filter(|(_, word)| *word == b"TEST KEY").nth(1).unwrap().0;
+    program[name] ^= 0x20;
+    let [one, other] = [SIGNED, &program].map(|program| signature::signer_in(program).unwrap());
+    assert!(one.certificate != other.certificate && other.name.as_deref() == Some("DuffOS tEST KEY, everybody has it"));
+    program
+}
+
 /// With Secure Boot a boot manager that the firmware refuses is the end of every DuffOS on
 /// the disk. So it has to be signed with the key that the kernel which runs is signed with.
 #[test]
 fn a_boot_manager_that_the_firmware_would_refuse_is_not_taken() {
-    const SIGNED: &[u8] = include_bytes!("../../../../tests/secure-boot/small-signed.efi");
     let text = b"DuffOS boot manager 0.7.0\n";
-    let by_the_same = [SIGNED, text].concat();
-    let mut by_another = by_the_same.clone();
-    // A letter of the name in the certificate.
-    let name = SIGNED.windows(8).position(|word| word == b"TEST KEY").unwrap();
-    by_another[name] ^= 0x20;
+    let [by_the_same, by_another] = [SIGNED, &signed_by_another()].map(|program| [program, text].concat());
     let start = Start { running: "0.7.0", by: Some("0.6.0"), signed_only: true };
 
     let mut volume = partition();
@@ -218,8 +229,33 @@ fn a_boot_manager_that_the_firmware_would_refuse_is_not_taken() {
         assert_eq!(renew_manager(&mut volume, &start, || Some(new)), Err(NoUpdate::Signature));
     }
     assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.6.0"));
+    assert!(volume.metadata(CERTIFICATE).is_err());
     assert_eq!(renew_manager(&mut volume, &start, || Some(by_the_same)), Ok(Some(Replaced::Usual)));
     assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.7.0"));
+}
+
+/// Whoever puts the certificate that lies beside the boot manager into the firmware has a
+/// computer that starts this boot manager, also after updates that are signed with another
+/// key, or with one for the first time.
+#[test]
+fn the_certificate_beside_the_boot_manager_is_the_one_it_is_signed_with() {
+    let signed = |version: &str| [SIGNED, &manager(version)].concat();
+    let certificate = signature::signer_in(SIGNED).unwrap().certificate;
+    let mut volume = partition();
+    write_program(&mut volume, BOOT_MANAGER, &manager("0.6.0")).unwrap();
+    let mut renew = |running: &str, by: &str, new: Vec<u8>| {
+        let start = Start { running, by: Some(by), signed_only: false };
+        let done = renew_manager(&mut volume, &start, || Some(new));
+        (done, volume::is_same(&mut volume, CERTIFICATE, &certificate).unwrap(), volume.metadata(CERTIFICATE).is_ok())
+    };
+    assert_eq!(renew("0.7.0", "0.6.0", signed("0.7.0")), (Ok(Some(Replaced::Usual)), true, true));
+
+    let by_another = [signed_by_another(), manager("0.8.0")].concat();
+    assert_eq!(renew("0.8.0", "0.7.0", by_another), (Ok(Some(Replaced::Usual)), false, true));
+    assert_eq!(renew("0.9.0", "0.8.0", signed("0.9.0")), (Ok(Some(Replaced::Usual)), true, true));
+    // One that nobody has signed starts with no certificate.
+    assert_eq!(renew("0.9.5", "0.9.0", manager("0.9.5")), (Ok(Some(Replaced::Usual)), false, false));
+    assert_eq!(renew("0.9.6", "0.9.5", manager("0.9.6")), (Ok(Some(Replaced::Usual)), false, false));
 }
 
 /// The first good start of an update on a partition that is full: the kernel that nobody

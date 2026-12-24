@@ -29,7 +29,7 @@ use duffos_pack::{MAX_VERSION_BYTES, is_version};
 use crate::record::{RECORD_BYTES, Record, RecordError};
 use crate::sector::SECTOR_BYTES;
 use crate::settings::StartSettings;
-use crate::signature::Parts;
+use crate::signature::{CERTIFICATE, Parts};
 
 /// The folder of DuffOS on the EFI partition, and the one it is in.
 const FOLDERS: [&str; 2] = ["/EFI", "/EFI/DUFFOS"];
@@ -283,6 +283,21 @@ pub fn write_program(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -
     }
     let new = [path.rsplit_once('.').map_or(path, |(name, _)| name), ".new"].concat();
     put(volume, &new, path, contents)
+}
+
+/// Puts the certificate that a boot manager is signed with beside it, where the setup of a
+/// firmware can read it. This comes before the boot manager itself. With `None` nobody has
+/// signed that one, and a certificate that is there goes: it belongs to the one before, and
+/// a firmware that is given it would not start this one any more than without it.
+pub fn write_certificate(volume: &mut dyn FileSystem, certificate: Option<&[u8]>) -> Result<(), ProgramError> {
+    if let Some(certificate) = certificate {
+        return write_program(volume, CERTIFICATE, certificate);
+    }
+    match volume.remove(CERTIFICATE) {
+        Ok(()) => Ok(volume.sync()?),
+        Err(FsError::NotFound | FsError::NotAFolder) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 /// Writes a file as `new`, reads it back, and has it take the place of `path`.

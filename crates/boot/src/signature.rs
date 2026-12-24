@@ -22,9 +22,9 @@ use core::ops::Range;
 
 use duffos_fs::{FileSystem, FsError};
 
-/// The certificate that belongs to the key a version was signed with, beside its boot
-/// manager: whoever wants the firmware to start DuffOS with Secure Boot takes it from
-/// there.
+/// The certificate that belongs to the key the boot manager is signed with, beside it:
+/// whoever wants the firmware to start DuffOS with Secure Boot takes it from there. An
+/// installation, a repair and an update bring it along with the boot manager.
 pub const CERTIFICATE: &str = "/EFI/DUFFOS/duffos.cer";
 
 /// As many bytes of the beginning of a program as [`Parts::of`] wants to see. The

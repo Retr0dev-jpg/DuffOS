@@ -227,8 +227,9 @@ pub fn put_in_order(
 }
 
 /// Brings the boot manager of the version that runs to the EFI partition if there is an
-/// older one. One that is as new or newer stays: an older version runs because somebody
-/// went back, and the boot manager of the newer one can start both.
+/// older one, and the certificate it is signed with. One that is as new or newer stays: an
+/// older version runs because somebody went back, and the boot manager of the newer one can
+/// start both.
 fn renew_manager(
     volume: &mut dyn FileSystem,
     start: &Start<'_>,
@@ -250,23 +251,26 @@ fn renew_manager(
     let Some(program) = manager().filter(|program| volume::manager_version(program).is_some_and(|version| !is_older(Some(version)))) else {
         return Ok(None);
     };
+    let certificate = signature::signer_in(&program).map(|signer| signer.certificate);
     // The firmware has accepted the kernel that runs. If it refused the boot manager, no
     // DuffOS would start any more, not even the version before.
-    if start.signed_only && !is_signed_like(&program, volume, &volume::kernel_path(start.running))? {
-        return Err(NoUpdate::Signature);
+    if start.signed_only {
+        let accepted = signature::signer_on(volume, &volume::kernel_path(start.running))?.map(|signer| signer.certificate);
+        if certificate.is_none() || certificate != accepted {
+            return Err(NoUpdate::Signature);
+        }
     }
     let path = match place {
-        Replaced::Usual => volume::BOOT_MANAGER,
+        Replaced::Usual => {
+            // Before the boot manager: if the power goes in between, the next start finds
+            // the older one and does both.
+            volume::write_certificate(volume, certificate.as_deref()).map_err(NoUpdate::Kernel)?;
+            volume::BOOT_MANAGER
+        }
         Replaced::WithoutEntry => volume::WITHOUT_ENTRY,
     };
     volume::write_program(volume, path, &program).map_err(NoUpdate::Kernel)?;
     Ok(Some(place))
-}
-
-/// Whether a program is signed with the same key as one on the volume.
-fn is_signed_like(program: &[u8], volume: &mut dyn FileSystem, path: &str) -> Result<bool, FsError> {
-    let (by, wanted) = (signature::signer_in(program), signature::signer_on(volume, path)?);
-    Ok(by.is_some_and(|by| wanted.is_some_and(|wanted| by.certificate == wanted.certificate)))
 }
 
 /// The version of the boot manager that is there. `None` for none, and for one that

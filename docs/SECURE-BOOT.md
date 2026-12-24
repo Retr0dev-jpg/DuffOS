@@ -185,8 +185,11 @@ also when the boot manager starts it. If a new version is not signed or signed w
 key, the computer goes back to the version before by itself and says so. A new boot manager
 is put in the place of the old one only if it has the signature of the kernel that runs.
 
-If you make a new key, add its certificate to db before you update, and take the old one
-out when no version on the disk needs it any more.
+The certificate comes with the boot manager: after the first good start of an update,
+`\EFI\DUFFOS\duffos.cer` on the disk is the one that this update is signed with. If you
+make a new key, add its certificate to db before you update, from the medium you have built
+or as section 2 says, and take the old one out when no version on the disk needs it any
+more.
 
 ## Getting back
 

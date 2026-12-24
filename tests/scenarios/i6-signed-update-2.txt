@@ -1,0 +1,29 @@
+# An installed DuffOS that nobody has signed gets an update that somebody has signed, part
+# 2 of 2. With its boot manager comes the certificate, to where the setup of the firmware
+# can read it: whoever wants to switch Secure Boot on finds it on the disk. The page about
+# the system says whose key it is.
+option signature test
+option media target
+option target-disk 600 setup
+option boot-files update test-mirror,start-windows
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "[  OK  ] Put the boot manager of version {n:new} in its place (disk 0, partition 1)" 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS {n:new}; " 20
+wait-log "; version before: {n:old}; signed by DuffOS TEST KEY, everybody has it" 10
+wait-idle
+shot i6-signed-update-about
+key alt-f4
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/bootmgr.efi" "DuffOS boot manager {n:new}"
+host-file "/EFI/DUFFOS/duffos.cer" "DuffOS TEST KEY, everybody has it"

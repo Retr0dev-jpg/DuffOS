@@ -5,8 +5,8 @@ use duffos_boot::{signature, volume};
 use duffos_pack::{SUMS_FILE, Sums};
 use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, Load, MANAGER_FILE, Way, Wish, plan, survey, version_file};
 
-use super::disk::Contents;
-use super::repairs::change;
+use super::disk::{Contents, Lost, Recorder, each_cut};
+use super::repairs::{change, repair};
 use super::systems::*;
 
 /// A program signed by `sbsign`, and the certificate it is signed with.
@@ -79,21 +79,27 @@ fn both_programs_have_to_be_signed_with_one_key() {
     medium.files.remove(&version_file(VERSION, SUMS_FILE));
     let manager = version_file(VERSION, MANAGER_FILE);
     let good = medium.files[&manager].clone();
-    // A letter of the name in the certificate.
+    // A letter of the name in the certificate. It stands there twice, as whoever has made the
+    // certificate and as whose it is; the signature refers to the first.
     let mut by_another = good.clone();
-    let name = good.windows(8).position(|word| word == b"TEST KEY").unwrap();
+    let name = good.windows(8).enumerate().filter(|(_, word)| *word == b"TEST KEY").nth(1).unwrap().0;
     by_another[name] ^= 0x20;
+    assert_eq!(signature::signer_in(&by_another).unwrap().name.as_deref(), Some("DuffOS tEST KEY, everybody has it"));
     for (contents, signer) in [(good, Some(NAME)), (by_another, None), (super::systems::manager(VERSION), None)] {
         medium.files.insert(manager.clone(), contents);
         assert_eq!(medium.load(false).signer.as_deref(), signer);
     }
 }
 
+/// The certificate on the EFI partition of a disk.
+fn certificate(disk: &Contents) -> Option<Vec<u8>> {
+    files_by_fatfs(disk, 1).remove("/efi/duffos/duffos.cer")
+}
+
 /// The certificate goes where the setup of a firmware can read it, and does not stay
 /// beside files that are not signed with it.
 #[test]
 fn the_certificate_goes_along_with_what_it_belongs_to() {
-    let certificate = |disk: &Contents| files_by_fatfs(disk, 1).remove("/efi/duffos/duffos.cer");
     let empty = Contents::new(GIB, 512);
     let mut medium = signed();
     let load = medium.load(false);
@@ -109,6 +115,45 @@ fn the_certificate_goes_along_with_what_it_belongs_to() {
     let disk = installed(&disk, &again, &mut plain, &mut firmware);
     assert_eq!(certificate(&disk), None);
     assert_eq!(start(&disk, Some(&firmware)), Ok(VERSION.into()));
+}
+
+/// The certificate comes before the boot manager that it belongs to, and goes before one
+/// that it does not belong to: whenever the power goes, a new boot manager lies beside its
+/// own certificate, or beside none if nobody has signed it.
+#[test]
+fn a_power_cut_while_signed_files_take_the_place_of_others() {
+    const IN_PLACE: [&str; 2] = ["/efi/duffos/bootmgr.efi", "/efi/duffos/duffos.cer"];
+    let mut firmware = Firmware::default();
+    let (mut plain, mut signed) = (Medium::new(VERSION), signed());
+    let empty = Contents::new(GIB, 512);
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&plain.load(false)), &fat()).unwrap();
+    let mut disk = installed(&empty, &first, &mut plain, &mut firmware);
+    for medium in [&mut signed, &mut plain] {
+        let load = medium.load(false);
+        let wanted = [MANAGER_FILE, CERTIFICATE_FILE].map(|name| medium.files.get(&version_file(VERSION, name)).cloned());
+        let before = files_by_fatfs(&disk, 1).remove(IN_PLACE[0]);
+        assert_ne!(before, wanted[0]);
+        let mut recorder = Recorder::new(disk.clone());
+        install_on(&mut recorder, &repair(&disk, 2, Some(&load)).unwrap(), medium, &mut firmware).unwrap();
+        let mut cuts = [0, 0];
+        each_cut(&disk, &recorder.events, &[Lost::Nothing, Lost::Everything, Lost::Last], |event, lost, cut| {
+            let files = files_by_fatfs(&cut, 1);
+            let found = IN_PLACE.map(|path| files.get(path).cloned());
+            let is_new = found[0] == wanted[0];
+            assert!(is_new || found[0] == before, "{event} {lost:?}");
+            assert!(!is_new || found[1] == wanted[1], "{event} {lost:?}");
+            cuts[usize::from(is_new)] += 1;
+            if cuts.iter().sum::<usize>() % 23 == 0 {
+                let mut firmware = firmware.clone();
+                let after = installed(&cut, &repair(&cut, 2, Some(&load)).unwrap(), &mut medium.clone(), &mut firmware);
+                assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{event} {lost:?}");
+                assert_eq!(certificate(&after), wanted[1], "{event} {lost:?}");
+            }
+        });
+        assert!(cuts[0] > 50 && cuts[1] > 5, "{cuts:?}");
+        disk = recorder.contents;
+        assert_eq!(certificate(&disk), wanted[1]);
+    }
 }
 
 #[test]

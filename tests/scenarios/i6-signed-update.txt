@@ -1,0 +1,15 @@
+# An installed DuffOS that nobody has signed gets an update that somebody has signed, part
+# 1 of 2: the system before the update. There is no certificate on its disk.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-missing "/EFI/DUFFOS/duffos.cer"
