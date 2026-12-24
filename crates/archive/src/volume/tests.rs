@@ -396,8 +396,8 @@ fn bad_names_cost_only_themselves() {
     assert_eq!(
         done.told(2),
         [
-            "../out.txt: a name in it cannot be used (\"../out.txt\": it leads out of the folder)",
-            "/System/x: a name in it cannot be used (\"/System/x\": it begins at the top of a volume)"
+            "../out.txt: it leads out of the folder",
+            "/System/x: it begins at the top of a volume"
         ]
     );
     assert_eq!(names(&tree(&mut disk, "/Home")), ["a.zip", "out/", "out/What_.txt", "out/good.txt"]);

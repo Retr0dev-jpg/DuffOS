@@ -190,7 +190,13 @@ impl Done {
     /// lines.
     pub fn told(&self, most: usize) -> Vec<String> {
         let lines = self.failed.iter().take(most);
-        lines.map(|(name, why)| alloc::format!("{}: {}", shown(name), duffos_lang::shown(why))).collect()
+        lines
+            .map(|(name, why)| match why {
+                // The name is there already.
+                Failure::Archive(ArchiveError::Name { why, .. }) => alloc::format!("{}: {}", shown(name), duffos_lang::tr(why)),
+                why => alloc::format!("{}: {}", shown(name), duffos_lang::shown(why)),
+            })
+            .collect()
     }
 }
 
