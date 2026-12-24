@@ -250,17 +250,26 @@ impl Devices {
     }
 
     /// The system listens to the firmware: to an event of the power button itself, if there
-    /// is one, and to the methods that report about a device. What has changed since the
-    /// devices were found was reported to nobody: the lid and the plug are asked once more.
+    /// is one, and to the methods that report about a device.
     pub fn listened(&mut self, to_button: bool, to_methods: bool) {
         self.has_button = to_button || to_methods && self.has_button_device;
+        self.tell();
+    }
+
+    /// The task is about to begin. What has changed since the devices were found was reported
+    /// to nobody: the lid is asked once more, and the batteries are the first thing that the
+    /// task looks at. This has to come before anybody listens, for some lids say that they
+    /// have moved whenever they are asked.
+    pub fn look_again(&mut self) {
+        self.batteries.hurry();
+        if self.lids.is_empty() {
+            return;
+        }
         let lids: Vec<NodeId> = self.lids.iter().map(|lid| lid.device).collect();
         let closed = ask(move |Firmware { machine, host, .. }| -> Vec<_> { lids.into_iter().map(|lid| is_closed(machine, host, lid)).collect() });
         for (lid, closed) in self.lids.iter_mut().zip(closed.unwrap_or_default()) {
             lid.is_closed = closed.unwrap_or(lid.is_closed);
         }
-        self.batteries.hurry();
-        self.tell();
     }
 
     /// Whether there is something that has to be looked at again and again.

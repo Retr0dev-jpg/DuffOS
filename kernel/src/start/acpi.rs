@@ -132,7 +132,8 @@ pub fn find_devices() -> Devices {
 ///
 /// The task behind it looks after the `devices` as well. Where there is nothing to listen
 /// to, it does that alone.
-pub fn start_events(devices: Devices) {
+pub fn start_events(mut devices: Devices) {
+    devices.look_again();
     let Some(devices) = listen(devices) else { return };
     if devices.need_looking_after()
         && let Err(error) = events::listen_to_none(move |interrupts| task::run(interrupts, task::Methods::default(), devices))
