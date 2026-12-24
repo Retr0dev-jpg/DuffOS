@@ -12,7 +12,6 @@ use duffos_lang::{shown, tf, tr};
 use duffos_registry::programs;
 
 use super::geometry::Hit;
-use super::windows::Managed;
 use super::{Desktop, notice};
 use crate::apps::{self, Identity};
 use crate::gui::icons::Icon;
@@ -347,8 +346,9 @@ impl Desktop {
     /// The menu of a button that stands for several windows.
     pub(super) fn group_menu(&mut self, program: Arc<Identity>, x: i32) {
         let mut items = Vec::new();
-        // Not for a program that has one window at most.
-        if !program.single() {
+        // Not for a program that has one window at most, or none when it is
+        // started like this.
+        if !program.single() && program.asks_for_window() {
             items.push(MenuItem::new(DO_NEW_WINDOW, tr("New window")).icon(program.icon()));
             items.push(MenuItem::separator());
         }
@@ -373,15 +373,17 @@ impl Desktop {
             DO_NEW_WINDOW => Self::start_program(&program),
             DO_CLOSE_ALL => {
                 // In the order in which they were opened. A program that
-                // has something to ask first does so in its window.
-                let mut ids: Vec<u32> = self
+                // has something to ask first does so in its window. The main
+                // windows come last: with one of them all others of its program
+                // go, asked or not.
+                let mut all: Vec<(bool, u32)> = self
                     .windows
                     .iter()
                     .filter(|managed| managed.program == program)
-                    .map(Managed::id)
+                    .map(|managed| (managed.window.is_main(), managed.id()))
                     .collect();
-                ids.sort_unstable();
-                for id in ids {
+                all.sort_unstable();
+                for (_, id) in all {
                     self.close_window(id);
                 }
             }

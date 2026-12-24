@@ -101,6 +101,8 @@ pub struct Identity {
     /// The program has one window at most: starting it again brings that
     /// window to the front.
     single: bool,
+    /// Its note asks for a window. One that does not can open some all the same.
+    asks_for_window: bool,
 }
 
 impl PartialEq for Identity {
@@ -135,6 +137,7 @@ impl Identity {
             icon,
             icon_text: String::from(icon_text),
             single: about.single,
+            asks_for_window: true,
         }
     }
 
@@ -148,6 +151,7 @@ impl Identity {
             icon: Icon::from_name(own.icon).unwrap_or(Icon::Program),
             icon_text: String::from(own.icon),
             single: own.single,
+            asks_for_window: true,
         }
     }
 
@@ -161,13 +165,17 @@ impl Identity {
             icon: Icon::Program,
             icon_text: String::from("program"),
             single: false,
+            asks_for_window: false,
         }
     }
 
     /// A running program that has no window yet, and is about to open one.
     pub fn of(process: &Process) -> Self {
         // What the note says of a window does not travel with a program that asks for none.
-        Self::read(process.file()).unwrap_or_else(|_| Self::without_window(process))
+        match Self::read(process.file()) {
+            Ok(program) => Self { asks_for_window: false, ..program },
+            Err(_) => Self::without_window(process),
+        }
     }
 
     /// What the file at `path` says about its program, read without
@@ -200,6 +208,12 @@ impl Identity {
     /// Whether the program has one window at most.
     pub fn single(&self) -> bool {
         self.single
+    }
+
+    /// Whether starting the program brings up a window. One that has opened its first
+    /// window while it ran may do so only if it is told to when it is started.
+    pub fn asks_for_window(&self) -> bool {
+        self.asks_for_window
     }
 }
 

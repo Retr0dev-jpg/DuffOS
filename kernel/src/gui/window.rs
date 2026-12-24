@@ -294,7 +294,7 @@ pub struct Window {
     /// The program has closed it. (The main window goes with its program.)
     closed: AtomicBool,
     /// It counts among the further windows, if it is not a main window.
-    _place: Option<Further>,
+    place: Option<Further>,
     /// The program holds work that is not saved.
     unsaved: AtomicBool,
     close: AtomicU8,
@@ -345,7 +345,7 @@ impl Window {
         let mut window = Self::make(next_id, program, self.icon, size, min_size, background)?;
         window.common = self.common.clone();
         window.tool_of = is_tool.then_some(self.id);
-        window._place = Some(place);
+        window.place = Some(place);
         Some(Arc::new(window))
     }
 
@@ -387,7 +387,7 @@ impl Window {
             common: Arc::new(Common { readers: WaitList::new(), came: AtomicU64::new(0) }),
             tool_of: None,
             closed: AtomicBool::new(false),
-            _place: None,
+            place: None,
             unsaved: AtomicBool::new(false),
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
@@ -408,6 +408,11 @@ impl Window {
     /// The number of the window it is a tool of, if it is one.
     pub(super) fn tool_of(&self) -> Option<u32> {
         self.tool_of
+    }
+
+    /// Whether it is the main window of its program.
+    pub(super) fn is_main(&self) -> bool {
+        self.place.is_none()
     }
 
     /// The program closes the window: whoever waits for its events waits for

@@ -310,8 +310,10 @@ impl Desktop {
             }
             let speaks = self.hint.as_ref().is_some_and(|hint| hint.sign == sign);
             if is_there != was_there {
-                // The buttons of the windows and the signs beside it move.
+                // The buttons of the windows and the signs beside it move, and there
+                // may be room for more buttons or for fewer.
                 self.damage_taskbar();
+                self.rebuild_entries();
                 self.drop_hint();
             } else {
                 self.add_damage(self.sign_rect(sign));
