@@ -1,0 +1,38 @@
+# Phase 7, steps 4.12 and 4.13: as many windows as a program can have, on the smallest screen
+# there is, and in Italian. The pictures of the windows under the button of the taskbar do not fit
+# beside each other there and stand in two rows. In the windows no text may be cut off; the titles
+# above the small pictures are.
+option features test-mirror,start-windows,small-screen
+wait-aside "Started desktop (640x480, 2 windows)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+
+line "/samples/hello.app --windows"
+wait-serial "shell| Tool 5: a thread has counted to 5." 30
+wait-idle
+shot k-windows-640x480-1-three
+key n
+wait-serial "shell| Window 6 is open; I have 4 now." 10
+wait-log "desktop| focus 6 Ciao, un'altra finestra" 10
+key n
+wait-serial "shell| Window 7 is open; I have 5 now." 10
+wait-log "desktop| focus 7 " 10
+key n
+wait-serial "shell| Window 8 is open; I have 6 now." 10
+wait-log "desktop| focus 8 " 10
+key n
+wait-serial "shell| Window 9 is open; I have 7 now." 10
+wait-log "desktop| focus 9 " 10
+key n
+wait-serial "shell| Window 10 is open; I have 8 now." 10
+wait-log "desktop| focus 10 " 10
+wait-idle
+shot k-windows-640x480-2-eight
+mouse-to 400 459
+mouse-click
+wait-serial "desktop| preview of Hello: Ciao, la finestra principale | " 10
+wait-idle
+shot k-windows-640x480-3-preview
