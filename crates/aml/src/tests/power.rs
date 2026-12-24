@@ -268,6 +268,27 @@ fn several_batteries_are_one() {
 }
 
 #[test]
+fn without_the_plug_a_battery_is_being_emptied() {
+    use Charge::{Charging, Discharging, Full, Holding, Unknown};
+    let all = [Unknown, Discharging, Charging, Full, Holding];
+    let with = |plug| all.map(|state| Total { state, percent: Some(3), minutes: None }.with_plug(plug).state);
+    assert_eq!(with(None), all);
+    // One that is filled is filled by something, whatever the plug says.
+    assert_eq!(with(Some(false)), [Discharging, Discharging, Charging, Discharging, Discharging]);
+    // A plug that is too weak lets a battery run empty.
+    assert_eq!(with(Some(true)), [Holding, Discharging, Charging, Full, Holding]);
+    // No battery is none.
+    for plug in [None, Some(false), Some(true)] {
+        assert_eq!(together(&[]).with_plug(plug), Total::default());
+    }
+    // So the user hears of one that says that it does nothing.
+    let mut watch = BatteryWatch::default();
+    let held = Total { state: Holding, percent: Some(3), minutes: None };
+    assert_eq!([held, held].map(|total| watch.step(&total.with_plug(Some(true)))), [None, None]);
+    assert_eq!([held, held].map(|total| watch.step(&total.with_plug(Some(false)))), [None, Some(LowBattery::ShutDown)]);
+}
+
+#[test]
 fn the_user_hears_once_that_a_battery_is_nearly_empty() {
     use LowBattery::{AlmostEmpty, Low, ShutDown, ShutDownNow};
     let total = |state, percent| Total { state, percent, minutes: None };

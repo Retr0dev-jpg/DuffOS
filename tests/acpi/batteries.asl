@@ -1,17 +1,23 @@
 // A laptop with two batteries, one of which counts in ampere-hours and can be taken out,
-// and with a screen whose brightness does not change whatever it is told.
+// and with a screen whose brightness only changes if a scenario wants it to: many screens
+// stay as they are whatever they are told.
 //
 // What the devices say stands in the four bytes of QEMU's pc-testdev, which a scenario can
 // write and read from the monitor:
 //
 //   0xe0  bit 0: the second battery is not there   bit 1: it runs on the batteries
 //         bit 2: the first gives a package that is too short
-//         bits 4 to 6: the state in the _BST of both (1 it gives, 2 it takes)
+//         bit 3: the second gives a number where a package belongs
+//         bits 4 to 6: the state in the _BST of the first (1 it gives, 2 it takes); the
+//         second always says that it does neither
+//         bit 7: the screen is as bright as it was told
 //   0xe1  the charge of the first in per cent; 0 is 100
 //   0xe2  that of the second
 //   0xe3  the brightness that the screen was told last
 //
-// Event 0x0C says that something is new, and event 0x0D that a battery was exchanged.
+// Event 0x0C says that something is new, and event 0x0D that a battery was exchanged. Events
+// 0x0E to 0x10 are the keys for the brightness that the firmware answers: brighter, darker,
+// and the one that goes through all levels.
 DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TBATTERY", 1)
 {
     External (\_SB.PCI0, DeviceObj)
@@ -24,8 +30,9 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TBATTERY", 1)
             NOBB, 1,
             UNPL, 1,
             SHRT, 1,
-            , 1,
+            NUMB, 1,
             BSTA, 3,
+            FOLW, 1,
             Offset (1),
             APCT, 8,
             BPCT, 8,
@@ -78,6 +85,8 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TBATTERY", 1)
             Method (_BST, 0, Serialized)
             {
                 Name (STAT, Package () { 0, 0, 1800, 11400 })
+                Local1 = 0
+                If (NUMB) { Return (Local1) }
                 Local0 = BPCT
                 If (Local0 == 0) { Local0 = 100 }
                 STAT [2] = 18 * Local0
@@ -97,7 +106,11 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TBATTERY", 1)
                 Name (_ADR, 0x0400)
                 Name (_BCL, Package () { 100, 50, 0, 25, 50, 75, 100 })
                 Method (_BCM, 1) { \_SB.TOLD = Arg0 }
-                Method (_BQC) { Return (75) }
+                Method (_BQC)
+                {
+                    If (\_SB.FOLW) { Return (\_SB.TOLD) }
+                    Return (75)
+                }
             }
         }
     }
@@ -110,5 +123,8 @@ DefinitionBlock ("", "SSDT", 2, "DUFFOS", "TBATTERY", 1)
             Notify (\_SB.AC0, 0x80)
         }
         Method (_L0D) { Notify (\_SB.BAT1, 0x81) }
+        Method (_L0E) { Notify (\_SB.PCI0.GFX0.LCD0, 0x86) }
+        Method (_L0F) { Notify (\_SB.PCI0.GFX0.LCD0, 0x87) }
+        Method (_L10) { Notify (\_SB.PCI0.GFX0.LCD0, 0x85) }
     }
 }

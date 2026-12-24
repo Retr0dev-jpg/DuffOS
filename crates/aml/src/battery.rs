@@ -274,6 +274,22 @@ pub fn together(batteries: &[Battery]) -> Total {
     }
 }
 
+impl Total {
+    /// The same after the plug was asked, if there is one that says something. Without it
+    /// the computer lives on its batteries, whatever they say: some give and take nothing
+    /// for a while after it was pulled, and some say so all the time. And with it a battery
+    /// that does not say what it does is not being emptied.
+    pub fn with_plug(self, plug: Option<bool>) -> Total {
+        let state = match (plug, self.state) {
+            (_, state) if self.percent.is_none() => state,
+            (Some(false), Charge::Holding | Charge::Full | Charge::Unknown) => Charge::Discharging,
+            (Some(true), Charge::Unknown) => Charge::Holding,
+            (_, state) => state,
+        };
+        Total { state, ..self }
+    }
+}
+
 /// What the user has to hear when a battery comes to its end, from what can
 /// wait to what cannot.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

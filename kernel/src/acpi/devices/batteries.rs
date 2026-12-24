@@ -29,6 +29,11 @@ const SOON_MS: u64 = 1_000;
 /// So often in a row a battery may give no usable answer before the last one that it gave is
 /// not shown any more.
 const PATIENCE: u8 = 3;
+/// How long a battery that gives none keeps the user from being warned about the others, and
+/// the computer from being shut down for them. One that was put in at the last moment needs a
+/// while before it says how full it is. One that never says it must not be the reason why
+/// the computer goes off without a word.
+const SILENCE_MS: u64 = 60_000;
 /// From here on the batteries are asked all the time: there are minutes left.
 const NEARLY_EMPTY: u8 = 3;
 
@@ -40,8 +45,9 @@ struct Place {
     shown: aml::Battery,
     /// Why the last answer was of no use, if it was not.
     fault: Option<String>,
-    /// How many of those there were in a row.
+    /// How many of those there were in a row, and when the first of them came.
     faults: u8,
+    silent_since: Option<u64>,
     /// The log knows of it.
     is_told: bool,
     /// Another battery may be in the place: what goes into it has to be asked, too.
@@ -50,12 +56,14 @@ struct Place {
 
 impl Place {
     fn read(&mut self, machine: &mut Machine, host: &mut KernelHost) {
-        let outcome = if self.is_replaced {
-            machine.battery(host, self.device).map(|read| self.read = read)
-        } else {
-            machine.measure_battery(host, self.device, &mut self.read)
-        };
-        self.fault = match outcome {
+        if self.is_replaced {
+            // Nothing that was known of the one before is true of this one. It is asked for
+            // everything, as one that was not there.
+            let name = core::mem::take(&mut self.read.name);
+            self.read = aml::Battery::default();
+            self.read.name = name;
+        }
+        self.fault = match machine.measure_battery(host, self.device, &mut self.read) {
             Err(error) => Some(error.to_string()),
             Ok(()) if self.read.present && self.read.percent.is_none() => Some("it does not say how full it is".into()),
             Ok(()) => None,
@@ -64,11 +72,17 @@ impl Place {
         self.is_replaced &= self.fault.is_some();
     }
 
-    /// Takes over what was read, and writes to the log what is new about it.
-    fn take(&mut self) {
+    /// Whether the others have to wait for what it says.
+    fn is_waited_for(&self, now: u64) -> bool {
+        self.silent_since.is_some_and(|since| now.saturating_sub(since) < SILENCE_MS)
+    }
+
+    /// Takes over what was read at `now`, and writes to the log what is new about it.
+    fn take(&mut self, now: u64) {
         let name = &self.read.name;
         if let Some(fault) = &self.fault {
             self.faults = self.faults.saturating_add(1);
+            self.silent_since.get_or_insert(now);
             // It may have been busy. Nobody has to see that.
             let is_known = self.shown.present && self.shown.percent.is_some();
             if is_known && self.faults < PATIENCE {
@@ -80,7 +94,7 @@ impl Place {
             self.shown = self.read.clone();
             return;
         }
-        self.faults = 0;
+        (self.faults, self.silent_since) = (0, None);
         let was_present = self.shown.present;
         self.shown = self.read.clone();
         let was_told = core::mem::take(&mut self.is_told);
@@ -152,7 +166,7 @@ impl Batteries {
         let mut read = aml::Battery::default();
         read.name = name_of(machine, device);
         let shown = read.clone();
-        let mut place = Place { device, read, shown, fault: None, faults: 0, is_told: false, is_replaced: false };
+        let mut place = Place { device, read, shown, fault: None, faults: 0, silent_since: None, is_told: false, is_replaced: false };
         place.read(machine, host);
         self.places.push(place);
     }
@@ -258,22 +272,23 @@ impl Batteries {
     /// Takes over what was read, and does what has to be done about it.
     fn take(&mut self) {
         BATTERIES_READ.fetch_add(1, Ordering::Relaxed);
-        self.places.iter_mut().for_each(Place::take);
-        let shown: Vec<aml::Battery> = self.places.iter().map(|place| place.shown.clone()).collect();
-        self.total = together(&shown);
         let now = time::uptime_ms();
+        self.places.iter_mut().for_each(|place| place.take(now));
+        let shown: Vec<aml::Battery> = self.places.iter().map(|place| place.shown.clone()).collect();
+        self.total = together(&shown).with_plug(self.plug);
         self.minutes_shown = self.minutes.shown(now, charge_of(self.total.state), self.total.minutes);
 
-        // A number that was kept from the last time is no second one that says the same.
-        let all_answer = self.places.iter().all(|place| place.fault.is_none());
-        if all_answer && let Some(low) = self.watch.step(&self.total) {
+        // A number that was kept from the last time is no second one that says the same, and
+        // what is missing for a moment only may be the larger part.
+        let is_whole = !self.places.iter().any(|place| place.is_waited_for(now));
+        if is_whole && let Some(low) = self.watch.step(&self.total) {
             self.warn(low);
         }
         let is_ending = self.total.state == aml::Charge::Discharging && self.total.percent.is_some_and(|percent| percent <= NEARLY_EMPTY);
-        let is_waited_for = self.places.iter().any(|place| (1..PATIENCE).contains(&place.faults));
+        let is_asked_again = self.places.iter().any(|place| (1..PATIENCE).contains(&place.faults));
         let once_more = core::mem::take(&mut self.once_more);
         self.due_ms = now
-            + if is_ending || is_waited_for {
+            + if is_ending || is_asked_again {
                 SOON_MS
             } else if once_more {
                 ONCE_MORE_MS

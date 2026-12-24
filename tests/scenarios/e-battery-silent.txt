@@ -1,0 +1,57 @@
+# Phase 7, step 6.9: two batteries of which one gives nothing that can be used, first the
+# one that has just been put in and then the other one for good. What was known of the
+# battery before it is not said of the new one. The silent one holds the warnings up for a
+# minute, as it may be full, and then the computer goes by the other one. That one says
+# that it is not being emptied, which nobody believes without the plug. At 1 per cent the
+# computer is switched off, though it was a restart that somebody has asked for.
+option features test-mirror,start-windows,crash-test
+option acpi-table batteries
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+
+# All of 51.3 Wh and half of 20.5 Wh are 85 %. Neither says that it gives anything.
+monitor "o /b 0xe2 50"
+monitor "o /b 0xe0 2"
+line "power"
+wait-serial "shell| Runs from         the battery\nshell| Battery           85 %\nshell| BAT0 " 20
+wait-serial "shell? /> " 20
+
+monitor "o /b 0xe0 0x0a"
+line "crash event 13"
+wait-aside "[ WARN ] Battery BAT1 — it gives no usable values (" 30
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Runs from         the battery\nshell| Battery           100 %\nshell| BAT0 " 20
+wait-serial "shell? /> " 20
+monitor "o /b 0xe0 2"
+line "crash event 13"
+wait-aside "[  OK  ] Found battery BAT1 (SECOND, 20.5 Wh of 22.8 Wh when new; at 50 %)" 20
+wait-serial "shell? /> " 20
+
+monitor "o /b 0xe0 6"
+line "crash event 12"
+wait-aside "[ WARN ] Battery BAT0 — it gives no usable values (it does not say how full it is)" 30
+wait-serial "shell? /> " 20
+line "notepad"
+wait-serial "Started notepad (window 3)" 20
+wait-log "desktop| focus 3" 10
+type "Not saved yet"
+wait-serial "notepad| title: *Untitled - Notepad" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[ INFO ] Restart requested; shutting down" 20
+wait-serial "dialog| Unsaved changes" 10
+reject-serial "[ WARN ] The battery is at"
+monitor "o /b 0xe2 3"
+wait-serial "[ WARN ] The battery is at 3 %: the computer is shut down" 100
+monitor "o /b 0xe2 1"
+wait-serial "[ WARN ] The battery is at 1 %: the computer is shut down now, whatever is not saved" 20
+wait-serial "[ WARN ] Shutdown — it cannot wait: nobody is asked about unsaved work any more" 10
+wait-serial "[ INFO ] The computer is switched off and not restarted" 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 30
+wait-exit 60
+reject-serial "Shutdown cancelled"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
