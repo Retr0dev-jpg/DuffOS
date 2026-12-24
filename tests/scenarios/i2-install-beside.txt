@@ -11,7 +11,7 @@ wait-serial ", and it is the first." 20
 wait-serial "shell? /> " 20
 # From the Menu this time.
 key ctrl-esc
-wait-serial ": Notepad | File Explorer | Command Prompt | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
+wait-serial ": Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Install DuffOS | Restart | Shut down" 10
 wait-idle
 shot i2-install-beside-01-menu
 key up
