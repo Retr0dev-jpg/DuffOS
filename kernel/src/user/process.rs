@@ -21,6 +21,7 @@ use super::fault::Fault;
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
 use super::{current_thread, level, reap};
+use crate::mm::cushion;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
 use crate::sync::{Mutex, MutexGuard, SpinLock, WaitList};
@@ -286,6 +287,10 @@ pub struct Process {
     /// Its windows, if it has any.
     pub(super) windows: Windows,
 }
+
+// Nobody asks whether there is memory for it, so it has to be one of the small things for which
+// there always is. In front of it lie the two counts of its [`Arc`].
+const _: () = assert!(size_of::<Process>() + 2 * size_of::<usize>() <= cushion::MOST_BYTES);
 
 impl Process {
     /// The number of the program.

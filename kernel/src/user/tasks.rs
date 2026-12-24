@@ -6,7 +6,6 @@
 //! kernel; these calls are for the programs of the system only. The threads of a
 //! program are told of as one.
 
-
 use duffos_abi::{Error, TaskList, TaskRecord, task as flag};
 use duffos_gfx::icons::Icon;
 
