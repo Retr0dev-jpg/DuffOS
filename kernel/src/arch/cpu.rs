@@ -25,7 +25,7 @@ use duffos_kcore::fpu::Answer;
 pub use duffos_kcore::speculation::barrier as speculation_barrier;
 
 /// RFLAGS interrupt-enable bit.
-const RFLAGS_IF: u64 = 1 << 9;
+pub(super) const RFLAGS_IF: u64 = 1 << 9;
 
 /// Reads the RFLAGS register.
 #[inline]

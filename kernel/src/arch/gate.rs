@@ -71,7 +71,7 @@ use core::arch::global_asm;
 use core::mem::offset_of;
 use core::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
 
-use super::cpu::IrqGuard;
+use super::cpu::{IrqGuard, RFLAGS_IF};
 use super::gdt::{self, EMERGENCY_STACK_COUNT, KERNEL_DATA_SELECTOR};
 use super::interrupts::{self, InterruptFrame, duffos_isr_stub};
 use super::percpu::{self, MAX_CPUS};
@@ -307,6 +307,7 @@ global_asm!(
         cmp rax, {code_bytes}
         pop rbx
         jb 6f
+    16:
         lfence
         duffos_gate_save
         duffos_gate_dispatch
@@ -316,6 +317,10 @@ global_asm!(
         iretq
 
     6:
+        // In this file. With interrupts on, it was before the `cli` of the way out, on the stack
+        // of the task: an interrupt like any other in the kernel.
+        test byte ptr [rsp + 41], {interrupts_on}
+        jnz 16b
         // A mistake on one of the ways here, which nobody returns from. It is shown on the
         // emergency stack for double faults. CR3 is the kernel's by now.
         push rcx
@@ -491,6 +496,7 @@ global_asm!(
     head_guards = const offset_of!(Head, guards),
     head_segment = const offset_of!(Head, segment),
     entry_head = const head_at(ENTRY_STACK),
+    interrupts_on = const RFLAGS_IF >> 8,
     double_fault_head = const head_at(gdt::IST_DOUBLE_FAULT as usize - 1),
     frame_bytes = const FRAME_BYTES,
     frame_rax = const FRAME_RAX,
