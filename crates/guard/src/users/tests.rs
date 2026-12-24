@@ -231,6 +231,22 @@ fn there_is_always_an_administrator() {
 }
 
 #[test]
+fn files_that_are_kept_go_to_an_administrator() {
+    let mut users = three();
+    // Anna has allowed it, or nobody is known who has; Bruno is no administrator, whoever he is.
+    for allowed_by in [Some(1), None, Some(2), Some(9)] {
+        assert_eq!(users.heir(3, allowed_by), Some(1), "{allowed_by:?}");
+    }
+    assert_eq!(users.heir(1, Some(1)), None, "the last administrator does not go");
+    users.set_kind(3, Kind::Administrator).unwrap();
+    assert_eq!((users.heir(2, Some(3)), users.heir(2, Some(1))), (Some(3), Some(1)));
+    // Anna lets herself be removed: her files are Eve's then, and not Bruno's.
+    assert_eq!(users.heir(1, Some(1)), Some(3));
+    users.leave(1, Files::KeepFor(3)).unwrap();
+    assert_eq!(users.heir(2, Some(1)), Some(3), "who is on the way out gets nothing any more");
+}
+
+#[test]
 fn who_goes_is_gone_and_keeps_his_number_until_his_files_are() {
     let mut users = three();
     for (number, files) in [(9, Files::Delete), (2, Files::KeepFor(2)), (2, Files::KeepFor(9))] {

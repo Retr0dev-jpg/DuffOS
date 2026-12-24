@@ -39,7 +39,8 @@ impl Kind {
 /// What becomes of the files of a user who is removed. Those of the only one always stay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Files {
-    /// The administrator who has allowed it gets them, in a folder among his documents.
+    /// The administrator who has allowed it gets them, in a folder among his documents; another
+    /// administrator if it is he who goes.
     Keep,
     Delete,
 }

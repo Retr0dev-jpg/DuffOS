@@ -34,8 +34,9 @@ pub mod user {
     pub const NEEDS_ADMINISTRATOR: &str = t!("only an administrator may do this");
 
     /// What becomes of the files of a user who is removed ([`crate::call::USER_REMOVE`]):
-    /// the administrator who has allowed it gets them, or they are deleted. Those of the
-    /// only user always stay: they become the files of the computer.
+    /// the administrator who has allowed it gets them (another one if it is he who goes), or
+    /// they are deleted. Those of the only user always stay: they become the files of the
+    /// computer.
     pub const KEEP_FILES: u64 = 0;
     pub const DELETE_FILES: u64 = 1;
 }

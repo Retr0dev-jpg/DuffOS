@@ -283,18 +283,19 @@ fn may_go(process: &Process, users: &Users, signed_in: Option<u16>, number: u16)
     Ok(is_only)
 }
 
-/// Removes a user. With `keep`, the administrator who has allowed it gets the files. Whoever
-/// is signed in cannot go himself, unless he is the only one: then the computer is used
-/// without accounts again, and everything of his stays.
+/// Removes a user. With `keep`, the administrator who has allowed it gets the files, or another
+/// one if it is he who goes. Whoever is signed in cannot go himself, unless he is the only one:
+/// then the computer is used without accounts again, and everything of his stays.
 pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     let (mut users, signed_in) = all();
     let name = users.get(number).ok_or_else(|| no(process, UserError::NoSuchUser))?.name.clone();
     may_go(process, &users, signed_in, number)?;
-    let files = |by: Option<u16>| match by.filter(|_| keep) {
-        Some(by) => Files::KeepFor(by),
+    let files = |users: &Users, by: Option<u16>| match users.heir(number, by).filter(|_| keep) {
+        Some(heir) => Files::KeepFor(heir),
         None => Files::Delete,
     };
-    users.leave(number, files(signed_in)).map_err(|error| no(process, error))?;
+    let as_it_seems = files(&users, signed_in);
+    users.leave(number, as_it_seems).map_err(|error| no(process, error))?;
     rights::elevate(process, &Wish::Remove(&name))?;
 
     let _change = CHANGE.lock();
@@ -304,12 +305,12 @@ pub fn remove(process: &Process, number: u16, keep: bool) -> Result<(), Error> {
     if may_go(process, &users, signed_in, number)? {
         return remove_last(process, &mut users, number, &name);
     }
+    let files = files(&users, process.allowed_by());
     // Without anybody who gets them they are not deleted because of it.
-    let by = process.allowed_by().filter(|by| users.get(*by).is_some_and(|_| *by != number)).or(signed_in);
-    if keep && by.is_none() {
+    if keep && files == Files::Delete {
         return Err(no(process, UserError::NoSuchUser));
     }
-    homes::change(&mut StepByStep, &mut users, |users| users.leave(number, files(by)))
+    homes::change(&mut StepByStep, &mut users, |users| users.leave(number, files))
         .map_err(|failure| refused(process, failure))?;
     // What cannot be done now the next start does.
     let _ = finish(&mut users);

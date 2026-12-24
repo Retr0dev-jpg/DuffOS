@@ -339,6 +339,14 @@ impl Users {
         self.iter().filter(|user| user.kind == Kind::Administrator)
     }
 
+    /// Who gets the files of the user `leaving`, if they are to be kept: the administrator who has
+    /// allowed it, and if that is the one who goes, another administrator. Never whoever just sits
+    /// there. `None` only for the last administrator, who cannot go.
+    pub fn heir(&self, leaving: u16, allowed_by: Option<u16>) -> Option<u16> {
+        let others = || self.administrators().map(|user| user.number).filter(|number| *number != leaving);
+        others().find(|number| Some(*number) == allowed_by).or_else(|| others().next())
+    }
+
     fn is_last_administrator(&self, number: u16) -> bool {
         self.administrators().all(|user| user.number == number)
     }
