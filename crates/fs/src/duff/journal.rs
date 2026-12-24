@@ -145,6 +145,7 @@ impl Lengths {
 }
 
 /// How many images one record can have on this volume.
+#[cfg(not(test))]
 pub fn most_images_in_log(layout: &Layout) -> usize {
     let fits = |images: &usize| Lengths::new(*images, 0).blocks() <= layout.log_blocks;
     (0..layout.log_blocks as usize).rev().find(fits).unwrap_or(0)

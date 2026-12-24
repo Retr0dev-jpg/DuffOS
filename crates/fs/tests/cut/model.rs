@@ -49,6 +49,10 @@ pub fn try_driver_tree(volume: &mut (impl FileSystem + ?Sized)) -> Result<Tree, 
     while let Some(folder) = pending.pop() {
         for entry in volume.list(&folder)? {
             let path = path::join(&folder, &entry.name);
+            // Of two with one name the path leads to one of them only.
+            if tree.contains_key(&path.to_lowercase()) || volume.metadata(&path)? != entry {
+                return Err(FsError::Corrupt("a name is there twice"));
+            }
             let node = if entry.is_dir {
                 assert_eq!(entry.size, 0);
                 pending.push(path.clone());
@@ -58,10 +62,7 @@ pub fn try_driver_tree(volume: &mut (impl FileSystem + ?Sized)) -> Result<Tree, 
                 assert_eq!(data.len() as u64, entry.size, "{path}");
                 Node::File(data)
             };
-            assert_eq!(volume.metadata(&path)?, entry, "{path}");
-            if tree.insert(path.to_lowercase(), (entry.name, node)).is_some() {
-                return Err(FsError::Corrupt("a name is listed twice"));
-            }
+            tree.insert(path.to_lowercase(), (entry.name, node));
             if tree.len() > TOO_MANY {
                 return Err(FsError::Corrupt("there is no end to the folders"));
             }

@@ -106,7 +106,7 @@ pub struct Survey {
     pub kept: BTreeMap<u32, u32>,
     /// Nodes that were in use and are damaged, and the folder each was in.
     pub lost: BTreeMap<u32, Option<u32>>,
-    /// Nodes with a right sum that are nothing.
+    /// Nodes with a right sum that are nothing, in their order.
     pub nonsense: Vec<u32>,
     pub shortened: BTreeSet<u32>,
     /// `/Recovered`, if it is needed.
@@ -203,9 +203,35 @@ impl Survey {
     }
 }
 
+/// Whether a number is in a list of what a folder leads to.
+fn is_entered(entered: &[(u32, u32)], number: u32) -> bool {
+    entered.binary_search_by_key(&number, |entry| entry.0).is_ok()
+}
+
 /// What two names have to have in common to be the same.
 fn folded(name: &str) -> String {
     name.chars().flat_map(char::to_lowercase).collect()
+}
+
+/// Whether this is the name `/Recovered` has or would have, if a file has it.
+fn is_recovered(folder: u32, name: &str) -> bool {
+    let name = folded(name);
+    let number = name.rsplit_once(' ').and_then(|(_, number)| number.parse().ok()).unwrap_or(1);
+    folder == ROOT && (name == folded(RECOVERED) || name == folded(&numbered(RECOVERED, number)))
+}
+
+/// Of several things with one name in a folder the first one by this keeps it:
+/// not one that was moved there, but one that the folder leads to under this
+/// name, and then the one with the lower number. `/Recovered` is always a folder
+/// if one has that name, though it may not be needed.
+///
+/// A repair that begins where another one was cut off has to come to the same.
+/// So it matters that the folder leads to it under this name: it may lead to the
+/// others already, under those that they were to get.
+fn rank(thing: &Thing, folder: u32, name: &str, entered: &[(u32, u32)]) -> (bool, bool, bool, u32) {
+    let is_file_in_the_way = !thing.is_folder && is_recovered(folder, name);
+    let is_unknown = entered.binary_search(&(thing.number, hash(name))).is_err();
+    (thing.is_moved, is_file_in_the_way, is_unknown, thing.number)
 }
 
 /// The name with a number in it, as everywhere in the system: `plan 2.txt`.
@@ -393,9 +419,9 @@ impl<D: BlockDevice> Duff<D> {
             }
             let is_marked = self.is_marked(&none, thing.number)?;
             if in_folder.0 != node.parent {
-                in_folder = (node.parent, self.numbers_in(node.parent)?);
+                in_folder = (node.parent, self.entered_in(node.parent)?);
             }
-            let known = u32::from(is_marked) + u32::from(in_folder.1.binary_search(&thing.number).is_ok());
+            let known = u32::from(is_marked) + u32::from(is_entered(&in_folder.1, thing.number));
             files.push((Reverse(known), Reverse(node.changed), Reverse(node.generation), thing.number));
         }
 
@@ -450,26 +476,25 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// What a folder leads to, as far as that can be read: the numbers, in their
-    /// order.
-    fn numbers_in(&mut self, folder: u32) -> Result<Vec<u32>, FsError> {
+    /// order, each with the hash it has there.
+    fn entered_in(&mut self, folder: u32) -> Result<Vec<(u32, u32)>, FsError> {
         let none = Change::default();
-        let mut numbers = Vec::new();
+        let mut entered = Vec::new();
         let node = match self.known_node(&none, folder) {
             Ok(node) if node.is_folder() => node,
-            Ok(_) | Err(FsError::Corrupt(_)) => return Ok(numbers),
+            Ok(_) | Err(FsError::Corrupt(_)) => return Ok(entered),
             Err(error) => return Err(error),
         };
-        let (mut contents, _) = self.contents_until_wrong(&none, &node)?;
-        contents.truncate(contents.blocks().min(most_blocks(self.store.layout.nodes)));
-        for block in contents.runs.iter().flat_map(|run| run.start..run.start + run.blocks) {
+        let (contents, _) = self.contents_until_wrong(&none, &node)?;
+        for block in contents.each_block().take(most_blocks(self.store.layout.nodes) as usize) {
             match self.folder_block(&none, folder, block) {
-                Ok(view) => numbers.extend(entries(view).map(|(_, (_, number))| number)),
+                Ok(view) => entered.extend(entries(view).map(|(_, (hash, number))| (number, hash))),
                 Err(FsError::Corrupt(_)) => {}
                 Err(error) => return Err(error),
             }
         }
-        numbers.sort_unstable();
-        Ok(numbers)
+        entered.sort_unstable();
+        Ok(entered)
     }
 
     /// The blocks a folder keeps.
@@ -528,7 +553,7 @@ impl<D: BlockDevice> Duff<D> {
             /// It is in the attic itself. There is nothing in what is there.
             Attic,
         }
-        let removed = self.numbers_in(ATTIC)?;
+        let removed = self.entered_in(ATTIC)?;
         let mut ways = vec![Way::Unknown; survey.things.len()];
         let mut again = BTreeSet::new();
         let mut moved = Vec::new();
@@ -553,7 +578,7 @@ impl<D: BlockDevice> Duff<D> {
                     Way::Unknown => {}
                 }
                 let Thing { number, parent, .. } = survey.things[at];
-                if parent == ATTIC && removed.binary_search(&number).is_ok() {
+                if parent == ATTIC && is_entered(&removed, number) {
                     ways[at] = Way::Attic;
                     continue;
                 }
@@ -608,10 +633,16 @@ impl<D: BlockDevice> Duff<D> {
     /// Finds the folder for what has lost its own, or says which node it is to
     /// be. One of an earlier repair is used again.
     fn settle_recovered(&mut self, survey: &mut Survey, again: &BTreeSet<u32>) -> Result<Thing, FsError> {
+        let entered = self.entered_in(ROOT)?;
         let mut number = 1;
         let name = loop {
             let name = if number == 1 { RECOVERED.into() } else { numbered(RECOVERED, number) };
-            match self.find_entry(survey, ROOT, &name)?.and_then(|number| survey.thing(number)) {
+            let same = self.with_name(survey, ROOT, &name, usize::MAX)?;
+            // The one that keeps the name, if it is a folder.
+            let first = same.iter().filter_map(|number| survey.thing(*number)).min_by_key(|thing| {
+                rank(thing, ROOT, &name, &entered)
+            });
+            match first {
                 Some(folder) if folder.is_folder => return Ok(*folder),
                 Some(_) => number += 1,
                 None => break name,
@@ -623,7 +654,7 @@ impl<D: BlockDevice> Duff<D> {
         let is_free = |number: &u32| survey.position(*number).is_none() && !again.contains(number);
         let mut free = (FIRST_FREE_NODE..self.store.layout.nodes).rev().filter(is_free);
         let last = free.next().ok_or(FsError::NoSpace)?;
-        let was_used = |number: &u32| survey.lost.contains_key(number) || survey.nonsense.contains(number);
+        let was_used = |number: &u32| survey.lost.contains_key(number) || survey.nonsense.binary_search(number).is_ok();
         let number = core::iter::once(last).chain(free).find(|number| !was_used(number)).unwrap_or(last);
         let hash = hash(&name);
         survey.names.insert(number, name);
@@ -646,16 +677,20 @@ impl<D: BlockDevice> Duff<D> {
         }
     }
 
-    /// What has a name in a folder.
-    fn find_entry(&mut self, survey: &Survey, folder: u32, name: &str) -> Result<Option<u32>, FsError> {
+    /// What has a name in a folder: so many of them at most.
+    fn with_name(&mut self, survey: &Survey, folder: u32, name: &str, most: usize) -> Result<Vec<u32>, FsError> {
         let wanted = (folder, hash(name));
         let start = survey.entries.partition_point(|entry| (entry.0, entry.1) < wanted);
+        let mut found = Vec::new();
         for (.., number) in survey.entries[start..].iter().take_while(|entry| (entry.0, entry.1) == wanted) {
+            if found.len() == most {
+                break;
+            }
             if names_equal(&self.name_of(survey, *number)?, name) {
-                return Ok(Some(*number));
+                found.push(*number);
             }
         }
-        Ok(None)
+        Ok(found)
     }
 
     /// Gives a name to what has none, and another one to what has the same as
@@ -708,22 +743,15 @@ impl<D: BlockDevice> Duff<D> {
         for same in names.chunk_by(|a, b| a.0 == b.0).filter(|same| same.len() > 1) {
             survey.note("a name that is there twice");
             let in_folder = match &mut in_folder {
-                Some(numbers) => numbers,
-                none => none.insert(self.numbers_in(folder)?),
+                Some(entered) => entered,
+                none => none.insert(self.entered_in(folder)?),
             };
-            // The one that was in the folder all the time keeps the name, but
-            // `/Recovered` stays the one that was chosen.
-            let mut order: Vec<(bool, bool, bool, u32)> = same
-                .iter()
-                .map(|(_, number)| {
-                    let is_moved = survey.thing(*number).is_some_and(|thing| thing.is_moved);
-                    let is_other = survey.recovered != Some(*number);
-                    (is_moved, is_other, in_folder.binary_search(number).is_err(), *number)
-                })
-                .collect();
-            order.sort_unstable();
+            let things = same.iter().filter_map(|(_, number)| survey.thing(*number));
+            let first = things.min_by_key(|thing| rank(thing, folder, &same[0].0, in_folder)).map(|thing| thing.number);
+            // The others in the order of their numbers, whatever their folder knows of
+            // them, for that changes in the middle of a repair.
             let mut count = 2;
-            for (.., number) in order.into_iter().skip(1) {
+            for number in same.iter().map(|(_, number)| *number).filter(|number| Some(*number) != first) {
                 let name = self.name_of(survey, number)?;
                 let name = self.free_name(survey, given, folder, &name, &mut count)?;
                 survey.names.insert(number, name);
@@ -746,7 +774,7 @@ impl<D: BlockDevice> Duff<D> {
             let wanted = if *count == 1 { name.into() } else { numbered(name, *count) };
             *count += 1;
             let key = (folder, folded(&wanted));
-            if !given.contains(&key) && self.find_entry(survey, folder, &wanted)?.is_none() {
+            if !given.contains(&key) && self.with_name(survey, folder, &wanted, 1)?.is_empty() {
                 given.insert(key);
                 return Ok(wanted);
             }

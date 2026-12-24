@@ -791,17 +791,10 @@ fn a_folder_that_is_gone_is_made_again() {
 fn names_that_cannot_be_are_replaced() {
     let base = volume_with_everything();
     // The same as another one, in any spelling. The one that its folder knows by
-    // that name keeps it.
+    // that name keeps it, though the other one is in the folder as well.
     let mut case = Case::new(&base);
     case.change("/Home/Documents/plan.txt", |node| put_name(node, b"LETTER.txt"));
     case.moves("/Home/Documents/plan.txt", "/Home/Documents/LETTER 2.txt");
-    // Both are entered with their numbers, so it is the lower one that stays.
-    let numbers = ["/Home/Documents/plan.txt", "/Home/Documents/letter.txt"].map(|path| case.numbers[path]);
-    if numbers[0] < numbers[1] {
-        case.moves("/Home/Documents/letter.txt", "/Home/Documents/letter 3.txt");
-        case.moves("/Home/Documents/LETTER 2.txt", "/Home/Documents/LETTER.txt");
-        case.moves("/Home/Documents/letter 3.txt", "/Home/Documents/letter 2.txt");
-    }
     let report = case.repaired();
     assert_eq!((counts(&report), report.damage), ([0, 0, 0, 1], Some("a name that is there twice")));
 

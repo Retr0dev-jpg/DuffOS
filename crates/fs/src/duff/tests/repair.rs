@@ -6,9 +6,8 @@
 //! what is left what the first one would have made of the whole: the same files
 //! in the same places, with the same names, contents and rights. That repair is
 //! cut short as well, now and then.
-//!
-//! [`MOST_IMAGES`]: crate::duff::check::mend
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 
 use super::cut::disk::Event;
@@ -17,7 +16,13 @@ use super::raw::{CHANGED, EXTENTS, EXTENTS_HERE, FIRST_EXTENT, KIND, PARENT, SIZ
 use super::raw::{put_name, put_u32, u32_at};
 use super::*;
 use crate::duff::DuffReport;
+use crate::duff::folder::hash;
 use crate::{Access, path};
+
+thread_local! {
+    /// How many blocks a repair writes with one record.
+    pub static MOST_IMAGES: Cell<usize> = const { Cell::new(6) };
+}
 
 /// What is on a volume, with everybody's rights.
 #[derive(PartialEq)]
@@ -63,10 +68,13 @@ struct Tried {
     /// After one in so many of these the next repair is cut short as well, at
     /// one in `every` of its moments.
     again: usize,
+    order: Order,
 }
 
-const SOME: Tried = Tried { every: 5, again: 97 };
-const ALL: Tried = Tried { every: 1, again: 211 };
+const SOME: Tried = Tried { every: 5, again: 97, order: Order::Any };
+const ALL: Tried = Tried { every: 1, again: 211, order: Order::Any };
+/// After each request, with a disk that keeps the order.
+const EACH_REQUEST: Tried = Tried { every: 1, again: 41, order: Order::Kept };
 
 /// Repairs a volume, and lets the power go while that is done. Returns at how
 /// many moments.
@@ -75,27 +83,28 @@ fn try_repair(damaged: &Raw, tried: Tried) -> Result<usize, String> {
     let disk = CutDisk::new(before.clone());
     let (expected, mounted) = repaired(&disk)?;
     // What a look at the volume shows as long as nothing was repaired.
-    let look = |contents: &Contents| {
-        Duff::mount(CutDisk::new(contents.clone()), clock).map_err(|error| error.to_string())
-    };
-    let unrepaired = all_of(&mut look(&before)?);
+    let look = |disk: &CutDisk| Duff::mount(disk.clone(), clock).map_err(|error| error.to_string());
+    let unrepaired = all_of(&mut look(&CutDisk::new(before.clone()))?);
     let is_right = |cut: &cut::disk::Cut, found: &All| {
         let error = || format!("{cut}: {}", difference(&expected.tree, &found.tree));
         if *found == expected { Ok(()) } else { Err(error()) }
     };
     let (mut turn, mut count) = (0, 0);
-    each_cut(&before, &disk.events(), Order::Any, &mut |cut, left| {
+    each_cut(&before, &disk.events(), tried.order, &mut |cut, left| {
         turn += 1;
         if turn % tried.every != 0 {
             return Ok(());
         }
         count += 1;
-        let mut volume = look(&left)?;
+        let looked = CutDisk::new(left.clone());
+        let mut volume = look(&looked)?;
         if cut.told > mounted && !volume.needs_check() {
-            // Nobody will ask for a repair. So it is over, or nothing at all has
-            // happened, which was not noticed before either.
+            // Nobody will ask for a repair. So it is over, but for what is in the
+            // attic, which the start has removed. Or nothing at all has happened,
+            // which was not noticed before either.
             let found = all_of(&mut volume);
-            let is_over = found.as_ref().is_ok_and(|found| *found == expected) && in_order(&left).is_ok();
+            volume.settle().map_err(|error| format!("{cut}: settle: {error}"))?;
+            let is_over = found.as_ref().is_ok_and(|found| *found == expected) && in_order(&looked.contents()).is_ok();
             if !is_over && found != unrepaired {
                 return Err(format!("{cut}: the volume does not say that it is half repaired"));
             }
@@ -106,7 +115,7 @@ fn try_repair(damaged: &Raw, tried: Tried) -> Result<usize, String> {
         if count % tried.again != 0 {
             return Ok(());
         }
-        each_cut(&left, &next.events(), Order::Any, &mut |second, left| {
+        each_cut(&left, &next.events(), tried.order, &mut |second, left| {
             turn += 1;
             if turn % tried.every != 0 {
                 return Ok(());
@@ -270,6 +279,180 @@ fn a_repair_that_was_cut_short_is_done_again_with_the_same_result() {
     assert!(count > 800, "only {count} moments");
 }
 
+/// Takes something out of the block of a folder, and lets the place of something
+/// else in it have the hash of its name.
+fn enter_instead(raw: &mut Raw, folder: u32, out: u32, instead: u32) {
+    raw.change_block(folder, |block| {
+        let place = |block: &[u8], number| (16..BLOCK_BYTES).step_by(8).find(|at| u32_at(block, at + 4) == number).unwrap();
+        let (out, instead) = (place(block, out), place(block, instead));
+        block.copy_within(out..out + 4, instead);
+        block[out..out + 8].fill(0);
+        let taken = u32_at(block, 12) - 1;
+        put_u32(block, 12, taken);
+    });
+}
+
+/// Of two things with one name the one keeps it that the folder leads to. The
+/// blocks of the folder are written before the nodes of the folders in it, and
+/// they lead to both then.
+#[test]
+fn a_repair_that_was_cut_short_gives_the_same_names() {
+    let base = volume_with_much();
+    let numbers = base.numbers();
+    let root = extents_of(&base, 1).0[0].0;
+    let [first, second] = ["/dir", "/a"].map(|path| numbers[path]);
+    assert!(first < second);
+    let files: Vec<u32> = numbers.iter().filter(|(path, _)| path.ends_with(".txt")).map(|(_, number)| *number).collect();
+    // Wherever the first record ends.
+    for more in 0..8 {
+        let mut raw = base.clone();
+        enter_instead(&mut raw, root, first, second);
+        raw.change_node(second, |node| put_name(node, b"dir"));
+        let mut blocks: Vec<u32> = files.iter().map(|number| number / 8).collect();
+        blocks.sort_unstable();
+        blocks.dedup();
+        for block in &blocks[1..1 + more] {
+            let file = files.iter().find(|number| *number / 8 == *block).unwrap();
+            raw.change_node(*file, |node| node[15] = 1);
+        }
+        for path in ["/docs", "/docs/old", "/a/b"] {
+            raw.change_block(extents_of(&base, numbers[path]).0[0].0, |block| put_u32(block, 12, 500));
+        }
+        try_repair(&raw, EACH_REQUEST).unwrap_or_else(|error| panic!("{more}: {error}"));
+    }
+}
+
+/// A file has the name of the folder for what was found, and so has a folder.
+#[test]
+fn a_repair_that_was_cut_short_finds_its_folder_again() {
+    let mut steps = vec![Step::Write("/recovered".into(), vec![3; 100]), Step::CreateDir("/z".into())];
+    steps.extend((0..70).map(|number| Step::Write(format!("/crowd/later {number}"), vec![number; 100])));
+    let base = Raw::new(after_steps(volume_with_much().bytes, &steps));
+    let numbers = base.numbers();
+    let root = extents_of(&base, 1).0[0].0;
+    let (file, folder) = (numbers["/recovered"], numbers["/z"]);
+    let mut raw = base.clone();
+    enter_instead(&mut raw, root, file, folder);
+    raw.change_node(folder, |node| put_name(node, b"Recovered"));
+    for (_, number) in numbers.iter().filter(|(path, _)| path.starts_with("/crowd/later")) {
+        raw.change_node(*number, |node| put_u32(node, PARENT, 0));
+    }
+    try_repair(&raw, EACH_REQUEST).unwrap();
+}
+
+/// Damage that is about who is where, and under which name: a repair has to
+/// decide between things then, and to decide the same once more when a part of it
+/// is done. Says what it was.
+fn jumble(raw: &mut Raw, numbers: &BTreeMap<String, u32>, dice: &mut Rng) -> String {
+    let all: Vec<u32> = numbers.values().copied().collect();
+    let folders: Vec<u32> = all.iter().copied().filter(|number| raw.node(*number)[KIND] == 2).chain([1, 2]).collect();
+    let number = *dice.pick(&all);
+    let folder = *dice.pick(&folders);
+    let block = |raw: &Raw, folder| extents_of(raw, folder).0.first().map(|extent| extent.0);
+    let names = ["same", "SAME", "same 2", "Recovered", "recovered 2", "a/b", "", "folder 9", "file 20", "folder"];
+    match dice.below(100) {
+        0..30 => {
+            let name = match dice.below(12) {
+                index @ 0..10 => names[index].into(),
+                10 => format!("folder {}", dice.pick(&all)),
+                _ => format!("file {}", dice.pick(&all)),
+            };
+            raw.change_node(number, |node| put_name(node, name.as_bytes()));
+            // Its folder may know the name.
+            let parent = u32_at(raw.node(number), PARENT);
+            let is_known = dice.chance(50) && folders.contains(&parent);
+            if let Some(block) = block(raw, parent).filter(|_| is_known) {
+                raw.change_block(block, |block| {
+                    let places = (16..BLOCK_BYTES).step_by(8).filter(|at| u32_at(block, at + 4) == number);
+                    let places: Vec<usize> = places.collect();
+                    places.into_iter().for_each(|at| put_u32(block, at, hash(&name)));
+                });
+            }
+            format!("{number} is called {name:?}, known {is_known}")
+        }
+        30..60 => {
+            let parent = match dice.below(10) {
+                0 => 0,
+                1 => *dice.pick(&all),
+                2 => 300 + dice.below(4) as u32,
+                3 => 1,
+                _ => folder,
+            };
+            raw.change_node(number, |node| put_u32(node, PARENT, parent));
+            format!("{number} is in {parent}")
+        }
+        // Something is in a folder, or not, or in the place of something else.
+        60..80 => {
+            let Some(block) = block(raw, folder) else { return "nothing".into() };
+            let (from, to) = (16 + 8 * dice.below(24), 16 + 8 * dice.below(24));
+            let new = [0, number, *dice.pick(&all)][dice.below(3)];
+            raw.change_block(block, |block| {
+                block.copy_within(from..from + 8, to);
+                put_u32(block, from + 4, new);
+            });
+            format!("place {from} of {folder} has {new}, place {to} what was there")
+        }
+        80..90 => {
+            let part = match dice.below(3) {
+                0 => Part::Node(folder),
+                1 => Part::Node(number),
+                _ => block(raw, folder).map_or(Part::Block(raw.field(44)), Part::Folder),
+            };
+            damage(raw, part, *dice.pick(&BLOWS), dice);
+            format!("{part:?} is damaged")
+        }
+        // Blocks of another one, which was changed later or not.
+        _ => {
+            let other = raw.node(*dice.pick(&all))[FIRST_EXTENT..FIRST_EXTENT + 8].to_vec();
+            let later = dice.below(3) as u8;
+            raw.change_node(number, |node| {
+                node[FIRST_EXTENT..FIRST_EXTENT + 8].copy_from_slice(&other);
+                node[CHANGED] ^= later;
+            });
+            format!("{number} has the blocks {} of another one", u32_at(&other, 0))
+        }
+    }
+}
+
+/// Volumes on which things have the wrong names and are in the wrong places. The
+/// power goes after each request.
+fn jumbled_volumes(count: u64, seed: u64) -> usize {
+    // On every other one there is a folder already for what is found.
+    let bases = ["/recovered", "/other"].map(|last| {
+        let folders = ["/a", "/a/b", "/a/b/c", "/d", "/d/e", last, &format!("{last}/folder 9"), "/d/f"];
+        let mut steps: Vec<Step> = folders.iter().map(|folder| Step::CreateDir(folder.to_string())).collect();
+        steps.push(Step::CreateDir("/empty".into()));
+        for number in 0..24u8 {
+            let folder = ["", folders[0], folders[1], folders[2], folders[3], folders[4], last, folders[7]];
+            let path = format!("{}/{number}", folder[number as usize % 8]);
+            steps.push(Step::Write(path, vec![number; number as usize * 300]));
+        }
+        let base = Raw::new(after_steps(new_volume(2048), &steps));
+        let numbers = base.numbers();
+        (base, numbers)
+    });
+    let mut moments = 0;
+    for number in seed..seed + count {
+        let mut dice = Rng::new(number);
+        let (base, numbers) = &bases[number as usize % 2];
+        MOST_IMAGES.set(1 + dice.below(3));
+        let mut raw = base.clone();
+        let hits: Vec<String> = (0..2 + dice.below(12)).map(|_| jumble(&mut raw, numbers, &mut dice)).collect();
+        if dice.chance(50) {
+            [1, 2].into_iter().for_each(|header| raw.change_block(header, |block| put_u32(block, 16, 1)));
+        }
+        moments += try_repair(&raw, EACH_REQUEST).unwrap_or_else(|error| panic!("{number}, {hits:#?}: {error}"));
+    }
+    println!("{moments} moments");
+    moments
+}
+
+#[test]
+fn a_repair_that_was_cut_short_decides_the_same_once_more() {
+    let moments = jumbled_volumes(200, 100_300);
+    assert!(moments > 3000, "only {moments} moments");
+}
+
 /// The same with damage by random.
 fn random_repairs(count: u64, seed: u64, tried: Tried) -> usize {
     let base = volume_with_much();
@@ -298,6 +481,15 @@ fn a_repair_of_any_damage_can_be_cut_short() {
 fn many_more_repairs_can_be_cut_short() {
     repairs_of_every_kind(ALL);
     random_repairs(300, 5000, ALL);
+}
+
+#[test]
+#[ignore = "takes many minutes"]
+fn many_more_repairs_decide_the_same_once_more() {
+    jumbled_volumes(5000, 200_000);
+    // A record for nearly every block.
+    MOST_IMAGES.set(2);
+    random_repairs(1000, 20_000, EACH_REQUEST);
 }
 
 /// Lets the power go at every moment of a session, and destroys headers of the

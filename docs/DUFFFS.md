@@ -490,12 +490,14 @@ What is there, and what becomes of it:
 | node 2 as the parent, but no folder block of the attic leads to the node | the same. A removal writes both in one change, so nobody has removed it |
 | folders in a circle | the one with the lowest number is moved to `/Recovered`, with the others in it |
 | a name that cannot be | `folder 17` or `file 17` |
-| two of the same name in a folder | one keeps it: rather one that was not moved, that the folder leads to, that has the lower number. The others are called `plan 2.txt`, `plan 3.txt` and so on |
+| two of the same name in a folder | one keeps it: rather one that was not moved, that has a place in the folder with the hash of this name, that has the lower number. The others are called `plan 2.txt`, `plan 3.txt` and so on, in the order of their numbers |
 | node 1 or 2 damaged | an empty node with what it has to have: node 1 belongs to the system, with all four rights for everybody |
 
-`/Recovered` is only made when it is needed. If there is a folder of that name it is used, and if a
-file has the name, the folder is `/Recovered 2`. A new one gets the owner and the mode of the root
-folder. What is in the attic is removed after the repair, as ever.
+`/Recovered` is only made when it is needed. If there is a folder of that name in the root folder it
+is used, and of several with that name (or `Recovered 2` and so on) a folder keeps it rather than a
+file, whether anything is moved there or not. If only a file has the name, the folder is
+`/Recovered 2`. A new one gets the owner and the mode of the root folder. What is in the attic is
+removed after the repair, as ever.
 
 **A block that two have** goes to one of them, and a file that does not get it ends in front of it:
 

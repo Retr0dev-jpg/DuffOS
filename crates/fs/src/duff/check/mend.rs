@@ -9,21 +9,32 @@ use alloc::vec::Vec;
 
 use super::super::folder::{PLACES, entries, entry, put_entry};
 use super::super::layout::{
-    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, MAP_BITS, MAP_HEAD, ROOT, empty_block,
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, IN_REPAIR, Layout, MAP_BITS, MAP_HEAD, ROOT, empty_block,
 };
 use super::super::maps::{BLOCKS, NODES, fill};
 use super::super::node::{ALL_RIGHTS, Found, Kind, Node};
 use super::super::store::{Change, Part, map_block};
-use super::super::{Duff, journal};
+use super::super::Duff;
+#[cfg(not(test))]
+use super::super::journal;
 use super::Progress;
 use super::survey::{Survey, Thing};
 use crate::block::BlockDevice;
 use crate::bytes::{put_u32, u32_at};
 use crate::{Access, FsError};
 
-/// How many blocks a repair writes with one record, if that is not as many as
-/// the log has room for. The tests with power cuts need repairs of many records.
-const MOST_IMAGES: Option<usize> = if cfg!(test) { Some(6) } else { None };
+/// How many blocks a repair writes with one record: as many as the log has room
+/// for.
+#[cfg(not(test))]
+fn most_images(layout: &Layout) -> usize {
+    journal::most_images_in_log(layout)
+}
+
+/// The tests with power cuts need repairs of many records.
+#[cfg(test)]
+fn most_images(_: &Layout) -> usize {
+    crate::duff::tests::repair::MOST_IMAGES.get()
+}
 
 /// The blocks that a repair writes with the next record.
 struct Work {
@@ -101,8 +112,7 @@ impl<D: BlockDevice> Duff<D> {
     /// change of its own if there is not enough.
     fn make_room(&mut self, work: &mut Work, blocks: usize) -> Result<(), FsError> {
         let there = work.change.images.len();
-        let most = MOST_IMAGES.unwrap_or(journal::most_images_in_log(&self.store.layout));
-        if there == 0 || there + blocks <= most {
+        if there == 0 || there + blocks <= most_images(&self.store.layout) {
             return Ok(());
         }
         let change = core::mem::take(&mut work.change);
