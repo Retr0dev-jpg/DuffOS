@@ -8,6 +8,10 @@
 //! pieces that are out, and one: between two parts that are free lies at least one that is
 //! not. That is why a list with `N` places lets no more than `N - 1` pieces out. What comes
 //! back then always finds its place, and that is the moment that must not fail.
+//!
+//! There is one exception. A piece can be made shorter, and be back before its end is. Until
+//! that comes too, there can be a free part more. If there is no place for it, its numbers are
+//! never given out again. It is a region with far more of them than anybody needs.
 
 /// A part of the region: its first number, and how many there are.
 #[derive(Clone, Copy)]
@@ -63,9 +67,8 @@ impl<const N: usize> RangeList<N> {
         self.put_back(start, length);
     }
 
-    /// The last `length` of a piece are free again, from `start` on. The rest of it stays out, and
-    /// that is at least one: so there is still a piece between any two parts that are free, and
-    /// the end finds its place as a whole piece does.
+    /// The last `length` of a piece are free again, from `start` on. The rest of it, which is at
+    /// least one, stays out, or has come back already.
     pub fn give_back_end(&mut self, start: u64, length: u64) {
         self.put_back(start, length);
     }
@@ -84,11 +87,14 @@ impl<const N: usize> RangeList<N> {
                 self.free[place].start = start;
                 self.free[place].length += length;
             }
-            (false, false) => {
+            (false, false) if self.count < N => {
                 self.free.copy_within(place..self.count, place + 1);
                 self.free[place] = Range { start, length };
                 self.count += 1;
             }
+            // There is no place for it, which is only possible while the end of another piece is
+            // missing.
+            (false, false) => {}
         }
     }
 
@@ -183,6 +189,28 @@ mod tests {
         list.give_back(20, 4);
         list.give_back(10, 4);
         assert_eq!((list.out(), list.parts()), (0, vec![(0, 1000)]));
+    }
+
+    #[test]
+    fn a_piece_that_is_back_before_its_end_and_finds_no_place_is_lost() {
+        let mut list = RangeList::<3>::new(0, 100);
+        assert_eq!((list.take(30), list.take(30)), (Some(0), Some(30)));
+        // [10, 30) and [50, 60) are missing.
+        list.give_back(0, 10);
+        assert_eq!(list.take(5), Some(0));
+        list.give_back(30, 20);
+        assert_eq!(list.take(6), Some(30));
+        assert_eq!((list.out(), list.parts()), (2, vec![(5, 5), (36, 14), (60, 40)]));
+        // Now [33, 36) is missing as well, and what is in front of it stands alone.
+        list.give_back(30, 3);
+        assert_eq!((list.out(), list.parts()), (1, vec![(5, 5), (36, 14), (60, 40)]));
+        // All the rest is one again on both sides of what was lost.
+        list.give_back_end(33, 3);
+        list.give_back_end(10, 20);
+        list.give_back_end(50, 10);
+        list.give_back(0, 5);
+        assert_eq!((list.out(), list.parts()), (0, vec![(0, 30), (33, 67)]));
+        assert_eq!(list.take(50), Some(33));
     }
 
     #[test]
