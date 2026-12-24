@@ -19,21 +19,25 @@ const REQUEST_SET_FEATURE: u8 = 3;
 /// Printers: asks what the printer is called and which languages it knows.
 const PRINTER_GET_DEVICE_ID: (u8, u8) = (0xA1, 0);
 
+/// Among [`class::MISCELLANEOUS`]: network adapters that speak RNDIS, as telephones do.
+const RNDIS: u8 = 4;
+
 /// Whether an interface with this code is for programs, if no driver of the system
 /// has taken it. What the system looks after itself is not: keyboards and all else that
 /// is an input device, disks, hubs, network adapters, sound, Bluetooth. That goes also for
 /// one of these that DuffOS has no driver for.
 pub fn is_for_programs(code: &ClassCode) -> bool {
-    !matches!(
-        code.class,
+    match code.class {
         class::AUDIO
-            | class::COMMUNICATION
-            | class::COMMUNICATION_DATA
-            | class::HID
-            | class::MASS_STORAGE
-            | class::HUB
-            | class::WIRELESS
-    )
+        | class::COMMUNICATION
+        | class::COMMUNICATION_DATA
+        | class::HID
+        | class::MASS_STORAGE
+        | class::HUB
+        | class::WIRELESS => false,
+        class::MISCELLANEOUS => code.subclass != RNDIS,
+        _ => true,
+    }
 }
 
 /// Whether a program may send this request, which has the interface `number` with the
@@ -81,6 +85,9 @@ mod tests {
         for class in [0x00, 0x06, 0x07, 0x0B, 0x0E, 0x77, 0xFF] {
             assert!(is_for_programs(&code(class)), "{class:#x}");
         }
+        // A telephone that lends its network, and a device that measures.
+        assert!(!is_for_programs(&ClassCode { class: 0xEF, subclass: 4, protocol: 1 }));
+        assert!(is_for_programs(&ClassCode { class: 0xEF, subclass: 5, protocol: 0 }));
     }
 
     fn may(request_type: u8, request: u8, value: u16, index: u16) -> bool {

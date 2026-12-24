@@ -122,10 +122,7 @@ fn move_bytes(
     })?;
     let moved = match wait_for_transfer(id, index, &over, limit) {
         Ok(moved) => moved,
-        Err(error @ (UsbError::Timeout | UsbError::CalledOff)) => match call_off(id, index)? {
-            0 => return Err(error),
-            moved => moved,
-        },
+        Err(error @ (UsbError::Timeout | UsbError::CalledOff)) => call_off(id, index)?.ok_or(error)?,
         Err(error) => return Err(after_failure(id, index, error)),
     };
     let moved = moved.min(length);
@@ -138,8 +135,9 @@ fn move_bytes(
 }
 
 /// Has the controller stop in the middle of a transfer, and returns how many bytes it has
-/// moved. The endpoint is ready for the next one then.
-fn call_off(id: DeviceId, index: u8) -> Result<usize, UsbError> {
+/// moved; `None` if the device has said nothing at all. The endpoint is ready for the next one
+/// then.
+fn call_off(id: DeviceId, index: u8) -> Result<Option<usize>, UsbError> {
     // It says where it has stopped before it says that it has done what it was told, and
     // if the transfer came to its end a moment before, how that went is there by then too.
     // If it does not stop, that is a matter for `after_failure`.
@@ -149,12 +147,13 @@ fn call_off(id: DeviceId, index: u8) -> Result<usize, UsbError> {
         Ok((endpoint.outcome.take(), endpoint.stopped_after.take()))
     })?;
     let moved = match outcome {
-        Some(Ok(_)) => return outcome.unwrap_or(Ok(0)),
+        // It has come to its end, and that can be a packet with nothing in it.
+        Some(Ok(moved)) => return Ok(Some(moved)),
         Some(Err(error)) => return Err(after_failure(id, index, error)),
         None => stopped_after.unwrap_or(0),
     };
     match after_failure(id, index, UsbError::CalledOff) {
-        UsbError::CalledOff => Ok(moved),
+        UsbError::CalledOff => Ok((moved > 0).then_some(moved)),
         fatal => Err(fatal),
     }
 }

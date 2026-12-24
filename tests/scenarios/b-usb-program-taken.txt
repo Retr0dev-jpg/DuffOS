@@ -36,14 +36,14 @@ wait-serial "shell? /> " 20
 line "crash usb wait 1"
 wait-serial "shell| Waiting for the device." 20
 wait-serial "Command Prompt (program {n:second}) uses interface 0 of the USB device on port 5" 20
-sleep 1
+sleep 1000
 usb-lab unplug
 wait-serial "[ INFO ] USB device on port 5 was removed while in use: Lab Echo [1209:0004], Command Prompt (program {n:second})" 20
 wait-serial "shell| the device is no longer connected, after {n} s." 20
 wait-serial "shell? /> " 20
 line "crash usb"
+wait-serial "shell| There is no device." 20
 wait-serial "shell? /> " 20
-reject-serial "port 5: used by Command Prompt\nshell? /> crash usb\nshell| Device"
 
 # The next one is another device, with a number of its own.
 usb-lab plug
@@ -55,7 +55,7 @@ wait-serial "shell? /> " 20
 # The user has had enough.
 line "crash usb wait 2"
 wait-serial "uses interface 0 of the USB device on port 5" 20
-sleep 1
+sleep 1000
 key ctrl-c
 wait-serial "shell| the program is being ended, after {n} s." 20
 wait-serial "shell? /> " 20
@@ -67,7 +67,7 @@ wait-aside "desktop| focus 4" 20
 wait-serial "shell? /> " 20
 line "crash usb wait 2"
 wait-serial "uses interface 0 of the USB device on port 5" 20
-sleep 1
+sleep 1000
 key ctrl-shift-esc
 wait-serial "taskmgr| programs: " 20
 key down

@@ -43,6 +43,8 @@ pub mod class {
     pub const COMMUNICATION_DATA: u8 = 0x0A;
     /// Bluetooth, and some network adapters.
     pub const WIRELESS: u8 = 0xE0;
+    /// What has no class of its own.
+    pub const MISCELLANEOUS: u8 = 0xEF;
 }
 
 /// Length of a device descriptor.
