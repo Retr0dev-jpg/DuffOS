@@ -323,9 +323,10 @@ One block, twice: in the blocks 1 and 2. The one with epoch `e` is written to bl
 | 24 | `i64` | when the volume was checked last, 0 if never |
 
 Flag 1: something on the volume was found to be damaged. It must not be changed until it was
-repaired. Flag 2: a repair is under way, of which only a part is done. What it writes goes through
-the log like any other change, so the volume is no more damaged than it was; but it must not be
-changed until the repair was done again from the beginning (section 8.1).
+repaired. Whoever finds that empties the log twice, so that both headers say so. Flag 2: a repair is
+under way, of which only a part is done. What it writes goes through the log like any other change,
+so the volume is no more damaged than it was; but it must not be changed until the repair was done
+again from the beginning (section 8.1).
 
 ### 7.2 Record
 

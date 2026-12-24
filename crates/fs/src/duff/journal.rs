@@ -383,10 +383,12 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
 }
 
 impl Journal {
-    /// Something on the volume is damaged. The next header says so.
+    /// Something on the volume is damaged. The next two headers say so: a disk
+    /// with one damaged block may well get another one, and nothing else on the
+    /// volume knows of it.
     pub fn mark_damaged(&mut self) {
         if self.flags & NEEDS_CHECK == 0 {
-            self.headers_wait = self.headers_wait.max(1);
+            self.headers_wait = 2;
         }
         self.flags |= NEEDS_CHECK;
     }

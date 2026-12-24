@@ -235,7 +235,7 @@ impl<D: BlockDevice> Duff<D> {
             if !self.needs_check() && !self.frozen {
                 self.journal.mark_damaged();
                 // If the disk refuses, `settle` tries again.
-                let _ = self.empty_log();
+                while self.journal.has_work() && self.empty_log().is_ok() {}
             }
         }
         result

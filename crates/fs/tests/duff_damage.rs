@@ -1290,15 +1290,33 @@ fn a_disk_that_cannot_read_something_is_not_written_to() {
         checked(&mut volume, true).unwrap();
         given_up += 1;
         assert!(state.borrow().bad.is_empty() && !volume.needs_check());
-        // Without a header the last records count once more, and undo what was
-        // changed here by hand.
         let found = driver_tree(&mut volume);
-        assert!(block < 3 || found == tree, "block {block}: {}", difference(&tree, &found));
+        assert!(found == tree, "block {block}: {}", difference(&tree, &found));
         volume.write("/later", b"it works", REPLACE).unwrap();
         volume.unmount().unwrap();
         check_image(volume.into_device().disk.as_slice()).unwrap();
     }
     assert!(errors > 60 && given_up > 0, "{errors} errors, {given_up} given up");
+}
+
+/// That a volume needs a check is not forgotten with one header of the journal.
+#[test]
+fn both_headers_say_that_a_volume_is_damaged() {
+    let mut case = Case::new(&volume_with_everything());
+    let block = case.folder_block("/Home/Documents");
+    damage(&mut case.raw, Part::Folder(block), Blow::Bit, &mut Rng::new(10));
+    let mut volume = mount(&case.raw);
+    assert!(!volume.needs_check() && volume.list("/Home/Documents").is_err());
+    // It is not unmounted.
+    let found = Raw::new(volume.into_device().into_vec());
+    for header in [1, 2] {
+        let mut raw = found.clone();
+        damage(&mut raw, Part::Block(header), Blow::Zeros, &mut Rng::new(10));
+        assert!(mount(&raw).needs_check(), "header {header}");
+        let mut volume = mount(&raw);
+        assert_eq!(counts(&checked(&mut volume, true).unwrap()), [0; 4]);
+        assert!(driver_tree(&mut volume) == case.tree);
+    }
 }
 
 /// What the driver has read of the journal is not given up because the disk
