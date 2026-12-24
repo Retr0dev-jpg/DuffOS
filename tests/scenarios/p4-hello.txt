@@ -2,7 +2,8 @@
 # the folder of the programs and put on the volume by the build tool. It
 # prints from ring 3, reads the file named as its argument and ends with
 # its code.
-option features test-mirror,start-windows
+# (In a build that loads every program at the same address.)
+option features test-mirror,start-windows,fixed-places
 wait-serial "shell? /> " 120
 
 line "/samples/hello.app"

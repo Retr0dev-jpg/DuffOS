@@ -21,7 +21,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use duffos_exe::Manifest;
+use duffos_exe::{Manifest, Places};
 use duffos_gfx::icons::{Drawing, Icon};
 use duffos_registry::programs as known;
 
@@ -181,6 +181,24 @@ fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), St
     Ok(())
 }
 
+/// Holds a program against what the system does with it when it starts: it can
+/// run at any address, and what its linker has left to be done is nothing but
+/// to put the addresses in its data right. One that needs more fails here, and
+/// not when somebody starts it.
+fn check_places(file: &[u8]) -> std::result::Result<(), String> {
+    let mut file = file.to_vec();
+    let mut program = duffos_exe::parse(&file).map_err(|error| error.to_string())?.program;
+    if !program.is_movable() {
+        return Err(
+            "it is linked to a fixed address, and the system loads its programs at another one each time \
+             (the options for the linker are in .cargo/config.toml of the folder of the programs)"
+                .into(),
+        );
+    }
+    duffos_exe::relocate(&mut file, &mut program, Places::FIXED.image).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// Whether a name on the volume is the name of a package.
 fn is_package(name: &str) -> bool {
     name.rsplit_once('.').is_some_and(|(_, ending)| ending.eq_ignore_ascii_case(duffos_pack::ENDING))
@@ -324,7 +342,7 @@ fn compile(folder: &Path, listed: &[Listed], target: &str) -> Result<()> {
     for program in listed.iter().filter(|program| program.target() == target) {
         command.args(["--package", &program.package]);
     }
-    // The options that link a program to its address are in the folder's
+    // The options that make a program run at any address are in the folder's
     // own `.cargo/config.toml`; flags from the environment would take
     // their place.
     command.env_remove("RUSTFLAGS").env_remove("CARGO_ENCODED_RUSTFLAGS");
@@ -364,6 +382,7 @@ pub fn build(paths: &Paths) -> Result<Vec<Program>> {
         if let Some(place) = duffos_pack::host::carries_the_place(&bytes, &folder) {
             println!("Note: {} names the folder the system was built in ({place}); its size depends on that name.", file.display());
         }
+        check_places(&bytes).map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
         check_note(&image.manifest, &format!("/{}", volume_path.join("/")))
             .map_err(|error| format!("{} cannot go on the volume as it is: {error}", file.display()))?;
         if volume_path.is_empty() {
@@ -587,6 +606,15 @@ mod tests {
             assert_eq!(check(&note, system.file), Ok(()), "{}", system.id);
             assert!(Icon::from_description(system.icon).is_ok(), "{}", system.id);
         }
+    }
+
+    #[test]
+    fn a_program_that_can_run_at_one_address_only_does_not_go_on_the_volume() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let old = fs::read(root.join("tests/frozen/0.6.0/hello.app")).unwrap();
+        assert!(check_places(&old).unwrap_err().starts_with("it is linked to a fixed address"));
+        // Nor does what cannot be started at all.
+        assert_eq!(check_places(b"text").unwrap_err(), "the file does not start with the signature of an executable");
     }
 
     #[test]

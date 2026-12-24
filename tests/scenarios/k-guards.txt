@@ -17,7 +17,7 @@ wait-log "explorer| /Home: 3 items" 20
 # A program cannot ask where the kernel has its tables.
 line "/samples/faults.app tables"
 wait-serial "shell| faults: this program asks the processor where the kernel has its table of interrupts." 30
-wait-serial "shell| /samples/faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4000004" 20
+wait-serial "shell| /samples/faults.app: the system ended it: it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction 0x4" 20
 wait-serial "shell? /> " 20
 # Nor reach anything with a number that no call has: not with one behind the last
 # one, nor with a good one that has something in the upper half of the register.

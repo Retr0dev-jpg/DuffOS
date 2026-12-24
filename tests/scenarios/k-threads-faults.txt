@@ -56,8 +56,8 @@ key esc
 wait-serial "desktop| menu closed" 10
 # And while another thread reads it: the processor of that one has to forget where it was.
 line "/samples/faults.app reads-on"
-wait-serial "shell| /samples/faults.app: the system ended it: it tried to read from 0x5000000" 30
-wait-serial ", which is memory it does not have (page fault at instruction 0x4000004" 20
+wait-serial "shell| /samples/faults.app: the system ended it: it tried to read from 0x50" 30
+wait-serial ", which is memory it does not have (page fault at instruction 0x4" 20
 wait-serial "shell? /> " 20
 
 # Something long from all threads at once, which the kernel has to keep for as long as it works on

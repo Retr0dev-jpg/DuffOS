@@ -27,7 +27,7 @@ wait-serial "shell? /> " 20
 # A calculation that a program has asked to be stopped for ends it, and leaves
 # nothing behind for the next one.
 line "/samples/faults.app x87"
-wait-serial "shell| /samples/faults.app: the system ended it: it did a floating-point calculation that it had asked to be stopped for (instruction at 0x4000004" 30
+wait-serial "shell| /samples/faults.app: the system ended it: it did a floating-point calculation that it had asked to be stopped for (instruction at 0x4" 30
 wait-serial "shell? /> " 20
 line "/samples/faults.app vector"
 wait-serial "shell| faults: nobody has left anything in the registers for vectors." 30

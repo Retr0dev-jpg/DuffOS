@@ -1,8 +1,9 @@
 # Phase 4, milestone 1: two copies of one program run at once and keep
 # different numbers at the same address, and a program starts another one,
 # reads what it writes and waits for its end. Fifty starts of a program
-# leave no frame of memory behind.
-option features test-mirror,crash-test,start-windows
+# leave no frame of memory behind. (Two copies are at the same address only in
+# a build that loads every program there.)
+option features test-mirror,crash-test,start-windows,fixed-places
 wait-serial "shell? /> " 120
 
 line "/samples/hello.app --twins"
@@ -14,7 +15,7 @@ wait-serial "shell| First copy: the second one is over, and I find 3333 here." 2
 wait-serial "shell| Two copies, one address, two numbers: each program has memory of its own." 20
 wait-serial "shell? /> " 20
 expect-serial ", the same address."
-reject-serial "ANOTHER ADDRESS"
+reject-serial "another address"
 reject-serial "SHARED MEMORY"
 reject-serial "hello.app: ended with code"
 # Both were there at once: the second one started before the first ended,

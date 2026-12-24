@@ -2,7 +2,8 @@
 # ended, the log says what it did, and the system goes on. One mode of
 # faults.app after the other; after each the prompt answers, and at the end
 # so do the Task Manager and the Menu.
-option features test-mirror,start-windows
+# The addresses in it are those of a build that loads every program at the same place.
+option features test-mirror,start-windows,fixed-places
 wait-serial "shell? /> " 120
 line "cd samples"
 wait-serial "shell? /samples> " 20

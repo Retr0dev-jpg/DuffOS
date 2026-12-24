@@ -17,6 +17,7 @@
 use std::fs;
 use std::path::Path;
 
+use duffos_exe::Places;
 use duffos_lang::files;
 
 use crate::{Description, MAX_FOLDERS, PROGRAM_ENDING, build};
@@ -37,7 +38,12 @@ pub struct Made {
 /// has one (`about`), and the name its file has in the package, which is
 /// its id with the ending of a program.
 pub fn describe(program: &[u8]) -> Result<Description, String> {
-    let image = duffos_exe::parse(program).map_err(|error| format!("it is not a program DuffOS would start: {error}"))?;
+    let refused = |error| format!("it is not a program DuffOS would start: {error}");
+    let image = duffos_exe::parse(program).map_err(refused)?;
+    // The system looks at the addresses in a program one by one when it puts them right for the
+    // place it has chosen. What it would refuse then is refused here.
+    let mut parts = image.program;
+    duffos_exe::relocate(&mut program.to_vec(), &mut parts, Places::FIXED.image).map_err(refused)?;
     let said = |key: &str| image.manifest.get(key).map(str::trim).unwrap_or("").to_string();
     let id = said("id");
     if id.is_empty() {

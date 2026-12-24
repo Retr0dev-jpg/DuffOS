@@ -17,6 +17,11 @@ wait-serial "shell? /old> " 20
 line "hello.app ../samples/hello.txt"
 wait-serial "shell| Hello from outside the kernel!" 30
 wait-serial ", started from /old/hello.app, and I run in ring 3." 20
+# Programs of today are somewhere else each time. These are linked to their address, and
+# all of it is where it was then.
+wait-serial "shell| My code is at 0x4000004" 20
+wait-serial ", my data at 0x4000004" 20
+wait-serial ", my stack near 0x6ffffff" 20
 wait-serial "shell| I have " 20
 wait-serial " of memory and may have up to " 20
 wait-serial "; its clock says 20" 20

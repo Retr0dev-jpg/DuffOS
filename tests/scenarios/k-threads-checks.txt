@@ -30,11 +30,11 @@ wait-log "[  OK  ] Stopped Threads (program {n}, {n} threads; it ended with code
 # One of them does what a program may not do, and all of them are gone. The log says which.
 line "/samples/threads.app full-stack"
 wait-serial "shell| threads: one of them calls itself until its stack is full, while the others are busy" 30
-wait-serial "which lies below the stack of its thread {n}: the stack is full (page fault at instruction 0x4000004" 20
+wait-serial "which lies below the stack of its thread {n}: the stack is full (page fault at instruction 0x4" 20
 wait-serial "shell? /> " 20
 line "/samples/threads.app fault"
 wait-serial "shell| threads: one of them reads through a null pointer, while the others are busy" 30
-wait-serial "it tried to read from 0x0, which is a null pointer (page fault at instruction 0x4000004" 20
+wait-serial "it tried to read from 0x0, which is a null pointer (page fault at instruction 0x4" 20
 wait-serial "shell? /> " 20
 line "/samples/threads.app panic"
 wait-serial "shell| threads: one of them panics, while the others are busy" 30
