@@ -713,6 +713,8 @@ pub const SOCKET_RECEIVE_FROM: u64 = 267;
 pub const SOUND_OPEN: u64 = 272;
 /// `(stream, bytes data, milliseconds)`: plays frames ([`crate::sound`]). Waits
 /// until there is room for some of them and answers how many bytes were taken.
+/// They are heard once 40 ms of them are there, or when the program says that
+/// nothing more comes: [`crate::sound::FINISH`] or [`SOUND_CLOSE`].
 pub const SOUND_WRITE: u64 = 273;
 /// `(stream, bytes buffer, milliseconds)`: reads what was recorded. Waits
 /// until there is something and answers how many bytes it was.

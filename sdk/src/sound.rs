@@ -16,8 +16,9 @@
 //! a device everything goes on in the same way and takes as long; [`State::is_heard`]
 //! says so to whoever wants to tell the user.
 //!
-//! A program that writes too late is silent until it has a tenth of a second ready, so
-//! one that has other things to do as well gives its sound to a [thread](crate::thread).
+//! It is heard as soon as 40 ms are written, or when it was all. A program that writes too
+//! late is silent until it has a tenth of a second ready, so one that has other things to
+//! do as well gives its sound to a [thread](crate::thread).
 
 use alloc::string::String;
 use alloc::vec::Vec;
