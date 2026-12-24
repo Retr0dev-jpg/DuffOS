@@ -1,5 +1,5 @@
 //! The parts windows and panels are built from: buttons, switches, boxes to
-//! tick, scroll bars and text fields.
+//! tick, rings to choose by, scroll bars and text fields.
 //!
 //! They are drawn here and nowhere else, for a program in its window and
 //! for the kernel in a panel of its own. Nothing here waits for anything: a
@@ -198,22 +198,40 @@ pub const TICK_LINE: i32 = 22;
 /// latest. A dialog has one below its text; a program that asks in its own
 /// window draws its own with this.
 pub fn tick_box(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &str, ticked: bool, hovered: bool, focused: bool) {
-    let tick = Rect::new(area.x, area.y + (area.h - TICK_BOX) / 2, TICK_BOX, TICK_BOX);
-    let (fill, line) = match (ticked, hovered) {
+    let tick = beside_words(painter, area, right, words, 4, ticked, Touch::new(hovered, false).focused(focused));
+    if ticked {
+        painter.icon_centred(Icon::Check, icons::SMALL, tick, theme::ON_ACCENT);
+    }
+}
+
+/// Draws one of several things of which one is chosen: a ring that is filled
+/// if this is the one, with its words. Everything else is as in
+/// [`tick_box`].
+pub fn option_ring(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &str, chosen: bool, touch: Touch) {
+    let ring = beside_words(painter, area, right, words, TICK_BOX / 2, chosen, touch);
+    if chosen {
+        let dot = ring.inset(6);
+        painter.round(dot, dot.w / 2, theme::ON_ACCENT);
+    }
+}
+
+/// Draws the ground of a box or a ring, whose corners are rounded with `radius`,
+/// and the words next to it. Returns where the box is.
+fn beside_words(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &str, radius: i32, on: bool, touch: Touch) -> Rect {
+    let mark = Rect::new(area.x, area.y + (area.h - TICK_BOX) / 2, TICK_BOX, TICK_BOX);
+    let (fill, line) = match (on, touch.hovered) {
         (true, false) => (theme::ACCENT, theme::ACCENT),
         (true, true) => (theme::ACCENT.blend(theme::SURFACE, 40), theme::ACCENT),
         (false, false) => (theme::SURFACE, theme::BORDER),
         (false, true) => (theme::HOVER, theme::BORDER.blend(theme::TEXT, 40)),
     };
-    painter.panel(tick, 4, fill, line);
-    if ticked {
-        painter.icon_centred(Icon::Check, icons::SMALL, tick, theme::ON_ACCENT);
+    painter.panel(mark, radius, fill, line);
+    if touch.focused {
+        painter.stroke(mark.inset(-2), radius + 2, theme::ACCENT_MARK);
     }
-    if focused {
-        painter.stroke(tick.inset(-2), 6, theme::ACCENT_MARK);
-    }
-    let x = tick.right() + 8;
+    let x = mark.right() + 8;
     painter.text_fitted(x, text_y(area), words, right - x, theme::TEXT, Weight::Regular);
+    mark
 }
 
 // --- Panels ------------------------------------------------------------------

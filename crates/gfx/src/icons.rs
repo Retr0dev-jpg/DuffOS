@@ -172,6 +172,12 @@ pub enum Icon {
     Fit,
     /// A sheet, and an arrow that turns it to the right.
     Turn,
+    /// A printer.
+    Printer,
+    /// A document in PDF.
+    PdfFile,
+    /// The headings of a document, some below others.
+    Outline,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -242,7 +248,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 72] = [
+const ALL: [Icon; 75] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -315,6 +321,9 @@ const ALL: [Icon; 72] = [
     Icon::ZoomIn,
     Icon::Fit,
     Icon::Turn,
+    Icon::Printer,
+    Icon::PdfFile,
+    Icon::Outline,
 ];
 
 /// The names of the icons, in the same order.
@@ -391,6 +400,9 @@ const NAMES: [&str; ALL.len()] = [
     "zoom-in",
     "fit",
     "turn",
+    "printer",
+    "pdf-file",
+    "outline",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -584,6 +596,7 @@ impl Icon {
             Icon::File => &[Fixed(PAPER), Fixed(PAPER_EDGE)],
             Icon::TextFile => &[Fixed(PAPER), Fixed(PAPER_EDGE), Fixed(INK)],
             Icon::Notepad => &[Fixed(PAPER), Fixed(BLUE), Fixed(INK)],
+            Icon::PdfFile => &[Fixed(PAPER), Fixed(PAPER_EDGE), Fixed(INK), Fixed(RED), Fixed(PAPER)],
             Icon::Terminal => &[Fixed(SLATE), Fixed(PAPER)],
             Icon::Logo => &[Fixed(BLUE), Fixed(PAPER)],
             Icon::Warning => &[Fixed(WARNING)],
@@ -838,6 +851,23 @@ impl Icon {
                     || at.line(22, 46, 34, 46, 4)
             }
 
+            // Two lines of writing on a sheet, and a band across it that is wider
+            // than the sheet.
+            (Icon::PdfFile, 0) => at.sheet(),
+            (Icon::PdfFile, 1) => at.sheet_outline(),
+            (Icon::PdfFile, 2) => at.line(22, 16, 42, 16, 4) || at.line(22, 25, 34, 25, 4),
+            (Icon::PdfFile, 3) => at.block(4, 32, 56, 20, 4),
+            (Icon::PdfFile, _) => {
+                // The letters P, D and F, as far as so few pixels let them be.
+                at.line(13, 37, 13, 47, 3)
+                    || at.outline(12, 36, 11, 8, 3, 3)
+                    || at.outline(27, 36, 11, 12, 5, 3)
+                    || at.block(26, 36, 4, 12, 0)
+                    || at.line(43, 37, 43, 47, 3)
+                    || at.line(43, 37, 51, 37, 3)
+                    || at.line(43, 42, 49, 42, 3)
+            }
+
             (Icon::Terminal, 0) => at.block(4, 8, 56, 48, 8),
             (Icon::Terminal, _) => {
                 at.line(15, 23, 24, 32, 5)
@@ -875,6 +905,12 @@ impl Icon {
                     || at.line(32, 44, 32, 54, LINE)
                     || at.line(20, 55, 44, 55, LINE)
             }
+            // Four headings with a mark in front of each; two are below another.
+            (Icon::Outline, _) => {
+                [(10, 14), (20, 26), (20, 38), (10, 50)]
+                    .into_iter()
+                    .any(|(x, y)| at.disc(x, y, 3) || at.line(x + 10, y, 54, y, 5))
+            }
             (Icon::Search, _) => at.ring(27, 27, 16, LINE) || at.line(39, 39, 54, 54, LINE),
             (Icon::ZoomOut, _) => {
                 at.ring(27, 27, 18, 5) || at.line(41, 41, 55, 55, LINE) || at.line(19, 27, 35, 27, 5)
@@ -898,6 +934,30 @@ impl Icon {
                     || at.line(23, 10, 31, 10, 5)
                     || at.line(53, 34, 44, 25, 5)
                     || at.line(53, 34, 61, 25, 5)
+            }
+
+            (Icon::ZoomOut, _) => {
+                at.ring(27, 27, 18, 5) || at.line(41, 41, 55, 55, LINE) || at.line(19, 27, 35, 27, 5)
+            }
+            (Icon::ZoomIn, _) => {
+                at.ring(27, 27, 18, 5)
+                    || at.line(41, 41, 55, 55, LINE)
+                    || at.line(19, 27, 35, 27, 5)
+                    || at.line(27, 19, 27, 35, 5)
+            }
+            (Icon::Fit, _) => {
+                at.outline(8, 12, 48, 40, 4, 5)
+                    && (at.x <= 20 * FINE || at.x >= 44 * FINE)
+                    && (at.y <= 23 * FINE || at.y >= 41 * FINE)
+                    || at.block(22, 24, 20, 16, 2)
+            }
+            // The sheet that goes in above, the body, and the sheet that comes
+            // out in front of it.
+            (Icon::Printer, _) => {
+                (at.outline(16, 5, 32, 24, 3, 5) && at.y <= 22 * FINE)
+                    || (at.outline(5, 21, 54, 27, 5, 5) && !at.block(17, 39, 30, 12, 0))
+                    || at.outline(16, 36, 32, 23, 3, 5)
+                    || at.disc(49, 30, 3)
             }
 
             (Icon::Close, _) => at.line(17, 17, 47, 47, 5) || at.line(47, 17, 17, 47, 5),
