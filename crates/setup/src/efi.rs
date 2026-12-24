@@ -12,8 +12,8 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_boot::record::Record;
+use duffos_boot::signature;
 pub use duffos_boot::volume::WithoutEntry;
-use duffos_boot::signature::{self, Signer};
 use duffos_boot::volume::{self, BOOT_MANAGER, ProgramError, WITHOUT_ENTRY};
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
 use duffos_fs::fat32::{Clock, Fat32};
@@ -259,11 +259,15 @@ impl BootFiles {
         };
         let kernel = file(KERNEL_FILE, PROGRAM)?;
         let manager = file(MANAGER_FILE, PROGRAM)?;
-        let certificate = match file(CERTIFICATE_FILE, &[]) {
-            Ok(certificate) => Some(certificate),
-            // Nobody has signed them, unless the list says otherwise.
-            Err(NoBootFiles::File(_, FsError::NotFound)) if sums.as_ref().is_none_or(|sums| sums.of(CERTIFICATE_FILE).is_none()) => None,
-            Err(why) => return Err(why),
+        // The list knows whether they are signed. A certificate that it does not name is left
+        // from signed files that others have taken the place of.
+        let certificate = match sums.as_ref().map(|sums| sums.of(CERTIFICATE_FILE).is_some()) {
+            Some(false) => None,
+            Some(true) => Some(file(CERTIFICATE_FILE, &[])?),
+            None => match file(CERTIFICATE_FILE, &[]) {
+                Err(NoBootFiles::File(_, FsError::NotFound)) => None,
+                found => Some(found?),
+            },
         };
         Ok(Self { version: version.into(), kernel, manager, certificate })
     }
@@ -272,16 +276,7 @@ impl BootFiles {
     /// certificate. `None` if one of them is not signed, or if two people have signed them:
     /// then a firmware that starts the one may refuse the other.
     pub fn signer(&self) -> Option<String> {
-        let by = |program: &[u8]| -> Option<Signer> {
-            let read = |at: u64, into: &mut [u8]| -> Result<usize, FsError> {
-                let rest = usize::try_from(at).ok().and_then(|at| program.get(at..)).unwrap_or_default();
-                let count = rest.len().min(into.len());
-                into[..count].copy_from_slice(&rest[..count]);
-                Ok(count)
-            };
-            signature::signer(read).ok()?
-        };
-        let (kernel, manager) = (by(&self.kernel)?, by(&self.manager)?);
+        let (kernel, manager) = (signature::signer_in(&self.kernel)?, signature::signer_in(&self.manager)?);
         (kernel.certificate == manager.certificate).then(|| kernel.name.unwrap_or_else(|| "?".into()))
     }
 

@@ -120,4 +120,17 @@ fn a_certificate_that_the_list_names_has_to_be_there() {
     assert_eq!(why(&mut medium), format!("{file} is damaged"));
     medium.files.remove(&file);
     assert!(why(&mut medium).starts_with(&format!("{file} cannot be read: ")));
+
+    // One that it does not name is of no account: it is left from files that were signed,
+    // and that others have taken the place of.
+    let mut medium = signed();
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        medium.files.insert(version_file(VERSION, name), Medium::new(VERSION).files[&version_file(VERSION, name)].clone());
+    }
+    let mut sums = Sums::default();
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        sums.add(name, &medium.files[&version_file(VERSION, name)]);
+    }
+    medium.files.insert(version_file(VERSION, SUMS_FILE), sums.text().into_bytes());
+    assert_eq!(medium.load(false).signer, None);
 }

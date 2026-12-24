@@ -21,6 +21,7 @@ fn signer_of_file(file: &[u8]) -> Option<Signer> {
 fn whoever_has_signed_a_program_is_found() {
     assert_eq!(signer_of_file(PLAIN), None);
     let signer = signer_of_file(SIGNED).unwrap();
+    assert_eq!((signer_in(PLAIN), signer_in(SIGNED).as_ref()), (None, Some(&signer)));
     assert_eq!(signer.name.as_deref(), Some("DuffOS TEST KEY, everybody has it"));
     assert_eq!(signer.certificate, CERTIFICATE_OF_THE_TEST);
 }

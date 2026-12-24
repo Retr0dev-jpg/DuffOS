@@ -70,13 +70,7 @@ fn it_signs_as_another_tool_does() {
 fn the_same_program_is_signed_the_same_way_again() {
     let signed = signer().sign(PLAIN).unwrap();
     assert_eq!(signer().sign(PLAIN).unwrap(), signed);
-    let read = |at: u64, into: &mut [u8]| -> std::result::Result<usize, ()> {
-        let rest = &signed[at as usize..];
-        let count = rest.len().min(into.len());
-        into[..count].copy_from_slice(&rest[..count]);
-        Ok(count)
-    };
-    let by = signature::signer(read).unwrap().unwrap();
+    let by = signature::signer_in(&signed).unwrap();
     assert_eq!(by.name.as_deref(), Some("DuffOS TEST KEY, everybody has it"));
     assert_eq!(by.certificate, TEST_CERTIFICATE);
     assert_eq!(refusal(&signed), "it is signed already");

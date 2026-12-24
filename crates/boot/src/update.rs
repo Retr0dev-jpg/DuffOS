@@ -265,13 +265,7 @@ fn renew_manager(
 
 /// Whether a program is signed with the same key as one on the volume.
 fn is_signed_like(program: &[u8], volume: &mut dyn FileSystem, path: &str) -> Result<bool, FsError> {
-    let read = |at: u64, into: &mut [u8]| -> Result<usize, FsError> {
-        let rest = usize::try_from(at).ok().and_then(|at| program.get(at..)).unwrap_or_default();
-        let count = rest.len().min(into.len());
-        into[..count].copy_from_slice(&rest[..count]);
-        Ok(count)
-    };
-    let (by, wanted) = (signature::signer(read)?, signature::signer_on(volume, path)?);
+    let (by, wanted) = (signature::signer_in(program), signature::signer_on(volume, path)?);
     Ok(by.is_some_and(|by| wanted.is_some_and(|wanted| by.certificate == wanted.certificate)))
 }
 

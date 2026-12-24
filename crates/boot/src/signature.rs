@@ -17,6 +17,7 @@
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
+use core::convert::Infallible;
 use core::ops::Range;
 
 use duffos_fs::{FileSystem, FsError};
@@ -128,6 +129,18 @@ pub fn signer<E>(mut read: impl FnMut(u64, &mut [u8]) -> Result<usize, E>) -> Re
     // A firmware takes no program whose end is missing.
     let is_whole = table.len() as u64 == length;
     Ok(is_whole.then(|| signature_in(&table)).flatten().and_then(signer_of))
+}
+
+/// The same for a program that is in memory.
+pub fn signer_in(program: &[u8]) -> Option<Signer> {
+    let read = |at: u64, into: &mut [u8]| -> Result<usize, Infallible> {
+        let rest = usize::try_from(at).ok().and_then(|at| program.get(at..)).unwrap_or_default();
+        let count = rest.len().min(into.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    };
+    let Ok(signer) = signer(read);
+    signer
 }
 
 /// The same for a file of a volume. `None` as well if there is no such file.
