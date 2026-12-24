@@ -2,6 +2,7 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use duffos_kcore::keyboard::KeyEvent;
 use duffos_text::{Document, Position};
@@ -29,6 +30,16 @@ enum Content {
     Open(Document),
     /// One that shows as dots.
     Masked(Secret),
+}
+
+/// Number of the characters that lie in the first `bytes` bytes of a line.
+fn column_of(line: &[char], bytes: usize) -> usize {
+    let mut end = 0;
+    let lies_in = |ch: &&char| {
+        end += ch.len_utf8();
+        end <= bytes
+    };
+    line.iter().take_while(lies_in).count()
 }
 
 /// A box to type one line of text into.
@@ -155,6 +166,36 @@ impl TextField {
         self.move_to(0, false);
         self.move_to(count, true);
         self.first = 0;
+    }
+
+    /// The bytes of [`Self::text`] that are chosen, or the place of the caret
+    /// if none are. Nothing in a masked field.
+    pub fn selected(&self) -> Range<usize> {
+        let Content::Open(document) = &self.content else { return 0..0 };
+        let (start, end) = document.selection().unwrap_or((document.caret(), document.caret()));
+        let line = document.line(0);
+        let bytes = |column: usize| line[..column].iter().map(|ch| ch.len_utf8()).sum();
+        bytes(start.column)..bytes(end.column)
+    }
+
+    /// Puts a text in the place of these bytes of [`Self::text`], and the caret
+    /// behind it: for keys on the screen that write into the field. It can be
+    /// undone like what is typed. A masked field stays as it is.
+    pub fn replace(&mut self, bytes: Range<usize>, text: &str) {
+        if let Content::Open(document) = &mut self.content {
+            let place = |byte: usize| Position::new(0, column_of(document.line(0), byte));
+            let (start, end) = (place(bytes.start), place(bytes.end));
+            document.move_to(start, false);
+            document.move_to(end, true);
+            if text.is_empty() {
+                document.delete_selection();
+                // Nothing may have been there to take away.
+                document.move_to(start, false);
+            } else {
+                document.insert(text);
+            }
+        }
+        self.follow_caret();
     }
 
     pub fn is_focused(&self) -> bool {

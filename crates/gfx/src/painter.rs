@@ -122,6 +122,12 @@ impl<'c, 'a> Painter<'c, 'a> {
         ) + self.ox
     }
 
+    /// Text in the regular weight and in another height, one of
+    /// [`crate::font::HEIGHTS`]. Returns the x coordinate after it.
+    pub fn tall_text(&mut self, x: i32, y: i32, text: &str, height: usize, color: Color) -> i32 {
+        self.canvas.draw_tall_text(x - self.ox, y - self.oy, text, height, color.to_native(), Weight::Regular) + self.ox
+    }
+
     /// Text cut to `max_width` pixels; three dots stand for what is left out.
     pub fn text_fitted(
         &mut self,

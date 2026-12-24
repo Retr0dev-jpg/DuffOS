@@ -1,5 +1,6 @@
 //! Characters that the font lacks and that texts need all the same: the
-//! euro sign, dashes, quotation marks, three dots, a bullet and an arrow.
+//! euro sign, dashes, quotation marks, three dots, a bullet, an arrow, and
+//! what stands on the keys of a calculator: a root, pi and a small raised n.
 //!
 //! They are drawings in the language of the icons ([`crate::icons`]), so
 //! they come out sharp at every height. The design grid of a character is
@@ -16,7 +17,7 @@ use crate::once::InitCell;
 /// weight or in the regular one.
 type Drawing = fn(At, bool) -> bool;
 
-const DRAWINGS: [(char, Drawing); 10] = [
+const DRAWINGS: [(char, Drawing); 13] = [
     ('\u{20AC}', euro),
     ('\u{2013}', en_dash),
     ('\u{2014}', em_dash),
@@ -27,6 +28,9 @@ const DRAWINGS: [(char, Drawing); 10] = [
     ('\u{2026}', three_dots),
     ('\u{2022}', |at, bold| at.disc(14, 36, if bold { 8 } else { 7 })),
     ('\u{2192}', arrow),
+    ('\u{221A}', root),
+    ('\u{3C0}', pi),
+    ('\u{207F}', raised_n),
 ];
 
 /// The drawings at the height that is built in, regular and bold, each
@@ -105,4 +109,22 @@ fn three_dots(at: At, bold: bool) -> bool {
 fn arrow(at: At, bold: bool) -> bool {
     let width = pen(bold) - 1;
     at.line(3, 38, 24, 38, width) || at.line(16, 30, 24, 38, width) || at.line(16, 46, 24, 38, width)
+}
+
+/// A root with a short roof, which ends where the cell does.
+fn root(at: At, bold: bool) -> bool {
+    let width = pen(bold) - 1;
+    at.line(2, 36, 6, 34, width) || at.line(6, 34, 12, 51, width) || at.line(12, 51, 20, 15, width) || at.line(20, 15, 29, 15, width)
+}
+
+/// As high as a small letter.
+fn pi(at: At, bold: bool) -> bool {
+    let width = pen(bold);
+    at.block(1, 25, 26, width, 0) || at.block(6, 25, width, 27, 0) || at.block(18, 25, width, 27, 0)
+}
+
+/// As high as the raised 2 of the font.
+fn raised_n(at: At, bold: bool) -> bool {
+    let width = pen(bold) - 1;
+    at.block(5, 14, width, 18, 0) || at.outline(5, 14, 17, 30, 7, width) && at.block(5, 14, 17, 18, 0)
 }

@@ -515,6 +515,26 @@ impl<'a> Canvas<'a> {
         cursor
     }
 
+    /// Draws text like [`Self::draw_text_over`] in another height, one of
+    /// [`font::HEIGHTS`]: for the one thing in a window that is to be read
+    /// first. A character is half as wide as it is high.
+    pub fn draw_tall_text(&mut self, x: i32, y: i32, text: &str, height: usize, color: u32, weight: Weight) -> i32 {
+        let width = height / 2;
+        let mut glyph = alloc::vec![0u8; width * height];
+        let mut cursor = x;
+        for ch in text.chars() {
+            if cursor >= self.width as i32 {
+                break;
+            }
+            if ch != ' ' && cursor + width as i32 > 0 {
+                font::rasterize_at(ch, weight, height, &mut glyph);
+                self.draw_mask(cursor, y, &glyph, width, color);
+            }
+            cursor = cursor.saturating_add(width as i32);
+        }
+        cursor
+    }
+
     /// Draws text like [`Self::draw_text_over`], cut to `max_width` pixels.
     /// Three dots stand for what did not fit.
     pub fn draw_text_fitted(

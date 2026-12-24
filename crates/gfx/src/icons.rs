@@ -155,6 +155,12 @@ pub enum Icon {
     /// Something happened and was not looked at yet: the sign of the notices
     /// in the taskbar.
     Bell,
+    /// The Calculator.
+    Calculator,
+    /// The key that takes the last character away.
+    Backspace,
+    /// What was there before: a clock whose hand goes back.
+    History,
     /// A picture that a program described ([`Drawing`]), by its place
     /// among the drawings that were read here. It means something only
     /// where it was read: in the kernel, or in one program.
@@ -225,7 +231,7 @@ pub const PEOPLE: [Icon; 8] = [
 ];
 
 /// Every icon that has a name, in the order of their numbers.
-const ALL: [Icon; 63] = [
+const ALL: [Icon; 66] = [
     Icon::Folder,
     Icon::File,
     Icon::TextFile,
@@ -289,6 +295,9 @@ const ALL: [Icon; 63] = [
     Icon::PersonGraphite,
     Icon::PersonRed,
     Icon::Bell,
+    Icon::Calculator,
+    Icon::Backspace,
+    Icon::History,
 ];
 
 /// The names of the icons, in the same order.
@@ -356,6 +365,9 @@ const NAMES: [&str; ALL.len()] = [
     "person-graphite",
     "person-red",
     "bell",
+    "calculator",
+    "backspace",
+    "history",
 ];
 
 /// Side of a small icon in pixels: rows of lists and menus, buttons.
@@ -569,6 +581,7 @@ impl Icon {
             Icon::NetworkNoCable => &[Tint, Fixed(RED)],
             Icon::NetworkWaiting => &[Tint, Fixed(WARNING)],
             Icon::Shield => &[Fixed(BLUE), Fixed(GLASS)],
+            Icon::Calculator => &[Fixed(BLUE), Fixed(GLASS), Fixed(PAPER)],
             Icon::PersonBlue => &[Fixed(PERSON_BLUE), Fixed(PAPER)],
             Icon::PersonTeal => &[Fixed(PERSON_TEAL), Fixed(PAPER)],
             Icon::PersonGreen => &[Fixed(PERSON_GREEN), Fixed(PAPER)],
@@ -887,6 +900,31 @@ impl Icon {
                     || at.line(10, 48, 54, 48, 5)
                     || at.line(32, 6, 32, 11, 5)
                     || at.line(27, 57, 37, 57, 5)
+            }
+            // The body, what it shows, and nine keys.
+            (Icon::Calculator, 0) => at.block(10, 4, 44, 56, 7),
+            (Icon::Calculator, 1) => at.block(17, 11, 30, 11, 2),
+            (Icon::Calculator, _) => {
+                [28, 38, 48].into_iter().any(|y| [17, 28, 39].into_iter().any(|x| at.block(x, y, 8, 6, 1)))
+            }
+            // A label that points to the left, with a cross on it.
+            (Icon::Backspace, _) => {
+                at.line(23, 15, 56, 15, 5)
+                    || at.line(56, 15, 56, 49, 5)
+                    || at.line(56, 49, 23, 49, 5)
+                    || at.line(23, 49, 7, 32, 5)
+                    || at.line(7, 32, 23, 15, 5)
+                    || at.line(31, 25, 45, 39, 5)
+                    || at.line(45, 25, 31, 39, 5)
+            }
+            // A ring that is open on the left, where it ends with an arrow, and
+            // two hands.
+            (Icon::History, _) => {
+                (at.ring(35, 32, 21, 5) && !(at.x < 24 * FINE && at.y > 14 * FINE && at.y < 32 * FINE))
+                    || at.line(14, 32, 6, 23, 5)
+                    || at.line(14, 32, 23, 24, 5)
+                    || at.line(35, 20, 35, 33, 5)
+                    || at.line(35, 33, 44, 39, 5)
             }
             (Icon::Info, _) => {
                 at.ring(32, 32, 25, 5) || at.disc(32, 20, 4) || at.line(32, 30, 32, 46, LINE)

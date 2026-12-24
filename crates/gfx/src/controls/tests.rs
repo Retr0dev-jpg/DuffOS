@@ -325,3 +325,31 @@ fn a_masked_field_shows_a_dot_for_each_character() {
         }
     }
 }
+
+#[test]
+fn keys_on_the_screen_write_into_a_field() {
+    let mut field = TextField::new("");
+    field.place(Rect::new(0, 0, 200, 28));
+    type_text(&mut field, "2\u{d7}pi");
+    assert_eq!(field.selected(), 5..5);
+    // In front of the name, which begins behind a character of two bytes.
+    field.replace(3..3, "3\u{d7}");
+    assert_eq!((field.text().as_str(), field.selected()), ("2\u{d7}3\u{d7}pi", 6..6));
+    field.replace(1..6, "");
+    assert_eq!((field.text().as_str(), field.selected()), ("2pi", 1..1));
+    // Only the caret.
+    field.replace(3..3, "");
+    assert_eq!((field.text().as_str(), field.selected()), ("2pi", 3..3));
+    // What was done can be undone.
+    field.key(&key(Key::Character('z'), CTRL));
+    assert_eq!(field.text(), "2\u{d7}3\u{d7}pi");
+    field.key(&key(Key::Home, PLAIN));
+    field.key(&key(Key::Right, SHIFT));
+    field.key(&key(Key::Right, SHIFT));
+    assert_eq!(field.selected(), 0..3);
+
+    let mut secret = TextField::new("").masked(true);
+    type_text(&mut secret, "abc");
+    secret.replace(0..1, "x");
+    assert_eq!((secret.secret(), secret.selected()), (Some("abc"), 0..0));
+}
