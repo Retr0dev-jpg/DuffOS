@@ -333,6 +333,9 @@ pub(super) struct SerialLog {
     /// Where the log ended when the script last changed to another window by the keyboard, if
     /// it has typed no line since.
     switched_at: Option<usize>,
+    /// The line about the keyboard, by its place in the log, that was the last one after a
+    /// Command Prompt had been waited for in vain: the script types into another window.
+    stays_at: Option<usize>,
 }
 
 impl SerialLog {
@@ -341,7 +344,7 @@ impl SerialLog {
     pub(super) fn new(folder: &Path) -> Self {
         let file = folder.join("serial.log");
         let _ = fs::remove_file(&file);
-        Self { file, cursor: 0, before_action: 0, waited: true, switched_at: None }
+        Self { file, cursor: 0, before_action: 0, waited: true, switched_at: None, stays_at: None }
     }
 
     /// A file with this name in the folder of the machine, beside the log.
@@ -377,15 +380,22 @@ impl SerialLog {
 
     /// Waits until the Command Prompt that was opened last has the keyboard. It asks for its
     /// first line before its window is there, and what is typed in between goes to whoever
-    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab.
-    /// One that is opened where it does not get the keyboard is not waited for long.
+    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab,
+    /// or before the window of a program that has ended is gone. One that does not get the
+    /// keyboard is not waited for long, and only once.
     pub(super) fn wait_for_the_prompt(&mut self) {
         let end = Instant::now() + Duration::from_millis(PROMPT_OPENS_MS);
         let switched_at = self.switched_at.take();
-        while Instant::now() < end {
+        loop {
             let log = self.text();
-            if !is_a_prompt_opening(&log) && !switched_at.is_some_and(|from| is_switching(&log, from)) {
-                break;
+            let is_switching = switched_at.is_some_and(|from| is_switching(&log, from));
+            let has_it = log.rfind(GETS_IT);
+            if has_it == self.stays_at || !is_a_prompt_opening(&log) && !is_switching && !is_a_window_closing(&log) {
+                return;
+            }
+            if Instant::now() >= end {
+                self.stays_at = has_it;
+                return;
             }
             pause(BETWEEN_LOOKS_MS);
         }
@@ -407,10 +417,23 @@ fn is_a_prompt_opening(log: &str) -> bool {
     log.contains("desktop| focus ") && !rest.contains(&format!("desktop| focus {number} "))
 }
 
+/// What a build for tests says when a window gets the keyboard; its number and its title follow.
+const GETS_IT: &str = "desktop| focus ";
+
 /// Whether no window has got the keyboard since the log was `from` bytes long.
 fn is_switching(log: &str, from: usize) -> bool {
-    const GETS_IT: &str = "desktop| focus ";
     log.contains(GETS_IT) && !log.get(from..).unwrap_or_default().contains(GETS_IT)
+}
+
+/// Whether a Command Prompt has asked for its next line since another window got the keyboard:
+/// the program it had started has ended, and its window is about to go.
+fn is_a_window_closing(log: &str) -> bool {
+    let Some((_, rest)) = log.rsplit_once(GETS_IT) else {
+        return false;
+    };
+    let (title, rest) = rest.split_once('\n').unwrap_or((rest, ""));
+    let is_a_prompt = ["Command Prompt", "Prompt dei comandi"].iter().any(|name| title.contains(name));
+    !is_a_prompt && rest.lines().any(|line| line.starts_with("shell? "))
 }
 
 /// Waits for a text on the serial port, where `look` says.
@@ -629,6 +652,16 @@ mod tests {
         assert!(is_switching(before, before.len()));
         assert!(!is_switching(&format!("{before}desktop| focus 2 Command Prompt\n"), before.len()));
         assert!(!is_switching("shell? /> ", 0), "no tests, no focus");
+    }
+
+    #[test]
+    fn a_window_is_closing_when_the_prompt_is_back_before_the_keyboard() {
+        let ended = "desktop| focus 2 Command Prompt\nshell? /> \ndesktop| focus 7 Installer\nshell? /> ";
+        assert!(is_a_window_closing(ended));
+        assert!(!is_a_window_closing(&format!("{ended}\ndesktop| focus 2 Command Prompt\n")));
+        assert!(!is_a_window_closing(&format!("{ended}\ndesktop| focus 2 Prompt dei comandi\n")));
+        assert!(!is_a_window_closing("shell? /> \ndesktop| focus 7 Notepad\n"), "it is there to stay");
+        assert!(!is_a_window_closing("shell? /> "), "no tests, no focus");
     }
 
     #[test]

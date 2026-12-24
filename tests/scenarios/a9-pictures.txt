@@ -137,6 +137,9 @@ shot a9-pictures-11-broken
 key left
 key right
 wait-serial "pictures| /Home/Pictures/Clock.gif, 200x200, Gif, fitted at 100 %, 2 of 9" 30
+# Its hand goes round again, and there is no rest until it is stopped.
+key spc
+wait-serial "pictures| stopped after {n} pictures in" 10
 
 # The menu, with the right button and with F10: another program, which stays.
 mouse-to 600 300
