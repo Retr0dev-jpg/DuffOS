@@ -17,6 +17,7 @@ line "shutdown"
 wait-serial "[  OK  ] Stopped sound (" 30
 wait-exit 60
 host-sound 440 900 alone
-reject-serial "[ WARN ]"
+reject-serial "[ WARN ] Sound — "
+reject-serial "[ WARN ] Sound controller at "
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

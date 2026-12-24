@@ -19,6 +19,18 @@
 /// has waited for so long.
 const MOST_AT_ONCE: i64 = 1000;
 
+/// Which of several measurements of the same speed can be believed, the newest being the
+/// last one: it, as soon as it agrees with one before to a thousandth.
+///
+/// Whoever measures a counter against a clock can be held up between the end of the time
+/// and the look at the counter, by the firmware or by the computer that a virtual machine
+/// runs on. All of that is added then: more than twice the speed was once measured. No
+/// two are held up for equally long, so two that agree were not held up.
+pub fn agreed(measured: &[u64]) -> Option<u64> {
+    let (&newest, before) = measured.split_last()?;
+    before.iter().any(|&other| newest.abs_diff(other) <= newest / 1000).then_some(newest)
+}
+
 /// What the clock knows from one interrupt to the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticks {
@@ -86,6 +98,19 @@ mod tests {
     fn counted(moments: impl IntoIterator<Item = u64>) -> Vec<u64> {
         let mut ticks = Ticks::new(LENGTH, 5_000);
         moments.into_iter().map(|moment| ticks.interrupt(5_000 + moment * (LENGTH / 100))).collect()
+    }
+
+    #[test]
+    fn two_measurements_that_agree() {
+        assert_eq!(agreed(&[]), None);
+        assert_eq!(agreed(&[2_300_000_000]), None);
+        assert_eq!(agreed(&[2_300_000_000, 2_300_900_000]), Some(2_300_900_000));
+        // Held up at the first one, and at the second one.
+        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000]), None);
+        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000, 3_058_000_000]), None);
+        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000, 3_058_000_000, 2_299_500_000]), Some(2_299_500_000));
+        assert_eq!(agreed(&[0, 0]), Some(0));
+        assert_eq!(agreed(&[u64::MAX, 0, u64::MAX]), Some(u64::MAX));
     }
 
     #[test]

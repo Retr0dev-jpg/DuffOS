@@ -17,7 +17,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::deadline::{self, Span};
-use duffos_kcore::ticks::Ticks;
+use duffos_kcore::ticks::{self, Ticks};
 
 use crate::acpi::registers;
 use crate::arch::cpu::IrqGuard;
@@ -31,8 +31,10 @@ pub const TICK_HZ: u64 = 100;
 /// Milliseconds per tick.
 pub const MS_PER_TICK: u64 = 1000 / TICK_HZ;
 
-/// Length of the calibration measurement.
+/// Length of one calibration measurement.
 const CALIBRATION_MS: u64 = 50;
+/// It is measured until two results agree, but not more often than this.
+const MOST_MEASUREMENTS: usize = 10;
 /// Frequency of the ACPI power management timer.
 const PM_TIMER_HZ: u64 = 3_579_545;
 /// Upper bound on reference clock polls, so a dead reference cannot hang the
@@ -168,23 +170,36 @@ impl Measurement {
     }
 }
 
+/// Measures with one reference clock until two results agree. If none do, the lowest one
+/// counts: whatever comes in between makes them higher.
+fn measure_until_agreed(measure: impl Fn() -> Option<Measurement>) -> Result<Calibration, TimeError> {
+    let mut speeds = [0; MOST_MEASUREMENTS];
+    let mut lowest: Option<Calibration> = None;
+    for count in 0..MOST_MEASUREMENTS {
+        let calibration = measure().ok_or(TimeError::NoReferenceClock)?.evaluate().ok_or(TimeError::Implausible)?;
+        speeds[count] = calibration.tsc_hz;
+        if ticks::agreed(&speeds[..=count]).is_some() {
+            return Ok(calibration);
+        }
+        if lowest.is_none_or(|lowest| calibration.tsc_hz < lowest.tsc_hz) {
+            lowest = Some(calibration);
+        }
+    }
+    lowest.ok_or(TimeError::Implausible)
+}
+
 /// Measures the local APIC timer and the TSC. The local APIC must be enabled
 /// and interrupts must be masked.
 pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
-    let mut measured = false;
-    if let Some(measurement) = measure_with_pit() {
-        measured = true;
-        if let Some(calibration) = measurement.evaluate() {
-            return Ok(calibration);
-        }
+    let with_pit = match measure_until_agreed(measure_with_pit) {
+        Ok(calibration) => return Ok(calibration),
+        Err(error) => error,
+    };
+    match measure_until_agreed(|| fadt.and_then(measure_with_pm_timer)) {
+        Ok(calibration) => Ok(Calibration { rejected: Some("PIT"), ..calibration }),
+        Err(TimeError::NoReferenceClock) => Err(with_pit),
+        Err(error) => Err(error),
     }
-    if let Some(measurement) = fadt.and_then(measure_with_pm_timer) {
-        measured = true;
-        if let Some(calibration) = measurement.evaluate() {
-            return Ok(Calibration { rejected: Some("PIT"), ..calibration });
-        }
-    }
-    Err(if measured { TimeError::Implausible } else { TimeError::NoReferenceClock })
 }
 
 /// What the time-stamp counter of the first processor says now, on whichever
