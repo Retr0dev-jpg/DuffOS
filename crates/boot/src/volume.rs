@@ -4,6 +4,7 @@
 //! /EFI/DUFFOS/bootmgr.efi          the boot manager
 //! /EFI/DUFFOS/start.txt            the boot record
 //! /EFI/DUFFOS/kernel-0.7.0.efi     the kernels, named by their version
+//! /EFI/DUFFOS/duffos.cer           whose signature they have, for the firmware (`signature`)
 //! /EFI/BOOT/BOOTX64.EFI            the boot manager again, where nobody else has one
 //! /DUFFOS/OPTIONS.TXT              what a person has to say to a kernel without a boot manager
 //! /DUFFOS/SETTINGS.TXT             the settings a start has to know before it can read the registry
@@ -28,6 +29,7 @@ use duffos_pack::{MAX_VERSION_BYTES, is_version};
 use crate::record::{RECORD_BYTES, Record, RecordError};
 use crate::sector::SECTOR_BYTES;
 use crate::settings::StartSettings;
+use crate::signature::Parts;
 
 /// The folder of DuffOS on the EFI partition, and the one it is in.
 const FOLDERS: [&str; 2] = ["/EFI", "/EFI/DUFFOS"];
@@ -185,9 +187,18 @@ pub fn without_entry(volume: &mut dyn FileSystem) -> Result<WithoutEntry, FsErro
     }
     let mut piece = vec![0; PIECE];
     let mut at = 0;
-    while at < MOST {
+    let mut end = MOST;
+    while at < end {
         let read = volume.read_at(WITHOUT_ENTRY, at, &mut piece)?;
-        if names_duffos(&piece[..read]) {
+        // Who has signed it is something else than whose it is: the owner of a computer can
+        // sign every system on it with one key, whatever that is called.
+        if at == 0
+            && let Some(parts) = Parts::of(&piece[..read]).filter(|parts| !parts.signatures.is_empty())
+        {
+            end = MOST.min(parts.signatures.start);
+        }
+        let looked_at = read.min((end - at) as usize);
+        if names_duffos(&piece[..looked_at]) {
             return Ok(WithoutEntry::DuffOs);
         }
         if read < piece.len() {

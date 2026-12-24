@@ -5,5 +5,8 @@
 *.png binary
 # Programs as they were released (tests/frozen).
 *.app binary
-# Certificates and keys of the tests (tests/certificates).
+# Certificates and keys of the tests (tests/certificates, tests/secure-boot), and
+# programs for the firmware.
 *.der binary
+*.cer binary
+*.efi binary

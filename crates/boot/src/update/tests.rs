@@ -154,7 +154,7 @@ fn a_newer_boot_manager_takes_the_place_of_the_older_one() {
         write_program(&mut volume, path, &manager("0.6.0")).unwrap();
     }
     let nobody_asks = || panic!("it is not wanted");
-    let start = |running, by| Start { running, by };
+    let start = |running, by| Start { running, by, signed_only: false };
     // The first good start of the new version, which the old one has started.
     assert_eq!(renew_manager(&mut volume, &start("0.7.0", Some("0.6.0")), || Some(manager("0.7.0"))), Ok(Some(Replaced::Usual)));
     assert_eq!(versions(&mut volume), ["0.7.0", "0.6.0"]);
@@ -194,6 +194,34 @@ fn a_newer_boot_manager_takes_the_place_of_the_older_one() {
     assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.8.0"));
 }
 
+/// With Secure Boot a boot manager that the firmware refuses is the end of every DuffOS on
+/// the disk. So it has to be signed with the key that the kernel which runs is signed with.
+#[test]
+fn a_boot_manager_that_the_firmware_would_refuse_is_not_taken() {
+    const SIGNED: &[u8] = include_bytes!("../../../../tests/secure-boot/small-signed.efi");
+    let text = b"DuffOS boot manager 0.7.0\n";
+    let by_the_same = [SIGNED, text].concat();
+    let mut by_another = by_the_same.clone();
+    // A letter of the name in the certificate.
+    let name = SIGNED.windows(8).position(|word| word == b"TEST KEY").unwrap();
+    by_another[name] ^= 0x20;
+    let start = Start { running: "0.7.0", by: Some("0.6.0"), signed_only: true };
+
+    let mut volume = partition();
+    write_program(&mut volume, BOOT_MANAGER, &manager("0.6.0")).unwrap();
+    // The kernel is signed by nobody: somebody has told the firmware to take this one file.
+    for new in [manager("0.7.0"), by_the_same.clone()] {
+        assert_eq!(renew_manager(&mut volume, &start, || Some(new)), Err(NoUpdate::Signature));
+    }
+    write_kernel(&mut volume, "0.7.0", SIGNED).unwrap();
+    for new in [manager("0.7.0"), by_another] {
+        assert_eq!(renew_manager(&mut volume, &start, || Some(new)), Err(NoUpdate::Signature));
+    }
+    assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.6.0"));
+    assert_eq!(renew_manager(&mut volume, &start, || Some(by_the_same)), Ok(Some(Replaced::Usual)));
+    assert_eq!(manager_on(&mut volume, BOOT_MANAGER).unwrap().as_deref(), Some("0.7.0"));
+}
+
 /// The first good start of an update on a partition that is full: the kernel that nobody
 /// needs any more makes room for the boot manager.
 #[test]
@@ -208,7 +236,7 @@ fn what_is_not_needed_goes_before_something_new_comes() {
     fill(&mut volume, 1000);
     let mut large = manager("0.8.0");
     large.resize(200_000, 0);
-    let start = Start { running: "0.8.0", by: Some("0.7.0") };
+    let start = Start { running: "0.8.0", by: Some("0.7.0"), signed_only: false };
     let done = put_in_order(&mut volume, &record, &start, || Some(large.clone())).unwrap();
     assert_eq!(done, InOrder { removed: 1, manager: Ok(Some(Replaced::Usual)) });
     assert_eq!(sorted(&mut volume), ["0.7.0", "0.8.0"]);

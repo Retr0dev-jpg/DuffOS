@@ -25,6 +25,7 @@ use duffos_pack::versions::UNFINISHED;
 use duffos_pack::{compare_versions, is_version};
 
 use crate::record::Record;
+use crate::signature;
 use crate::volume::{self, NoRecord, ProgramError};
 
 /// What [`enter`] does beside entering the version.
@@ -50,6 +51,9 @@ pub enum NoUpdate {
     Room { needs: u64, free: u64 },
     /// The kernel could not be written.
     Kernel(ProgramError),
+    /// The firmware asks for signatures, and this program does not have that of whoever
+    /// has signed the kernel that runs.
+    Signature,
     File(FsError),
 }
 
@@ -79,6 +83,9 @@ impl Say for NoUpdate {
                 free = Plain(free / 1024)
             ),
             NoUpdate::Kernel(ProgramError::Differs) => say!(to, "the disk gives back something else than was written"),
+            NoUpdate::Signature => {
+                say!(to, "Secure Boot is on, and it is not signed with the key that the kernel is signed with")
+            }
             NoUpdate::Kernel(ProgramError::File(error)) | NoUpdate::File(error) => error.say(to),
         }
     }
@@ -187,6 +194,8 @@ pub struct Start<'a> {
     pub running: &'a str,
     /// That of the boot manager that has started it, if it says so.
     pub by: Option<&'a str>,
+    /// Whether the firmware starts nothing but what is signed (Secure Boot).
+    pub signed_only: bool,
 }
 
 /// What [`put_in_order`] has done.
@@ -241,12 +250,29 @@ fn renew_manager(
     let Some(program) = manager().filter(|program| volume::manager_version(program).is_some_and(|version| !is_older(Some(version)))) else {
         return Ok(None);
     };
+    // The firmware has accepted the kernel that runs. If it refused the boot manager, no
+    // DuffOS would start any more, not even the version before.
+    if start.signed_only && !is_signed_like(&program, volume, &volume::kernel_path(start.running))? {
+        return Err(NoUpdate::Signature);
+    }
     let path = match place {
         Replaced::Usual => volume::BOOT_MANAGER,
         Replaced::WithoutEntry => volume::WITHOUT_ENTRY,
     };
     volume::write_program(volume, path, &program).map_err(NoUpdate::Kernel)?;
     Ok(Some(place))
+}
+
+/// Whether a program is signed with the same key as one on the volume.
+fn is_signed_like(program: &[u8], volume: &mut dyn FileSystem, path: &str) -> Result<bool, FsError> {
+    let read = |at: u64, into: &mut [u8]| -> Result<usize, FsError> {
+        let rest = usize::try_from(at).ok().and_then(|at| program.get(at..)).unwrap_or_default();
+        let count = rest.len().min(into.len());
+        into[..count].copy_from_slice(&rest[..count]);
+        Ok(count)
+    };
+    let (by, wanted) = (signature::signer(read)?, signature::signer_on(volume, path)?);
+    Ok(by.is_some_and(|by| wanted.is_some_and(|wanted| by.certificate == wanted.certificate)))
 }
 
 /// The version of the boot manager that is there. `None` for none, and for one that

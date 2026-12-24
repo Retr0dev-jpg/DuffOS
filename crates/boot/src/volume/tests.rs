@@ -294,3 +294,21 @@ fn the_settings_for_the_start_are_one_sector_that_is_written_in_place() {
     assert_eq!(volume.metadata(OPTIONS).unwrap().size, 4);
     assert_eq!(volume.check().unwrap().damage, None);
 }
+
+/// The owner of a computer can sign every system on it with a key that is called after
+/// one of them.
+#[test]
+fn whose_a_program_is_does_not_hang_on_who_has_signed_it() {
+    const SIGNED: &[u8] = include_bytes!("../../../../tests/secure-boot/small-signed.efi");
+    assert!(names_duffos(SIGNED), "it is in the certificate");
+    let mut volume = empty();
+    assert_eq!(without_entry(&mut volume), Ok(WithoutEntry::Nobody));
+    let mut ours = Vec::from(SIGNED);
+    // At the end of what is signed.
+    let end = crate::signature::Parts::of(SIGNED).unwrap().signatures.start as usize;
+    ours[end - 6..end].copy_from_slice(b"DuffOS");
+    for (program, whose) in [(SIGNED, WithoutEntry::Another), (&ours, WithoutEntry::DuffOs)] {
+        write_program(&mut volume, WITHOUT_ENTRY, program).unwrap();
+        assert_eq!(without_entry(&mut volume), Ok(whose));
+    }
+}

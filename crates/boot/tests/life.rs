@@ -263,7 +263,7 @@ fn run(disk: &Disk, start: &Start) {
     if record.started_well(version, options.safe, options.trial.as_deref()) {
         volume::write_record(&mut volume, &record).unwrap();
     }
-    let start = update::Start { running: version, by: options.by.as_deref() };
+    let start = update::Start { running: version, by: options.by.as_deref(), signed_only: false };
     update::put_in_order(&mut volume, &record, &start, || Some(manager_of(version))).unwrap().manager.unwrap();
     volume.unmount().unwrap();
 }

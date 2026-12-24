@@ -18,6 +18,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_boot::record::Record;
+use duffos_boot::secure::SecureBoot;
 use duffos_boot::update::{self, Replaced, Start};
 use duffos_boot::volume;
 use duffos_desk::notices::Kind;
@@ -199,8 +200,12 @@ pub fn put_in_order(record: &Record) {
 }
 
 fn on_the_esp(volume: &mut dyn FileSystem, place: Place, record: &Record) -> Result<(), FsError> {
-    let by = origin::start().and_then(|start| start.options.by.as_deref());
-    let done = update::put_in_order(volume, record, &Start { running: VERSION, by }, own_manager)?;
+    let start = Start {
+        running: VERSION,
+        by: origin::start().and_then(|start| start.options.by.as_deref()),
+        signed_only: origin::start().is_some_and(|start| start.secure_boot == SecureBoot::On),
+    };
+    let done = update::put_in_order(volume, record, &start, own_manager)?;
     if done.removed > 0 {
         log_ok!("Removed the kernels that nobody needs any more ({place}; {} files)", done.removed);
     }
