@@ -1,11 +1,11 @@
-# The pages of Settings, all eleven, in the light theme and in the dark one.
+# The pages of Settings in the light theme and in the dark one.
 # The new ones stand below About: Appearance changes the theme and the accent
 # with a click or with the arrows, everywhere at once; Notifications has the
 # switch of the list above the clock; the taskbar has one for windows that snap
 # to the edges, and the keyboard its layouts. What is set elsewhere shows here
 # too. The pictures are to be looked at: no text is cut off, and in the dark
-# theme nothing is light. (Language and Date and time do more in
-# d8-settings-it and d8-settings-clock.)
+# theme nothing is light. (Language, Date and time and Sound do more
+# in d8-settings-it, d8-settings-clock and a9-sound-settings.)
 option features test-mirror,start-windows
 option network lab
 option lab name pool.ntp.org 10.77.0.1

@@ -35,7 +35,9 @@ mod windows;
 use alloc::vec::Vec;
 use core::fmt;
 
-pub use duffos_kcore::settings::{AUTOMATIC, Accent, Backdrop, Language, PowerAction, Scale, Settings, Theme};
+pub use duffos_kcore::settings::{
+    AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme,
+};
 
 use crate::Value;
 
@@ -326,10 +328,14 @@ mod tests {
             processors: 3,
             power_button: PowerAction::Nothing,
             lid: PowerAction::ShutDown,
-            volume: 0,
-            muted: true,
             battery_percentage: true,
             brightness: Some(60),
+            sound: Sound {
+                volume: 0,
+                headphones: 5,
+                muted: true,
+                output: DeviceName::new("Headphones of Intel HD Audio (2)"),
+            },
             ..before
         };
         let mut values = BTreeMap::new();

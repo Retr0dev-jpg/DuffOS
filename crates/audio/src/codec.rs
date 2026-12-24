@@ -25,6 +25,8 @@ use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::t;
+
 use crate::hda::{END_OF_NODES, Formats, verb};
 use crate::level;
 
@@ -158,17 +160,27 @@ pub enum Place {
     Other,
 }
 
+impl Place {
+    pub const ALL: [Self; 7] =
+        [Self::Speaker, Self::Headphones, Self::LineOut, Self::Microphone, Self::LineIn, Self::Digital, Self::Other];
+
+    /// What it is called, in English: marked for the translators.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Speaker => t!("Speaker"),
+            Self::Headphones => t!("Headphones"),
+            Self::LineOut => t!("Line output"),
+            Self::Microphone => t!("Microphone"),
+            Self::LineIn => t!("Line input"),
+            Self::Digital => t!("Digital"),
+            Self::Other => t!("Other"),
+        }
+    }
+}
+
 impl fmt::Display for Place {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Speaker => "Speaker",
-            Self::Headphones => "Headphones",
-            Self::LineOut => "Line output",
-            Self::Microphone => "Microphone",
-            Self::LineIn => "Line input",
-            Self::Digital => "Digital",
-            Self::Other => "Other",
-        })
+        f.write_str(self.name())
     }
 }
 

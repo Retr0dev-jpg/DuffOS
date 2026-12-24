@@ -249,6 +249,90 @@ impl Default for Language {
     }
 }
 
+/// The most bytes of the name of a device for sound that are kept.
+const DEVICE_BYTES: usize = 64;
+
+/// The name of a device for sound. Of one that is very long only the beginning counts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DeviceName([u8; DEVICE_BYTES]);
+
+impl DeviceName {
+    /// `None` if the text cannot be the name of a device: nothing is in it, or a sign that
+    /// cannot be shown.
+    pub fn new(name: &str) -> Option<Self> {
+        let end = name.floor_char_boundary(DEVICE_BYTES);
+        let name = name[..end].trim();
+        if name.is_empty() || name.chars().any(char::is_control) {
+            return None;
+        }
+        let mut bytes = [0; DEVICE_BYTES];
+        bytes[..name.len()].copy_from_slice(name.as_bytes());
+        Some(Self(bytes))
+    }
+
+    pub fn as_str(&self) -> &str {
+        let end = self.0.iter().position(|&byte| byte == 0).unwrap_or(DEVICE_BYTES);
+        // It was made of a text, which was cut between two characters.
+        core::str::from_utf8(&self.0[..end]).unwrap_or("")
+    }
+
+    /// Whether this is the name of the device that is called so.
+    pub fn is_of(&self, device: &str) -> bool {
+        Self::new(device).as_ref() == Some(self)
+    }
+}
+
+impl core::fmt::Debug for DeviceName {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        core::fmt::Debug::fmt(self.as_str(), f)
+    }
+}
+
+/// How loud everything together is, and what it comes out of.
+///
+/// Headphones have a volume of their own: what is right for a loudspeaker across the room
+/// is not right for the ear, and whoever plugs them in should not find that out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sound {
+    /// 0 to 100, for everything but headphones.
+    pub volume: u8,
+    /// The same for headphones.
+    pub headphones: u8,
+    /// Nothing is heard, whatever the volume is.
+    pub muted: bool,
+    /// What the user has chosen that it comes out of; `None` leaves the choice to the
+    /// system.
+    pub output: Option<DeviceName>,
+}
+
+impl Sound {
+    /// How far one step of a key or of the wheel goes, in per cent.
+    pub const STEP: u8 = 5;
+
+    /// How loud it is, with headphones or without.
+    pub const fn level(&self, with_headphones: bool) -> u8 {
+        if with_headphones { self.headphones } else { self.volume }
+    }
+
+    /// Makes it as loud as this. Whoever does that wants to hear it: it is not muted any more.
+    pub fn set_level(&mut self, with_headphones: bool, percent: u8) {
+        let level = if with_headphones { &mut self.headphones } else { &mut self.volume };
+        *level = percent.min(100);
+        self.muted = false;
+    }
+
+    /// Makes it louder by so many steps, or quieter if that is a negative number: to a
+    /// whole number of steps. What is muted stays so when it is made quieter.
+    pub fn turn(&mut self, with_headphones: bool, steps: i32) {
+        let (level, step) = (i32::from(self.level(with_headphones)), i32::from(Self::STEP));
+        let at = if steps < 0 { (level + step - 1) / step } else { level / step };
+        let turned = at.saturating_add(steps).saturating_mul(step).clamp(0, 100);
+        let stays_muted = self.muted && steps < 0;
+        self.set_level(with_headphones, turned as u8);
+        self.muted = stays_muted;
+    }
+}
+
 /// Everything the user can set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -298,16 +382,14 @@ pub struct Settings {
     pub power_button: PowerAction,
     /// What closing the lid does.
     pub lid: PowerAction,
-    /// How loud everything together is, 0 to 100.
-    pub volume: u8,
-    /// Nothing is heard, whatever the volume is.
-    pub muted: bool,
     /// How full the battery is stands in per cent beside its sign in the
     /// taskbar.
     pub battery_percentage: bool,
     /// How bright the screen is to be, in per cent of the brightest; `None`
     /// leaves it as the firmware has made it.
     pub brightness: Option<u8>,
+    /// How loud it is, and what it comes out of.
+    pub sound: Sound,
 }
 
 impl Settings {
@@ -331,10 +413,9 @@ impl Settings {
         processors: 0,
         power_button: PowerAction::ShutDown,
         lid: PowerAction::Nothing,
-        volume: 60,
-        muted: false,
         battery_percentage: false,
         brightness: None,
+        sound: Sound { volume: 60, headphones: 60, muted: false, output: None },
     };
 }
 
@@ -374,6 +455,45 @@ mod tests {
     use crate::keyboard::layout::by_id;
 
     #[test]
+    fn a_volume_goes_in_steps_and_ends_the_silence_when_it_grows() {
+        let turned = |volume, muted, steps| {
+            let mut sound = Sound { volume, muted, ..Settings::DEFAULT.sound };
+            sound.turn(false, steps);
+            assert_eq!(sound.headphones, 60);
+            (sound.volume, sound.muted)
+        };
+        assert_eq!([1, 2, 99].map(|steps| turned(62, false, steps).0), [65, 70, 100]);
+        assert_eq!([-1, -2, -99].map(|steps| turned(62, false, steps).0), [60, 55, 0]);
+        assert_eq!((turned(98, false, 1), turned(60, false, i32::MIN)), ((100, false), (0, false)));
+        // Louder is heard, quieter stays silent. At the ends nothing changes but that.
+        assert_eq!((turned(60, true, 1), turned(60, true, -1)), ((65, false), (55, true)));
+        assert_eq!((turned(100, true, 1), turned(0, false, -1)), ((100, false), (0, false)));
+        // Headphones have their own.
+        let mut sound = Sound { volume: 80, headphones: 20, ..Settings::DEFAULT.sound };
+        sound.turn(true, 1);
+        sound.muted = true;
+        sound.set_level(false, 200);
+        assert_eq!((sound.level(false), sound.level(true), sound.muted), (100, 25, false));
+    }
+
+    #[test]
+    fn the_name_of_a_device_is_kept_and_found_again() {
+        let long = "Lautsprecher ".repeat(5) + "über alles";
+        for name in ["Speaker of Intel HD Audio", "Haut-parleur (café)", &long, &long[..64]] {
+            let kept = DeviceName::new(name).unwrap();
+            assert!(kept.is_of(name), "{name}");
+            assert!(!kept.is_of("Headphones of Intel HD Audio"));
+        }
+        assert_eq!(DeviceName::new(" Speaker ").unwrap().as_str(), "Speaker");
+        // The cut is between two characters, and never in the middle of one.
+        let cut = "é".repeat(40);
+        assert_eq!(DeviceName::new(&("a".to_owned() + &cut)).unwrap().as_str().len(), 63);
+        for nothing in ["", "   ", "Spea\nker", "a\0b"] {
+            assert_eq!(DeviceName::new(nothing), None);
+        }
+    }
+
+    #[test]
     fn safe_mode_looks_as_if_nothing_had_been_chosen() {
         let chosen = Settings {
             screen: Some(Size::new(1920, 1080)),
@@ -408,8 +528,9 @@ mod tests {
         assert_eq!(defaults.language.tag(), "en");
         assert_eq!(defaults.processors, 0);
         assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
-        assert_eq!((defaults.volume, defaults.muted), (60, false));
         assert_eq!((defaults.battery_percentage, defaults.brightness), (false, None));
+        let Sound { volume, headphones, muted, output } = defaults.sound;
+        assert_eq!((volume, headphones, muted, output), (60, 60, false, None));
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
     }

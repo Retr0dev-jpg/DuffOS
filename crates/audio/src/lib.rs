@@ -13,6 +13,7 @@
 //! * [`stream`] is what lies between a program that plays and the mixer, and
 //!   decides what is heard when the program is late.
 //! * [`mixer`] takes 10 ms of every stream and makes 10 ms for the device.
+//! * [`device`] is what the devices are called.
 //!
 //! And there is what a driver for Intel HD Audio has to know, which is what
 //! makes the sound in most computers:
@@ -37,6 +38,7 @@ extern crate alloc;
 
 pub mod codec;
 pub mod convert;
+pub mod device;
 pub mod hda;
 pub mod lap;
 pub mod level;

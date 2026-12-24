@@ -84,6 +84,7 @@ mod mouse;
 mod notices;
 mod paint;
 mod snap;
+mod sound;
 mod tray;
 mod windows;
 
@@ -107,6 +108,7 @@ use self::mouse::{Click, Drag, Shown};
 use self::notices::Toast;
 use self::paint::Pointer;
 use self::snap::Snapping;
+use self::sound::SoundPanel;
 use self::tray::{Hint, TraySign};
 use self::windows::{Managed, TaskEntry};
 use super::canvas::Rect;
@@ -227,6 +229,8 @@ pub enum Command {
     Withdrawn(u32),
     /// Open the list of the notices, or close it.
     History,
+    /// Open the panel of the sound, above the sign that asks for it.
+    Sound,
     /// Begin to carry what the program of this window has handed over
     /// ([`carry::offer`]).
     Carry(u32),
@@ -399,6 +403,8 @@ pub struct Desktop {
     notices_held: bool,
     /// The list of the notices, while it is open.
     history: Option<History>,
+    /// The panel in which it is made louder and softer, while it shows.
+    sound_panel: Option<SoundPanel>,
     /// The buttons of the windows on the taskbar, from the left.
     entries: Vec<TaskEntry>,
     /// The windows a button of the taskbar has brought up.
@@ -476,6 +482,7 @@ impl Desktop {
             toasts: Vec::new(),
             notices_held: false,
             history: None,
+            sound_panel: None,
             entries: Vec::new(),
             preview: None,
             resting: None,
@@ -530,6 +537,7 @@ impl Desktop {
                 }
                 Command::History if self.guard.is_open() => {}
                 Command::History => self.toggle_history(false),
+                Command::Sound => self.open_sound(),
                 Command::Carry(id) => self.begin_carry(id),
             }
         }
@@ -595,6 +603,7 @@ impl Desktop {
             }
         }
         self.notices_pass();
+        self.sound_passes();
 
         self.follow_edge();
 
@@ -615,6 +624,7 @@ impl Desktop {
             self.sign_rest = None;
             if self.menu.is_none()
                 && self.history.is_none()
+                && self.sound_panel.is_none()
                 && self.drag == Drag::None
                 && let Hit::Sign(sign) = self.hover
             {
@@ -631,6 +641,7 @@ impl Desktop {
             let program = self.entry_position(key).map(|position| &self.entries[position].program);
             let free = self.menu.is_none()
                 && self.history.is_none()
+                && self.sound_panel.is_none()
                 && self.drag == Drag::None
                 && self
                     .preview
@@ -679,8 +690,14 @@ impl Desktop {
     /// Reads the settings again and shows what they say. An open menu stays,
     /// unless it would have other items now or say them otherwise.
     fn apply_settings(&mut self) {
-        self.dismiss_preview();
         let before = core::mem::replace(&mut self.settings, settings::get());
+        let is_as_loud = Settings { sound: before.sound, ..self.settings };
+        if is_as_loud == before && before.sound != self.settings.sound && !LANGUAGE_CHANGED.load(Ordering::Acquire) {
+            // How loud it is, is changed often, and only its sign and its panel show it.
+            self.read_signs();
+            return;
+        }
+        self.dismiss_preview();
         if LANGUAGE_CHANGED.swap(false, Ordering::AcqRel) || before.shortcut_hints != self.settings.shortcut_hints {
             self.close_menu(None);
         }

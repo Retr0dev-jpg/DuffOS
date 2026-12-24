@@ -242,6 +242,7 @@ impl Desktop {
         }
         self.close_menu(None);
         self.dismiss_preview();
+        self.close_sound();
         self.drop_hint();
         self.look_at_notices();
         self.history = Some(History {

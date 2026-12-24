@@ -632,6 +632,7 @@ impl Desktop {
     pub(super) fn open_preview(&mut self, key: u32, pinned: bool) {
         self.close_menu(None);
         self.close_history();
+        self.close_sound();
         self.show_preview(key, pinned);
     }
 

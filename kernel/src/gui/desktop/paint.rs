@@ -331,6 +331,9 @@ impl Desktop {
         if let Some(history) = &self.history {
             self.paint_history(painter, history);
         }
+        if let Some(panel) = &self.sound_panel {
+            self.paint_sound(painter, panel);
+        }
         if let Some(hint) = &self.hint {
             self.paint_hint(painter, hint);
         }
@@ -367,6 +370,10 @@ impl Desktop {
             }
             if self.guard.is_full() {
                 self.paint_notices(&mut painter);
+                // The keys for the volume work here as well, and say how loud it is.
+                if let Some(panel) = self.sound_panel.as_ref().filter(|panel| panel.is_brief()) {
+                    self.paint_sound(&mut painter, panel);
+                }
             }
 
             let (px, py) = self.pointer;

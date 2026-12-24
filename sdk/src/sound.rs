@@ -29,7 +29,7 @@ use duffos_audio::convert::Layout;
 pub use duffos_audio::convert::Sample;
 pub use duffos_audio::mix::Gain;
 use duffos_audio::resample::Resampler;
-pub use duffos_audio::{Frame, RATE, SILENCE, level, tone};
+pub use duffos_audio::{Frame, RATE, SILENCE, device, level, tone};
 
 use crate::sys;
 
@@ -211,10 +211,15 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Source {
     pub kind: Kind,
-    /// What the device or the program is called.
+    /// What the device or the program is called. That of a device is in English, as the
+    /// registry has it; [`device::shown`] says it in the language in use.
     pub name: String,
     /// The sound goes to this device, of all that there are.
     pub is_in_use: bool,
+    /// This device has a volume of its own, the one for headphones.
+    pub is_headphones: bool,
+    /// This device is a socket, and says that nothing is in it.
+    pub is_empty: bool,
     pub is_paused: bool,
     /// How loud a sound is, 0 to 100, below what the user has set for everything.
     pub level: u8,
@@ -249,6 +254,8 @@ fn source(record: SoundRecord) -> Option<Source> {
         },
         name: record.name().into(),
         is_in_use: record.flags & abi::IN_USE != 0,
+        is_headphones: record.flags & abi::HEADPHONES != 0,
+        is_empty: record.flags & abi::EMPTY != 0,
         is_paused: record.flags & abi::PAUSED != 0,
         level: record.level.min(100) as u8,
     })
@@ -285,6 +292,10 @@ mod tests {
         record.flags = abi::IN_USE;
         let speaker = source(record).unwrap();
         assert_eq!((speaker.kind, speaker.name.as_str(), speaker.is_in_use), (Kind::Plays, "Speaker of Intel HD Audio", true));
+        assert_eq!((speaker.is_headphones, speaker.is_empty), (false, false));
+        record.flags = abi::HEADPHONES | abi::EMPTY;
+        let headphones = source(record).unwrap();
+        assert_eq!((headphones.is_in_use, headphones.is_headphones, headphones.is_empty), (false, true, true));
         record.kind = abi::STREAM;
         record.flags = abi::PAUSED;
         record.program = 12;

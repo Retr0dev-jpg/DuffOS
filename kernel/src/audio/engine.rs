@@ -8,11 +8,12 @@ use core::sync::atomic::Ordering;
 
 use duffos_audio::mix::Gain;
 use duffos_audio::mixer::{Mixer, STEP};
-use duffos_audio::RATE;
+use duffos_audio::{RATE, device};
 
-use super::output::{Fault, Nowhere, Output};
+use super::output::{Device, Fault, Nowhere, Output};
 use super::stream::Copy;
 use super::{DEVICES, HEARD, IS_HEARD, IS_RUNNING, OUTPUTS, SETTINGS_CHANGED, SIGNAL, STOPPING, is_dispensable};
+use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::settings;
 use crate::time::{self, Deadline};
@@ -36,10 +37,13 @@ const TELL_MS: u64 = 60_000;
 const FADE_MS: u64 = 200;
 
 struct Engine {
-    /// The devices that can play. The first of them does. If there is none,
-    /// `nowhere` takes its place.
+    /// What can play, and which of them does. If there is none, `nowhere` takes its place.
     outputs: Vec<Box<dyn Output>>,
+    used: usize,
     nowhere: Nowhere,
+    /// What the sound comes out of, and whether that are headphones.
+    goes_to: String,
+    has_headphones: bool,
     is_running: bool,
     mixer: Mixer,
     streams: Copy,
@@ -67,11 +71,68 @@ struct Dry {
     tell_again: Option<Deadline>,
 }
 
+/// All that the sound can come out of, with the output it is at and its place there. No two
+/// have the same name.
+fn devices(outputs: &[Box<dyn Output>], used: usize) -> Vec<(usize, usize, Device)> {
+    let mut all = Vec::new();
+    for (at, output) in outputs.iter().enumerate() {
+        all.extend(output.devices().into_iter().enumerate().map(|(place, mut device)| {
+            device.is_in_use &= at == used;
+            // Where nobody has chosen, the output that was found first plays.
+            device.is_first_choice &= at == 0;
+            (at, place, device)
+        }));
+    }
+    let mut names: Vec<String> = all.iter().map(|(_, _, device)| device.name.clone()).collect();
+    device::numbered(&mut names);
+    for ((_, _, device), name) in all.iter_mut().zip(names) {
+        device.name = name;
+    }
+    all
+}
+
+/// What the sound comes out of.
+fn device_in_use(outputs: &[Box<dyn Output>], used: usize) -> Option<Device> {
+    devices(outputs, used).into_iter().map(|(_, _, device)| device).find(|device| device.is_in_use)
+}
+
+/// Sends the sound where the user wants it, or where it goes by itself if he has chosen
+/// nothing, or something that is not there or that nothing is plugged into. Returns which
+/// output that is.
+fn direct(outputs: &mut [Box<dyn Output>]) -> usize {
+    let wanted = settings::get().sound.output;
+    let is_wanted = |device: &Device| !device.is_empty && wanted.is_some_and(|wanted| wanted.is_of(&device.name));
+    let found = devices(outputs, 0).into_iter().find(|(_, _, device)| is_wanted(device));
+    let (used, place) = found.map_or((0, None), |(output, place, _)| (output, Some(place)));
+    if let Some(output) = outputs.get_mut(used) {
+        output.prefer(place);
+    }
+    used
+}
+
+/// Has the outputs ready before the task begins: what is heard first comes out of the right
+/// one, as loud as it should be. Says what that is called, how loud it is, and whether the
+/// mixer has to see to that.
+pub(super) fn prepare(outputs: &mut [Box<dyn Output>]) -> (String, u8, bool) {
+    let used = direct(outputs);
+    let device = device_in_use(outputs, used);
+    let sound = settings::get().sound;
+    let volume = sound.level(device.as_ref().is_some_and(|device| device.is_headphones));
+    let is_mixed = outputs[used].set_level(volume, sound.muted) != Gain::FULL;
+    (device.map_or_else(|| outputs[used].name(), |device| device.name), volume, is_mixed)
+}
+
 /// The task.
 pub(super) fn run() {
+    let mut outputs = core::mem::take(&mut *OUTPUTS.lock());
+    let used = direct(&mut outputs);
     let mut engine = Box::new(Engine {
-        outputs: core::mem::take(&mut *OUTPUTS.lock()),
+        // The log has said it already.
+        goes_to: device_in_use(&outputs, used).map(|device| device.name).unwrap_or_default(),
+        outputs,
+        used,
         nowhere: Nowhere::new(),
+        has_headphones: false,
         is_running: false,
         mixer: Mixer::new(),
         streams: Copy::new(),
@@ -85,10 +146,10 @@ pub(super) fn run() {
         steps: 0,
     });
     HEARD.store(0, Ordering::Release);
-    engine.use_first();
+    engine.direct();
     while !STOPPING.load(Ordering::Acquire) {
         if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
-            engine.set_level();
+            engine.direct();
         }
         let was_running = engine.is_running;
         if let Err(fault) = engine.look() {
@@ -100,7 +161,7 @@ pub(super) fn run() {
             // Whoever wrote something meanwhile did not know that it would stop.
             (false, true) => continue,
             (false, false) if engine.outputs.is_empty() && is_dispensable() => return,
-            (false, false) => SIGNAL.wait(engine.output().rest_ms()),
+            (false, false) => SIGNAL.wait(engine.rest_ms()),
         };
     }
     engine.stop();
@@ -108,37 +169,73 @@ pub(super) fn run() {
 
 impl Engine {
     fn output(&mut self) -> &mut dyn Output {
-        match self.outputs.first_mut() {
+        match self.outputs.get_mut(self.used) {
             Some(output) => &mut **output,
             None => &mut self.nowhere,
         }
     }
 
-    /// Says to everybody else what the sound comes out of, and to that how loud it is.
-    fn use_first(&mut self) {
-        self.set_level();
-        let mut devices = Vec::new();
-        for (at, output) in self.outputs.iter().enumerate() {
-            devices.extend(output.devices().into_iter().map(|mut device| {
-                device.is_in_use &= at == 0;
-                device
-            }));
+    /// Has the sound go where it should go now, as loud as it should be, and says to everybody
+    /// else what it comes out of.
+    fn direct(&mut self) {
+        let used = direct(&mut self.outputs);
+        if used != self.used {
+            self.end();
+            self.used = used;
         }
+        let devices: Vec<Device> = devices(&self.outputs, used).into_iter().map(|(_, _, device)| device).collect();
+        let in_use = devices.iter().find(|device| device.is_in_use);
+        self.has_headphones = in_use.is_some_and(|device| device.is_headphones);
+        if let Some(device) = in_use
+            && device.name != self.goes_to
+        {
+            log_info!("Sound goes to {} now", device.name);
+            self.goes_to = device.name.clone();
+        }
+        self.set_level();
         IS_HEARD.store(!self.outputs.is_empty(), Ordering::Release);
         *DEVICES.lock() = devices;
+        desktop::signs_changed();
     }
 
     fn set_level(&mut self) {
-        let settings = settings::get();
-        self.level = self.output().set_level(settings.volume, settings.muted);
+        let (sound, has_headphones) = (settings::get().sound, self.has_headphones);
+        self.level = self.output().set_level(sound.level(has_headphones), sound.muted);
+    }
+
+    /// Looks whether anything was plugged in or pulled out, also where the sound does not
+    /// come out now: it may be what the user has chosen. An output that does not work any
+    /// more is not kept for the time when it would be needed.
+    fn look_at_sockets(&mut self) -> Result<(), Fault> {
+        let mut has_changed = self.output().look_after()?;
+        for at in (0..self.outputs.len()).rev() {
+            if at == self.used {
+                continue;
+            }
+            match self.outputs[at].look_after() {
+                Ok(changed) => has_changed |= changed,
+                Err(fault) => {
+                    log_warn!("Sound — {}: {fault}; it is not used any more", self.outputs[at].name());
+                    self.outputs.remove(at);
+                    self.used -= usize::from(at < self.used);
+                    has_changed = true;
+                }
+            }
+        }
+        if has_changed {
+            self.direct();
+        }
+        Ok(())
+    }
+
+    /// How long nobody has to look at the outputs while nothing plays.
+    fn rest_ms(&self) -> u64 {
+        self.outputs.iter().map(|output| output.rest_ms()).min().unwrap_or_else(|| self.nowhere.rest_ms())
     }
 
     /// Sees how far the device is and mixes what it needs next.
     fn look(&mut self) -> Result<(), Fault> {
-        if self.output().look_after()? {
-            self.use_first();
-            log_info!("Sound goes to {} now", self.output().name());
-        }
+        self.look_at_sockets()?;
         self.streams.refresh();
         let is_busy = self.streams.streams.iter().any(|stream| stream.sound.lock().is_active());
         if is_busy {
@@ -187,7 +284,7 @@ impl Engine {
         }
         let at = self.mixed - self.began;
         let frames = self.mixer.finish(self.level);
-        match self.outputs.first_mut() {
+        match self.outputs.get_mut(self.used) {
             Some(output) => output.put(at, frames),
             None => self.nowhere.put(at, frames),
         }
@@ -218,14 +315,16 @@ impl Engine {
             return;
         }
         log_warn!("Sound — {name}: {fault}; it is not used any more");
-        if !self.outputs.is_empty() {
-            self.outputs.remove(0);
+        if self.used < self.outputs.len() {
+            self.outputs.remove(self.used);
         }
+        self.used = 0;
         self.faults.clear();
-        self.use_first();
-        match self.outputs.is_empty() {
-            true => log_info!("What programs play is not heard from here on"),
-            false => log_info!("Sound goes to {} now", self.output().name()),
+        // The one that takes its place may have the same name.
+        self.goes_to.clear();
+        self.direct();
+        if self.outputs.is_empty() {
+            log_info!("What programs play is not heard from here on");
         }
     }
 

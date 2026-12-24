@@ -30,6 +30,10 @@
 //! The layout of the keyboard can be changed with a key as well
 //! ([`change_layout`]), and the next letter that is typed is one of the new
 //! layout. The registry, which waits for the disk, follows ([`keep_layout`]).
+//!
+//! It is the same with the sound, which is changed in the taskbar and with keys
+//! ([`change_sound`]): it is louder at once, and the registry is told once when the user
+//! has found what he was looking for ([`keep_sound`]).
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
@@ -37,24 +41,40 @@ use alloc::vec::Vec;
 use duffos_abi::Appearance;
 use duffos_kcore::keyboard::layout::{self, Choice};
 use duffos_registry::Value;
-use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Theme, other_layouts};
+use duffos_registry::system::{self, KEYBOARD_LAYOUT, OTHER_LAYOUTS, Sound, Theme, other_layouts};
 pub use duffos_registry::system::{PowerAction, SCREEN_SIZE_IN_FILE, Settings};
 
 use crate::acpi::devices;
+use crate::audio;
 use crate::boot;
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
 use crate::registry;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
+use crate::time;
+
+/// How long nobody has to change the sound before the registry is told.
+const SOUND_RESTS_MS: u64 = 500;
 
 struct View {
+    /// What the registry says.
     settings: Settings,
     /// How often what the settings say about the look of things changed.
     looks: u32,
     /// The layouts of the keyboard after a change with a key, until the registry
     /// has them. They count before what the settings say.
     layouts: Option<Choice>,
+    /// The same for the sound, and when it was changed last.
+    sound: Option<(Sound, u64)>,
+    /// What of it is on its way to the registry.
+    sound_on_its_way: Option<Sound>,
+}
+
+impl View {
+    fn sound(&self) -> Sound {
+        self.sound.map_or(self.settings.sound, |(sound, _)| sound)
+    }
 }
 
 static CURRENT: SpinLock<View> = SpinLock::new(
@@ -63,6 +83,8 @@ static CURRENT: SpinLock<View> = SpinLock::new(
         settings: Settings::DEFAULT,
         looks: 0,
         layouts: None,
+        sound: None,
+        sound_on_its_way: None,
     },
 );
 /// What the log was last told about values that cannot be used, so that it
@@ -72,7 +94,8 @@ static TOLD: Mutex<String> = Mutex::new("settings-told", String::new());
 
 /// The settings as they are now.
 pub fn get() -> Settings {
-    CURRENT.lock().settings
+    let current = CURRENT.lock();
+    Settings { sound: current.sound(), ..current.settings }
 }
 
 /// How things are to look, in the words of the contract with the programs.
@@ -146,6 +169,59 @@ pub fn keep_layout() {
     }
 }
 
+/// Changes how loud it is, or where the sound goes. It is so at once, and every sign and
+/// panel says it. Returns whether anything is different now.
+pub fn change_sound(change: impl FnOnce(&mut Sound)) -> bool {
+    {
+        let mut current = CURRENT.lock();
+        let before = current.sound();
+        let mut sound = before;
+        change(&mut sound);
+        if sound == before {
+            return false;
+        }
+        current.sound = Some((sound, time::uptime_ms()));
+    }
+    audio::settings_changed();
+    desktop::signs_changed();
+    task::wake(TaskId::KERNEL);
+    true
+}
+
+/// Writes down what [`change_sound`] has changed, once it has been left alone for a moment,
+/// or `at_once`. For the kernel's own task, which may wait for the disk. Returns in how many
+/// milliseconds it wants to be called again.
+pub fn keep_sound(at_once: bool) -> Option<u64> {
+    let (before, sound) = {
+        let mut current = CURRENT.lock();
+        let (sound, changed) = current.sound?;
+        let rest = (changed + SOUND_RESTS_MS).saturating_sub(time::uptime_ms());
+        if rest > 0 && !at_once {
+            return Some(rest);
+        }
+        current.sound_on_its_way = Some(sound);
+        (current.settings.sound, sound)
+    };
+    let written = registry::write_together(&system::sound_changes(before, sound));
+    let is_over = {
+        let mut current = CURRENT.lock();
+        current.sound_on_its_way = None;
+        // It may have been changed again meanwhile. That has its own time.
+        let is_over = current.sound.is_some_and(|(last, _)| last == sound);
+        if is_over {
+            current.sound = None;
+        }
+        is_over
+    };
+    if let Err(error) = written {
+        log_warn!("Settings — how loud it is cannot be kept: {error}");
+        // It is what the registry has again.
+        audio::settings_changed();
+        desktop::signs_changed();
+    }
+    (!is_over).then_some(SOUND_RESTS_MS)
+}
+
 /// Builds the view again from what the registry holds. Called by the
 /// registry service after it was read and after every change to the
 /// system's branch.
@@ -169,6 +245,10 @@ pub fn refresh() {
         if boot::safe_mode() && current.settings.keyboard != settings.keyboard {
             // What was changed with a key is not in the registry, and another choice counts now.
             current.layouts = None;
+        }
+        if current.settings.sound != settings.sound && current.sound_on_its_way != Some(settings.sound) {
+            // Settings has another volume now, or somebody at the prompt: that is the last word.
+            current.sound = None;
         }
         current.settings = settings;
         if current.layouts.is_none() {

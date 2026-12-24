@@ -111,11 +111,13 @@ impl Desktop {
     }
 
     /// Puts away whatever has come up over the windows because the user asked
-    /// for it: a menu, the pictures of the windows, the list of the notices.
+    /// for it: a menu, the pictures of the windows, the list of the notices, the
+    /// panel of the sound.
     pub(super) fn close_panels(&mut self) {
         self.close_menu(None);
         self.close_preview();
         self.close_history();
+        self.close_sound();
     }
 
     /// The programs of the Menu are not the same as before. If it is open and

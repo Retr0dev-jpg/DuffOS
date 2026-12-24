@@ -15,6 +15,7 @@ use duffos_registry::programs;
 use duffos_registry::system::layout_title;
 
 use super::geometry::Hit;
+use super::sound::SoundSign;
 use super::{Command, Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT, notice, notices, post, signs_changed};
 use crate::acpi::devices;
 use crate::apps;
@@ -89,6 +90,12 @@ pub(super) trait TraySign: Send {
     /// What a click on the sign does.
     fn click(&self);
 
+    /// The wheel was turned over the sign, by so many notches towards the user. Returns
+    /// whether that is good for anything here.
+    fn wheel(&self, _notches: i32) -> bool {
+        false
+    }
+
     /// Whether the sign is in the taskbar at all. One that has nothing to say
     /// takes no room there.
     fn is_there(&self) -> bool {
@@ -102,6 +109,7 @@ pub(super) trait TraySign: Send {
 pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
     vec![
         Box::new(NetworkSign::now()),
+        Box::new(SoundSign::now()),
         Box::new(BatterySign::now()),
         Box::new(BellSign { missed: notices::missed() }),
         Box::new(LayoutSign { layouts: settings::layouts() }),
@@ -160,7 +168,7 @@ impl TraySign for NetworkSign {
 
 /// Settings, on one of its pages. If it is open already, it comes to the front
 /// and is told which page was asked for.
-fn open_settings(page: &str) {
+pub(super) fn open_settings(page: &str) {
     if let Err(error) = apps::launch_own(programs::SETTINGS, Some(String::from(page))) {
         notice(&tf!("Settings cannot be opened: {error}.", error = shown(&error)));
     }
@@ -427,6 +435,7 @@ impl Desktop {
                 self.show_hint(sign);
             }
         }
+        self.follow_sound();
     }
 
     /// A click on a sign: it says no more, and does what it is there for.
@@ -436,11 +445,25 @@ impl Desktop {
         self.signs[sign].click();
     }
 
+    /// The wheel was turned over a sign. If that changes something, the sign says it at once.
+    pub(super) fn turn_sign(&mut self, sign: usize, notches: i32) {
+        if self.signs[sign].wheel(notches) {
+            self.read_signs();
+            let speaks = self.hint.as_ref().is_some_and(|hint| hint.sign == sign);
+            if !speaks && self.sound_panel.is_none() {
+                self.sign_rest = None;
+                self.show_hint(sign);
+            }
+        }
+    }
+
     /// The right end of the taskbar.
     pub(super) fn paint_tray(&self, painter: &mut Painter<'_, '_>) {
         for (position, sign) in self.signs.iter().enumerate().filter(|(_, sign)| sign.is_there()) {
             let area = self.sign_rect(position);
-            if self.hover == Hit::Sign(position) {
+            if self.sound_panel_of() == Some(position) {
+                painter.round(area, theme::RADIUS_CONTROL, theme::PRESSED);
+            } else if self.hover == Hit::Sign(position) {
                 painter.round(area, theme::RADIUS_CONTROL, theme::HOVER_CHROME);
             }
             match sign.face() {

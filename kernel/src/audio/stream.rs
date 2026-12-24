@@ -8,8 +8,9 @@ use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 
 use duffos_abi::Error;
 use duffos_abi::sound::MAX_STREAMS;
-use duffos_audio::level;
 use duffos_audio::stream::Stream as Sound;
+use duffos_audio::tone::Note;
+use duffos_audio::{level, tone};
 
 use super::{MOST_STREAMS, heard, look_after};
 use crate::arch::cpu;
@@ -23,6 +24,7 @@ const ENOUGH_ROOM: usize = duffos_audio::stream::QUEUE / 4;
 /// Something that a program plays.
 pub struct Stream {
     pub number: u64,
+    /// Zero for what the system plays itself.
     pub program: u32,
     /// What the program is called.
     pub name: String,
@@ -49,6 +51,20 @@ static STREAMS: SpinLock<List> = SpinLock::new("sound-streams", List { streams: 
 static NEXT_NUMBER: AtomicU64 = AtomicU64::new(1);
 
 impl Stream {
+    /// That of a program, or one of the system itself.
+    fn new(process: Option<&Process>, sound: Sound) -> Self {
+        Self {
+            number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
+            program: process.map_or(0, Process::id),
+            name: String::from(process.map_or("DuffOS", Process::name)),
+            sound: SpinLock::new("sound-stream", sound),
+            level: AtomicU8::new(100),
+            is_closed: AtomicBool::new(false),
+            writers: WaitList::new(),
+            listeners: WaitList::new(),
+        }
+    }
+
     /// Puts frames into the queue, as many as there is room for, and says how many.
     pub fn write(&self, frames: &[duffos_audio::Frame]) -> usize {
         self.sound.lock().write(frames)
@@ -138,30 +154,45 @@ impl Stream {
 
 /// Opens a stream for a program.
 pub fn open(process: &Process) -> Result<u64, Error> {
-    let sound = Sound::new().ok_or(Error::NoMemory)?;
-    let stream = Arc::new(Stream {
-        number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
-        program: process.id(),
-        name: String::from(process.name()),
-        sound: SpinLock::new("sound-stream", sound),
-        level: AtomicU8::new(100),
-        is_closed: AtomicBool::new(false),
-        writers: WaitList::new(),
-        listeners: WaitList::new(),
-    });
+    let stream = Arc::new(Stream::new(Some(process), Sound::new().ok_or(Error::NoMemory)?));
     let number = stream.number;
-    {
-        let mut list = STREAMS.lock();
-        let own = list.streams.iter().filter(|other| other.program == process.id()).count();
-        if own >= MAX_STREAMS || list.streams.len() >= MOST_STREAMS {
-            return Err(Error::TooManyOpen);
-        }
-        list.streams.try_reserve(1).map_err(|_| Error::NoMemory)?;
-        list.streams.push(stream);
-        list.changes += 1;
-    }
+    put(stream, |others| {
+        let own = others.iter().filter(|other| other.program == process.id()).count();
+        own < MAX_STREAMS && others.len() < MOST_STREAMS
+    })?;
     look_after().inspect_err(|_| forget(number))?;
     Ok(number)
+}
+
+/// Puts a stream into the list, if it may be beside those that are there.
+fn put(stream: Arc<Stream>, may_be: impl FnOnce(&[Arc<Stream>]) -> bool) -> Result<(), Error> {
+    let mut list = STREAMS.lock();
+    if !may_be(&list.streams) {
+        return Err(Error::TooManyOpen);
+    }
+    list.streams.try_reserve(1).map_err(|_| Error::NoMemory)?;
+    list.streams.push(stream);
+    list.changes += 1;
+    Ok(())
+}
+
+/// Plays notes of the system itself, if nothing else is to be heard now. Nobody waits for
+/// them, and they are missing if there is no room for one stream more.
+pub fn play_notes(notes: &[Note]) {
+    let is_quiet = !all().iter().any(|stream| stream.sound.lock().is_active());
+    let Some(mut sound) = Sound::new().filter(|_| is_quiet) else {
+        return;
+    };
+    let mut frames = Vec::new();
+    tone::play(notes, &mut frames);
+    sound.write(&frames);
+    sound.end();
+    let stream = Arc::new(Stream::new(None, sound));
+    stream.is_closed.store(true, Ordering::Release);
+    let number = stream.number;
+    if put(stream, |others| others.len() < MOST_STREAMS).is_ok() && look_after().is_err() {
+        forget(number);
+    }
 }
 
 /// The stream of a program with this number, unless it has closed it.

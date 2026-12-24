@@ -304,8 +304,9 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         }
     }
     // Whoever was asked what to do with their work may have changed the layout of
-    // the keyboard to type the name of a file.
+    // the keyboard to type the name of a file, and may have made it softer.
     crate::settings::keep_layout();
+    crate::settings::keep_sound(true);
     acpi::devices::keep_brightness();
     registry::stop();
     // From here on the log is on the screen again, including the lines

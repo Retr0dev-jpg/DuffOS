@@ -16,6 +16,10 @@
 //! little, and looks at the clock and the device 100 times a second while something
 //! plays, and not at all while nothing does.
 //!
+//! **What it comes out of** is up to the user, if he has chosen something and it is there
+//! (`system/sound/output`); else to the driver, which knows what is plugged in. The desktop
+//! shows it, and how loud it is, in the taskbar.
+//!
 //! **When something is wrong with the device** the engine begins it again, three times in
 //! a minute at the most, and then goes on without it, or with the next one. No program
 //! notices.
@@ -40,10 +44,11 @@ use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use duffos_abi::Error;
 use duffos_audio::mix::Gain;
+use duffos_audio::tone::{Note, Shape, Side};
 use duffos_audio::{RATE, level};
 
 pub use self::output::{Device, Fault, Output};
-pub use self::stream::{Stream, all, close, close_all, find, open};
+pub use self::stream::{Stream, all, close, close_all, find, open, play_notes};
 use crate::drivers::hda;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{Mutex, Signal};
@@ -84,17 +89,14 @@ pub fn start() {
         return;
     }
     let mut outputs = hda::find();
-    let Some(first) = outputs.first_mut() else {
+    if outputs.is_empty() {
         log_info!("No sound device found; what programs play is not heard");
         return;
-    };
-    let settings = settings::get();
-    let is_mixed = first.set_level(settings.volume, settings.muted) != Gain::FULL;
+    }
+    let (name, volume, is_mixed) = engine::prepare(&mut outputs);
     let words = alloc::format!(
-        "{}, {RATE} Hz, 16 bits; volume {} %{} by {}; {} ms ahead",
-        first.name(),
-        settings.volume,
-        if settings.muted { ", muted," } else { "" },
+        "{name}, {RATE} Hz, 16 bits; volume {volume} %{} by {}; {} ms ahead",
+        if settings::get().sound.muted { ", muted," } else { "" },
         if is_mixed { "the mixer" } else { "the device" },
         engine::STEPS_AHEAD * 10
     );
@@ -162,6 +164,21 @@ pub fn devices() -> Vec<Device> {
 /// Called by a driver, also in an interrupt: something has happened to its device.
 pub fn look_again() {
     SIGNAL.raise();
+}
+
+/// Lets the user hear how loud it is, after he has changed that: with a short sound, unless
+/// there is something to be heard already.
+pub fn try_volume() {
+    const TICK: Note = Note {
+        pitch: 88_000,
+        ms: 60,
+        loudness: Gain::new(1 << 14),
+        shape: Shape::Struck,
+        side: Side::Both,
+    };
+    if is_heard() {
+        play_notes(&[TICK]);
+    }
 }
 
 /// How far the sound is heard, in the time of the mixer.

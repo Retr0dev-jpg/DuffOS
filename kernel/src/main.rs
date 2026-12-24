@@ -135,6 +135,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         lang::refresh();
         gui::desktop::keep_answer();
         settings::keep_layout();
+        let sound = settings::keep_sound(false);
         // A program that the user wants ended and that does not end by
         // itself is ended by force after a while.
         let ending = apps::end_overdue();
@@ -149,7 +150,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        match ending.into_iter().chain(volume).chain(log).chain(firmware).chain(proof).min() {
+        match ending.into_iter().chain(sound).chain(volume).chain(log).chain(firmware).chain(proof).min() {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),
         }

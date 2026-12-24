@@ -7,7 +7,7 @@ use duffos_lang::tr;
 use super::paint::POINTER_REACH;
 use super::windows::Managed;
 use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
-use super::history;
+use super::{history, sound};
 use crate::gui::canvas::Rect;
 use crate::gui::font;
 use crate::gui::icons;
@@ -75,6 +75,8 @@ pub(super) enum Hit {
     Notice(u32, bool),
     /// The list of the notices: something in it, or the space around that.
     History(Option<history::Spot>),
+    /// The panel of the sound: something in it, or the space around that.
+    Sound(Option<sound::Spot>),
 }
 
 impl Desktop {
@@ -177,6 +179,11 @@ impl Desktop {
         {
             return Hit::History(history.spot_at(x, y));
         }
+        if let Some(panel) = &self.sound_panel
+            && panel.rect.contains(x, y)
+        {
+            return Hit::Sound(panel.spot_at(x, y));
+        }
         if let Some((number, on_cross)) = self.notice_at(x, y) {
             return Hit::Notice(number, on_cross);
         }
@@ -257,6 +264,7 @@ impl Desktop {
             Hit::Clock => self.clock_rect(),
             Hit::Notice(number, _) => self.notice_rect(number),
             Hit::History(_) => self.history.as_ref().map(|history| history.rect).unwrap_or_default(),
+            Hit::Sound(_) => self.sound_panel.as_ref().map(|panel| panel.rect).unwrap_or_default(),
             Hit::TaskButton(key) => self
                 .entry_position(key)
                 .map(|position| self.task_button(position))

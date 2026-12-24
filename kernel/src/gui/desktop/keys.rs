@@ -1,6 +1,6 @@
 //! The keyboard: the keys that belong to the desktop, and whom all others
 //! go to: the open menu, the pictures of the windows, the list of the notices,
-//! or the window that has the focus.
+//! the panel of the sound, or the window that has the focus.
 
 use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 
@@ -13,12 +13,15 @@ use crate::settings;
 
 impl Desktop {
     /// A key that is there for the whole computer, whatever window has the
-    /// keyboard. There is no sound and no sleep to turn it on yet: whoever
-    /// brings one of them answers its keys here.
+    /// keyboard. There is no sleep to turn it on yet: whoever brings it answers
+    /// its keys here.
     pub(super) fn on_control(&mut self, control: Control) {
         self.system_key.used();
         mirror!("key for the computer: {control:?}");
         match control {
+            Control::VolumeUp => self.sound_by_key(|sound, has_headphones| sound.turn(has_headphones, 1)),
+            Control::VolumeDown => self.sound_by_key(|sound, has_headphones| sound.turn(has_headphones, -1)),
+            Control::Mute => self.sound_by_key(|sound, _| sound.muted = !sound.muted),
             Control::BrightnessUp => devices::brightness_key(true),
             Control::BrightnessDown => devices::brightness_key(false),
             _ => {}
@@ -109,6 +112,10 @@ impl Desktop {
         }
         if self.history.is_some() {
             self.history_key(event);
+            return;
+        }
+        if self.sound_panel.as_ref().is_some_and(|panel| !panel.is_brief()) {
+            self.sound_key(&event);
             return;
         }
         if let Some(index) = self.focus.and_then(|id| self.index_of(id)) {

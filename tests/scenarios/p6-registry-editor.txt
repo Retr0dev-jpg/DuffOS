@@ -50,7 +50,7 @@ wait-serial "regedit| system/power: 4 values; chosen system/power/battery percen
 key down
 wait-serial "regedit| system/processors: 1 value; chosen system/processors/use = 0 (Number, default); keyboard on Folders" 10
 key down
-wait-serial "regedit| system/sound: 2 values; chosen system/sound/muted = no (Yes or no, default); keyboard on Folders" 10
+wait-serial "regedit| system/sound: 4 values; chosen system/sound/muted = no (Yes or no, default); keyboard on Folders" 10
 key down
 wait-serial "regedit| system/taskbar: 2 values; chosen system/taskbar/date = yes (Yes or no, default); keyboard on Folders" 10
 key right

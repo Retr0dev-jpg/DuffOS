@@ -23,7 +23,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 use core::fmt::Write;
 
-use duffos_audio::codec::{self, Graph, Pin, Route, Use};
+use duffos_audio::codec::{self, Graph, Pin, Place, Route, Use};
+use duffos_audio::device;
 use duffos_audio::hda::{SYSTEM_FORMAT, reg, verb};
 use duffos_audio::mix::{Gain, middle};
 use duffos_audio::mixer::STEP;
@@ -79,6 +80,9 @@ pub struct Card {
     ways: Vec<Way>,
     /// The way the sound takes.
     used: Option<usize>,
+    /// The one that the user has chosen, by its codec and its pin: the list of the ways
+    /// becomes shorter when a codec does not answer any more.
+    wanted: Option<(usize, u8)>,
     /// 0 to 100, or nothing at all.
     level: (u8, bool),
     /// When the sockets are to be looked at next.
@@ -132,6 +136,7 @@ impl Card {
             codecs,
             ways: Vec::new(),
             used: None,
+            wanted: None,
             level: (0, true),
             look_at: None,
             has_played: false,
@@ -227,13 +232,18 @@ impl Card {
         }
     }
 
-    /// Sends the sound where it should go now. Returns whether that is somewhere else than
-    /// before.
+    /// The way that the sound takes by itself.
+    fn first_choice(&self) -> Option<usize> {
+        codec::preferred(self.ways.iter().map(|way| (way.pin.place, way.pin.connection, way.is_plugged)))
+    }
+
+    /// Sends the sound where it should go now: where the user wants it, unless nothing is in
+    /// that socket. Returns whether that is somewhere else than before.
     fn choose(&mut self) -> bool {
         loop {
             self.leave_out_silent();
-            let places = self.ways.iter().map(|way| (way.pin.place, way.pin.connection, way.is_plugged));
-            let Some(best) = codec::preferred(places) else {
+            let is_wanted = |way: &Way| self.wanted == Some((way.codec, way.route.pin)) && way.is_plugged != Some(false);
+            let Some(best) = self.ways.iter().position(is_wanted).or_else(|| self.first_choice()) else {
                 self.used = None;
                 return true;
             };
@@ -323,11 +333,20 @@ impl Output for Card {
     }
 
     fn devices(&self) -> Vec<Device> {
+        let first_choice = self.first_choice();
         let device = |(at, way): (usize, &Way)| Device {
             name: name_of(way),
             is_in_use: self.used == Some(at),
+            is_first_choice: first_choice == Some(at),
+            is_headphones: way.pin.place == Place::Headphones,
+            is_empty: way.is_plugged == Some(false),
         };
         self.ways.iter().enumerate().map(device).collect()
+    }
+
+    fn prefer(&mut self, device: Option<usize>) -> bool {
+        self.wanted = device.and_then(|at| self.ways.get(at)).map(|way| (way.codec, way.route.pin));
+        self.choose()
     }
 
     fn begin(&mut self) -> Result<(), Fault> {
@@ -372,14 +391,16 @@ impl Output for Card {
             self.look_at = Some(Deadline::after_ms(SETTLE_MS));
         }
         let is_due = self.look_at.is_some_and(|deadline| deadline.expired());
-        if !is_due && !self.is_silent() {
+        if !is_due && self.used.is_some() && !self.is_silent() {
             return Ok(false);
         }
+        let plugged = |ways: &[Way]| ways.iter().map(|way| way.is_plugged).collect::<Vec<_>>();
+        let before = plugged(&self.ways);
         self.look_at_sockets();
         self.look_at = self.has_to_be_asked().then(|| Deadline::after_ms(LOOK_MS));
         let is_elsewhere = self.choose();
         match self.used {
-            Some(_) => Ok(is_elsewhere),
+            Some(_) => Ok(is_elsewhere || plugged(&self.ways) != before),
             None if self.controller.is_gone() => Err(HdaError::Gone.into()),
             None => Err(Fault { words: String::from("none of its codecs answers any more"), is_final: true }),
         }
@@ -440,7 +461,7 @@ fn meet(controller: &mut Controller, address: u8) -> Option<Known> {
 }
 
 fn name_of(way: &Way) -> String {
-    format!("{} of Intel HD Audio", way.pin.place)
+    device::name(way.pin.place, "Intel HD Audio")
 }
 
 fn listed(entries: impl Iterator<Item = String>) -> String {

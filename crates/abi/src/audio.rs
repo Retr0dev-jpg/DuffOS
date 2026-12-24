@@ -40,6 +40,13 @@ pub mod sound {
     /// [`crate::SoundRecord`].
     pub const IN_USE: u32 = 1 << 2;
 
+    /// How loud everything is together has a number of its own for this device, because it
+    /// lies at the ear: `system/sound/volume headphones` in the registry. A flag of
+    /// [`crate::SoundRecord`].
+    pub const HEADPHONES: u32 = 1 << 3;
+    /// It is a socket, and says that nothing is in it; a flag of [`crate::SoundRecord`].
+    pub const EMPTY: u32 = 1 << 4;
+
     /// What a [`crate::SoundRecord`] is about: something that plays.
     pub const OUTPUT: u32 = 1;
     /// Something that records.
@@ -83,7 +90,7 @@ unsafe impl Plain for StreamState {}
 pub struct SoundRecord {
     /// [`sound::OUTPUT`], [`sound::INPUT`] or [`sound::STREAM`].
     pub kind: u32,
-    /// [`sound::IN_USE`], [`sound::PAUSED`].
+    /// [`sound::IN_USE`], [`sound::PAUSED`], [`sound::HEADPHONES`], [`sound::EMPTY`].
     pub flags: u32,
     /// The program that has the stream open; zero for a device.
     pub program: u32,

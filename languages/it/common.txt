@@ -334,6 +334,17 @@
 "something is in no folder" = "qualcosa che non è in nessuna cartella"
 "something is not in its folder" = "qualcosa che non è nella sua cartella"
 
+# --- What the sound comes out of --------------------------------------------------
+
+"{place} of {device}" = "{place} ({device})"
+"Speaker" = "Altoparlante"
+"Headphones" = "Cuffie"
+"Line output" = "Uscita di linea"
+"Microphone" = "Microfono"
+"Line input" = "Ingresso di linea"
+"Digital" = "Uscita digitale"
+"Other" = "Altra uscita"
+
 # --- The network, as its sign in the taskbar says it ------------------------------
 
 "Connected" = "Connesso"

@@ -4,3 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 description = "Sound without the hardware: mixing, levels, other rates and formats, tones, and the way of a sound through an Intel HD Audio codec."
+
+[dependencies]
+# What a device is called is read by people.
+duffos-lang = { path = "../lang" }

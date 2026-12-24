@@ -485,6 +485,7 @@ impl Desktop {
             return;
         };
         self.close_history();
+        self.close_sound();
         if let Some(index) = self.index_of(window) {
             mirror!("notice {number}: answered; window {window} comes to the front");
             if let Some(argument) = &sender.argument {

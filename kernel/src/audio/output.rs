@@ -16,9 +16,17 @@ use crate::time;
 /// Something that can be heard with.
 #[derive(Clone)]
 pub struct Device {
+    /// In English, and made as `duffos_audio::device` does it. No two that there are at the
+    /// same time have the same.
     pub name: String,
     /// The sound goes there.
     pub is_in_use: bool,
+    /// The sound goes there as long as the user has not chosen another one.
+    pub is_first_choice: bool,
+    /// Its volume is the one for headphones.
+    pub is_headphones: bool,
+    /// It is a socket, and says that nothing is in it.
+    pub is_empty: bool,
 }
 
 /// Why a device does not play.
@@ -43,8 +51,14 @@ pub trait Output: Send {
     /// What the sound comes out of: "Speaker of Intel HD Audio".
     fn name(&self) -> String;
 
-    /// All that the sound could come out of.
+    /// All that the sound could come out of. Whether there is another one with the same name
+    /// somewhere else is not known here.
     fn devices(&self) -> Vec<Device>;
+
+    /// Has the sound come out of the device that has this place among [`devices`](Self::devices),
+    /// for as long as it can, or out of the one that is the first choice. Returns whether it
+    /// comes out of something else now; the level has to be said again then.
+    fn prefer(&mut self, device: Option<usize>) -> bool;
 
     /// Begins to play. What it plays is silence as long as nothing is [`put`](Self::put).
     fn begin(&mut self) -> Result<(), Fault>;
@@ -62,8 +76,9 @@ pub trait Output: Send {
     /// for that: nothing, if the device can.
     fn set_level(&mut self, percent: u8, is_muted: bool) -> Gain;
 
-    /// Looks whether somebody has plugged something in. Returns whether the sound comes
-    /// out of something else now; the level has to be said again then.
+    /// Looks whether somebody has plugged something in or pulled it out, and has the sound
+    /// follow. Returns whether [`devices`](Self::devices) says something else now; the level
+    /// has to be said again then.
     fn look_after(&mut self) -> Result<bool, Fault>;
 
     /// How long nobody has to look after it while nothing plays, in milliseconds.
@@ -90,6 +105,10 @@ impl Output for Nowhere {
 
     fn devices(&self) -> Vec<Device> {
         Vec::new()
+    }
+
+    fn prefer(&mut self, _device: Option<usize>) -> bool {
+        false
     }
 
     fn begin(&mut self) -> Result<(), Fault> {

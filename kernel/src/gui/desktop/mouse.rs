@@ -83,6 +83,8 @@ pub(super) enum Drag {
     Carry,
     /// The handle of the bar that moves the list of the notices is held.
     Scrollbar,
+    /// The knob in the panel of the sound is held.
+    Volume,
 }
 
 /// The press of a mouse button that further presses are counted from.
@@ -281,6 +283,7 @@ impl Desktop {
             }
             Drag::Carry => self.carry_moved(),
             Drag::Scrollbar => self.drag_history(),
+            Drag::Volume => self.drag_volume(),
             Drag::None | Drag::Button(..) => {}
         }
         self.refresh_hover();
@@ -454,6 +457,26 @@ impl Desktop {
                 }
             }
         }
+        // It is the same with the panel of the sound and its sign. The one that a key has
+        // brought up is in nobody's way: it goes by itself.
+        if let Some(panel) = &self.sound_panel {
+            let (is_brief, is_its_sign) = (panel.is_brief(), hit == Hit::Sign(panel.sign));
+            match hit {
+                Hit::Sound(spot) => {
+                    self.press_sound(spot, button);
+                    return;
+                }
+                _ if is_brief => {}
+                Hit::Sign(_) if is_its_sign && button == MouseButton::Left => {
+                    self.close_sound();
+                    return;
+                }
+                _ => {
+                    self.close_sound();
+                    hit = self.hit(x, y);
+                }
+            }
+        }
         if let Drag::Client(id) = self.drag {
             // Another button while the mouse belongs to a client area.
             if let Some(index) = self.index_of(id) {
@@ -607,6 +630,10 @@ impl Desktop {
                 self.drag = Drag::None;
                 self.release_history();
             }
+            Drag::Volume if button == MouseButton::Left => {
+                self.drag = Drag::None;
+                self.release_volume();
+            }
             Drag::Move { id, back, .. } if button == MouseButton::Left => self.let_go_of_window(id, back),
             Drag::Resize { id, .. } if button == MouseButton::Left => {
                 self.drag = Drag::None;
@@ -674,8 +701,11 @@ impl Desktop {
         if wheel != 0 && self.menu.is_none() {
             let (x, y) = self.pointer;
             let hit = self.hit(x, y);
-            if matches!(hit, Hit::History(_)) {
-                self.wheel_history(wheel as i32);
+            match hit {
+                Hit::History(_) => self.wheel_history(wheel as i32),
+                Hit::Sound(_) => self.wheel_sound(wheel as i32),
+                Hit::Sign(sign) => self.turn_sign(sign, wheel as i32),
+                _ => {}
             }
             if let Hit::Client(id) = hit
                 && let Some(index) = self.index_of(id)

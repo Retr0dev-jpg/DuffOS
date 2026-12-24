@@ -42,6 +42,9 @@ The taskbar
   two or three letters    the layout of the keyboard, US or IT for
                           example; there only if you have chosen more
                           than one. Click them for the next one
+  the loudspeaker         how loud it is: the more waves, the louder. Not
+                          there on a computer that DuffOS cannot play
+                          sound on; see "Sound" below
   the clock               date and time; click it for the list of the
                           notifications
   the battery             on a computer that has one: how full it is,
@@ -83,6 +86,31 @@ Notifications
 
   The list is empty again after a restart. "Do not disturb" is kept, in
   the registry: "reg set system/notifications/show = no" does the same.
+
+Sound
+
+  Turn the wheel over the loudspeaker in the taskbar to make everything
+  louder or softer. Click it for its panel:
+
+  the small loudspeaker        silence, and the same again to hear
+  at the left, or M            something; the volume stays what it was
+  the slider, or the arrow     louder and softer
+  keys
+  a line per output            only if the computer has several, a
+                               loudspeaker and a line output for example:
+                               click the one the sound is to come out of
+  Sound settings...            the page of Settings
+  Escape, or a click           close the panel
+  anywhere else
+
+  The keys for louder, softer and silent, on a keyboard that has them,
+  work in every program. The volume shows for a moment, and a short
+  sound lets you hear it.
+
+  Headphones have a volume of their own, because they are at the ear.
+  Whatever is plugged in is used by itself, until you choose something
+  else; what you have chosen is used whenever it is there. All of this is
+  kept, in the registry under "system/sound/".
 
 The icons on the desktop
 
@@ -309,6 +337,10 @@ Settings
                           clock
   Date and time           the time from the network, or a date and a
                           time you set; the time zone
+  Sound                   what the sound comes out of, if there are
+                          several outputs; how loud it is; silence; and
+                          a test, a tone at the left and one at the
+                          right
   Power                   the battery and how much it still holds; the
                           brightness of the screen; what the power
                           button does, and closing the lid; the per

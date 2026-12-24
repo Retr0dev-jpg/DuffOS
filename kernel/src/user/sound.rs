@@ -115,11 +115,18 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
     for device in audio::devices() {
         let mut record = SoundRecord::empty();
         record.kind = abi::OUTPUT;
-        record.flags = if device.is_in_use { abi::IN_USE } else { 0 };
+        for (is_so, flag) in [
+            (device.is_in_use, abi::IN_USE),
+            (device.is_headphones, abi::HEADPHONES),
+            (device.is_empty, abi::EMPTY),
+        ] {
+            record.flags |= if is_so { flag } else { 0 };
+        }
         record.set_name(&device.name);
         records.push(record);
     }
-    for stream in audio::all() {
+    // What the system plays itself is nobody's.
+    for stream in audio::all().into_iter().filter(|stream| stream.program != 0) {
         if stream.program != process.id() && !process.is_system() {
             continue;
         }
