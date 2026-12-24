@@ -16,6 +16,8 @@ const REPORT: u8 = 0x22;
 
 /// The class of keyboards, mice and touchpads.
 pub const CLASS_HID: u8 = 3;
+/// What an endpoint is that moves much, whenever there is time for it.
+pub const BULK: u8 = 2;
 /// What an endpoint is that is asked for something new every few milliseconds.
 pub const INTERRUPT: u8 = 3;
 /// The endpoint that the reports of every device here come from.
@@ -61,6 +63,8 @@ pub enum Answer {
     Data(Vec<u8>),
     /// It does not know the request, or does not want to.
     Stall,
+    /// It says nothing, or nothing yet. The machine waits until it has had enough of that.
+    Nothing,
 }
 
 impl Answer {
@@ -152,6 +156,11 @@ pub fn interface(number: u8, subclass: u8, protocol: u8, endpoints: u8) -> Vec<u
     vec![9, INTERFACE, number, 0, endpoints, CLASS_HID, subclass, protocol, 0]
 }
 
+/// An interface of any class, in one of its settings.
+pub fn interface_of(class: u8, number: u8, setting: u8, endpoints: u8) -> Vec<u8> {
+    vec![9, INTERFACE, number, setting, endpoints, class, 0, 0, 0]
+}
+
 /// What stands behind such an interface: how long its report descriptor is.
 pub fn hid(report_bytes: u16) -> Vec<u8> {
     let [low, high] = report_bytes.to_le_bytes();
@@ -186,9 +195,9 @@ pub struct Tables {
 }
 
 impl Tables {
-    /// Reads them out of a configuration, as far as it makes sense. Nothing
-    /// selects another setting of an interface than the first.
-    pub fn of(configuration: &[u8]) -> Self {
+    /// Reads them out of a configuration, as far as it makes sense. `settings` has the
+    /// interfaces that are in another setting than the first, and in which.
+    pub fn of(configuration: &[u8], settings: &[(u8, u8)]) -> Self {
         let none = EndpointInfo { kind: NONE, interval: 0, interface: 0, packet: 0 };
         let control = EndpointInfo { kind: 0, packet: 64, ..none };
         let mut tables = Self { interfaces: Vec::new(), endpoints: [none; 32] };
@@ -201,8 +210,9 @@ impl Tables {
             let (one, others) = rest.split_at(usize::from(length).min(rest.len()));
             match (kind, one) {
                 (INTERFACE, &[_, _, number, setting, _, class, subclass, protocol, ..]) => {
-                    current = (setting == 0).then_some(number);
-                    if setting == 0 && !tables.interfaces.iter().any(|known| known[0] == number) {
+                    let chosen = settings.iter().find(|(interface, _)| *interface == number).map_or(0, |(_, setting)| *setting);
+                    current = (setting == chosen).then_some(number);
+                    if setting == chosen && !tables.interfaces.iter().any(|known| known[0] == number) {
                         tables.interfaces.push([number, class, subclass, protocol]);
                     }
                 }
@@ -273,13 +283,13 @@ mod tests {
             endpoint(0x81, INTERRUPT, 8, 10),
             interface(1, 0, 0, 2),
             // One that takes something, and a second setting that counts for
-            // nothing.
+            // nothing until it is chosen.
             endpoint(0x02, 2, 512, 0),
             vec![9, INTERFACE, 1, 1, 1, CLASS_HID, 0, 0, 0],
             endpoint(0x83, INTERRUPT, 64, 1),
         ]
         .concat();
-        let tables = Tables::of(&configuration(1, 2, &two));
+        let tables = Tables::of(&configuration(1, 2, &two), &[]);
         assert_eq!(tables.interfaces, [[0, 3, 1, 1], [1, 3, 0, 0]]);
         let there: Vec<usize> = (0..32).filter(|&index| tables.endpoints[index].kind != NONE).collect();
         assert_eq!(there, [0, 2, 16, 17]);
@@ -288,9 +298,13 @@ mod tests {
         // Damaged ones are read as far as they go, and never beyond.
         let whole = configuration(1, 2, &two);
         for length in 0..whole.len() {
-            assert!(Tables::of(&whole[..length]).interfaces.len() <= 2);
+            assert!(Tables::of(&whole[..length], &[]).interfaces.len() <= 2);
         }
-        assert!(Tables::of(&[0; 40]).interfaces.is_empty());
-        assert_eq!(Tables::of(&[&whole[..34], &[0, 0], &whole[34..]].concat()).interfaces.len(), 1);
+        assert!(Tables::of(&[0; 40], &[]).interfaces.is_empty());
+        assert_eq!(Tables::of(&[&whole[..34], &[0, 0], &whole[34..]].concat(), &[]).interfaces.len(), 1);
+        // The second interface in its other setting.
+        let tables = Tables::of(&whole, &[(1, 1)]);
+        let there: Vec<usize> = (0..32).filter(|&index| tables.endpoints[index].kind != NONE).collect();
+        assert_eq!((tables.interfaces.len(), there), (2, vec![0, 16, 17, 19]));
     }
 }

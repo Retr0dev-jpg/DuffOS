@@ -1,0 +1,76 @@
+# A program that drives a device on the USB itself. The runner plays the device, which gives
+# back what it gets. No driver of the system wants it, so it is there for programs, but only for
+# those of the system, and for one at a time.
+#
+# The second interface of the device is of the kind that Bluetooth adapters have: the
+# system keeps those for itself, though it cannot drive them yet.
+option features test-mirror,crash-test,start-windows
+option usb-lab echo
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo [1209:0004], full-speed, vendor-specific function" 120
+wait-serial "[  OK  ] Enumerated USB devices (1 connected, 0 in use, 8 ports)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash usb"
+wait-serial "shell| Device 1, interface 0: \"Lab Echo\" [1209:0004], vendor-specific function, full-speed, port 5: free" 20
+wait-serial "shell| Device 1, interface 1: \"Lab Echo\" [1209:0004], wireless controller, full-speed, port 5: for the system" 5
+wait-serial "shell? /> " 20
+
+# Less than a packet, whole packets, and more than goes in one transfer; in both settings.
+line "crash usb echo 1 10"
+wait-serial "Command Prompt (program {n}) uses interface 0 of the USB device on port 5: Lab Echo [1209:0004]" 20
+wait-usb "echo: setting 1 of interface 0"
+wait-serial "has given back interface 0 of the USB device on port 5 (20 bytes sent, 20 received)" 20
+wait-serial "shell| 10 bytes came back in each of 2 settings, and so did the request." 20
+wait-serial "shell? /> " 20
+line "crash usb echo 1 128"
+wait-serial "shell| 128 bytes came back in each of 2 settings, and so did the request." 20
+wait-serial "shell? /> " 20
+line "crash usb echo 1 1300001"
+wait-serial "shell| 1300001 bytes came back in each of 2 settings, and so did the request." 60
+wait-serial "shell? /> " 20
+
+# An interrupt endpoint: the program waits until the device has something to say.
+line "crash usb bell 1"
+wait-usb "echo: its reports are wanted" 20
+usb-lab ring
+wait-serial "shell| It rang: [1]." 20
+wait-serial "shell? /> " 20
+
+# Everything that is not given.
+line "crash usb refused 1"
+wait-serial "shell| {n:all} of {n:all} answers are right." 60
+wait-serial "shell? /> " 20
+line "samples/faults.app usb"
+wait-serial "shell| faults: device 1 on port 5 has interface 0" 20
+wait-serial "shell| faults: device 1 on port 5 has interface 1" 5
+wait-serial "shell| faults: an interface: refused (not allowed)" 5
+wait-serial "shell| faults: every one was refused, and I am still here." 20
+wait-serial "shell? /> " 20
+
+# Again and again: nothing is left behind.
+line "crash usb again 1 100"
+wait-serial "shell| 100 times: no memory is gone (" 120
+wait-serial "shell? /> " 20
+
+# One thread waits, another gives the interface back.
+line "crash usb threads 1"
+wait-serial "shell| The same endpoint: it is in use" 20
+wait-serial "shell| Another setting: it is in use" 5
+wait-serial "shell| Given back: at once" 5
+wait-serial "shell| The one who read: the program is being ended" 5
+wait-serial "shell? /> " 20
+
+# The time of a program is its own business. A request gets no more than USB allows.
+line "crash usb wait 1 1500"
+wait-serial "shell| Waiting for the device." 20
+wait-usb "echo: called off: 512 bytes, endpoint 82"
+wait-serial "shell| it took too long, after 2 s." 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "NOT EVERY ONE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

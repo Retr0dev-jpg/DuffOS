@@ -12,9 +12,9 @@
 //! in all that follow, since both ends say that they can do that.
 //!
 //! This is the end with the device: it reads a [`Request`] and writes a
-//! [`Reply`]. There are no packets here for bulk and isochronous transfers. No
-//! device of the lab has an endpoint for them yet, and QEMU does not ask for
-//! what it was not told of.
+//! [`Reply`]. There are no packets here for isochronous transfers, nor for what an
+//! interrupt endpoint takes. No device of the lab has such an endpoint yet, and QEMU does
+//! not ask for what it was not told of.
 
 use crate::Result;
 
@@ -41,6 +41,7 @@ mod kind {
     pub const REJECT: u32 = 22;
     pub const GONE: u32 = 24;
     pub const CONTROL: u32 = 100;
+    pub const BULK: u32 = 101;
     pub const INTERRUPT: u32 = 103;
 }
 
@@ -55,6 +56,7 @@ const ABILITIES: u32 = 1 << 1 | 1 << 2 | 1 << 3 | 1 << 4 | 1 << 5 | 1 << 6;
 const NAME_BYTES: usize = 64;
 /// How a request ended.
 const SUCCESS: u8 = 0;
+const CALLED_OFF: u8 = 1;
 const STALL: u8 = 4;
 /// The speed of every device of the lab: 12 Mbit/s, which is the most that
 /// keyboards and touchpads usually do.
@@ -87,8 +89,13 @@ pub enum Request {
     /// It does not want them any more.
     AskNoMore(u8),
     Control(Setup, Vec<u8>),
-    /// An answer is not waited for any longer. There is nothing to do about it:
-    /// every request is answered at once.
+    /// Bytes over a bulk endpoint: these for the device, or up to `length` from it.
+    Bulk {
+        endpoint: u8,
+        length: usize,
+        data: Vec<u8>,
+    },
+    /// The request with the number of this one is not waited for any longer.
     Cancel,
     /// QEMU does not take the device.
     Reject,
@@ -120,7 +127,10 @@ pub enum Reply<'a> {
     },
     /// The machine gets the reports of this endpoint.
     AskedForReports(u8),
+    /// An [`Answer::Nothing`] says that the device has heard that it is not waited for.
     Control(Setup, &'a Answer),
+    /// The same for a bulk endpoint, and how many bytes were for the device.
+    Bulk(u8, usize, &'a Answer),
     /// A report, from this endpoint.
     Report(u8, &'a [u8]),
 }
@@ -191,8 +201,20 @@ fn read(kind: u32, body: &[u8]) -> Result<Request> {
             };
             Request::Control(setup, data.to_vec())
         }
+        (kind::BULK, &[endpoint, _, l0, l1, _, _, _, _, l2, l3, ref data @ ..]) => {
+            Request::Bulk { endpoint, length: u32::from_le_bytes([l0, l1, l2, l3]) as usize, data: data.to_vec() }
+        }
         (kind, body) => return Err(format!("QEMU sent a packet of kind {kind} with {} bytes, which means nothing here", body.len()).into()),
     })
+}
+
+/// How a request has ended, and what comes with that.
+fn parts(answer: &Answer) -> (u8, &[u8]) {
+    match answer {
+        Answer::Data(data) => (SUCCESS, data),
+        Answer::Stall => (STALL, &[]),
+        Answer::Nothing => (CALLED_OFF, &[]),
+    }
 }
 
 impl Reply<'_> {
@@ -249,10 +271,7 @@ impl Reply<'_> {
             Reply::Setting { taken, interface, setting } => (kind::SETTING, vec![status(taken), interface, setting]),
             Reply::AskedForReports(endpoint) => (kind::ASKED_FOR_REPORTS, vec![SUCCESS, endpoint]),
             Reply::Control(setup, answer) => {
-                let (status, data) = match answer {
-                    Answer::Data(data) => (SUCCESS, data.as_slice()),
-                    Answer::Stall => (STALL, &[][..]),
-                };
+                let (status, data) = parts(answer);
                 // The length is that of what comes with the packet, or of what
                 // the device has taken.
                 let length = if setup.is_in() { data.len() as u16 } else { setup.length };
@@ -260,6 +279,17 @@ impl Reply<'_> {
                 body.extend([setup.value, setup.index, length].iter().flat_map(|number| number.to_le_bytes()));
                 body.extend(data);
                 (kind::CONTROL, body)
+            }
+            Reply::Bulk(endpoint, taken, answer) => {
+                let (status, data) = parts(answer);
+                let length = match status {
+                    SUCCESS if endpoint & 0x80 == 0 => taken,
+                    _ => data.len(),
+                };
+                let [l0, l1, l2, l3] = (length as u32).to_le_bytes();
+                let mut body = vec![endpoint, status, l0, l1, 0, 0, 0, 0, l2, l3];
+                body.extend(data);
+                (kind::BULK, body)
             }
             Reply::Report(endpoint, report) => {
                 let mut body = vec![endpoint, SUCCESS];

@@ -1,0 +1,58 @@
+# Devices that do not do what a program wants of them. One never answers, one refuses
+# everything, one takes a part and not more, and one has more interfaces than a program can
+# have at once.
+option features test-mirror,crash-test,start-windows
+option usb-lab echo silent
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo [1209:0004], full-speed, vendor-specific function" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+# For as long as the program wants, but no longer than USB gives a device for a request. (What
+# was called off on its way to the device QEMU counts as sent, whatever became of it: only what
+# is on its way from the device shows here that nothing has come.)
+line "crash usb send 1 1000 2000"
+wait-usb "echo: called off: 1000 bytes, endpoint 02" 30
+wait-usb "echo: called off: request c1 01" 30
+wait-serial ", after 2 s." 20
+wait-serial "shell| A request: it took too long, after 2 s." 20
+wait-serial "shell? /> " 20
+line "crash usb wait 1 2000"
+wait-usb "echo: called off: 512 bytes, endpoint 82" 30
+wait-serial "shell| it took too long, after 2 s." 20
+wait-serial "shell? /> " 20
+line "crash usb send 1 1000 20000"
+wait-serial ", after 20 s." 60
+wait-serial "shell| A request: it took too long, after 5 s." 20
+wait-serial "shell? /> " 20
+
+usb-lab plug stalls
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo" 20
+line "crash usb send 2 1000 2000"
+wait-serial "shell| the device refused, after 0 s." 20
+wait-serial "shell| A request: the device refused, after 0 s." 20
+wait-serial "shell? /> " 20
+# Its endpoint is as before: the next one is refused as well, and not left waiting.
+line "crash usb send 2 1000 2000"
+wait-serial "shell| the device refused, after 0 s." 20
+wait-serial "shell? /> " 20
+
+# 64 KiB and then nothing more: the program goes on when its time is over.
+usb-lab plug full
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo" 20
+line "crash usb send 3 200000 2000"
+wait-usb "echo: called off: 65536 bytes, endpoint 02" 30
+wait-serial " bytes, after 2 s." 20
+wait-serial "shell| A request: 4 bytes, after 0 s." 20
+wait-serial "shell? /> " 20
+
+usb-lab plug many
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo" 20
+line "crash usb many 4"
+wait-serial "shell| 8 of 10 interfaces, and then: too many files are open" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

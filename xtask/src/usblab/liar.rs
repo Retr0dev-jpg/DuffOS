@@ -308,7 +308,7 @@ mod tests {
         // endpoint for reports without an interval.
         for (name, _) in LIES {
             for configuration in &plugged(name).descriptors.configurations {
-                let tables = Tables::of(configuration);
+                let tables = Tables::of(configuration, &[]);
                 assert!(configuration.len() <= 4096, "{name}");
                 assert!(tables.endpoints.iter().all(|endpoint| matches!(endpoint.kind, 0 | 255) || endpoint.interval > 0), "{name}");
             }

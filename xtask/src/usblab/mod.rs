@@ -13,6 +13,7 @@
 //!
 //! - [`keyboard`]: one with a bit for every key and without the boot protocol;
 //! - [`touchpad`]: one of the precision kind, for five fingers;
+//! - [`echo`]: one for programs, which gives back what it gets;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -27,6 +28,7 @@
 //! A new device is a file with a [`Device`] in it and a line in [`DEVICES`].
 
 mod descriptors;
+mod echo;
 mod keyboard;
 mod liar;
 mod protocol;
@@ -64,6 +66,17 @@ trait Device: Send {
     /// the lab's log goes to `said`.
     fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer;
 
+    /// Takes bytes over a bulk endpoint. After [`Answer::Nothing`] it is asked again soon, until
+    /// the machine does not want to wait any more.
+    fn take(&mut self, _endpoint: u8, _data: &[u8]) -> Answer {
+        Answer::Stall
+    }
+
+    /// Gives up to `most` bytes over a bulk endpoint. [`Answer::Nothing`] as above.
+    fn give(&mut self, _endpoint: u8, _most: usize) -> Answer {
+        Answer::Stall
+    }
+
     /// Does what a step of the scenario says: moves a finger, presses a key.
     /// Reports that come of it are given by [`Device::report`].
     fn order(&mut self, words: &[String]) -> Result<()>;
@@ -83,6 +96,7 @@ type Kind = (&'static str, fn() -> Box<dyn Device>);
 const DEVICES: &[Kind] = &[
     (keyboard::NAME, || Box::new(keyboard::Keyboard::new())),
     (touchpad::NAME, || Box::new(touchpad::Touchpad::new())),
+    (echo::NAME, || Box::new(echo::Echo::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 
@@ -121,13 +135,18 @@ impl Wanted {
     }
 
     /// Whether the device knows the words of a step `usb-lab ...`. They are tried
-    /// on one that nobody has.
+    /// on one that nobody has, plugged in as the option says.
     pub fn check(&self, words: &[String]) -> Result<()> {
         let mut device = self.device();
         match Order::of(words)? {
             Order::Plug(words) => device.plug(words),
             Order::Unplug => Ok(()),
-            Order::Device(words) => device.order(words),
+            Order::Device(words) => {
+                if self.is_there_from_the_start() {
+                    device.plug(&self.words)?;
+                }
+                device.order(words)
+            }
         }
     }
 }
@@ -189,6 +208,12 @@ impl<T> Timetable<T> {
 
 // --- The port --------------------------------------------------------------------
 
+/// A request that has no answer yet.
+struct Waiting {
+    number: u64,
+    what: Request,
+}
+
 /// The port of the USB controller that the lab's device is on: bytes in, bytes
 /// out.
 struct Port {
@@ -206,8 +231,12 @@ struct Port {
     told: bool,
     /// The configuration in use, zero for none.
     configuration: u8,
+    /// The interfaces that are in another setting than the first, and in which.
+    settings: Vec<(u8, u8)>,
     /// Whether the machine wants to have the reports.
     asked: bool,
+    /// What the device has not answered yet, in the order in which it came.
+    waiting: Vec<Waiting>,
     /// What the lab has to say.
     said: Vec<String>,
 }
@@ -223,7 +252,9 @@ impl Port {
             plugged: false,
             told: false,
             configuration: 0,
+            settings: Vec::new(),
             asked: false,
+            waiting: Vec::new(),
             said: Vec::new(),
         };
         Reply::Hello.write(0, &mut port.out);
@@ -255,7 +286,14 @@ impl Port {
             self.ready = false;
             self.say("unplugged");
         }
-        (self.configuration, self.asked) = (0, false);
+        self.waiting.clear();
+        self.forget(0);
+    }
+
+    /// The device is as it is at the beginning, in this configuration.
+    fn forget(&mut self, configuration: u8) {
+        (self.configuration, self.asked) = (configuration, false);
+        self.settings.clear();
     }
 
     /// From now on QEMU can be told of a device, and is told of the one that is
@@ -272,7 +310,7 @@ impl Port {
     fn connect(&mut self) {
         self.told = true;
         let first = self.device.descriptors().configurations.first();
-        let tables = Tables::of(first.map_or(&[], Vec::as_slice));
+        let tables = Tables::of(first.map_or(&[], Vec::as_slice), &[]);
         self.tell_of(&tables);
         Reply::Connect(&self.device.descriptors().device).write(0, &mut self.out);
         self.say("plugged in");
@@ -301,16 +339,16 @@ impl Port {
             // even if that is plugged in already.
             _ if !self.told => {}
             Request::Reset => {
-                (self.configuration, self.asked) = (0, false);
+                self.forget(0);
                 self.device.reset();
             }
             Request::SetConfiguration(value) => {
                 let configuration = self.device.descriptors().configuration(value);
                 let taken = value == 0 || configuration.is_some();
                 if taken {
-                    let tables = Tables::of(configuration.unwrap_or_default());
+                    let tables = Tables::of(configuration.unwrap_or_default(), &[]);
                     self.tell_of(&tables);
-                    (self.configuration, self.asked) = (value, false);
+                    self.forget(value);
                     self.say(&format!("configuration {value}"));
                 }
                 Reply::Configuration { taken, value: self.configuration }.write(number, &mut self.out);
@@ -318,12 +356,20 @@ impl Port {
             Request::GetConfiguration => {
                 Reply::Configuration { taken: true, value: self.configuration }.write(number, &mut self.out);
             }
-            // No device here has more than one setting of an interface.
             Request::SetSetting { interface, setting } => {
-                Reply::Setting { taken: setting == 0, interface, setting: 0 }.write(number, &mut self.out);
+                let taken = self.has_setting(interface, setting);
+                if taken {
+                    self.settings.retain(|(other, _)| *other != interface);
+                    self.settings.push((interface, setting));
+                    let configuration = self.device.descriptors().configuration(self.configuration);
+                    let tables = Tables::of(configuration.unwrap_or_default(), &self.settings);
+                    self.tell_of(&tables);
+                    self.say(&format!("setting {setting} of interface {interface}"));
+                }
+                Reply::Setting { taken, interface, setting: self.setting(interface) }.write(number, &mut self.out);
             }
             Request::GetSetting(interface) => {
-                Reply::Setting { taken: true, interface, setting: 0 }.write(number, &mut self.out);
+                Reply::Setting { taken: true, interface, setting: self.setting(interface) }.write(number, &mut self.out);
             }
             Request::AskForReports(endpoint) => {
                 if endpoint == REPORTS {
@@ -342,15 +388,69 @@ impl Port {
                     said.push(format!("refused: request {request_type:02x} {request:02x}, value {value:04x}, index {index:04x}"));
                 }
                 said.iter().for_each(|line| self.say(line));
-                Reply::Control(setup, &answer).write(number, &mut self.out);
+                if answer == Answer::Nothing {
+                    self.waiting.push(Waiting { number, what: Request::Control(setup, data) });
+                } else {
+                    Reply::Control(setup, &answer).write(number, &mut self.out);
+                }
             }
-            Request::Cancel => {}
+            Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request }),
+            Request::Cancel => {
+                // The answer may have crossed it.
+                if let Some(index) = self.waiting.iter().position(|waiting| waiting.number == number) {
+                    self.call_off(index);
+                }
+            }
         }
         Ok(())
     }
 
-    /// Sends the reports whose time has come.
+    /// The setting an interface is in.
+    fn setting(&self, interface: u8) -> u8 {
+        self.settings.iter().find(|(other, _)| *other == interface).map_or(0, |(_, setting)| *setting)
+    }
+
+    fn has_setting(&self, interface: u8, setting: u8) -> bool {
+        let configuration = self.device.descriptors().configuration(self.configuration).unwrap_or_default();
+        Tables::of(configuration, &[(interface, setting)]).interfaces.iter().any(|known| known[0] == interface)
+    }
+
+    /// The machine has waited long enough for the answer to this request.
+    fn call_off(&mut self, index: usize) {
+        let Waiting { number, what } = self.waiting.remove(index);
+        let nothing = Answer::Nothing;
+        let line = match what {
+            Request::Control(setup, _) => {
+                Reply::Control(setup, &nothing).write(number, &mut self.out);
+                format!("called off: request {:02x} {:02x}", setup.request_type, setup.request)
+            }
+            Request::Bulk { endpoint, length, .. } => {
+                Reply::Bulk(endpoint, 0, &nothing).write(number, &mut self.out);
+                format!("called off: {length} bytes, endpoint {endpoint:02x}")
+            }
+            _ => return,
+        };
+        self.say(&line);
+    }
+
+    /// Asks the device once more for what it has not answered yet.
+    fn go_on(&mut self) {
+        let Self { waiting, device, out, .. } = self;
+        waiting.retain(|Waiting { number, what }| {
+            let Request::Bulk { endpoint, length, data } = what else {
+                return true;
+            };
+            let answer = if endpoint & 0x80 == 0 { device.take(*endpoint, data) } else { device.give(*endpoint, *length) };
+            if answer != Answer::Nothing {
+                Reply::Bulk(*endpoint, *length, &answer).write(*number, out);
+            }
+            answer == Answer::Nothing
+        });
+    }
+
+    /// Sends the reports whose time has come, and what the device has an answer for now.
     fn poll(&mut self, now: Instant) {
+        self.go_on();
         while self.asked
             && let Some(report) = self.device.report(now)
         {
@@ -753,9 +853,9 @@ mod tests {
         assert!(port("touchpad").bytes_in(&hello(0xFF & !(1 << 5))).is_err());
         assert!(port("touchpad").bytes_in(&packet(0, 0, false, &[b'Q'; 64])).is_err());
         for wrong in [
-            // A bulk transfer, a packet of a kind that is not known, a
-            // configuration without its number, a packet of 2 GiB, a refusal.
-            packet(101, 1, true, &[1, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+            // A bulk transfer without its length, a packet of a kind that is not known,
+            // a configuration without its number, a packet of 2 GiB, a refusal.
+            packet(101, 1, true, &[1, 0, 0, 0]),
             packet(77, 1, true, &[]),
             packet(6, 1, true, &[]),
             [&6u32.to_le_bytes()[..], &0x8000_0000u32.to_le_bytes(), &[0; 8]].concat(),
@@ -763,6 +863,63 @@ mod tests {
         ] {
             assert!(known("touchpad").bytes_in(&wrong).is_err(), "{wrong:?}");
         }
+    }
+
+    /// A bulk transfer: up to so many bytes from the device, or these for it.
+    fn bulk(number: u64, endpoint: u8, length: u32, data: &[u8]) -> Vec<u8> {
+        let [l0, l1, l2, l3] = length.to_le_bytes();
+        packet(101, number, true, &[&[endpoint, 0, l0, l1, 0, 0, 0, 0, l2, l3][..], data].concat())
+    }
+
+    #[test]
+    fn bytes_go_to_a_device_and_come_back() {
+        let mut port = known("echo");
+        answers(&mut port, &packet(6, 1, true, &[1]));
+        let now = Instant::now();
+        // It is asked before it has anything, and answers when it has.
+        assert_eq!(answers(&mut port, &bulk(2, 0x82, 64, &[])), []);
+        port.poll(now);
+        assert_eq!(answers(&mut port, &bulk(3, 0x02, 3, &[7, 8, 9])), []);
+        port.poll(now);
+        port.poll(now);
+        assert_eq!(
+            answers(&mut port, &[]),
+            [(101, 3, vec![0x02, 0, 3, 0, 0, 0, 0, 0, 0, 0]), (101, 2, vec![0x82, 0, 3, 0, 0, 0, 0, 0, 0, 0, 7, 8, 9])]
+        );
+        // One that is not waited for any longer, and is not answered twice.
+        answers(&mut port, &bulk(4, 0x82, 64, &[]));
+        port.poll(now);
+        assert_eq!(answers(&mut port, &packet(21, 4, true, &[])), [(101, 4, vec![0x82, 1, 0, 0, 0, 0, 0, 0, 0, 0])]);
+        assert_eq!(answers(&mut port, &packet(21, 4, true, &[])), []);
+        assert_eq!(port.said.last().unwrap(), "echo: called off: 64 bytes, endpoint 82");
+        // What waits when the device is pulled out is forgotten.
+        answers(&mut port, &bulk(5, 0x82, 64, &[]));
+        port.order(&words("plug silent")).unwrap();
+        answers(&mut port, &gone());
+        assert!(port.waiting.is_empty());
+        answers(&mut port, &control(6, 0xC1, 1, 0, 4, &[]));
+        assert_eq!(answers(&mut port, &packet(21, 6, true, &[]))[0].2[..4], [0x80, 1, 0xC1, 1]);
+        port.order(&words("plug stalls")).unwrap();
+        answers(&mut port, &[gone(), bulk(7, 0x02, 1, &[1])].concat());
+        port.poll(now);
+        assert_eq!(answers(&mut port, &[]), [(101, 7, vec![0x02, 4, 0, 0, 0, 0, 0, 0, 0, 0])]);
+    }
+
+    #[test]
+    fn an_interface_goes_into_the_settings_it_has() {
+        let mut port = known("echo");
+        // Not without a configuration.
+        assert_eq!(answers(&mut port, &packet(9, 1, true, &[0, 1])), [(11, 1, vec![4, 0, 0])]);
+        answers(&mut port, &packet(6, 2, true, &[1]));
+        let told = answers(&mut port, &packet(9, 3, true, &[0, 1]));
+        assert_eq!(told.iter().map(|packet| packet.0).collect::<Vec<_>>(), [5, 4, 11]);
+        // The packets are smaller there.
+        assert_eq!((told[0].2[96 + 4], &told[2].2[..]), (32, &[0, 0, 1][..]));
+        assert_eq!(answers(&mut port, &packet(10, 4, true, &[0])), [(11, 4, vec![0, 0, 1])]);
+        assert_eq!(answers(&mut port, &packet(9, 5, true, &[0, 2])), [(11, 5, vec![4, 0, 1])]);
+        assert_eq!(answers(&mut port, &packet(9, 6, true, &[7, 0])), [(11, 6, vec![4, 7, 0])]);
+        answers(&mut port, &packet(6, 7, true, &[1]));
+        assert_eq!(answers(&mut port, &packet(10, 8, true, &[0])), [(11, 8, vec![0, 0, 0])]);
     }
 
     #[test]

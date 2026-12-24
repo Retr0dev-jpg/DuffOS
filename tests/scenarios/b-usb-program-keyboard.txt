@@ -1,0 +1,36 @@
+# A device with two halves: one is a keyboard, which the system uses, and the other is there for
+# programs. The system has given the device its configuration already, and both do their work at
+# the same time.
+option features test-mirror,crash-test,start-windows
+option usb-lab echo with-keyboard
+wait-serial "[  OK  ] Detected USB device on port 5: Lab Echo [1209:0004], full-speed, input device (and 1 interface without a driver)" 120
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash usb"
+wait-serial "shell| Device 1, interface 0: \"Lab Echo\" [1209:0004], vendor-specific function, full-speed, port 5: free" 20
+wait-serial "shell| Device 1, interface 1: \"Lab Echo\" [1209:0004], input device, full-speed, port 5: the system's input device" 20
+wait-serial "shell? /> " 20
+usb-lab type "crash usb echo 1 100000"
+usb-lab key ret
+wait-serial "shell| 100000 bytes came back in each of 2 settings, and so did the request." 60
+wait-serial "shell? /> " 20
+line "crash usb wait 1"
+wait-serial "uses interface 0 of the USB device on port 5" 20
+sleep 1
+# The keys of the device itself end the wait for its other half.
+usb-lab key ctrl-c
+wait-serial "shell| the program is being ended, after {n} s." 20
+wait-serial "shell? /> " 20
+usb-lab type "crash usb echo 1 100"
+usb-lab key ret
+wait-serial "shell| 100 bytes came back in each of 2 settings, and so did the request." 60
+wait-serial "shell? /> " 20
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Echo [1209:0004], input device (and 1 interface without a driver)" 20
+
+line "shutdown"
+wait-exit 60
+reject-serial "WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

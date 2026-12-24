@@ -6,7 +6,9 @@
 //!                               the runner plays, at full speed: nkro-keyboard, with a
 //!                               bit for every key and keys for the volume, but
 //!                               without the boot protocol; touchpad, one for five
-//!                               fingers and 105 by 65 mm large; or liar, which is not
+//!                               fingers and 105 by 65 mm large; echo, which no driver
+//!                               of the system wants, and which gives a program back what
+//!                               it gets; or liar, which is not
 //!                               as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
@@ -20,6 +22,12 @@
 //!                               was not told anything
 //! usb-lab plug <lie>            the same for the liar, as another device each time.
 //!                               The names are at the top of `usblab/liar.rs`
+//! usb-lab plug [silent | stalls | full | many | with-keyboard]
+//!                               the same for the echo, which behaves as it is told
+//!                               here (`usblab/echo.rs`). The words can also stand
+//!                               behind its name in `option usb-lab`
+//! usb-lab ring                  ring the bell of the echo: its interrupt endpoint says
+//!                               how often that was done
 //! usb-lab key <name>            press a key of the keyboard, by the names of the step
 //!                               `key` (it has no number pad), and by volumeup,
 //!                               volumedown, audiomute, audioplay, audiostop,
@@ -54,8 +62,9 @@
 //!
 //! The lab says, with the name of the device in front: `plugged in`, `unplugged`,
 //! `configuration <n>` and `its reports are wanted`, which the firmware makes it
-//! say as well; `refused: ...` for a request it does not know; `lights: ...` for
-//! those of the keyboard; and what the touchpad is told to be.
+//! say as well; `setting <n> of interface <n>`; `refused: ...` for a request it does not
+//! know; `called off: ...` for one that the machine does not wait for any more; `lights: ...`
+//! for those of the keyboard; and what the touchpad is told to be.
 
 use std::time::Duration;
 
@@ -202,6 +211,8 @@ mod tests {
             "option usb-lab touchpad\nusb-lab touch 40,20 to 40,40 and 60,20 to 60,40 in 300 pressed\n",
             "option usb-lab liar\nusb-lab plug length-zero\nusb-lab unplug\n",
             "option usb-lab liar length-zero\n",
+            "option usb-lab echo\nusb-lab ring\nusb-lab plug full\n",
+            "option usb-lab echo with-keyboard\nusb-lab type \"a\"\nusb-lab plug\n",
             "option usb-lab liar\noption usb keyboard mouse\n",
         ] {
             assert!(parse(right).is_ok(), "{right:?}");
@@ -227,6 +238,8 @@ mod tests {
             "option usb-lab printer\n",
             "option usb-lab touchpad large\n",
             "option usb-lab liar the-truth\n",
+            "option usb-lab echo loud\n",
+            "option usb-lab echo\nusb-lab key a\n",
             "option usb-lab touchpad\noption usb-lab liar\n",
             // Three devices, and this would be the fourth.
             "option usb-lab liar\noption usb keyboard mouse tablet\n",

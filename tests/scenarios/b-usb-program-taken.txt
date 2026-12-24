@@ -1,0 +1,102 @@
+# An interface of a device belongs to one program at a time, and is free again whatever
+# becomes of that program: it gives it back, it ends without doing so, it is ended in the
+# middle of a call. And whoever waits for a device goes on when that is pulled out, when the
+# user wants the program to stop, and when the computer shuts down.
+option features test-mirror,crash-test,start-windows
+option usb-lab echo
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo [1209:0004], full-speed, vendor-specific function" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash usb hold 1"
+wait-serial "shell| It is this program's until it ends." 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app"
+wait-aside "desktop| focus 3" 20
+wait-serial "shell? /> " 20
+wait-serial "shell? /> " 20
+line "crash usb"
+wait-serial "vendor-specific function, full-speed, port 5: used by Command Prompt" 20
+wait-serial "shell? /> " 20
+line "crash usb echo 1 10"
+wait-serial "shell| crash usb: it is in use" 20
+wait-serial "shell? /> " 20
+# The first one ends, and has never given it back.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key alt-f4
+wait-serial "has given back interface 0 of the USB device on port 5 (0 bytes sent, 0 received)" 20
+wait-serial "; it ended with code 0; " 20
+wait-serial "desktop| focus 3" 10
+line "crash usb echo 1 100"
+wait-serial "shell| 100 bytes came back in each of 2 settings, and so did the request." 20
+wait-serial "shell? /> " 20
+
+# Pulled out while somebody waits for it, for as long as it takes.
+line "crash usb wait 1"
+wait-serial "shell| Waiting for the device." 20
+wait-serial "Command Prompt (program {n:second}) uses interface 0 of the USB device on port 5" 20
+sleep 1
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed while in use: Lab Echo [1209:0004], Command Prompt (program {n:second})" 20
+wait-serial "shell| the device is no longer connected, after {n} s." 20
+wait-serial "shell? /> " 20
+line "crash usb"
+wait-serial "shell? /> " 20
+reject-serial "port 5: used by Command Prompt\nshell? /> crash usb\nshell| Device"
+
+# The next one is another device, with a number of its own.
+usb-lab plug
+wait-serial "[ INFO ] USB device on port 5 is not used: Lab Echo [1209:0004], full-speed, vendor-specific function" 20
+line "crash usb echo 2 10"
+wait-serial "shell| 10 bytes came back in each of 2 settings, and so did the request." 20
+wait-serial "shell? /> " 20
+
+# The user has had enough.
+line "crash usb wait 2"
+wait-serial "uses interface 0 of the USB device on port 5" 20
+sleep 1
+key ctrl-c
+wait-serial "shell| the program is being ended, after {n} s." 20
+wait-serial "shell? /> " 20
+wait-usb "echo: called off: 512 bytes, endpoint 82"
+
+# The program is ended from outside while it waits.
+line "crash detached /System/Apps/prompt.app"
+wait-aside "desktop| focus 4" 20
+wait-serial "shell? /> " 20
+line "crash usb wait 2"
+wait-serial "uses interface 0 of the USB device on port 5" 20
+sleep 1
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: " 20
+key down
+key down
+wait-serial "; on Command Prompt (window 4); keyboard on List" 10
+key delete
+wait-serial "at the request of the user" 20
+wait-serial "has given back interface 0 of the USB device on port 5 (0 bytes sent, 0 received)" 20
+wait-usb "echo: called off: 512 bytes, endpoint 82"
+key alt-f4
+wait-serial "desktop| window 5 closed" 10
+wait-serial "desktop| focus 3" 10
+line "crash usb echo 2 10"
+wait-serial "shell| 10 bytes came back in each of 2 settings, and so did the request." 20
+wait-serial "shell? /> " 20
+
+# And the computer shuts down in the middle of it.
+line "crash detached /System/Apps/prompt.app"
+wait-aside "desktop| focus 6" 20
+wait-serial "shell? /> " 20
+line "crash usb wait 2"
+wait-serial "uses interface 0 of the USB device on port 5" 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+line "shutdown"
+wait-serial "has given back interface 0 of the USB device on port 5 (0 bytes sent, 0 received)" 20
+wait-exit 60
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+reject-serial "WRONG"
+reject-serial "did not end"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
