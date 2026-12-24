@@ -103,6 +103,32 @@ pub enum WindowEvent {
     /// Another thread of the program has something to say to the one that
     /// looks after the window (`Poster::post` of the SDK): this value.
     Posted(u64),
+    /// A key for music was pressed, whatever window had the focus. The program
+    /// that played something last is told, whether it does so now or not.
+    Media(Media),
+}
+
+/// What the keys for music ask for. Keyboards have one for the first two.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Media {
+    /// Stop for a while, or go on.
+    PlayPause,
+    Next,
+    Previous,
+    Stop,
+}
+
+impl Media {
+    /// All of them, in the order of their numbers, which begin with 1.
+    const ALL: [Self; 4] = [Self::PlayPause, Self::Next, Self::Previous, Self::Stop];
+
+    fn number(self) -> u32 {
+        self as u32 + 1
+    }
+
+    fn from_number(number: u32) -> Option<Self> {
+        Self::ALL.get(number.checked_sub(1)? as usize).copied()
+    }
 }
 
 /// The shape of the pointer over a client area.
@@ -160,6 +186,7 @@ const KIND_AGAIN: u32 = 16;
 // The numbers after these are given out in the crate `duffos-abi`.
 const KIND_APPEARANCE: u32 = event::APPEARANCE;
 const KIND_POSTED: u32 = event::POSTED;
+const KIND_MEDIA: u32 = event::MEDIA;
 
 // A key is written as its group in the highest byte and a number in the
 // rest: a character, a function key, or one of the named keys.
@@ -350,6 +377,7 @@ impl WindowEvent {
             WindowEvent::Posted(value) => {
                 [KIND_POSTED, value as u32, 0, 0, 0, (value >> 32) as u32]
             }
+            WindowEvent::Media(media) => [KIND_MEDIA, media.number(), 0, 0, 0, 0],
         }
     }
 
@@ -413,6 +441,7 @@ impl WindowEvent {
             KIND_AGAIN => WindowEvent::Again,
             KIND_APPEARANCE => WindowEvent::Appearance,
             KIND_POSTED => WindowEvent::Posted(u64::from(last) << 32 | u64::from(first)),
+            KIND_MEDIA => WindowEvent::Media(Media::from_number(first)?),
             _ => return None,
         })
     }
@@ -543,6 +572,10 @@ mod tests {
             WindowEvent::Appearance,
             WindowEvent::Posted(0),
             WindowEvent::Posted(u64::MAX - 5),
+            WindowEvent::Media(Media::PlayPause),
+            WindowEvent::Media(Media::Next),
+            WindowEvent::Media(Media::Previous),
+            WindowEvent::Media(Media::Stop),
         ];
         for named in NAMED_KEYS {
             events.push(key(named, None, true, none));
@@ -638,6 +671,8 @@ mod tests {
         );
         assert_eq!(WindowEvent::Appearance.to_record(), [17, 0, 0, 0, 0, 0]);
         assert_eq!(WindowEvent::Posted(0x1_0000_0002).to_record(), [18, 2, 0, 0, 0, 1]);
+        assert_eq!(WindowEvent::Media(Media::Stop).to_record(), [19, 4, 0, 0, 0, 0]);
+        assert_eq!([0, 5].map(|number| WindowEvent::from_record(&[19, number, 0, 0, 0, 0])), [None; 2]);
     }
 
     #[test]

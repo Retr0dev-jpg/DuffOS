@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_gfx::inbox::Queue;
-pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
+pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
 use duffos_kcore::settings::{Accent, Theme};
 use duffos_lang::tr_name;

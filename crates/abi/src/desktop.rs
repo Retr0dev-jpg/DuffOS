@@ -142,8 +142,9 @@ pub mod event {
     /// [`crate::call::WINDOW_POST`], its lower half in the second of the six
     /// numbers and its upper half in the last.
     pub const POSTED: u32 = 18;
-    /// The user pressed a key for the program that plays something: play or
-    /// pause, the next one, the one before, stop.
+    /// The user pressed a key for the program that plays something. The second
+    /// number says which: 1 for play and pause, 2 for the next one, 3 for the one
+    /// before, 4 for stop.
     pub const MEDIA: u32 = 19;
 }
 

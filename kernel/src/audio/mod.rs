@@ -48,7 +48,7 @@ use duffos_audio::tone::{Note, Shape, Side};
 use duffos_audio::{RATE, level};
 
 pub use self::output::{Device, Fault, Output};
-pub use self::stream::{Stream, all, close, close_all, find, open, play_notes};
+pub use self::stream::{Stream, all, close, close_all, find, open, play_notes, players};
 use crate::drivers::hda;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{Mutex, Signal};

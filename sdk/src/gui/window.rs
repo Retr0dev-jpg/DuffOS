@@ -61,7 +61,7 @@ use duffos_gfx::icons::Icon;
 use duffos_gfx::menu::{self, MenuItem};
 use duffos_gfx::painter::Painter;
 use duffos_gfx::window::RECORD_BYTES;
-pub use duffos_gfx::window::{Cursor, MouseButton, WindowEvent};
+pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 
 use crate::drag::{Carried, Effect};
 use crate::{appearance, clipboard, fs, sys};

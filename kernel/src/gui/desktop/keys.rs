@@ -7,9 +7,9 @@ use duffos_kcore::keyboard::{Key, KeyEvent, Modifiers};
 use super::Desktop;
 use super::menus::DO_TASK_MANAGER;
 use crate::acpi::devices;
-use crate::gui::window::WindowEvent;
+use crate::gui::window::{Media, WindowEvent};
 use crate::input::Control;
-use crate::settings;
+use crate::{apps, audio, settings};
 
 impl Desktop {
     /// A key that is there for the whole computer, whatever window has the
@@ -24,7 +24,22 @@ impl Desktop {
             Control::Mute => self.sound_by_key(|sound, _| sound.muted = !sound.muted),
             Control::BrightnessUp => devices::brightness_key(true),
             Control::BrightnessDown => devices::brightness_key(false),
+            Control::PlayPause => self.tell_player(Media::PlayPause),
+            Control::Next => self.tell_player(Media::Next),
+            Control::Previous => self.tell_player(Media::Previous),
+            Control::Stop => self.tell_player(Media::Stop),
             _ => {}
+        }
+    }
+
+    /// A key for music goes to the program that played something last. One
+    /// without a window has nobody who could hear it, and the one before it is
+    /// told; without any nothing happens.
+    fn tell_player(&self, media: Media) {
+        let played = audio::players().into_iter().filter_map(apps::window_of);
+        if let Some(index) = played.filter_map(|id| self.index_of(id)).next() {
+            mirror!("window {} is told: {media:?}", self.windows[index].id());
+            self.windows[index].window.send(WindowEvent::Media(media));
         }
     }
 

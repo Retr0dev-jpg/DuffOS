@@ -32,6 +32,9 @@ pub struct Stream {
     pub(super) sound: SpinLock<Sound>,
     /// 0 to 100.
     level: AtomicU8,
+    /// When it was opened or went on last, as a number that grows with each time that
+    /// happens to one of them.
+    turn: AtomicU64,
     /// The program has closed it, or is over: it goes when it has been played. Set with
     /// the lock of the queue held.
     is_closed: AtomicBool,
@@ -49,6 +52,7 @@ struct List {
 
 static STREAMS: SpinLock<List> = SpinLock::new("sound-streams", List { streams: Vec::new(), changes: 0 });
 static NEXT_NUMBER: AtomicU64 = AtomicU64::new(1);
+static NEXT_TURN: AtomicU64 = AtomicU64::new(1);
 
 impl Stream {
     /// That of a program, or one of the system itself.
@@ -59,6 +63,7 @@ impl Stream {
             name: String::from(process.map_or("DuffOS", Process::name)),
             sound: SpinLock::new("sound-stream", sound),
             level: AtomicU8::new(100),
+            turn: AtomicU64::new(NEXT_TURN.fetch_add(1, Ordering::Relaxed)),
             is_closed: AtomicBool::new(false),
             writers: WaitList::new(),
             listeners: WaitList::new(),
@@ -88,6 +93,7 @@ impl Stream {
     }
 
     pub fn go_on(&self) {
+        self.turn.store(NEXT_TURN.fetch_add(1, Ordering::Relaxed), Ordering::Relaxed);
         self.sound.lock().go_on();
     }
 
@@ -233,6 +239,15 @@ pub fn close_all(process: &Process, has_left: bool) -> usize {
 /// All streams, for a list. Those that are closed and still play are among them.
 pub fn all() -> Vec<Arc<Stream>> {
     STREAMS.lock().streams.clone()
+}
+
+/// The programs that have a sound open, stopped or not: first the one that has begun or
+/// gone on last.
+pub fn players() -> Vec<u32> {
+    let mut streams = all();
+    streams.retain(|stream| !stream.is_closed.load(Ordering::Acquire));
+    streams.sort_unstable_by_key(|stream| core::cmp::Reverse(stream.turn.load(Ordering::Relaxed)));
+    streams.iter().map(|stream| stream.program).collect()
 }
 
 pub(super) fn is_none_open() -> bool {
