@@ -141,7 +141,7 @@ impl<D: BlockDevice> Duff<D> {
             read_only: None,
             frozen: false,
             replayed: opened.replayed,
-            superblock_waits: damaged.map(|number| (number, superblock.encode(number))),
+            superblock_waits: damaged,
             superblock_restored: false,
             attic_waits: true,
             last_file: None,
@@ -732,8 +732,9 @@ impl<D: BlockDevice> Duff<D> {
 }
 
 /// Reads the superblock, or its copy where the first one is damaged. Also
-/// returns the number of the one that is to be written anew.
-fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<u32>), FsError> {
+/// returns the number of the one that is to be written anew, and what has to be
+/// there: all that the other one has, also what this driver does not know of.
+fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<(u32, Box<Block>)>), FsError> {
     let room = device.sector_count() / BLOCK_SECTORS;
     // The least a volume has: its fixed blocks, the log, one block of each map
     // and of nodes, and the block of the attic.
@@ -748,9 +749,11 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
         Ok(superblock) => {
             let last = superblock.layout.blocks - 1;
             // If the disk cannot read the copy there is nothing to be done.
-            let is_damaged = device.read(last as u64 * BLOCK_SECTORS, &mut block[..]).is_ok()
-                && Superblock::parse(&block, last, room).as_ref() != Ok(&superblock);
-            return Ok((superblock, is_damaged.then_some(last)));
+            let mut copy = empty_block();
+            let is_damaged = device.read(last as u64 * BLOCK_SECTORS, &mut copy[..]).is_ok()
+                && Superblock::parse(&copy, last, room).as_ref() != Ok(&superblock);
+            VolumeId(superblock.id).seal(last, &mut block[..]);
+            return Ok((superblock, is_damaged.then_some((last, block))));
         }
     }
     // Something else may have been put here since.
@@ -763,7 +766,8 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
     if copy.layout.blocks - 1 != last {
         return Err(FsError::Corrupt("superblock"));
     }
-    Ok((copy, Some(SUPERBLOCK)))
+    VolumeId(copy.id).seal(SUPERBLOCK, &mut block[..]);
+    Ok((copy, Some((SUPERBLOCK, block))))
 }
 
 /// Checks a name for something new.

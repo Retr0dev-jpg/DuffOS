@@ -283,22 +283,30 @@ fn record_at<D: BlockDevice>(store: &mut Store<D>, epoch: u64, sequence: u32, us
     Ok(Found::Record { images, blocks: head.lengths.blocks() })
 }
 
-/// The highest epoch of all records whose head is in the log. A record is only
-/// written when the header of its epoch has arrived, so that epoch has begun
-/// even if its header is lost.
-fn epoch_of_log<D: BlockDevice>(store: &mut Store<D>) -> u64 {
-    let mut highest = 0;
+/// The highest epoch of all records whose head is in the log, and whether all of
+/// the log could be read. A record is only written when the header of its epoch
+/// has arrived, so that epoch has begun even if its header is lost.
+fn epoch_of_log<D: BlockDevice>(store: &mut Store<D>) -> (u64, bool) {
+    let (mut highest, mut is_all) = (0, true);
     let mut block = empty_block();
     for used in 0..store.layout.log_blocks {
-        if store.read_blocks(store.layout.log + used, &mut block[..]).is_err() || !block[4..].starts_with(MARK) {
+        if store.read_blocks(store.layout.log + used, &mut block[..]).is_err() {
+            is_all = false;
+            continue;
+        }
+        if !block[4..].starts_with(MARK) {
             continue;
         }
         let (epoch, sequence) = (u64_at(&block[..], 8), u32_at(&block[..], 16));
-        if epoch > highest && matches!(head_at(store, epoch, sequence, used), Ok(Some(_))) {
-            highest = epoch;
+        if epoch > highest {
+            match head_at(store, epoch, sequence, used) {
+                Ok(Some(_)) => highest = epoch,
+                Ok(None) => {}
+                Err(_) => is_all = false,
+            }
         }
     }
-    highest
+    (highest, is_all)
 }
 
 /// Finds out which epoch counts and what is in the log. The blocks of all
@@ -325,17 +333,22 @@ pub fn open<D: BlockDevice>(store: &mut Store<D>) -> Result<Opened, FsError> {
         // Whether the volume needs a check was only said there.
         (None, None) => Header { epoch: 0, flags: NEEDS_CHECK, last_check: 0 },
     };
+    let mut is_certain = true;
     if is_missing.contains(&true) {
         // The header that is missing may be the one that counted.
-        header.epoch = header.epoch.max(epoch_of_log(store));
+        let (epoch, is_all) = epoch_of_log(store);
+        (header.epoch, is_certain) = (header.epoch.max(epoch), is_all);
     }
     // The next header goes to one of the two places and the one after it to the
     // other.
     let next = Header::place(header.epoch.wrapping_add(1));
+    // Where the disk cannot read a part of the log there may be records of the
+    // epoch whose header is missing, and some day it can read them again. That
+    // epoch is at most the one after this. The second header leaves it behind.
     let headers_wait = match is_missing {
         [false, false] => 0,
-        [true, false] if next == 1 => 1,
-        [false, true] if next == 2 => 1,
+        [true, false] if next == 1 && is_certain => 1,
+        [false, true] if next == 2 && is_certain => 1,
         _ => 2,
     };
 

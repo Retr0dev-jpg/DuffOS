@@ -139,6 +139,13 @@ impl Layout {
         self.node_table..self.data
     }
 
+    /// The nodes that are in one of these blocks: eight, but in the last one
+    /// there may be fewer.
+    pub fn nodes_in(&self, block: u32) -> Range<u32> {
+        let first = (block - self.node_table) * NODES_IN_BLOCK;
+        first..first.saturating_add(NODES_IN_BLOCK).min(self.nodes)
+    }
+
     /// The block a node is in, and where it begins there.
     pub fn node_place(&self, node: u32) -> (u32, usize) {
         (self.node_table + node / NODES_IN_BLOCK, (node % NODES_IN_BLOCK) as usize * NODE_BYTES)
@@ -344,7 +351,19 @@ mod tests {
             assert!(layout.is_data(layout.data, 1) && !layout.is_data(layout.data - 1, 2));
             assert!(layout.is_data(layout.blocks - 2, 1) && !layout.is_data(layout.blocks - 2, 2));
             assert!(!layout.is_data(layout.data, 0) && !layout.is_data(u32::MAX, u32::MAX));
+            assert_eq!(layout.nodes_in(layout.node_table), 0..8);
+            assert_eq!(layout.nodes_in(layout.data - 1), (layout.nodes - 1) / 8 * 8..layout.nodes);
         }
+    }
+
+    /// A table can be made with any number of nodes. The last one of all must not
+    /// lead behind the end of 32 bits.
+    #[test]
+    fn a_table_with_as_many_nodes_as_can_be_numbered() {
+        let layout = Layout::with(u32::MAX, 8192, u32::MAX);
+        assert!(layout.data < layout.blocks);
+        assert_eq!(layout.nodes_in(layout.data - 1), u32::MAX - 7..u32::MAX);
+        assert_eq!(layout.node_place(u32::MAX - 1).0, layout.data - 1);
     }
 
     #[test]

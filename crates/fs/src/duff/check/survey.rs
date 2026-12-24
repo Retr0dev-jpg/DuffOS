@@ -13,7 +13,7 @@ use core::cmp::Reverse;
 use super::super::Duff;
 use super::super::folder::{entries, hash, most_blocks};
 use super::super::layout::{
-    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, NODES_IN_BLOCK, ROOT, empty_block,
+    ATTIC, BLOCK_BYTES, Block, FIRST_FREE_NODE, Layout, MAP_BITS, MAP_HEAD, ROOT, empty_block,
 };
 use super::super::maps::{NODES, by_map_block, fill, find};
 use super::super::node::{ALL_RIGHTS, Contents, Found, MAX_NAME_BYTES, Node};
@@ -266,7 +266,8 @@ impl<D: BlockDevice> Duff<D> {
         let mut damaged_map = 0;
         for block in layout.node_blocks() {
             progress.at(block - layout.node_table, layout.node_blocks().len() as u32);
-            let first = (block - layout.node_table) * NODES_IN_BLOCK;
+            let nodes = layout.nodes_in(block);
+            let first = nodes.start;
             // The eight of one block share a byte of the map.
             let map = layout.node_map + first / MAP_BITS;
             let marked = if map == damaged_map {
@@ -284,7 +285,7 @@ impl<D: BlockDevice> Duff<D> {
             if marked == Some(0) && !all {
                 continue;
             }
-            for number in first.max(ROOT)..(first + NODES_IN_BLOCK).min(layout.nodes) {
+            for number in first.max(ROOT)..nodes.end {
                 let is_marked = marked.is_some_and(|marked| marked >> (number - first) & 1 != 0);
                 match self.find_node(&none, number)? {
                     Found::Node(node, wrong) => self.take_in(survey, &node, wrong)?,

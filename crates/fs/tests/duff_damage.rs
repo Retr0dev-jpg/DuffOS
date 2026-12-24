@@ -1355,6 +1355,40 @@ fn a_journal_that_was_read_once_is_enough() {
     }
 }
 
+/// A header is lost, and with it the first record of its epoch. The head of the
+/// second one is in a block that cannot be read now, but can be read later. It
+/// must not follow a record that is written meanwhile.
+#[test]
+fn a_record_that_cannot_be_read_does_not_come_back() {
+    let mut volume = new_volume(2048);
+    volume.create_dir("/folder").unwrap();
+    volume.settle().unwrap();
+    let write = |volume: &mut Duff<Bad>, name: &str| volume.write(name, name.as_bytes(), REPLACE).unwrap();
+    let mut volume = Duff::mount(bad_disk(&unmount(volume), State::default()).0, clock).unwrap();
+    write(&mut volume, "/one");
+    write(&mut volume, "/two");
+    let mut raw = Raw::new(volume.into_device().disk.into_vec());
+    let is_record = |number: &u32| raw.block(*number)[4..8] == *b"DJRC";
+    let heads: Vec<u32> = (3..raw.field(36)).filter(is_record).collect();
+    let epoch = u32_at(raw.block(heads[0]), 8);
+    assert!(heads.len() == 2 && u32_at(raw.block(heads[1]), 8) == epoch);
+    raw.bytes[(1 + epoch as usize % 2) * BLOCK + 100] ^= 1;
+    raw.bytes[heads[0] as usize * BLOCK + 100] ^= 1;
+
+    let (disk, state) = bad_disk(&raw, State { bad: [heads[1]].into(), ..State::default() });
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    assert!(volume.replayed() == 0 && volume.health().read_only.is_none());
+    // As long as the first one was.
+    write(&mut volume, "/one");
+    let tree = driver_tree(&mut volume);
+    assert!(state.borrow().bad.contains(&heads[1]) && !tree.contains_key("/two"));
+    let raw = Raw::new(volume.into_device().disk.into_vec());
+    let mut later = mount(&raw);
+    assert_eq!(later.replayed(), 1);
+    assert!(driver_tree(&mut later) == tree);
+    check_image(&unmount(later).bytes).unwrap();
+}
+
 /// How far it is has to say something while all the nodes are read, which is
 /// what takes long on a large volume.
 #[test]
@@ -1400,7 +1434,17 @@ fn a_superblock_that_is_damaged_later_is_written_anew() {
     let mut volume = mount(&raw);
     assert!(!volume.superblock_restored());
     assert_eq!(checked(&mut volume, true).unwrap().damage, Some("superblock"));
-    assert_eq!(unmount(volume).block(2047)[1000], 1);
+    let right = unmount(volume);
+    assert_eq!(right.block(2047)[1000], 1);
+    // One that is damaged gets them back as well, whoever finds that.
+    for number in [0, 2047] {
+        let mut damaged = right.clone();
+        damage(&mut damaged, Part::Block(number), Blow::Zeros, &mut Rng::new(9));
+        let mut volume = mount(&damaged);
+        assert!(volume.superblock_restored());
+        assert_eq!(checked(&mut volume, false).unwrap().damage, None);
+        assert!(unmount(volume).block(number) == right.block(number));
+    }
 }
 
 #[test]

@@ -368,7 +368,9 @@ impl<D: BlockDevice> Duff<D> {
         let at = (0..WORDS)
             .find_map(|at| Some(word(map, at)).filter(|used| *used != ALL).map(|used| at * 64 + used.trailing_ones()))
             .ok_or(FsError::Corrupt("node map"))?;
-        let node = index * MAP_BITS + at;
+        // More than can be numbered if a map says that nodes behind the last one
+        // are free.
+        let node = (index * MAP_BITS).saturating_add(at);
         if !(FIRST_FREE_NODE..layout.nodes).contains(&node) {
             return Err(FsError::Corrupt("node map"));
         }
