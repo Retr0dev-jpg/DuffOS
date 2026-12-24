@@ -1,0 +1,326 @@
+//! The player itself: the list, the song that is heard, and what to do next.
+//!
+//! It is told what the user wants, and [`Player::work`] does a little of what there is to do
+//! each time. All of that is for a thread that has nothing else on its mind, because opening
+//! a file takes as long as the disk does. What a window shows of it is [`Player::shown`].
+//!
+//! A song that the user asked for and that cannot be played is where it ends: he is told why,
+//! and not given another one in its place. One that would only have followed is passed
+//! over.
+
+use alloc::boxed::Box;
+use alloc::collections::VecDeque;
+use alloc::string::String;
+
+use duffos_media::{Info, MediaError, Source};
+
+use crate::deck::{Deck, Sink, Step, Trouble};
+use crate::list::{List, Repeat};
+
+/// The disk, and what goes wrong there.
+pub trait Files {
+    type Why: Clone;
+
+    /// Opens a song. `Err(None)` if that was called off, because the user wants something
+    /// else by now.
+    fn open(&mut self, path: &str) -> Result<Box<dyn Source>, Option<Self::Why>>;
+
+    /// Why the song that is read could not be read any further.
+    fn why(&mut self, error: MediaError) -> Self::Why;
+}
+
+/// Whether something is heard.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Now {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+/// What went wrong last: with this file, or with the sound as a whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wrong<W, E> {
+    File { path: String, why: W },
+    Sound(E),
+}
+
+/// What there is to be seen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown<W, E> {
+    pub now: Now,
+    /// The song that is heard, or was, or could not be, and what is known about it.
+    pub path: Option<String>,
+    pub info: Option<Info>,
+    /// Where it is.
+    pub ms: u64,
+    pub wrong: Option<Wrong<W, E>>,
+}
+
+impl<W, E> Default for Shown<W, E> {
+    /// Nothing was played yet.
+    fn default() -> Self {
+        Self { now: Now::Stopped, path: None, info: None, ms: 0, wrong: None }
+    }
+}
+
+impl<W: PartialEq, E: PartialEq> Shown<W, E> {
+    /// Whether nothing is different but where the song is.
+    pub fn is_same_but_time(&self, other: &Self) -> bool {
+        self.now == other.now && self.path == other.path && self.info == other.info && self.wrong == other.wrong
+    }
+}
+
+/// A song on its way to the ear.
+struct Song {
+    number: u64,
+    path: String,
+    info: Info,
+}
+
+pub struct Player<S: Sink, F: Files> {
+    deck: Deck<S>,
+    files: F,
+    list: List,
+    /// The one that is heard, and the one behind it if that is being read already.
+    songs: VecDeque<Song>,
+    /// How many songs there were.
+    count: u64,
+    now: Now,
+    /// The file that is read to its end, or could not be read, as long as nothing is found
+    /// that comes behind it.
+    behind: Option<String>,
+    wrong: Option<Wrong<F::Why, S::Error>>,
+}
+
+impl<S: Sink, F: Files> Player<S, F>
+where
+    S::Error: Clone,
+{
+    pub fn new(sink: S, files: F) -> Self {
+        Self {
+            deck: Deck::new(sink),
+            files,
+            list: List::default(),
+            songs: VecDeque::new(),
+            count: 0,
+            now: Now::Stopped,
+            behind: None,
+            wrong: None,
+        }
+    }
+
+    pub fn sink(&self) -> &S {
+        self.deck.sink()
+    }
+
+    pub fn sink_mut(&mut self) -> &mut S {
+        self.deck.sink_mut()
+    }
+
+    pub fn list(&self) -> &List {
+        &self.list
+    }
+
+    /// Puts other files into the list. What is heard goes on.
+    pub fn set_list(&mut self, paths: impl IntoIterator<Item = String>) {
+        self.list.set(paths);
+    }
+
+    pub fn set_repeat(&mut self, repeat: Repeat) {
+        self.list.repeat = repeat;
+    }
+
+    /// What there is to be seen now.
+    pub fn shown(&mut self) -> Shown<F::Why, S::Error> {
+        let place = self.deck.place().unwrap_or_default();
+        let song = self.songs.front();
+        Shown {
+            now: self.now,
+            path: song.map(|song| song.path.clone()).or(self.list.current().and_then(|at| self.list.path(at)).map(String::from)),
+            info: song.map(|song| song.info.clone()),
+            ms: place.map_or(0, |place| place.ms),
+            wrong: self.wrong.clone(),
+        }
+    }
+
+    // --- What the user wants --------------------------------------------------------------
+
+    /// Plays the file at this place of the list from its beginning.
+    pub fn play(&mut self, at: usize) {
+        self.play_from(at, 0);
+    }
+
+    fn play_from(&mut self, at: usize, ms: u64) {
+        self.wrong = None;
+        self.stop();
+        self.songs.clear();
+        self.list.go_to(at);
+        let Some(source) = self.open(at) else { return };
+        let result = self.deck.play(self.count, source, ms).and_then(|()| Ok(self.deck.go_on()?));
+        match result {
+            Ok(()) => self.now = Now::Playing,
+            Err(trouble) => {
+                self.stop();
+                self.fails(at, trouble);
+            }
+        }
+    }
+
+    /// Stops the song for a while, or lets it go on. One that is over begins again.
+    pub fn toggle(&mut self) {
+        let result = match self.now {
+            Now::Stopped => return self.play(self.list.current().unwrap_or(0)),
+            Now::Playing => self.deck.pause(),
+            Now::Paused => self.deck.go_on(),
+        };
+        self.now = if self.now == Now::Playing { Now::Paused } else { Now::Playing };
+        self.note(result);
+    }
+
+    /// Ends it. The song stays in the window, at its beginning.
+    pub fn stop(&mut self) {
+        self.now = Now::Stopped;
+        self.behind = None;
+        self.songs.truncate(1);
+        let result = self.deck.stop();
+        self.note(result);
+    }
+
+    /// Plays the next one, if there is one.
+    pub fn next(&mut self) {
+        if let Some(at) = self.list.next() {
+            self.play(at);
+        }
+    }
+
+    /// Plays the one before. In front of the first one there is none, and it begins again.
+    pub fn previous(&mut self) {
+        if let Some(at) = self.list.previous().or(self.list.current()) {
+            self.play(at);
+        }
+    }
+
+    /// Goes to a place in the song that is heard. One that waits goes on waiting there, and
+    /// one that is over begins there.
+    pub fn seek(&mut self, ms: u64) {
+        let Some(song) = self.songs.front() else { return };
+        let Some(at) = self.list.find(&song.path) else { return };
+        match self.deck.seek(ms) {
+            Ok(true) => {
+                self.behind = None;
+                self.songs.truncate(1);
+            }
+            // The next one is being read already, or nothing: this one has to be opened again.
+            Ok(false) => {
+                let was_paused = self.now == Now::Paused;
+                self.play_from(at, ms);
+                if was_paused && self.now == Now::Playing {
+                    self.toggle();
+                }
+            }
+            Err(trouble) => self.fails(at, trouble),
+        }
+    }
+
+    // --- What there is to do --------------------------------------------------------------
+
+    /// Does a little. Returns after how many milliseconds there is more to do, `None` if
+    /// there is nothing until the user wants something.
+    pub fn work(&mut self) -> Option<u64> {
+        if let Some(path) = self.behind.take() {
+            self.follow(path);
+            return Some(0);
+        }
+        let step = self.deck.work();
+        self.look_what_is_heard();
+        match step {
+            Ok(Step::On) => {}
+            Ok(Step::Rest(ms)) => return ms,
+            Ok(Step::Read(number)) => self.behind = self.path_of(number),
+            Ok(Step::Failed(number, error)) => {
+                // What was read of it is still heard, and then the next one.
+                self.behind = self.path_of(number);
+                if let Some(at) = self.behind.as_deref().and_then(|path| self.list.find(path)) {
+                    self.fails(at, Trouble::File(error));
+                }
+            }
+            Ok(Step::Over(_)) => self.stop(),
+            Err(error) => {
+                self.stop();
+                self.wrong = Some(Wrong::Sound(error));
+            }
+        }
+        Some(0)
+    }
+
+    fn path_of(&self, number: u64) -> Option<String> {
+        self.songs.iter().find(|song| song.number == number).map(|song| song.path.clone())
+    }
+
+    /// The next song may have taken over from the one before.
+    fn look_what_is_heard(&mut self) {
+        let Ok(Some(place)) = self.deck.place() else { return };
+        while self.songs.len() > 1 && self.songs[0].number != place.song {
+            self.songs.pop_front();
+        }
+        if let Some(at) = self.songs.front().and_then(|song| self.list.find(&song.path)) {
+            self.list.has_come_to(at);
+        }
+    }
+
+    /// Opens the song that comes behind this one.
+    fn follow(&mut self, path: String) {
+        let Some(next) = self.list.find(&path).or(self.list.current()).and_then(|at| self.list.follows(at)) else { return };
+        match self.open(next) {
+            Some(source) => {
+                let result = self.deck.append(self.count, source);
+                self.note(result);
+            }
+            // The one behind that, the next time.
+            None if self.list.is_bad(next) => self.behind = self.list.path(next).map(String::from),
+            // It was called off. If the user wants nothing that ends the music, it is
+            // tried again.
+            None => self.behind = Some(path),
+        }
+    }
+
+    /// Opens a file of the list, and puts it among the songs.
+    fn open(&mut self, at: usize) -> Option<Box<dyn Source>> {
+        let path = String::from(self.list.path(at)?);
+        match self.files.open(&path) {
+            Ok(source) => {
+                self.count += 1;
+                self.songs.push_back(Song { number: self.count, path, info: source.info().clone() });
+                Some(source)
+            }
+            Err(None) => None,
+            Err(Some(why)) => {
+                self.list.set_bad(at, true);
+                self.wrong = Some(Wrong::File { path, why });
+                None
+            }
+        }
+    }
+
+    /// Notes what went wrong with a file.
+    fn fails(&mut self, at: usize, trouble: Trouble<S::Error>) {
+        match trouble {
+            Trouble::File(error) => {
+                self.list.set_bad(at, true);
+                let path = self.list.path(at).map(String::from).unwrap_or_default();
+                self.wrong = Some(Wrong::File { path, why: self.files.why(error) });
+            }
+            Trouble::Sound(error) => self.wrong = Some(Wrong::Sound(error)),
+        }
+    }
+
+    fn note(&mut self, result: Result<(), S::Error>) {
+        if let Err(error) = result {
+            self.wrong = Some(Wrong::Sound(error));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,231 @@
+use std::collections::BTreeMap;
+
+use duffos_audio::RATE;
+
+use super::*;
+use crate::testing::{Ear, Song, song};
+
+/// A disk with songs on it that are made up. The third letter of a name says what happens.
+#[derive(Default)]
+struct Disk {
+    songs: BTreeMap<String, Song>,
+    /// The next song that is asked for is called off.
+    is_called_off: bool,
+    opened: Vec<String>,
+}
+
+impl Files for Disk {
+    type Why = &'static str;
+
+    fn open(&mut self, path: &str) -> Result<Box<dyn Source>, Option<&'static str>> {
+        self.opened.push(path.into());
+        if core::mem::take(&mut self.is_called_off) {
+            return Err(None);
+        }
+        let song = self.songs.get(path).ok_or(Some("there is no such song"))?;
+        Ok(Box::new(song.clone()))
+    }
+
+    fn why(&mut self, _: MediaError) -> &'static str {
+        "it breaks off"
+    }
+}
+
+/// So many tenths of a second.
+fn tenths(count: u64) -> u64 {
+    count * u64::from(RATE) / 10
+}
+
+/// Three songs, of two, three and one seconds.
+fn disk() -> Disk {
+    let songs = [("a", 20), ("b", 30), ("c", 10)].into_iter().zip(1..);
+    let songs = songs.map(|((name, len), mark)| (name.into(), song(mark, RATE, tenths(len)))).collect();
+    Disk { songs, ..Disk::default() }
+}
+
+fn player(disk: Disk, files: &[&str]) -> (Player<Ear, Disk>, Ear) {
+    let ear = Ear::new();
+    let mut player = Player::new(ear.clone(), disk);
+    player.set_list(files.iter().map(|&file| file.into()));
+    (player, ear)
+}
+
+/// Lets so many hundredths of a second go by.
+fn pass(player: &mut Player<Ear, Disk>, ear: &Ear, hundredths: usize) {
+    for _ in 0..hundredths {
+        for turn in 0.. {
+            assert!(turn < 1_000, "it does not come to rest");
+            if player.work() != Some(0) {
+                break;
+            }
+        }
+        ear.listen(1);
+    }
+}
+
+/// What is heard, whether it is, and where it is, in hundredths of a second.
+fn seen(player: &mut Player<Ear, Disk>) -> (String, Now, u64) {
+    let shown = player.shown();
+    (shown.path.unwrap_or_default(), shown.now, shown.ms / 10)
+}
+
+fn file(path: &str, why: &'static str) -> Option<Wrong<&'static str, std::convert::Infallible>> {
+    Some(Wrong::File { path: path.into(), why })
+}
+
+#[test]
+fn the_list_from_its_beginning_to_its_end() {
+    let (mut player, ear) = player(disk(), &["a", "b", "c"]);
+    assert_eq!(seen(&mut player), (String::new(), Now::Stopped, 0));
+    // Whoever only presses the button hears the first one.
+    player.toggle();
+    pass(&mut player, &ear, 150);
+    assert_eq!(seen(&mut player), ("a".into(), Now::Playing, 150));
+    assert_eq!((player.list().current(), player.shown().info.unwrap().frames), (Some(0), Some(tenths(20))));
+    pass(&mut player, &ear, 100);
+    assert_eq!((seen(&mut player), player.list().current()), (("b".into(), Now::Playing, 50), Some(1)));
+    pass(&mut player, &ear, 300);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Playing, 50));
+    pass(&mut player, &ear, 60);
+    // The last one is still to be seen, and begins again.
+    assert_eq!((seen(&mut player), player.shown().info.is_some()), (("c".into(), Now::Stopped, 0), true));
+    assert_eq!(ear.heard().len() as u64, tenths(60) + 480);
+    player.toggle();
+    pass(&mut player, &ear, 20);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Playing, 20));
+}
+
+#[test]
+fn again_and_again() {
+    let (mut player, ear) = player(disk(), &["b", "c"]);
+    player.set_repeat(Repeat::One);
+    player.play(1);
+    pass(&mut player, &ear, 350);
+    assert_eq!((seen(&mut player), player.list().current()), (("c".into(), Now::Playing, 50), Some(1)));
+    // It is not one that begins anew each time: nothing is missing between the two.
+    assert_eq!(ear.heard().len() as u64, tenths(35));
+    // What is on its way already is heard once more.
+    player.set_repeat(Repeat::All);
+    pass(&mut player, &ear, 200);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 50));
+}
+
+#[test]
+fn what_the_buttons_do() {
+    let (mut player, ear) = player(disk(), &["a", "b", "c"]);
+    player.play(0);
+    player.next();
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 10));
+    player.toggle();
+    pass(&mut player, &ear, 50);
+    // One block more was heard while it became silent; so it is after a jump.
+    assert_eq!(seen(&mut player), ("b".into(), Now::Paused, 11));
+    // In another place it is still stopped. Another song is heard at once.
+    player.seek(2_000);
+    pass(&mut player, &ear, 50);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Paused, 200));
+    player.toggle();
+    pass(&mut player, &ear, 11);
+    assert_eq!(seen(&mut player).0, "b");
+    player.toggle();
+    player.previous();
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player).0, "a");
+    // In front of the first there is none.
+    player.previous();
+    pass(&mut player, &ear, 5);
+    assert_eq!(seen(&mut player), ("a".into(), Now::Playing, 6));
+    player.play(2);
+    player.next();
+    pass(&mut player, &ear, 5);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Playing, 6));
+    player.stop();
+    pass(&mut player, &ear, 5);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Stopped, 0));
+    // From somewhere in the middle, once it is over.
+    player.seek(500);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("c".into(), Now::Playing, 60));
+}
+
+#[test]
+fn back_in_a_song_when_the_next_one_is_there_already() {
+    let (mut player, ear) = player(disk(), &["a", "b"]);
+    player.play(0);
+    pass(&mut player, &ear, 170);
+    assert_eq!((seen(&mut player).0, player.files.opened.len()), ("a".into(), 2));
+    player.seek(500);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("a".into(), Now::Playing, 61));
+    pass(&mut player, &ear, 150);
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 10));
+    player.play(0);
+    pass(&mut player, &ear, 170);
+    player.toggle();
+    player.seek(1_000);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("a".into(), Now::Paused, 101));
+}
+
+#[test]
+fn a_file_that_cannot_be_played() {
+    let (mut player, ear) = player(disk(), &["x", "a", "y", "z", "c"]);
+    // Asked for, it is where it ends, and the reason is said.
+    player.play(0);
+    pass(&mut player, &ear, 10);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("x".into(), Now::Stopped, 0), file("x", "there is no such song")));
+    assert!(player.list().is_bad(0) && player.shown().info.is_none());
+    // The next one is another matter.
+    player.next();
+    assert_eq!(player.shown().wrong, None);
+    pass(&mut player, &ear, 210);
+    // What only follows is passed over.
+    assert_eq!((seen(&mut player), player.shown().wrong), (("c".into(), Now::Playing, 10), file("z", "there is no such song")));
+    assert_eq!([0, 1, 2, 3, 4].map(|at| player.list().is_bad(at)), [true, false, true, true, false]);
+    // Nothing but such files, round and round: that comes to an end as well.
+    player.set_repeat(Repeat::All);
+    player.set_list(["x", "y", "z"].map(String::from));
+    player.play(1);
+    pass(&mut player, &ear, 10);
+    assert_eq!(seen(&mut player), ("y".into(), Now::Stopped, 0));
+}
+
+#[test]
+fn a_file_that_breaks_off() {
+    let mut disk = disk();
+    disk.songs.insert("a".into(), song(1, RATE, tenths(20)).broken(tenths(5)));
+    let (mut player, ear) = player(disk, &["a", "b"]);
+    player.play(0);
+    pass(&mut player, &ear, 60);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("b".into(), Now::Playing, 10), file("a", "it breaks off")));
+    assert!(player.list().is_bad(0));
+}
+
+#[test]
+fn what_was_called_off_is_no_error() {
+    let (mut player, ear) = player(disk(), &["a", "b", "c"]);
+    player.files.is_called_off = true;
+    player.play(0);
+    pass(&mut player, &ear, 10);
+    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), None));
+    // And the next song is still there when what called it off has come to nothing.
+    player.play(1);
+    player.files.is_called_off = true;
+    pass(&mut player, &ear, 310);
+    assert_eq!((seen(&mut player), player.files.opened.len()), (("c".into(), Now::Playing, 10), 4));
+}
+
+#[test]
+fn another_list_while_a_song_is_heard() {
+    let (mut player, ear) = player(disk(), &["a", "b", "c"]);
+    player.play(1);
+    pass(&mut player, &ear, 10);
+    player.set_list(["b", "a"].map(String::from));
+    pass(&mut player, &ear, 300);
+    assert_eq!((seen(&mut player), player.list().current()), (("a".into(), Now::Playing, 10), Some(1)));
+    // It is not in the list any more, and still heard to its end.
+    player.set_list(["c".into()]);
+    pass(&mut player, &ear, 100);
+    assert_eq!((seen(&mut player), player.list().current()), (("a".into(), Now::Playing, 110), None));
+}

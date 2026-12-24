@@ -625,6 +625,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "duffos-player"
+version = "0.6.0"
+dependencies = [
+ "duffos-audio",
+ "duffos-media",
+]
+
+[[package]]
 name = "duffos-power"
 version = "0.6.0"
 dependencies = [

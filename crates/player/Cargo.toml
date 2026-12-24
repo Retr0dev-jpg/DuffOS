@@ -1,0 +1,16 @@
+[package]
+name = "duffos-player"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What a player of music does behind its window: the way from the files to what is heard, and the list of what comes next."
+
+[features]
+# MP3 and Ogg Vorbis, for a program that calculates with floating-point numbers.
+float = ["duffos-media/float"]
+
+[dependencies]
+# The sound that is on its way, and the rate that the system plays.
+duffos-audio = { path = "../audio" }
+# Reading the files.
+duffos-media = { path = "../media", default-features = false }
