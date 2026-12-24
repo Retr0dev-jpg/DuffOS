@@ -1,0 +1,19 @@
+# Phase 7, step 6.7: somebody pulls the interrupt line of the events for ever, and none of
+# the registers says why. QEMU's pc-testdev does that: a 1 at port 0x2009 pulls line 9.
+# The line is masked after a thousand interrupts, and the registers are looked at
+# twice a second instead. So the power button still works.
+option features test-mirror,start-windows
+option qemu -device pc-testdev
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (interrupt 9 on interrupt line 9; " 20
+wait-idle
+monitor "o /b 0x2009 1"
+wait-serial "[ WARN ] Interrupt line 9 — no device on it says that it interrupted, 1000 times in a row; it is masked, and the devices are looked at instead" 30
+line "echo still here"
+wait-serial "shell| still here" 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 20
+wait-serial "[  OK  ] Stopped ACPI events (1 since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

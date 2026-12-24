@@ -1,0 +1,20 @@
+# Phase 7, step 6.7: the firmware of QEMU itself reports something. A processor is put
+# into the running machine: its event interrupts, the method for it finds out which one
+# it is, and what it says is in the log. DuffOS does not start such a processor.
+option features test-mirror,start-windows
+option qemu -smp 2,maxcpus=3
+option cpu qemu64
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-idle
+monitor "device_add qemu64-x86_64-cpu,socket-id=0,core-id=2,thread-id=0,id=extra"
+wait-serial "[ INFO ] The firmware reports \\_SB.CPUS.C002 (device check); DuffOS does nothing with it" 20
+line "echo still here"
+wait-serial "shell| still here" 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Stopped ACPI events (2 since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

@@ -1,0 +1,13 @@
+# Phase 7, step 6.7: a computer without a display has no Menu to shut it down with. The
+# power button does it all the same.
+option qemu -vga none
+wait-serial "[ WARN ] Desktop — not available; the computer has to be switched off or reset by hand" 120
+wait-serial "[  OK  ] Started ACPI events (" 20
+wait-idle
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped ACPI events (1 since boot)" 20
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "kernel panic"

@@ -1,0 +1,40 @@
+# Phase 7, step 6.7: events of the firmware that have a method. Buttons that are devices
+# of the tables do what the others do. What the firmware says and nobody has a use for
+# is in the log once. A method that fails is there once, too, and runs again the next
+# time. An event that only wakes the computer is not listened to.
+option features test-mirror,start-windows,crash-test
+option acpi-table events
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (interrupt 9 on interrupt line 9; the power button; " 20
+expect-serial " events of the firmware have a method, 1 more only wake the computer)"
+wait-idle
+
+# Each has run once.
+line "crash event 22"
+wait-serial "shell| Event 22 was reported." 20
+expect-monitor "i /b 0xe0" "= 0x01"
+line "crash event 23 5"
+wait-serial "shell| Event 23 was reported." 20
+expect-monitor "i /b 0xe0" "= 0x06"
+line "crash event 21"
+wait-serial "shell| The system does not listen to event 21." 20
+line "crash event 250"
+wait-serial "shell| The system does not listen to event 250." 20
+expect-monitor "i /b 0xe0" "= 0x06"
+
+line "crash event 20 3"
+wait-serial "[ INFO ] The firmware reports \\_SB.WAKE (0x81); DuffOS does nothing with it" 20
+wait-serial "[ INFO ] The firmware reports \\_SB.WAKE (device check); DuffOS does nothing with it" 20
+wait-serial "shell| Event 20 was reported." 20
+line "crash event 19 2"
+wait-serial "[ WARN ] ACPI event 0x13 — " 20
+wait-serial "shell| Event 19 was reported." 20
+line "crash event 17"
+wait-serial "[ INFO ] The sleep button was pressed; DuffOS does nothing with it" 20
+
+line "crash event 16"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 20
+wait-serial "[  OK  ] Stopped ACPI events (13 since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

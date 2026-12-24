@@ -1,0 +1,32 @@
+# Phase 7, step 6.7: events that would keep the computer busy for ever. One that comes a
+# hundred times in ten seconds is switched off, and so is one whose method has been
+# cut off three times because it never ends. The others and the power button go on.
+option features test-mirror,start-windows,crash-test
+option acpi-table events
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+line "crash event 22 99"
+wait-serial "shell| Event 22 was reported." 30
+line "crash event 22"
+wait-serial "[ WARN ] ACPI event 0x16 — it came 100 times in 10 s and is switched off" 20
+wait-serial "shell| Event 22 was reported." 20
+# The hundredth one has not run its method any more.
+expect-monitor "i /b 0xe0" "= 0x63"
+line "crash event 22"
+wait-serial "shell| The system does not listen to event 22." 20
+
+line "crash event 18 3"
+wait-serial "[ WARN ] ACPI event 0x12 — " 20
+wait-serial "[ WARN ] ACPI event 0x12 — its method was cut off 3 times in a row; it is switched off" 60
+wait-serial "shell| Event 18 was reported." 20
+line "crash event 18"
+wait-serial "shell| The system does not listen to event 18." 20
+
+line "crash event 23"
+wait-serial "shell| Event 23 was reported." 20
+expect-monitor "i /b 0xe0" "= 0x64"
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

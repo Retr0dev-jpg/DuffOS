@@ -1,0 +1,17 @@
+# Phase 7, step 6.7: a start that does without the programs of the firmware. The power
+# button takes none of them, and works. The events that have a method are not
+# listened to.
+option features test-mirror,start-windows,crash-test
+option acpi-table events
+option boot-options acpi=off
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (interrupt 9 on interrupt line 9; the power button; 0 events of the firmware have a method)" 20
+line "crash event 22"
+wait-serial "shell| The system does not listen to event 22." 20
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[  OK  ] Stopped ACPI events (1 since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

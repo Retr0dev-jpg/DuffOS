@@ -390,6 +390,12 @@ Shutting down
   "reboot" in the Command Prompt. The system closes every program, asks
   about work that is not saved, and writes down every step it takes.
 
+  The power button of the computer does the same as "Shut down". With
+  "reg set 'system/power/power button' = nothing" it does nothing, and
+  with "reg set system/power/lid = shut down" closing the lid of a laptop
+  shuts the computer down, too. Whoever holds the power button for some
+  seconds switches the computer off without the system: nothing is saved.
+
 When the system stops with an error
 
   The screen then shows what has happened, and the computer has to be

@@ -1,0 +1,32 @@
+# Phase 7, step 6.7: the power button at the wrong moment. A press while the system
+# starts is forgotten, for it can be the one that has switched the computer on. Ten
+# quick ones shut the computer down once, and so does nothing about it that more of
+# them come while it stops.
+option features test-mirror,start-windows
+wait-serial "[  OK  ] Started storage driver" 120
+monitor "system_powerdown"
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started ACPI events (" 20
+wait-idle
+reject-serial "The power button was pressed"
+
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+monitor "system_powerdown"
+wait-serial "[ INFO ] The power button was pressed (it shuts the computer down)" 10
+wait-serial "[ INFO ] Power-off requested; shutting down" 10
+wait-serial "[  OK  ] Stopped desktop" 60
+monitor "system_powerdown"
+wait-serial "[  OK  ] Stopped ACPI events (" 60
+wait-serial "[ INFO ] Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
