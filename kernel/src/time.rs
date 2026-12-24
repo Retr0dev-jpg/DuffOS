@@ -17,7 +17,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::deadline::{self, Span};
-use duffos_kcore::ticks::{self, Ticks};
+use duffos_kcore::ticks::{Counted, Ticks};
 
 use crate::acpi::registers;
 use crate::arch::cpu::IrqGuard;
@@ -33,8 +33,8 @@ pub const MS_PER_TICK: u64 = 1000 / TICK_HZ;
 
 /// Length of one calibration measurement.
 const CALIBRATION_MS: u64 = 50;
-/// It is measured until two results agree, but not more often than this.
-const MOST_MEASUREMENTS: usize = 10;
+/// It is measured until the result is sure, but not more often than this.
+const MOST_MEASUREMENTS: u32 = 5;
 /// Frequency of the ACPI power management timer.
 const PM_TIMER_HZ: u64 = 3_579_545;
 /// Upper bound on reference clock polls, so a dead reference cannot hang the
@@ -88,7 +88,7 @@ impl fmt::Display for TimeError {
 struct Measurement {
     reference: &'static str,
     apic_ticks: u64,
-    tsc_ticks: u64,
+    tsc: Counted,
     reference_ticks: u64,
     reference_hz: u64,
 }
@@ -96,24 +96,31 @@ struct Measurement {
 fn measure_with_pit() -> Option<Measurement> {
     let count = (pit::FREQUENCY_HZ * CALIBRATION_MS / 1000) as u16;
     let one_shot = pit::OneShot::prepare(count);
+    let before = cpu::rdtsc();
     one_shot.start();
     apic::timer_start_measurement();
-    let tsc_start = cpu::rdtsc();
+    let began = (before, cpu::rdtsc());
     let mut polls = 0;
-    while !one_shot.expired() {
+    let mut last_look = began.1;
+    loop {
+        let now = cpu::rdtsc();
+        if one_shot.expired() {
+            break;
+        }
+        last_look = now;
         polls += 1;
         if polls > MAX_POLLS {
             apic::timer_stop();
             return None;
         }
     }
-    let tsc_ticks = cpu::rdtsc().wrapping_sub(tsc_start);
     let apic_ticks = apic::timer_elapsed() as u64;
+    let tsc = Counted::between(began, (last_look, cpu::rdtsc()));
     apic::timer_stop();
     Some(Measurement {
         reference: "PIT",
         apic_ticks,
-        tsc_ticks,
+        tsc,
         reference_ticks: one_shot.count(),
         reference_hz: pit::FREQUENCY_HZ,
     })
@@ -125,12 +132,16 @@ fn measure_with_pm_timer(fadt: &Fadt) -> Option<Measurement> {
     let read = || registers::read32(&register).map(|value| value & mask);
     let target = PM_TIMER_HZ * CALIBRATION_MS / 1000;
 
+    let before = cpu::rdtsc();
     let mut last = read()?;
     apic::timer_start_measurement();
-    let tsc_start = cpu::rdtsc();
+    let began = (before, cpu::rdtsc());
     let mut elapsed = 0u64;
     let mut polls = 0;
+    // This clock says how late it is, so only the last look itself can be held up.
+    let mut look = began.1;
     while elapsed < target {
+        look = cpu::rdtsc();
         let now = read()?;
         elapsed += (now.wrapping_sub(last) & mask) as u64;
         last = now;
@@ -140,13 +151,13 @@ fn measure_with_pm_timer(fadt: &Fadt) -> Option<Measurement> {
             return None;
         }
     }
-    let tsc_ticks = cpu::rdtsc().wrapping_sub(tsc_start);
     let apic_ticks = apic::timer_elapsed() as u64;
+    let tsc = Counted::between(began, (look, cpu::rdtsc()));
     apic::timer_stop();
     Some(Measurement {
         reference: "ACPI PM timer",
         apic_ticks,
-        tsc_ticks,
+        tsc,
         reference_ticks: elapsed,
         reference_hz: PM_TIMER_HZ,
     })
@@ -161,7 +172,7 @@ impl Measurement {
             reference: self.reference,
             rejected: None,
             apic_timer_hz: scale(self.apic_ticks),
-            tsc_hz: scale(self.tsc_ticks),
+            tsc_hz: scale(self.tsc.steps),
         };
         let plausible = calibration.tsc_hz >= MIN_TSC_HZ
             && calibration.apic_timer_hz >= TICK_HZ * 1000
@@ -170,32 +181,30 @@ impl Measurement {
     }
 }
 
-/// Measures with one reference clock until two results agree. If none do, the lowest one
-/// counts: whatever comes in between makes them higher.
-fn measure_until_agreed(measure: impl Fn() -> Option<Measurement>) -> Result<Calibration, TimeError> {
-    let mut speeds = [0; MOST_MEASUREMENTS];
-    let mut lowest: Option<Calibration> = None;
-    for count in 0..MOST_MEASUREMENTS {
-        let calibration = measure().ok_or(TimeError::NoReferenceClock)?.evaluate().ok_or(TimeError::Implausible)?;
-        speeds[count] = calibration.tsc_hz;
-        if ticks::agreed(&speeds[..=count]).is_some() {
-            return Ok(calibration);
+/// Measures with one reference clock until the result is sure. If none is, the one with the
+/// least doubt counts.
+fn measure_until_sure(measure: impl Fn() -> Option<Measurement>) -> Result<Calibration, TimeError> {
+    let mut best = measure().ok_or(TimeError::NoReferenceClock)?;
+    for _ in 1..MOST_MEASUREMENTS {
+        if best.tsc.is_sure() {
+            break;
         }
-        if lowest.is_none_or(|lowest| calibration.tsc_hz < lowest.tsc_hz) {
-            lowest = Some(calibration);
+        let again = measure().ok_or(TimeError::NoReferenceClock)?;
+        if again.tsc.doubt < best.tsc.doubt {
+            best = again;
         }
     }
-    lowest.ok_or(TimeError::Implausible)
+    best.evaluate().ok_or(TimeError::Implausible)
 }
 
 /// Measures the local APIC timer and the TSC. The local APIC must be enabled
 /// and interrupts must be masked.
 pub fn calibrate(fadt: Option<&Fadt>) -> Result<Calibration, TimeError> {
-    let with_pit = match measure_until_agreed(measure_with_pit) {
+    let with_pit = match measure_until_sure(measure_with_pit) {
         Ok(calibration) => return Ok(calibration),
         Err(error) => error,
     };
-    match measure_until_agreed(|| fadt.and_then(measure_with_pm_timer)) {
+    match measure_until_sure(|| fadt.and_then(measure_with_pm_timer)) {
         Ok(calibration) => Ok(Calibration { rejected: Some("PIT"), ..calibration }),
         Err(TimeError::NoReferenceClock) => Err(with_pit),
         Err(error) => Err(error),

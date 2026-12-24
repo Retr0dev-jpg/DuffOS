@@ -19,16 +19,33 @@
 /// has waited for so long.
 const MOST_AT_ONCE: i64 = 1000;
 
-/// Which of several measurements of the same speed can be believed, the newest being the
-/// last one: it, as soon as it agrees with one before to a thousandth.
+/// What a counter went on by while another clock measured a time, and how far that can be
+/// from the truth.
 ///
-/// Whoever measures a counter against a clock can be held up between the end of the time
-/// and the look at the counter, by the firmware or by the computer that a virtual machine
-/// runs on. All of that is added then: more than twice the speed was once measured. No
-/// two are held up for equally long, so two that agree were not held up.
-pub fn agreed(measured: &[u64]) -> Option<u64> {
-    let (&newest, before) = measured.split_last()?;
-    before.iter().any(|&other| newest.abs_diff(other) <= newest / 1000).then_some(newest)
+/// Whoever measures can be held up, by the firmware or by the computer that a virtual
+/// machine runs on. In the middle that does no harm. Between the end of the time and the
+/// look at the counter all of it is added: more than twice the speed was once measured.
+/// So the counter is asked before and after each of the two moments, and what lies
+/// between is the doubt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counted {
+    pub steps: u64,
+    pub doubt: u64,
+}
+
+impl Counted {
+    /// The time began while the counter went from `began.0` to `began.1`, and it ended
+    /// while that went from `ended.0` to `ended.1`.
+    pub fn between(began: (u64, u64), ended: (u64, u64)) -> Self {
+        let most = ended.1.wrapping_sub(began.0);
+        let doubt = began.1.wrapping_sub(began.0).saturating_add(ended.1.wrapping_sub(ended.0)).min(most);
+        Self { steps: most - doubt / 2, doubt }
+    }
+
+    /// Whether it is right to a five-hundredth. If not, it is better to measure again.
+    pub fn is_sure(&self) -> bool {
+        self.doubt <= self.steps / 500
+    }
 }
 
 /// What the clock knows from one interrupt to the next.
@@ -101,16 +118,24 @@ mod tests {
     }
 
     #[test]
-    fn two_measurements_that_agree() {
-        assert_eq!(agreed(&[]), None);
-        assert_eq!(agreed(&[2_300_000_000]), None);
-        assert_eq!(agreed(&[2_300_000_000, 2_300_900_000]), Some(2_300_900_000));
-        // Held up at the first one, and at the second one.
-        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000]), None);
-        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000, 3_058_000_000]), None);
-        assert_eq!(agreed(&[4_859_000_000, 2_300_000_000, 3_058_000_000, 2_299_500_000]), Some(2_299_500_000));
-        assert_eq!(agreed(&[0, 0]), Some(0));
-        assert_eq!(agreed(&[u64::MAX, 0, u64::MAX]), Some(u64::MAX));
+    fn how_sure_a_measurement_is() {
+        // 50 ms with 2,300 MHz, and a look every microsecond.
+        let undisturbed = Counted::between((1_000, 3_300), (115_001_000, 115_003_300));
+        assert_eq!(undisturbed, Counted { steps: 115_000_000, doubt: 4_600 });
+        assert!(undisturbed.is_sure());
+        // Held up for as long again before the counter was looked at, and before the time
+        // had begun.
+        let late = Counted::between((1_000, 3_300), (115_001_000, 230_000_000));
+        assert!(!late.is_sure() && late.steps > 115_000_000);
+        assert!(!Counted::between((1_000, 9_000_000), (115_001_000, 115_003_300)).is_sure());
+        // The truth is always within the doubt.
+        assert!(late.steps - 115_000_000 <= late.doubt);
+        // A counter that begins again at nothing in between, and one that stands still.
+        let from = u64::MAX - 999;
+        assert_eq!(Counted::between((from, from), (114_999_000, 114_999_000)), Counted { steps: 115_000_000, doubt: 0 });
+        assert_eq!(Counted::between((5, 5), (5, 5)), Counted { steps: 0, doubt: 0 });
+        // One that goes back is no reason to panic.
+        assert!(!Counted::between((9, 5), (7, 1)).is_sure());
     }
 
     #[test]
