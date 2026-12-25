@@ -25,11 +25,28 @@ struct Two {
     /// After so many more calls that change something every call fails, as if the power had
     /// gone.
     left: Option<u32>,
+    /// After so many more calls of any kind the stick is pulled out.
+    in_place: Option<u32>,
+    /// How many calls came for the stick after that.
+    in_vain: u32,
 }
 
 impl Two {
     fn new(stick_mib: u64) -> Self {
-        Self { root: volume(16), stick: volume(stick_mib), left: None }
+        Self { root: volume(16), stick: volume(stick_mib), left: None, in_place: None, in_vain: 0 }
+    }
+
+    /// Whether what is at `path` can be asked for something. Whoever goes on asking for
+    /// something on a stick that is not there any more never comes to an end.
+    fn reach(&mut self, path: &str) -> Result<(), FsError> {
+        let left = self.in_place.map(|left| left.saturating_sub(1));
+        if self.in_place == Some(0) && path.starts_with(STICK) {
+            self.in_vain += 1;
+            assert!(self.in_vain < 100, "asked for {path} again and again");
+            return Err(FsError::Disk(BlockError::Removed));
+        }
+        self.in_place = left;
+        Ok(())
     }
 
     fn at<'a>(&mut self, path: &'a str) -> (&mut Volume, &'a str) {
@@ -66,33 +83,39 @@ impl Two {
 
 impl Files for Two {
     fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+        self.reach(path)?;
         let (volume, path) = self.at(path);
         FileSystem::list(volume, path)
     }
 
     fn metadata(&mut self, path: &str) -> Result<Metadata, FsError> {
+        self.reach(path)?;
         let (volume, path) = self.at(path);
         FileSystem::metadata(volume, path)
     }
 
     fn read_at(&mut self, path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
+        self.reach(path)?;
         let (volume, path) = self.at(path);
         FileSystem::read_at(volume, path, offset, buffer)
     }
 
     fn write(&mut self, path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
+        self.reach(path)?;
         self.changes()?;
         let (volume, path) = self.at(path);
         FileSystem::write(volume, path, data, mode)
     }
 
     fn create_dir(&mut self, path: &str) -> Result<(), FsError> {
+        self.reach(path)?;
         self.changes()?;
         let (volume, path) = self.at(path);
         FileSystem::create_dir(volume, path)
     }
 
     fn remove(&mut self, path: &str) -> Result<(), FsError> {
+        self.reach(path)?;
         self.changes()?;
         let (volume, path) = self.at(path);
         FileSystem::remove(volume, path)
@@ -100,6 +123,7 @@ impl Files for Two {
 
     fn rename(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.on_one(from, to)?;
+        self.reach(from)?;
         let to = self.at(to).1;
         let (volume, from) = self.at(from);
         FileSystem::rename(volume, from, to)
@@ -107,12 +131,14 @@ impl Files for Two {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.on_one(from, to)?;
+        self.reach(from)?;
         let to = self.at(to).1;
         let (volume, from) = self.at(from);
         FileSystem::replace(volume, from, to)
     }
 
     fn sync(&mut self, path: &str) -> Result<(), FsError> {
+        self.reach(path)?;
         self.changes()?;
         FileSystem::sync(self.at(path).0)
     }
@@ -211,6 +237,39 @@ fn a_volume_that_is_full_or_a_stop_leaves_everything_where_it_was() {
     assert_eq!(ops::move_across(&mut two, "/Trip", &there, &mut twice), Err(Halt::Stopped));
     assert!(is_whole(&mut two, "/Trip"));
     assert_eq!(Files::list(&mut two, STICK).unwrap(), []);
+}
+
+/// Whatever it is in the middle of, also between two of several things, it comes to an end
+/// and says why: a disk that does not answer is not one on which every name is taken.
+#[test]
+fn a_stick_that_is_pulled_out_ends_what_is_under_way() {
+    let sources: Vec<String> = ["/a.txt", "/b.txt", "/Trip"].map(String::from).into();
+    for cut in [false, true] {
+        let mut calls = 0;
+        loop {
+            let mut two = Two::new(16);
+            fill(&mut two, "/Trip");
+            for (name, folder) in [("a.txt", ""), ("b.txt", ""), ("a.txt", STICK)] {
+                Files::write(&mut two, &format!("{folder}/{name}"), b"text", WriteMode::Replace).unwrap();
+            }
+            if cut {
+                Files::remove(&mut two, &format!("{STICK}/a.txt")).unwrap();
+            }
+            two.in_place = Some(calls);
+            let pasted = ops::paste(&mut two, &sources, cut, STICK, &mut always());
+            let is_over = two.in_place != Some(0);
+            if is_over {
+                assert_eq!(pasted.unwrap(), [if cut { "a.txt" } else { "a - copy.txt" }, "b.txt", "Trip"]);
+                break;
+            }
+            // With the last call it may have been done.
+            if let Err((_, halt)) = pasted {
+                assert_eq!(halt, Halt::Error(FsError::Disk(BlockError::Removed)), "pulled out after {calls} calls, {cut}");
+            }
+            calls += 1;
+        }
+        assert!(calls > 20, "{calls}");
+    }
 }
 
 /// All that is on it would be gone before it turned out that it is no folder.

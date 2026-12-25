@@ -38,9 +38,19 @@ impl From<FsError> for Halt {
 }
 
 /// Whether there is something at a path. A disk that cannot say counts as
-/// yes, so that nothing is written over.
+/// yes, so that nothing is written over. Whoever goes on with another name
+/// after a yes asks [`is_there`] instead, or [`free_path`].
 pub fn exists(files: &mut dyn Files, path: &str) -> bool {
     !matches!(files.metadata(path), Err(FsError::NotFound))
+}
+
+/// Whether there is something at a path, or why the disk does not say.
+pub fn is_there(files: &mut dyn Files, path: &str) -> Result<bool, FsError> {
+    match files.metadata(path) {
+        Ok(_) => Ok(true),
+        Err(FsError::NotFound) => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// A path like `wanted` at which there is nothing: the name gets a number if it
@@ -54,11 +64,10 @@ pub fn free_path(files: &mut dyn Files, wanted: &str) -> Result<String, FsError>
     let mut number = 1;
     loop {
         let path = path::join(folder, &names::numbered(name, number));
-        match files.metadata(&path) {
-            Ok(_) => number += 1,
-            Err(FsError::NotFound) => return Ok(path),
-            Err(error) => return Err(error),
+        if !is_there(files, &path)? {
+            return Ok(path);
         }
+        number += 1;
     }
 }
 
@@ -139,7 +148,7 @@ pub fn move_across(files: &mut dyn Files, from: &str, to: &str, go_on: &mut dyn 
     let unfinished = free_path(files, &path::join(path::parent(to), UNFINISHED))?;
     let copied = copy(files, from, &unfinished, go_on).and_then(|()| {
         files.sync(&unfinished)?;
-        if is_file && exists(files, to) {
+        if is_file && is_there(files, to)? {
             files.replace(&unfinished, to)?;
         } else {
             files.rename(&unfinished, to)?;
@@ -199,6 +208,16 @@ pub struct Measure {
 
 /// Adds up what a file is, or what a folder contains.
 pub fn measure(files: &mut dyn Files, target: &str) -> Result<Measure, FsError> {
+    measure_while(files, target, &mut || true).map_err(|halt| match halt {
+        Halt::Error(error) => error,
+        // Nobody has said that here.
+        Halt::Stopped => FsError::InUse,
+    })
+}
+
+/// The same for what can take long. `go_on` is asked at every folder whether to
+/// continue.
+pub fn measure_while(files: &mut dyn Files, target: &str, go_on: &mut dyn FnMut() -> bool) -> Result<Measure, Halt> {
     let found = files.metadata(target)?;
     if !found.is_dir {
         return Ok(Measure {
@@ -210,6 +229,9 @@ pub fn measure(files: &mut dyn Files, target: &str) -> Result<Measure, FsError> 
     let mut measure = Measure::default();
     let mut pending = vec![String::from(target)];
     while let Some(folder) = pending.pop() {
+        if !go_on() {
+            return Err(Halt::Stopped);
+        }
         for entry in files.list(&folder)? {
             if entry.is_dir {
                 measure.folders += 1;
@@ -249,7 +271,7 @@ pub fn paste(
         if cut {
             // Moved to where it is: nothing to do.
             if !path::parent(source).eq_ignore_ascii_case(into) {
-                if exists(files, &target) {
+                if is_there(files, &target).map_err(|error| fail(error.into()))? {
                     return Err(fail(Halt::Error(FsError::AlreadyExists)));
                 }
                 match files.rename(source, &target) {
@@ -260,18 +282,20 @@ pub fn paste(
             pasted.push(String::from(name));
             continue;
         }
-        let name = if exists(files, &target) {
-            names::copy_of(name, &mut |candidate| exists(files, &path::join(into, candidate)))
-        } else {
-            String::from(name)
-        };
-        let target = path::join(into, &name);
+        // If the disk is pulled out between two of the things it is that, and
+        // not a name that is taken.
+        let target = match is_there(files, &target) {
+            Ok(true) => free_path(files, &path::join(into, &names::of_a_copy(name))),
+            Ok(false) => Ok(target),
+            Err(error) => Err(error),
+        }
+        .map_err(|error| fail(error.into()))?;
         if let Err(halt) = copy(files, source, &target, go_on) {
             // Half a copy is of no use to anyone.
             let _ = remove(files, &target, &mut || true);
             return Err(fail(halt));
         }
-        pasted.push(name);
+        pasted.extend(path::file_name(&target).map(String::from));
     }
     Ok(pasted)
 }

@@ -528,9 +528,10 @@ fn clear(files: &mut dyn Files, number: u32, record_first: bool) {
 
 /// The name a thing gets when it comes back beside something that has
 /// its name: "letter - restored.txt", and with a number after that.
-pub fn name_beside(files: &mut dyn Files, thing: &Thing) -> String {
-    let home = String::from(thing.home());
-    names::restored(&thing.name, &mut |name| ops::exists(files, &path::join(&home, name)))
+pub fn name_beside(files: &mut dyn Files, thing: &Thing) -> Result<String, FsError> {
+    let wanted = path::join(thing.home(), &names::restored(&thing.name, &mut |_| false));
+    let free = ops::free_path(files, &wanted)?;
+    Ok(path::file_name(&free).unwrap_or_default().into())
 }
 
 /// Brings a thing back to the folder it was in, which is made again if it
@@ -556,7 +557,7 @@ pub fn restore(files: &mut dyn Files, thing: &Thing, keep_both: bool) -> Result<
         if !keep_both {
             return Err(Trouble::Taken);
         }
-        name = name_beside(files, thing);
+        name = name_beside(files, thing)?;
     }
     make_folders(files, &home)?;
     let back = path::join(&home, &name);

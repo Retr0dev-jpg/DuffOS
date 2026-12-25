@@ -36,8 +36,7 @@ fn the_explorer_speaks_italian() {
     assert_eq!(title_of(Place::Bin.path()), "Cestino");
 
     // The names of new files, and what stands in the way of one.
-    assert_eq!(names::copy_of("Note.txt", &mut |_| false), "Note - copia.txt");
-    assert_eq!(names::copy_of("Note.txt", &mut |name| name == "Note - copia.txt"), "Note - copia 2.txt");
+    assert_eq!(names::of_a_copy("Note.txt"), "Note - copia.txt");
     assert_eq!(names::restored("Lavori", &mut |_| false), "Lavori - ripristinato");
     assert_eq!(names::check(".."), Err("Un nome non può essere fatto di soli punti."));
 

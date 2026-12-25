@@ -543,9 +543,11 @@ impl Explorer {
     }
 
     /// Shows another folder because the volume is gone whose top is at `gone`:
-    /// nothing leads back to what was on it.
+    /// nothing leads back to what was on it, nor from the folder to itself.
     pub fn leave(&mut self, gone: &str, folder: &str, files: &mut dyn Files) {
         self.back.retain(|other| !inside(other, gone));
+        self.back.dedup();
+        self.back.pop_if(|last| last == folder);
         self.show(folder, None, files);
     }
 

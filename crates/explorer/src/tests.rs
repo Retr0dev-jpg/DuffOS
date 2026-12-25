@@ -215,8 +215,8 @@ fn names_for_new_things() {
         assert_eq!(found, expected);
         assert!(found.encode_utf16().count() <= 255);
     }
-    assert_eq!(names::copy_of("Welcome.txt", &mut is_taken), "Welcome - copy 2.txt");
-    assert_eq!(names::copy_of("thing", &mut is_taken), "thing - copy");
+    assert_eq!(names::free(&names::of_a_copy("Welcome.txt"), &mut is_taken), "Welcome - copy 2.txt");
+    assert_eq!(names::free(&names::of_a_copy("thing"), &mut is_taken), "thing - copy");
 }
 
 // --- The list -----------------------------------------------------------------
@@ -609,6 +609,12 @@ fn files_and_folders_are_copied() {
         }
     );
     assert_eq!(ops::measure(&mut disk, "/readme.txt").unwrap(), Measure { bytes: 40, files: 1, folders: 0 });
+    let mut folders = 0;
+    let mut once = || {
+        folders += 1;
+        folders < 2
+    };
+    assert_eq!(ops::measure_while(&mut disk, "/Home", &mut once), Err(Halt::Stopped));
 
     // Not into itself, not over something, not from nowhere.
     assert_eq!(
@@ -939,7 +945,8 @@ fn a_list_can_have_an_order_of_its_own() {
         }
     }
     let names = |explorer: &Explorer| explorer.entries().iter().map(|entry| entry.name.clone()).collect::<Vec<_>>();
-    let mut explorer = Explorer::new("/disks", 10, &mut Disks);
+    let mut explorer = Explorer::new("/", 10, &mut Disks);
+    explorer.go_to("/disks", &mut Disks);
     assert_eq!(names(&explorer), ["SYSTEM", "music", "ARCHIVE"]);
     explorer.sort_by(Column::Name);
     explorer.set_search("m");
@@ -948,12 +955,14 @@ fn a_list_can_have_an_order_of_its_own() {
     // the folder above it is one of all volumes, which nobody has asked for.
     explorer.go_to("/Volumes/STICK/Photos/2026", &mut Disks);
     assert_eq!((explorer.folder(), explorer.error()), ("/Volumes/STICK", Some(FsError::NotFound)));
+    explorer.go_to("/disks", &mut Disks);
     explorer.go_to("/Volumes/STICK/Music", &mut Disks);
     explorer.leave("/Volumes/STICK", "/disks", &mut Disks);
     assert_eq!((explorer.folder(), explorer.entries().len()), ("/disks", 3));
-    // Back leads to what was shown before the volume was, and not to it.
+    // Back leads to what was shown before, and neither to the volume nor from the
+    // disks to the disks.
     assert!(explorer.go_back(&mut Disks));
-    assert_eq!(explorer.folder(), "/disks");
+    assert_eq!(explorer.folder(), "/");
     assert!(!explorer.go_back(&mut Disks));
 }
 

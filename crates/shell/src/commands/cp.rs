@@ -12,7 +12,6 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use duffos_explorer::names;
 use duffos_explorer::ops::{self, Halt, UNFINISHED};
 use duffos_explorer::Files;
 use duffos_fs::{FsError, Metadata, WriteMode, path};
@@ -269,9 +268,7 @@ fn copy_new(from: &str, to: &str, output: &mut Output<'_>) -> Result<(), Halt> {
 
 /// Copies a file over another one.
 fn copy_over(from: &str, to: &str, output: &mut Output<'_>) -> Result<(), Halt> {
-    let folder = path::parent(to);
-    let mut taken = |name: &str| !matches!(output.env().metadata(&path::join(folder, name)), Err(FsError::NotFound));
-    let beside = path::join(folder, &names::free(UNFINISHED, &mut taken));
+    let beside = ops::free_path(&mut Through(&RefCell::new(&mut *output)), &path::join(path::parent(to), UNFINISHED))?;
     copy_new(from, &beside, output)?;
     output.env().replace(&beside, to).map_err(|error| {
         let _ = output.env().remove(&beside);

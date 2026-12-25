@@ -93,16 +93,17 @@ pub fn free(wanted: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
 }
 
 /// A name for a copy that goes next to the thing it is a copy of:
-/// "Welcome - copy.txt", then "Welcome - copy 2.txt". The file is called so in
-/// the language in use, for good: it is a name like one the user has typed.
-pub fn copy_of(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
+/// "Welcome - copy.txt", to which [`crate::ops::free_path`] adds a number if
+/// that is taken. The file is called so in the language in use, for good: it is
+/// a name like one the user has typed.
+pub fn of_a_copy(name: &str) -> String {
     let (stem, ending) = split(name);
-    free(&(tf!("{name} - copy", name = stem) + ending), taken)
+    tf!("{name} - copy", name = stem) + ending
 }
 
 /// A name for a thing that comes back from the Recycle Bin to a place
 /// where its name is taken: "Welcome - restored.txt", then "Welcome -
-/// restored 2.txt". In the language in use, as [`copy_of`].
+/// restored 2.txt". In the language in use, as [`of_a_copy`].
 pub fn restored(name: &str, taken: &mut dyn FnMut(&str) -> bool) -> String {
     let (stem, ending) = split(name);
     free(&(tf!("{name} - restored", name = stem) + ending), taken)
