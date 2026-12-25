@@ -15,6 +15,7 @@ use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{Fat32, Rescue};
 use duffos_fs::findings::Findings;
 use duffos_fs::{FsError, fat32};
+use duffos_guard::view::is_of_a_user;
 
 use super::AnyVolume;
 use crate::drivers::disk::DiskRef;
@@ -201,6 +202,8 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
 fn log_paths(paths: &Paths, what: &str) {
     let named = paths.first.len().min(MOST_PATHS);
     for path in &paths.first[..named] {
+        // Everybody can read the log.
+        let path = if is_of_a_user(path) { "a file of a user" } else { path.as_str() };
         log_warn!("Repaired: {path} {what}");
     }
     // Of some it is not known what they were called.

@@ -46,6 +46,13 @@ fn what_the_files_of_a_user_are_called_is_not_for_everybody() {
         }
     }
     assert!(!own.iter().any(|path| View::without_accounts().is_private(path)));
+    // On the disk these folders are only there with accounts, and /Home without them.
+    for path in ["/Users/bruno/b", "/users/Anna", "/System/Users/2/Recycle/d"] {
+        assert!(is_of_a_user(path), "{path}");
+    }
+    for path in ["/", "/Home/letter.txt", "/Users", "/System/Users", "/System/Recycle/7/c", "/System/Apps/notepad.app"] {
+        assert!(!is_of_a_user(path), "{path}");
+    }
 }
 
 #[test]

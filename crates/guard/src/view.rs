@@ -67,6 +67,13 @@ pub(crate) fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     Some(rest)
 }
 
+/// Whether a file is a user's by its path on the disk alone, where nobody knows who uses the
+/// computer: before the users are read, and on a volume that is from another computer. The two
+/// folders are only there where there are accounts.
+pub fn is_of_a_user(disk_path: &str) -> bool {
+    [HOMES, KEPT].iter().any(|folder| below(disk_path, folder).is_some_and(|rest| !rest.is_empty()))
+}
+
 /// Whose files are shown.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
