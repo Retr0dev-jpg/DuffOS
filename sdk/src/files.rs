@@ -11,7 +11,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::{DateTime, Error, user};
 use duffos_fs::block::BlockError;
-pub use duffos_fs::{FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
+pub use duffos_fs::{Access, FsError, Metadata, Timestamp, VolumeInfo, WriteMode, path};
 
 use crate::sync::Mutex;
 use crate::{fs, time};
@@ -107,6 +107,18 @@ pub fn list(path: &str) -> Result<Vec<Metadata>, FsError> {
 /// Describes one file or folder.
 pub fn metadata(path: &str) -> Result<Metadata, FsError> {
     fs::metadata(path).map(entry).map_err(error)
+}
+
+/// Whose a file or folder is and who may do what with it, where that is kept and counts
+/// ([`fs::access()`]).
+pub fn access(path: &str) -> Result<Access, FsError> {
+    set_access(path, None, None)
+}
+
+/// Changes that, and answers what it was before ([`fs::set_access`]).
+pub fn set_access(path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<Access, FsError> {
+    let before = fs::set_access(path, owner, mode.map(u32::from)).map_err(error)?;
+    Ok(Access { owner: before.owner, mode: before.mode as u16 })
 }
 
 /// The volume.

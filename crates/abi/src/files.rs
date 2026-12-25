@@ -54,3 +54,18 @@ pub struct VolumeInfo {
 
 // SAFETY: as above.
 unsafe impl Plain for VolumeInfo {}
+
+/// [`crate::call::FS_ACCESS`]: whose something is, and who may do what with it.
+pub mod access {
+    /// Leaves the owner, or the mode, as it is.
+    pub const KEEP: u64 = u64::MAX;
+    /// The owner of what belongs to the system. The others have the numbers of the
+    /// users ([`crate::call::USERS_LIST`]); on a computer without accounts there is
+    /// one user, 1.
+    pub const SYSTEM: u32 = 0;
+    /// The bits of the mode: what the owner may do, and what all others may.
+    pub const OWNER_READS: u32 = 1;
+    pub const OWNER_WRITES: u32 = 2;
+    pub const OTHERS_READ: u32 = 4;
+    pub const OTHERS_WRITE: u32 = 8;
+}

@@ -36,6 +36,13 @@ fn a_path_leads_to_the_files_of_the_user() {
 }
 
 #[test]
+fn files_belong_to_whoever_is_signed_in() {
+    assert_eq!(View::of_user(12, "bruno").owner(), 12);
+    assert_eq!(View::without_accounts().owner(), FIRST_USER);
+    assert_eq!(View::of_nobody().owner(), NOBODY);
+}
+
+#[test]
 fn what_the_files_of_a_user_are_called_is_not_for_everybody() {
     let anna = View::of_user(1, "anna");
     let own = ["/Home/letter.txt", "/home/Documents/a", "/Users/bruno/b", "/System/Recycle/7/c", "/System/Users/2/Recycle/d"];

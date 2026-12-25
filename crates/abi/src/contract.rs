@@ -37,9 +37,9 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo,
     NeighbourRecord, NetInfo, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo,
-    SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo,
-    WindowSpec, boot, call, clipboard, disk, drag, ended, energy, event, layout, level, library, log, net, note, notify, power,
-    power_control, random, session, sound, task, test, thread, usb, user, volume, window,
+    SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord,
+    WindowInfo, WindowSpec, access, boot, call, clipboard, disk, drag, ended, energy, event, layout, level, library,
+    log, net, note, notify, power, power_control, random, session, sound, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -307,7 +307,8 @@ pub const NUMBERS: &[Number] = numbers! {
         volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
         volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
         volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
-        volume::CONTROL_LOOK_AGAIN, volume::CONTROL_CLOSE,
+        access::KEEP, access::OTHERS_READ, access::OTHERS_WRITE, access::OWNER_READS, access::OWNER_WRITES,
+        access::SYSTEM, volume::CONTROL_CLOSE, volume::CONTROL_LOOK_AGAIN,
     ],
     // The core of the kernel.
     2 => [

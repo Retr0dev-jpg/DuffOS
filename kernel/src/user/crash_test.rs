@@ -78,7 +78,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         test::WRITE_TEST_PROGRAM => {
             let path = path_in(process, a, b)?;
             let file = super::test_program().ok_or(Error::NoMemory)?;
-            rights::with_files(process, |judge| fs::write(&judge.file(&path, Need::Write)?, &file, WriteMode::Replace))?;
+            rights::with_files(process, |judge| judge.files().write(&judge.file(&path, Need::Write)?, &file, WriteMode::Replace))?;
             Ok(file.len() as u64)
         }
         test::MEMORY => {

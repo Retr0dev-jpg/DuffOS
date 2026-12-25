@@ -8,10 +8,12 @@
 
 use std::io::{Cursor, Read, Write};
 
+pub use duffos_fs::access::FIRST_USER;
+use duffos_fs::access::on_a_new_system;
 use duffos_fs::block::MemoryDisk;
 use duffos_fs::duff::{self, Duff, Format};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Timestamp, VolumeKind, WriteMode};
 
 use crate::image::format_fat32;
 use crate::{Result, fatfix};
@@ -24,9 +26,6 @@ const MADE: Timestamp = Timestamp { year: 2026, month: 1, day: 1, hour: 0, minut
 const DUFF_ID: [u8; 16] = [
     0xD0, 0xFF, 0x05, 0xDA, 0x5C, 0x20, 0x4D, 0x1F, 0x80, 0x03, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53,
 ];
-/// The user that the files of the system belong to, until there are several.
-pub const FIRST_USER: u32 = 1;
-
 /// What a script calls the file systems.
 pub fn kind_of(name: &str) -> Result<VolumeKind> {
     match name {
@@ -59,6 +58,12 @@ pub trait Files {
     fn read(&mut self, path: &str) -> Result<Vec<u8>>;
 
     fn list(&mut self, path: &str) -> Result<Vec<Entry>>;
+
+    /// Whose something is and who may do what with it, as [`rights`] writes it.
+    fn rights(&mut self, path: &str) -> Result<String>;
+
+    /// Gives something to somebody, who may do no more with it than these rights say.
+    fn set_rights(&mut self, path: &str, rights: Access) -> Result<()>;
 
     fn kind(&self) -> VolumeKind;
 
@@ -166,6 +171,14 @@ impl Files for Fat<'_, '_> {
         Ok(contents)
     }
 
+    fn rights(&mut self, path: &str) -> Result<String> {
+        Err(format!("{path}: FAT32 has no place for rights").into())
+    }
+
+    fn set_rights(&mut self, path: &str, _: Access) -> Result<()> {
+        self.rights(path).map(drop)
+    }
+
     fn list(&mut self, path: &str) -> Result<Vec<Entry>> {
         let path = path.trim_matches('/');
         let root = self.0.root_dir();
@@ -190,6 +203,19 @@ impl Files for Fat<'_, '_> {
 /// What a driver of the kernel makes of a volume.
 pub struct Driven<'a>(pub &'a mut dyn FileSystem);
 
+/// What the owner can do, what all others can, and the number of the owner: "rw r- 2".
+pub fn rights(access: Access) -> String {
+    let can = |right, letter| if access.mode & right != 0 { letter } else { '-' };
+    let letters = [
+        can(Access::OWNER_READS, 'r'),
+        can(Access::OWNER_WRITES, 'w'),
+        ' ',
+        can(Access::OTHERS_READ, 'r'),
+        can(Access::OTHERS_WRITE, 'w'),
+    ];
+    format!("{} {}", letters.iter().collect::<String>(), access.owner)
+}
+
 impl Files for Driven<'_> {
     fn kind(&self) -> VolumeKind {
         self.0.kind()
@@ -203,7 +229,13 @@ impl Files for Driven<'_> {
             match self.0.metadata(&whole) {
                 Ok(found) if found.is_dir => {}
                 Ok(_) => return Err(format!("{whole}: {}", FsError::NotAFolder).into()),
-                Err(FsError::NotFound) => self.0.create_dir(&whole).map_err(|e| format!("{whole}: {e}"))?,
+                Err(FsError::NotFound) => {
+                    self.0.create_dir(&whole).map_err(|e| format!("{whole}: {e}"))?;
+                    // What is made in them has the same from the folder.
+                    if let Some(access) = on_a_new_system(&whole).filter(|_| self.kind() == VolumeKind::Duff) {
+                        self.0.set_access(&whole, access).map_err(|e| format!("{whole}: {e}"))?;
+                    }
+                }
                 Err(error) => return Err(format!("{whole}: {error}").into()),
             }
         }
@@ -215,6 +247,14 @@ impl Files for Driven<'_> {
         self.make_folder(folders)?;
         let path = format!("{folders}/{name}");
         Ok(self.0.write(&path, contents, WriteMode::Replace).map_err(|e| format!("{path}: {e}"))?)
+    }
+
+    fn rights(&mut self, path: &str) -> Result<String> {
+        self.0.access(path).map(rights).map_err(|error| format!("{path}: {error}").into())
+    }
+
+    fn set_rights(&mut self, path: &str, rights: Access) -> Result<()> {
+        self.0.set_access(path, rights).map_err(|error| format!("{path}: {error}").into())
     }
 
     fn read(&mut self, path: &str) -> Result<Vec<u8>> {

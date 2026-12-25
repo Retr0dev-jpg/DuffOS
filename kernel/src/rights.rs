@@ -27,6 +27,10 @@
 //! [`Judge`], who knows whose files are shown at this moment. He turns the path that the program has named
 //! ([`Named`]) into the one on the disk, if the program may use that. After a question everything is
 //! done once more from the beginning, because by then the files may lie elsewhere.
+//!
+//! What the program may do is one question, and what the user may whom it works for is another: the
+//! volume answers that one, if it keeps rights, for each file by itself. So whatever is done with a file for a
+//! program is done with the [`Judge::files`] of whoever is signed in, and both have to say yes.
 
 pub mod standing;
 
@@ -36,11 +40,13 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use duffos_abi::Error;
-use duffos_fs::{FsError, Metadata, path};
+use duffos_abi::user::NEEDS_ADMINISTRATOR;
+use duffos_fs::access::{Want, Who};
+use duffos_fs::{FsError, Metadata, path, words};
 use duffos_guard::asks::{Asks, Rights, Word};
 use duffos_guard::grants::{self, Grant};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
-use duffos_guard::rules::{self, Asker, Handed, Need, Verdict};
+use duffos_guard::rules::{self, Asker, Handed, Need, Verdict, Zone};
 use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
@@ -96,6 +102,30 @@ impl<'a> Judge<'a> {
         Err(FsError::NotAllowed(why))
     }
 
+    /// The files as they are for whoever is signed in. What he is and is not let at the volume
+    /// says, if it keeps rights, for each file by itself; [`Self::file`] goes by the program and by
+    /// where a file is.
+    pub fn files(&self) -> fs::Files<'_> {
+        fs::Files(Who {
+            user: self.view.owner(),
+            is_administrator: rules::administrator(&self.asker()) == Verdict::Yes,
+            home: self.view.home(),
+            bin: self.view.bin(),
+            refusal: if self.process.is_system() { NEEDS_ADMINISTRATOR } else { rules::ANOTHER_USER },
+        })
+    }
+
+    /// Fails if the volume does not let him do one of these things with the file at `path` on the
+    /// disk. That there is no such file, or that it cannot be read, is for whoever uses it to find.
+    fn may(&self, path: &str, wants: &[Want]) -> Result<(), FsError> {
+        for want in wants {
+            if let Err(refusal @ FsError::NotAllowed(_)) = self.files().ask(path, *want) {
+                return Err(refusal);
+            }
+        }
+        Ok(())
+    }
+
     /// Where the file is on the disk that the program has named, and what it is really called
     /// there: if the program may do this with it.
     pub fn file(&self, named: &Named, need: Need) -> Result<String, FsError> {
@@ -104,7 +134,30 @@ impl<'a> Judge<'a> {
         Ok(path)
     }
 
-    /// The same for two files, the second of which the first is to become.
+    /// Where the file is that the program hands to another one, which does with it what the user
+    /// may, and not what this program may: if it may do this with it itself.
+    pub fn handed_on(&self, named: &Named, need: Need) -> Result<String, FsError> {
+        let path = self.file(named, need)?;
+        let wants: &[Want] = if need == Need::Read { &[Want::Read] } else { &[Want::Read, Want::Change] };
+        self.may(&path, wants)?;
+        Ok(path)
+    }
+
+    /// Where the file or folder is on the disk that the program has named, if it may say whose it
+    /// is and who may do what with it. The system's own are left as they are: closed to the others,
+    /// their programs would not start any more.
+    pub fn to_be_given(&self, named: &Named) -> Result<String, FsError> {
+        let (path, verdict) = rules::place(&self.asker(), path::ROOT, named.shown(), Need::Change, look)?;
+        match rules::zone(self.view, &path) {
+            _ if path == path::ROOT => return Err(FsError::RootFolder),
+            Zone::Sealed | Zone::Secret | Zone::System => return Err(FsError::NotAllowed(words::RIGHTS_OF_THE_SYSTEM)),
+            _ => {}
+        }
+        self.go_on(verdict, named.shown())?;
+        Ok(path)
+    }
+
+    /// The same as [`Self::file`] for two files, the second of which the first is to become.
     pub fn rename(&self, from: &Named, to: &Named) -> Result<[String; 2], FsError> {
         let find = |named: &Named| rules::resolve(self.view, &self.view.to_disk(named.shown()), look);
         let (disk_from, disk_to) = (find(from)?, find(to)?);
@@ -132,6 +185,15 @@ impl<'a> Judge<'a> {
             handed => handed,
         };
         self.go_on(rules::start(&self.asker(), &program, handed), named.shown())?;
+        // Whether it can be read at all is for the one that starts it to find: it says so in the
+        // log, and has a copy of the prompt for a volume that is damaged or missing.
+        self.may(&program, &[Want::Read])?;
+        if let Handed::File(file) = handed
+            && !self.process.is_system()
+        {
+            // It is gone when it was printed.
+            self.may(file, &[Want::Read, Want::Change])?;
+        }
         Ok(self.view.to_shown(&program))
     }
 

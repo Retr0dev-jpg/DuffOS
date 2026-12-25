@@ -173,6 +173,8 @@ fn what_a_program_may_do_for_a_user() {
         YAA YYY YAA YAA LAA LAA ?AA  /Other folder/file.txt
         YAA YYY YAA YAA LAA LAA ?AA  /new.txt
         YAA YYY YAA YAA LAA LAA ?AA  /Systems/x
+        AAA YYY UUU UUU UUU UUU UUU  /Recovered
+        AAA YYY UUU UUU UUU UUU UUU  /Recovered/folder 17/letter.txt
     ";
     check(&mut volume(&WITH_USERS), &View::of_user(1, "anna"), table);
 }
@@ -210,6 +212,7 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW LWW LWW ???  /Users/x.txt
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
         YYY YYY YYY YWW LWW LWW ???  /new.txt
+        YYY YYY YYY YWW LWW LWW ???  /Recovered/folder 17/letter.txt
     ";
     check(&mut volume(&files), &View::without_accounts(), table);
 }

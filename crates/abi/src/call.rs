@@ -453,9 +453,12 @@ pub const FS_REPLACE: u64 = 161;
 /// [`VOLUME_LIST`] writes of it.
 pub const FS_VOLUME: u64 = 162;
 /// `(text path, owner, mode)`: whose a file or folder is, and who may read
-/// and change it. For each of the two there is a value that leaves it as it
-/// is. Answers what was there before: the owner in the upper, the mode in the
-/// lower 32 bits.
+/// and change it. For each of the two [`super::access::KEEP`] leaves it as it
+/// is; the mode is made of the bits there. Answers what was there before: the
+/// owner in the upper, the mode in the lower 32 bits. The mode is for the owner
+/// to change, or for an administrator, the owner for an administrator. It is
+/// [`super::Error::Unsupported`] where a volume has no place for it, as FAT32,
+/// and where it does not count, as on a stick.
 pub const FS_ACCESS: u64 = 163;
 /// `(text path, time)`: changes when a file or folder is said to have been
 /// changed last.

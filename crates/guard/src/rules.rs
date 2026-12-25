@@ -26,7 +26,7 @@
 //! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
 //! | Bin | the user's Recycle Bin | read, with a permission | everything |
 //! | Home | the home folder of the user | with a permission | everything |
-//! | Other homes | everybody else's, and their bins | nothing | as administrator |
+//! | Other homes | everybody else's, and their bins; `/Recovered` | nothing | as administrator |
 //! | Open | `/`, `/docs`, `/samples`, `/readme.txt` | read | read; change as administrator |
 //! | Temporary | `/tmp` | everything | everything |
 //! | Volumes | `/Volumes` | with a permission | everything |
@@ -71,6 +71,8 @@ const REGISTRY: &str = "/System/Registry";
 const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
 /// Where everybody may leave something for a while.
 const TEMPORARY: &str = "/tmp";
+/// Where the repair of a volume puts what has lost its folder: things of every user.
+const RECOVERED: &str = "/Recovered";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
 /// The program that prints.
@@ -90,7 +92,7 @@ const HOLDS_SUCH_A_FILE: &str = t!("it holds a file that no program may read");
 const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this folder");
 const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
 const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
-const ANOTHER_USER: &str = t!("it belongs to another user");
+pub const ANOTHER_USER: &str = t!("it belongs to another user");
 const NOT_IN_FRONT: &str = t!("only the program in front may use the clipboard");
 const NOT_ITS_KEY: &str = t!("a program can only use the keys of its own");
 const NOT_ITS_FILE: &str = t!("it may not hand on a file that it may not change");
@@ -144,9 +146,9 @@ pub fn zone(view: &View, path: &str) -> Zone {
         if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
     } else if is_in(REGISTRY) {
         Zone::Secret
-    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN)) {
-        // The last two are the folders of the first user, if they could not be
-        // moved to him.
+    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || is_in(RECOVERED)) {
+        // `/Home` and its bin are the folders of the first user, if they could not
+        // be moved to him.
         Zone::OtherHomes
     } else if is_in(SYSTEM) || is_in(APPS) {
         Zone::System

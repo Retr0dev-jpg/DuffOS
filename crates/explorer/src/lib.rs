@@ -11,6 +11,7 @@
 //! * [`names`] finds names for new things and checks the ones that are typed.
 //! * [`archives`] knows an archive by its name.
 //! * [`ops`] copies, moves and removes files and whole folders.
+//! * [`rights`] says whose a file is, and changes who may do what with it.
 //! * [`row`] goes from a file of a folder to the next one of its kind.
 //! * [`cards`] gives cards their places, for the list of the disks.
 //!
@@ -27,6 +28,7 @@ pub mod cards;
 pub mod drop;
 pub mod names;
 pub mod ops;
+pub mod rights;
 pub mod row;
 pub mod selection;
 pub mod several;
@@ -42,7 +44,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 
-use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, WriteMode, path};
 use duffos_lang::{Plain, Said, said, t, tr};
 
 /// What the explorer needs from the disk.
@@ -70,7 +72,19 @@ pub trait Files {
     /// writes something anew; the explorer itself never replaces anything.
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         let _ = (from, to);
-        Err(FsError::Unsupported(t!("its file system does not do this")))
+        Err(rights::NOT_KEPT)
+    }
+
+    /// Whose something is and who may do what with it, where the volume keeps that.
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        let _ = path;
+        Err(rights::NOT_KEPT)
+    }
+
+    /// Changes the owner, the mode or both.
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        let _ = (path, owner, mode);
+        Err(rights::NOT_KEPT)
     }
 }
 
@@ -110,6 +124,16 @@ impl<T: FileSystem> Files for T {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         FileSystem::replace(self, from, to)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        FileSystem::access(self, path)
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        let before = FileSystem::access(self, path)?;
+        let after = Access { owner: owner.unwrap_or(before.owner), mode: mode.unwrap_or(before.mode) };
+        FileSystem::set_access(self, path, after)
     }
 }
 

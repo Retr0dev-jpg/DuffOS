@@ -5,9 +5,10 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::volume as abi;
-use duffos_abi::{Error, VolumeRecord, call};
+use duffos_abi::{Error, VolumeRecord, access, call};
+use duffos_fs::access::FIRST_USER;
 use duffos_fs::probe::Content;
-use duffos_fs::{FsError, VolumeKind, words};
+use duffos_fs::{Access, FsError, VolumeKind, words};
 use duffos_guard::asks::Word;
 use duffos_guard::rules::Need;
 
@@ -15,7 +16,7 @@ use super::Outcome;
 use super::files::{failed, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
-use crate::{fs, rights};
+use crate::{fs, rights, users};
 use crate::user::Process;
 use crate::user::access::{copy_out, path_in, text_out, unused};
 use crate::volumes::{self, At, Info};
@@ -23,8 +24,9 @@ use crate::volumes::{self, At, Info};
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
         call::FS_SYNC => fs_sync(process, a[0], a[1]),
-        call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], fs::replace),
+        call::FS_REPLACE => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.replace(from, to)),
         call::FS_VOLUME => unused(&a[4..]).and_then(|()| fs_volume(process, a[0], a[1], a[2], a[3])),
+        call::FS_ACCESS => unused(&a[4..]).and_then(|()| fs_access(process, a[0], a[1], a[2], a[3])),
         call::VOLUME_LIST => unused(&a[2..]).and_then(|()| volume_list(process, a[0], a[1])),
         call::VOLUME_CONTROL => unused(&a[2..]).and_then(|()| volume_control(process, a[0], a[1])),
         call::VOLUME_REPORT => unused(&a[3..]).and_then(|()| volume_report(process, a[0], a[1], a[2])),
@@ -37,9 +39,46 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 /// whoever may see what is there may ask for this.
 fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    path_for(process, &path, Need::See, fs::sync)?;
+    path_for(process, &path, Need::See, |_, path| fs::sync(path))?;
     Ok(0)
 }
+
+/// Whose a file or folder is and who may do what with it, and another answer to that. Only
+/// somebody there is can be given something, or the system.
+fn fs_access(process: &Process, path: u64, path_len: u64, owner: u64, mode: u64) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    let owner = (owner != access::KEEP).then_some(owner);
+    let mode = (mode != access::KEEP).then_some(mode);
+    let every_bit = access::OWNER_READS | access::OWNER_WRITES | access::OTHERS_READ | access::OTHERS_WRITE;
+    if mode.is_some_and(|mode| mode & !u64::from(every_bit) != 0) || owner.is_some_and(|owner| !is_somebody(owner)) {
+        return Err(Error::BadArgument);
+    }
+    let found = if owner.is_none() && mode.is_none() {
+        path_for(process, &path, Need::See, |files, path| files.access(path))?
+    } else {
+        rights::with_files(process, |judge| {
+            let disk = judge.to_be_given(&path)?;
+            judge.files().set_access(&disk, owner.map(|owner| owner as u32), mode.map(|mode| mode as u16))
+        })?
+    };
+    // An answer from the upper half would be an error. No user has such a number.
+    let owner = found.owner.min(i32::MAX as u32);
+    Ok(u64::from(owner) << 32 | u64::from(found.mode))
+}
+
+/// Whether files can belong to this number.
+fn is_somebody(number: u64) -> bool {
+    let (list, _) = users::all();
+    let is_a_user = list.iter().any(|user| u64::from(user.number) == number);
+    number == u64::from(access::SYSTEM) || is_a_user || list.is_empty() && number == u64::from(FIRST_USER)
+}
+
+/// What the call has for the rights is what the volumes have.
+const _: () = {
+    assert!(access::SYSTEM == duffos_fs::access::SYSTEM);
+    assert!(access::OWNER_READS == Access::OWNER_READS as u32 && access::OWNER_WRITES == Access::OWNER_WRITES as u32);
+    assert!(access::OTHERS_READ == Access::OTHERS_READ as u32 && access::OTHERS_WRITE == Access::OTHERS_WRITE as u32);
+};
 
 /// The crate of the file systems counts what can be on a volume as programs do.
 const _: () = {
@@ -154,7 +193,7 @@ fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, E
 
 fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    let (info, is_root) = path_for(process, &path, Need::See, |path| match volumes::find(path) {
+    let (info, is_root) = path_for(process, &path, Need::See, |_, path| match volumes::find(path) {
         At::Root | At::Reserved => Ok((root()?, true)),
         At::Volume(volume, _) => Ok((volume.info(), false)),
         // The folder that they are in is on none.

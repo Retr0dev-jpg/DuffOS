@@ -4,13 +4,15 @@
 //! or from the current folder of the program ([`crate::env::folder`]), like
 //! `notes.txt` or `../Pictures`; names are found without regard to large
 //! and small letters. There are no open files: every call names the file
-//! it means. A program may read everything; what it may change depends on
-//! where it was started from ([`crate::env::is_system`]).
+//! it means. What a program may read and change depends on where it was
+//! started from ([`crate::env::is_system`]), on where the file is, and on
+//! whose it is ([`access()`]).
 
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+pub use duffos_abi::access;
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, WRITE_APPEND, WRITE_REPLACE, call};
 use duffos_lang::{Name, Say, Speaker};
 
@@ -220,6 +222,35 @@ pub fn replace(from: &str, to: &str) -> Result<(), Error> {
 /// tells the user that something is safe. It can take a moment.
 pub fn sync(path: &str) -> Result<(), Error> {
     change(call::FS_SYNC, path)
+}
+
+/// Whose a file or a folder is, and who may do what with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Access {
+    /// The number of the user it belongs to ([`crate::users::list`]), or
+    /// [`access::SYSTEM`].
+    pub owner: u32,
+    /// The bits of [`access`], added up.
+    pub mode: u32,
+}
+
+/// Whose the file or folder at `path` is. What is in the home folder of whoever
+/// is signed in is his. [`Error::Unsupported`] where this is not kept, on FAT32,
+/// or does not count, on every volume but the one the system runs from.
+pub fn access(path: &str) -> Result<Access, Error> {
+    set_access(path, None, None)
+}
+
+/// Gives a file or a folder another owner, other rights, or both, and answers
+/// what it had before. What is in a folder is not changed along with it. The
+/// rights are for the owner to change or for an administrator, the owner only
+/// for an administrator.
+pub fn set_access(path: &str, owner: Option<u32>, mode: Option<u32>) -> Result<Access, Error> {
+    let (path_at, path_len) = sys::span(path.as_bytes());
+    let [owner, mode] = [owner, mode].map(|given| given.map_or(access::KEEP, u64::from));
+    // SAFETY: the kernel only reads the path.
+    let before = unsafe { sys::ask(call::FS_ACCESS, [path_at, path_len, owner, mode, 0, 0]) }?;
+    Ok(Access { owner: (before >> 32) as u32, mode: before as u32 })
 }
 
 /// A number that changes whenever what is on the volume may have changed,

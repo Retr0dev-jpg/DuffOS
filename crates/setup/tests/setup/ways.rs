@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
+use duffos_fs::access::on_a_new_system;
 use duffos_fs::block::{BlockDevice, BlockError};
 use duffos_fs::fat32::Clock;
 use duffos_fs::findings::Findings;
@@ -1090,6 +1091,27 @@ fn files_stay_with_whom_they_belong_to() {
     let mend = repair(&disk, 2, Some(&load)).unwrap();
     let disk = installed(&disk, &mend, &mut medium, &mut Firmware::default());
     assert_eq!(access_on(&disk, 2, "/System/Apps/files.app"), of("/System/Apps/files.app"));
+}
+
+/// A medium with FAT32 does not say whose anything is. What the system is made of is the
+/// system's all the same, and the rest has its rights from the folder it is put into.
+#[test]
+fn a_medium_that_knows_no_owners_leaves_the_system_its_own() {
+    let mut volumes = WithRights(Rc::default());
+    let rights = volumes.0.clone();
+    let mut rng = Rng::new(42);
+    let mut random = || rng.bytes(16).try_into().unwrap();
+    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+    let mut medium = Medium { has_owners: false, ..Medium::new(VERSION) };
+    let mut disk = Contents::new(8 * GIB, 512);
+    let plan = plan(&look_at(&disk), &wish(Way::Erase), Some(&medium.load(true)), &fat()).unwrap();
+    duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
+    let rights = rights.borrow();
+    assert!(!rights.is_empty());
+    for (path, access) in rights.iter() {
+        assert_eq!(on_a_new_system(path), Some(*access), "{path}");
+    }
+    assert_eq!(rights["/System"], Access { owner: 0, mode: 7 });
 }
 
 #[test]

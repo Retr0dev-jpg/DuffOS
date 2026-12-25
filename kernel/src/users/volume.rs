@@ -3,10 +3,10 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FsError, Metadata, WriteMode, path};
 use duffos_guard::homes::Volume;
 
-use crate::fs;
+use crate::fs::{self, Files};
 
 /// The root volume for whoever moves the files of users ([`duffos_guard::homes`]). Each
 /// step is a call of its own: a home folder that is deleted keeps nobody else from the
@@ -58,6 +58,16 @@ impl Volume for StepByStep {
 
     fn sync(&mut self) -> Result<(), FsError> {
         fs::sync(path::ROOT)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        Files::OF_THE_SYSTEM.access(path)
+    }
+
+    // None of the changes that a test counts: FAT32 has none of this kind, and the tests are
+    // the same for both.
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        Files::OF_THE_SYSTEM.set_access(path, Some(access.owner), Some(access.mode)).map(drop)
     }
 }
 

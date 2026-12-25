@@ -30,6 +30,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::user;
 use duffos_fs::FsError;
+use duffos_fs::words::PROTECTED;
 use duffos_gfx::controls::panel_over;
 use duffos_lang::{english, t, tr};
 
@@ -74,6 +75,7 @@ fn plain_words(error: FsError) -> &'static str {
         FsError::FileTooLarge => t!("The file would be larger than this disk can store."),
         FsError::BeyondEnd => t!("The file is shorter than that."),
         FsError::NotAllowed(user::NEEDS_ADMINISTRATOR) => t!("Only an administrator may do this."),
+        FsError::NotAllowed(PROTECTED) => t!("It is protected, or its folder is. The rights can be changed in Properties."),
         // Who is refused may be a program of the system as well: some files
         // are for nobody.
         FsError::NotAllowed(_) => t!("The system protects this and does not allow it."),

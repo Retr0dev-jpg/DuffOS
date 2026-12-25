@@ -343,6 +343,8 @@ pub struct Medium {
     pub empty: Vec<String>,
     /// The file that cannot be read, and from which byte on.
     pub broken: Option<(String, u64)>,
+    /// Whether it says whose its files are.
+    pub has_owners: bool,
 }
 
 /// The programs that start a version.
@@ -393,7 +395,7 @@ impl Medium {
         add("/samples/nothing.txt", Vec::new());
         add("/readme.txt", b"Welcome".to_vec());
         add("/shopping.txt", b"bread, milk".to_vec());
-        Self { files, empty: vec!["/Home/Documents".into()], broken: None }
+        Self { files, empty: vec!["/Home/Documents".into()], broken: None, has_owners: true }
     }
 
     /// The paths a new system has without the files of the people who use this
@@ -474,7 +476,7 @@ impl Source for Medium {
     /// is theirs alone.
     fn access(&mut self, path: &str) -> Option<Access> {
         let is_theirs = ["/Home", "/System/Users/anna"].iter().any(|folder| path.starts_with(folder));
-        Some(if is_theirs { Access { owner: 1, mode: 3 } } else { Access { owner: 0, mode: 7 } })
+        self.has_owners.then_some(if is_theirs { Access { owner: 1, mode: 3 } } else { Access { owner: 0, mode: 7 } })
     }
 }
 

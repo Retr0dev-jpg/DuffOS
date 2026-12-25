@@ -84,6 +84,12 @@ pub fn list() -> Result<Vec<User>, Error> {
     Ok(records.iter().take(usize::try_from(count).unwrap_or(MOST)).map(User::from).collect())
 }
 
+/// The numbers and the names of the users, for whoever says whose something is. None on a
+/// computer without accounts.
+pub fn names() -> Vec<(u32, String)> {
+    list().unwrap_or_default().into_iter().map(|user| (user.number, user.name)).collect()
+}
+
 /// Who is signed in; nobody on a computer without accounts.
 pub fn signed_in() -> Option<User> {
     list().ok()?.into_iter().find(|user| user.is_signed_in)

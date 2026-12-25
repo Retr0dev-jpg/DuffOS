@@ -249,7 +249,7 @@ fn may_be_told(argument: &str) -> bool {
     };
     // Such a program reads it from the root folder.
     Named::from(duffos_fs::path::ROOT, argument)
-        .is_ok_and(|file| rights::with_files(&starter.process, |judge| judge.file(&file, Need::Read)).is_ok())
+        .is_ok_and(|file| rights::with_files(&starter.process, |judge| judge.handed_on(&file, Need::Read)).is_ok())
 }
 
 /// Starts the program whose executable is in `file`, which is of no use for

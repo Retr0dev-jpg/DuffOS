@@ -19,22 +19,25 @@
 //!
 //! Which file system the volume has only its opening knows
 //! ([`open`]), and [`quietly`], for which it makes a difference.
+//!
+//! What stands here is done as the system, which may do everything. What a program wants
+//! is done as the one who uses it, by way of [`Files`].
 
+mod files;
 mod mounted;
 pub mod open;
 
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_desk::notices::Kind;
-use duffos_fs::name::names_equal;
 use duffos_fs::upkeep::Upkeep;
 use duffos_fs::{FileSystem, FsError, Health, Metadata, Timestamp, VolumeInfo, VolumeKind, WriteMode, path, words};
 use duffos_lang::{locale, tf, tr};
 
+pub use files::Files;
 pub use mounted::{Done, Mounted};
 
 use crate::drivers::disk::InUse;
@@ -142,7 +145,12 @@ fn wake_if(wake: bool) {
 /// volume knows it. What is asked for of the folder that the other volumes are in is for
 /// the caller to answer, who gets an error for it.
 fn read_only<R>(path: &str, f: impl FnOnce(&mut AnyVolume, &str) -> Result<R, FsError>) -> Result<R, FsError> {
-    match volumes::find(path) {
+    reading(volumes::find(path), path, f)
+}
+
+/// The same for a path that has led to `at`.
+fn reading<R>(at: At, path: &str, f: impl FnOnce(&mut AnyVolume, &str) -> Result<R, FsError>) -> Result<R, FsError> {
+    match at {
         At::Root | At::Reserved => {
             let (result, wake) = ROOT.lock().as_mut().ok_or(FsError::NotMounted)?.read(|root| f(root, path));
             wake_if(wake);
@@ -299,34 +307,14 @@ fn tell_that_it_is_full(free_bytes: u64) {
     }
 }
 
-/// Lists a folder. While there are other volumes than the root, the folder they are in
-/// is at its top.
+/// Lists a folder, as the system.
 pub fn list(path: &str) -> Result<Vec<Metadata>, FsError> {
-    if let At::Folder = volumes::find(path) {
-        return Ok(volumes::names().into_iter().map(folder).collect());
-    }
-    let mut entries = read_only(path, |volume, path| volume.list(path))?;
-    if path::components(path).next().is_none() && volumes::are_open() {
-        entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
-        entries.push(folder(volumes::FOLDER.into()));
-    }
-    Ok(entries)
+    Files::OF_THE_SYSTEM.list(path)
 }
 
-/// What a listing says about a folder that is on no volume.
-fn folder(name: String) -> Metadata {
-    Metadata { name, is_dir: true, size: 0, modified: None }
-}
-
-/// Describes one file or folder.
+/// Describes one file or folder, as the system.
 pub fn metadata(path: &str) -> Result<Metadata, FsError> {
-    match volumes::find(path) {
-        At::Folder => return Ok(folder(volumes::FOLDER.into())),
-        // The volume itself has no name for the folder at its top.
-        At::Volume(volume, inside) if inside == path::ROOT => return Ok(folder(volume.name().into())),
-        _ => {}
-    }
-    read_only(path, |volume, path| volume.metadata(path))
+    Files::OF_THE_SYSTEM.metadata(path)
 }
 
 /// Says how large the root volume is and how much of it is free.
@@ -334,9 +322,9 @@ pub fn info() -> Result<VolumeInfo, FsError> {
     read_only(path::ROOT, |root, _| root.info())
 }
 
-/// Reads from a file starting at `offset`; returns the number of bytes read.
+/// Reads from a file as the system, starting at `offset`; returns the number of bytes read.
 pub fn read_at(path: &str, offset: u64, buffer: &mut [u8]) -> Result<usize, FsError> {
-    read_only(path, |volume, path| volume.read_at(path, offset, buffer))
+    Files::OF_THE_SYSTEM.read_at(path, offset, buffer)
 }
 
 /// Reads the first `size` bytes of a file, or all of it if it has less. For
@@ -368,33 +356,29 @@ fn place_for_new(path: &str) -> Result<At, FsError> {
     }
 }
 
-/// Writes `data` to a file, creating it if necessary.
+/// Writes `data` to a file as the system, creating it if necessary.
 pub fn write(path: &str, data: &[u8], mode: WriteMode) -> Result<(), FsError> {
-    modifying(place_for_new(path)?, path, |volume, path| volume.write(path, data, mode))
+    Files::OF_THE_SYSTEM.write(path, data, mode)
 }
 
-/// Creates an empty folder.
+/// Creates an empty folder, as the system.
 pub fn create_dir(path: &str) -> Result<(), FsError> {
-    let at = place_for_new(path)?;
-    if matches!(&at, At::Folder) || matches!(&at, At::Volume(_, inside) if inside == path::ROOT) {
-        return Err(FsError::AlreadyExists);
-    }
-    modifying(at, path, |volume, path| volume.create_dir(path))
+    Files::OF_THE_SYSTEM.create_dir(path)
 }
 
-/// Removes a file or an empty folder.
+/// Removes a file or an empty folder, as the system.
 pub fn remove(path: &str) -> Result<(), FsError> {
-    modifying(not_a_volume(volumes::find(path))?, path, |volume, path| volume.remove(path))
+    Files::OF_THE_SYSTEM.remove(path)
 }
 
-/// Gives a file or a folder another name, another folder, or both.
+/// Gives a file or a folder another name, another folder, or both, as the system.
 pub fn rename(from: &str, to: &str) -> Result<(), FsError> {
-    from_one_to_another(from, to, |volume, from, to| volume.rename(from, to))
+    Files::OF_THE_SYSTEM.rename(from, to)
 }
 
-/// Puts a file in the place of another one, if there is one at `to`.
+/// Puts a file in the place of another one, if there is one at `to`, as the system.
 pub fn replace(from: &str, to: &str) -> Result<(), FsError> {
-    from_one_to_another(from, to, |volume, from, to| volume.replace(from, to))
+    Files::OF_THE_SYSTEM.replace(from, to)
 }
 
 /// Refuses to do something to a volume as if it was a folder.
@@ -403,22 +387,4 @@ fn not_a_volume(at: At) -> Result<At, FsError> {
         At::Volume(_, inside) if inside == path::ROOT => Err(IN_THE_FOLDER_OF_VOLUMES),
         at => Ok(at),
     }
-}
-
-/// Lets `f` do something with two paths, which have to be on one volume.
-fn from_one_to_another(
-    from: &str,
-    to: &str,
-    f: impl FnOnce(&mut AnyVolume, &str, &str) -> Result<(), FsError>,
-) -> Result<(), FsError> {
-    let (at, target) = (not_a_volume(volumes::find(from))?, not_a_volume(place_for_new(to)?)?);
-    let to = match (&at, &target) {
-        (At::Root | At::Reserved, At::Root) => to,
-        (At::Volume(one, _), At::Volume(other, inside)) if one.id() == other.id() => inside,
-        (At::Folder, _) | (_, At::Folder) => return Err(IN_THE_FOLDER_OF_VOLUMES),
-        (At::Nothing, _) | (_, At::Nothing) => return Err(FsError::NotFound),
-        (At::PulledOut, _) | (_, At::PulledOut) => return Err(PULLED_OUT),
-        _ => return Err(FsError::OtherVolume),
-    };
-    modifying(at, from, |volume, from| f(volume, from, to))
 }

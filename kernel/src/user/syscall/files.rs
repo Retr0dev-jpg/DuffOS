@@ -10,6 +10,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::{DateTime, DirEntry, ENTRY_FOLDER, Error, VolumeInfo, call};
+use duffos_fs::access::Want;
 use duffos_fs::block::BlockError;
 use duffos_fs::{FsError, Metadata, WriteMode, path, words};
 use duffos_guard::rules::Need;
@@ -18,6 +19,7 @@ use duffos_guard::view::HOME;
 use super::Outcome;
 use crate::user::{Named, Process};
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
+use crate::fs::Files;
 use crate::{fs, rights, room};
 
 /// The most a single call writes to a file. Larger files are written in
@@ -35,9 +37,9 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_INFO => fs_info(process, a[0]),
         call::FS_READ => fs_read(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_WRITE => fs_write(process, a[0], a[1], a[2], a[3], a[4]),
-        call::FS_CREATE_DIR => fs_change(process, a[0], a[1], fs::create_dir),
-        call::FS_REMOVE => fs_change(process, a[0], a[1], fs::remove),
-        call::FS_RENAME => take_to(process, [a[0], a[1], a[2], a[3]], fs::rename),
+        call::FS_CREATE_DIR => fs_change(process, a[0], a[1], |files, path| files.create_dir(path)),
+        call::FS_REMOVE => fs_change(process, a[0], a[1], |files, path| files.remove(path)),
+        call::FS_RENAME => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.rename(from, to)),
         call::ERROR_DETAIL => error_detail(process, a[0], a[1]),
         call::FOLDER => folder(process, a[0], a[1]),
         call::SET_FOLDER => set_folder(process, a[0], a[1]),
@@ -87,19 +89,20 @@ pub fn failed(process: &Process, error: FsError) -> Error {
 }
 
 /// Does something with a file the program has named, if it may do that with it: `what` gets the
-/// path that the file has on the disk. The folder with the data of a program is made here, and in
-/// [`take_to`], as soon as the program wants to put something into it.
+/// files as they are for whoever is signed in, and the path that this one has on the disk. The folder
+/// with the data of a program is made here, and in [`take_to`], as soon as the program wants to put
+/// something into it.
 pub(super) fn path_for<T>(
     process: &Process,
     path: &Named,
     need: Need,
-    mut what: impl FnMut(&str) -> Result<T, FsError>,
+    mut what: impl FnMut(&Files<'_>, &str) -> Result<T, FsError>,
 ) -> Result<T, Error> {
     rights::with_files(process, |judge| {
-        let path = judge.file(path, need)?;
-        match what(&path) {
+        let (files, path) = (judge.files(), judge.file(path, need)?);
+        match what(&files, &path) {
             Err(FsError::NotFound) if matches!(need, Need::Write | Need::Change) && judge.makes_data_folder(&path)? => {
-                what(&path)
+                what(&files, &path)
             }
             result => result,
         }
@@ -146,7 +149,7 @@ fn records_out(process: &Process, entries: &[Metadata], buffer: u64, buffer_len:
 fn fs_list(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
     let entries = rights::with_files(process, |judge| {
-        let mut entries = fs::list(&judge.file(&path, Need::Read)?)?;
+        let mut entries = judge.files().list(&judge.file(&path, Need::Read)?)?;
         judge.view.show_in(path.shown(), &mut entries);
         Ok(entries)
     })?;
@@ -157,7 +160,7 @@ fn fs_metadata(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_
     let path = path_in(process, path, path_len)?;
     let entry = rights::with_files(process, |judge| {
         let disk = judge.file(&path, Need::See)?;
-        let mut found = fs::metadata(&disk)?;
+        let mut found = judge.files().metadata(&disk)?;
         // What the folder of the user is called on the disk nobody has asked.
         if judge.view.home() == Some(disk.as_str()) {
             found.name = String::from(HOME.trim_start_matches(path::SEPARATOR));
@@ -202,7 +205,7 @@ fn fs_read(process: &Process, path: u64, path_len: u64, offset: u64, buffer: u64
         }
         let ask = (wanted - done).min(piece.len());
         let position = offset.checked_add(done as u64).ok_or(Error::BadArgument)?;
-        let count = path_for(process, &path, Need::Read, |path| fs::read_at(path, position, &mut piece[..ask]))?;
+        let count = path_for(process, &path, Need::Read, |files, path| files.read_at(path, position, &mut piece[..ask]))?;
         copy_out(process, buffer + done as u64, &piece[..count])?;
         done += count;
         if count < ask {
@@ -222,16 +225,20 @@ fn fs_write(process: &Process, path: u64, path_len: u64, data: u64, data_len: u6
     };
     // If the user has to be asked, he is asked before the kernel keeps all that for him.
     if !process.is_system() {
-        path_for(process, &path, Need::Write, |_| Ok(()))?;
+        path_for(process, &path, Need::Write, |_, _| Ok(()))?;
     }
     let _turn = process.turn_at_long_data()?;
     let data = bytes_in(process, data, data_len, MAX_WRITE_BYTES)?;
-    path_for(process, &path, Need::Write, |path| fs::write(path, &data, mode))?;
+    path_for(process, &path, Need::Write, |files, path| files.write(path, &data, mode))?;
     Ok(0)
 }
 
+/// What changes one file or folder, and what takes one to another place.
+type ChangeOne = fn(&Files<'_>, &str) -> Result<(), FsError>;
+type ChangeTwo = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
+
 /// A call that changes one file or folder and has nothing to answer.
-fn fs_change(process: &Process, path: u64, path_len: u64, change: fn(&str) -> Result<(), FsError>) -> Result<u64, Error> {
+fn fs_change(process: &Process, path: u64, path_len: u64, change: ChangeOne) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
     path_for(process, &path, Need::Change, change)?;
     Ok(0)
@@ -241,14 +248,14 @@ fn fs_change(process: &Process, path: u64, path_len: u64, change: fn(&str) -> Re
 pub(super) fn take_to(
     process: &Process,
     [from, from_len, to, to_len]: [u64; 4],
-    how: fn(&str, &str) -> Result<(), FsError>,
+    how: ChangeTwo,
 ) -> Result<u64, Error> {
     let from = path_in(process, from, from_len)?;
     let to = path_in(process, to, to_len)?;
     rights::with_files(process, |judge| {
-        let [from, to] = judge.rename(&from, &to)?;
-        match how(&from, &to) {
-            Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&from, &to),
+        let (files, [from, to]) = (judge.files(), judge.rename(&from, &to)?);
+        match how(&files, &from, &to) {
+            Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&files, &from, &to),
             result => result,
         }
     })?;
@@ -273,7 +280,10 @@ fn folder(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error>
 
 fn set_folder(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    let found = path_for(process, &path, Need::Read, fs::metadata)?;
+    let found = path_for(process, &path, Need::Read, |files, path| {
+        files.ask(path, Want::Read)?;
+        files.metadata(path)
+    })?;
     if !found.is_dir {
         return Err(Error::NotAFolder);
     }

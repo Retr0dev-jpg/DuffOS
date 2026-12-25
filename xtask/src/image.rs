@@ -703,6 +703,12 @@ mod tests {
                     let is_there = volume.list(inside)?.iter().any(|(name, is_folder, _)| name == folder && *is_folder);
                     assert!(is_there, "{inside}/{folder}");
                 }
+                if file_system == VolumeKind::Duff {
+                    // The system has its own, and who is given what is for the first start to say.
+                    for (path, rights) in [("/System", "rw r- 0"), ("/System/Users/users.txt", "rw r- 0"), ("/docs", "rw rw 1")] {
+                        assert_eq!(volume.rights(path)?, rights, "{path}");
+                    }
+                }
                 // These are what a computer has without accounts.
                 for (inside, folder) in [("", "Home"), ("System", "Recycle")] {
                     assert!(volume.list(inside)?.iter().all(|(name, ..)| name != folder), "{inside}/{folder}");

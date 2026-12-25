@@ -20,6 +20,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_fs::access::{FIRST_USER, NOBODY};
 use duffos_fs::Metadata;
 use duffos_fs::path::{self, LeadsTo};
 
@@ -78,6 +79,8 @@ pub fn is_of_a_user(disk_path: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct View {
     accounts: bool,
+    /// The number of the user, if somebody is signed in.
+    user: Option<u16>,
     /// Where the home folder and the Recycle Bin are on the disk, if there are
     /// any for whoever is signed in.
     home: Option<String>,
@@ -87,24 +90,33 @@ pub struct View {
 impl View {
     /// The computer is used without accounts: every path is what it says.
     pub fn without_accounts() -> Self {
-        Self { accounts: false, home: Some(String::from(HOME)), bin: Some(String::from(BIN)) }
+        Self { accounts: false, user: None, home: Some(String::from(HOME)), bin: Some(String::from(BIN)) }
     }
 
     /// There are users, and none of them is signed in. Nothing is `/Home`.
     pub fn of_nobody() -> Self {
-        Self { accounts: true, home: None, bin: None }
+        Self { accounts: true, user: None, home: None, bin: None }
     }
 
     /// The user with this number is signed in, whose folder in [`HOMES`] is
     /// called `folder`.
     pub fn of_user(number: u16, folder: &str) -> Self {
         let bin = path::join(&kept_of(number), KEPT_BIN);
-        Self { accounts: true, home: Some(home_of(folder)), bin: Some(bin) }
+        Self { accounts: true, user: Some(number), home: Some(home_of(folder)), bin: Some(bin) }
     }
 
     /// Whether this computer has users.
     pub fn has_accounts(&self) -> bool {
         self.accounts
+    }
+
+    /// The number that the files of whoever uses the computer have on a volume with rights.
+    pub fn owner(&self) -> u32 {
+        match self.user {
+            Some(number) => u32::from(number),
+            None if self.accounts => NOBODY,
+            None => FIRST_USER,
+        }
     }
 
     /// Whether what the file at `path` is called, a normalized path as it is shown, is one

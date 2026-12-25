@@ -1,8 +1,11 @@
 use std::collections::BTreeMap;
 use std::vec;
 
+use duffos_fs::block::MemoryDisk;
+use duffos_fs::duff::{self, Duff};
+
 use super::*;
-use crate::testing::{self, Chance, TestVolume, after_power_cut, everything, put};
+use crate::testing::{self, Chance, MADE, TestVolume, after_power_cut, everything, put};
 use crate::users::Password;
 
 /// What is on a computer that nobody has an account on. Each file says where it
@@ -132,6 +135,15 @@ impl Volume for Cut {
         self.step()?;
         self.cached.clear();
         FileSystem::sync(&mut self.volume)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        FileSystem::access(&mut self.volume, path)
+    }
+
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        self.step()?;
+        FileSystem::set_access(&mut self.volume, path, access)
     }
 }
 
@@ -442,6 +454,29 @@ fn any_file_system_will_do() {
     assert_eq!(files(&mut volume), moved(annas, &[]));
 }
 
+/// Where the volume keeps whose things are, a home folder is its user's, also one that an
+/// older DuffOS has made, or that somebody had before who is gone.
+#[test]
+fn a_home_folder_belongs_to_its_user() {
+    let mut disk = MemoryDisk::new(16 * 2048);
+    let format = duff::Format { label: "DUFFOS", id: [7; 16], made: MADE, owner: 1 };
+    duff::format(&mut disk, &format, &mut |_, _| {}).unwrap();
+    let mut volume = Duff::mount(disk, || MADE).unwrap();
+    for folder in ["/System", "/Home"] {
+        FileSystem::create_dir(&mut volume, folder).unwrap();
+    }
+    let mut users = load(&mut volume).users.unwrap();
+    for name in ["Anna", "Bruno", "Eve"] {
+        create(&mut volume, &mut users, new(name)).unwrap();
+        finish(&mut volume, &mut users, |_| {}).unwrap();
+    }
+    let owner = |volume: &mut Duff<MemoryDisk>, home| FileSystem::access(volume, home).unwrap().owner;
+    assert_eq!(["/Users/anna", "/Users/bruno", "/Users/eve"].map(|home| owner(&mut volume, home)), [1, 2, 3]);
+    FileSystem::set_access(&mut volume, "/Users/bruno", Access { owner: 1, mode: 5 }).unwrap();
+    finish(&mut volume, &mut users, |_| {}).unwrap();
+    assert_eq!(FileSystem::access(&mut volume, "/Users/bruno"), Ok(Access { owner: 2, mode: 5 }));
+}
+
 #[test]
 fn the_log_is_told_what_happened() {
     let mut volume = volume(&WITHOUT);
@@ -668,6 +703,12 @@ fn without_a_good_copy_nobody_gets_in() {
             Err(FsError::Corrupt("a test"))
         }
         fn sync(&mut self) -> Result<(), FsError> {
+            Err(FsError::Corrupt("a test"))
+        }
+        fn access(&mut self, _: &str) -> Result<Access, FsError> {
+            Err(FsError::Corrupt("a test"))
+        }
+        fn set_access(&mut self, _: &str, _: Access) -> Result<(), FsError> {
             Err(FsError::Corrupt("a test"))
         }
     }

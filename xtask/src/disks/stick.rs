@@ -5,9 +5,9 @@
 use std::io::Write;
 use std::path::Path;
 
-use duffos_fs::VolumeKind;
 use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
 use duffos_fs::gpt::{GptPartition, Guid, Table};
+use duffos_fs::{Access, VolumeKind};
 
 use crate::Result;
 
@@ -76,13 +76,23 @@ impl Volumes {
     }
 }
 
+/// Whose the files of a stick with DuffFS are: somebody's on another computer, who has closed
+/// them. Here he is nobody, and whoever has the stick can read and change them.
+const ELSEWHERE: Access = Access { owner: 7, mode: 0 };
+
 /// A volume with a file and a folder on it that say which one it is.
 fn volume(kind: VolumeKind, sectors: u64, sector_bytes: u32, label: &str) -> Result<Vec<u8>> {
     let mut volume = files::new_volume(kind, sectors, sector_bytes, label)
         .map_err(|error| format!("a volume of {} MiB: {error}", sectors / MIB_SECTORS))?;
     files::change(&mut volume, |files| {
         files.put("/hello.txt", format!("Hello from {label}.\r\n").as_bytes())?;
-        files.put("/Letters/anna.txt", b"Dear Anna, this one is from Bruno.\r\n")
+        files.put("/Letters/anna.txt", b"Dear Anna, this one is from Bruno.\r\n")?;
+        if kind == VolumeKind::Duff {
+            for path in ["/hello.txt", "/Letters"] {
+                files.set_rights(path, ELSEWHERE)?;
+            }
+        }
+        Ok(())
     })?;
     Ok(volume)
 }
@@ -209,7 +219,7 @@ mod tests {
     use duffos_fs::{FileSystem, FsError, Timestamp};
 
     use super::super::tests::Temporary;
-    use super::super::{partition_named, read_guest_file};
+    use super::super::{guest_rights, partition_named, read_guest_file};
     use super::*;
 
     fn made(mib: u32, sector_bytes: u32, what: &str) -> (Temporary, Vec<Part>) {
@@ -247,6 +257,7 @@ mod tests {
                 let hello = read_guest_file(&disk.0, name, "/hello.txt").unwrap();
                 assert_eq!(hello, format!("Hello from {name}.\r\n").as_bytes(), "{what}");
             }
+            assert_eq!(guest_rights(&disk.0, "Data", "/hello.txt").unwrap(), "-- -- 7");
         }
         for (what, content) in [("whole/fat32:ALL", Content::Fat32), ("whole/duff:ALL", Content::Duff)] {
             let (disk, parts) = made(48, 512, what);

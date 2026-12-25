@@ -6,6 +6,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_fs::access::on_a_new_system;
 use duffos_fs::block::SECTOR_SIZE;
 use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode, duff, fat32, name, path};
 use duffos_lang::{Plain, Say, Speaker, say};
@@ -401,9 +402,10 @@ impl Progress<'_> {
 
 /// Lets `new` belong to whom `path` of the source belongs, with the same rights:
 /// otherwise the files of one person would be open to all others, or closed to
-/// the one they are of.
+/// the one they are of. Where the source keeps no rights, the folders of the system
+/// get those they have on every new one, and the rest has them from its folder.
 fn hand_over(source: &mut dyn Source, path: &str, target: &mut dyn FileSystem, new: &str) -> Result<(), FsError> {
-    let Some(access) = source.access(path) else {
+    let Some(access) = source.access(path).or_else(|| on_a_new_system(path)) else {
         return Ok(());
     };
     match target.set_access(new, access) {

@@ -10,7 +10,7 @@ use duffos_boot::settings::StartSettings;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
-use duffos_fs::{FsError, upkeep};
+use duffos_fs::{FsError, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
 
@@ -452,6 +452,10 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
                 upkeep::SYNC_AFTER_MS / 1000,
                 upkeep::SETTLE_AFTER_MS / 1000
             );
+            match fs::kind() {
+                Some(VolumeKind::Duff) => log_ok!("Started rights of files on / (each has an owner, and says what the others may do)"),
+                _ => log_info!("Rights of files are not kept on /: FAT32 has no place for them, so what is closed goes by the folder alone"),
+            }
             // First whose they are, and where. Those of a user are made when he signs in.
             users::load();
             if !users::has_accounts() {

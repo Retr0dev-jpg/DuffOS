@@ -128,16 +128,17 @@
 //!                               fat32:STICK, duff:STICK or fat32:STICK+duff:DATA: each
 //!                               volume with its name, in equal parts of the disk, with
 //!                               Hello from STICK. in hello.txt and a letter to Anna in
-//!                               /Letters. mbr/ in front of that gives it the partition
-//!                               table of older computers, whole/ none: there one volume
-//!                               begins with the first sector. FAT32 needs 36 MiB for
-//!                               each, or 264 with sectors of 4096 bytes. locked is a
-//!                               disk that begins like a volume with a password, and
-//!                               cannot be opened. One that nobody should trust
-//!                               (strange, 80 MiB at least) has a volume that leads in
-//!                               circles and one that is larger than any disk;
-//!                               strange-table is the same with partitions that do not
-//!                               fit the disk
+//!                               /Letters. On DuffFS hello.txt and /Letters belong to user
+//!                               7 of another computer, who has closed them. mbr/ in front
+//!                               of the names gives the disk the partition table of older
+//!                               computers, whole/ none: there one volume begins with the
+//!                               first sector. FAT32 needs 36 MiB for each, or 264 with
+//!                               sectors of 4096 bytes. locked is a disk that begins like
+//!                               a volume with a password, and cannot be opened. One that
+//!                               nobody should trust (strange, 80 MiB at least) has a
+//!                               volume that leads in circles and one that is larger than
+//!                               any disk; strange-table is the same with partitions
+//!                               that do not fit the disk
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
@@ -192,6 +193,9 @@
 //! host-ls "<dir>"               list a folder of the partition (after exit)
 //! host-file "<path>" "<text>"   fail unless the guest file contains <text>
 //! host-missing "<path>"         fail if the guest path exists
+//! host-rights "<path>" "<rights>"  fail unless a DuffFS volume says this of a file or a
+//!                               folder: what its owner can do, what all others can, and
+//!                               the number of the owner, as "rw r- 2"
 //! host-pages "<path>" ["<text>" ...]  read a PDF that DuffOS has printed, and fail unless
 //!                               each <text> is in what is said about it, as "3 pages".
 //!                               All of it is printed: a line for each page with its
@@ -274,6 +278,7 @@ pub(super) const AREA: Area = Area {
         ("host-ls", host_ls),
         ("host-file", host_file),
         ("host-missing", host_missing),
+        ("host-rights", host_rights),
         ("host-pages", host_pages),
         ("host-same", host_same),
         ("host-synced", host_synced),
@@ -856,6 +861,15 @@ fn host_missing(runner: &mut Runner, words: &Words) -> Result<()> {
         return Err(format!("guest path {path} still exists").into());
     }
     Ok(())
+}
+
+fn host_rights(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (path, wanted) = (with_numbers(words.text(0)?, &runner.numbers)?, words.text(1)?);
+    let (disk, partition) = looked_at(runner)?;
+    match disks::guest_rights(disk, partition, &path)? {
+        rights if rights == wanted => Ok(()),
+        rights => Err(format!("the rights of {path} are {rights:?}, not {wanted:?}").into()),
+    }
 }
 
 fn host_pages(runner: &mut Runner, words: &Words) -> Result<()> {

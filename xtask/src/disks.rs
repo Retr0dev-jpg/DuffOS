@@ -510,6 +510,11 @@ pub fn read_guest_file(image: &Path, partition: &str, path: &str) -> Result<Vec<
     files::look_at(load_partition(image, partition)?, |volume| volume.read(path))
 }
 
+/// Says whose something in a partition of a disk is and who may do what with it: "rw r- 2".
+pub fn guest_rights(image: &Path, partition: &str, path: &str) -> Result<String> {
+    files::look_at(load_partition(image, partition)?, |volume| volume.rights(path))
+}
+
 /// Lists a folder of a partition of a disk.
 pub fn list_guest_dir(image: &Path, partition: &str, path: &str) -> Result<Vec<Entry>> {
     files::look_at(load_partition(image, partition)?, |volume| volume.list(path))

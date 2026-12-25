@@ -13,7 +13,6 @@ use duffos_guard::rules::Need;
 use duffos_kcore::drag::Effect;
 
 use super::Outcome;
-use super::files::path_for;
 use crate::clipboard::{self, Content};
 use crate::drivers::framebuffer;
 use crate::gui::canvas::Rect;
@@ -216,7 +215,8 @@ fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<(), Error> 
         if !path.starts_with(path::SEPARATOR) {
             return Err(Error::InvalidName);
         }
-        path_for(process, &Named::from(path::ROOT, path)?, need, |_| Ok(()))?;
+        let named = Named::from(path::ROOT, path)?;
+        rights::with_files(process, |judge| judge.handed_on(&named, need))?;
     }
     Ok(())
 }

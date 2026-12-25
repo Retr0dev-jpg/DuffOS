@@ -215,6 +215,7 @@
 "The file is shorter than that." = "Il file è più corto."
 "Only an administrator may do this." = "Può farlo solo un amministratore."
 "The system protects this and does not allow it." = "È protetto dal sistema, che non lo permette."
+"It is protected, or its folder is. The rights can be changed in Properties." = "È protetto, o lo è la sua cartella. I permessi si cambiano nelle Proprietà."
 "There is not enough memory." = "Non c'è abbastanza memoria."
 "The disk holds something that makes no sense. It may be damaged." = "Sul disco c'è qualcosa che non ha senso. Forse è danneggiato."
 "The disk is of a kind that cannot be used." = "Il disco è di un tipo che non si può usare."
@@ -1031,3 +1032,18 @@
 "The update could not be read to its end" = "L'aggiornamento non si è potuto leggere fino in fondo"
 "The update changed while it was read ({file})" = "L'aggiornamento è cambiato durante la lettura ({file})"
 "The disk gives back something else than was written ({path})" = "Il disco restituisce dati diversi da quelli scritti ({path})"
+
+# --- Whose files are and who may use them -------------------------------------------
+
+# The first four go on from "Puoi:", "Può:" and "Gli altri:" in the Properties.
+"read and change" = "leggere e modificare"
+"only read" = "solo leggere"
+"only change" = "solo modificare"
+# In the place of a name.
+"whoever uses the computer" = "chi usa il computer"
+"a user who is gone ({number})" = "un utente che non c'è più ({number})"
+# Behind an error.
+"it is protected, or its folder is: the rights can be changed in Properties" = "è protetto, o lo è la sua cartella: i permessi si cambiano nelle Proprietà"
+"FAT32 has no place for the rights of a file" = "FAT32 non ha posto per i permessi di un file"
+"the rights of files count only on the disk DuffOS runs from" = "i permessi dei file valgono solo sul disco da cui è partito DuffOS"
+"the system looks after the rights of its own files" = "ai permessi dei propri file pensa il sistema"

@@ -218,7 +218,10 @@ fn list(volume: &mut dyn FileSystem, path: &str) -> Result<()> {
     for entry in volume.list(path).map_err(|e| format!("{path}: {e}"))? {
         let kind = if entry.is_dir { "<DIR>".into() } else { entry.size.to_string() };
         let changed = entry.modified.map_or(String::new(), |time| time.to_string());
-        println!("{changed:16}  {kind:>10}  {}", entry.name);
+        // FAT32 does not say whose something is.
+        let access = volume.access(&duffos_fs::path::join(path, &entry.name));
+        let rights = access.map_or(String::new(), |access| format!("{:<9}  ", files::rights(access)));
+        println!("{changed:16}  {kind:>10}  {rights}{}", entry.name);
     }
     Ok(())
 }

@@ -43,7 +43,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{FileSystem, FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, WriteMode, path};
 use duffos_lang::tf;
 
 use crate::users::{Damage, Files, Kind, Leaving, MAX_USERS, New, Password, User, UserError, Users, is_folder, number, parts};
@@ -84,6 +84,9 @@ pub trait Volume {
     /// Waits until every change made so far is where a power cut does not take
     /// it away again.
     fn sync(&mut self) -> Result<(), FsError>;
+    /// Whose a file or folder is, where the volume keeps that.
+    fn access(&mut self, path: &str) -> Result<Access, FsError>;
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError>;
 }
 
 impl<T: FileSystem + ?Sized> Volume for T {
@@ -122,6 +125,14 @@ impl<T: FileSystem + ?Sized> Volume for T {
     fn sync(&mut self) -> Result<(), FsError> {
         FileSystem::sync(self)
     }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        FileSystem::access(self, path)
+    }
+
+    fn set_access(&mut self, path: &str, access: Access) -> Result<(), FsError> {
+        FileSystem::set_access(self, path, access)
+    }
 }
 
 // --- Small steps ---------------------------------------------------------------
@@ -149,6 +160,17 @@ fn make_folder(volume: &mut (impl Volume + ?Sized), path: &str) -> Result<(), Fs
         Some(found) if found.is_dir => Ok(()),
         Some(_) => Err(FsError::NotAFolder),
         None => volume.create_dir(path),
+    }
+}
+
+/// Makes sure that a home folder belongs to its user, where the volume keeps whose
+/// things are. What is in it counts as his by its place, whatever number it has.
+fn give(volume: &mut (impl Volume + ?Sized), home: &str, user: u16) -> Result<(), FsError> {
+    let owner = u32::from(user);
+    match volume.access(home) {
+        Ok(access) if access.owner != owner => volume.set_access(home, Access { owner, ..access }),
+        Ok(_) | Err(FsError::Unsupported(_)) => Ok(()),
+        Err(error) => Err(error),
     }
 }
 
@@ -497,10 +519,11 @@ pub fn finish(volume: &mut (impl Volume + ?Sized), users: &mut Users, mut done: 
         volume.remove(UNFINISHED)?;
     }
     for user in users.iter() {
-        let kept = kept_of(user.number);
-        for folder in [HOMES, &home_of(&user.folder), &kept, &path::join(&kept, KEPT_REGISTRY), &path::join(&kept, KEPT_BIN)] {
+        let (home, kept) = (home_of(&user.folder), kept_of(user.number));
+        for folder in [HOMES, &home, &kept, &path::join(&kept, KEPT_REGISTRY), &path::join(&kept, KEPT_BIN)] {
             make_folder(volume, folder)?;
         }
+        give(volume, &home, user.number)?;
     }
     trouble
 }
