@@ -101,6 +101,10 @@ wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-30-users
 key up
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 10
+wait-idle
+shot d8-settings-12-start
+key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle
 shot d8-settings-28-system
@@ -253,6 +257,10 @@ key end
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-31-dark-users
+key up
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 10
+wait-idle
+shot d8-settings-26-dark-start
 key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle

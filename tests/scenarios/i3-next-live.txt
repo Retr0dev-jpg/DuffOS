@@ -1,0 +1,28 @@
+# The live medium keeps nothing for the next start. What it cannot do is said, in Italian,
+# and the page of Settings has the reason as well. Only the settings of the computer are
+# there: the firmware keeps that wish itself.
+option media iso
+option features test-mirror,start-windows
+wait-serial "[ INFO ] What the next start does: it can be asked for firmware" 180
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reboot safe"
+wait-serial "shell| reboot: " 20
+wait-serial "(un sistema avviato da un supporto live non conserva nulla per il prossimo avvio)" 5
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual firmware; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i3-next-live-page
+key alt-f4
+wait-serial "shell? /> " 20
+line "reboot firmware"
+wait-serial "[  OK  ] The next start was asked for the settings of the computer (OsIndications)" 20
+wait-serial "Boot Manager" 60
+quit
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

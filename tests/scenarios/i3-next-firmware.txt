@@ -1,0 +1,46 @@
+# "reboot firmware": the firmware shows its settings and starts nothing. When somebody
+# leaves them by turning the computer off and on, DuffOS starts as usual: the firmware has
+# taken the wish out. In between the wish was another one, and only the last one counts.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+key tab
+wait-serial "next usual, on usual, keyboard on Next" 10
+key down
+key ret
+wait-serial "[  OK  ] The next start was asked for safe mode (boot record on disk 0, partition 1)" 20
+wait-serial "; next safe, on safe, keyboard on Next" 10
+wait-idle
+shot i3-next-firmware-1-safe
+key end
+key ret
+wait-serial "[ INFO ] Wrote the variable OsIndications of the firmware (8 bytes)" 20
+wait-serial "[  OK  ] The next start was asked for the settings of the computer (OsIndications)" 20
+wait-serial "; next firmware, on firmware, keyboard on Next" 10
+key home
+key ret
+wait-serial "[  OK  ] The next start does not go to the settings of the computer any more (OsIndications)" 20
+wait-serial "; next usual, on usual, keyboard on Next" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "reboot firmware"
+wait-serial "[  OK  ] The next start was asked for the settings of the computer (OsIndications)" 20
+wait-serial "[ INFO ] The next start was asked for the settings of the computer, and only that one" 60
+wait-serial "Boot Manager" 60
+sleep 2000
+shot i3-next-firmware-2-its-settings
+monitor "system_reset"
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "once =\n"

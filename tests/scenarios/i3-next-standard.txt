@@ -1,0 +1,44 @@
+# What the next start does concerns everybody who uses the computer, so a standard user is
+# refused in words, at the prompt and on the page of Settings. A plain restart is for
+# everybody, as always.
+option features test-mirror,start-windows
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna" 120
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "reboot safe"
+wait-serial "shell| reboot: not allowed (" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+key tab
+key down
+wait-serial "; next usual, on safe, keyboard on Next" 10
+key ret
+wait-serial "dialog| Start: The next start cannot be asked for that: not allowed (" 20
+wait-idle
+shot i3-next-standard
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "guard| sign in: Bruno" 120
+quit
+reject-serial "The next start was asked for"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

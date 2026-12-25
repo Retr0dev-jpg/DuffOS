@@ -1,0 +1,47 @@
+# The page "Start" of Settings with the keyboard, in Italian and in the dark, on the smallest
+# screen there is, and in the smallest window it can have. The pictures are there to be
+# looked at: no text may be cut off.
+option features test-mirror,start-windows,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i3-next-it-1-page
+key tab
+wait-serial "; next usual, on usual, keyboard on Next" 10
+key down
+key down
+wait-serial "; next usual, on choices, keyboard on Next" 10
+key spc
+wait-serial "; next choices, on choices, keyboard on Next" 20
+wait-idle
+shot i3-next-it-2-choices
+key up
+key ret
+wait-serial "; next safe, on safe, keyboard on Next" 20
+wait-idle
+shot i3-next-it-3-safe
+key tab
+wait-serial "; next safe, on safe, keyboard on Restart" 10
+wait-idle
+shot i3-next-it-4-restart
+key ret
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i3-next-it-5-in-safe-mode
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

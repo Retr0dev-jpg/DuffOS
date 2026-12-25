@@ -1,0 +1,38 @@
+# The page "Start" of Settings with the mouse: what is chosen counts at once, another choice
+# takes its place, and "Restart now" does the rest. What the start was asked for is gone
+# from the page after it.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "/System/Apps/settings.app start"
+wait-serial "Started settings (window 3, opening" 20
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 10
+wait-idle
+shot i3-next-page-1
+mouse-to 400 281
+mouse-click
+wait-serial "; next choices, on choices, keyboard on Next" 20
+mouse-to 400 255
+mouse-click
+wait-serial "[  OK  ] The next start was asked for safe mode (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "; next safe, on safe, keyboard on Next" 10
+wait-idle
+shot i3-next-page-2-safe
+# The command says the same as the page.
+mouse-to 330 483
+mouse-click
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i3-next-page-3-in-safe-mode
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

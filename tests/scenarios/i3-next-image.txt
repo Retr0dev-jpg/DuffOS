@@ -1,0 +1,56 @@
+# What the next start does without the boot manager, on a disk that the image was written
+# to: the kernel finds in a file beside it what it was asked for, and takes that out before
+# it does it. What one kernel cannot do is said in one sentence. A restart that is called
+# off takes the wish back, and so the start after it is like any other.
+option features test-mirror,start-windows
+wait-serial "[ INFO ] What the next start does: it can be asked for safe, choices, firmware" 120
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "reboot previous"
+wait-serial "shell| reboot: this computer does not offer it (only the boot manager can start another version, and this system was started without it)" 20
+wait-serial "shell? /> " 20
+line "reboot safe"
+wait-serial "[  OK  ] The next start was asked for safe mode (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "[ INFO ] The next start was asked for safe mode, and only that one" 60
+wait-serial "[  OK  ] This start was asked for safe mode, and only this one (\\DUFFOS\\NEXT.TXT)" 60
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 10
+wait-serial "[ INFO ] Options of this start: duffos safe (from \\DUFFOS\\NEXT.TXT)" 20
+monitor "system_reset"
+# This line is none of safe mode, which looks for no sound.
+wait-serial "[ INFO ] No sound device found" 120
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "notepad /Home/Documents/Welcome.txt"
+wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
+wait-log "desktop| focus 3" 10
+type "Hello"
+wait-serial "notepad| title: *Welcome.txt - Notepad" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot choices"
+wait-serial "[  OK  ] The next start was asked for the choices (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "dialog| Unsaved changes" 20
+key esc
+wait-serial "dialog| answer: Cancel" 10
+wait-serial "shell| The shutdown was called off." 20
+wait-serial "[  OK  ] The next start is one like any other again (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "shell? /> " 20
+# The question has given Notepad the keyboard.
+key ctrl-s
+wait-serial "notepad| saved /Home/Documents/Welcome.txt" 10
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+line "reboot choices"
+wait-serial "[  OK  ] The next start was asked for the choices (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "[  OK  ] This start was asked for the choices, and only this one (\\DUFFOS\\NEXT.TXT)" 60
+wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)" 60
+wait-serial " > Start DuffOS" 20
+wait-serial "Enter starts." 10
+key ret
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

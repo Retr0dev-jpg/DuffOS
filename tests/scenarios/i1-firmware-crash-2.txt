@@ -11,6 +11,9 @@ line "crash firmware next 0001"
 wait-serial "shell| This computer keeps its variables to itself; nothing was changed." 20
 line "crash firmware"
 wait-serial "shell| crash firmware: this computer does not offer it (the last start ended when the firmware was asked for this: SetVariable BootNext)" 20
+line "reboot firmware"
+wait-serial "shell| reboot: this computer does not offer it (the last start ended when the firmware was asked for this: SetVariable BootNext)" 20
+wait-serial "shell? /> " 20
 line "rm /System/firmware.txt"
 wait-serial "shell? /> " 20
 line "crash firmware next 0001"

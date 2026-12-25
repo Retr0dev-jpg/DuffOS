@@ -1,0 +1,49 @@
+# A wish and a new version that waits for its first start. The wish goes first, and the
+# version goes on waiting: the start in safe mode is one of the version in use, and the one
+# after it tries the new one. After that there is a version before, which the page of
+# Settings offers with its number, and which is started once.
+option media target
+option target-disk 600 setup
+option boot-files version test-mirror,start-windows
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "<DIR>  {n:new}" 20
+wait-serial "shell? /> " 20
+line "crash update {n:new}"
+wait-serial "shell| The next start tries DuffOS {n:new}." 60
+wait-serial "shell? /> " 20
+line "reboot safe"
+wait-serial "Starting DuffOS {n:old} (duffos manager safe root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[ INFO ] The boot record (disk 0, partition 1) stays as it is: this start says nothing about the usual one" 40
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+line "/System/Apps/settings.app start"
+wait-serial "settings| Start: by the boot manager, offers usual safe choices previous firmware, version before {n:old}; next usual, on usual, keyboard on Pages" 20
+wait-idle
+shot i3-next-trial-page
+key alt-f4
+wait-serial "shell? /> " 20
+line "reboot previous"
+wait-serial "[  OK  ] The next start was asked for the version before (boot record on disk 0, partition 1)" 20
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[ INFO ] The boot record (disk 0, partition 1) stays as it is: this start says nothing about the usual one" 40
+# This one is the version before, and there is none before it.
+line "reboot previous"
+wait-serial "shell| reboot: this computer does not offer it (there is no version before this one that can be started)" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

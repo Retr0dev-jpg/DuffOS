@@ -1,0 +1,20 @@
+# The kernel was asked for safe mode, and the firmware cannot take that out of the file: a
+# start that did it would not be the only one. So it is not done, the log says why, and the
+# system starts as usual.
+option features test-mirror,start-windows
+option next-start safe
+option disk-fault write next-start
+wait-serial "[ WARN ] This start was asked for safe mode — the firmware cannot take that out of \\DUFFOS\\NEXT.TXT (" 60
+wait-serial "), and every start would do it again; it is not done" 5
+wait-serial "[ WARN ] What this start was asked for — disk error (device reported an error); it stays in \\DUFFOS\\NEXT.TXT" 120
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+wait-log "notice: This start is not the one you asked for. The computer could not note that it was for one start only, so every start would have been the same. F8 at the start of the computer shows what there is to choose from." 10
+line "reboot safe"
+wait-serial "shell| reboot: disk error (device reported an error)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "This start is one in safe mode"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
