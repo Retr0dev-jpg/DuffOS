@@ -208,6 +208,23 @@ fn what_the_system_says_of_its_keys_stands() {
     assert_eq!(keys, before);
 }
 
+/// Whoever has no cryptography learns from the same files whose a key is.
+#[test]
+fn the_holder_of_a_key_has_the_name_that_the_installer_shows() {
+    let anna = public_key(&ANNA);
+    let text = file_text("Anna's programs", &anna);
+    let asked = |name: &str| (name == file_name(&anna)).then(|| text.clone());
+    assert_eq!(holder_of(&anna, false, asked), known(&ANNA, "Anna's programs", true));
+    // Nobody trusts Eve, not even with the file of somebody else under the name of her key.
+    let eve = public_key(&EVE);
+    assert_eq!(holder_of(&eve, false, asked), unknown(&EVE));
+    assert_eq!(holder_of(&eve, false, |_| Some(text.clone())), unknown(&EVE));
+    // What the system says of its keys goes before a file.
+    let tests = OF_TESTS[0].key;
+    let renamed = |_: &str| Some(file_text("Eve", &tests));
+    assert_eq!(holder_of(&tests, true, renamed), Maker::Known { name: "Test maker".into(), key: tests, added: false });
+}
+
 #[test]
 fn a_name_is_one_that_can_be_shown_and_mistaken_for_no_other() {
     for good in ["A", "Anna's programs", "Pap\u{e0} & figli, s.r.l.", "123456789012345678901234", "\u{17d}aneta"] {

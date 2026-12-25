@@ -49,7 +49,6 @@ extern crate alloc;
 #[cfg(any(test, feature = "std"))]
 pub mod host;
 pub mod install;
-#[cfg(any(test, feature = "signatures"))]
 pub mod keys;
 pub mod needs;
 mod sha256;

@@ -101,6 +101,10 @@ pub const INSTALLED: &str = "system/installed";
 const TYPES: &str = "types";
 /// The first name of the keys of the programs' own settings.
 const SETTINGS: &str = "apps";
+/// What a user has said a program may do that was signed, and what an administrator has said
+/// for everybody: below the digits of the key of its maker and its id. The kernel writes it
+/// (`duffos_guard::identity`).
+pub const PERMISSIONS: [&str; 2] = ["user/permissions/makers", "system/permissions/makers"];
 /// Bytes that are copied at a time.
 pub const PIECE_BYTES: usize = 64 * 1024;
 /// Bytes of the volume that an installation leaves free in any case: for
@@ -1113,7 +1117,7 @@ pub struct Removed {
 }
 
 /// Takes an installed program off: out of the Menu, off the volume, and
-/// out of the registry, with its own settings and with every kind of file
+/// out of the registry, with its own settings, what it was allowed, and every kind of file
 /// that was set to open with it. A copy of the program that is running
 /// goes on running until it is closed.
 ///
@@ -1169,6 +1173,16 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
     for key in system.keys(&settings) {
         if below(&key, &settings).is_some() {
             system.unset(&key).map_err(failed)?;
+        }
+    }
+    // Whoever installs it again is asked again. An id is one program's at a time, so whoever its
+    // maker is, no other one is meant.
+    for permissions in PERMISSIONS {
+        for key in system.keys(permissions) {
+            let about = below(&key, permissions).and_then(|rest| rest.split('/').nth(1));
+            if about.is_some_and(|about| about.eq_ignore_ascii_case(id)) {
+                system.unset(&key).map_err(failed)?;
+            }
         }
     }
     for key in &keys {

@@ -814,6 +814,11 @@ fn a_program_is_taken_off_whole() {
     fake.set("types/txt/program", "clock").unwrap();
     fake.set("types/md/program", "notepad").unwrap();
     fake.set("types/clock/kind", "clock").unwrap();
+    for permissions in PERMISSIONS {
+        fake.set(&format!("{permissions}/0123/clock/may"), "network").unwrap();
+        fake.set(&format!("{permissions}/4567/clock/asks"), "network").unwrap();
+        fake.set(&format!("{permissions}/0123/clock2/may"), "network").unwrap();
+    }
     let installed_with_keys = fake.clone();
 
     let removed = uninstall(&mut fake, "clock").unwrap();
@@ -824,6 +829,9 @@ fn a_program_is_taken_off_whole() {
     clean.set("apps/clock2/alarm", "8:00").unwrap();
     clean.set("types/md/program", "notepad").unwrap();
     clean.set("types/clock/kind", "clock").unwrap();
+    for permissions in PERMISSIONS {
+        clean.set(&format!("{permissions}/0123/clock2/may"), "network").unwrap();
+    }
     assert_eq!(fake.state(), clean.state());
     assert_eq!(fake.rubbish(), Vec::<String>::new());
     assert_eq!(installed(&mut fake), []);

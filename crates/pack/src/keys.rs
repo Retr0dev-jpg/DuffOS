@@ -26,6 +26,14 @@
 //! that is kept elsewhere. Until then no update of the system and no catalogue is
 //! taken by any but a test build.
 //!
+//! # Without cryptography
+//!
+//! The kernel has none, and checks no signature. But it knows the key with which the
+//! package of an installed program was signed, because the Installer has checked it and
+//! written it into the registry, and it says whose that is when it asks the user something
+//! about the program ([`holder_of`]). So reading the keys needs no feature, and only what
+//! checks a signature is behind `signatures`.
+//!
 //! If the main one is lost or stolen, an update that is signed with the spare brings a
 //! new list. The old key stays in it, for nothing (`kinds: &[]`). What it signs counts
 //! for no more than what somebody unknown signs, and the programs that were installed
@@ -38,8 +46,11 @@ use alloc::vec::Vec;
 
 use duffos_lang::t;
 
+#[cfg(any(test, feature = "signatures"))]
 use crate::Sum;
-use crate::sign::{Key, Kind, Maker, Signature, fingerprint, is_key, key_text, read_key, verify};
+use crate::sign::{Key, Kind, Maker, fingerprint, key_text, read_key};
+#[cfg(any(test, feature = "signatures"))]
+use crate::sign::{Signature, is_key, verify};
 
 /// Where the keys are that the user trusts.
 pub const FOLDER: &str = "/System/Keys";
@@ -107,6 +118,7 @@ struct Known {
 
 /// One of the signatures is not one: what is signed was changed afterwards, or
 /// the signature was.
+#[cfg(any(test, feature = "signatures"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WrongSignature;
 
@@ -165,6 +177,7 @@ impl Keyring {
     /// Who has signed something of this kind, of which `sum` is the sum. Every
     /// signature has to be right, also those of makers nobody here has heard of.
     /// Of several makers it is the first one with a name.
+    #[cfg(any(test, feature = "signatures"))]
     pub fn maker(&self, kind: Kind, sum: &Sum, signatures: &[Signature]) -> Result<Maker, WrongSignature> {
         if !signatures.iter().all(|signature| verify(kind, sum, signature)) {
             return Err(WrongSignature);
@@ -185,6 +198,7 @@ impl Keyring {
     /// stolen.
     ///
     /// The signatures have been found right before ([`Self::maker`]).
+    #[cfg(any(test, feature = "signatures"))]
     pub(crate) fn same_maker(&self, kind: Kind, old: &Key, signatures: &[Signature]) -> Option<Maker> {
         let known = self.known.iter().find(|known| known.key == *old);
         let counts = known.is_none_or(|known| known.kinds.contains(&kind));
@@ -199,6 +213,17 @@ impl Keyring {
             .map(|signature| self.holder(kind, &signature.key))
             .find(|maker| matches!(maker, Maker::Known { name, added: false, .. } if name == wanted))
     }
+}
+
+/// Who the holder of `key` is, with which the package of a program was signed that is
+/// installed: whoever installed it has checked the signature. `is_test` says that it is a test
+/// build. `read` answers the text of the file with this name in [`FOLDER`], if there is one.
+pub fn holder_of(key: &Key, is_test: bool, read: impl FnOnce(&str) -> Option<String>) -> Maker {
+    let mut keys = Keyring::of_the_system(is_test);
+    let file = file_name(key);
+    // A file that is not believed says nothing about whose the key is.
+    let _ = read(&file).map(|text| keys.add(&file, &text));
+    keys.holder(Kind::Package, key)
 }
 
 /// What is wrong with the name a user gives a maker, if something is. It is shown
@@ -264,6 +289,8 @@ fn read_file(text: &str) -> Result<(String, Key), &'static str> {
         return Err("a key that a user has added counts for packages only");
     }
     let key = read_key(key).ok_or("its key is not \"ed25519\" and 64 digits")?;
+    // Whoever checks no signatures loses nothing by it: such a key has made none.
+    #[cfg(any(test, feature = "signatures"))]
     if !is_key(&key) {
         return Err("nothing can be signed with its key");
     }
