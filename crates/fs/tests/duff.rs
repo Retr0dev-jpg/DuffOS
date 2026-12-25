@@ -27,11 +27,12 @@ mod sparse;
 use std::cell::Cell;
 use std::rc::Rc;
 
+use duffos_fs::access::{Want, Who, ask};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
 use duffos_fs::duff::{Duff, Format, FormatError, format, sectors_for};
 use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
 
 use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
 use cut::Rng;
@@ -261,7 +262,7 @@ fn refused_operations_change_nothing() {
     assert_eq!(volume.real_name("/file.txt/x"), Err(FsError::NotAFolder));
     assert_eq!(volume.access("/nothing"), Err(FsError::NotFound));
     assert_eq!(volume.set_access("/nothing", Access { owner: 1, mode: 1 }), Err(FsError::NotFound));
-    assert_eq!(volume.rights("/nothing", 0), Err(FsError::NotFound));
+    assert_eq!(volume.rights("/nothing/at all", &Who::SYSTEM), Err(FsError::NotFound));
     let mut other = [0u8; 4];
     assert_eq!(volume.read_at("/docs/note.txt", 2, &mut other), Ok(2));
 
@@ -348,30 +349,118 @@ fn things_are_renamed_moved_and_replaced() {
     assert_eq!((checked.files, checked.folders), (1, 2));
 }
 
+/// A user without a home folder.
+fn user(number: u32) -> Who<'static> {
+    Who { user: number, refusal: "it is not his", ..Who::SYSTEM }
+}
+
 #[test]
 fn rights_go_by_the_owner_and_by_the_way() {
     let mut volume = mount(new_image(8 * MIB));
     let (reads, writes) = (Access::OWNER_READS, Access::OWNER_WRITES);
-    let both = |read, write| Ok(Rights { read, write });
+    let both = |read, write, is_his| Ok(Some(Rights { read, write, is_his }));
+    let thing = |volume: &mut Duff<MemoryDisk>, path: &str, who: &Who<'_>| volume.rights(path, who).map(|reach| reach.thing);
     volume.create_dir("/home").unwrap();
     volume.set_access("/home", Access { owner: 5, mode: reads | writes }).unwrap();
     // What is new gets the rights of its folder.
     volume.write("/home/mine", b"x", WriteMode::Replace).unwrap();
     assert_eq!(volume.access("/home/mine"), Ok(Access { owner: 5, mode: reads | writes }));
     volume.set_access("/home/mine", Access { owner: 5, mode: reads | Access::OTHERS_READ | Access::OTHERS_WRITE }).unwrap();
-    assert_eq!(volume.rights("/home/mine", 0), both(true, true));
-    assert_eq!(volume.rights("/home/mine", 5), both(true, false));
-    // Everybody could, but not everybody gets there.
-    assert_eq!(volume.rights("/home/mine", 6), both(false, false));
-    assert_eq!(volume.rights("/home", 6), both(false, false));
+    assert_eq!(thing(&mut volume, "/home/mine", &Who::SYSTEM), both(true, true, false));
+    assert_eq!(thing(&mut volume, "/home/mine", &user(5)), both(true, false, true));
+    // Everybody could, but not everybody gets there, or hears what is there.
+    assert_eq!(thing(&mut volume, "/home/mine", &user(6)), both(false, false, false));
+    assert_eq!(thing(&mut volume, "/home/nothing", &user(6)), both(false, false, false));
+    assert_eq!(thing(&mut volume, "/home/nothing", &user(5)), Ok(None));
+    assert_eq!(thing(&mut volume, "/home/nothing/at all", &user(5)), Err(FsError::NotFound));
+    assert_eq!(thing(&mut volume, "/home", &user(6)), both(false, false, false));
     volume.set_access("/home", Access { owner: 5, mode: 0xFFF7 & !writes }).unwrap();
     assert_eq!(volume.access("/home"), Ok(Access { owner: 5, mode: reads | Access::OTHERS_READ }));
-    assert_eq!(volume.rights("/home/mine", 6), both(true, true));
-    assert_eq!(volume.rights("/", 6), both(true, true));
+    assert_eq!(thing(&mut volume, "/home/mine", &user(6)), both(true, true, false));
+    assert_eq!(thing(&mut volume, "/", &user(6)), both(true, true, false));
     volume.set_access("/", Access { owner: 0, mode: reads | writes }).unwrap();
-    assert_eq!(volume.rights("/home/mine", 6), both(false, false));
+    assert_eq!(thing(&mut volume, "/home/mine", &user(6)), both(false, false, false));
+    let at_home = Who { home: Some("/Home"), ..user(6) };
+    assert_eq!(thing(&mut volume, "/home/mine", &at_home), both(true, false, true));
+    // He sees that he has a home, too, though nobody else sees what is beside it.
+    assert_eq!(ask(&mut volume, &at_home, "/home", Want::See), Ok(()));
+    assert_eq!(ask(&mut volume, &at_home, "/home", Want::Change), Err(FsError::NotAllowed("it is not his")));
+    assert_eq!(ask(&mut volume, &at_home, "/other", Want::See), Err(FsError::NotAllowed("it is not his")));
     let (image, _) = unmount(volume);
     assert_eq!(mount(image).access("/"), Ok(Access { owner: 0, mode: reads | writes }));
+}
+
+/// What each call of a program asks for before it does anything.
+#[test]
+fn nobody_does_what_the_rights_do_not_allow() {
+    let mut volume = mount(new_image(8 * MIB));
+    let set = |volume: &mut Duff<MemoryDisk>, path: &str, owner, mode| volume.set_access(path, Access { owner, mode }).unwrap();
+    for folder in ["/open", "/open/closed", "/open/to read"] {
+        volume.create_dir(folder).unwrap();
+    }
+    for file in ["/open/of anna", "/open/protected", "/open/closed/in it", "/open/to read/in it"] {
+        volume.write(file, b"x", WriteMode::Replace).unwrap();
+        set(&mut volume, file, 1, 15);
+    }
+    set(&mut volume, "/open/of anna", 1, 7);
+    set(&mut volume, "/open/protected", 1, 5);
+    set(&mut volume, "/open/closed", 1, 3);
+    set(&mut volume, "/open/to read", 1, 7);
+    let (anna, bruno) = (user(1), user(2));
+    let elevated = Who { is_administrator: true, ..bruno };
+    let not_his = Err(FsError::NotAllowed("it is not his"));
+    let protected = Err(FsError::NotAllowed(words::PROTECTED));
+    use Want::{Change, Read, See, Write};
+    let expected = [
+        ("/", [See, Read, Change], [Ok(()), Ok(()), Ok(())], [Ok(()), Ok(()), Ok(())]),
+        ("/open/of anna", [Read, Write, Change], [Ok(()), Ok(()), Ok(())], [Ok(()), not_his, Ok(())]),
+        ("/open/protected", [Read, Write, Change], [Ok(()), protected, Ok(())], [Ok(()), not_his, Ok(())]),
+        ("/open/new", [Write, Change, Change], [Ok(()), Ok(()), Ok(())], [Ok(()), Ok(()), Ok(())]),
+        ("/open/closed", [See, Read, Write], [Ok(()), Ok(()), Ok(())], [Ok(()), not_his, not_his]),
+        ("/open/closed/in it", [See, Read, Write], [Ok(()), Ok(()), Ok(())], [not_his, not_his, not_his]),
+        ("/open/closed/new", [Read, Write, Change], [Err(FsError::NotFound), Ok(()), Ok(())], [not_his, not_his, not_his]),
+        ("/open/to read/in it", [Read, Write, Change], [Ok(()), Ok(()), Ok(())], [Ok(()), Ok(()), not_his]),
+        ("/open/nowhere/new", [See, Write, Change], [Err(FsError::NotFound); 3], [Err(FsError::NotFound); 3]),
+    ];
+    for (path, wants, for_anna, for_bruno) in expected {
+        for (index, want) in wants.into_iter().enumerate() {
+            assert_eq!(ask(&mut volume, &anna, path, want), for_anna[index], "Anna, {want:?} {path}");
+            assert_eq!(ask(&mut volume, &bruno, path, want), for_bruno[index], "Bruno, {want:?} {path}");
+            assert_eq!(ask(&mut volume, &Who::SYSTEM, path, want), Ok(()), "the system, {want:?} {path}");
+            let said = ask(&mut volume, &elevated, path, want);
+            assert!(matches!(said, Ok(()) | Err(FsError::NotFound)), "an administrator, {want:?} {path}: {said:?}");
+        }
+    }
+    // He is not held back by the others, but by himself: that is what he has protected it for.
+    let elevated = Who { is_administrator: true, ..anna };
+    assert_eq!(ask(&mut volume, &elevated, "/open/protected", Write), protected);
+}
+
+#[test]
+fn a_new_thing_is_of_whoever_makes_it() {
+    let mut volume = mount(new_image(8 * MIB));
+    volume.create_dir("/shared").unwrap();
+    let theirs = Access { owner: 1, mode: 7 };
+    volume.set_access("/shared", theirs).unwrap();
+    volume.set_maker(Some(2));
+    volume.write("/shared/of bruno", b"one", WriteMode::Replace).unwrap();
+    volume.create_dir("/shared/folder").unwrap();
+    volume.write("/shared/of bruno", b"two", WriteMode::Append).unwrap();
+    volume.set_maker(None);
+    volume.write("/shared/for anna", b"x", WriteMode::Replace).unwrap();
+    for (path, owner) in [("of bruno", 2), ("folder", 2), ("for anna", 1)] {
+        assert_eq!(volume.access(&format!("/shared/{path}")), Ok(Access { owner, mode: 7 }), "{path}");
+    }
+    // Writing it anew and taking it elsewhere change nothing about it, and what comes in the
+    // place of another file is that one from then on.
+    volume.set_maker(Some(3));
+    volume.write("/shared/of bruno", &[7; 100_000], WriteMode::Replace).unwrap();
+    volume.write("/shared/of bruno", b"short", WriteMode::Replace).unwrap();
+    volume.rename("/shared/of bruno", "/elsewhere").unwrap();
+    assert_eq!(volume.access("/elsewhere"), Ok(Access { owner: 2, mode: 7 }));
+    volume.replace("/elsewhere", "/shared/for anna").unwrap();
+    assert_eq!(volume.access("/shared/for anna"), Ok(theirs));
+    unmount(volume);
 }
 
 #[test]
@@ -1120,7 +1209,7 @@ fn exercise(volume: &mut Duff<SparseDisk>, rng: &mut Rng) -> bool {
         let mut buffer = vec![0; 20_000];
         let offset = rng.below(30_000) as u64;
         let _ = volume.read_at(&path, offset, &mut buffer);
-        let _ = volume.rights(&path, 1);
+        let _ = volume.rights(&path, &user(1));
         if let Ok(entries) = volume.list(&path) {
             paths.extend(entries.iter().take(600).map(|entry| duffos_fs::path::join(&path, &entry.name)));
         }

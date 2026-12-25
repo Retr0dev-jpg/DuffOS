@@ -66,7 +66,8 @@ use crate::memory::{self, zeros};
 use crate::name::validate;
 use crate::path;
 use crate::probe::{self, Content};
-use crate::{Access, FileSystem, FsError, Health, Metadata, Rights, VolumeInfo, VolumeKind, WriteMode};
+use crate::access::Who;
+use crate::{Access, FileSystem, FsError, Health, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
 
 /// The most bytes one piece of a record is about.
 const PIECE_BYTES: u64 = 1 << 30;
@@ -127,6 +128,8 @@ pub struct Duff<D: BlockDevice> {
     attic_waits: bool,
     /// Where the contents of the file are that was used last.
     last_file: Option<(u32, Contents)>,
+    /// Whose new things are, if not those of the owner of their folder.
+    maker: Option<u32>,
 }
 
 impl<D: BlockDevice> Duff<D> {
@@ -157,6 +160,7 @@ impl<D: BlockDevice> Duff<D> {
             superblock_restored: false,
             attic_waits: true,
             last_file: None,
+            maker: None,
         };
         if superblock.only_to_read {
             volume.freeze(FsError::Unsupported("made by a newer version of DuffOS, it can only be read"));
@@ -407,10 +411,11 @@ impl<D: BlockDevice> Duff<D> {
     }
 
     /// A node that was not in use, for something new in `folder`. It gets the
-    /// rights of the folder.
+    /// mode of the folder, and the owner too if nobody has said another one.
     fn new_node(&mut self, change: &mut Change, kind: Kind, folder: &Node, name: &str) -> Result<Node, FsError> {
         let number = self.take_node(change)?;
-        let mut node = Node::new(number, kind, folder.number, name, folder.access, self.now());
+        let access = Access { owner: self.maker.unwrap_or(folder.access.owner), ..folder.access };
+        let mut node = Node::new(number, kind, folder.number, name, access, self.now());
         node.generation = self.journal.moment();
         Ok(node)
     }
@@ -743,30 +748,30 @@ impl<D: BlockDevice> Duff<D> {
         self.commit(change, None)
     }
 
-    fn do_rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
-        let of = |access: Access| match user {
-            0 => Rights { read: true, write: true },
-            user if user == access.owner => Rights {
-                read: access.mode & Access::OWNER_READS != 0,
-                write: access.mode & Access::OWNER_WRITES != 0,
-            },
-            _ => Rights {
-                read: access.mode & Access::OTHERS_READ != 0,
-                write: access.mode & Access::OTHERS_WRITE != 0,
-            },
-        };
+    fn do_rights(&mut self, path: &str, who: &Who<'_>) -> Result<Reach, FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let way = who.on_the_way(&normalized);
+        let count = path::components(&normalized).count();
         let none = Change::default();
         let mut node = self.node(&none, ROOT)?;
-        let mut on_the_way = true;
-        for component in path::components(&path::normalize(path::ROOT, path)) {
+        let mut folder = way.may(0, node.access);
+        for (depth, component) in path::components(&normalized).enumerate() {
             if !node.is_folder() {
                 return Err(FsError::NotAFolder);
             }
-            on_the_way &= of(node.access).read;
-            (_, node) = self.find(&none, &node, component)?.ok_or(FsError::NotFound)?;
+            folder = way.may(depth, node.access);
+            if !folder.read {
+                // Nor does he learn whether there is something of that name.
+                let closed = Rights { write: false, ..folder };
+                return Ok(Reach { folder: closed, thing: Some(closed) });
+            }
+            node = match self.find(&none, &node, component)? {
+                Some((_, node)) => node,
+                None if depth + 1 == count => return Ok(Reach { folder, thing: None }),
+                None => return Err(FsError::NotFound),
+            };
         }
-        let rights = of(node.access);
-        Ok(Rights { read: on_the_way && rights.read, write: on_the_way && rights.write })
+        Ok(Reach { folder, thing: Some(way.may(count, node.access)) })
     }
 
     fn do_settle(&mut self) -> Result<(), FsError> {
@@ -987,8 +992,12 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
         self.noted(result)
     }
 
-    fn rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
-        let result = self.do_rights(path, user);
+    fn rights(&mut self, path: &str, who: &Who<'_>) -> Result<Reach, FsError> {
+        let result = self.do_rights(path, who);
         self.noted(result)
+    }
+
+    fn set_maker(&mut self, maker: Option<u32>) {
+        self.maker = maker;
     }
 }

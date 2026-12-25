@@ -27,10 +27,18 @@ pub const RUNS_FROM_IT: &str = t!("the system runs from it");
 pub const ONLY_BY_THE_SYSTEM: &str = t!("only programs of the system may do this");
 /// A disk that lacks something the system asks of it.
 pub const NOT_BY_ITS_DISK: &str = t!("its disk does not do this");
+/// Why somebody is not let at something of his own: he has closed it himself.
+pub const PROTECTED: &str = t!("it is protected, or its folder is: the rights can be changed in Properties");
+/// Why the call for the rights of a file has no answer on FAT32.
+pub const NO_PLACE_FOR_RIGHTS: &str = t!("FAT32 has no place for the rights of a file");
+/// Why it has none on a stick or a second disk.
+pub const RIGHTS_OF_ANOTHER_SYSTEM: &str = t!("the rights of files count only on the disk DuffOS runs from");
+/// Why the rights of the system's own files stay as they are.
+pub const RIGHTS_OF_THE_SYSTEM: &str = t!("the system looks after the rights of its own files");
 
 /// Those that have a name here.
 #[cfg(test)]
-const NAMED: [&str; 9] = [
+const NAMED: [&str; 13] = [
     ONLY_THE_SYSTEM,
     NO_PROGRAM,
     HOLDS_SUCH_A_FILE,
@@ -40,6 +48,10 @@ const NAMED: [&str; 9] = [
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,
+    PROTECTED,
+    NO_PLACE_FOR_RIGHTS,
+    RIGHTS_OF_ANOTHER_SYSTEM,
+    RIGHTS_OF_THE_SYSTEM,
 ];
 
 /// All the reasons.
@@ -53,6 +65,10 @@ pub const REASONS: &[&str] = &[
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,
+    PROTECTED,
+    NO_PLACE_FOR_RIGHTS,
+    RIGHTS_OF_ANOTHER_SYSTEM,
+    RIGHTS_OF_THE_SYSTEM,
     t!("the system refused the call"),
     t!("its file system does not do this"),
     // The boot sector.

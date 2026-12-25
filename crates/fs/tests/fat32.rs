@@ -30,6 +30,7 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::ops::Range;
 use std::rc::Rc;
 
+use duffos_fs::access::{Want, Who, ask};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, fit_in_a_folder};
 use duffos_fs::findings::Findings;
@@ -1207,13 +1208,18 @@ fn operations_the_driver_does_not_offer_say_so() {
     let refused = [
         volume.real_name("/A").map(drop),
         volume.access("/a").map(drop),
-        volume.rights("/a", 1).map(drop),
+        volume.rights("/a", &Who::SYSTEM).map(drop),
         volume.write_at("/a", 1, b"x"),
         volume.set_len("/a", 1),
         volume.set_modified("/a", CLOCK),
     ];
     for result in refused {
         assert!(matches!(result, Err(FsError::Unsupported(_))), "{result:?}");
+    }
+    // There is nothing to keep anybody away by, so nobody is, and nobody owns anything.
+    let bruno = Who { user: 2, ..Who::SYSTEM };
+    for want in [Want::See, Want::Read, Want::Write, Want::Change] {
+        assert_eq!(ask(&mut volume, &bruno, "/a", want), Ok(()));
     }
     assert_eq!(volume.health(), before);
     assert_eq!(read_all(&mut volume, "/a"), b"text");

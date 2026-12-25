@@ -776,11 +776,12 @@ fn a_folder_that_is_gone_is_made_again() {
     let raw = case.raw.clone();
     let report = case.repaired();
     assert_eq!((counts(&report), &report.recovered.first), ([0, 0, 2, 0], &places.to_vec()));
-    // Whose it is it has from what was in it, `/Recovered` from the root folder.
+    // Whose it is it has from what was in it. `/Recovered` is of the system, for there are
+    // things of everybody in it.
     let mut volume = mount(&raw);
     checked(&mut volume, true).unwrap();
     assert_eq!(volume.access(&places[1]), Ok(Access { owner: 1, mode: 15 }));
-    assert_eq!(volume.access("/Recovered"), Ok(Access { owner: 1, mode: 15 }));
+    assert_eq!(volume.access("/Recovered"), Ok(Access { owner: 0, mode: 3 }));
     let kept = format!("{}/plan.txt", places[0]);
     assert_eq!(volume.access(&kept), Ok(Access { owner: 7, mode: 3 }));
 

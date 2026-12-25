@@ -308,14 +308,47 @@ and size always fitting together, and the last one the node.
 | 4 | all others read |
 | 8 | all others write |
 
-To read something takes the right to read it and every folder on the way to it. To change a file
-takes the right to write to it; to make, remove or rename something, the right to write to the
-folder. The system may do everything. Something new gets the mode of the folder it is made in, and
-belongs to whoever makes it. (The driver is not told who that is yet, and takes the owner of the
-folder.) What stands in the place of another file afterwards keeps owner, mode, time of making and
-the spelling of the name of that one.
+To read something, or the list of a folder, takes the right to read it and every folder on the way
+to it; to see that it is there, the right to read the folders on the way alone. To change a file
+takes the right to write to it. To make, remove or rename something takes the right to write to its
+folder, and to take it to another folder the right to write to both. Whoever puts a file in the
+place of another one also needs the right to write to that one. All of them take the right to read
+the folders on the way.
 
-What the numbers of the owners mean is not on the volume.
+Who asks is one of these:
+
+| Who | What the mode says for him |
+|---|---|
+| the system | nothing: it may do everything |
+| the owner | the bits 1 and 2 |
+| an administrator, for as long as he has said that he wants to be one | nothing for what is not his. What is his own he can always read, and whether he can write to it is bit 2: whoever protects a file from being changed by mistake wants that from all of his programs |
+| everybody else | the bits 4 and 8 |
+
+The mode of something is changed by its owner or by an administrator, whatever the mode says, and
+the owner by an administrator alone.
+
+Something new gets the mode of the folder it is made in, and belongs to whoever makes it. What the
+system or an administrator makes belongs to the owner of the folder, for they make it for him; only
+in the root folder is it theirs, the system's (0) or the administrator's own. What stands in the
+place of another file afterwards keeps owner, mode, time of making and the spelling of the name of
+that one. What is taken to another folder keeps its owner and its mode.
+
+### 6.1 Where the numbers count
+
+What the numbers of the owners mean is not on the volume. Two computers give the same number to two
+people, so the rights count only on the volume that the system runs from, whose users they are of.
+On every other one, a stick or a second disk, everything may be read and changed by everybody who
+may use the volume at all. Its owners and modes stay as they are, and something new gets those of
+its folder.
+
+Nor does the volume know what becomes of a number. A user can be removed, and the number be given to
+somebody else later. So DuffOS counts the home folder of a user and everything in it as his own,
+whatever number it has, and the folders on the way to it let him through, whatever their modes say:
+to it and to what is in it, and to nothing beside it.
+
+The rights change nothing in where things are, so a version of DuffOS that knows nothing of them
+reads and writes a volume that has them, and leaves them as they are. It lets everybody do
+everything with it, as far as it is concerned.
 
 ## 7. The journal
 
@@ -539,8 +572,9 @@ What is there, and what becomes of it:
 `/Recovered` is only made when it is needed. If there is a folder of that name in the root folder it
 is used, and of several with that name (or `Recovered 2` and so on) a folder keeps it rather than a
 file, whether anything is moved there or not. If only a file has the name, the folder is
-`/Recovered 2`. A new one gets the owner and the mode of the root folder. What is in the attic is
-removed after the repair, as ever.
+`/Recovered 2`. A new one belongs to the system, which alone may read and write it (mode 3): there
+are things in it of every user, and the folder that was closed to the others is gone. What is in
+the attic is removed after the repair, as ever.
 
 **A block that two have** goes to one of them, and a file that does not get it ends in front of it:
 

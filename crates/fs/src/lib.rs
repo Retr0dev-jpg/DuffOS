@@ -8,6 +8,7 @@
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`duff`]: DuffFS, the file system of DuffOS, with a journal,
 //! * [`findings`]: what a check of a volume has found, whichever file system it has,
+//! * [`access`]: who may do what with a file, where the volume keeps that,
 //! * [`upkeep`]: when a mounted volume is looked after without being asked,
 //! * [`path`]: path syntax (`/` separated, `.` and `..`),
 //! * [`name`]: what a name may be, and when two are the same,
@@ -27,6 +28,7 @@ extern crate alloc;
 #[cfg(test)]
 extern crate self as duffos_fs;
 
+pub mod access;
 pub mod block;
 mod bytes;
 pub mod crc;
@@ -51,6 +53,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use access::Who;
 use block::BlockError;
 use duffos_lang::{Say, Speaker, Word, say};
 use findings::Findings;
@@ -248,11 +251,23 @@ impl Access {
     pub const OTHERS_WRITE: u16 = 8;
 }
 
-/// What one user may do with a file or a folder.
+/// What somebody may do with a file or a folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rights {
     pub read: bool,
     pub write: bool,
+    /// Whether it is his own. What his own things refuse him he can change himself.
+    pub is_his: bool,
+}
+
+/// What somebody may do at a path. If a folder on the way there does not let him through,
+/// both are about that one, and neither says whether there is anything behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Reach {
+    /// The folder it is in. The root folder is in itself.
+    pub folder: Rights,
+    /// What is there, if anything is.
+    pub thing: Option<Rights>,
 }
 
 /// The answer of a file system to what it does not do.
@@ -392,7 +407,8 @@ pub trait FileSystem {
     }
 
     /// Whose a file or a folder is, and who may do what with it. FAT32 has no
-    /// place to keep it; step 2.20 gives it a fixed rule to answer by.
+    /// place to keep it and stays with this answer: a made-up one would get
+    /// into every backup and from there onto a volume that keeps it.
     fn access(&mut self, path: &str) -> Result<Access, FsError> {
         let _ = path;
         Err(NOT_OFFERED)
@@ -405,12 +421,19 @@ pub trait FileSystem {
         Err(NOT_OFFERED)
     }
 
-    /// What the user with the number `user` may do with a file or a folder.
-    /// Reading takes the right to read every folder on the way to it. FAT32:
-    /// step 2.20.
-    fn rights(&mut self, path: &str, user: u32) -> Result<Rights, FsError> {
-        let _ = (path, user);
+    /// What somebody may do with a file or a folder and with the one it is in.
+    /// All of it takes the right to read every folder on the way to it. FAT32
+    /// has nothing to say it by.
+    fn rights(&mut self, path: &str, who: &Who<'_>) -> Result<Reach, FsError> {
+        let _ = (path, who);
         Err(NOT_OFFERED)
+    }
+
+    /// Says whose the things are that are made from now on: those of this
+    /// user, or, as long as nobody has said it, of the owner of the folder
+    /// that each is made in. FAT32 keeps no owners.
+    fn set_maker(&mut self, maker: Option<u32>) {
+        let _ = maker;
     }
 
     /// Writes over what is in a file at `offset`, and behind its end where

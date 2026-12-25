@@ -163,7 +163,11 @@ impl<D: BlockDevice> Duff<D> {
             // Everybody has to be able to use it, and nobody owns it.
             ROOT => None,
             ATTIC => return Ok(Access { owner: 0, mode: 0 }),
-            number if survey.recovered == Some(number) => Some(ROOT),
+            // There are things of everybody in it, and the folder that has kept them from
+            // the others is gone.
+            number if survey.recovered == Some(number) => {
+                return Ok(Access { owner: 0, mode: Access::OWNER_READS | Access::OWNER_WRITES });
+            }
             number => survey.entries_of(number).iter().map(|entry| entry.2).min(),
         };
         let like = like.and_then(|number| survey.thing(number)).filter(|like| !like.is_new);

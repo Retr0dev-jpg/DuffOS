@@ -4,7 +4,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use duffos_duff_reader::{Kind, Source, Volume, name};
+use duffos_duff_reader::{Allowed, Kind, Person, Source, Volume, name};
+use duffos_fs::access::{Want, Who, ask};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
 use duffos_fs::duff::{Duff, Format, format};
 use duffos_fs::{Access, FileSystem, FsError, WriteMode};
@@ -51,6 +52,8 @@ struct Session {
     records: usize,
     /// The most extents a file had.
     extents: usize,
+    /// How often somebody was not let at the contents of something, and how often he was.
+    answers: [usize; 2],
 }
 
 impl Session {
@@ -62,7 +65,7 @@ impl Session {
         let bytes = ((8 << 20) + dice.below(most)).next_multiple_of(sector as usize);
         let disk = Shared(Rc::new(RefCell::new(made_by_driver(bytes, seed as u8).with_sectors_of(sector))));
         let volume = Duff::mount(Whole::new(disk.clone()).unwrap(), clock).unwrap();
-        Self { disk, sector, volume, dice, records: 0, extents: 0 }
+        Self { disk, sector, volume, dice, records: 0, extents: 0, answers: [0; 2] }
     }
 
     /// Reads the disk as it is at this moment, and asks the driver.
@@ -94,6 +97,32 @@ impl Session {
                 let found = as_model(&seen_by_reader(&mut self.disk.0.borrow().as_slice(), &volume));
                 assert!(found == *model, "{}", model::difference(model, &found));
                 assert!(driver_tree(&mut self.volume) == *model);
+                self.who_may_do_what(&volume);
+            }
+        }
+    }
+
+    /// Asks both for everything on the volume what somebody may do with it.
+    fn who_may_do_what(&mut self, volume: &Volume) {
+        let paths: Vec<String> = volume.tree().into_iter().map(|item| item.path).chain(["/".into()]).collect();
+        let owners: Vec<u32> = volume.nodes.values().map(|node| node.owner).chain([0, 1]).collect();
+        for _ in 0..4 {
+            let home = self.dice.chance(50).then(|| self.dice.pick(&paths).clone()).filter(|home| home != "/");
+            let user = *self.dice.pick(&owners);
+            let is_administrator = self.dice.chance(30);
+            let person = Person { number: user, is_administrator, home: home.as_deref() };
+            let who = Who { user, is_administrator, home: home.as_deref(), bin: None, refusal: "" };
+            for path in &paths {
+                let mut may = |want| match ask(&mut self.volume, &who, path, want) {
+                    Ok(()) => true,
+                    Err(FsError::NotAllowed(_)) => false,
+                    Err(error) => panic!("{path}: {error}"),
+                };
+                let mut said = Allowed { see: may(Want::See), read: may(Want::Read), write: may(Want::Write), rename: may(Want::Change) };
+                // The root folder is in no folder, so the document has nothing to say here.
+                said.rename &= path != "/";
+                assert_eq!(volume.allowed(path, person), Some(said), "{who:?} {path}");
+                self.answers[usize::from(said.read)] += 1;
             }
         }
     }
@@ -220,7 +249,7 @@ impl Session {
 }
 
 fn many(seeds: std::ops::Range<u64>) {
-    let (mut records, mut extents) = (0, 0);
+    let (mut records, mut extents, mut answers) = (0, 0, [0; 2]);
     for seed in seeds {
         let mut session = Session::new(seed);
         println!("session {seed}: {} bytes, sectors of {}", session.disk.0.borrow().as_slice().len(), session.sector);
@@ -237,10 +266,12 @@ fn many(seeds: std::ops::Range<u64>) {
         }
         records += session.records;
         extents = extents.max(session.extents);
+        answers = [answers[0] + session.answers[0], answers[1] + session.answers[1]];
         session.end();
     }
-    println!("{records} records were read, and a file with {extents} extents");
+    println!("{records} records were read, and a file with {extents} extents; {answers:?} times somebody could not read and could");
     assert!(records > 1000 && extents > 14 + 509, "these sessions show little");
+    assert!(answers.iter().all(|&times| times > 1000), "these sessions show little of the rights");
 }
 
 #[test]
