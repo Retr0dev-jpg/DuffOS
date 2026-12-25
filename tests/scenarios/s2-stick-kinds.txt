@@ -13,9 +13,9 @@ wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 usb-plug target
 wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
-wait-serial "desktop| notice: STICK was opened. " 10
+wait-aside "desktop| notice: STICK was opened. " 10
 wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 20
-wait-serial "desktop| notice: Data was opened. " 10
+wait-aside "desktop| notice: Data was opened. " 10
 usb-plug target2
 wait-serial "as disk 2 (QEMU QEMU HARDDISK, 48.0 MiB, 98304 sectors; written in pieces of 4096 bytes)" 20
 wait-serial "[  OK  ] Opened DuffFS volume \"STICK\" as /Volumes/STICK 2 (disk 2; " 20
