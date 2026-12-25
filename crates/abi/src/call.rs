@@ -466,8 +466,9 @@ pub const FS_SET_TIME: u64 = 164;
 pub const VOLUME_LIST: u64 = 168;
 /// `(what, volume)`: 1 opens a volume, 2 gets it ready to be taken out, 3
 /// looks for damage on it, 4 repairs it, 5 has the system ask the user for
-/// its password, 6 looks at the disks again. Looking and repairing go on
-/// after the call; the record of the volume says how far they are.
+/// its password, 6 looks at the disks again, 7 closes one and leaves its disk
+/// where it is. Looking and repairing go on after the call; the record of the
+/// volume says how far they are.
 pub const VOLUME_CONTROL: u64 = 169;
 /// `(volume, bytes buffer)`: what was found when the volume was last looked
 /// at for damage, a line for each thing. Answers the length of the text.

@@ -305,7 +305,7 @@ pub const NUMBERS: &[Number] = numbers! {
         volume::SYSTEM, volume::ENCRYPTED, volume::UNKNOWN, volume::EMPTY, volume::FAT32, volume::DUFF,
         volume::ENCRYPTED_DUFF, volume::FAT16, volume::EXFAT, volume::NTFS, volume::BITLOCKER, volume::EXT, volume::LUKS,
         volume::SWAP, volume::CONTROL_OPEN, volume::CONTROL_EJECT, volume::CONTROL_CHECK, volume::CONTROL_REPAIR,
-        volume::CONTROL_LOOK_AGAIN,
+        volume::CONTROL_LOOK_AGAIN, volume::CONTROL_CLOSE,
     ],
     // The core of the kernel.
     2 => [

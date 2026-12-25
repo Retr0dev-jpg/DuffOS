@@ -498,11 +498,25 @@ fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Closes a volume: everything is written out, and it is marked as clean. If it is on a disk
-/// that is meant to be taken out, and nobody has anything on that disk any more, the disk is
-/// stopped as well, and can be taken out. Fails if it was pulled out before everything was
+/// Closes a volume: everything is written out, and it is marked as clean. Its disk stays, for
+/// a program that goes on to write to it. Fails if it was pulled out before everything was
 /// written.
+pub fn close(id: u32) -> Result<(), FsError> {
+    closed(id).map(|_| ())
+}
+
+/// Closes a volume ([`close`]). If it is on a disk that is meant to be taken out, and nobody
+/// has anything on that disk any more, the disk is stopped as well, and can be taken out.
 pub fn eject(id: u32) -> Result<(), FsError> {
+    let volume = closed(id)?;
+    if volume.disk.can_be_taken_out() && stop_disk(&volume.disk)? {
+        desktop::notice(&tf!("{name} can be taken out now.", name = volume.name));
+    }
+    Ok(())
+}
+
+/// The volume with this number, once it is closed.
+fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
     let volume = by_id(id)?;
     if files::open_on(id).is_some() {
         return Err(FsError::InUse);
@@ -519,10 +533,7 @@ pub fn eject(id: u32) -> Result<(), FsError> {
     // What a check has found says nothing about the volume when it is opened the next time.
     *volume.report.lock() = None;
     fs::note_change();
-    if volume.disk.can_be_taken_out() && stop_disk(&volume.disk)? {
-        desktop::notice(&tf!("{name} can be taken out now.", name = volume.name));
-    }
-    Ok(())
+    Ok(volume)
 }
 
 /// Stops a disk that nobody uses, so that it can be taken out. The result is whether that was

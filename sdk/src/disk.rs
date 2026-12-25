@@ -43,8 +43,9 @@ pub enum Bus {
 /// A disk of the computer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Disk {
-    /// The number that the system knows it by, also in its log. No other disk gets it
-    /// before the next start.
+    /// The number that the system knows it by, also in its log. When the disk is taken
+    /// away another one can get it. Until this program has seen that one in the list, the
+    /// number leads to the disk that is gone ([`Error::DiskRemoved`]).
     pub number: u32,
     /// What it calls itself.
     pub name: String,

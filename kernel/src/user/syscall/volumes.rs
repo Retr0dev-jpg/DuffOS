@@ -187,6 +187,7 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
         abi::CONTROL_OPEN if id == 0 => Ok(()),
         abi::CONTROL_OPEN => other_than_root(id).and_then(volumes::open),
         abi::CONTROL_EJECT => other_than_root(id).and_then(volumes::eject),
+        abi::CONTROL_CLOSE => other_than_root(id).and_then(volumes::close),
         abi::CONTROL_CHECK => other_than_root(id).and_then(|id| volumes::check(id, false)),
         abi::CONTROL_REPAIR => other_than_root(id).and_then(|id| volumes::check(id, true)),
         abi::CONTROL_LOOK_AGAIN if id == 0 => {

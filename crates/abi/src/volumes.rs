@@ -54,6 +54,8 @@ pub mod volume {
     /// Look at the disks again, after a program has divided one. For programs of the
     /// system, and about no volume: the other argument is zero.
     pub const CONTROL_LOOK_AGAIN: u64 = 6;
+    /// Close it, and leave its disk as it is: for a program that goes on to write there.
+    pub const CONTROL_CLOSE: u64 = 7;
 
     /// The longest text that [`crate::call::VOLUME_REPORT`] writes, in bytes.
     pub const MAX_REPORT_BYTES: usize = 8 * 1024;

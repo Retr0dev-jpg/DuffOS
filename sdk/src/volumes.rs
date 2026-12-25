@@ -3,8 +3,10 @@
 //!
 //! The one that the system runs from is `/`. Every other one that is open has its files at
 //! `/Volumes/<name>`, where [`crate::fs`] works with them as with all others; only a file
-//! cannot be renamed from one volume to another ([`Error::OtherVolume`]). None but the first
-//! is opened before a program asks for it.
+//! cannot be renamed from one volume to another ([`Error::OtherVolume`]). What is on a disk
+//! that is plugged in while the system runs is opened by itself, unless the user does not want
+//! that. Of the disks that are there from the start nothing is opened before a program asks
+//! for it.
 //!
 //! ```ignore
 //! for volume in volumes::list()?.iter().filter(|volume| volume.can_be_opened()) {
@@ -164,6 +166,12 @@ pub fn open(id: u32) -> Result<(), Error> {
 /// out, if that is one for it and nothing else on it is in use.
 pub fn eject(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_EJECT, id)
+}
+
+/// Closes a volume once everything is written to it, and leaves its disk where it is: for a
+/// program that goes on to write to the disk itself ([`crate::disk::OpenDisk::claim`]).
+pub fn close(id: u32) -> Result<(), Error> {
+    control(abi::CONTROL_CLOSE, id)
 }
 
 /// Begins to look for damage on a volume that is open. How far it is says
