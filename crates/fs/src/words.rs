@@ -174,7 +174,9 @@ mod tests {
                 let source = fs::read_to_string(&path).expect("a source");
                 for in_front in IN_FRONT {
                     for after in source.split(in_front).skip(1) {
-                        if let Some((reason, _)) = after.trim_start().strip_prefix('"').and_then(|text| text.split_once('"')) {
+                        let reason = after.trim_start().strip_prefix('"').and_then(|text| text.split_once('"'));
+                        // Whoever refuses something and gives no reason has nothing to translate.
+                        if let Some((reason, _)) = reason.filter(|(reason, _)| !reason.is_empty()) {
                             reasons.push(reason.to_string());
                         }
                     }
