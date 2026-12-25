@@ -1313,3 +1313,65 @@ fn an_installation_that_was_begun_meanwhile_is_left_alone() {
     assert_eq!(fake.nodes, nodes);
     assert!(matches!(recover(&mut fake), Ok(Recovered::Undone { id, .. }) if id == "chess"));
 }
+
+// --- Whose turn it is, and what a start clears away -------------------------------
+
+#[test]
+fn one_program_at_a_time_installs() {
+    let mut fake = Fake::new();
+    let all_run = |_: u32| true;
+    assert!(!is_at_work(&mut fake, 7, all_run).unwrap());
+    assert!(take_turn(&mut fake, 7, all_run).unwrap());
+    // Another one has to wait, and knows that somebody is at it.
+    assert!(is_at_work(&mut fake, 8, all_run).unwrap());
+    assert!(!take_turn(&mut fake, 8, all_run).unwrap());
+    // The one that has it is not in its own way.
+    assert!(!is_at_work(&mut fake, 7, all_run).unwrap());
+    assert!(take_turn(&mut fake, 7, all_run).unwrap());
+    give_turn_back(&mut fake).unwrap();
+    assert!(take_turn(&mut fake, 8, all_run).unwrap());
+    // One that has ended does not keep it.
+    let without_8 = |number: u32| number != 8;
+    assert!(!is_at_work(&mut fake, 9, without_8).unwrap());
+    assert!(take_turn(&mut fake, 9, without_8).unwrap());
+    give_turn_back(&mut fake).unwrap();
+    assert_eq!(fake.rubbish(), Vec::<String>::new());
+    // Installing and putting right do not touch it.
+    assert!(take_turn(&mut fake, 7, all_run).unwrap());
+    put_on(&mut fake, &clock_1()).unwrap();
+    recover(&mut fake).unwrap();
+    assert!(is_at_work(&mut fake, 8, all_run).unwrap());
+    // What is no number is nobody.
+    fake.write(turn::TURN, b"somebody", false).unwrap();
+    assert!(!is_at_work(&mut fake, 8, all_run).unwrap());
+    assert!(take_turn(&mut fake, 8, all_run).unwrap());
+}
+
+#[test]
+fn a_start_takes_away_what_a_download_has_left() {
+    let mut fake = with_clock_1();
+    assert!(!tidy(&mut fake).unwrap());
+    let before = fake.state();
+    fake.create_dir(DOWNLOAD).unwrap();
+    for file in ["words-1.0.0.duff", "dictionary-1.0.0.duff.part", "dictionary-1.0.0.duff.part.txt"] {
+        fake.write(&format!("{DOWNLOAD}/{file}"), b"some of it", false).unwrap();
+    }
+    assert!(take_turn(&mut fake, 7, |_| true).unwrap());
+    // One that was cut off while it took the turn.
+    fake.write(&format!("{WORK}/at work 8.txt"), b"8", false).unwrap();
+    // What was cut off is taken away by the start after.
+    let steps = {
+        let mut probe = fake.clone();
+        assert!(tidy(&mut probe).unwrap());
+        probe.steps - fake.steps
+    };
+    for cut in 0..steps {
+        let mut stopped = fake.clone();
+        stopped.cut = Some(fake.steps + cut);
+        tidy(&mut stopped).expect_err("it was cut off");
+        stopped.cut = None;
+        tidy(&mut stopped).unwrap();
+        assert_eq!(stopped.rubbish(), Vec::<String>::new());
+        assert_eq!(stopped.state(), before);
+    }
+}

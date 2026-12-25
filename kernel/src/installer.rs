@@ -134,10 +134,11 @@ impl System for Kernel {
 }
 
 /// Undoes an installation that had not ended when the system was last
-/// switched off, and says so in the log. For the boot, once the registry
+/// switched off, and says so in the log; what was fetched from the network
+/// for one goes as well. For the boot, once the registry
 /// is read and before the Menu is made; on a computer with accounts for the
 /// moment in which somebody signs in, because the registry of the user belongs to
-/// what is put right. Without a volume there is nothing to do.
+/// what is put right. Without a volume there is nothing to put right.
 pub fn recover() {
     if fs::info().is_err() {
         return;
@@ -146,5 +147,10 @@ pub fn recover() {
         Ok(Recovered::Nothing) => {}
         Ok(found) => log_warn!("Installer — {found}"),
         Err(failure) => log_fail!("Installer — what an installation left behind could not be put right ({failure})"),
+    }
+    match install::tidy(&mut Kernel) {
+        Ok(false) => {}
+        Ok(true) => log_warn!("Installer — a download had not ended; what it left behind was removed"),
+        Err(failure) => log_warn!("Installer — what a download left behind could not be removed ({failure})"),
     }
 }

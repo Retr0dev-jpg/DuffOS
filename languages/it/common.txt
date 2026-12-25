@@ -801,6 +801,7 @@
 "{why}. Nothing was changed" = "{why}. Non è stato modificato nulla"
 "{why}. What had been done could not be undone ({undoing}); the system undoes it when it starts next" = "{why}. Quanto era già stato fatto non si è potuto annullare ({undoing}): il sistema lo annullerà al prossimo avvio"
 "The package could not be read to its end" = "Il pacchetto non si è potuto leggere fino in fondo"
+"Another program is installing something just now" = "Un altro programma sta installando qualcosa in questo momento"
 "Another program was installed or taken off meanwhile" = "Nel frattempo è stato installato o tolto un altro programma"
 "The package changed while it was read ({file})" = "Il pacchetto è cambiato durante la lettura ({file})"
 "{path} lies too deep in folders to be removed" = "{path} è dentro troppe cartelle per essere rimosso"

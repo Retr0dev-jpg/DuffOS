@@ -24,7 +24,7 @@ use alloc::vec::Vec;
 
 use duffos_abi::{Error, call};
 use duffos_registry::Line;
-pub use duffos_registry::{Value, key, network, printers, system};
+pub use duffos_registry::{Value, key, network, printers, system, updates};
 
 use crate::{sys, users};
 

@@ -23,20 +23,22 @@ use alloc::vec::Vec;
 
 use duffos_abi::Error;
 use duffos_lang::{Catalogue, Plain, Said, said, t};
-use duffos_pack::Sha256;
 use duffos_pack::install::{self, Entry, Room, System};
 use duffos_pack::needs::left_without;
 #[cfg(feature = "signatures")]
 use duffos_pack::keys;
-pub use duffos_pack::install::{APPS, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError};
+pub use duffos_pack::install::{
+    APPS, DOWNLOAD, Failure, InstallError, Installed, Plan, Recovered, Refusal, Removed, UninstallError, WORK,
+};
 #[cfg(feature = "signatures")]
 pub use duffos_pack::keys::{Keyring, check_maker_name};
 pub use duffos_pack::sign::{Key, fingerprint};
-pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, has_signature};
+pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, Sha256, compare_versions, has_signature};
 
 use crate::appearance::look;
 use crate::registry::{self, Value};
-use crate::{fs, lang};
+use crate::system::{self, Activity};
+use crate::{env, fs, lang, time};
 
 /// The volume and the registry as a program reaches them.
 pub struct Here;
@@ -249,6 +251,9 @@ pub fn about_program(path: &str, head: &Head) -> String {
 /// Installs the package in the file at `path`, which [`check_file`] found
 /// good: `head` and `plan` are what it returned. `progress` is told the
 /// file that is being copied and the bytes copied so far.
+///
+/// Another program can be installing something at that moment. This one waits some
+/// seconds for its turn, and then does nothing.
 pub fn install_file(
     here: &mut Here,
     path: &str,
@@ -256,6 +261,7 @@ pub fn install_file(
     plan: &Plan,
     progress: impl FnMut(&str, u64),
 ) -> Result<(), InstallError> {
+    let _turn = Turn::wait_for(here).map_err(InstallError::Undone)?;
     install::install(here, head, plan, |offset, into| read_whole(path, offset, into), progress)
 }
 
@@ -301,7 +307,47 @@ pub fn uninstall(id: &str) -> Result<Removed, UninstallError> {
     install::uninstall(&mut Here, id)
 }
 
-/// Undoes an installation that did not end, if there is one.
+/// Undoes an installation that did not end, if there is one. One that another program is
+/// in the middle of is none of those.
 pub fn recover() -> Result<Recovered, Failure> {
+    if install::is_at_work(&mut Here, env::program(), runs)? {
+        return Ok(Recovered::Nothing);
+    }
     install::recover(&mut Here)
+}
+
+/// How long a program waits for another one that installs something, and how often it
+/// looks. A package is a few files: it takes a moment.
+const TURN_MS: u64 = 10_000;
+const PAUSE_MS: u64 = 100;
+
+/// It is this program's turn to install, for as long as this is there.
+struct Turn;
+
+impl Turn {
+    fn wait_for(here: &mut Here) -> Result<Self, Failure> {
+        let began = time::uptime_ms();
+        while !install::take_turn(here, env::program(), runs)? {
+            let is_over = time::uptime_ms().saturating_sub(began) >= TURN_MS;
+            if is_over || time::sleep_ms(PAUSE_MS).is_err() {
+                return Err(said!("Another program is installing something just now"));
+            }
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        // One that stays is nobody's as soon as this program has ended.
+        let _ = install::give_turn_back(&mut Here);
+    }
+}
+
+/// Whether there is a program with this number that has not ended. If the system does not
+/// say, there may be.
+fn runs(number: u32) -> bool {
+    system::tasks().map_or(true, |now| {
+        now.tasks.iter().any(|task| task.program == Some(number) && task.activity != Activity::Ended)
+    })
 }

@@ -66,6 +66,8 @@
 //! the calls of a program, the kernel with its own functions, and the
 //! tests with a volume in memory that can be cut off at every step.
 
+mod turn;
+
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
@@ -81,6 +83,7 @@ use crate::keys::Keyring;
 use crate::needs::{Lack, Lacks, Need, lacking};
 use crate::sign::{self, Maker};
 use crate::{File, Head, PackError, Sha256, check_program_name, is_id};
+pub use turn::{give_turn_back, is_at_work, take_turn};
 
 /// The folder the programs are installed in, each in a folder of its own.
 pub const APPS: &str = "/Apps";
@@ -95,6 +98,9 @@ pub const OLD: &str = "/System/Installer/old";
 /// What is being installed: written before the first change, removed after
 /// the last one.
 pub const JOURNAL: &str = "/System/Installer/journal.txt";
+/// Where packages and updates are kept that were fetched from the network, until they are
+/// installed. Nothing in it is of use after the program that has fetched it.
+pub const DOWNLOAD: &str = "/System/Installer/download";
 /// The keys of what is installed begin with this.
 pub const INSTALLED: &str = "system/installed";
 /// The first name of the keys of the kinds of files.
@@ -1077,6 +1083,17 @@ pub fn recover(system: &mut impl System) -> Result<Recovered, Failure> {
     system.remove(JOURNAL)?;
     clear(system, OLD)?;
     Ok(found)
+}
+
+/// Removes what is of no use after a start of the system: what a download has left behind
+/// that the power cut off, and the turn of a program that does not run any more
+/// ([`take_turn`]). For the start alone, after [`recover`]: a program can be fetching
+/// something later. Returns whether there was a download.
+pub fn tidy(system: &mut impl System) -> Result<bool, Failure> {
+    turn::forget(system)?;
+    let is_there = system.find(DOWNLOAD)?.is_some();
+    remove_tree(system, DOWNLOAD, 0)?;
+    Ok(is_there)
 }
 
 // --- Taking a program off ---------------------------------------------------------

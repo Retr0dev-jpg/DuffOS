@@ -38,6 +38,7 @@ pub mod programs;
 mod search;
 pub mod system;
 pub mod types;
+pub mod updates;
 pub mod value;
 
 #[cfg(test)]
