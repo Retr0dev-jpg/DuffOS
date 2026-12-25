@@ -50,7 +50,7 @@ const TOO_NEW: FsError = FsError::Unsupported("made by a newer version of DuffOS
 /// to a desktop, where the user is told that the disk is damaged. With the others that
 /// would be the first thing they hear, and nothing could be saved until they have
 /// restarted the computer.
-const FOLDERS_OF_THE_START: [&str; 9] = [
+const FOLDERS_OF_THE_START: [&str; 10] = [
     "/",
     "/Home",
     "/Home/Desktop",
@@ -58,6 +58,7 @@ const FOLDERS_OF_THE_START: [&str; 9] = [
     "/System/Apps",
     "/System/Fonts",
     "/System/Languages",
+    "/System/Libraries",
     "/System/Logs",
     "/System/Registry",
 ];

@@ -274,12 +274,13 @@ fn stop_programs(desktop_task: Option<TaskId>) {
         let (ended, left) = user::stop_all();
         let started = user::started();
         let spaces = user::address_spaces();
-        let shared = user::shared::left();
+        // Not if one is left: nobody knows then which locks it has.
+        let shared = if left == 0 { user::shared::left() } else { 0 };
         if left == 0 && spaces > 0 {
             log_fail!(
                 "Stopping user space — every program has ended, but {spaces} of their address spaces are still there"
             );
-        } else if left == 0 && shared > 0 {
+        } else if shared > 0 {
             log_fail!("Stopping user space — every program has ended, but the code of {shared} of them is still there");
         } else if left == 0 {
             log_ok!(
