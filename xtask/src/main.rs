@@ -16,6 +16,8 @@
 //! cargo xtask words            say which texts have no translation
 //! cargo xtask keygen <file>    make a key that packages are signed with
 //! cargo xtask sign <file>...   sign packages, updates, and a catalogue of programs
+//! cargo xtask catalogue <folder>
+//!                              make the catalogue of the packages in a folder
 //! cargo xtask acpi-tables      make the ACPI tables of the tests anew
 //! ```
 //!
@@ -23,6 +25,7 @@
 
 mod accounts;
 mod acpi;
+mod catalogue;
 mod disks;
 mod dist;
 mod fatfix;
@@ -169,6 +172,11 @@ COMMANDS:
     sign <file>...       Sign packages (.duff) and updates of the system (.dsu), which have
                          the signature inside, and a catalogue of programs, which has
                          it in a file beside it (.sig). Those that are there stay
+    catalogue <folder>   Write the catalogue of the packages (.duff) and the updates (.dsu) in
+                         a folder, and in the folders in it, into that folder: the newest
+                         version of each. The folder is then what a web server shows, and
+                         its address what stands in the registry of a DuffOS as
+                         system/update/source. Signed with a key as `sign` does it
     acpi-tables          Compile the ACPI tables of the tests (tests/acpi) and write down
                          what another interpreter answers about them. Needs iasl and
                          acpiexec of ACPICA; the tests need neither. Builds nothing
@@ -232,7 +240,7 @@ OPTIONS for update-file:
     --from <version>     The oldest version that can take it (default: the oldest that
                          knows how)
 
-OPTIONS for sign:
+OPTIONS for sign and catalogue:
     --key <file>         The file of the key, as keygen has made it (default: the one that
                          DUFFOS_SIGNING_KEY names). tests/keys/test-maker.key is for tests:
                          everybody has it, and only a test build of DuffOS believes it
@@ -266,8 +274,8 @@ ENVIRONMENT:
     DUFFOS_APPS          The folder of the programs, where --apps does not name it
     QEMU                 Path to qemu-system-x86_64
     OVMF_CODE, OVMF_VARS Paths to the UEFI firmware image and variable store
-    DUFFOS_SIGNING_KEY   The file of the key that `sign` signs with, and `update-file` and
-                         `dist` the update
+    DUFFOS_SIGNING_KEY   The file of the key that `sign` and `catalogue` sign with, and
+                         `update-file` and `dist` the update
     DUFFOS_SECURE_BOOT_KEY, DUFFOS_SECURE_BOOT_CERT
                          The key and the certificate for Secure Boot, where --sign-key
                          and --sign-cert do not name them
@@ -705,6 +713,15 @@ fn run() -> Result<()> {
             let key = take_option(&mut args, "--key")?.map(PathBuf::from);
             let files: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
             signing::sign(&files, key)?;
+        }
+        "catalogue" => {
+            let key = take_option(&mut args, "--key")?.map(PathBuf::from);
+            if args.is_empty() {
+                return Err("catalogue needs the folder with the packages".into());
+            }
+            let folder = PathBuf::from(args.remove(0));
+            reject_leftovers(&args)?;
+            catalogue::run(&folder, key)?;
         }
         other => return Err(format!("unknown command {other:?} (see `cargo xtask help`)").into()),
     }

@@ -245,10 +245,24 @@ impl Keys for Signer {
     }
 }
 
+/// A maker who vouches for everything: for reading a catalogue that nobody has signed yet.
+struct Everybody;
+
+impl Keys for Everybody {
+    fn vouch(&self, _: &Sum, _: &[u8]) -> bool {
+        true
+    }
+}
+
+/// Reads a catalogue before it is signed, to find what is wrong with it.
+pub fn read_unsigned(text: &str) -> std::result::Result<Catalogue, Refused> {
+    Catalogue::read(&Signed::check(text.as_bytes(), &[], &Everybody)?, None)
+}
+
 /// Signs a catalogue. Returns the bytes of the file beside it, of which `before` are
 /// those that are there now: the signatures of others stay, as long as they are for
 /// this text and not for the one from before.
-fn sign_catalogue(text: &[u8], before: &[u8], secret: &[u8; 32]) -> std::result::Result<Vec<u8>, Refused> {
+pub fn sign_catalogue(text: &[u8], before: &[u8], secret: &[u8; 32]) -> std::result::Result<Vec<u8>, Refused> {
     let sum = Sha256::of(text);
     let own = sign::sign(secret, Kind::Catalogue, &sum);
     let mut signatures = read_block(before).unwrap_or_default();
