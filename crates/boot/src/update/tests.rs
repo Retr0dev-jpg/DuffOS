@@ -166,8 +166,11 @@ fn going_back_is_for_good_and_leads_back_again() {
     // the first one of it changes nothing for the version before.
     enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)).unwrap();
     assert_eq!(seen(&mut volume), ["0.8.0", "0.6.0", "0.8.0", ""]);
+    // Whichever runs, 0.6.0 for once as well: this is the one there will be if it fails.
+    assert_eq!(look(&mut volume).unwrap().used.as_deref(), Some("0.7.0"));
     go_back(&mut volume, "0.6.0").unwrap();
     assert_eq!(seen(&mut volume), ["0.6.0", "0.7.0", "", ""]);
+    assert_eq!(look(&mut volume).unwrap().used.as_deref(), Some("0.6.0"));
 }
 
 #[test]
@@ -194,6 +197,14 @@ fn a_version_without_its_kernel_is_none_to_go_back_to() {
     let before = read_record(&mut volume);
     assert_eq!(go_back(&mut volume, "0.6.0"), Err(NoUpdate::NoneBefore));
     assert_eq!(read_record(&mut volume), before);
+
+    // If it is the one that is used, the one before starts by itself. To use that one is
+    // still something that can be asked for, and then there is none before it.
+    let mut volume = partition();
+    volume.remove(&volume::kernel_path("0.7.0")).unwrap();
+    assert_eq!(seen(&mut volume), ["0.6.0", "0.6.0", "", ""]);
+    go_back(&mut volume, "0.6.0").unwrap();
+    assert_eq!(seen(&mut volume), ["0.6.0", "", "", ""]);
 
     // Nor is one that cannot read the volume of the system any more.
     let mut volume = partition();

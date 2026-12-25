@@ -405,12 +405,16 @@ pub struct Update {
     pub is_there: bool,
 }
 
-/// What [`Updater::write`] is doing with a file.
+/// What is being done with a file while an update is taken.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
     Writing,
     /// It is read from the volume again.
     Checking,
+    /// The version is in its place, and its kernel is about to go to where the computer
+    /// starts from. [`Updater::write`] is done then and never says so: this is for whoever
+    /// has the next start try the version, and to them it is the last moment to stop.
+    Entering,
 }
 
 /// Brings new versions to the volume of the system. There must be one at a time: two would

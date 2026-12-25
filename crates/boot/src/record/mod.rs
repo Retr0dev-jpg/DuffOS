@@ -339,7 +339,7 @@ impl Record {
     /// has worked as well, and only then the latest: that may be an update that
     /// has failed and whose kernel is still there. One of which that is known,
     /// or that is still to be tried, comes last.
-    fn usual<'a>(&'a self, kernels: &'a [String]) -> Option<&'a str> {
+    pub fn usual<'a>(&'a self, kernels: &'a [String]) -> Option<&'a str> {
         self.current.as_deref().filter(|current| self.can_start(current, kernels)).or_else(|| {
             let others: Vec<&str> = self.startable_previous(kernels).into_iter().chain(self.startable(kernels)).collect();
             let is_update = |version: &str| is(&self.trying, version) || is(&self.tried, version);

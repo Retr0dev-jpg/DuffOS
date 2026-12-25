@@ -124,8 +124,8 @@ pub fn check_file(path: &str, progress: impl FnMut(&str, u64) -> bool) -> Result
 /// Takes the update in the file at `path`, which [`check_file`] found good: writes the
 /// version to the volume, reads it again, and has the next start try it. `progress` is
 /// told what is done with which file, and with how many bytes that was done before, and
-/// says whether to go on. If not, nothing of it stays. It is asked for the last time when
-/// all bytes were read again: what comes then is over in a moment, and cannot be stopped.
+/// says whether to go on. If not, nothing of it stays. It is asked for the last time with
+/// [`Stage::Entering`], once: what comes then takes a moment, and cannot be stopped.
 ///
 /// The partition the computer starts from is this program's all that time, so that no
 /// other one can be writing an update as well.
@@ -136,7 +136,7 @@ pub fn take_file(path: &str, update: &Update, mut progress: impl FnMut(Stage, &s
         let mut system = Here;
         let mut updater = Updater::new(&mut system);
         updater.write(update, read, &mut progress)?;
-        if !progress(Stage::Checking, KERNEL_FILE, update.head.bytes) {
+        if !progress(Stage::Entering, KERNEL_FILE, update.head.bytes) {
             if !update.is_there {
                 // One that stays because it cannot be removed is whole, and is in nobody's
                 // way: the next update that is taken puts it aside.

@@ -20,7 +20,8 @@ Taking a new version
   whether every byte of it is right. Then the window says what it is, when
   it was made and by whom, and "Install" takes it. The new version is
   written beside the one that runs and read once more. You can go on
-  working meanwhile. "Cancel" stops it, and then nothing of it stays. If
+  working meanwhile. "Cancel" stops it, and then nothing of it stays; it is
+  there until the next start is being prepared, which takes a moment. If
   the power fails nothing has happened either: do it again.
 
   The system belongs to everybody: on a computer with users an

@@ -182,6 +182,9 @@ pub struct Versions {
     pub before: Option<String>,
     /// The update that the next start tries. It is `next` then.
     pub waiting: Option<String>,
+    /// The one that is used if that update does not get to the desktop. It need not be the
+    /// one that runs: somebody may have started the one before for once.
+    pub used: Option<String>,
     /// The new version whose first start this is, as long as nobody knows yet whether it
     /// is a good one.
     pub on_trial: Option<String>,
@@ -198,6 +201,7 @@ pub fn look(volume: &mut dyn FileSystem) -> Result<Versions, NoUpdate> {
         next: named(record.next_version(&kernels)),
         before: named(record.version_before(&kernels)),
         waiting: named(record.trial(&kernels)),
+        used: named(record.usual(&kernels)),
         on_trial: named(record.first_start()),
         failed: named(record.failed()),
     })
