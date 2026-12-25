@@ -55,6 +55,11 @@ const FROM: &str = "from";
 /// So many files the registry remembers an answer about. Whoever builds programs has a new
 /// one each time, and there is no end to them.
 pub const MOST_FILES: usize = 64;
+/// As much of what the program calls itself, and of the path of its file, is written down. A program chooses
+/// its name itself: one that is too long for the registry would keep the answer out of it, and
+/// the user would be asked at every start.
+const MOST_NAME_BYTES: usize = 128;
+const MOST_PATH_BYTES: usize = 512;
 
 /// Whose answer a record holds: the first name of its key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +91,18 @@ pub enum Identity {
 /// The first digits of a sum or a key.
 fn digits(bytes: &[u8; 32]) -> String {
     bytes[..NAME_BYTES].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The beginning of a text from elsewhere, `most` bytes of it at the most, as the registry takes it.
+fn kept(text: &str, most: usize) -> String {
+    let mut kept = String::new();
+    for ch in text.chars().filter(|ch| !ch.is_control()) {
+        if kept.len() + ch.len_utf8() > most {
+            break;
+        }
+        kept.push(ch);
+    }
+    kept
 }
 
 impl Identity {
@@ -122,12 +139,11 @@ impl Identity {
         let record = self.record(Whose::User);
         let mut values = Vec::from([
             (format!("{record}/{ASKS}"), answered.about.to_string()),
-            (format!("{record}/{NAME}"), String::from(name)),
+            (format!("{record}/{NAME}"), kept(name, MOST_NAME_BYTES)),
         ]);
         if let Identity::File(_) = self {
-            values.push((format!("{record}/{FROM}"), String::from(file)));
+            values.push((format!("{record}/{FROM}"), kept(file, MOST_PATH_BYTES)));
         }
-        // The answer itself last: if there is no room for all of them, there is none.
         values.push((format!("{record}/{MAY}"), answered.may.to_string()));
         values
     }
@@ -142,7 +158,7 @@ impl Identity {
         let Identity::File(_) = self else {
             return Vec::new();
         };
-        let folder = files_of_user();
+        let (folder, file) = (files_of_user(), kept(file, MOST_PATH_BYTES));
         let own = self.record(Whose::User);
         let record_of = |key: &str| {
             let rest = key.get(folder.len()..)?.strip_prefix('/')?;
@@ -153,7 +169,7 @@ impl Identity {
         records.retain(|record| !record.eq_ignore_ascii_case(&own));
         let was_here = |record: &String| {
             let from = format!("{record}/{FROM}");
-            held.iter().any(|(key, text)| key.eq_ignore_ascii_case(&from) && text == file)
+            held.iter().any(|(key, text)| key.eq_ignore_ascii_case(&from) && *text == file)
         };
         let (mut gone, others): (Vec<String>, Vec<String>) = records.into_iter().partition(was_here);
         let too_many = (others.len() + 1).saturating_sub(MOST_FILES);

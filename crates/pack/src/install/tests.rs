@@ -814,10 +814,26 @@ fn a_program_is_taken_off_whole() {
     fake.set("types/txt/program", "clock").unwrap();
     fake.set("types/md/program", "notepad").unwrap();
     fake.set("types/clock/kind", "clock").unwrap();
-    for permissions in PERMISSIONS {
-        fake.set(&format!("{permissions}/0123/clock/may"), "network").unwrap();
-        fake.set(&format!("{permissions}/4567/clock/asks"), "network").unwrap();
-        fake.set(&format!("{permissions}/0123/clock2/may"), "network").unwrap();
+    // What stays is about another program: one of the same maker, and files in other folders.
+    let others = [("0123", "/Home/clock.app"), ("4567", "/Apps/Clock2/clock.app"), ("89ab", "/Volumes/STICK/Apps/Clock/clock.app")];
+    let set_others = |fake: &mut Fake| {
+        for (makers, files) in PERMISSIONS {
+            fake.set(&format!("{makers}/0123/clock2/may"), "network").unwrap();
+            for (sum, file) in others {
+                fake.set(&format!("{files}/{sum}/from"), file).unwrap();
+                fake.set(&format!("{files}/{sum}/may"), "none").unwrap();
+            }
+        }
+    };
+    set_others(&mut fake);
+    for (makers, files) in PERMISSIONS {
+        fake.set(&format!("{makers}/0123/clock/may"), "network").unwrap();
+        fake.set(&format!("{makers}/4567/clock/asks"), "network").unwrap();
+        for sum in ["01234", "cdef"] {
+            for (what, text) in [("asks", "network"), ("from", "/Apps/Clock/clock.app"), ("may", "none"), ("name", "Clock")] {
+                fake.set(&format!("{files}/{sum}/{what}"), text).unwrap();
+            }
+        }
     }
     let installed_with_keys = fake.clone();
 
@@ -829,9 +845,7 @@ fn a_program_is_taken_off_whole() {
     clean.set("apps/clock2/alarm", "8:00").unwrap();
     clean.set("types/md/program", "notepad").unwrap();
     clean.set("types/clock/kind", "clock").unwrap();
-    for permissions in PERMISSIONS {
-        clean.set(&format!("{permissions}/0123/clock2/may"), "network").unwrap();
-    }
+    set_others(&mut clean);
     assert_eq!(fake.state(), clean.state());
     assert_eq!(fake.rubbish(), Vec::<String>::new());
     assert_eq!(installed(&mut fake), []);

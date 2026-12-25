@@ -43,7 +43,7 @@ pub mod value;
 #[cfg(test)]
 mod tests;
 
-use alloc::collections::{BTreeMap, VecDeque};
+use alloc::collections::{BTreeMap, BTreeSet, VecDeque};
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -295,6 +295,44 @@ impl Registry {
             self.changed(lower);
         }
         Ok((change, branch))
+    }
+
+    /// Stores values that belong together, all of them in one branch, and takes those at the keys in
+    /// `gone` out of it. If one of them cannot be stored, nothing is done: half of what belongs
+    /// together says something that nobody has said. Returns the branch whose text is to be written
+    /// again, or `None` if everything is as before.
+    pub fn set_together(&mut self, values: Vec<(String, Value)>, gone: &[String]) -> Result<Option<String>, Error> {
+        let lower = |key: &str| key::normalize(key).map(|key| key::lower(&key));
+        let gone = gone.iter().map(|key| lower(key)).collect::<Result<BTreeSet<_>, _>>()?;
+        let mut added = BTreeSet::new();
+        let mut of = None;
+        for (key, value) in &values {
+            value.check()?;
+            let (branch, _) = key::place(&key::normalize(key)?)?;
+            let key = lower(key)?;
+            if gone.contains(&key) || !self.entries.contains_key(&key) {
+                added.insert(key);
+            }
+            of = Some(branch);
+        }
+        if let Some(branch) = of {
+            let stay = self.of_branch(&branch).filter(|entry| !gone.contains(&key::lower(&entry.key))).count();
+            if stay + added.len() > MAX_BRANCH_VALUES {
+                return Err(Error::BranchFull);
+            }
+        }
+        // From here on there is a place for everything.
+        let mut new = None;
+        for key in &gone {
+            new = self.remove(key)?.or(new);
+        }
+        for (key, value) in values {
+            let (change, branch) = self.set(&key, value)?;
+            if change != Change::Unchanged {
+                new = Some(branch);
+            }
+        }
+        Ok(new)
     }
 
     /// Takes the value at `key` away. Returns the branch whose text is to

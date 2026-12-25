@@ -101,10 +101,13 @@ pub const INSTALLED: &str = "system/installed";
 const TYPES: &str = "types";
 /// The first name of the keys of the programs' own settings.
 const SETTINGS: &str = "apps";
-/// What a user has said a program may do that was signed, and what an administrator has said
-/// for everybody: below the digits of the key of its maker and its id. The kernel writes it
-/// (`duffos_guard::identity`).
-pub const PERMISSIONS: [&str; 2] = ["user/permissions/makers", "system/permissions/makers"];
+/// What a user has said a program may do, and what an administrator has said for everybody. The kernel
+/// writes it (`duffos_guard::identity`): of a signed program below the first key, the digits of the key
+/// of its maker and its id; of any other one below the second and the digits of the sum of its file,
+/// where [`FROM`] says where that was.
+pub const PERMISSIONS: [(&str, &str); 2] =
+    [("user/permissions/makers", "user/permissions/files"), ("system/permissions/makers", "system/permissions/files")];
+pub const FROM: &str = "from";
 /// Bytes that are copied at a time.
 pub const PIECE_BYTES: usize = 64 * 1024;
 /// Bytes of the volume that an installation leaves free in any case: for
@@ -1177,11 +1180,22 @@ pub fn uninstall(system: &mut impl System, id: &str) -> Result<Removed, Uninstal
     }
     // Whoever installs it again is asked again. An id is one program's at a time, so whoever its
     // maker is, no other one is meant.
-    for permissions in PERMISSIONS {
-        for key in system.keys(permissions) {
-            let about = below(&key, permissions).and_then(|rest| rest.split('/').nth(1));
+    for (makers, files) in PERMISSIONS {
+        for key in system.keys(makers) {
+            let about = below(&key, makers).and_then(|rest| rest.split('/').nth(1));
             if about.is_some_and(|about| about.eq_ignore_ascii_case(id)) {
                 system.unset(&key).map_err(failed)?;
+            }
+        }
+        // One that nobody has signed is known by its file, which was in this folder.
+        for (from, file) in system.values(files) {
+            let was_here = is_program_folder(&program.folder) && below(&file, &program.folder).is_some();
+            let Some((record, _)) = from.rsplit_once('/').filter(|(_, what)| was_here && what.eq_ignore_ascii_case(FROM)) else {
+                continue;
+            };
+            // Where it was goes last: whoever has to do this again finds the rest by it.
+            for key in system.keys(record).iter().filter(|key| **key != from).chain([&from]) {
+                system.unset(key).map_err(failed)?;
             }
         }
     }

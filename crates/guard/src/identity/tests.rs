@@ -51,9 +51,11 @@ fn a_record_has_keys_the_registry_can_have() {
         }
     }
     // Where the Installer looks for what it has to remove.
-    for (whose, place) in [Whose::User, Whose::Computer].into_iter().zip(duffos_pack::install::PERMISSIONS) {
-        assert!(clock(KEY).record(whose).starts_with(&format!("{place}/a5a5")));
+    for (whose, (makers, files)) in [Whose::User, Whose::Computer].into_iter().zip(duffos_pack::install::PERMISSIONS) {
+        assert!(clock(KEY).record(whose).starts_with(&format!("{makers}/a5a5")));
+        assert!(Identity::File(KEY).record(whose).starts_with(&format!("{files}/a5a5")));
     }
+    assert_eq!(FROM, duffos_pack::install::FROM);
     assert!(files_of_user().starts_with("user/") && Identity::File([0; 32]).record(Whose::User).starts_with(&files_of_user()));
 }
 
@@ -180,4 +182,28 @@ fn an_installed_program_is_in_its_folder_and_has_its_id() {
     ] {
         assert_eq!(found(file, id).as_deref(), expected, "{file} {id}");
     }
+}
+
+/// A program says itself what it is called, and lies where somebody has put it. Whatever that is, there is
+/// room for the answer: or the user is asked about it at every start.
+#[test]
+fn no_name_keeps_an_answer_out_of_the_registry() {
+    let program = Identity::File([1; 32]);
+    let long = "\u{e8} un nome ".repeat(1000);
+    for name in [long.as_str(), "", "a bell \u{7}\u{85}, \"quotes\" and \\"] {
+        let file = format!("/Home/{name}/x.app");
+        let values = program.values(said("network", "none"), name, &file);
+        for (key, text) in &values {
+            assert_eq!(duffos_registry::Value::Text(text.clone()).check(), Ok(()), "{key}");
+        }
+        let mut registry = Registry::default();
+        registry.0.extend(values);
+        assert_eq!(registry.answered(&program), Some(said("network", "none")));
+        // It is known again as the file that was here before.
+        assert_eq!(Identity::File([2; 32]).to_forget(&file, &registry.files()).len(), 4);
+        assert_eq!(Identity::File([2; 32]).to_forget("/Home/other.app", &registry.files()).len(), 0);
+    }
+    // All there can be, each as long as it can be, is a file that the registry still reads.
+    let most: usize = program.values(said("files, network", "none"), &long, &long).iter().map(|(key, text)| key.len() + 2 * text.len() + 8).sum();
+    assert!(most * MOST_FILES < duffos_registry::MAX_FILE_BYTES / 2, "{most}");
 }

@@ -1185,3 +1185,37 @@ fn the_old_settings_file_is_taken_over() {
     assert_eq!(old_settings::read(""), old_settings::TakenOver::default());
     assert_eq!(old_settings::read("\u{0}\u{1}binary\u{fffd}").ignored, 1);
 }
+
+/// All of what belongs together, or nothing: also when the branch has no room for the last of it.
+#[test]
+fn what_belongs_together_is_stored_whole_or_not_at_all() {
+    let text = |text: &str| Value::Text(text.into());
+    let mut registry = Registry::new();
+    for index in 0..MAX_BRANCH_VALUES - 2 {
+        registry.set(&format!("user/v{index}"), Value::Number(1)).unwrap();
+    }
+    let content = |registry: &Registry| registry.list("").unwrap().cloned().collect::<Vec<_>>();
+    let (before, count) = (content(&registry), registry.generation());
+    let three = || vec![("user/x/asks".into(), text("a")), ("user/x/name".into(), text("b")), ("user/x/may".into(), text("c"))];
+    assert_eq!(registry.set_together(three(), &[]), Err(Error::BranchFull));
+    // What cannot be stored for another reason, behind something that can.
+    let long = "x".repeat(MAX_TEXT_BYTES + 1);
+    for (key, value) in [("user/x/name", text(&long)), ("user/x/name", text("\u{7}")), ("user", text("b"))] {
+        let error = registry.set_together(vec![("user/x/asks".into(), text("a")), (key.into(), value)], &["user/v1".into()]);
+        assert!(error.is_err(), "{key}");
+    }
+    assert_eq!((content(&registry), registry.generation()), (before, count));
+
+    // One that goes makes room, whatever letters its key is written with; one that is there needs none.
+    assert_eq!(registry.set_together(three(), &["USER/v0".into(), "user/none".into()]), Ok(Some("user".into())));
+    assert_eq!(registry.count_in("user"), MAX_BRANCH_VALUES);
+    assert_eq!(registry.get("user/v0").unwrap(), None);
+    assert_eq!(registry.get("user/x/may").unwrap().unwrap().value, text("c"));
+    let count = registry.generation();
+    assert_eq!(registry.set_together(three(), &[]), Ok(None));
+    assert_eq!(registry.set_together(Vec::new(), &[]), Ok(None));
+    assert_eq!(registry.generation(), count);
+    // Taken out and stored again in one go, it is there.
+    assert_eq!(registry.set_together(three(), &["user/x/may".into()]), Ok(Some("user".into())));
+    assert_eq!(registry.get("user/x/may").unwrap().unwrap().value, text("c"));
+}

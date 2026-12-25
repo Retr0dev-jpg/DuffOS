@@ -156,7 +156,8 @@ impl Given {
         let kept = identity.answered(text_at);
         let mut now = self.now.lock();
         let answered = match (kept, now.unkept) {
-            (Some(kept), Some(unkept)) => Some(kept.then(unkept)),
+            // What is in the registry can be newer: a no there is one, as from anybody.
+            (Some(kept), Some(unkept)) => Some(kept.and(unkept)),
             (kept, unkept) => kept.or(unkept),
         };
         now.rights = match answered {
@@ -178,7 +179,7 @@ impl Given {
             .filter_map(|entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None })
             .collect();
         let gone = identity.to_forget(process.file(), &held);
-        let kept = registry::write_texts(&values, &gone, &format!("what {} may do", process.name()));
+        let kept = registry::write_texts(values, &gone, &format!("what {} may do", process.name()));
         let mut now = self.now.lock();
         if kept.is_err() {
             now.unkept = Some(now.unkept.map_or(answer, |before| before.then(answer)));
@@ -329,9 +330,8 @@ impl Standing {
         if boot::safe_mode() {
             return Err(IN_SAFE_MODE);
         }
-        if self.asked.fetch_add(1, Ordering::Relaxed) >= MOST_QUESTIONS {
-            // It stays at that, however often the program comes back.
-            self.asked.store(MOST_QUESTIONS, Ordering::Relaxed);
+        let one_more = |asked| (asked < MOST_QUESTIONS).then_some(asked + 1);
+        if self.asked.fetch_update(Ordering::Relaxed, Ordering::Relaxed, one_more).is_err() {
             return Err(ASKED_ENOUGH);
         }
         let question = Question::Permission {
@@ -346,9 +346,18 @@ impl Standing {
             said = Some(*answer == Answer::Yes);
             Judged::Taken
         });
-        // Without an answer the question was taken back, or never stood there. A program that was
-        // ended meanwhile is told nothing any more.
-        let is_yes = said.ok_or(if process.is_killed() { "" } else { NOBODY_THERE })?;
+        // Without an answer the question was taken back, or never stood there.
+        let Some(is_yes) = said else {
+            // A program that was ended meanwhile is told nothing any more. Its question counts: whoever
+            // starts programs and ends them could go on with that for ever.
+            if process.is_killed() {
+                return Err("");
+            }
+            // One that the system has taken back, or not taken in, does not: when somebody is there again, the
+            // program may ask.
+            self.asked.fetch_sub(1, Ordering::Relaxed);
+            return Err(NOBODY_THERE);
+        };
         let answer = Answered { about: asks, may: if is_yes { asks } else { Asks::NONE } };
         given.keep(identity, answer, process);
         let words = asks.words().map(Word::shown).collect::<Vec<_>>().join(", ");
