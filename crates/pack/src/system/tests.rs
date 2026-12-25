@@ -66,7 +66,8 @@ fn volume() -> Fake {
 }
 
 fn checked_with(fake: &mut Fake, keys: &Keyring, update: &[u8]) -> Result<Update, Refusal> {
-    let checked = Updater::new(fake, RUNS).check(keys, update.len() as u64, from_memory(update))?;
+    let known = known(keys, RUNS, update.len() as u64, from_memory(update))?;
+    let checked = Updater::new(fake).check(known)?;
     check_files(&checked.head, from_memory(update), |_, _| {})?;
     Ok(checked)
 }
@@ -86,7 +87,7 @@ fn refused(update: &[u8]) -> String {
 
 fn take(fake: &mut Fake, update: &[u8]) -> Result<(), String> {
     let checked = checked(fake, update).map_err(|refusal| refusal.to_string())?;
-    Updater::new(fake, RUNS).write(&checked, from_memory(update), |_, _, _| {}).map_err(|failure| failure.to_string())
+    Updater::new(fake).write(&checked, from_memory(update), |_, _, _| {}).map_err(|failure| failure.to_string())
 }
 
 /// Whether the version is in its place, whole. If the folder is there, it has to be.
@@ -295,8 +296,8 @@ fn only_a_later_version_is_taken_and_only_by_one_that_can() {
     // Two names that are one on the volume are one version, whichever would be the later.
     for (version, runs) in [("0.8.0-rc1", "0.8.0-RC1"), ("0.8.0-RC1", "0.8.0-rc1")] {
         let update = with(version, "0.7.0");
-        let (mut fake, keys) = (volume(), Keyring::of_the_system(true));
-        let refusal = Updater::new(&mut fake, runs).check(&keys, update.len() as u64, from_memory(&update)).unwrap_err();
+        let keys = Keyring::of_the_system(true);
+        let refusal = known(&keys, runs, update.len() as u64, from_memory(&update)).unwrap_err();
         assert_eq!(refusal, Refusal::Same(version.into()));
     }
 }
@@ -332,7 +333,7 @@ fn an_update_is_taken_whole() {
     let checked = checked(&mut fake, &update).unwrap();
     assert_eq!((fake.state(), checked.is_there), (before.clone(), false));
     let mut told = Vec::new();
-    Updater::new(&mut fake, RUNS).write(&checked, from_memory(&update), |stage, name, bytes| told.push((stage, name.to_string(), bytes))).unwrap();
+    Updater::new(&mut fake).write(&checked, from_memory(&update), |stage, name, bytes| told.push((stage, name.to_string(), bytes))).unwrap();
     assert!(is_whole(&fake, "taken"));
     assert_eq!(told[0], (Stage::Writing, KERNEL_FILE.into(), 0));
     let first_checked = told.iter().position(|(stage, ..)| *stage == Stage::Checking).unwrap();
@@ -348,8 +349,27 @@ fn an_update_is_taken_whole() {
     let again = super::tests::checked(&mut fake, &update).unwrap();
     assert_eq!((again.is_there, again.needs_bytes), (true, 0));
     let changes = fake.changes;
-    Updater::new(&mut fake, RUNS).write(&again, from_memory(&update), |_, _, _| {}).unwrap();
+    Updater::new(&mut fake).write(&again, from_memory(&update), |_, _, _| {}).unwrap();
     assert_eq!(fake.changes, changes);
+}
+
+/// The version lay there when the update was checked, and the system has removed it since,
+/// or a part of it: it had failed at its first start, and the one after that was good.
+#[test]
+fn a_version_that_goes_after_the_check_is_written_all_the_same() {
+    let update = update();
+    let mut before = volume();
+    take(&mut before, &update).unwrap();
+    let checked = checked(&mut before, &update).unwrap();
+    assert!(checked.is_there);
+    let gone = |fake: &mut Fake| versions::remove(fake, "0.8.0").unwrap();
+    let begun = |fake: &mut Fake| fake.remove(&format!("{NEW}/Apps/version.txt")).unwrap();
+    for (name, removed) in [("gone", &gone as &dyn Fn(&mut Fake)), ("begun", &begun)] {
+        let mut fake = before.clone();
+        removed(&mut fake);
+        Updater::new(&mut fake).write(&checked, from_memory(&update), |_, _, _| {}).unwrap();
+        assert!(is_whole(&fake, name), "{name}");
+    }
 }
 
 /// Volumes on which an update is taken: a new one, one with rubbish of an update that was
@@ -497,9 +517,9 @@ fn a_file_that_changes_while_it_is_read_is_noticed() {
     let mut other = update.clone();
     let last = other.len() - 1;
     other[last] ^= 1;
-    let why = Updater::new(&mut fake, RUNS).write(&checked, from_memory(&other), |_, _, _| {}).unwrap_err();
+    let why = Updater::new(&mut fake).write(&checked, from_memory(&other), |_, _, _| {}).unwrap_err();
     assert_eq!(why.to_string(), "The update changed while it was read (Fonts/version.txt)");
-    let why = Updater::new(&mut fake, RUNS).write(&checked, from_memory(&update[..last]), |_, _, _| {}).unwrap_err();
+    let why = Updater::new(&mut fake).write(&checked, from_memory(&update[..last]), |_, _, _| {}).unwrap_err();
     assert_eq!(why.to_string(), "The update could not be read to its end");
     assert_eq!(versions::list(&mut fake).unwrap(), [""; 0]);
 }

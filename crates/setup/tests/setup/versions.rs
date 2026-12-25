@@ -303,7 +303,12 @@ const LATER: &str = "0.8.0";
 
 /// An update to [`LATER`], signed by the maker of the tests.
 fn update() -> Vec<u8> {
-    let mut files = vec![(KERNEL_FILE.to_string(), vec![7; 100_000]), (MANAGER_FILE.to_string(), b"the boot manager".to_vec())];
+    update_with(100_000)
+}
+
+/// The same with a kernel of so many bytes.
+fn update_with(kernel: usize) -> Vec<u8> {
+    let mut files = vec![(KERNEL_FILE.to_string(), vec![7; kernel]), (MANAGER_FILE.to_string(), b"the boot manager".to_vec())];
     for folder in FOLDERS {
         files.extend((0..20).map(|number| {
             (format!("{folder}/it/a program with number {number}.app"), format!("{LATER} {number}").repeat(200).into_bytes())
@@ -325,13 +330,14 @@ fn update() -> Vec<u8> {
 
 impl Root {
     fn check(&mut self, update: &[u8]) -> Result<Update, String> {
-        let checked = Updater::new(self, OLD).check(&Keyring::of_the_system(true), update.len() as u64, from_memory(update));
-        checked.map_err(|refusal| refusal.to_string())
+        system::known(&Keyring::of_the_system(true), OLD, update.len() as u64, from_memory(update))
+            .and_then(|known| Updater::new(self).check(known))
+            .map_err(|refusal| refusal.to_string())
     }
 
     fn take(&mut self, update: &[u8]) -> Result<(), String> {
         let checked = self.check(update)?;
-        let written = Updater::new(self, OLD).write(&checked, from_memory(update), |_, _, _| {});
+        let written = Updater::new(self).write(&checked, from_memory(update), |_, _, _| {});
         written.map_err(|failure| failure.to_string())
     }
 
@@ -412,7 +418,7 @@ fn an_update_that_does_not_fit_leaves_the_volume_as_it_was() {
             let free = root.0.info().unwrap().free_bytes;
             let taken = vec![0; (free - pieces * 8192) as usize];
             root.0.write("/full.bin", &taken, WriteMode::Replace).unwrap();
-            let why = Updater::new(&mut root, OLD).write(&checked, from_memory(&update), |_, _, _| {}).unwrap_err();
+            let why = Updater::new(&mut root).write(&checked, from_memory(&update), |_, _, _| {}).unwrap_err();
             assert!(why.to_string().ends_with(": no space left"), "{kind:?}, {pieces}: {why}");
             assert_eq!(versions::remove_unfinished(&mut root), Ok(0), "{kind:?}, {pieces}: something was left");
             assert!(!root.has_later());
@@ -440,5 +446,36 @@ fn what_is_left_of_an_update_makes_room_for_the_next_try() {
         assert!(root.has_later());
         root.start(OLD);
         root.start(NEW);
+    }
+}
+
+/// What the check asks for is enough: the update is taken on a volume that has just that
+/// much room, whatever lies there already.
+#[test]
+fn an_update_is_taken_where_there_is_just_room_for_it() {
+    /// More than one block of either file system, so that a file is made smaller by it.
+    const STEP: u64 = 4096;
+    for kernel in [100_000, 12_000_000] {
+        let update = update_with(kernel);
+        for (kind, lies) in KINDS.into_iter().flat_map(|kind| ["nothing", "rubbish", "another"].map(|lies| (kind, lies))) {
+            let mut root = mount(kind, updated(kind, 100 * 2048));
+            match lies {
+                "rubbish" => root.put(&versions::kept(&format!("{LATER}.new"), "Apps/it/half.app"), &[1; 3000]),
+                "another" => root.put(&versions::kept(LATER, KERNEL_FILE), b"another"),
+                _ => {}
+            }
+            let needs = root.check(&update).unwrap().needs_bytes;
+            let free = |root: &mut Root| root.0.info().unwrap().free_bytes;
+            let mut full = (free(&mut root) - needs).next_multiple_of(STEP);
+            root.0.write("/full.bin", &vec![0; full as usize], WriteMode::Replace).unwrap();
+            while free(&mut root) < needs {
+                full -= STEP;
+                root.0.write("/full.bin", &vec![0; full as usize], WriteMode::Replace).unwrap();
+            }
+            let when = format!("{kind:?}, a kernel of {kernel} bytes, {lies} there, {needs} needed, {} free", free(&mut root));
+            assert!(free(&mut root) < needs + 2 * STEP, "{when}");
+            root.take(&update).unwrap_or_else(|why| panic!("{when}: {why}"));
+            assert!(root.has_later(), "{when}");
+        }
     }
 }

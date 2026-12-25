@@ -1,0 +1,28 @@
+# Two programs take an update at the same time. Both would write into the same folder, so the
+# second one is told that somebody is at work, and the first one goes on as if nothing had
+# been: the version it writes is whole, starts, and is confirmed.
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "crash detached /System/Apps/update.app /Home/next.dsu"
+wait-serial "update| writes kernel.efi" 60
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: another program is using the partition the computer starts from" 60
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-log "shell| /Home/next.dsu cannot be taken: another program is using the partition the computer starts from." 10
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"
+host-missing "/System/Versions/{n:new}.new"

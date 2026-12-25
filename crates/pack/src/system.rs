@@ -18,8 +18,8 @@
 //! that says whose it is. Any other file, and a folder of another version, is refused: an
 //! update can put nothing anywhere else.
 //!
-//! **Who may update the system.** Only who makes it: the signature has to be one for
-//! updates ([`Kind::System`]) by a key that the system itself has brought along. A
+//! **Who may update the system** ([`known`]). Only who makes it: the signature has to be one
+//! for updates ([`Kind::System`]) by a key that the system itself has brought along. A
 //! maker whom a user trusts makes programs, not DuffOS. As long as there are no such
 //! keys ([`crate::keys::OF_DUFFOS`]), no update is taken at all.
 //!
@@ -261,7 +261,7 @@ impl Description {
 
 /// Reads the head of an update, as [`crate::read_head`] does that of a package. What
 /// comes back is a whole version of the system, if its files have the sums
-/// ([`check_files`]); who has made it is another question ([`Updater::check`]).
+/// ([`check_files`]); who has made it is another question ([`known`]).
 pub fn read_head(len: u64, read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Head, Refusal> {
     let Container { description, files, bytes, sum, signatures } = read_container(SIGNATURE, len, read)?;
     let wrong = |why| Refusal::File(PackError::Description(why));
@@ -329,6 +329,44 @@ pub fn build(description: &Description, files: &[(&str, &[u8])]) -> Result<Vec<u
 
 // --- Taking it --------------------------------------------------------------------
 
+/// An update that is one for this system: whoever makes the system has made it, and it is
+/// a later version. Only [`known`] can say so.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Known {
+    pub head: Head,
+    /// Who has made it.
+    pub maker: Maker,
+}
+
+/// Reads the head of an update in a file of `len` bytes, and says whether it is one for
+/// this system, of which the version `runs` runs. `keys` are those that count on this
+/// computer. It is the first question, and is answered before the volume is looked at:
+/// what an unknown file says about itself decides nothing.
+pub fn known(keys: &Keyring, runs: &str, len: u64, read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Known, Refusal> {
+    let head = read_head(len, read)?;
+    let maker = keys.maker(Kind::System, &head.sum, &head.signatures).map_err(|_| Refusal::WrongSignature)?;
+    match maker {
+        Maker::Known { .. } => {}
+        _ if !keys.has_one_for(Kind::System) => return Err(Refusal::NoMaker),
+        _ => return Err(Refusal::Stranger(maker)),
+    }
+
+    let Description { version, from, .. } = &head.description;
+    // Two names that are one on the volume are one version.
+    let order = compare_versions(version, runs);
+    if order.is_eq() || version.eq_ignore_ascii_case(runs) {
+        return Err(Refusal::Same(version.clone()));
+    }
+    if order.is_lt() {
+        return Err(Refusal::Older { version: version.clone(), runs: runs.into() });
+    }
+    if compare_versions(from, runs).is_gt() {
+        return Err(Refusal::TooFar { from: from.clone(), runs: runs.into() });
+    }
+    Ok(Known { head, maker })
+}
+
 /// An update that [`Updater::check`] has found good. Nobody else can make one, so that
 /// nothing is written that was not checked.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,47 +390,24 @@ pub enum Stage {
     Checking,
 }
 
-/// Brings new versions to the volume of the system.
+/// Brings new versions to the volume of the system. There must be one at a time: two would
+/// write into the same folder.
 pub struct Updater<'a, S> {
     system: &'a mut S,
-    /// The version that runs.
-    runs: &'a str,
 }
 
 impl<'a, S: System> Updater<'a, S> {
-    pub fn new(system: &'a mut S, runs: &'a str) -> Self {
-        Self { system, runs }
+    pub fn new(system: &'a mut S) -> Self {
+        Self { system }
     }
 
-    /// Whether the update in a file of `len` bytes can be taken here, by everything that
-    /// can be said without the bytes of its files ([`check_files`]). `keys` are those that
-    /// count on this computer. Changes nothing, but that what is left of an update that was
-    /// broken off goes if its room is needed.
-    pub fn check(&mut self, keys: &Keyring, len: u64, read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<Update, Refusal> {
-        let head = read_head(len, read)?;
-        let maker = keys.maker(Kind::System, &head.sum, &head.signatures).map_err(|_| Refusal::WrongSignature)?;
-        match maker {
-            Maker::Known { .. } => {}
-            _ if !keys.has_one_for(Kind::System) => return Err(Refusal::NoMaker),
-            _ => return Err(Refusal::Stranger(maker)),
-        }
-
-        let Description { version, from, .. } = &head.description;
-        let runs = || String::from(self.runs);
-        // Two names that are one on the volume are one version.
-        let order = compare_versions(version, self.runs);
-        if order.is_eq() || version.eq_ignore_ascii_case(self.runs) {
-            return Err(Refusal::Same(version.clone()));
-        }
-        if order.is_lt() {
-            return Err(Refusal::Older { version: version.clone(), runs: runs() });
-        }
-        if compare_versions(from, self.runs).is_gt() {
-            return Err(Refusal::TooFar { from: from.clone(), runs: runs() });
-        }
-
+    /// Whether the volume has room for an update. Changes nothing, but that what is left of
+    /// one that was broken off goes if its room is needed. With [`check_files`] everything
+    /// is known then.
+    pub fn check(&mut self, known: Known) -> Result<Update, Refusal> {
+        let Known { head, maker } = known;
         // One that cannot be read is not whole, and is written anew.
-        let is_there = self.is_there(&head).unwrap_or(false);
+        let is_there = self.is_there(&head, |_, _| {}).unwrap_or(false);
         let mut room = self.system.room().map_err(Refusal::System)?;
         let needs = if is_there { 0 } else { needs_bytes(&head.files, room.cluster_bytes) };
         if needs > room.free_bytes && remove_unfinished(self.system).map_err(Refusal::System)? > 0 {
@@ -407,12 +422,12 @@ impl<'a, S: System> Updater<'a, S> {
     }
 
     /// Whether the version is in its place already, every file as it has to be.
-    fn is_there(&mut self, head: &Head) -> Result<bool, Failure> {
+    fn is_there(&mut self, head: &Head, progress: impl FnMut(&str, u64)) -> Result<bool, Failure> {
         let folder = place(head);
         if self.system.find(&folder)? != Some(true) {
             return Ok(false);
         }
-        self.holds(&folder, head, |_, _| {}).map(|wrong| wrong.is_none())
+        self.holds(&folder, head, progress).map(|wrong| wrong.is_none())
     }
 
     /// Holds what is in a folder against the update, and against the list of sums that
@@ -432,7 +447,7 @@ impl<'a, S: System> Updater<'a, S> {
         Ok(None)
     }
 
-    /// Brings an update to the volume. `read` reads the same file as in [`Self::check`].
+    /// Brings an update to the volume. `read` reads the same file as for [`known`].
     /// `progress` is told what is being done with which file, and the bytes that this was
     /// done with so far, of [`Head::bytes`].
     ///
@@ -443,10 +458,12 @@ impl<'a, S: System> Updater<'a, S> {
         mut read: impl FnMut(u64, &mut [u8]) -> bool,
         mut progress: impl FnMut(Stage, &str, u64),
     ) -> Result<(), Failure> {
-        if update.is_there {
+        let head = &update.head;
+        // Between the check and the word of the user the system may have removed it: a
+        // version that has failed goes once a start was a good one.
+        if update.is_there && self.is_there(head, |name, done| progress(Stage::Checking, name, done)).unwrap_or(false) {
             return Ok(());
         }
-        let head = &update.head;
         let new = place(head) + UNFINISHED;
         let written = self.bring(head, &new, &mut read, &mut progress).and_then(|()| self.put_in_place(&place(head), &new));
         if written.is_err() {

@@ -107,8 +107,13 @@ pub fn prepare(version: &str) -> Result<Plan, NotEntered> {
 /// Has the next start try a version that is on the volume. What it says it has done was
 /// done also if the power goes right after.
 pub fn enter(version: &str) -> Result<Plan, NotEntered> {
+    on_the_esp(|volume| enter_on(volume, version))
+}
+
+/// The same with the partition the computer starts from in hand.
+fn enter_on(volume: &mut dyn FileSystem, version: &str) -> Result<Plan, NotEntered> {
     let kernel = kernel_of(version)?;
-    on_the_esp(|volume| Ok(duffos_boot::update::enter(volume, &system::version(), version, &kernel)?))
+    Ok(duffos_boot::update::enter(volume, &system::version(), version, &kernel)?)
 }
 
 fn kernel_path(version: &str) -> Result<String, NotEntered> {
@@ -143,8 +148,19 @@ fn whole(path: &str) -> Result<Vec<u8>, NotEntered> {
 }
 
 /// Mounts the partition that this system was started from, has `f` do something there, and
-/// unmounts it again. Nobody else gets it for so long.
-fn on_the_esp<R>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, NotEntered>) -> Result<R, NotEntered> {
+/// unmounts it again. Nobody else gets it for so long: the system itself comes back later
+/// if it has something to write down there.
+fn on_the_esp<R, E: From<NotEntered>>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, E>) -> Result<R, E> {
+    let mut volume = mount_the_esp()?;
+    let result = f(&mut volume);
+    // Also after an error: what was done until then is put away.
+    let unmounted = volume.unmount();
+    let result = result?;
+    unmounted.map_err(NotEntered::from)?;
+    Ok(result)
+}
+
+fn mount_the_esp() -> Result<Fat32<Partition<OpenDisk>>, NotEntered> {
     let info = boot::info().map_err(NotEntered::System)?;
     if !info.manager {
         return Err(NotEntered::NotInstalled);
@@ -165,12 +181,7 @@ fn on_the_esp<R>(f: impl FnOnce(&mut dyn FileSystem) -> Result<R, NotEntered>) -
         // It is what every system on this computer starts from.
         return Err(FsError::Corrupt(damage).into());
     }
-    let result = f(&mut volume);
-    // Also after an error: what was done until then is put away.
-    let unmounted = volume.unmount();
-    let result = result?;
-    unmounted?;
-    Ok(result)
+    Ok(volume)
 }
 
 #[cfg(test)]

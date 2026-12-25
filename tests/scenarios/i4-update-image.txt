@@ -1,0 +1,26 @@
+# A system that runs from an image cannot be updated, and says so: not that it lacks room, or
+# something else that the user could do something about. An update from somebody else is
+# refused for that all the same, and nothing is written in either case.
+option update-file test-maker /Home/next.dsu
+option update-file eve /Home/eve.dsu
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this system runs from an image and is replaced as a whole; install it on a disk to be able to update it" 60
+wait-serial "shell| /Home/next.dsu cannot be taken: this system runs from an image and is replaced as a whole; install it on a disk to be able to update it." 10
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app /Home/eve.dsu"
+wait-serial "shell| /Home/eve.dsu cannot be taken: it was signed by somebody unknown (dbc2 9825 1c51 321b), and an update is only taken from the makers of DuffOS." 60
+wait-serial "shell? /> " 20
+# Without the room that an update needs the answer is the same.
+line "cat /Home/eve.dsu /Home/eve.dsu > /Home/full.bin"
+wait-serial "no space left" 60
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "shell| /Home/next.dsu cannot be taken: this system runs from an image and is replaced as a whole; " 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

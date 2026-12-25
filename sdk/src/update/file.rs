@@ -10,10 +10,10 @@ use duffos_lang::{Say, Speaker, say, t};
 pub use duffos_pack::system::{ENDING, Refusal, Stage, has_signature};
 use duffos_pack::PackError;
 use duffos_pack::keys::Keyring;
-use duffos_pack::system::{self as pack, Updater};
+use duffos_pack::system::{self as pack, Head, Updater};
 use duffos_pack::versions::KERNEL_FILE;
 
-use super::{NotEntered, enter, on_the_esp};
+use super::{NotEntered, enter_on, on_the_esp};
 use crate::packages::{Failure, Here, failed, read_whole};
 use crate::{env, fs, system};
 
@@ -59,12 +59,19 @@ impl From<Refusal> for NotTaken {
     }
 }
 
+impl From<NotEntered> for NotTaken {
+    fn from(why: NotEntered) -> Self {
+        NotTaken::NotEntered(why)
+    }
+}
+
 /// Finds out whether the update in the file at `path` can be taken here: whether its
-/// makers are those of DuffOS, whether it is a later version, whether there is room for it
-/// on the volume and on the partition the computer starts from, and at last whether the
-/// file is whole. `progress` is told what of it is being read, and how many bytes were
-/// before that. Changes nothing, but that what is left of an update that was broken off
-/// goes if its room is needed.
+/// makers are those of DuffOS and it is a later version, whether this system is one that
+/// can be updated, whether there is room for it on the volume and on the partition the
+/// computer starts from, and at last whether the file is whole. The first thing that is
+/// not so is the answer. `progress` is told what of the file is being read, and how many
+/// bytes were before that. Changes nothing, but that what is left of an update that was
+/// broken off goes if its room is needed.
 pub fn check_file(path: &str, progress: impl FnMut(&str, u64)) -> Result<Update, NotTaken> {
     let found = fs::metadata(path).map_err(|error| Refusal::System(failed(t!("{path} cannot be read: {error}"), path, error)))?;
     if found.is_folder {
@@ -72,22 +79,29 @@ pub fn check_file(path: &str, progress: impl FnMut(&str, u64)) -> Result<Update,
     }
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
     let runs = system::version();
-    let keys = Keyring::of_the_system(env::is_test());
-    let update = Updater::new(&mut Here, &runs).check(&keys, found.size, read)?;
-    let head = &update.head;
-    let kernel_bytes = head.files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
-    let plan = on_the_esp(|volume| Ok(duffos_boot::update::prepare(volume, &runs, &head.description.version, kernel_bytes)?));
-    let gives_up = plan.map_err(NotTaken::NotEntered)?.gives_up;
-    pack::check_files(head, read, progress)?;
-    Ok(Update { update, gives_up })
+    let known = pack::known(&Keyring::of_the_system(env::is_test()), &runs, found.size, read)?;
+    let checked = on_the_esp(|volume| -> Result<Update, NotTaken> {
+        let update = Updater::new(&mut Here).check(known)?;
+        let Head { description, files, .. } = &update.head;
+        let kernel_bytes = files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
+        let plan = duffos_boot::update::prepare(volume, &runs, &description.version, kernel_bytes).map_err(NotEntered::from)?;
+        Ok(Update { update, gives_up: plan.gives_up })
+    })?;
+    pack::check_files(&checked.update.head, read, progress)?;
+    Ok(checked)
 }
 
 /// Takes the update in the file at `path`, which [`check_file`] found good: writes the
 /// version to the volume, reads it again, and has the next start try it. `progress` is
 /// told what is done with which file, and with how many bytes that was done before.
+///
+/// The partition the computer starts from is this program's all that time, so that no
+/// other one can be writing an update as well.
 pub fn take_file(path: &str, update: &Update, progress: impl FnMut(Stage, &str, u64)) -> Result<(), NotTaken> {
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
-    let written = Updater::new(&mut Here, &system::version()).write(&update.update, read, progress);
-    written.map_err(NotTaken::NotWritten)?;
-    enter(&update.update.head.description.version).map(drop).map_err(NotTaken::NotEntered)
+    on_the_esp(|volume| {
+        Updater::new(&mut Here).write(&update.update, read, progress).map_err(NotTaken::NotWritten)?;
+        enter_on(volume, &update.update.head.description.version)?;
+        Ok(())
+    })
 }
