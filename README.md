@@ -6895,14 +6895,24 @@ In short:
   program goes when there is no more memory; which question of the system comes
   first, and what comes of an answer to one that is gone; and that the careful
   way into the kernel goes nowhere by a register or by memory; a page that is
-  read back from the PDF file it was printed into; and an installation whose
-  power is cut at every write, beside other systems. The four crates that were
-  written ahead and still wait have 253 tests more: the examples of the
-  standards for the ciphers of a disk, and all of them fed with damaged data. (`cargo
-  test` counts 3338, because 33 of them, for the ciphers, run once more in the
-  form that the kernel would use.) Another 56 take long, or need a program that
-  not everybody has, and are run by hand.
-* `cargo xtask test`: 528 scripted sessions that boot the real images in QEMU
+  read back from the PDF file it was printed into; an installation whose power
+  is cut at every write, beside other systems; the parts of a disk in tables
+  that are damaged or mean harm, volumes from strangers and how much memory
+  they may take, and a move from one volume to another cut at every step;
+  signatures of packages with every bit changed, keys that are none, and who
+  may replace a program; what a package needs; the file of a new version cut at
+  every place and changed at every byte, and the power cut at every write while
+  it is taken; the signature of a program for the firmware, held against
+  `sbverify` where that is there; what the start has to know, as one sector;
+  printers behind a cable that answer late, never or with rubbish; and what a
+  headset says about itself, with every byte changed, and how a clock that is
+  not the computer's is followed. The four crates that were written ahead and
+  still wait have 253 tests more: the examples of the standards for the ciphers
+  of a disk, and all of them fed with damaged data. (`cargo test` counts 3338,
+  because 33 of them, for the ciphers, run once more in the form that the
+  kernel would use.) Another 56 take long, or need a program that not everybody
+  has, and are run by hand.
+* `cargo xtask test`: 617 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -7088,13 +7098,28 @@ In short:
   same moment, and a list of users that is damaged once and twice; printers
   that are asked what they can do, that get their pages in each of their
   languages, that have no paper, no time or no sense, and one that wants to be
-  spoken to in secret; and a program that drives a USB device. Four hundred and
-  forty-three of all run with a test build that opens the two windows of the
-  old start, so that they test what they tested. Several machines run at once,
-  each in a folder of its own, and each can have several processors (`--smp
-  4`). How long all of them take is in [PROGRESS.md](PROGRESS.md). A scenario
-  that needs something the QEMU at hand does not have is skipped, and the
-  reason is printed.
+  spoken to in secret; and a program that drives a USB device. Eighty-nine more
+  came with the second part of the fifth wave: volumes with FAT32 and DuffFS
+  beside that of the system, opened, checked, repaired, moved to and from,
+  damaged, dead, and in the middle of a power cut; sticks that are plugged in
+  and pulled out while something is copied, two hundred times in a row, behind
+  a hub, at the shutdown, and by somebody who wants nothing opened; the page
+  *Users*, one who is no administrator in every program that asks for one, and
+  two users of whom neither finds anything of the other; signed packages, a
+  maker who is trusted, one who is somebody else, and packages that need
+  another program; a file with a new version that is taken, started and used,
+  one that is damaged, too old or signed by somebody else, one that is cut off
+  three times, and two at once; Secure Boot with a key that the firmware knows,
+  with another one and with a signature that was changed, over an installation
+  and an update; printers on a cable in three languages, and one that wants to
+  be spoken to in none; headsets whose clock runs too fast or too slow,
+  listened to while they come and go; and the settings of a start on a disk
+  whose registry the firmware cannot read. Five hundred and thirteen of all run with a test build
+  that opens the two windows of the old start, so that they test what they
+  tested. Several machines run at once, each in a folder of its own, and each
+  can have several processors (`--smp 4`). How long all of them take is in
+  [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at hand
+  does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as it
@@ -7285,10 +7310,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   "The promise" under [User space](#user-space)); that covers a program that
   was built, not the functions of the SDK, which may change for whoever builds
   one again.
-* **Installing**: a package is not compressed and not signed. Its sums show
-  that it arrived as it was made, not who made it. There are no dependencies
-  between packages, no updates from a network (nothing fetches a package), and
-  one installation at a time. A program that is replaced or taken off while it
+* **Installing**: a package is not compressed. It can be signed and need not
+  be, and **DuffOS has no key yet**, so nothing says of any package that it is
+  one of the project. A key that somebody else has got hold of cannot be called
+  back: a maker who was trusted is trusted until his file in `/System/Keys` is
+  deleted. A package can say what it needs, and nothing fetches it: what is
+  missing has to be installed by hand before. No package comes from a network,
+  and there is one installation at a time. A DuffOS from before 0.7.0 that
+  somebody goes back to knows nothing of all this, and replaces a signed
+  program without a question. A program that is replaced or taken off while it
   runs goes on running until it is closed, and what it stores in its branch of
   the registry after it was taken off stays there. On a live system what was
   installed is gone at power-off, like every other file.
@@ -7301,18 +7331,18 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   partition for memory. If it is started from a Command Prompt, it ends with
   that window. The other system is started from the list of the boot manager or
   from the firmware; DuffOS has no icon for it.
-* **Users**: sixteen at most. **There is no page in Settings to make one yet**,
-  so only a test build can. On a computer with users nobody can change from the
-  desktop what is everybody's (the network, the clock, programs that are
-  installed, the size of the screen, a disk): the program says that only an
-  administrator may do this, and says it to an administrator too, because the
-  question for him is not built into the programs yet. **They hide nothing from
-  somebody who has the disk**: it is not encrypted, and another system reads
-  all of it. The log is one for all, and says who signed in and when. One user
-  is signed in at a time; there is no changing over to another one while the
-  first one's programs stay. The number of attempts can be set back by whoever
-  can write to the disk from elsewhere. A forgotten password can be changed by
-  an administrator, and by nobody if that was the only one.
+* **Users**: sixteen at most. **They hide nothing from somebody who has the
+  disk**: it is not encrypted, and another system reads all of it. The log is
+  one for all, and says who signed in and when. One user is signed in at a
+  time; there is no changing over to another one while the first one's programs
+  stay. The number of attempts can be set back by whoever can write to the disk
+  from elsewhere. A forgotten password can be changed by an administrator, and
+  by nobody if that was the only one. The yes of an administrator holds as long
+  as the program runs, also when he has left the computer meanwhile; and what
+  somebody deletes with it goes to his own Recycle Bin. The desktop, Notepad,
+  Archive and Pictures do not ask for an administrator, they only say that one
+  is missing. There are eight pictures, and none of one's own. A new system
+  does not ask who somebody is.
 * **Registry**: text, numbers, yes or no, and lists; no other kinds of
   values. The file of a branch is at most 256 KiB.
 * **Two repositories, held together by a name and a number.** The system
@@ -7372,11 +7402,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   goes on in silence until somebody chooses the next one. The keys for music do
   nothing while its panel for choosing a file is open.
 * **Archive**: ZIP, tar and gzip, and of the ZIP archives those without a
-  password whose files are stored or packed with Deflate. Another kind is
-  named and not unpacked. A program that is ended by force while it packs
-  leaves a file with the ending `.part`, and the copies of what was opened
-  inside an archive stay in `/tmp`. An icon on the desktop has no *Extract
-  here*.
+  password whose files are stored or packed with Deflate. Another kind is named
+  and not unpacked. A program that is ended by force while it packs leaves a
+  file with the ending `.part`, and the copies of what was opened inside an
+  archive stay in `/tmp`, or with users in `AppData/archive` of the home
+  folder. An icon on the desktop has no *Extract here*.
 * **Pictures**: it shows BMP, PNG, JPEG and GIF, and changes nothing in a file.
   A picture needs four bytes of memory for each of its pixels, and a program
   has a quarter of the memory of the computer: with 1 GB that is enough for a
@@ -7398,32 +7428,34 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   sentence that says so. Where one was in a document is forgotten when it is
   closed. Nothing was measured of how fast it is.
 * **Printing**: Notepad and the PDF Viewer print, and no other program does. A
-  printer has to be on the network, given by its address: none is found by
-  itself, and none on a USB cable is used. One cannot be given another name
-  afterwards; it is removed and added again. A printer that wants encryption
-  and has signed its certificate itself, as most have, is refused in words, and
-  the same address without encryption is left. What a printer cannot say about
-  itself (what it reads, if it only listens) the user has to know. There is no
-  list of what is waiting: each document has its window, and what was not sent
-  before the computer is switched off is not sent afterwards. A document goes
-  as pictures, but for a PDF that is printed whole on a printer that reads it.
-  In a file each page is a picture too, in which nothing can be searched or
-  marked: about 0.8 MB for one of text, and up to 26 MB for one full of
-  colours, since only what repeats itself is packed; a text of hundreds of
-  pages may not fit on a small disk, and then nothing of it is kept. There are
-  four sizes of paper. When the PDF Viewer prints a page of which something
+  printer on the network has to be given by its address: none there is found by
+  itself. One on a USB cable has to know PCL, PostScript, PWG, URF, PDF or IPP:
+  many cheap ones know only a language of their maker. Two of the same kind
+  without a serial number are told apart by their ports. One cannot be given
+  another name afterwards; it is removed and added again. A printer that wants
+  encryption and has signed its certificate itself, as most have, is refused in
+  words, and the same address without encryption is left. What a printer cannot
+  say about itself (what it reads, if it only listens) the user has to know.
+  There is no list of what is waiting: each document has its window, and what
+  was not sent before the computer is switched off is not sent afterwards. A
+  document goes as pictures, but for a PDF that is printed whole on a printer
+  that reads it. In a file each page is a picture too, in which nothing can be
+  searched or marked: about 0.8 MB for one of text, and up to 26 MB for one
+  full of colours, since only what repeats itself is packed; a text of hundreds
+  of pages may not fit on a small disk, and then nothing of it is kept. There
+  are four sizes of paper. When the PDF Viewer prints a page of which something
   could not be shown, or one that it had to draw with fewer dots because there
   was too little memory for all of them (35 MB for A4), it does not say so. Two
   programs that print documents of the same name in the same moment can get in
   each other's way.
-* **Recycle Bin**: it takes what the desktop and the File Explorer
-  delete, not what `rm` or another program removes, and nothing from
-  `/System` and `/Apps`. It is never emptied by itself and has no limit,
-  so a volume can fill up with what was deleted; a volume that is full to
-  the last piece cannot put anything into it. A thing that comes back
-  goes to the place it was in, not to one that is chosen, and a folder
-  comes back whole or not at all. Nothing in the bin can be looked at
-  before it is brought back.
+* **Recycle Bin**: it takes what the desktop and the File Explorer delete, not
+  what `rm` or another program removes, and nothing from `/System` and `/Apps`
+  and nothing from another volume. It is never emptied by itself and has no
+  limit, so a volume can fill up with what was deleted; a volume that is full
+  to the last piece cannot put anything into it. A thing that comes back goes
+  to the place it was in, not to one that is chosen, and a folder comes back
+  whole or not at all. Nothing in the bin can be looked at before it is brought
+  back.
 * **Notepad**: plain text in UTF-8, files of up to 1 MB. Long lines are not
   wrapped; the window scrolls sideways. A character the font does not have
   (Greek, Cyrillic, everything written in other than Latin letters) is shown as
@@ -7431,21 +7463,22 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   no choice of font, neither on the screen nor on paper.
 * **Storage**: three drivers, AHCI, NVMe and USB mass storage, each with one
   request at a time. No IDE or SCSI controllers, and none in RAID mode. Disks
-  are looked for once, when the system starts: a USB disk that is plugged in
-  later is named in the log and not used, and one that is pulled out is gone
-  for good. What had not been written to it is lost, every command that needs
-  it says that the device is no longer connected, and putting it back does not
-  help before a restart. A search for a free name (for a new folder, or a copy
-  beside the original) does not end on a disk that is gone. The sectors of a
-  disk have 512, 1024, 2048 or 4096 bytes; one with others, such as 520, is
-  named in the log and not used. A SATA disk that is slow to spin up may be
-  missed, because a port without an established link counts as empty.
+  on SATA and NVMe are looked for once, when the system starts. A USB disk can
+  come and go, but for the one the system runs from: if that is pulled out,
+  every command that needs it says that the device is no longer connected, and
+  putting it back does not help before a restart. A card reader has to be
+  plugged in again after a card was put in. A stick with its lock on is opened
+  like any other, and only what is saved on it fails. A stick that was ejected
+  comes back when it is pulled out and plugged in again. The sectors of a disk
+  have 512, 1024, 2048 or 4096 bytes; one with others, such as 520, is named in
+  the log and not used. A SATA disk that is slow to spin up may be missed,
+  because a port without an established link counts as empty.
 * **USB**: xHCI controllers only (not UHCI, OHCI or EHCI), at most eight of
-  them. Hubs, five in a row at most; keyboards, mice, tablets, touch screens
-  and disks; every other device is named in the log and left to programs of the
-  system, none of which uses one yet. Of a disk, the first logical unit only,
-  by the bulk-only transport (not UAS). Nothing is ever put to sleep to save
-  power.
+  them. Hubs, five in a row at most; keyboards, mice, tablets, touch screens,
+  disks, headsets and loudspeakers; every other device is named in the log and
+  left to programs of the system, of which Print uses printers. Of a disk, the
+  first logical unit only, by the bulk-only transport (not UAS). Nothing is
+  ever put to sleep to save power.
 * **Interrupts**: a device on the PCI bus interrupts by message, or by a line
   if it has no messages. Where the messages of one do not arrive it is looked at
   a hundred times a second, and its line is not tried. Without the tables of
@@ -7461,21 +7494,24 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   refused, or stays marked as not clean. Damage in the middle of the allocation
   table of a volume that is marked as clean shows only when something is read
   there. (On [DuffFS](#dufffs) a start repairs the volume.)
-* **File system**: FAT32 (not FAT12, FAT16 or exFAT) and DuffFS, one volume,
-  found by the partition name `DuffOS` in a GPT. A file can have any name when
-  it is created here that the layout of the keyboard can type; the Latin
+* **File system**: FAT32 (not FAT12, FAT16, exFAT or NTFS) and DuffFS. The
+  volume of the system is the one with the partition name `DuffOS` in a GPT;
+  the others are found in a GPT, in the four entries of an MBR (not in its
+  extended partition), or on a disk without a table. A file can have any name
+  when it is created here that the layout of the keyboard can type; the Latin
   letters of Europe are shown, and other characters as `?`. DuffFS, with a
   journal, checksums and a repair of its own, has to be asked for when the
   image is made, and what does not work on it yet is in [its section](#dufffs).
-  A command that makes, checks or repairs a volume is there on the build
-  machine (`cargo xtask volume`) and not in DuffOS. A volume of it cannot be
-  made larger or smaller. Time stamps are what the clock showed, in local time
-  (see **Time** below). A power cut can lose what was changed in the last
-  seconds, on either file system (see "What a power cut costs" under [Drivers
-  and services](#drivers-and-services)), except for what was saved in Notepad,
-  set in the registry, or asked for with `sync`; the volume itself stays
-  consistent and is checked at the next boot. That is as true as what a disk
-  says about its cache.
+  DuffOS can check a volume and repair one with DuffFS, and cannot make one;
+  the build machine can (`cargo xtask volume`). A stick with FAT32 that is
+  damaged can only be read. The File Explorer shows no list of the volumes yet.
+  A volume of it cannot be made larger or smaller. Time stamps are what the
+  clock showed, in local time (see **Time** below). A power cut can lose what
+  was changed in the last seconds, on either file system (see "What a power cut
+  costs" under [Drivers and services](#drivers-and-services)), except for what
+  was saved in Notepad, set in the registry, or asked for with `sync`; the
+  volume itself stays consistent and is checked at the next boot. That is as
+  true as what a disk says about its cache.
 * **Live system (ISO image)**: the files are in memory, and what is written
   is lost at a restart or a power-off; there is no way to save it to the
   medium. The disk in memory has a fixed size of 40 MiB. The machine needs
@@ -7507,22 +7543,25 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   else, and not when it happens before the volume is mounted; a computer that
   stands still without such an error leaves nothing.
 * **The start**: the [boot manager](#starting-an-installed-system) is only on a
-  disk that DuffOS is installed on. Nothing fetches a new version. One can go
-  back to one version, the one before, and what the newer one has written into
-  the registry stays. From an image or a stick the choices of a start (see
-  [Safe mode](#safe-mode)) are shown by the kernel itself, so they cannot offer
-  an earlier version of the system or another system, and a kernel that does
-  not start shows none. There is no program for putting things right: safe mode
-  is the usual system with less in it. A key that went down less than half a
-  second before somebody looks can be missed.
+  disk that DuffOS is installed on. Nothing fetches a new version, there is no
+  window that takes one, and as long as DuffOS has no key none can be taken at
+  all. One can go back to one version, the one before, and what the newer one
+  has written into the registry stays. From an image or a stick the choices of
+  a start (see [Safe mode](#safe-mode)) are shown by the kernel itself, so they
+  cannot offer an earlier version of the system or another system, and a kernel
+  that does not start shows none. There is no program for putting things right:
+  safe mode is the usual system with less in it. A key that went down less than
+  half a second before somebody looks can be missed.
 * **Disks as such**: only *Install DuffOS* does anything with them. The sectors
   that no mounted volume has, the partition table and the boot files among
   them, can be claimed also on the disk the system runs from.
-* **Secure Boot**: neither the kernel nor the boot manager is signed, so a
-  computer with Secure Boot does not start them.
-* **Settings**: a live system from the ISO image keeps its settings only
-  until it is turned off, and always starts with the automatic size of
-  the screen.
+* **Secure Boot**: nobody but the owner of a computer can sign DuffOS for it,
+  and has to build it for that. Checked are the kernel and the boot manager,
+  and nothing that is read after them: not the programs, not the registry, not
+  the options of the start. There is no shim, so a key that a Linux has put
+  into its own list does not help.
+* **Settings**: a live system from the ISO image keeps its settings only until
+  it is turned off, and always starts with the automatic size of the screen.
 * **Task Manager**: the memory of a program is the page frames of its
   address space; what the kernel keeps for it, the pixels of its window
   above all, is not counted. The tasks of the system cannot be ended.
@@ -7556,15 +7595,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   and cannot be given anything to read, and it is not told the variables, which
   reach scripts only. Of the language there are no lists, no `local` and no
   `getopts`. `zip` and `unzip` are the program Archive, and there is no command
-  for tar and gzip alone: `/System/Apps/archive.app` takes them. `mv` does not
-  lead to another volume, of which there is none, and `cp` gives a copy the
-  time of now. A line that is typed is at most 512 characters long, a script a
-  mebibyte, and what one command writes for the next 16 MiB; the shell stops
-  with a sentence before it takes more than a quarter of the memory a program
-  may have. While a command runs, at most 64 keys are kept. `cat file > file`
-  empties the file, as in other shells. Whoever can write `/Home/.profile` has
-  the prompt, a program of the system, do what it says: every program of the
-  same user can.
+  for tar and gzip alone: `/System/Apps/archive.app` takes them. `cp`, and `mv`
+  to another volume, give a copy the time of now. A line that is typed is at
+  most 512 characters long, a script a mebibyte, and what one command writes
+  for the next 16 MiB; the shell stops with a sentence before it takes more
+  than a quarter of the memory a program may have. While a command runs, at
+  most 64 keys are kept. `cat file > file` empties the file, as in other
+  shells. Whoever can write `/Home/.profile` has the prompt, a program of the
+  system, do what it says: every program of the same user can.
 * **Power**: the power button and the lid can shut the computer down or do
   nothing. DuffOS cannot put a computer to sleep or switch only the screen off,
   not even when nobody is there for hours, and it does not slow a processor down
@@ -7584,14 +7622,17 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   that comes too often, or whose method never ends, is not listened to again
   until the next start, and what depended on it is lost with it: with some
   mistakes in the tables of a laptop that is its lid.
-* **Sound**: Intel HD Audio only, to be heard and not recorded, two channels at
-  48,000 frames a second. It goes to one place at a time. Of a laptop with a
-  second pair of loudspeakers for the low tones only the first is heard, and a
-  codec that needs a word of its maker before it plays stays silent. Nothing
-  goes to a screen over its cable, to a digital output or to a device on USB.
-  There is no volume for each program in the taskbar; Player has one of its own.
-  The alarm of Clock and the notifications make no sound yet (see
-  [Sound](#sound)).
+* **Sound**: Intel HD Audio, and USB audio 1.0 and 2.0; to be heard and not
+  recorded, two channels at 48,000 frames a second. It goes to one place at a
+  time. Of a laptop with a second pair of loudspeakers for the low tones only
+  the first is heard, and a codec that needs a word of its maker before it
+  plays stays silent. Of the devices on USB those that want the computer to
+  find out how fast they are from what they record get what the bus gives, and
+  click now and then; one that has met a bus without room stays with the
+  smaller form of sound until it is plugged in again. Nothing goes to a screen
+  over its cable or to a digital output. There is no volume for each program in
+  the taskbar; Player has one of its own. The alarm of Clock and the
+  notifications make no sound yet (see [Sound](#sound)).
 * **Time**: one zone for the whole system and no rules for summer time.
   Without a network, files get the date and time the machine's real-time clock
   shows, which can be set in Settings. With one, the zone is what lies between
@@ -7624,4 +7665,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   firmware has them only once enough was collected, which on a quiet machine
   can take a moment after the first start, and one on which time runs
   perfectly evenly (which only an emulator does) has none for programs.
+* **Backup**: there is none. What is worth keeping is copied to a stick by hand
+  (`cp -r /Home /Volumes/STICK`); the crate for more than that is written, and no
+  program uses it.
 * **Never run on physical hardware.**
