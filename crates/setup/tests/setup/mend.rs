@@ -273,6 +273,28 @@ fn the_power_goes_during_a_repair_of_the_start() {
     }
 }
 
+/// Some computers have no variables to use while a system runs, and after a start that ended
+/// while the firmware was at work nobody asks it for a while. The boot manager does it then.
+#[test]
+fn the_entry_is_left_to_the_boot_manager_where_it_cannot_be_made() {
+    let (disk, _) = alone();
+    let mut disk = Recorder::new(disk);
+    let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, 2));
+    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, signed_only: false };
+    let device = Partition::new(&mut disk, efi.first_lba, efi.sectors()).unwrap();
+    let done = mend_start(device, &efi, 512, clock, &mut kept(), &running, None).unwrap();
+    assert!(done.was_in_order() && done.entry == Entry::NotOffered);
+    assert_eq!(
+        all_english(&done.in_words()),
+        "The files that start DuffOS were in order.\n\
+         The next start sees to it that the firmware of the computer has its entry for DuffOS.\n"
+    );
+    change(&mut disk.contents, 1, |efi| assert!(volume::read_record(efi).unwrap().is_entry_wanted()));
+    // Once it can be made there is nothing left for the boot manager.
+    let (mut after, _) = mended(&disk.contents, 2, &mut Firmware::default());
+    change(&mut after, 1, |efi| assert!(!volume::read_record(efi).unwrap().is_entry_wanted()));
+}
+
 /// The repair on the partition that Windows starts from as well.
 #[test]
 fn the_power_goes_during_a_repair_beside_windows() {

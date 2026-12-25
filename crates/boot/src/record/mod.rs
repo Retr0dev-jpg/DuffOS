@@ -610,6 +610,11 @@ impl Record {
         self.root = Some(root);
     }
 
+    /// The entry in the firmware is to be made by the boot manager, at the next start.
+    pub fn want_entry(&mut self) {
+        self.entry_wanted = true;
+    }
+
     /// The entry in the firmware has been made.
     pub fn entry_made(&mut self) {
         self.entry_wanted = false;

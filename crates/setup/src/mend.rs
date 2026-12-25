@@ -156,7 +156,9 @@ impl Mended {
         }
         match &self.entry {
             Entry::Made(_) => words.push(said!("The firmware of the computer has its entry for DuffOS.")),
-            Entry::NotOffered => {}
+            Entry::NotOffered => {
+                words.push(said!("The next start sees to it that the firmware of the computer has its entry for DuffOS."));
+            }
             Entry::Refused(_) => words.push(said!(
                 "The firmware of the computer did not take an entry for DuffOS. If it does not start by itself, choose this disk in the settings of the computer."
             )),
@@ -186,8 +188,10 @@ pub fn mend_start<D: BlockDevice>(
         if let Some(firmware) = firmware {
             mended.entry = make_entry(firmware, partition, sector_bytes);
         }
-        if matches!(mended.entry, Entry::Made(_)) && record.is_entry_wanted() {
-            record.entry_made();
+        // What cannot be done from here the boot manager does, which has the firmware to itself.
+        let is_made = matches!(mended.entry, Entry::Made(_));
+        if record.is_entry_wanted() == is_made {
+            if is_made { record.entry_made() } else { record.want_entry() }
             volume::write_record(&mut volume, &record)?;
         }
         Ok(mended)

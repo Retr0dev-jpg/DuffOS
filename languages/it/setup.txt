@@ -104,6 +104,7 @@
 "The boot record was made anew. DuffOS {version} is the version that is used from now on." = "Il registro di avvio è stato rifatto. D'ora in poi la versione in uso è DuffOS {version}."
 "DuffOS {version} stays as it is, because its files are not whole on this disk: {why}." = "DuffOS {version} resta com'è, perché i suoi file non sono integri su questo disco: {why}."
 "The firmware of the computer has its entry for DuffOS." = "Il firmware del computer ha la sua voce per DuffOS."
+"The next start sees to it that the firmware of the computer has its entry for DuffOS." = "Il prossimo avvio fa in modo che il firmware del computer abbia la sua voce per DuffOS."
 "The firmware of the computer did not take an entry for DuffOS. If it does not start by itself, choose this disk in the settings of the computer." = "Il firmware del computer non ha accettato una voce per DuffOS. Se non si avvia da solo, scegli questo disco nelle impostazioni del computer."
 "Your files, your programs and your settings stay." = "I tuoi file, i tuoi programmi e le tue impostazioni restano."
 "The volume of this DuffOS is damaged, and it is repaired first. Your files, your programs and your settings stay as far as the damage has left them." = "Il volume di questo DuffOS è danneggiato, e per prima cosa viene riparato. I tuoi file, i tuoi programmi e le tue impostazioni restano, per quanto il danno li ha risparmiati."
