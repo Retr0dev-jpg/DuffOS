@@ -174,7 +174,8 @@ impl Identity {
         }
     }
 
-    /// A running program that has no window yet, and is about to open one.
+    /// A running program that has no window, or is about to open its first one, as the
+    /// note of its file describes it.
     pub fn of(process: &Process) -> Self {
         // What the note says of a window does not travel with a program that asks for none.
         match Self::read(process.file()) {
@@ -997,7 +998,7 @@ pub fn identity_of(process: &Process) -> Arc<Identity> {
         .iter()
         .find(|running| running.number() == process.id())
         .map(|running| running.identity.clone());
-    known.unwrap_or_else(|| Arc::new(Identity::without_window(process)))
+    known.unwrap_or_else(|| Arc::new(Identity::of(process)))
 }
 
 /// The picture of the program with this number, if it has a window: as the

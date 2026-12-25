@@ -480,8 +480,9 @@ impl Desktop {
     /// The user has clicked on a notice, on the screen or in the list. That of
     /// a program brings its window to the front, or starts the program again if
     /// it has ended. One of the system may be about a folder, which the File
-    /// Explorer shows then. Any other, also that of a program that has no window,
-    /// has nothing to show: it goes.
+    /// Explorer shows then. A program that has no window can say what it is to be
+    /// started with; if it does not, it has nothing to show, and neither has any
+    /// other notice of the system: it goes.
     pub(super) fn answer_notice(&mut self, number: u32) {
         let (sender, folder) = {
             let notices = &mut TOLD.lock().notices;
@@ -499,13 +500,13 @@ impl Desktop {
             }
             return;
         }
-        let Some((sender, window)) = sender.and_then(|sender| sender.window.map(|window| (sender, window))) else {
+        let Some(sender) = sender.filter(|sender| sender.window.is_some() || sender.argument.is_some()) else {
             mirror!("notice {number}: answered");
             return;
         };
         self.close_history();
         self.close_sound();
-        if let Some(index) = self.index_of(window) {
+        if let Some((window, index)) = sender.window.and_then(|window| Some((window, self.index_of(window)?))) {
             mirror!("notice {number}: answered; window {window} comes to the front");
             if let Some(argument) = &sender.argument {
                 self.windows[index].window.ask_again(argument);
