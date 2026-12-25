@@ -1,6 +1,9 @@
 # The kernel of the version that is used is gone, part 3 of 3. The boot manager says so and
 # offers the version before, which starts after ten seconds. The page about the system then
 # does not name that one as a version one could go back to: it is the one that runs.
+# The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so there is none to
+# go back to there yet.
+option file-system fat32
 option media target
 option target-disk 600 setup nvme 4096
 option keep-image

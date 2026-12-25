@@ -2,6 +2,9 @@
 # says that the next start tries it. It takes its own programs, gets to the desktop, and is
 # used from then on: the user is told so, and so does the page about the system. Its boot
 # manager takes the place of the older one. The disk has sectors of 4096 bytes.
+# The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so there is none to
+# go back to there yet.
+option file-system fat32
 option media target
 option target-disk 600 setup nvme 4096
 option boot-files update test-mirror,start-windows

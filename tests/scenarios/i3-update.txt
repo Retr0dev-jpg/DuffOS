@@ -2,6 +2,9 @@
 # fetches one will: what cannot be used is refused in words, and the running system does not
 # change. Then the update proves itself, in Italian. An update that was cut off and a version
 # that nobody can go back to any more are put out of the way.
+# The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so there is none to
+# go back to there yet.
+option file-system fat32
 option media target
 option target-disk 600 setup
 option boot-files version test-mirror,start-windows

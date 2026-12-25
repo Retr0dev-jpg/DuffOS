@@ -2,6 +2,9 @@
 # and starts the version before, for once: it has its own programs, and the boot record
 # stays as it is. The start after it is one of the update again. Its boot manager has shown
 # that it works, so it is what the disk starts with as well where the firmware has no entry.
+# The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so there is none to
+# go back to there yet.
+option file-system fat32
 option media target
 option target-disk 600 setup nvme 4096
 option keep-image

@@ -10,7 +10,9 @@ use std::path::Path;
 
 use duffos_boot::{update, volume};
 use duffos_fs::block::MemoryDisk;
+use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
+use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, FsError, Timestamp, WriteMode};
 use duffos_pack::versions;
 
@@ -78,10 +80,17 @@ fn clock() -> Timestamp {
     Timestamp { year: 2026, ..Timestamp::EPOCH }
 }
 
-/// Shows `take` the EFI partition as a volume, in memory. Returns what is there
+/// Shows `take` a partition as the volume it is, in memory. Returns what is there
 /// afterwards.
 fn with_volume(bytes: Vec<u8>, take: impl FnOnce(&mut dyn FileSystem) -> Result<()>) -> Result<Vec<u8>> {
-    let mut volume = Fat32::mount(MemoryDisk::from_vec(bytes), clock).map_err(|e| e.to_string())?;
+    let mut disk = MemoryDisk::from_vec(bytes);
+    if probe::look(&mut disk).map_err(|e| e.to_string())? == Content::Duff {
+        let mut volume = Duff::mount(disk, clock).map_err(|e| e.to_string())?;
+        take(&mut volume)?;
+        volume.unmount().map_err(|e| e.to_string())?;
+        return Ok(volume.into_device().into_vec());
+    }
+    let mut volume = Fat32::mount(disk, clock).map_err(|e| e.to_string())?;
     take(&mut volume)?;
     volume.unmount().map_err(|e| e.to_string())?;
     Ok(volume.into_device().into_vec())
@@ -149,6 +158,7 @@ pub fn sector_of(image: &Path, file: &str) -> Result<u64> {
 mod tests {
     use duffos_boot::record::RecordError;
     use duffos_boot::volume::NoRecord;
+    use duffos_fs::VolumeKind;
     use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
 
     use crate::image::MadeFor;
@@ -178,16 +188,18 @@ mod tests {
             let files = files.map(|name| (format!("/System/Versions/{version}/{name}"), name.as_bytes().to_vec()));
             Ok(Update { version, kernel: b"MZ new".into(), files: files.into() })
         };
-        for (mib, sector_bytes, contents, partition) in [
-            (520, 512, Contents::Setup, "EFI System"),
-            (580, 4096, Contents::Setup, "EFI System"),
-            (700, 512, Contents::WindowsAndSetup, windows::EFI_NAME),
+        for (mib, sector_bytes, file_system, contents, partition) in [
+            (520, 512, VolumeKind::Fat32, Contents::Setup, "EFI System"),
+            (580, 4096, VolumeKind::Fat32, Contents::Setup, "EFI System"),
+            (520, 512, VolumeKind::Duff, Contents::Setup, "EFI System"),
+            (700, 512, VolumeKind::Fat32, Contents::WindowsAndSetup, windows::EFI_NAME),
         ] {
             let disk = Temporary::new("setup");
             let image = &disk.0;
-            make(image, 0, mib, &contents, MadeFor { sector_bytes, ..MadeFor::USUAL }, &Small).unwrap();
+            make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system }, &Small).unwrap();
             let table = describe(image).unwrap();
-            assert!(table.contains("\"DuffOS\" (basic data partition"), "{table}");
+            let kind = if file_system == VolumeKind::Duff { "DuffOS data" } else { "basic data" };
+            assert!(table.contains(&format!("\"DuffOS\" ({kind} partition")), "{table}");
             let (record, kernels) = boot_files(image);
             let record = record.unwrap();
             assert_eq!((record.current(), record.is_entry_wanted()), (Some("0.0.1"), true));
