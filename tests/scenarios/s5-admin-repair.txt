@@ -88,7 +88,7 @@ key alt-tab
 wait-serial "desktop| focus {n} Command Prompt" 10
 line "reg set user/language = it"
 wait-aside "shell? /> " 20
-wait-serial "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
+wait-aside "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
 wait-serial "explorer| title: Computer - Esplora file" 20
 key alt-tab
 wait-serial "desktop| focus {n} Computer - Esplora file" 10

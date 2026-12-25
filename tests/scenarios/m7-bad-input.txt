@@ -49,7 +49,7 @@ line "shutdown now"
 wait-serial "shell| shutdown: unexpected argument \"now\" (usage: shutdown)" 20
 wait-serial "shell? /> " 20
 line "reboot now"
-wait-serial "shell| reboot: unexpected argument \"now\" (usage: reboot)" 20
+wait-serial "shell| reboot: unexpected argument \"now\" (usage: reboot [safe|choices|previous|firmware])" 20
 wait-serial "shell? /> " 20
 line "cat"
 wait-serial "shell| cat: missing file name (usage: cat <file>...)" 20
