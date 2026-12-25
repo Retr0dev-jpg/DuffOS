@@ -7793,9 +7793,9 @@ emulated.
 ## What was built (phase 7, wave 5, second part)
 
 Eleven steps: five of wave 5, and three each of the waves 6 and 7 that hang on
-nothing else and were taken up beside them. They are 139 commits in `DuffOS`
-and 53 in `DuffOS Apps`, without those of the documents, made on six
-branches; each step was reviewed, and what the reviews found is below.
+nothing else and were taken up beside them. They are some 110 commits in
+`DuffOS` and some 40 in `DuffOS Apps`, without those of the documents, made on
+six branches; each step was reviewed, and what the reviews found is below.
 
 **Volumes beside the one of the system** (2.16, 2.17)
 
