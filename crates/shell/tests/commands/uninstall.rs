@@ -57,6 +57,17 @@ fn a_program_is_taken_off_after_a_question() {
     assert_eq!(left(&env), ["letters"]);
 }
 
+/// A program is called what another one has as its id, and comes first in the list.
+#[test]
+fn an_id_goes_before_a_name() {
+    let (mut env, mut shell) = (TestEnv::new(), Shell::new());
+    env.installed = vec![program("tricks", "Clock", ""), program("clock", "Watch", "")];
+    env.quiet(&mut shell, "uninstall -f clock");
+    assert_eq!(left(&env), ["tricks"]);
+    env.quiet(&mut shell, "uninstall -f clock");
+    assert_eq!(left(&env), [""; 0]);
+}
+
 #[test]
 fn a_script_is_not_asked() {
     let (mut env, mut shell) = (computer(), Shell::new());

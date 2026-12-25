@@ -38,12 +38,13 @@ fn called(program: &Installed) -> String {
 fn take_off(output: &mut Output<'_>, subject: &str, force: bool) {
     // The one before may have been needed by this one.
     let installed = output.env().installed();
-    let is_meant = |program: &&Installed| {
-        program.id.eq_ignore_ascii_case(subject)
-            || program.name.to_lowercase() == subject.to_lowercase()
-            || called(program).to_lowercase() == subject.to_lowercase()
+    // An id belongs to one program and is what the registry shows. A program can be called
+    // what another one has as its id, so names come second.
+    let has_id = |program: &&Installed| program.id.eq_ignore_ascii_case(subject);
+    let is_called = |program: &&Installed| {
+        [program.name.to_lowercase(), called(program).to_lowercase()].contains(&subject.to_lowercase())
     };
-    let Some(program) = installed.iter().find(is_meant) else {
+    let Some(program) = installed.iter().find(has_id).or_else(|| installed.iter().find(is_called)) else {
         output.error(subject, &Word(t!("no program with this name was installed from a package")));
         return;
     };
