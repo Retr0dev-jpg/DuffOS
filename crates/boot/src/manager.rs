@@ -367,6 +367,9 @@ impl Manager {
             match computer.load(&version, &options) {
                 Ok(kernel) => {
                     self.record = record;
+                    // What was not done is in the file for the system to find. If the kernel
+                    // comes back, it is no more to be done than before.
+                    self.record.ask_once(None);
                     computer.say(format_args!("Starting DuffOS {version} ({})", options.text()));
                     return End::Start { version, kernel };
                 }

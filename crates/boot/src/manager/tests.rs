@@ -464,6 +464,19 @@ fn what_was_asked_for_one_start_is_not_done_at_every_one() {
     assert_eq!(machine.start(), "0.7.0: ");
     assert_eq!(machine.record().once(), Some(Once::Safe));
 
+    // The kernel comes back: that is what is wrong now, and the wish is as before.
+    for once in [Once::Safe, Once::Previous] {
+        let mut machine = Machine::new();
+        machine.change(|record| record.ask_once(Some(once)));
+        machine.failing_writes = 1;
+        let mut manager = Manager::new(&mut machine);
+        assert_eq!(words(&manager.run(&mut machine)), "0.7.0: ");
+        manager.came_back(&mut machine, "0.7.0", "ABORTED");
+        assert_eq!(words(&manager.run(&mut machine)), "0.6.0: ");
+        assert!(machine.log.contains(&"Showing the choices: DuffOS 0.7.0 cannot be started".into()), "{:?}", machine.log);
+        assert_eq!(machine.record().once(), Some(once));
+    }
+
     // With a new version that waits neither of the two is done, and it goes on waiting.
     let mut machine = Machine::with_update();
     machine.change(|record| record.ask_once(Some(Once::Check)));
