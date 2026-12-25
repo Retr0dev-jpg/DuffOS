@@ -1,0 +1,121 @@
+# The disks in Italian on the smallest screen, 640x480, where the cards stand below each other
+# and are scrolled, with the keys and with the wheel. The panels are nearly as wide as the
+# window. In the light first, then in the dark. The pictures are there to be looked at: no text
+# may be cut off.
+option features test-mirror,small-screen
+option disk-bus sata
+option target-disk 48 duff:Dati
+option zero-sector 2048 target
+option zero-sector 7104 target
+option target-disk 160 windows usb
+option target-disk 48 fat32:STICK usb
+wait-serial "Started desktop (640x480, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+screen 640 480
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it; disks -o STICK; disks -o Dati; ls /Volumes/Dati/Letters"
+wait-serial "shell| ls: /Volumes/Dati/Letters: il file system è danneggiato (cartella)" 30
+wait-serial "shell? /> " 20
+wait-log "/Volumes/Dati — it is damaged" 20
+wait-log "desktop| notices on the screen: 1 at 194 332" 20
+mouse-to 606 350
+mouse-click
+wait-serial "desktop| notice 1: put away" 10
+mouse-to 320 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 1 window put away" 10
+key c
+wait-serial "desktop| icon Computer selected" 10
+key ret
+wait-serial "explorer| title: Computer - Esplora file" 20
+wait-serial "explorer| Computer: 4 disks" 20
+wait-idle
+shot s2-disks-it-small-01-cards
+key down
+key down
+wait-serial "selected Dati" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: Dati " 20
+wait-idle
+shot s2-disks-it-small-02-properties
+key ret
+key down
+key down
+wait-serial "selected STICK" 10
+wait-idle
+shot s2-disks-it-small-03-scrolled
+key shift-f10
+wait-serial ": Apri | Rimozione sicura | Controlla... | Proprietà" 10
+wait-idle
+shot s2-disks-it-small-04-menu
+key down
+key down
+key down
+key ret
+wait-serial "dialog| Controllare se STICK ha errori?: " 10
+wait-idle
+shot s2-disks-it-small-05-question
+key esc
+key home
+key down
+wait-serial "selected Dati" 10
+key shift-f10
+wait-serial ": Apri | Controlla... | Proprietà" 10
+key down
+key down
+key ret
+wait-serial "dialog| Controllare se Dati ha errori?: " 10
+key ret
+wait-serial "dialog| Controllo di Dati: Il volume è danneggiato" 30
+wait-idle
+shot s2-disks-it-small-06-damaged
+key ret
+wait-serial "dialog| Riparare Dati?: " 10
+wait-idle
+shot s2-disks-it-small-07-repair
+key esc
+
+# In the dark.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+line "clear; reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+key end
+wait-serial "selected STICK" 10
+wait-idle
+shot s2-disks-it-small-08-dark
+
+# From the top down again with the wheel: the click opens what stands under the pointer then.
+key home
+wait-serial "selected DUFFOS" 10
+mouse-to 300 370
+mouse-wheel -3
+mouse-click
+wait-serial "explorer| /Volumes/STICK: 2 items" 20
+key down
+key ret
+wait-serial "explorer| /Volumes/STICK/Letters: 1 item" 20
+wait-idle
+shot s2-disks-it-small-09-dark-way
+key backspace
+key backspace
+wait-serial "explorer| Computer: 4 disks, selected STICK" 10
+mouse-to 320 20
+key shift-f10
+wait-serial ": Apri | Rimozione sicura | Controlla... | Proprietà" 10
+key down
+key down
+key ret
+wait-serial "status \"Il disco STICK è stato chiuso.\"" 20
+wait-idle
+shot s2-disks-it-small-10-dark-closed
+quit

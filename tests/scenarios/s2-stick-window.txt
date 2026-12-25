@@ -1,6 +1,6 @@
 # Programs that are at work on a stick when it is pulled out. A window of the File Explorer
-# shows one of its folders: it says why there is nothing to see any more, and shows the
-# files again when the stick is back. A program that was started from it goes on: all of it
+# shows one of its folders: it goes back to the disks and says why, and the card of the stick
+# is there again when the stick is. A program that was started from it goes on: all of it
 # is in memory. A check of the stick is broken off, and what it could not read any more is
 # not taken for damage.
 option features test-mirror,start-windows
@@ -29,12 +29,13 @@ wait-log "fs| /Volumes/STICK is marked as clean" 60
 
 usb-unplug target
 wait-serial "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
-wait-serial "explorer| /Volumes/STICK: cannot be shown (disk error (device is no longer connected))" 20
+wait-serial "explorer| The disk STICK was taken out." 20
+wait-serial "explorer| Computer: 1 disk" 10
 sleep 1000
 shot s2-stick-window-1-gone
 usb-plug target
 wait-serial "desktop| notice: STICK was opened. " 30
-wait-serial "explorer| /Volumes/STICK: 3 items" 20
+wait-serial "explorer| shows: DUFFOS, STICK, Data" 20
 sleep 1000
 shot s2-stick-window-2-back
 key ctrl-esc

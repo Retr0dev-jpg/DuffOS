@@ -1,0 +1,150 @@
+# The disks in Italian, in the light and in the dark: the cards with what can be wrong with a
+# disk, the menu, the properties, the question before a check, the bar, what was found, and
+# the repair; the hint, what is said when a disk is closed and when one is pulled out, and the
+# panel for opening a file. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 duff:Dati
+option zero-sector 2048 target
+option zero-sector 7104 target
+option target-disk 160 windows usb
+option target-disk 48 fat32:STICK usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it; disks -o STICK; disks -o Dati; ls /Volumes/Dati/Letters"
+wait-serial "shell| ls: /Volumes/Dati/Letters: il file system è danneggiato (cartella)" 30
+wait-serial "shell? /> " 20
+wait-log "/Volumes/Dati — it is damaged" 20
+wait-log "desktop| notice: Dati " 20
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| title: Computer - Esplora file" 20
+wait-serial "explorer| Computer: 4 disks" 20
+key down
+key right
+wait-serial "selected Dati" 10
+wait-idle
+shot s2-disks-it-01-cards
+key shift-f10
+wait-serial ": Apri | Controlla... | Proprietà" 10
+wait-idle
+shot s2-disks-it-02-menu
+key up
+key ret
+wait-serial "dialog| Proprietà: Nome: Dati Formato: DuffFS Posizione: Disco 1, partizione 1 Stato: Danneggiato: si può solo leggere Contiene: " 20
+wait-idle
+shot s2-disks-it-03-properties
+key ret
+key shift-f10
+wait-serial ": Apri | Controlla... | Proprietà" 10
+key down
+key down
+key ret
+wait-serial "dialog| Controllare se Dati ha errori?: Può richiedere qualche minuto. " 10
+wait-idle
+shot s2-disks-it-04-question
+key ret
+wait-serial "dialog| Controllo di Dati: Il volume è danneggiato" 30
+wait-idle
+shot s2-disks-it-05-damaged
+key ret
+wait-serial "dialog| Riparare Dati?: " 10
+wait-idle
+shot s2-disks-it-06-repair
+key ret
+wait-serial "dialog| Controllo di Dati: Il volume " 60
+wait-idle
+shot s2-disks-it-07-repaired
+key ret
+key down
+wait-serial "selected STICK" 10
+key left
+wait-serial "selected Disk 2 partition 3" 10
+key ret
+wait-serial "status \"Disk 2 partition 3 non si può aprire: Formato NTFS, non leggibile\"" 10
+key shift-f10
+wait-serial ": Apri | Rimozione sicura | Controlla... | Proprietà" 10
+wait-idle
+shot s2-disks-it-08-ntfs
+key esc
+
+# In the dark.
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+mouse-to 300 480
+mouse-click
+wait-serial "desktop| focus 1" 10
+key end
+wait-serial "selected STICK" 10
+monitor "block_set_io_throttle target3 0 65536 0 0 0 0"
+key shift-f10
+wait-serial ": Apri | Rimozione sicura | Controlla... | Proprietà" 10
+key down
+key down
+key down
+key ret
+wait-serial "dialog| Controllare se STICK ha errori?: " 10
+key ret
+wait-serial "dialog| Controllo di STICK: Puoi continuare con altro: " 20
+sleep 2500
+shot s2-disks-it-09-bar
+key ret
+wait-serial "dialog| answer: Nascondi" 10
+wait-idle
+shot s2-disks-it-10-checked
+key ret
+wait-serial "status \"STICK si potrà aprire alla fine del controllo.\"" 10
+monitor "block_set_io_throttle target3 0 0 0 0 0 0"
+wait-serial "dialog| Controllo di STICK: Nessun errore trovato (file: 2, cartelle: 1)." 60
+wait-idle
+shot s2-disks-it-11-over
+key ret
+key ret
+wait-serial "explorer| /Volumes/STICK: 2 items" 20
+key end
+wait-serial "selected hello.txt" 10
+key delete
+wait-serial "dialog| Eliminare questo file?: Vuoi eliminare hello.txt? Non si potrà recuperare. Quello che è su STICK non passa dal Cestino." 10
+wait-idle
+shot s2-disks-it-12-delete
+key esc
+usb-unplug target3
+wait-serial "status \"Il disco STICK è stato rimosso.\"" 20
+wait-idle
+shot s2-disks-it-13-gone
+
+# Where the pointer rests on the picture that closes a disk, and what is said after that.
+usb-plug target3
+wait-serial "explorer| Computer: 4 disks, selected nothing, search \"\", by Name up, top 0, status \"\"" 30
+mouse-to 700 257
+wait-serial "explorer| hint: Safely remove" 10
+wait-idle
+shot s2-disks-it-14-hint
+mouse-click
+wait-serial "explorer| closed STICK" 30
+wait-serial "status \"Il disco STICK è stato chiuso.\"" 10
+wait-idle
+shot s2-disks-it-15-closed
+
+# The panel for a file: up from the root there are the disks, and one that cannot be opened says so.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "notepad"
+wait-serial "notepad| title: Senza titolo - Blocco note" 20
+key ctrl-o
+wait-serial "picker| Open in /Home/Documents: " 10
+key backspace
+key backspace
+key backspace
+wait-serial "picker| Open in Computer: DUFFOS, Dati, Disk 2 partition 3" 20
+wait-idle
+shot s2-disks-it-16-picker
+key down
+key down
+key ret
+wait-idle
+shot s2-disks-it-17-cannot
+quit

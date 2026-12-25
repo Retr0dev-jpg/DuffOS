@@ -177,7 +177,7 @@ key backspace
 wait-serial "explorer| Computer: 1 disk, selected DUFFOS" 10
 key esc
 key alt-ret
-wait-serial "dialog| Properties: Name: DUFFOS Kind: Disk Contains: " 10
+wait-serial "dialog| Properties: Name: DUFFOS Format: " 10
 wait-idle
 shot p2-ex-15-computer
 key ret

@@ -24,7 +24,7 @@ wait-serial "shell| cat: /Volumes/STICK/changed.txt: it is in use" 10
 wait-serial "shell| echo: /Volumes/STICK/no.txt: it is in use" 10
 wait-serial "shell| check: STICK: it is in use" 10
 wait-serial "shell| eject: STICK: it is in use" 10
-wait-serial "/Volumes/STICK (is being checked: 0 %)" 10
+wait-serial "/Volumes/STICK (is being checked: " 10
 wait-serial "shell? /> " 10
 line "shutdown"
 wait-log "[ WARN ] Closing /Volumes/STICK — it is still being checked; it stays as it is" 20

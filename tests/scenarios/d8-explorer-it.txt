@@ -478,7 +478,7 @@ wait-serial "selected DUFFOS" 10
 wait-idle
 shot d8-ex-it-45-disks
 key alt-ret
-wait-serial "dialog| Proprietà: Nome: DUFFOS Tipo: Disco Contiene: " 10
+wait-serial "dialog| Proprietà: Nome: DUFFOS Formato: " 10
 wait-idle
 shot d8-ex-it-46-disk
 key ret

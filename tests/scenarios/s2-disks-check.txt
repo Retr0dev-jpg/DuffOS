@@ -1,0 +1,123 @@
+# A disk is checked for errors in the File Explorer, and all of it with the keys. One that is
+# damaged is repaired behind a question that says what a repair cannot do; while a slow one is
+# checked the panel with the bar is put away, its card shows how far it is, and what was found
+# is said by itself when it is over.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 duff:Data
+option zero-sector 2048 target
+option zero-sector 7104 target
+option target-disk 48 fat32:STICK usb
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key backspace
+wait-serial "explorer| /: 6 items" 10
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected DUFFOS" 20
+key shift-f10
+wait-serial ": Open | Check... | Properties" 10
+wait-idle
+shot s2-disks-check-1-system
+key esc
+key right
+wait-serial "selected Data" 10
+key shift-f10
+wait-serial ": Open | Check... | Properties" 10
+key down
+key down
+key ret
+wait-serial "dialog| Check Data for errors?: It can take some minutes. Until it is done, nothing on this disk can be opened." 10
+wait-idle
+shot s2-disks-check-2-question
+key esc
+wait-serial "dialog| answer: Cancel" 10
+reject-serial "Opened DuffFS volume \"Data\""
+key shift-f10
+wait-serial ": Open | Check... | Properties" 10
+key down
+key down
+key ret
+wait-serial "dialog| Check Data for errors?: " 10
+key ret
+wait-serial "dialog| answer: Check" 10
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (" 30
+wait-aside "[ INFO ] Checking /Volumes/Data" 20
+wait-serial "dialog| Checking Data: You can go on with something else: the File Explorer says what was found when it is done." 20
+wait-serial "dialog| it is over" 60
+wait-serial "dialog| Check of Data: The volume is damaged (" 20
+wait-idle
+shot s2-disks-check-3-damaged
+key ret
+wait-serial "dialog| answer: Repair..." 10
+wait-serial "dialog| Repair Data?: What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first." 10
+wait-idle
+shot s2-disks-check-4-repair
+key ret
+wait-serial "dialog| answer: Repair" 10
+wait-serial "[ INFO ] Repairing /Volumes/Data" 20
+wait-serial "dialog| Check of Data: The volume was damaged and has been repaired." 60
+wait-idle
+shot s2-disks-check-5-repaired
+key ret
+wait-serial "dialog| answer: OK" 10
+key ret
+wait-serial "explorer| /Volumes/Data: 2 items" 20
+key ret
+key down
+key ret
+wait-serial "explorer| /Volumes/Data/Letters: 1 item" 20
+key backspace
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected Data" 20
+
+# So slowly that there is something to see.
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: 2 items" 30
+key down
+key ret
+wait-serial "explorer| /Volumes/STICK/Letters: 1 item" 20
+key backspace
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected STICK" 20
+monitor "block_set_io_throttle target2 0 65536 0 0 0 0"
+key shift-f10
+wait-serial ": Open | Safely remove | Check... | Properties" 10
+key down
+key down
+key down
+key ret
+wait-serial "dialog| Check STICK for errors?: " 10
+key ret
+wait-aside "[ INFO ] Checking /Volumes/STICK" 20
+wait-serial "dialog| Checking STICK: " 20
+sleep 3000
+shot s2-disks-check-6-bar
+key esc
+wait-serial "dialog| answer: Hide" 10
+wait-serial "explorer| kind of STICK: Disk, Being checked: {n}%" 10
+sleep 1500
+shot s2-disks-check-7-card
+key ret
+wait-serial "status \"STICK can be opened when the check is over.\"" 10
+key home
+key ret
+wait-serial "explorer| /: 6 items" 10
+monitor "block_set_io_throttle target2 0 0 0 0 0 0"
+wait-serial "dialog| Check of STICK: No errors were found (files: 2, folders: 1)." 90
+wait-idle
+shot s2-disks-check-8-over
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Letters/anna.txt" "Dear Anna"

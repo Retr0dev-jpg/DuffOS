@@ -1,0 +1,143 @@
+# A stick is pulled out while programs show something of it. The window of the File Explorer
+# goes back to the disks and says why. Notepad keeps the text and offers to save it on another
+# disk, Pictures keeps the picture, Archive what it knows of the archive, and Peek the lines.
+# A shortcut that leads to the stick says that the stick is missing, and is not thrown away.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/programs/peek = /samples/peek.app; reg set types/bin/program = peek"
+wait-serial "shell? /> " 20
+usb-plug target
+wait-serial "desktop| notices on the screen: 1 at " 30
+line "cp /Home/Pictures/Sunrise.bmp /Volumes/STICK; cp /Home/Pictures/Sunrise.bmp /Volumes/STICK/Sunset.bmp; cp /docs/pictures.txt /Volumes/STICK/data.bin"
+wait-serial "shell? /> " 30
+line "cd /Volumes/STICK; zip letters.zip Letters hello.txt; cd /"
+wait-serial "shell? /> " 30
+line "echo DuffOS shortcut 1 > /Home/Desktop/Anna.link; echo target = /Volumes/STICK/Letters >> /Home/Desktop/Anna.link; sync /Volumes/STICK"
+wait-serial "shell? /> " 30
+wait-log "icons| /Home/Desktop: 8 icons (" 10
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 2 disks" 10
+mouse-to 300 290
+mouse-click
+wait-serial "explorer| /Volumes/STICK: 6 items" 20
+wait-log "explorer| shows: Letters, data.bin, hello.txt, letters.zip, Sunrise.bmp, Sunset.bmp" 10
+key down
+key down
+key ret
+wait-serial "peek| shows /Volumes/STICK/data.bin as text" 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key down
+key ret
+wait-serial "notepad| opened /Volumes/STICK/hello.txt (2 lines)" 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key down
+key ret
+wait-serial "archive| " 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key down
+key ret
+wait-serial "pictures| " 20
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 1" 10
+wait-idle
+shot s2-disks-gone-1
+usb-unplug target
+wait-serial "explorer| The disk STICK was taken out." 20
+wait-serial "explorer| Computer: 1 disk" 10
+wait-idle
+shot s2-disks-gone-2
+
+mouse-to 958 778
+mouse-click
+wait-serial "desktop| focus 6" 10
+wait-idle
+shot s2-disks-gone-3-pictures
+key right
+key f5
+wait-idle
+shot s2-disks-gone-4-pictures
+mouse-to 804 778
+mouse-click
+wait-serial "desktop| focus 5" 10
+wait-idle
+shot s2-disks-gone-5-archive
+key ctrl-e
+wait-idle
+shot s2-disks-gone-5-extract
+key esc
+key esc
+mouse-to 496 778
+mouse-click
+wait-serial "desktop| focus 3" 10
+key down
+key pgdn
+wait-idle
+shot s2-disks-gone-6-peek
+mouse-to 650 778
+mouse-click
+wait-serial "desktop| focus 4" 10
+type "More. "
+key ctrl-s
+wait-serial "notepad| not saved /Volumes/STICK/hello.txt: disk error (device is no longer connected)" 20
+wait-serial "dialog| The file was not saved: The disk STICK is not in the computer any more, or it was closed. Put it back, or save the text on another disk. [Save as... | Cancel]" 10
+wait-idle
+shot s2-disks-gone-7-notepad
+key ret
+wait-serial "picker| Save as in Computer: DUFFOS" 20
+wait-idle
+shot s2-disks-gone-8-picker
+key ret
+wait-serial "picker| Save as in /: " 20
+wait-idle
+shot s2-disks-gone-9-picker
+key ret
+wait-serial "picker| chose /hello.txt" 10
+wait-serial "notepad| saved /hello.txt (25 bytes)" 20
+wait-idle
+shot s2-disks-gone-10-saved
+
+# The shortcut, without the stick and with it.
+key ctrl-alt-d
+wait-serial "desktop| focus desktop" 10
+key a
+wait-serial "desktop| icon Anna selected" 10
+wait-idle
+shot s2-disks-gone-11-icon
+key ret
+wait-serial "message| The file could not be opened: Anna.link leads to something on the disk STICK, and that disk is not open. Put it into the computer if it is not there, or open it under Computer in the File Explorer. [OK]" 10
+wait-idle
+shot s2-disks-gone-12-shortcut
+key ret
+wait-serial "message| answer: OK" 10
+key alt-ret
+wait-serial "message| Properties: " 10
+wait-idle
+shot s2-disks-gone-13-properties
+key ret
+wait-serial "message| answer: OK" 10
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+wait-serial "archive| /Volumes/STICK/letters.zip, /: 2 items" 10
+key ret
+wait-serial "explorer| /Volumes/STICK/Letters: 1 item" 20
+wait-idle
+shot s2-disks-gone-14-back
+mouse-to 342 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/hello.txt" "More. Hello from STICK"
+host-on target
+host-file "/hello.txt" "Hello from STICK"

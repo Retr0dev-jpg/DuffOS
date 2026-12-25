@@ -1,6 +1,6 @@
 # The File Explorer and another volume: what is cut on one and pasted on the other is moved
-# there, and is gone where it was. Into the Recycle Bin nothing can go from another volume;
-# that is said, and everything stays where it is.
+# there, and is gone where it was. Into the Recycle Bin nothing can go from another volume:
+# what is deleted there is deleted for good, and that is asked before.
 option features test-mirror,start-windows
 option disk-bus sata
 option target-disk 48 fat32:STICK
@@ -24,11 +24,19 @@ wait-idle
 shot s2-vol-explorer-1
 key ctrl-a
 key delete
-wait-serial "dialog| Not everything was deleted: Letters could not be moved to the Recycle Bin. That cannot be done from one disk to another." 20
+wait-serial "dialog| Delete these 11 things?: " 20
 wait-idle
 shot s2-vol-explorer-2
+key esc
+wait-serial "dialog| answer: Cancel" 10
+key esc
+key down
+key down
+wait-serial "selected archive.txt" 10
+key delete
+wait-serial "dialog| Delete this file?: Do you want to delete archive.txt? It cannot be brought back. Things on STICK do not go to the Recycle Bin." 10
 key ret
-wait-serial "dialog| answer: OK" 10
+wait-serial "explorer| deleted /Volumes/STICK/archive.txt" 10
 key alt-f4
 wait-serial "shell? /> " 20
 line "ls /Home/Trip; echo over; ls /Volumes/STICK"
@@ -43,5 +51,6 @@ reject-serial "kernel panic"
 host-missing "/Home/Trip/shell.txt"
 host-on target
 host-file "/shell.txt" "Command Prompt"
+host-missing "/archive.txt"
 host-file "/hello.txt" "Hello from STICK"
 host-file "/Letters/anna.txt" "Dear Anna"
