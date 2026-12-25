@@ -1,45 +1,40 @@
-# The scenario before this one has left the wish for safe mode, and now the boot record
-# cannot be written: every start would be one in safe mode. So it is one like any other, and
-# the user hears why. Nor does the record take a new wish, and nothing is restarted then: a
-# start in another way than the one that was asked for is of no use to anybody. The page of
-# Settings says why as well, and its mark stays where it was. A wish for the firmware needs
-# no disk.
+# For one start, part 2 of 3. The scenario before this one has left the wish for safe mode,
+# and the disk refuses the boot record for a moment, just when the boot manager takes the
+# wish out. So the start is one like any other. Then the disk is all right again, and the
+# wish is still in the record: the system finds it there, tells the user and takes it out.
+# Nothing is left of it: the next start is a usual one as well, and does what it is asked
+# for once more. It leaves another wish for the last part.
 option media target
 option target-disk 600 setup
 option keep-image
 option keep-firmware
-option disk-fault write record
+option disk-fault write:1 record
 option features test-mirror,start-windows
-wait-serial "This start is not safe mode, as it was asked for: every one after it would be the same" 60
+wait-serial "The boot record cannot be written (" 60
+wait-serial "This start is not safe mode, as it was asked for: every one after it would be the same" 10
 wait-serial "Starting DuffOS {n} (duffos manager root=" 60
 wait-serial "shell? /> " 180
 wait-log "explorer| /Home: 3 items" 20
 wait-log "notice: This start is not the one you asked for. The computer could not note that it was for one start only, so every start would have been the same. F8 at the start of the computer shows what there is to choose from." 60
-wait-log "[ WARN ] Boot record — " 10
-wait-idle
-shot i3-next-2-notice
-line "reboot safe"
-wait-serial "[ WARN ] The next start — it cannot be asked for safe mode: disk error (device reported an error)" 20
-wait-serial "shell| reboot: disk error (device reported an error)" 20
-wait-serial "shell? /> " 20
+wait-log "[  OK  ] Took out what this start was asked for: safe mode (boot record on disk 0, partition 1)" 20
+wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 10
+line "reboot"
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+wait-serial "[  OK  ] This start counts as good (" 40
 line "/System/Apps/settings.app start"
 wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
 key tab
 key down
-wait-serial "; next usual, on safe, keyboard on Next" 10
 key ret
-wait-serial "dialog| Start: The next start cannot be asked for that: disk error (device reported an error)." 20
-wait-idle
-shot i3-next-unwritable
-key ret
-wait-serial "dialog| answer: OK" 10
-key end
-key ret
-wait-serial "; next firmware, on firmware, keyboard on Next" 20
+wait-serial "; next safe, on safe, keyboard on Next" 20
 key alt-f4
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
-expect-serial "[ INFO ] The next start was asked for the settings of the computer, and only that one"
+reject-serial "The next start was asked for the settings of the computer"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "once = safe\n"

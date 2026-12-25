@@ -139,11 +139,12 @@ pub fn asked() -> Option<NextStart> {
     NextStart::from_number(ASKED.load(Ordering::SeqCst))
 }
 
-/// Whether nobody has asked for anything, nor is just about to. What stands in the boot
-/// record then is from an earlier start. For whoever has claimed the partition.
+/// Whether nobody has asked for anything that stands in the boot record, nor is just about
+/// to. What is there then is from an earlier start: the firmware keeps its own wish itself,
+/// and there are never to be two. For whoever has claimed the partition.
 pub fn is_unasked() -> bool {
     let asking = ASKING.try_lock();
-    asking.is_some() && asked().is_none()
+    asking.is_some() && asked().and_then(NextStart::once).is_none()
 }
 
 fn note(what: Option<NextStart>) {
