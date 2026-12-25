@@ -107,14 +107,14 @@ impl Files<'_> {
         self.change(place_for_new(path)?, path, Want::Write, |volume, path| volume.write(path, data, mode))
     }
 
-    /// Creates an empty folder. One of those that the system keeps itself in has the same
-    /// rights as on the volume of a new system.
+    /// Creates an empty folder. One of those that the system keeps itself in is the system's,
+    /// whoever makes it: the first program that is installed makes the one for programs.
     pub fn create_dir(&self, path: &str) -> Result<(), FsError> {
         let at = place_for_new(path)?;
         if matches!(&at, At::Folder) || matches!(&at, At::Volume(_, inside) if inside == path::ROOT) {
             return Err(FsError::AlreadyExists);
         }
-        let its_own = access::on_a_new_system(path).filter(|_| self.0.user == SYSTEM && matches!(at, At::Root));
+        let its_own = access::on_a_new_system(path).filter(|_| matches!(at, At::Root));
         self.change(at, path, Want::Change, |volume, path| {
             volume.create_dir(path)?;
             match its_own {

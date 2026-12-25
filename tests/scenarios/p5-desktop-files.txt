@@ -243,8 +243,10 @@ wait-serial "desktop| icon Work selected" 10
 key alt-ret
 wait-serial "icons| tells: Properties: Name: Work / Kind: Folder / Location: Computer > Home > Desktop / Contains: 3 files, 1 folder / Size: " 10
 wait-serial "message| Properties: Name: Work Kind: Folder Location: Computer > Home > Desktop Contains: 3 files, 1 folder Size: " 10
-# Six lines: the window of the message asks for the height they need.
-wait-serial "desktop| window 6 frame 222 198 462 227" 10
+# Six lines, or seven where the volume keeps the rights: the window of the message asks for the
+# height they need.
+on-fat32 wait-serial "desktop| window 6 frame 222 198 462 227" 10
+on-duff wait-serial "desktop| window 6 frame 222 198 462 247" 10
 wait-idle
 shot p5-files-properties
 key ret
