@@ -296,6 +296,9 @@ pub struct Root {
     /// The partition, by its number and its GUID.
     pub partition: u32,
     pub guid: Guid,
+    /// Where it is on the disk, in units of 512 bytes.
+    pub first: u64,
+    pub sectors: u64,
 }
 
 static STARTED_FROM: InitCell<usize> = InitCell::new();

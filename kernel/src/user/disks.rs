@@ -25,6 +25,7 @@
 //! disk that the system runs from, to put something into free room there; what the
 //! system has mounted stays where it is until the next start.
 
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -74,6 +75,8 @@ struct Entry {
     /// The number the program knows it by. No other claim ever had it.
     number: u64,
     program: u32,
+    /// What the program calls itself, for whoever wants some of the same sectors.
+    name: String,
     claim: Arc<Claim>,
 }
 
@@ -191,7 +194,10 @@ pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) ->
     if disk.is_gone() {
         return Err(Error::DiskRemoved);
     }
-    let in_use = disk.set_in_use(first, sectors).ok_or(Error::InUse)?;
+    let in_use = disk.set_in_use(first, sectors).ok_or_else(|| {
+        process.set_detail(format_args!("{}", who_has(&disk, first, sectors)));
+        Error::InUse
+    })?;
     let claim = Arc::new(Claim {
         disk,
         first,
@@ -202,6 +208,7 @@ pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) ->
     let entry = Entry {
         number: NEXT_NUMBER.fetch_add(1, Ordering::Relaxed),
         program: process.id(),
+        name: process.name().into(),
         claim: claim.clone(),
     };
     let number = entry.number;
@@ -221,6 +228,15 @@ pub(super) fn claim(process: &Process, number: u64, first: u64, sectors: u64) ->
         claim.disk.number()
     );
     Ok(number)
+}
+
+/// The program that has claimed some of these sectors, by the name it gives itself. Empty if
+/// none has: then a volume lies there.
+fn who_has(disk: &DiskRef, first: u64, sectors: u64) -> String {
+    let is_there = |claim: &Claim| {
+        claim.disk.serial() == disk.serial() && claim.first < first + sectors && first < claim.first + claim.sectors
+    };
+    CLAIMS.lock().iter().find(|entry| is_there(&entry.claim)).map(|entry| entry.name.clone()).unwrap_or_default()
 }
 
 /// The claim of the program with this number.

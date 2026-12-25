@@ -71,6 +71,9 @@ pub struct Info {
     pub progress: Option<u32>,
     pub total_bytes: u64,
     pub free_bytes: u64,
+    /// Its first sector on the disk, and how many it has.
+    pub first: u64,
+    pub sectors: u64,
     pub cluster_bytes: u32,
 }
 
@@ -371,6 +374,8 @@ impl Volume {
             progress: self.is_busy().then(|| self.progress.load(Ordering::Relaxed)),
             total_bytes: if self.is_open() { facts.total_bytes } else { self.part.sectors * SECTOR_SIZE as u64 },
             free_bytes: facts.free_bytes,
+            first: self.part.first,
+            sectors: self.part.sectors,
             cluster_bytes: facts.cluster_bytes,
         }
     }

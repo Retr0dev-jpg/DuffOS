@@ -16,6 +16,9 @@
 //! ```
 //!
 //! Numbers of sectors are in units of 512 bytes, whatever the disk has.
+//!
+//! Where a volume may be open that is in the way, [`OpenDisk::take`] closes it, and sees to
+//! it that it is opened again if nothing comes of the matter.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -25,8 +28,9 @@ use duffos_abi::disk::{self as abi, MAX_BYTES};
 use duffos_abi::{DiskRecord, Error, call, from_bytes};
 pub use duffos_abi::disk::MAX_CLAIMS;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_lang::{Name, Say, Speaker, say};
 
-use crate::sys;
+use crate::{fs, sys, volumes};
 
 /// How a disk is connected.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,6 +143,35 @@ pub struct OpenDisk {
     sectors: u64,
     sector_bytes: u32,
     claims: Vec<Claim>,
+    /// The volumes that were closed to get the claims.
+    closed: Vec<u32>,
+    /// Something was written to the claims, or may have been.
+    is_written: bool,
+}
+
+/// Why a part of a disk cannot be had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotTaken {
+    pub error: Error,
+    /// The program that has it, by the name it gives itself.
+    pub by: Option<String>,
+}
+
+impl NotTaken {
+    /// To be made right after the call that has failed.
+    fn of(error: Error) -> Self {
+        let by = if error == Error::InUse { fs::error_detail() } else { String::new() };
+        Self { error, by: Some(by).filter(|by| !by.is_empty()) }
+    }
+}
+
+impl Say for NotTaken {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match &self.by {
+            Some(program) => say!(to, "{program} is using it", program = Name(program)),
+            None => self.error.say(to),
+        }
+    }
 }
 
 impl OpenDisk {
@@ -149,7 +182,46 @@ impl OpenDisk {
             sectors: disk.sectors,
             sector_bytes: disk.sector_bytes,
             claims: Vec::new(),
+            closed: Vec::new(),
+            is_written: false,
         }
+    }
+
+    /// The disk with claims on these parts, each by its first sector and how many it has, as
+    /// [`Self::claim`] takes them.
+    ///
+    /// A volume that is open there is closed first. The system opens those of a stick by
+    /// itself, and whoever wants to write to the stick has no use for that. It cannot be asked
+    /// of him to close it: a stick that is ejected is gone until it is plugged in again, and
+    /// that opens it once more. A volume that is in use stays open, and nobody gets its place.
+    ///
+    /// If the claims go back and nothing was written to them, somebody has thought better of
+    /// it, and the volumes are opened again. After a write the system looks at the disk anew,
+    /// and nobody knows whether they are still there.
+    pub fn take(disk: &Disk, parts: &[(u64, u64)]) -> Result<Self, NotTaken> {
+        let mut open = Self::new(disk);
+        match open.claim_all(parts) {
+            Ok(()) => return Ok(open),
+            // A program has it, and no volume.
+            Err(why) if why.error != Error::InUse || why.by.is_some() => return Err(why),
+            Err(_) => open.release(),
+        }
+        let is_in_the_way = |volume: &volumes::Volume| {
+            let holds = |&(first, sectors): &(u64, u64)| {
+                first < volume.first_sector + volume.sectors && volume.first_sector < first + sectors
+            };
+            volume.disk == disk.number && volume.path.is_some() && !volume.is_root && parts.iter().any(holds)
+        };
+        for volume in volumes::list().map_err(NotTaken::of)?.iter().filter(|volume| is_in_the_way(volume)) {
+            volumes::close(volume.id).map_err(|error| NotTaken { error, by: None })?;
+            open.closed.push(volume.id);
+        }
+        open.claim_all(parts)?;
+        Ok(open)
+    }
+
+    fn claim_all(&mut self, parts: &[(u64, u64)]) -> Result<(), NotTaken> {
+        parts.iter().try_for_each(|&(first, sectors)| self.claim(first, sectors)).map_err(NotTaken::of)
     }
 
     /// Takes a part of the disk to write to: `sectors` sectors from `first` on, which begin
@@ -162,11 +234,16 @@ impl OpenDisk {
         Ok(())
     }
 
-    /// Gives everything back that was claimed. What was written and is to outlast a power
+    /// Gives everything back that was claimed, and opens the volumes that [`Self::take`] has
+    /// closed if nothing was written. What was written and is to outlast a power
     /// cut needs a [`flush`](BlockDevice::flush) first.
     pub fn release(&mut self) {
         for claim in self.claims.drain(..) {
             let _ = sys::ask_plain(call::DISK_RELEASE, [claim.number, 0, 0, 0, 0, 0]);
+        }
+        for volume in self.closed.drain(..).filter(|_| !self.is_written) {
+            // It is gone if its disk was taken out meanwhile.
+            let _ = volumes::open(volume);
         }
     }
 }
@@ -223,6 +300,7 @@ impl BlockDevice for OpenDisk {
         if !is_claimed(&self.claims, lba, data.len()) {
             return Err(BlockError::OutOfRange);
         }
+        self.is_written = true;
         while !data.is_empty() {
             let (claim, length) = claim_at(&self.claims, lba, data.len().min(MAX_BYTES)).ok_or(BlockError::OutOfRange)?;
             let (piece, rest) = data.split_at(length);

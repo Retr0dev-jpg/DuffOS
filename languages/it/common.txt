@@ -14,6 +14,7 @@
 "Registry Editor" = "Editor del Registro"
 "Programs and Updates" = "Programmi e aggiornamenti"
 "Installer" = "Installazione"
+"Disks" = "Dischi"
 "Install DuffOS" = "Installa DuffOS"
 "Desktop" = "Desktop"
 "Message" = "Messaggio"
@@ -78,6 +79,14 @@
 "Unknown format, cannot be read" = "Formato sconosciuto, non leggibile"
 "Format {format}, cannot be read" = "Formato {format}, non leggibile"
 "Being checked: {percent}%" = "Controllo in corso: {percent}%"
+
+# Why a part of a disk cannot be written to: behind "Il disco: ".
+"{program} is using it" = "lo sta usando {program}"
+
+# What the format of a volume is called where it is no other name.
+"{format}, with a password" = "{format}, con password"
+"Unknown" = "Sconosciuto"
+"None" = "Nessuno"
 
 # --- Files and folders: the File Explorer and the Desktop -------------------------
 

@@ -40,8 +40,11 @@ pub struct Volume {
     pub path: Option<String>,
     /// The room for files on it. If it is not open, the size of its place on the disk.
     pub total_bytes: u64,
-    /// Zero if it is not open, like the next.
+    /// Zero if it is not open, like the size of the pieces.
     pub free_bytes: u64,
+    /// Where it is on its disk: its first sector and how many it has, in units of 512 bytes.
+    pub first_sector: u64,
+    pub sectors: u64,
     /// Bytes of the pieces it hands out to files.
     pub cluster_bytes: u32,
     /// The system runs from it.
@@ -231,6 +234,8 @@ pub fn parse(mut bytes: &[u8]) -> Vec<Volume> {
             path: has(abi::OPEN).then(|| path.into()),
             total_bytes: record.total_bytes,
             free_bytes: record.free_bytes,
+            first_sector: record.first_sector,
+            sectors: record.sectors,
             cluster_bytes: record.cluster_bytes,
             is_root: has(abi::ROOT),
             is_removable: has(abi::REMOVABLE),
@@ -359,6 +364,8 @@ mod tests {
             progress: 250,
             total_bytes: 1 << 30,
             free_bytes: 1 << 20,
+            first_sector: 2048,
+            sectors: 1 << 21,
             cluster_bytes: 4096,
             name_len: name.len() as u16,
             path_len: path.len() as u16,
@@ -381,6 +388,7 @@ mod tests {
         assert_eq!(names, ["Caffè", "STICK", "Disk 2 partition 1", "new"]);
         assert_eq!(volumes[0].path.as_deref(), Some("/Volumes/Caffè"));
         assert_eq!((volumes[0].is_removable, volumes[0].progress), (true, Some(250)));
+        assert_eq!((volumes[0].first_sector, volumes[0].sectors), (2048, 1 << 21));
         assert_eq!((volumes[1].content, &volumes[1].path, volumes[1].progress), (Content::Duff, &None, None));
         assert_eq!(volumes[3].content, Content::Unknown);
         assert_eq!(volumes.iter().map(Volume::can_be_opened).collect::<Vec<_>>(), [false, true, false, false]);

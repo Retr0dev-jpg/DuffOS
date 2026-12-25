@@ -127,6 +127,8 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         progress: info.progress.unwrap_or(0),
         total_bytes: info.total_bytes,
         free_bytes: info.free_bytes,
+        first_sector: info.first,
+        sectors: info.sectors,
         cluster_bytes: info.cluster_bytes,
         name_len: info.name.len() as u16,
         path_len: path.len() as u16,
@@ -159,6 +161,8 @@ fn root() -> Result<Info, FsError> {
         progress: None,
         total_bytes: info.total_bytes,
         free_bytes: info.free_bytes,
+        first: origin.map_or(0, |root| root.first),
+        sectors: origin.map_or(0, |root| root.sectors),
         cluster_bytes: info.cluster_bytes,
     })
 }

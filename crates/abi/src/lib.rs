@@ -133,9 +133,9 @@ mod tests {
         assert_eq!(DirEntry::record_len(0), 24);
         assert_eq!(DirEntry::record_len(1), 32);
         assert_eq!(DirEntry::record_len(8), 32);
-        assert_eq!(VolumeRecord::HEADER, 48);
-        assert_eq!(VolumeRecord::record_len(0), 48);
-        assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 72);
+        assert_eq!(VolumeRecord::HEADER, 64);
+        assert_eq!(VolumeRecord::record_len(0), 64);
+        assert_eq!(VolumeRecord::record_len("STICK/Volumes/STICK".len()), 88);
         assert_eq!(core::mem::size_of::<ExitInfo>(), 176);
         assert_eq!(core::mem::size_of::<StartInfo>(), 48);
     }
@@ -170,7 +170,7 @@ mod tests {
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24 + 2 * 4);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
-        assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 2 * 8 + 4 + 2 * 2);
+        assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
     }
 
     #[test]

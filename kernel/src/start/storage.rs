@@ -443,6 +443,8 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         disk: number,
         partition: partition.number,
         guid: partition.unique_guid,
+        first: partition.first_lba,
+        sectors: partition.sectors(),
     });
     match fs::list("/") {
         Ok(entries) => {
