@@ -39,6 +39,7 @@
 //! | [`disk`] | what the machine starts from, its disks, what is done to them beforehand | looking at the disks from the host |
 //! | [`packages`] | packages that somebody has signed | |
 //! | [`archives`] | | what this computer's own programs say about an archive |
+//! | [`foreign`] | | what they say about a partition table and a FAT32 volume |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
@@ -71,6 +72,7 @@ mod archives;
 mod disk;
 mod expect;
 mod firmware;
+mod foreign;
 mod input;
 mod memory;
 mod network;
@@ -108,6 +110,7 @@ const AREAS: &[&Area] = &[
     &disk::AREA,
     &packages::AREA,
     &archives::AREA,
+    &foreign::AREA,
     &input::AREA,
     &network::AREA,
     &usb_lab::AREA,
@@ -561,12 +564,13 @@ mod tests {
     }
 
     /// The file of each area, for what it says about its options and steps.
-    const FILES: [&str; 11] = [
+    const FILES: [&str; 12] = [
         include_str!("options.rs"),
         include_str!("firmware.rs"),
         include_str!("disk.rs"),
         include_str!("packages.rs"),
         include_str!("archives.rs"),
+        include_str!("foreign.rs"),
         include_str!("input.rs"),
         include_str!("network.rs"),
         include_str!("usb_lab.rs"),

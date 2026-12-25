@@ -628,12 +628,18 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
         return Err(format!("{} needs option record-writes", words.name).into());
     }
     if matches!(words.name.as_str(), "host-on" | "host-table") {
-        let name = words.text(0)?;
-        if !disks.iter().any(|disk| disk == name) {
-            return Err(format!("the machine has no disk {name:?}, only: {}", disks.join(", ")).into());
-        }
+        return knows(options, words.text(0)?);
     }
     Ok(())
+}
+
+/// Fails if the machine has no disk of this name.
+pub(super) fn knows(options: &ScriptOptions, name: &str) -> Result<()> {
+    let disks = disks_of(options);
+    if disks.iter().any(|disk| disk == name) {
+        return Ok(());
+    }
+    Err(format!("the machine has no disk {name:?}, only: {}", disks.join(", ")).into())
 }
 
 /// The disks of a machine by the names `host-on` takes: the disk image if
@@ -980,14 +986,17 @@ fn host_same_files(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
-    let name = words.text(0)?;
+    let table = disks::describe(file_of(runner, words.text(0)?)?)?;
+    says_all(runner, "the partition table", &table, &words.words[1..])
+}
+
+/// The file with the disk of this name, once the machine has ended.
+pub(super) fn file_of<'a>(runner: &'a mut Runner, name: &str) -> Result<&'a Path> {
     if !runner.vm.has_exited() {
         return Err("host-* commands need QEMU to have exited (use wait-exit or quit first)".into());
     }
     let disk = runner.disks.disks.iter().find(|(disk, _)| disk == name);
-    let (_, file) = disk.ok_or_else(|| format!("the machine has no disk {name:?}"))?;
-    let table = disks::describe(file)?;
-    says_all(runner, "the partition table", &table, &words.words[1..])
+    Ok(disk.map(|(_, file)| file).ok_or_else(|| format!("the machine has no disk {name:?}"))?)
 }
 
 #[cfg(test)]

@@ -477,6 +477,22 @@ fn volume_named(image: &Path, disk: &mut ImageFile, name: &str) -> Result<GptPar
     Err(format!("{} has no GUID partition table, and no volume {name:?}", image.display()).into())
 }
 
+/// Bytes in the sectors that the partition table of a disk counts in.
+pub fn table_counts_in(image: &Path) -> Result<u32> {
+    let table = gpt::read(&mut ImageFile::open(image)?).map_err(|e| format!("{}: {e}", image.display()))?;
+    Ok(table.sector_bytes)
+}
+
+/// Writes the partition with the name `name` of a disk into a file of its own, for a
+/// program that wants a volume and no disk. Its zeros take no room there.
+pub fn copy_partition(image: &Path, name: &str, to: &Path) -> Result<()> {
+    let partition = partition_named(image, name)?;
+    let contents = ImageFile::open(image)?.contents(&partition)?;
+    File::create(to)?.set_len(contents.len() as u64)?;
+    ImageFile::open_to_change(to)?.write_changes(0, &contents)?;
+    Ok(())
+}
+
 /// Loads the partition with the name `name` of a disk into memory, so that
 /// the volume in it can be looked at.
 fn load_partition(image: &Path, name: &str) -> Result<Vec<u8>> {

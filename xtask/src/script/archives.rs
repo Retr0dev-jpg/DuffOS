@@ -54,7 +54,7 @@ fn programs_for(archive: &str) -> Option<(&'static str, &'static [&'static str],
 
 /// Runs such a program. Returns what it has written, or nothing if this computer
 /// does not have it.
-fn run(program: &str, told: &[&str], archive: &Path, name: Option<&str>) -> Result<Option<Vec<u8>>> {
+pub(super) fn run(program: &str, told: &[&str], archive: &Path, name: Option<&str>) -> Result<Option<Vec<u8>>> {
     let words = told.iter().map(OsStr::new).chain([archive.as_os_str()]).chain(name.map(OsStr::new));
     // Names are in UTF-8, whatever language this computer speaks.
     let output = match Command::new(program).args(words).env("LC_ALL", "C.UTF-8").output() {
