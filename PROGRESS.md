@@ -8009,8 +8009,8 @@ where there is no boot manager.
 for which there is no use yet are the same: `backup`, `bluetooth`, `catalogue`,
 which only the build tool uses, and `crypt`.
 
-**Scenarios**: 650, of which 122 are new: 21 for volumes, 14 for sticks and ten
-for the disks in the File Explorer, eleven for users, seven for signed
+**Scenarios**: 651, of which 123 are new: 21 for volumes, 14 for sticks and ten
+for the disks in the File Explorer, twelve for users, seven for signed
 packages, two for what a package needs and nine for updates, twelve for what
 the next start does, eleven for Secure Boot, five for printers and six for
 sound on a cable, seven for the settings of a start, three for shared code, two
@@ -8226,6 +8226,14 @@ Found when the lines were put together:
   stick as it is.
 * **The panel in which a maker gets a name stood behind the question of the
   system**, as if it had not been answered.
+* **The File Explorer could repair no disk for whoever is no administrator**,
+  and said that it was not checked: the line of the disks had no users yet. It
+  has an administrator asked now.
+* **Two lines had drawn a disk and a stick**, one for *Install DuffOS* and one
+  for *Computer*. There is one picture of each, that of *Computer*.
+* **The guide of the File Explorer has a page more** with what it says of the
+  disks, and seven scenarios about printing counted its pages. They print the
+  beginning of it now.
 * **Lists that name everything were too short again**: the pages of Settings,
   the rules for the locks, the programs in the scenarios of the others.
 
@@ -8241,7 +8249,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES6@ |
 | `cargo xtask words` | @WORDS6@ |
 
-The whole suite of 650 scenarios:
+The whole suite of 651 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|

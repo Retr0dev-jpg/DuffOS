@@ -201,7 +201,7 @@ a normal build:
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk will; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (543 of the 650); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (543 of the 651); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -611,6 +611,7 @@ with the number of the area behind the letter:
 | `s5-admin-prompt` | Bruno takes a program off with `uninstall`, and a new version of the system with `update.app`: each asks for an administrator by itself, without the command `admin`, and changes nothing if nobody allows it. A file that is no update of DuffOS is refused without a question, and the log does not say what the file of a user is called. The next start is that of the new version, with the same users and their files |
 | `s5-admin-install` | Bruno installs DuffOS on another disk with the password of Anna: his files go along, and nothing of hers |
 | `s5-admin-it` | the same questions in Italian, dark, on the smallest screen |
+| `s5-admin-repair` | Bruno opens a stick in the File Explorer, writes to it, takes it out and has a damaged disk checked, without a question to anybody. The repair asks for an administrator: left with Escape it changes nothing, and the status bar says why; allowed by Anna, in the language that Bruno has chosen meanwhile, it puts the disk right |
 | `s5-admin-printer-it` | a printer on a cable where Bruno sits: it is in the list and prints for him without a question, and the log does not say what; another standard, another paper, the disks that are opened, the power button and *Install DuffOS* ask for Anna, in Italian, dark, on the smallest screen |
 | `s5-two-lives`, `-2` | two people, one after the other: everything that Anna has is called Quince, and Bruno looks for it in the files, the registry, the log, the bin, the clipboard, the notices and the Task Manager, and after a panic in the report. He finds nothing, and she nothing of his |
 | `u-protected-folders` | the folders of the system by their short names of FAT32: `/APPS~1` is as closed to a program as `/Apps`, also by a roundabout path; a folder that is nobody's is open by both names |
@@ -1074,8 +1075,8 @@ processor and with four. What the 311 of the first part of the third wave did
 is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
-of the second, and the 76 of the first and the 122 of the second part of the
-fifth, with which there are 650, are there too.
+of the second, and the 76 of the first and the 123 of the second part of the
+fifth, with which there are 651, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2999,7 +3000,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 506 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its 507 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are

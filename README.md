@@ -1375,8 +1375,10 @@ top of a disk as well.
   names what is wrong, and another system has to mend it. One with DuffFS keeps
   a journal and puts itself in order after a power cut. When it is repaired,
   what cannot be saved is lost: so nothing is repaired without being asked for,
-  and with [users](#users) it takes an administrator. The disk of the system is
-  not checked while it is in use, but when the computer starts, if it has to be.
+  and with [users](#users) an administrator is asked as well (at the prompt
+  after `admin`). Everything else that is done with a disk here takes none. The
+  disk of the system is not checked while it is in use, but when the computer
+  starts, if it has to be.
 * What is deleted on another disk does not go to the Recycle Bin (see above).
 * The partition that a computer was started from is never opened, and a live
   system leaves the disks of the computer alone until somebody opens one. So
@@ -5104,7 +5106,7 @@ changed:
 [ INFO ] No battery found; the computer runs from its plug
 ...
 [  OK  ] Started languages (English)
-[  OK  ] Drew the icons of the desktop (194 pictures of 16 and 20 pixels)
+[  OK  ] Drew the icons of the desktop (190 pictures of 16 and 20 pixels)
 [  OK  ] Started clipboard (empty)
 [  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Install DuffOS; up to 12 windows)
 [ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them
@@ -7198,7 +7200,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 56 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 650 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 651 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -7385,15 +7387,16 @@ In short:
   that are asked what they can do, that get their pages in each of their
   languages, that have no paper, no time or no sense, and one that wants to be
   spoken to in secret; and a program that drives a USB device. A hundred and
-  twenty-two more came with the second part of the fifth wave: volumes with
+  twenty-three more came with the second part of the fifth wave: volumes with
   FAT32 and DuffFS beside that of the system, opened, checked, repaired, moved
   to and from, damaged, dead, and in the middle of a power cut; sticks that are
   plugged in and pulled out while something is copied, two hundred times in a
   row, behind a hub, at the shutdown, and by somebody who wants nothing opened;
   the same disks as cards in the File Explorer, dragged to, closed, checked,
-  and gone while five programs show something of them; what the next start
-  does, asked for in every way there is, and on a disk that does not let go of
-  it; the page *Users*, one who is no administrator in every program that asks
+  and gone while five programs show something of them, and one that is damaged
+  repaired for somebody who is no administrator; what the next start does,
+  asked for in every way there is, and on a disk that does not let go of it;
+  the page *Users*, one who is no administrator in every program that asks
   for one, and two users of whom neither finds anything of the other; signed
   packages, a maker who is trusted, one who is somebody else, and packages that
   need another program; a file with a new version that is taken, started and
