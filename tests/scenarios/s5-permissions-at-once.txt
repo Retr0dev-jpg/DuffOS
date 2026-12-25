@@ -1,0 +1,133 @@
+# Phase 7, step 5.9: several programs and one user. Two that want something at the same time are two
+# questions, one after the other, and each program gets its own answer; two copies of one program are one
+# question. A question whose program is ended goes away by itself, and is no answer. A program can have others
+# ask only three times until the user starts something himself. And nobody does by way of another program what he
+# may not do himself: not with the prompt, which is one of the system.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "for n in one two three four five; do cp samples/hello.app tmp/$n.app; echo $n >> tmp/$n.app; done"
+wait-serial "shell? /> " 60
+
+# Two of them, started by a program that may read files itself. Which one asks first is not said.
+line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app"
+wait-serial "guard| permission: Hello (files-read)\n" 60
+wait-idle
+shot s5-permissions-at-once-1
+sleep 1500
+key tab
+key ret
+wait-aside "[ INFO ] Allowed Hello (program {n}): " 20
+wait-serial "guard| permission: Hello (files-read)\n" 20
+wait-idle
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Hello (program {n}): " 20
+wait-serial "shell? /> " 30
+expect-serial " says: /Home/Documents/Welcome.txt holds "
+expect-serial " says: hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)"
+# Both are remembered.
+line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app"
+wait-aside " says: /Home/Documents/Welcome.txt holds " 30
+wait-aside " says: hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 30
+wait-serial "shell? /> " 60
+
+# Two copies of the same one: one question, and the answer is for both.
+line "cp tmp/three.app tmp/three-too.app"
+wait-serial "shell? /> " 20
+line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/three.app /tmp/three-too.app"
+wait-serial "guard| permission: Hello (files-read)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Hello (program {n}): " 20
+wait-serial "faults: /tmp/three.app says: /Home/Documents/Welcome.txt holds " 30
+wait-serial "faults: /tmp/three-too.app says: /Home/Documents/Welcome.txt holds " 30
+wait-serial "shell? /> " 30
+
+# A program that is ended while the user looks at its question. Nothing is remembered: it asks again.
+line "samples/faults.app too-early /Home/Documents/Welcome.txt /tmp/four.app"
+wait-serial "guard| permission: Hello (files-read)\n" 60
+wait-serial "guard| closed" 30
+wait-serial "shell? /> " 20
+expect-serial "faults: /tmp/four.app has had its time: I end it"
+line "reg user/permissions | grep /may | wc -l"
+wait-serial "shell| 3" 20
+wait-serial "shell? /> " 20
+line "tmp/four.app /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Hello (files-read)\n" 60
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Hello (program {n}): " 20
+wait-serial "shell| hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+wait-serial "shell? /> " 20
+
+# Nobody is worn out: whoever has others ask for him gets three questions, and the rest is refused.
+line "reg user/permissions | grep /may | while read -r key rest; do reg rm $key; done"
+wait-serial "shell? /> " 30
+line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app /tmp/three.app /tmp/four.app /tmp/five.app"
+repeat 3
+  wait-serial "guard| permission: Hello (files-read)\n" 60
+  sleep 1500
+  key esc
+  wait-aside "(the user has said no)" 20
+end
+wait-serial "faults: /tmp/five.app says: " 60
+wait-serial "shell? /> " 30
+expect-serial " says: hello: /Home/Documents/Welcome.txt: not allowed (it needs a permission, and has asked too often since it was started)"
+line "reg user/permissions | grep /may | wc -l"
+wait-serial "shell| 3" 20
+wait-serial "shell? /> " 20
+
+# The prompt does everything the user wants. For a program that may start others and nothing else, it does not.
+line "cp samples/faults.app tmp/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+line "tmp/mine.app prompt 'cat /Home/Documents/Welcome.txt; echo mine > /Home/mine.txt; reg user/desktop'"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Faults (program {n}): " 20
+wait-serial "faults: the prompt says: Welcome to DuffOS" 30
+wait-serial "shell? /> " 30
+line "cat Home/mine.txt"
+wait-serial "shell| mine" 20
+wait-serial "shell? /> " 20
+line "answer=$(reg user/permissions | grep 'may = files, ')"
+wait-serial "shell? /> " 20
+line "reg set ${answer%% =*} = programs"
+wait-serial "shell? /> " 20
+line "tmp/mine.app prompt 'cat /Home/Documents/Welcome.txt; echo more > /Home/mine.txt; ls /Home; reg set system/desktop/colour = Sand'"
+wait-serial "faults: the prompt says: cat: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 60
+wait-serial "faults: the prompt says: " 20
+wait-serial "not allowed (" 20
+wait-serial "shell? /> " 30
+line "cat Home/mine.txt"
+wait-serial "shell| mine" 20
+wait-serial "shell? /> " 20
+line "reg set ${answer%% =*} = none"
+wait-serial "shell? /> " 20
+line "tmp/mine.app prompt 'echo I RAN'"
+wait-serial "faults: /System/Apps/prompt.app: it has no permission to start other programs" 30
+wait-serial "shell? /> " 30
+
+# A program of the system that names what it needs is held to it, and nobody is asked.
+line "curl -o /System/Apps/curl.txt http://10.0.2.2/"
+wait-serial "shell? /> " 60
+line "ls /System/Apps/curl.txt"
+wait-serial "no such file" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (9 questions since boot)" 60
+wait-exit 60
+reject-serial "says: I RAN"
+reject-serial "HAD ENDED BEFORE"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

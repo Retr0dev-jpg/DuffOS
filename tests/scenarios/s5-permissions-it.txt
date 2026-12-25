@@ -1,0 +1,62 @@
+# Phase 7, step 5.9: the question about a permission in Italian and dark, for a program of nobody and for one that
+# somebody has signed, and what the program is told. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,start-windows
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option signed-package /samples/peek.app anna /Home/anna.duff build-3
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 4 items" 20
+wait-log "Started desktop (" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "cp samples/faults.app Home/Documents/programma.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/Documents/programma.app"
+wait-serial "shell? /> " 20
+line "Home/Documents/programma.app reach /Home"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+wait-idle
+shot s5-permissions-it-1
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): " 20
+wait-serial "faults: /Home is closed to me in 15 ways" 30
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 30
+wait-serial "installer| asks: " 10
+wait-idle
+key ret
+wait-serial "installer| installed peek " 30
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Peek (files-read)\n" 60
+wait-idle
+shot s5-permissions-it-2-signed
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Peek (program {n}): " 20
+wait-idle
+shot s5-permissions-it-3-refused
+key alt-f4
+wait-serial "shell? /> " 20
+
+# What a program is told is in Italian too where it shows it so: the prompt, on behalf of a program.
+line "samples/faults.app prompt 'cat /System/Registry/system.txt'"
+wait-serial "faults: the prompt says: cat: /System/Registry/system.txt: " 30
+wait-serial "shell? /> " 20
+line "Home/Documents/programma.app prompt 'echo I RAN'"
+wait-serial "faults: /System/Apps/prompt.app: non ha il permesso di avviare altri programmi" 30
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-permissions-it-4
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+reject-serial "says: I RAN"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

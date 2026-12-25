@@ -1,0 +1,143 @@
+# Phase 7, step 5.9: what a program may do that is not one of the system. The samples came with the
+# system and are not asked about. A file with one more byte is a program that nobody knows: the first
+# time it wants something that takes a permission the user is asked, for all it names in its note at once. A no
+# is remembered as well as a yes, until it is taken back, and that holds at once for a program that runs.
+# What takes no permission works all the time, and what no permission leads to never does.
+option features test-mirror,start-windows
+option network lab
+wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+
+# The sample itself.
+line "samples/faults.app permissions"
+wait-serial "faults: reading files: 5 of 5 ways are open" 60
+wait-serial "faults: changing files: 7 of 7 ways are open" 20
+wait-serial "faults: using the network: 5 of 5 ways are open" 60
+wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
+wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
+wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
+wait-serial "shell? /> " 20
+reject-serial "guard|"
+# What no permission leads to stands in the log, once for each reason.
+expect-serial "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own\n"
+expect-serial "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder (/System/faults.txt)\n"
+expect-serial "[ INFO ] Refused Faults (program {n}): only the program in front may use the clipboard\n"
+
+# Another byte, and nobody knows it. While the user is asked the program waits. He says no.
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app permissions"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+wait-aside "desktop| focus none" 10
+wait-idle
+shot s5-permissions-1-asks
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): read and change all your files, use the network, accept connections from the network, start other programs (the user has said no)" 20
+wait-serial "faults: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+wait-serial "faults: reading files: 0 of 5 ways are open" 20
+wait-serial "faults: changing files: 0 of 7 ways are open" 20
+wait-serial "faults: using the network: 0 of 5 ways are open" 20
+wait-serial "faults: accepting connections: 0 of 2 ways are open" 20
+wait-serial "faults: starting other programs: 0 of 1 ways are open" 20
+wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
+wait-serial "shell? /> " 20
+
+# It is remembered: not a second question, whatever it does and however often.
+line "Home/mine.app permissions"
+wait-serial "faults: reading files: 0 of 5 ways are open" 60
+wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "/asks = files, network, network-listen, programs" 20
+wait-serial "/from = /Home/mine.app" 10
+wait-serial "/may = none" 10
+wait-serial "/name = Faults" 10
+wait-serial "shell? /> " 20
+
+# Taken back, he is asked again, and this time he agrees.
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "shell? /> " 20
+line "Home/mine.app permissions"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Faults (program {n}): read and change all your files, use the network, accept connections from the network, start other programs" 20
+wait-serial "faults: reading files: 5 of 5 ways are open" 60
+wait-serial "faults: changing files: 7 of 7 ways are open" 20
+wait-serial "faults: using the network: 5 of 5 ways are open" 60
+wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
+wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
+wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
+wait-serial "shell? /> " 20
+
+# It is about what is in the file and not about where that is: under another name it is the same program.
+line "cp Home/mine.app tmp/other.app"
+wait-serial "shell? /> " 20
+line "tmp/other.app reach /Home/nothing.txt"
+wait-serial "faults: I COULD write it: done" 60
+wait-serial "shell? /> " 20
+
+# Taken away while it runs, from a second prompt: the very next time it reads, it may not. As nobody has
+# said anything then, he is asked; and what he says now holds.
+line "Home/mine.app reads-again /Home/Documents/Welcome.txt"
+wait-serial "faults: I may read /Home/Documents/Welcome.txt" 30
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-aside "desktop| focus {n:second} Command Prompt" 30
+wait-serial "shell? /> " 30
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 20
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): " 20
+wait-serial "faults: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+line "reg set ${answer%% =*} = files-read"
+wait-serial "faults: I may read /Home/Documents/Welcome.txt" 20
+wait-idle
+shot s5-permissions-2-taken-away
+key alt-f4
+wait-serial "desktop| window {n:second} closed" 20
+wait-serial "desktop| focus 2" 20
+key ctrl-c
+wait-serial "shell? /> " 20
+
+# A change to the file, and it is a program that nobody knows. The answer for what was there is gone.
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "Home/mine.app reach /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 30
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): " 20
+wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 15 ways" 20
+wait-serial "shell? /> " 20
+line "reg user/permissions | grep /may | wc -l"
+wait-serial "shell| 1" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (4 questions since boot)" 60
+wait-exit 60
+reject-serial "WENT WRONG"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

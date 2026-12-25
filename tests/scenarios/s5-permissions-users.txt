@@ -1,0 +1,115 @@
+# Phase 7, step 5.9: permissions on a computer with users. Bruno, who is no administrator, answers for
+# himself: a permission leads to his own files and to nobody else's, and the answer is his. Anna is asked
+# herself. What a program keeps lies in the folder of the user who has it running. The log, which everybody can
+# read, does not say what the files are called.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cp docs/notepad.txt Home/Documents/Welcome.txt"
+wait-serial "shell? /> " 20
+line "cp samples/faults.app tmp/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+
+# He says no: his files are closed as well.
+line "tmp/mine.app reach /Home/Documents"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+wait-idle
+shot s5-permissions-users-1-bruno
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): " 20
+wait-serial "faults: /Home/Documents is closed to me in 15 ways" 30
+wait-serial "shell? /> " 20
+expect-serial "[ INFO ] Refused Faults (program {n}): read and change all your files, use the network, accept connections from the network, start other programs (the user has said no)"
+
+# He takes that back and says yes, and needs no administrator for it: his files are open, and those of Anna are not.
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "shell? /> " 20
+line "tmp/mine.app permissions"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Faults (program {n}): " 20
+wait-serial "faults: reading files: 5 of 5 ways are open" 60
+wait-serial "faults: changing files: 7 of 7 ways are open" 20
+wait-serial "faults: what takes no permission: 9 of 9 ways are open" 90
+wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
+wait-serial "shell? /> " 20
+line "tmp/mine.app reach /Users/anna/Documents/Welcome.txt"
+wait-serial "faults: /Users/anna/Documents/Welcome.txt is closed to me in 15 ways" 30
+wait-serial "shell? /> " 20
+line "tmp/mine.app reach /System/Users/2/Registry/user.txt"
+wait-serial "faults: /System/Users/2/Registry/user.txt is closed to me in 15 ways" 30
+wait-serial "shell? /> " 20
+line "ls /Users/bruno/AppData"
+wait-serial "<DIR>  faults\n" 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+
+# Anna has not been asked, and what Bruno has said is not hers.
+wait-serial "guard| sign in: Bruno" 20
+wait-idle
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg user/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "tmp/mine.app reach /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Faults (program {n}): " 20
+wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 15 ways" 30
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (" 60
+wait-exit 60
+reject-serial "I COULD"
+reject-serial "WENT WRONG"
+# The files of the two are nobody's business.
+reject-serial "Refused Faults (program {n}): read all your files (/Users/"
+reject-serial "Refused Faults (program {n}): read and change all your files (/Users/"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

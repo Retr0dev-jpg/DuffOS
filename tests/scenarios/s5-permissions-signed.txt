@@ -1,0 +1,103 @@
+# Phase 7, step 5.9: whose program it is. One that was installed from a signed package is the program of its
+# maker: the question says who that is, and the next version keeps what the user has allowed. When
+# it is taken off the system, that goes with it. A program with the same name of somebody else is another
+# program: it has none of it, not even where the answer about the first one is still there.
+option features test-mirror,start-windows
+option signed-package /samples/peek.app test-maker /Home/peek.duff build-1
+option signed-package /samples/peek.app test-maker /Home/newer.duff build-2
+option signed-package /samples/peek.app anna /Home/anna.duff build-3
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /Home/peek.duff"
+wait-serial "installer| signed by Test maker" 30
+wait-serial "installer| asks: Install Peek " 10
+key ret
+wait-serial "installer| installed peek " 30
+wait-serial "is installed." 10
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+
+# The file is not one of the samples: it has a byte more.
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Peek (files-read)\n" 60
+wait-idle
+shot s5-permissions-signed-1-test-maker
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Peek (program {n}): " 20
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 30
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "shell| user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/asks = files-read" 20
+wait-serial "shell| user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/may = files-read" 10
+wait-serial "shell? /> " 20
+
+# Another file, the same maker.
+line "/System/Apps/installer.app /Home/newer.duff"
+wait-serial "installer| signed by Test maker" 30
+wait-serial "installer| asks: " 10
+wait-idle
+key ret
+wait-serial "installer| installed peek " 30
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 30
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+
+# Off the system, and what it was allowed is gone.
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 1 installed (Peek " 20
+key tab
+wait-serial "marked Peek, keyboard on Apps" 10
+key delete
+wait-serial "dialog| Uninstall: Take Peek " 10
+key ret
+wait-serial "settings| uninstalled peek " 20
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+
+# The program of Anna is called like it. Not even an answer that was left behind helps it.
+line "reg set user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/may = files-read"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 30
+wait-serial "installer| asks: Install Peek " 10
+wait-idle
+key ret
+wait-serial "installer| installed peek " 30
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Peek (files-read)\n" 60
+wait-idle
+shot s5-permissions-signed-2-anna
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Peek (program {n}): " 20
+wait-idle
+shot s5-permissions-signed-3-refused
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

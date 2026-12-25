@@ -1,0 +1,60 @@
+# Phase 7, step 5.9: the question about a permission on the smallest screen there is, in English and light, and in
+# Italian and dark: with all that a program can ask for that is from before there were permissions, a long path, and a
+# maker nobody knows. The pictures are there to be looked at: everything has to be on the screen.
+option features test-mirror,start-windows,small-screen
+option add-file tests/frozen/0.6.0/hello.app "/Home/Documents/Programs that somebody has sent me/hello of long ago.app"
+option signed-package /samples/peek.app anna /Home/anna.duff build-3
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "cd 'Home/Documents/Programs that somebody has sent me'"
+wait-serial "sent me> " 20
+line "'./hello of long ago.app' /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Hello (files, network, network-listen, programs)\n" 60
+wait-idle
+shot s5-permissions-640x480-1
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Hello (program {n}): " 20
+wait-serial "sent me> " 60
+line "cd /"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/anna.duff"
+wait-serial "installer| asks: " 30
+wait-idle
+key ret
+wait-serial "installer| installed peek " 30
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Peek (files-read)\n" 60
+wait-idle
+shot s5-permissions-640x480-2-signed
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Peek (program {n}): " 20
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg rm user/permissions/files/2c8c9f3e504de5f74d4712b54c058d694e72a4c1d1460e62/may"
+wait-serial "shell? /> " 20
+line "'Home/Documents/Programs that somebody has sent me/hello of long ago.app' /Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Hello (files, network, network-listen, programs)\n" 60
+wait-idle
+shot s5-permissions-640x480-3-it
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Hello (program {n}): " 20
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
