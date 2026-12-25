@@ -7801,7 +7801,7 @@ emulated.
 
 Fifteen steps, and what 4.15 had left open: six of wave 5, and five of wave 6
 and four of wave 7 that hang on nothing else and were taken up beside them.
-They are some 150 commits in `DuffOS` and some 60 in `DuffOS Apps`, without
+They are some 170 commits in `DuffOS` and some 70 in `DuffOS Apps`, without
 those of the documents, made on seven branches; each step was reviewed, and
 what the reviews found is below.
 

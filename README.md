@@ -995,7 +995,9 @@ is in the log, a line for each step.
 
 **On a computer that has [users](#users)** the system asks for an administrator
 as soon as the program starts, for it has to look at the disks ("Look at the
-disks, and install DuffOS on one").
+disks, and install DuffOS on one"). What goes along then are the files of the
+one who is signed in and the settings of the computer, and neither what he has
+set for himself nor the other users.
 
 **Secure Boot.** The plan says how it stands: whether the firmware asks for
 signatures, and whether what is installed has one. If it does and nobody has
@@ -7859,7 +7861,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   the options of the start. There is no shim, so a key that a Linux has put
   into its own list does not help.
 * **Settings**: a live system from the ISO image keeps its settings only until
-  it is turned off, and always starts with the automatic size of the screen.
+  it is turned off, and always starts with the automatic size of the screen. On
+  a screen of 640x480 the last row of the page *Network*, the time from the
+  network, lies below the edge of the window; *Date and time* has it, too.
 * **Task Manager**: the memory of a program is the page frames of its address
   space; what the kernel keeps for it, the pixels of its window above all, is
   not counted. Of a program that runs twice the first one has the code in its
