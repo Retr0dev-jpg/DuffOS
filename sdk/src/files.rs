@@ -145,6 +145,8 @@ pub fn create_dirs(path: &str) -> Result<(), FsError> {
     let make = |folder: &str| match create_dir(folder) {
         // It is there, or somebody else was quicker.
         Err(FsError::AlreadyExists) => Ok(()),
+        // Nobody need be allowed to make what is there.
+        Err(FsError::NotAllowed(_)) if metadata(folder).is_ok_and(|found| found.is_dir) => Ok(()),
         result => result,
     };
     // From below: a program that may use a folder need not be allowed to look at those it is in.

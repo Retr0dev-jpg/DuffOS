@@ -68,18 +68,25 @@ pub const NOTES: &str = "/tmp/print";
 /// a printer are.
 const DATA: &str = "/Home/AppData";
 const PAGES: &str = "print";
+/// Where those of the programs of the system are on a computer with accounts.
+const OF_THE_SYSTEM: &str = "/Home/AppData/print";
 
 /// Where the pages for a printer are until that program has sent them, for a program of the system.
 /// Everybody can read what is in `/tmp`, so with accounts it is a folder of the user's own.
 pub fn jobs() -> &'static str {
-    if users::has_accounts() { "/Home/AppData/print" } else { NOTES }
+    if users::has_accounts() { OF_THE_SYSTEM } else { NOTES }
 }
 
 /// Whether the pages for a printer may be in this folder: in [`jobs`], in `/tmp`, or among the data of the
 /// program that prints.
 pub fn is_for_jobs(folder: &str) -> bool {
-    let of_a_program = || path::file_name(folder) == Some(PAGES) && path::parent(path::parent(folder)) == DATA;
-    folder == jobs() || folder == NOTES || of_a_program()
+    // One with `..` in it is another one than it looks.
+    let of_a_program = || {
+        path::normalize(path::ROOT, folder) == folder
+            && path::file_name(folder) == Some(PAGES)
+            && path::parent(path::parent(folder)) == DATA
+    };
+    folder == OF_THE_SYSTEM || folder == NOTES || of_a_program()
 }
 
 /// Somewhere pages can go.
@@ -624,5 +631,31 @@ mod tests {
         let mut scanner = device(1, "5", Holder::Nobody);
         scanner.class.class = 0xFF;
         assert!(!is_printer(&scanner));
+    }
+
+    #[test]
+    fn pages_for_a_printer_are_taken_from_nowhere_else() {
+        for folder in ["/tmp/print", "/Home/AppData/print", "/Home/AppData/notepad/print", "/Home/AppData/a b/print"] {
+            assert!(is_for_jobs(folder), "{folder}");
+        }
+        for folder in [
+            "",
+            "/",
+            "print",
+            "/tmp",
+            "/tmp/print/a",
+            "/Home/print",
+            "/Home/AppData",
+            "/Home/AppData/notepad",
+            "/Home/AppData/notepad/print/a",
+            "/Home/AppData/notepad/a/print",
+            "/Home/AppData/../print",
+            "/Home/AppData/./print",
+            "/Home/AppData//print",
+            "/Users/anna/AppData/notepad/print",
+            "/Volumes/STICK/print",
+        ] {
+            assert!(!is_for_jobs(folder), "{folder}");
+        }
     }
 }
