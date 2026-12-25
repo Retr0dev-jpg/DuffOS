@@ -255,6 +255,36 @@ fn a_volume_that_cannot_be_mounted_stays_as_it_is() {
     }
 }
 
+/// Two things at once: the root folder is damaged, and there is no memory for counting what is
+/// free. That nobody has counted is not to be passed over for the damage.
+#[test]
+fn a_volume_with_damage_is_not_mounted_without_the_memory_for_it_either() {
+    let mut raw = Raw::new(volume_with_everything());
+    damage(&mut raw, Part::Node(1), Blow::Bit, &mut Rng::new(1));
+    let seen = |volume: &mut Volume| (volume.wants_repair(), volume.info().unwrap().free_bytes);
+    let expected = seen(&mut mount(&mut MemoryDisk::from_vec(raw.bytes.clone())));
+    assert!(expected.0.is_some() && expected.1 > 0, "{expected:?}");
+    let mut refusals = 0;
+    for many in HOW_MANY {
+        for moment in moments() {
+            let mut disk = MemoryDisk::from_vec(raw.bytes.clone());
+            let (volume, refused) = with_refusals(moment, many, || Duff::mount(&mut disk, clock));
+            match volume {
+                Ok(mut volume) => assert_eq!(seen(&mut volume), expected, "{many} after {moment}"),
+                Err(error) => {
+                    assert_eq!(error, FsError::NoMemory, "{many} after {moment}");
+                    assert!(disk.as_slice() == raw.bytes, "{many} after {moment}: it was written to");
+                    refusals += 1;
+                }
+            }
+            if refused == 0 {
+                break;
+            }
+        }
+    }
+    assert!(refusals > 0);
+}
+
 #[test]
 fn a_disk_that_cannot_be_formatted_stays_as_it_is() {
     let image = volume_with_everything();

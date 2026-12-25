@@ -201,6 +201,10 @@ impl<D: BlockDevice> Duff<D> {
     fn look_around(&mut self) -> Result<(), FsError> {
         let none = Change::default();
         let maps = self.count_free();
+        if maps == Err(FsError::NoMemory) {
+            // Whatever else is wrong, nobody has counted what is free.
+            return maps;
+        }
         self.node(&none, ROOT)?;
         self.node(&none, ATTIC)?;
         maps

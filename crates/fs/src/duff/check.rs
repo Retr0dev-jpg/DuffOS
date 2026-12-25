@@ -133,6 +133,17 @@ impl<D: BlockDevice> Duff<D> {
     /// before the first of them. The volume says so then, and the next repair does the
     /// rest.
     pub fn check(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<DuffReport, FsError> {
+        let result = self.do_check(repair, say);
+        if result == Err(FsError::NoMemory) {
+            // It reads all of the volume, and what is kept of that is no use without it. What
+            // is not at home yet stays, for a check writes nothing.
+            self.last_file = None;
+            self.store.make_room(0);
+        }
+        result
+    }
+
+    fn do_check(&mut self, repair: bool, say: &mut dyn FnMut(u32)) -> Result<DuffReport, FsError> {
         if let Some(refusal @ FsError::Unsupported(_)) = self.read_only.filter(|_| repair) {
             return Err(refusal);
         }
