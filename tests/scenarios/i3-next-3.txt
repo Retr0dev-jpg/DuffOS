@@ -23,7 +23,7 @@ wait-serial "[ WARN ] The next start — it cannot be asked for safe mode: disk 
 wait-serial "shell| reboot: disk error (device reported an error)" 20
 wait-serial "shell? /> " 20
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: by the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 20
 key tab
 key down
 wait-serial "; next usual, on safe, keyboard on Next" 10
@@ -34,6 +34,7 @@ shot i3-next-unwritable
 key ret
 wait-serial "dialog| answer: OK" 10
 key end
+key up
 key ret
 wait-serial "; next firmware, on firmware, keyboard on Next" 20
 key alt-f4

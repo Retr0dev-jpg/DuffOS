@@ -1,0 +1,92 @@
+Installing and starting
+=======================
+
+DuffOS runs from a stick or a CD without touching the disks of the
+computer, and can be put on one of them.
+
+Starting from a stick or a CD
+
+  Write "DuffOS-<version>.iso" to a stick or a CD as it is, not as a file
+  on it. Then switch the computer on and hold the key that its maker has
+  for choosing what it starts from, often F12, F11, F8 or Esc, and take
+  the stick.
+
+  The system is in the memory of the computer then. What you save is gone
+  when you switch it off, but for what you save on another stick.
+
+Installing it
+
+  "Install DuffOS" in the Menu asks which disk, and what to do with it:
+
+  The whole disk          everything that is on it is erased
+  Beside another system   Windows or Linux stays, and DuffOS gets a part
+                          of the room that belongs to nobody. If there is
+                          none, make a partition smaller in the other
+                          system first
+  Repair                  for a DuffOS that is there and does not start:
+                          its files are compared and put right, and
+                          yours stay
+
+  Nothing is written before you have seen what will be done and have said
+  yes. The disk must not hold the system that is running. Which system the
+  computer starts first can be chosen in the settings of the computer
+  itself; DuffOS shows a list with F8 (see below).
+
+  Copy what you cannot do without to another disk before you begin, as
+  before every change to a disk.
+
+A newer version
+
+  A repair does not bring a newer version by itself. If the one on the
+  medium is newer, the page says both, and there is one choice more:
+  "Repair it and bring DuffOS <version>". The next start tries the newer
+  one then. If it does not get to the desktop, the computer goes back to
+  the one before by itself.
+
+  Going back later is as easy: "Recovery" does it for good, and
+  "reboot previous" of the Command Prompt for one start (see shell.txt).
+  Your files and settings are the same for both.
+
+What the computer starts: F8
+
+  Hold F8 down while the computer starts, until a list comes. It has the
+  versions of DuffOS, the other systems, safe mode, Recovery and the
+  settings of the computer. The arrow keys and Enter choose. The same
+  can be asked of the next start in Settings, on the page "Start".
+
+  Safe mode               only what is needed to put something right: no
+                          network, no sound, a plain screen
+  Recovery                safe mode, with one window that puts things
+                          right
+
+When DuffOS does not start or work as it should
+
+  Recovery has these. What cannot be done now is grey and says why.
+
+  Go back                 the version before is used again
+  Check the disk          the next start looks through all of it, and
+                          leaves a report in /System/Logs/check.txt
+  Put the settings back   as on a new computer; the old ones are kept in
+                          a folder "old" beside them
+  Take a program off      one that was installed from a package
+  Repair the start        what the computer starts DuffOS with is written
+                          again where it is missing or damaged
+  Look at the last failure, Command Prompt
+                          for whoever wants to know more
+
+  On a computer with users you sign in first, and what changes something
+  asks for an administrator. Nothing here gets around a password that was
+  forgotten.
+
+  If there is only a window with the Command Prompt and a notification
+  that the disk cannot be used, or if DuffOS does not start at all: start
+  the computer from the stick or the CD, open "Install DuffOS", and choose
+  "Repair".
+
+Secure Boot
+
+  A computer on which it is switched on starts only what is signed with a
+  key that it knows, and DuffOS has no signature of Microsoft: switch
+  Secure Boot off in the settings of the computer, or sign DuffOS with a
+  key of your own. How that is done stands in docs/SECURE-BOOT.md, beside
+  the source code of DuffOS.

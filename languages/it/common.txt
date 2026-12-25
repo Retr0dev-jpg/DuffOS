@@ -19,6 +19,7 @@
 "Desktop" = "Desktop"
 "Message" = "Messaggio"
 "PDF Viewer" = "Visualizzatore PDF"
+"Recovery" = "Ripristino"
 
 # --- The state of the system -----------------------------------------------------
 
@@ -973,6 +974,8 @@
 "the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
 "{path} is damaged" = "{path} è danneggiato"
+"there is no version any more that one could go back to" = "non c'è più nessuna versione a cui tornare"
+"the programs of DuffOS {version} are not on the disk any more" = "i programmi di DuffOS {version} non sono più sul disco"
 
 # --- What the next start does ------------------------------------------------------
 # Why the computer does not do what somebody wants of its next start. They stand in
@@ -982,8 +985,6 @@
 "only the boot manager can start another version, and this system was started without it" = "solo il gestore di avvio può avviare un'altra versione, e questo sistema è partito senza"
 "there is no version before this one that can be started" = "non c'è una versione precedente che si possa avviare"
 "the firmware of this computer cannot be asked to show its settings" = "al firmware di questo computer non si può chiedere di mostrare le sue impostazioni"
-"the program for putting things right is not a part of DuffOS yet" = "il programma per rimettere a posto il sistema non fa ancora parte di DuffOS"
-"DuffOS does not check a volume yet that is in order by its own account" = "DuffOS non controlla ancora un volume che risulta in ordine"
 
 "it has no pages" = "non ha pagine"
 # How a printer is connected, beside its name.

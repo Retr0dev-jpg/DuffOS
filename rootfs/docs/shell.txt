@@ -46,7 +46,7 @@ Commands:
                        others need stays, unless there is a -f. On a
                        computer with users an administrator is asked in
                        any case, and his yes holds as with "admin"
-  reboot [safe | choices | previous | firmware]
+  reboot [safe | recovery | check | choices | previous | firmware]
                        restart the computer; the word is for the start
                        after that, and only for that one (see below)
   shutdown             turn the computer off
@@ -401,6 +401,13 @@ The next start:
 
   reboot safe                  safe mode: only what is needed to put
                                something right
+  reboot recovery              safe mode with "Recovery", which goes back
+                               to the version before, puts the settings
+                               back or repairs the start (see
+                               install.txt)
+  reboot check                 look through the whole disk before anything
+                               uses it, repair what can be repaired, and
+                               leave a report in /System/Logs/check.txt
   reboot choices               show what can be started, and wait half a
                                minute for you to choose
   reboot previous              the version of DuffOS before this one

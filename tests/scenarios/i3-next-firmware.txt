@@ -8,7 +8,7 @@ wait-serial "Starting DuffOS {n} (duffos manager root=" 60
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: by the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 20
 key tab
 wait-serial "next usual, on usual, keyboard on Next" 10
 key down
@@ -18,6 +18,7 @@ wait-serial "; next safe, on safe, keyboard on Next" 10
 wait-idle
 shot i3-next-firmware-1-safe
 key end
+key up
 key ret
 wait-serial "[ INFO ] Wrote the variable OsIndications of the firmware (8 bytes)" 20
 wait-serial "[  OK  ] The next start was asked for the settings of the computer (OsIndications)" 20

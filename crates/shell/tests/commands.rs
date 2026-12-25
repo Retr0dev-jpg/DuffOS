@@ -621,7 +621,6 @@ fn a_restart_can_ask_for_something() {
         ("reboot CHOICES", NextStart::Choices),
         ("reboot previous", NextStart::Previous),
         ("reboot firmware", NextStart::Firmware),
-        // Whether these lead somewhere is for the system to say.
         ("reboot recovery", NextStart::Recovery),
         ("reboot check", NextStart::Check),
     ] {
@@ -629,7 +628,7 @@ fn a_restart_can_ask_for_something() {
         assert_eq!(env.next_starts.pop(), Some(next), "{line}");
     }
     assert_eq!(env.screen, "");
-    let usage = "(usage: reboot [safe|choices|previous|firmware])";
+    let usage = "(usage: reboot [safe|recovery|check|choices|previous|firmware])";
     assert_eq!(env.run(&mut shell, "reboot now"), format!("reboot: unexpected argument \"now\" {usage}\n"));
     assert_eq!(env.run(&mut shell, "reboot safe firmware"), format!("reboot: unexpected argument \"firmware\" {usage}\n"));
     assert_eq!(env.next_starts, []);
@@ -641,10 +640,9 @@ fn a_restart_can_ask_for_something() {
         "reboot: this computer does not offer it (there is no version before this one)\n1\n"
     );
     let help = env.run(&mut shell, "help reboot");
-    for word in ["safe", "choices", "previous", "firmware"] {
+    for word in ["safe", "recovery", "check", "choices", "previous", "firmware"] {
         assert!(help.contains(&format!("\n  {word} ")), "{help}");
     }
-    assert!(!help.contains("recovery"), "{help}");
 }
 
 #[test]

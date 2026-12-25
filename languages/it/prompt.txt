@@ -167,8 +167,10 @@
 "restart the computer" = "riavvia il computer"
 "turn the computer off" = "spegne il computer"
 # What "help reboot" says.
-"[safe|choices|previous|firmware]" = "[safe|choices|previous|firmware]"
+"[safe|recovery|check|choices|previous|firmware]" = "[safe|recovery|check|choices|previous|firmware]"
 "start in safe mode, with only what is needed to put something right" = "avvia in modalità provvisoria, con solo il necessario per rimettere a posto qualcosa"
+"start Recovery, which puts right what keeps DuffOS from starting" = "avvia Ripristino, che rimette a posto ciò che impedisce a DuffOS di avviarsi"
+"check the disk of the system, and say what was found" = "controlla il disco del sistema e dice che cosa ha trovato"
 "show the choices of the start" = "mostra le scelte di avvio"
 "start the version of DuffOS before this one" = "avvia la versione di DuffOS precedente a questa"
 "go to the settings of the computer" = "apre le impostazioni del computer"

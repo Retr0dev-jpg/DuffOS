@@ -10,14 +10,14 @@ use super::{Command, More};
 use crate::output::Output;
 use crate::{Outcome, Shell};
 
-/// The words that are listed are the ones that lead somewhere. `recovery` and `check` are
-/// known as well, and whoever is asked for them says that they do not yet.
 pub(super) const REBOOT: Command = Command {
     name: "reboot",
-    arguments: t!("[safe|choices|previous|firmware]"),
+    arguments: t!("[safe|recovery|check|choices|previous|firmware]"),
     summary: t!("restart the computer"),
     more: &[
         More::Option("safe", t!("start in safe mode, with only what is needed to put something right")),
+        More::Option("recovery", t!("start Recovery, which puts right what keeps DuffOS from starting")),
+        More::Option("check", t!("check the disk of the system, and say what was found")),
         More::Option("choices", t!("show the choices of the start")),
         More::Option("previous", t!("start the version of DuffOS before this one")),
         More::Option("firmware", t!("go to the settings of the computer")),

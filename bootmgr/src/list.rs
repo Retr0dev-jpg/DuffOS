@@ -69,7 +69,7 @@ fn beside(row: &Row) -> String {
     match row {
         Row::Before(version) | Row::Version(version) => version.clone(),
         Row::Others(names) => names.join(", "),
-        Row::Start | Row::Safe | Row::Settings | Row::TurnOff | Row::System(_) | Row::Back => String::new(),
+        Row::Start | Row::Safe | Row::Recovery | Row::Settings | Row::TurnOff | Row::System(_) | Row::Back => String::new(),
     }
 }
 
@@ -77,6 +77,7 @@ fn entry<'a>(row: &'a Row, beside: &'a str, words: Words) -> Entry<'a> {
     match row {
         Row::Start => Choice::Start.entry(words),
         Row::Safe => Choice::Safe.entry(words),
+        Row::Recovery => Choice::Recovery.entry(words),
         Row::Before(_) => Entry { name: words.say(choices::BEFORE), about: beside },
         Row::Version(_) => Entry { name: words.say(choices::VERSION), about: beside },
         Row::Others(_) => Entry { name: words.say(choices::OTHERS), about: beside },

@@ -196,7 +196,7 @@ fn a_start_as_every_day() {
     assert_eq!(machine.start(), "0.7.0: ");
     assert_eq!(
         machine.shown,
-        ["0.7.0 | Unfinished(2) | start DuffOS, safe mode, the version before, 0.6.0, turn off | safe mode | 30"]
+        ["0.7.0 | Unfinished(2) | start DuffOS, safe mode, recovery, the version before, 0.6.0, turn off | safe mode | 30"]
     );
     // Somebody is, and takes safe mode, in which nothing is counted.
     machine.answers = vec!["safe mode"];
@@ -233,7 +233,7 @@ fn a_kernel_the_firmware_refuses_is_left_out() {
     machine.refuses.insert("0.7.0");
     assert_eq!(machine.start(), "0.6.0: ");
     let refused = r#"Refused("0.7.0", Signature)"#;
-    assert_eq!(machine.shown, [format!("0.6.0 | {refused} | start DuffOS, safe mode, turn off | start DuffOS | 10")]);
+    assert_eq!(machine.shown, [format!("0.6.0 | {refused} | start DuffOS, safe mode, recovery, turn off | start DuffOS | 10")]);
     // None of them is started.
     machine.refuses.insert("0.6.0");
     assert_eq!(machine.start(), "nothing");
@@ -305,7 +305,7 @@ fn an_update_that_was_not_tried_waits_whatever_comes_then() {
 
 #[test]
 fn a_record_that_cannot_be_used() {
-    let list = "0.7.0 | NoRecord | start DuffOS, safe mode, version 0.6.0, turn off | start DuffOS | 10";
+    let list = "0.7.0 | NoRecord | start DuffOS, safe mode, recovery, version 0.6.0, turn off | start DuffOS | 10";
     let mut damaged = Machine::new().file.unwrap();
     damaged[40] ^= 1;
     for (file, log) in [(None, "There is no boot record"), (Some(damaged), "The boot record cannot be used: its checksum is wrong")] {
@@ -317,7 +317,7 @@ fn a_record_that_cannot_be_used() {
         // The one that was chosen is the one that is used from now on.
         assert_eq!(machine.record().current(), Some("0.6.0"));
         assert_eq!(machine.start(), "0.6.0: ");
-        assert_eq!(machine.shown, ["0.6.0 | - | start DuffOS, safe mode, the version before, 0.7.0, turn off | start DuffOS | 5"]);
+        assert_eq!(machine.shown, ["0.6.0 | - | start DuffOS, safe mode, recovery, the version before, 0.7.0, turn off | start DuffOS | 5"]);
     }
 
     // One that was not given out may be as good as ever, and so may one of a later
@@ -389,7 +389,7 @@ fn another_system_is_started_by_the_firmware() {
     machine.answers = vec!["another system, Windows Boot Manager"];
     let before = machine.file.clone();
     assert_eq!(machine.start(), "restart");
-    let list = "start DuffOS, safe mode, the version before, 0.6.0, another system, Windows Boot Manager, the settings of the computer, turn off";
+    let list = "start DuffOS, safe mode, recovery, the version before, 0.6.0, another system, Windows Boot Manager, the settings of the computer, turn off";
     assert_eq!(machine.shown, [format!("0.7.0 | - | {list} | start DuffOS | 30")]);
     assert_eq!(machine.variables["BootNext"], [0, 0]);
     assert_eq!((machine.done, machine.file), (vec!["firmware: BootNext".into()], before));
@@ -513,7 +513,7 @@ fn a_list_fits_the_smallest_console() {
     machine.answers = vec!["another system", "back", "turn off"];
     assert_eq!(machine.start(), "off");
     // The latest versions are those that are shown.
-    let rows = "start DuffOS, safe mode, version 1.1, version 1.0, version 0.9, version 0.8, version 0.7, version 0.6, version 0.5, version 0.4";
+    let rows = "start DuffOS, safe mode, recovery, version 1.1, version 1.0, version 0.9, version 0.8, version 0.7, version 0.6, version 0.5, version 0.4";
     assert!(machine.shown[0].contains(rows), "{:?}", machine.shown);
     assert_eq!(machine.shown[1].matches("a, ").count(), MOST_SYSTEMS);
 }

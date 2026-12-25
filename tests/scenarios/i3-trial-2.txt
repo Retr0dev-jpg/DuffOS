@@ -25,6 +25,8 @@ shot i3-trial-choices
 key down
 wait-serial " > Safe mode" 10
 key down
+wait-serial " > Recovery" 10
+key down
 wait-serial " > Start the version before" 10
 key ret
 wait-serial "Chosen: the version before, {n:old}" 10

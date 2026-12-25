@@ -6,6 +6,8 @@ wait-serial "[ INFO ] Showing the choices of this start (the kernel was told to)
 key down
 wait-serial " > Safe mode" 10
 key down
+wait-serial " > Recovery" 10
+key down
 wait-serial " > Settings of the computer" 10
 key ret
 wait-serial "[ INFO ] Chosen: Settings of the computer" 10

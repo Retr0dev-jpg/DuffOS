@@ -67,6 +67,12 @@ pub fn safe_mode() -> bool {
     WISH.get().is_some_and(|wish| wish.safe)
 }
 
+/// Whether this start is one for putting things right: safe mode, with the program for
+/// that in place of the icons on the desktop.
+pub fn recovery() -> bool {
+    WISH.get().is_some_and(|wish| wish.recovery)
+}
+
 /// The largest size the kernel takes when neither the user nor the screen
 /// says which one to use.
 #[cfg(not(feature = "small-screen"))]
@@ -624,6 +630,12 @@ fn free_memory() -> u64 {
             .sum(),
         Err(_) => 0,
     }
+}
+
+/// Whether the volume the kernel was started from is a live medium: one with the image that
+/// [`load_live_image`] takes into memory.
+fn is_live() -> bool {
+    files::own_volume().is_some_and(|volume| matches!(files::read_beginning(volume, LIVE_IMAGE_PATH, &mut [0; 1]), Ok(Some(_))))
 }
 
 /// Looks for a live image on the volume the kernel was started from and, if

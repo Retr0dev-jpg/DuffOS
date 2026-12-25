@@ -16,13 +16,15 @@ pub const BACK: &str = t!("Back");
 /// Something that can be chosen instead of a start like any other, wherever the choices
 /// are shown.
 ///
-/// Whoever shows them has a list of those that make sense there: without the program for
-/// putting things right there is no use in offering it.
+/// Whoever shows them has a list of those that make sense there: on a live medium there is
+/// nothing to put right.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
     /// Start like any other.
     Start,
     Safe,
+    /// Safe mode with the program that puts things right in place of the desktop.
+    Recovery,
     /// The computer starts again and goes into the settings of its firmware.
     Firmware,
     TurnOff,
@@ -34,6 +36,7 @@ impl Choice {
         match self {
             Choice::Start => t!("Start DuffOS"),
             Choice::Safe => t!("Safe mode"),
+            Choice::Recovery => t!("Recovery"),
             Choice::Firmware => t!("Settings of the computer"),
             Choice::TurnOff => t!("Turn off"),
         }
@@ -43,6 +46,7 @@ impl Choice {
     const fn about(self) -> &'static str {
         match self {
             Choice::Safe => t!("no network, a basic screen, only the programs of the system"),
+            Choice::Recovery => t!("go back to the version before, check the disk, put the settings back"),
             Choice::Firmware => t!("the setup of the firmware"),
             Choice::Start | Choice::TurnOff => "",
         }

@@ -25,7 +25,7 @@ wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: by the boot manager, offers usual safe choices previous firmware, version before {n:old}; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: by the boot manager, offers usual safe recovery choices previous firmware check, version before {n:old}; next usual, on usual, keyboard on Pages" 20
 wait-idle
 shot i3-next-trial-page
 key alt-f4

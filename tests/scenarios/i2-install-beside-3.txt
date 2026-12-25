@@ -10,6 +10,8 @@ wait-serial " > Start DuffOS" 10
 key down
 wait-serial " > Safe mode" 10
 key down
+wait-serial " > Recovery" 10
+key down
 wait-serial " > Another system" 10
 key ret
 wait-serial "Chosen: another system, Windows Boot Manager" 10

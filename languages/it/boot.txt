@@ -6,6 +6,8 @@
 "Start DuffOS" = "Avvia DuffOS"
 "Safe mode" = "Modalità provvisoria"
 "no network, a basic screen, only the programs of the system" = "senza rete, con uno schermo di base e solo i programmi del sistema"
+"Recovery" = "Ripristino"
+"go back to the version before, check the disk, put the settings back" = "versione precedente, controllo del disco, impostazioni iniziali"
 "Start the version before" = "Avvia la versione precedente"
 "Start another version" = "Avvia un'altra versione"
 "Another system" = "Un altro sistema"

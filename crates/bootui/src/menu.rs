@@ -307,7 +307,7 @@ mod tests {
         }
     }
 
-    const ALL: [Choice; 4] = [Choice::Start, Choice::Safe, Choice::Firmware, Choice::TurnOff];
+    const ALL: [Choice; 5] = [Choice::Start, Choice::Safe, Choice::Recovery, Choice::Firmware, Choice::TurnOff];
 
     fn asked(paper: &mut Paper, tag: &str, notice: &str) -> Answer {
         let words = Words::of(tag);
@@ -327,6 +327,7 @@ mod tests {
             "\n DuffOS 0.7.0\n\
              \n > Start DuffOS\
              \n   Safe mode                  no network, a basic screen, only the programs of the system\
+             \n   Recovery                   go back to the version before, check the disk, put the settings back\
              \n   Settings of the computer   the setup of the firmware\
              \n   Turn off\
              \n\n The last 2 starts did not get to the desktop.\
@@ -339,25 +340,27 @@ mod tests {
             "\n DuffOS 0.7.0\n\
              \n   Start DuffOS\
              \n > Safe mode                  no network, a basic screen, only the programs of the system\
+             \n   Recovery                   go back to the version before, check the disk, put the settings back\
              \n   Settings of the computer   the setup of the firmware\
              \n   Turn off\
              \n\n The last 2 starts did not get to the desktop.\
              \n\n Up and Down choose, Enter starts."
         );
-        let looks = |at: usize| paper.seen[at][3..7].iter().map(|(_, look)| *look).collect::<Vec<_>>();
-        assert_eq!(looks(0), [Look::Marked, Look::Plain, Look::Plain, Look::Plain]);
-        assert_eq!(looks(1), [Look::Plain, Look::Marked, Look::Plain, Look::Plain]);
+        let looks = |at: usize| paper.seen[at][3..8].iter().map(|(_, look)| *look).collect::<Vec<_>>();
+        assert_eq!(looks(0), [Look::Marked, Look::Plain, Look::Plain, Look::Plain, Look::Plain]);
+        assert_eq!(looks(1), [Look::Plain, Look::Marked, Look::Plain, Look::Plain, Look::Plain]);
     }
 
     #[test]
     fn on_a_narrow_one_the_marked_entry_says_below_what_it_does() {
-        let mut paper = Paper::new(80, &[Some(Key::Down), Some(Key::Down), Some(Key::Enter)]);
-        assert_eq!(asked(&mut paper, "it", ""), Answer::Chosen(2));
+        let mut paper = Paper::new(80, &[Some(Key::Down), Some(Key::Down), Some(Key::Down), Some(Key::Enter)]);
+        assert_eq!(asked(&mut paper, "it", ""), Answer::Chosen(3));
         assert_eq!(
             paper.shows(0),
             "\n DuffOS 0.7.0\n\
              \n > Avvia DuffOS\
              \n   Modalità provvisoria\
+             \n   Ripristino\
              \n   Impostazioni del computer\
              \n   Spegni\
              \n\n\n\n Su e Giù per scegliere, Invio per avviare.\
@@ -365,16 +368,17 @@ mod tests {
         );
         assert!(paper.shows(1).contains("\n > Modalità provvisoria\n"));
         assert!(paper.shows(1).contains("\n\n   senza rete, con uno schermo di base e solo i programmi del sistema\n"));
-        assert!(paper.shows(2).contains("\n\n   il setup del firmware\n"));
+        assert!(paper.shows(2).contains("\n\n   versione precedente, controllo del disco, impostazioni iniziali\n"));
+        assert!(paper.shows(3).contains("\n\n   il setup del firmware\n"));
     }
 
     #[test]
     fn the_keys_go_round() {
         for (keys, chosen) in [
-            (&[Key::Up][..], 3),
+            (&[Key::Up][..], 4),
             (&[Key::Up, Key::Down], 0),
             (&[Key::Down, Key::Down, Key::Down], 3),
-            (&[Key::Last], 3),
+            (&[Key::Last], 4),
             (&[Key::Last, Key::First], 0),
             (&[Key::Other, Key::Down, Key::Other], 1),
         ] {
@@ -405,6 +409,7 @@ mod tests {
         let entries = [
             Choice::Start.entry(words),
             Choice::Safe.entry(words),
+            Choice::Recovery.entry(words),
             Entry { name: words.say(choices::BEFORE), about: "0.6.0" },
             Entry { name: words.say(choices::OTHERS), about: "Windows Boot Manager, ubuntu" },
             Choice::Firmware.entry(words),
@@ -418,6 +423,7 @@ mod tests {
             "\n DuffOS 0.7.0\n\
              \n   Start DuffOS\
              \n > Safe mode                  no network, a basic screen, only the programs of the system\
+             \n   Recovery                   go back to the version before, check the disk, put the settings back\
              \n   Start the version before   0.6.0\
              \n   Another system             Windows Boot Manager, ubuntu\
              \n   Settings of the computer   the setup of the firmware\

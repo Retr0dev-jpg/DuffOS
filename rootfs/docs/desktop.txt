@@ -363,10 +363,12 @@ Settings
                           in; a click on what the system says then shows
                           what is on it (see shell.txt)
   Start                   what the next start of the computer does, and
-                          only that one: safe mode, the choices, the
-                          version before, or the computer's own settings.
+                          only that one: safe mode, Recovery, the
+                          choices, the version before, a check of the
+                          disk, or the computer's own settings.
                           The list has what this computer can do; the
-                          command "reboot" does the same (see shell.txt)
+                          command "reboot" does the same (see shell.txt
+                          and install.txt)
   Users                   who uses the computer: see "Users" below
 
   What is set here is kept in the registry, under "system/"; the command

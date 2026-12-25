@@ -6,17 +6,14 @@ option media target
 option target-disk 600 setup
 option features test-mirror,start-windows
 wait-serial "Starting DuffOS {n} (duffos manager root=" 60
-wait-serial "[ INFO ] What the next start does: it can be asked for safe, choices, previous, firmware" 60
+wait-serial "[ INFO ] What the next start does: it can be asked for safe, recovery, choices, previous, firmware, check" 60
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
-line "reboot recovery"
-wait-serial "shell| reboot: this computer does not offer it (the program for putting things right is not a part of DuffOS yet)" 20
-wait-serial "shell? /> " 20
 line "reboot previous"
 wait-serial "shell| reboot: this computer does not offer it (there is no version before this one that can be started)" 20
 wait-serial "shell? /> " 20
 line "reboot tomorrow"
-wait-serial "shell| reboot: unexpected argument \"tomorrow\" (usage: reboot [safe|choices|previous|firmware])" 20
+wait-serial "shell| reboot: unexpected argument \"tomorrow\" (usage: reboot [safe|recovery|check|choices|previous|firmware])" 20
 wait-serial "shell? /> " 20
 line "help reboot"
 wait-serial "shell|   firmware" 20
@@ -44,7 +41,7 @@ wait-log "explorer| /Home: 3 items" 20
 wait-serial "[  OK  ] This start counts as good (" 40
 # A wish that is for later than now waits for the next start, however long that takes.
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: by the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 20
 key tab
 key down
 key ret

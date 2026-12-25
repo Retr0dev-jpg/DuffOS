@@ -156,10 +156,6 @@ pub enum WhyNot {
     /// There is no version before this one, or none that can be started.
     NoVersion,
     NoSettings,
-    /// The program for putting things right does not exist yet.
-    NoRecovery,
-    /// The kernel only looks for damage where the volume says that something was cut off.
-    NoCheck,
 }
 
 impl Say for WhyNot {
@@ -172,8 +168,6 @@ impl Say for WhyNot {
             }
             WhyNot::NoVersion => say!(to, "there is no version before this one that can be started"),
             WhyNot::NoSettings => say!(to, "the firmware of this computer cannot be asked to show its settings"),
-            WhyNot::NoRecovery => say!(to, "the program for putting things right is not a part of DuffOS yet"),
-            WhyNot::NoCheck => say!(to, "DuffOS does not check a volume yet that is in order by its own account"),
         }
     }
 }
@@ -191,12 +185,8 @@ impl Ways {
     pub fn check(&self, next: NextStart) -> Result<(), WhyNot> {
         match next {
             NextStart::Firmware => return if self.settings { Ok(()) } else { Err(WhyNot::NoSettings) },
-            // Every part of the way knows these two, up to what the kernel is told. What
-            // it would do then is missing.
-            NextStart::Recovery => return Err(WhyNot::NoRecovery),
-            NextStart::Check => return Err(WhyNot::NoCheck),
             NextStart::Previous if !self.manager => return Err(WhyNot::NoManager),
-            NextStart::Safe | NextStart::Choices | NextStart::Previous => {}
+            NextStart::Safe | NextStart::Recovery | NextStart::Choices | NextStart::Previous | NextStart::Check => {}
         }
         if self.live {
             Err(WhyNot::Live)
@@ -291,11 +281,11 @@ mod tests {
 
     #[test]
     fn what_there_is_hangs_on_who_would_do_it() {
-        assert_eq!(offers(INSTALLED, true), ["safe", "choices", "previous", "firmware"]);
-        assert_eq!(offers(INSTALLED, false), ["safe", "choices", "firmware"]);
-        assert_eq!(offers(Ways { settings: false, ..INSTALLED }, true), ["safe", "choices", "previous"]);
+        assert_eq!(offers(INSTALLED, true), ["safe", "recovery", "choices", "previous", "firmware", "check"]);
+        assert_eq!(offers(INSTALLED, false), ["safe", "recovery", "choices", "firmware", "check"]);
+        assert_eq!(offers(Ways { settings: false, ..INSTALLED }, true), ["safe", "recovery", "choices", "previous", "check"]);
         // One kernel has no other version, whoever says so.
-        assert_eq!(offers(IMAGE, true), ["safe", "choices", "firmware"]);
+        assert_eq!(offers(IMAGE, true), ["safe", "recovery", "choices", "firmware", "check"]);
         assert_eq!(offers(Ways { live: true, ..IMAGE }, false), ["firmware"]);
         assert_eq!(offers(Ways { partition: false, ..INSTALLED }, true), ["firmware"]);
         assert_eq!(offers(Ways { live: true, partition: false, settings: false, manager: false }, false), [""; 0]);
@@ -321,8 +311,16 @@ mod tests {
                 NextStart::Firmware,
                 "the firmware of this computer cannot be asked to show its settings",
             ),
-            (INSTALLED, NextStart::Recovery, "the program for putting things right is not a part of DuffOS yet"),
-            (INSTALLED, NextStart::Check, "DuffOS does not check a volume yet that is in order by its own account"),
+            (
+                live,
+                NextStart::Recovery,
+                "a system that was started from a live medium keeps nothing for the next start",
+            ),
+            (
+                Ways { partition: false, ..IMAGE },
+                NextStart::Check,
+                "the partition the system was started from is on none of the disks",
+            ),
         ] {
             assert_eq!(ways.check(next).unwrap_err().to_string(), why);
         }

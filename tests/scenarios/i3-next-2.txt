@@ -24,7 +24,7 @@ wait-serial "shell? /> " 180
 wait-log "explorer| /Home: 3 items" 20
 wait-serial "[  OK  ] This start counts as good (" 40
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: by the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: by the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 20
 key tab
 key down
 key ret

@@ -746,10 +746,25 @@ pub fn open_backdrop(mut program: Identity) -> Result<Arc<Window>, WindowError> 
     Ok(window)
 }
 
+/// Starts what is there before the user opens anything: the icons of the desktop, or, in a
+/// start for putting things right, Recovery alone. The icons come once that is closed
+/// ([`run`]): the system goes on in safe mode then.
+pub fn start_first() {
+    if !boot::recovery() {
+        start_backdrop();
+        return;
+    }
+    log_info!("Recovery is opened in place of the icons of the desktop");
+    if launch_own(programs::RECOVERY, None).is_err() {
+        // The log says why. The icons and the Menu are better than nothing.
+        start_backdrop();
+    }
+}
+
 /// Starts the Desktop: the program of the system that draws the icons on
 /// the background of the screen. What goes wrong is in the log, and in a
 /// notice: a desktop without icons does not explain itself.
-pub fn start_backdrop() -> bool {
+fn start_backdrop() -> bool {
     let result = match own(programs::DESKTOP) {
         Some(program) => {
             // In the log it has the name of what it does: "desktop" alone
@@ -947,12 +962,22 @@ pub fn reap() {
         // The program has returned from its function, or left for good;
         // its task is over in a moment.
         let backdrop = program.is_backdrop();
+        let was_recovery = boot::recovery() && own(programs::RECOVERY).is_some_and(|own| own.file == program.identity.file);
         clean_up(program, 1000);
         // The icons of the desktop are not to go because their program did.
         if backdrop && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() {
             restart_backdrop();
         }
+        if was_recovery && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() && !has_backdrop() {
+            log_info!("Recovery was closed, and the system goes on in safe mode");
+            start_backdrop();
+        }
     }
+}
+
+/// Whether the icons of the desktop are there, or are about to be.
+fn has_backdrop() -> bool {
+    PROGRAMS.lock().iter().any(Program::is_backdrop)
 }
 
 /// The programs with a window that run, in the order they were started in,

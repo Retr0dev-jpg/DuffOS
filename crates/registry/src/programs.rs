@@ -52,6 +52,7 @@ pub const MESSAGE: &str = "message";
 pub const ARCHIVE: &str = "archive";
 pub const PICTURES: &str = "pictures";
 pub const PDF: &str = "pdf";
+pub const RECOVERY: &str = "recovery";
 
 /// The picture of Programs and Updates, and that of the files it opens: something that
 /// comes down onto the disk.
@@ -236,6 +237,17 @@ pub const SYSTEM: [OfTheSystem; 17] = [
         tool: false,
         menu: false,
     },
+    // Not in the Menu: it is for a computer that does not start any more, and a start for
+    // recovery opens it by itself.
+    OfTheSystem {
+        id: RECOVERY,
+        file: "/System/Apps/recovery.app",
+        name: "Recovery",
+        icon: "#B23A34 block 21 5 22 14 6; #D9534F block 5 12 54 44 8; #FFFFFF block 27 21 10 26 2, block 19 29 26 10 2",
+        single: true,
+        tool: true,
+        menu: false,
+    },
 ];
 
 /// The program of the system with this id, if it is one.
@@ -360,7 +372,8 @@ mod tests {
                 "message",
                 "archive",
                 "pictures",
-                "pdf"
+                "pdf",
+                "recovery",
             ]
         );
         assert!(
@@ -419,6 +432,7 @@ mod tests {
                 "archive",
                 "pictures",
                 "pdf",
+                "recovery",
                 "clock",
                 "peek"
             ]
@@ -457,7 +471,8 @@ mod tests {
                 "message",
                 "archive",
                 "pictures",
-                "pdf"
+                "pdf",
+                "recovery",
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -499,6 +514,7 @@ mod tests {
                 "archive",
                 "pictures",
                 "pdf",
+                "recovery",
                 "fine"
             ]
         );

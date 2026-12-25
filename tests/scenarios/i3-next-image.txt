@@ -3,7 +3,7 @@
 # it does it. What one kernel cannot do is said in one sentence. A restart that is called
 # off takes the wish back, and so the start after it is like any other.
 option features test-mirror,start-windows
-wait-serial "[ INFO ] What the next start does: it can be asked for safe, choices, firmware" 120
+wait-serial "[ INFO ] What the next start does: it can be asked for safe, recovery, choices, firmware, check" 120
 wait-serial "shell? /> " 60
 wait-log "explorer| /Home: 3 items" 20
 line "reboot previous"

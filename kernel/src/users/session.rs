@@ -143,7 +143,7 @@ fn enter(number: u16) -> bool {
     };
     log_ok!("Signed in {} ({kind}; home {})", user.name, home_of(&user.folder));
     if is_running {
-        apps::start_backdrop();
+        apps::start_first();
     }
     true
 }

@@ -134,6 +134,9 @@ impl AtStart {
     fn choose(is_somebody_in: bool) -> AtStart {
         if !is_somebody_in {
             AtStart::Nothing
+        } else if boot::recovery() && fs::is_mounted() {
+            // Recovery is alone on the screen, in place of the icons.
+            AtStart::Nothing
         } else if cfg!(feature = "start-windows") {
             AtStart::TwoWindows
         } else if fs::is_mounted() {
@@ -232,6 +235,7 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
         AtStart::Nothing if question.is_some() => {
             log_info!("Nobody is signed in yet; no program is started before");
         }
+        AtStart::Nothing if boot::recovery() => {}
         AtStart::Nothing => {
             log_info!("No program is opened at the start; the Menu and the icons of the desktop open them");
         }
@@ -298,7 +302,7 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
                 if !fs::is_mounted() {
                     log_info!("There is no volume to start the Desktop from; the desktop has no icons");
                 } else if users::programs_may_run() {
-                    apps::start_backdrop();
+                    apps::start_first();
                 }
                 if boot::safe_mode() {
                     log_info!("The look that was chosen in Settings is not used (safe mode)");

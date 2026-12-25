@@ -51,6 +51,8 @@ More to read, in the folder "docs":
   notepad.txt    the text editor
   explorer.txt   the File Explorer
   shell.txt      the commands of the Command Prompt
+  install.txt    DuffOS on a disk of its own or beside another system, and
+                 what to do when it does not start
   archive.txt    looking into archives, unpacking and making them
   pictures.txt   looking at pictures
   pdf.txt        reading PDF documents

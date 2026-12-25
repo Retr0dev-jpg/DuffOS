@@ -7,6 +7,7 @@ wait-serial "DuffOS starts by itself in 28 seconds." 20
 expect-serial "DuffOS 0.6.0"
 expect-serial " > Start DuffOS"
 expect-serial "   Safe mode"
+expect-serial "   Recovery"
 expect-serial "   Settings of the computer"
 expect-serial "   Turn off"
 expect-serial "Up and Down choose, Enter starts."

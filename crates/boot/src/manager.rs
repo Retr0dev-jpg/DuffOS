@@ -106,6 +106,8 @@ pub enum Row {
     /// A start like any other.
     Start,
     Safe,
+    /// Safe mode with the program that puts things right.
+    Recovery,
     /// The version that was used before this one.
     Before(String),
     /// Another version, where nobody knows which one is the right one.
@@ -127,6 +129,7 @@ impl fmt::Display for Row {
         match self {
             Row::Start => f.write_str("start DuffOS"),
             Row::Safe => f.write_str("safe mode"),
+            Row::Recovery => f.write_str("recovery"),
             Row::Before(version) => write!(f, "the version before, {version}"),
             Row::Version(version) => write!(f, "version {version}"),
             Row::Others(names) if names.len() == 1 => write!(f, "another system, {}", names[0]),
@@ -410,7 +413,8 @@ impl Manager {
         for (choice, version) in &offers {
             let row = match choice {
                 Choice::Normal => Row::Start,
-                Choice::Safe | Choice::Recovery => Row::Safe,
+                Choice::Safe => Row::Safe,
+                Choice::Recovery => Row::Recovery,
                 Choice::Version(_) if record.version_before(&self.kernels) == Some(version) => Row::Before(version.clone()),
                 Choice::Version(_) => Row::Version(version.clone()),
             };
@@ -437,8 +441,6 @@ impl Manager {
             AskWhy::CannotStart(version) => Some(Notice::CannotStart(version.clone())),
             AskWhy::Key | AskWhy::AskedBefore | AskWhy::Always => None,
         });
-        // Whoever wants to put things right gets there by safe mode.
-        let marked = if *marked == Choice::Recovery { &Choice::Safe } else { marked };
         let mut marked = rows.iter().position(|(_, choice)| choice.as_ref() == Some(marked)).unwrap_or(0);
         // Without a version nothing starts by itself.
         let mut seconds = (!offers.is_empty()).then_some(seconds);
@@ -482,14 +484,13 @@ impl Manager {
         }
     }
 
-    /// What the record offers, as far as it is shown. The program for putting
-    /// things right is not a part of the system yet, and safe mode is there.
+    /// What the record offers, as far as it is shown.
     fn offers(&self, record: &Record) -> Vec<(Choice, String)> {
         let mut versions = 0;
         let mut offers = record.offers(&self.kernels);
         offers.retain(|(choice, _)| {
             versions += usize::from(matches!(choice, Choice::Version(_)));
-            *choice != Choice::Recovery && versions <= MOST_VERSIONS
+            versions <= MOST_VERSIONS
         });
         offers
     }

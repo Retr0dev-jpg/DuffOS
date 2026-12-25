@@ -90,6 +90,9 @@ pub fn take_over_from_firmware() -> Handoff {
     if said.wish.safe {
         log_info!("This start is one in safe mode: only what is needed to put something right");
     }
+    if said.wish.recovery {
+        log_info!("This start is one for recovery: Recovery is started in place of the icons on the desktop");
+    }
     match boot::init_graphics(chosen) {
         Ok(report) => {
             let fb = report.framebuffer;

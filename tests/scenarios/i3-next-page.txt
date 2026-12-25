@@ -7,10 +7,10 @@ wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
 line "/System/Apps/settings.app start"
 wait-serial "Started settings (window 3, opening" 20
-wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 10
+wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 10
 wait-idle
 shot i3-next-page-1
-mouse-to 400 281
+mouse-to 400 307
 mouse-click
 wait-serial "; next choices, on choices, keyboard on Next" 20
 mouse-to 400 255
@@ -26,7 +26,7 @@ wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 line "/System/Apps/settings.app start"
-wait-serial "settings| Start: without the boot manager, offers usual safe choices firmware; next usual, on usual, keyboard on Pages" 20
+wait-serial "settings| Start: without the boot manager, offers usual safe recovery choices firmware check; next usual, on usual, keyboard on Pages" 20
 wait-idle
 shot i3-next-page-3-in-safe-mode
 key alt-f4

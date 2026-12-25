@@ -49,14 +49,16 @@ pub fn ask(said: &mut Answers, language: Language) {
     let reason = if is_pressed { "F8 was pressed" } else { "the kernel was told to" };
     log_info!("Showing the choices of this start ({reason})");
 
-    // The settings of the computer are left out where there is no way to them.
-    let choices: &[Choice] = if said.has_settings {
-        &[Choice::Start, Choice::Safe, Choice::Firmware, Choice::TurnOff]
-    } else {
-        &[Choice::Start, Choice::Safe, Choice::TurnOff]
+    // The settings of the computer are left out where there is no way to them, and recovery
+    // on a live medium: nothing of what it puts right is kept there.
+    let choices: &[Choice] = match (super::is_live(), said.has_settings) {
+        (false, true) => &[Choice::Start, Choice::Safe, Choice::Recovery, Choice::Firmware, Choice::TurnOff],
+        (false, false) => &[Choice::Start, Choice::Safe, Choice::Recovery, Choice::TurnOff],
+        (true, true) => &[Choice::Start, Choice::Safe, Choice::Firmware, Choice::TurnOff],
+        (true, false) => &[Choice::Start, Choice::Safe, Choice::TurnOff],
     };
     let words = Words::of(language.tag());
-    let mut entries = [Choice::Start.entry(words); 4];
+    let mut entries = [Choice::Start.entry(words); 5];
     for (entry, choice) in entries.iter_mut().zip(choices) {
         *entry = choice.entry(words);
     }
@@ -79,6 +81,7 @@ pub fn ask(said: &mut Answers, language: Language) {
         said.wish = match choices[index] {
             Choice::Start => Wish::default(),
             Choice::Safe => Wish { safe: true, ..Wish::default() },
+            Choice::Recovery => Wish { safe: true, recovery: true, ..Wish::default() },
             Choice::Firmware => {
                 let status = open_settings();
                 log_warn!("Settings of the computer — the firmware does not take the wish to show them ({status:?})");
