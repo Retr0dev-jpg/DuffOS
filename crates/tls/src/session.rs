@@ -18,6 +18,18 @@ const RECORD_BYTES: usize = 16 * 1024;
 /// An encrypted connection to a server that has shown who it is. The
 /// connection under it belongs to whoever has made it, and every call is
 /// handed it.
+///
+/// It can be handed to another thread, but only one at a time can use it:
+///
+/// ```
+/// fn can_be_handed_over<T: Send>() {}
+/// can_be_handed_over::<duffos_tls::Session>();
+/// ```
+///
+/// ```compile_fail,E0277
+/// fn can_be_shared<T: Sync>() {}
+/// can_be_shared::<duffos_tls::Session>();
+/// ```
 pub struct Session {
     channel: Channel,
     /// What has just come from the server.

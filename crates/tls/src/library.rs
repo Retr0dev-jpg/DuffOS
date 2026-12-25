@@ -9,6 +9,8 @@
 
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
+use core::marker::PhantomData;
 
 use duffos_abi::library::tls;
 use duffos_abi::{TlsTable, TlsTrouble};
@@ -71,7 +73,7 @@ impl Trust {
     pub(crate) fn open(&self, host: &str, utc: Seconds) -> Channel {
         // SAFETY: the list is there until this value goes, and the name is a buffer.
         let session = unsafe { (self.library.0.open)(self.list, host.as_ptr(), host.len() as u64, utc) };
-        Channel { library: self.library, session, host: host.into() }
+        Channel { library: self.library, session, host: host.into(), one_at_a_time: PhantomData }
     }
 }
 
@@ -112,10 +114,13 @@ pub(crate) struct Channel {
     session: u64,
     /// The server that was called, as it was typed.
     host: String,
+    /// Another thread may get it, but no two may look at it at once, not even to ask how it stands: the
+    /// table wants one at a time. A number does not say that to the compiler, and this does.
+    one_at_a_time: PhantomData<Cell<()>>,
 }
 
 // In all of these the connection is there until this value goes, only one thread uses it, because it
-// cannot be copied, and what is handed over are buffers.
+// can neither be copied nor be shared with another one, and what is handed over are buffers.
 impl Channel {
     pub(crate) fn state(&self) -> Stands {
         // SAFETY: see above.

@@ -16,6 +16,16 @@ use crate::library::{Library, Stands};
 use crate::provider::Random;
 use crate::trust::Trusted;
 
+/// Whoever calls has only numbers, by which the compiler does not see what may go to another
+/// thread. So this looks here: a connection can be handed to one, and a list can also be
+/// used by several at once, for `open` only reads it.
+const _: () = {
+    const fn can_be_handed_over<T: Send>() {}
+    const fn can_be_shared<T: Send + Sync>() {}
+    can_be_handed_over::<Engine>();
+    can_be_shared::<Arc<Trusted>>();
+};
+
 /// The version of the table that this crate fills.
 pub const INTERFACE: u32 = 1;
 
