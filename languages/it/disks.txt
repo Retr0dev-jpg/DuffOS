@@ -1,0 +1,65 @@
+# Italian: what is said when a disk is divided, a volume is made, or an image goes to a
+# disk or comes from one. The words belong to `duffos_disks`; those of the window are with
+# the program. What is on a disk is in setup.txt, which Disks reads as well.
+
+# --- Why something cannot be done -------------------------------------------------
+
+"{why} Only a new partition table can be made on it." = "{why} Vi si può creare solo una nuova tabella delle partizioni."
+"The partition is not there any more." = "La partizione non c'è più."
+"The computer or another system can start from this partition. It is not formatted, only deleted." = "Il computer o un altro sistema può avviarsi da questa partizione. Non si può formattare, solo eliminare."
+"This partition belongs to another system. It is not formatted, only deleted." = "Questa partizione è di un altro sistema. Non si può formattare, solo eliminare."
+"{format} needs {needed} on this disk." = "Su questo disco {format} ha bisogno di {needed}."
+"{format} cannot be as large as that. Take the other format." = "{format} non può essere così grande. Scegli l'altro formato."
+"With FAT32 a name has at most 11 letters without accents, digits, blanks, - and _" = "Con FAT32 un nome ha al massimo 11 lettere senza accenti, cifre, spazi, - e _"
+"A name has at most 64 letters, and none of  \\ / : * ? \" < > |" = "Un nome ha al massimo 64 lettere, e nessuno di questi segni:  \\ / : * ? \" < > |"
+"The image has {image}, and the disk only {disk}." = "L'immagine è di {image}, e il disco solo di {disk}."
+"There is nothing in this file." = "In questo file non c'è niente."
+"This file is packed. Unpack it first, and write what was in it." = "Questo file è compresso. Prima estrailo, poi scrivi quello che conteneva."
+"The file cannot be read: {error}." = "Il file non si può leggere: {error}."
+
+# --- What is asked ----------------------------------------------------------------
+# The word that is typed before a whole disk is erased. Something nobody types by mistake.
+
+"erase" = "cancella"
+# Behind the number of a partition: its name and its size, or what it is.
+"{number} {what}" = "{number} {what}"
+"\"{name}\" ({size})" = "\"{name}\" ({size})"
+"({what}, {size})" = "({what}, {size})"
+"Format partition {partition} of {disk}? Everything on it is lost." = "Formattare la partizione {partition} di {disk}? Tutto quello che contiene va perso."
+"Delete partition {partition} of {disk}? Everything on it is lost." = "Eliminare la partizione {partition} di {disk}? Tutto quello che contiene va perso."
+"Make a new partition table on {disk}? {losses}" = "Creare una nuova tabella delle partizioni su {disk}? {losses}"
+"Write {file} ({size}) to {disk}? {losses}" = "Scrivere {file} ({size}) su {disk}? {losses}"
+"Everything on it is lost: {losses}." = "Tutto quello che contiene va perso: {losses}."
+
+# --- What has to be known besides -------------------------------------------------
+
+"What starts from this disk starts from this partition: without it none of the systems on it does." = "Quello che si avvia da questo disco si avvia da questa partizione: senza, nessuno dei suoi sistemi si avvia più."
+"The DuffOS on it does not start any more." = "Il DuffOS che contiene non si avvia più."
+"Windows made it for itself, and may not start any more without it." = "Windows l'ha creata per sé, e senza potrebbe non avviarsi più."
+"Linux can use it together with others (RAID or LVM). What is on those can be lost as well." = "Linux può usarla insieme ad altre (RAID o LVM). Può andare perso anche quello che c'è su quelle."
+"The image was made for a disk with sectors of {theirs} bytes, and this one has sectors of {ours}. Computers may not find anything on it." = "L'immagine è fatta per un disco con settori di {theirs} byte, e questo ha settori di {ours}. I computer potrebbero non trovarci niente."
+"It is the image of a CD. Many computers do not start from it on a disk." = "È l'immagine di un CD. Da un disco molti computer non la avviano."
+"DuffOS does not know what is in this file. It may not be the image of a disk." = "DuffOS non sa che cosa contiene questo file. Potrebbe non essere l'immagine di un disco."
+
+# --- While it is done -------------------------------------------------------------
+
+"Making the volume" = "Creazione del volume"
+"Writing the image" = "Scrittura dell'immagine"
+"Comparing the disk with the image" = "Confronto del disco con l'immagine"
+"Finishing the disk" = "Completamento del disco"
+"Reading the disk" = "Lettura del disco"
+
+# --- When something goes wrong ----------------------------------------------------
+
+"The disk has changed since you were asked." = "Il disco è cambiato da quando ti è stato chiesto."
+"The disk gives back something else than was written to sector {sector}." = "Il disco restituisce qualcosa di diverso da quello che è stato scritto nel settore {sector}."
+"There is not enough memory for it." = "Non c'è abbastanza memoria per farlo."
+"The new volume cannot be used: {error}." = "Il nuovo volume non si può usare: {error}."
+"The file with the image cannot be read: {error}." = "Il file dell'immagine non si può leggere: {error}."
+"The file for the image cannot be written: {error}." = "Il file per l'immagine non si può scrivere: {error}."
+"It was stopped." = "È stato interrotto."
+"What was on the partition is gone, and it has no new volume yet. Format it again. The other partitions are as they were." = "Quello che era sulla partizione è andato perso, e non ha ancora un nuovo volume. Formattala di nuovo. Le altre partizioni sono come prima."
+"The partition has its new volume, with nothing on it. The partition table may still have the old name for it. The other partitions are as they were." = "La partizione ha il suo nuovo volume, vuoto. La tabella delle partizioni potrebbe avere ancora il vecchio nome. Le altre partizioni sono come prima."
+"The disk has the partition table from before or the new one. What is in the other partitions was not touched." = "Il disco ha la tabella delle partizioni di prima o quella nuova. Quello che è nelle altre partizioni non è stato toccato."
+"What was on the disk is gone, and it has no partition table. Make a new one." = "Quello che era sul disco è andato perso, e non c'è una tabella delle partizioni. Creane una nuova."
+"What was on the disk is gone, and only a part of the image is on it. Nothing starts from it. Write the image once more, or make a new partition table." = "Quello che era sul disco è andato perso, e c'è solo una parte dell'immagine. Da lì non si avvia niente. Scrivi di nuovo l'immagine, oppure crea una nuova tabella delle partizioni."

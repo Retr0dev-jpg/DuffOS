@@ -46,7 +46,7 @@ pub const BOOT: &str = "boot";
 /// Programs that have texts of another one to show, because both are made of the same
 /// parts, each with the id of the other. What only two of them say need not be read by
 /// everybody.
-const SHARED: [(&str, &str); 1] = [("recovery", "setup")];
+const SHARED: [(&str, &str); 2] = [("recovery", "setup"), ("disks", "setup")];
 
 /// The program whose texts the one with this id reads as well, before its own.
 pub fn shared(id: &str) -> Option<&'static str> {

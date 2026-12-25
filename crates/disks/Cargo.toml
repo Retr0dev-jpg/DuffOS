@@ -1,0 +1,23 @@
+[package]
+name = "duffos-disks"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Dividing disks, making volumes on them, and bringing images to disks and back: what would be done, in words, and doing exactly that."
+
+[dependencies]
+# Partition tables, and the making of volumes.
+duffos-fs = { path = "../fs" }
+# What is on a disk, whose it is, and what nothing is written to.
+duffos-setup = { path = "../setup" }
+# The words of the questions and of the errors.
+duffos-lang = { path = "../lang" }
+
+[dev-dependencies]
+# The disks of the tests are those that the installation is tried on: divided as other
+# systems do it, and with everything they are told written down. This is what they are
+# made with.
+duffos-boot = { path = "../boot" }
+duffos-pack = { path = "../pack", features = ["sign"] }
+duffos-registry = { path = "../registry" }
+fatfs = "0.3"
