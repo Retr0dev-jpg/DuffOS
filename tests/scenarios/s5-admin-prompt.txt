@@ -1,0 +1,154 @@
+# What is for the whole computer, at the Command Prompt of somebody who is no administrator:
+# taking a program off, and a new version of the system. Each asks for an administrator by
+# itself, without the command "admin", says what it is for, and changes nothing if he does not
+# allow it. Who has made the file of an update can be said to everybody. Everything behind
+# that, the partition the computer starts from and the folder of the versions, is only looked at
+# when he has allowed it, and his yes holds for the whole update. The file is in the home folder
+# of Bruno, and the log, which everybody can read, does not say what it is called. The next start
+# is that of the new version, with the same users, and what Bruno has written is there.
+option media target
+option target-disk 700 setup
+option update-file test-maker /samples/next.dsu test-mirror,crash-test
+option update-file eve /samples/eve.dsu test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/installer.app /samples/clock-2.1.0.duff"
+wait-serial "installer| asks: Install Clock 2.1.0?" 30
+wait-idle
+key ret
+wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
+wait-serial "installer| says: Clock 2.1.0 is installed. " 20
+key ret
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "shell? /> " 20
+line "crash users create standard Bruno"
+wait-serial "guard| administrator: Command Prompt (Create the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+sleep 1500
+key ret
+key ret
+wait-serial "[  OK  ] Created the user Bruno (standard user)" 30
+wait-serial "shell? /> " 20
+line "crash users sign out"
+wait-serial "guard| sign in: Anna, field empty" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo bruno was here > /Home/Documents/letter.txt; cp /samples/next.dsu /Home/quince.dsu"
+wait-serial "shell? /> " 120
+
+type "uninstall clock"
+key ret
+wait-serial "uninstall: take Clock 2.1.0 off the system, with all it has kept? (y/n)" 10
+type "y"
+key ret
+wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.1.0), Anna, field empty" 20
+wait-idle
+shot s5-admin-prompt-01-uninstall
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "shell| uninstall: clock: no administrator has allowed it" 20
+wait-serial "shell? /> " 20
+line "uninstall -f clock"
+wait-serial "guard| administrator: Command Prompt (Uninstall Clock 2.1.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Command Prompt has administrator rights (allowed by Anna: Uninstall Clock 2.1.0)" 30
+wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 30
+wait-serial "shell? /> " 20
+
+# Nobody has to be asked for what is not taken anyway.
+line "/System/Apps/update.app /samples/eve.dsu"
+wait-serial "shell| /samples/eve.dsu cannot be taken: it was signed by somebody unknown (dbc2 9825 1c51 321b), and an update is only taken from the makers of DuffOS." 60
+wait-log "[ WARN ] Update — a file of a user was not taken: it was signed by somebody unknown" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app /Home/quinces.dsu"
+wait-serial "shell| /Home/quinces.dsu cannot be taken: /Home/quinces.dsu cannot be read: no such file or folder." 20
+wait-log "[ WARN ] Update — a file of a user was not taken: it cannot be read: no such file or folder" 10
+wait-serial "shell? /> " 20
+reject-serial "guard| administrator: Update"
+
+line "/System/Apps/update.app /Home/quince.dsu"
+wait-serial "guard| administrator: Update (Update to DuffOS {n:new}), Anna, field empty" 60
+wait-idle
+shot s5-admin-prompt-02-update
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "shell| No administrator has allowed it." 20
+wait-serial "shell? /> " 20
+line "ls /System/Versions | wc -l"
+wait-serial "shell| 1" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app /Home/quince.dsu"
+wait-serial "guard| administrator: Update (Update to DuffOS {n:new}), Anna, field empty" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Update has administrator rights (allowed by Anna: Update to DuffOS {n:new})" 30
+wait-serial "shell| DuffOS {n:new} of 20" 60
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "shell| DuffOS {n:new} is ready. It is used from the next start." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s5-admin-prompt-03-ready
+line "dmesg | grep -ci quince"
+wait-serial "shell| 0" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cat /System/Apps/version.txt /Home/Documents/letter.txt"
+wait-serial "shell| {n:new}" 20
+wait-serial "shell| bruno was here" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"
+host-file "/Users/bruno/Documents/letter.txt" "bruno was here"
+host-missing "/System/Versions/{n:new}.new"
+host-missing "/Apps/Clock"

@@ -108,7 +108,7 @@ wait-serial "shell? /> " 20
 line "/tmp/off.sh -f clock"
 wait-serial "shell| it ends with 0" 30
 wait-log "[  OK  ] Uninstalled Clock 2.1.0 (/Apps/Clock)" 10
-wait-log "[  OK  ] Took Clock off the desktop (Clock.link)" 10
+wait-log "[  OK  ] Took Clock off the desktop (1 shortcut)" 10
 wait-serial "shell? /> " 20
 
 # Curves is still there. It goes by its name, after a "y".

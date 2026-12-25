@@ -1,0 +1,39 @@
+# An update from a file, on a computer with Secure Boot. Two signatures have nothing to do with
+# each other: that of the file, which says who has made the version, and those of its kernel and
+# its boot manager, which the firmware asks for. Both programs come out of the file as they were
+# signed, and the certificate with them: the firmware starts the new version, its boot manager
+# takes the place of the one before, and starts it once more.
+option secure-boot
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 240
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "shell? /> " 20
+line "ls /System/Versions/{n:new}"
+wait-serial "duffos.cer" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 240
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "[  OK  ] Put the boot manager of version {n:new} in its place (disk 0, partition 1)" 20
+line "reboot"
+wait-serial "DuffOS boot manager {n:new}" 240
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "The firmware refused"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/duffos.cer" "DuffOS TEST KEY, everybody has it"

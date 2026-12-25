@@ -18,10 +18,10 @@
 //!                               scenario is skipped
 //! option signature <whose>      who has signed the kernel and the boot manager that this
 //!                               scenario puts on a disk, those of `option boot-files`
-//!                               among them: none, for nobody; test, whom the firmware of
-//!                               option secure-boot knows; another, whom it does not
-//!                               know; damaged, for test and one byte that has changed
-//!                               since
+//!                               and `option update-file` among them: none, for nobody;
+//!                               test, whom the firmware of option secure-boot knows;
+//!                               another, whom it does not know; damaged, for test and one
+//!                               byte that has changed since
 //! option boot-options <words>   what a person has told the kernel, in the file
 //!                               \DUFFOS\OPTIONS.TXT on the volume the firmware starts
 //!                               from. It is on the disk image, in the ISO image and on

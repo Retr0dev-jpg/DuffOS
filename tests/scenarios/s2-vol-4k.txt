@@ -24,7 +24,7 @@ line "cp -r /docs /Volumes/LARGE; mv /Volumes/LARGE/docs /Volumes/Data; cp -r /V
 wait-serial "shell? /> " 90
 line "ls /Volumes/LARGE/docs; ls /Volumes/Data/docs | wc -l; cat /Volumes/All/docs/shell.txt | head -n 1"
 wait-serial "shell| ls: /Volumes/LARGE/docs: no such file or folder" 20
-wait-serial "shell| 11" 20
+wait-serial "shell| 12" 20
 wait-serial "shell| Command Prompt" 20
 wait-serial "shell? /> " 20
 line "check LARGE; check Data; check All"
