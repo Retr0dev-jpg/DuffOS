@@ -292,6 +292,13 @@ fn only_a_later_version_is_taken_and_only_by_one_that_can() {
     for (version, from) in [("0.7.0.1", "0.7.0"), ("0.10.0", "0.6.0"), ("1.0.0-rc1", "0.7")] {
         assert!(checked(&mut volume(), &with(version, from)).is_ok(), "{version} from {from}");
     }
+    // Two names that are one on the volume are one version, whichever would be the later.
+    for (version, runs) in [("0.8.0-rc1", "0.8.0-RC1"), ("0.8.0-RC1", "0.8.0-rc1")] {
+        let update = with(version, "0.7.0");
+        let (mut fake, keys) = (volume(), Keyring::of_the_system(true));
+        let refusal = Updater::new(&mut fake, runs).check(&keys, update.len() as u64, from_memory(&update)).unwrap_err();
+        assert_eq!(refusal, Refusal::Same(version.into()));
+    }
 }
 
 #[test]
@@ -397,6 +404,24 @@ fn the_power_goes_at_every_step() {
             assert!(is_whole(&fake, &when), "{when}");
         }
         assert!(nothing > 30 && whole >= 2, "{name}: {nothing} times nothing, {whole} times whole");
+    }
+}
+
+/// A disk may bring to the medium in another order what it was told. So it is waited for
+/// before anything gets a name, and before a name goes to something else.
+#[test]
+fn nothing_gets_its_name_before_the_disk_has_what_lies_in_it() {
+    for (name, mut fake) in volumes() {
+        let before = fake.changes;
+        take(&mut fake, &update()).unwrap();
+        let made = &fake.made[before..];
+        let written = made.iter().rposition(|change| change.starts_with("write ")).unwrap();
+        let named = made.iter().position(|change| *change == format!("rename {NEW}{UNFINISHED}")).unwrap();
+        assert_eq!(made[written + 1], "sync", "{name}");
+        assert_eq!((made[named - 1].as_str(), made[named + 1].as_str()), ("sync", "sync"), "{name}");
+        let aside = made.iter().position(|change| *change == format!("rename {NEW}"));
+        assert_eq!(aside, (name == "damaged").then(|| named - 2), "{name}");
+        assert!(aside.is_none_or(|aside| aside > written + 1), "{name}");
     }
 }
 
