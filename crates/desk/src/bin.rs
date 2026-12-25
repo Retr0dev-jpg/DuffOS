@@ -60,8 +60,10 @@ pub const SIGNATURE: &str = "DuffOS recycle 1";
 pub const HOME: &str = "/Home";
 /// The folders at the top of the volume whose things never go to the bin:
 /// what the system is made of, the bin itself among it, and the programs
-/// that were installed.
-pub const NEVER: [&str; 2] = ["System", "Apps"];
+/// that were installed. And what is on another volume: a thing is moved into
+/// the bin, which nothing is from one volume to another without a copy of all
+/// of it, and the room of this volume is not for what is deleted on that one.
+pub const NEVER: [&str; 3] = ["System", "Apps", path::VOLUMES];
 
 /// What the name of a record ends with.
 const RECORD_ENDING: &str = ".txt";
@@ -858,6 +860,11 @@ mod tests {
         for never in ["/", "/System", "/System/Recycle", "/System/Recycle/3/letter.txt", "/system/apps/x.app", "/Apps/Clock", "/APPS", "/Home/../System/x"] {
             assert!(!takes(never), "{never}");
         }
+        // The bin is on the volume of the system, and what is on another one stays there.
+        for elsewhere in ["/Volumes", "/Volumes/STICK", "/Volumes/STICK/letter.txt", "/volumes/STICK/Home/a.txt"] {
+            assert!(!takes(elsewhere), "{elsewhere}");
+        }
+        assert!(takes("/Home/Volumes/letter.txt"));
         let mut disk = disk();
         assert_eq!(put(&mut disk, "/System/kernel.txt", NOON), Err(Trouble::Never));
         assert_eq!(put(&mut disk, "/Apps/clock.txt", NOON), Err(Trouble::Never));

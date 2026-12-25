@@ -60,6 +60,22 @@ pub fn is_a_volume(path: &str) -> bool {
     }
 }
 
+/// The name of the volume a normalized absolute path leads to, or to something on; `None`
+/// for the one the system runs from. It says nothing about whether there is one of that name.
+pub fn volume_of(path: &str) -> Option<&str> {
+    let mut components = components(path);
+    components.next().filter(|first| names_equal(first, VOLUMES)).and_then(|_| components.next())
+}
+
+/// Whether two normalized absolute paths are on the same volume, so that a file can go from
+/// one to the other by a new name.
+pub fn on_one_volume(a: &str, b: &str) -> bool {
+    match (volume_of(a), volume_of(b)) {
+        (Some(a), Some(b)) => names_equal(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    }
+}
+
 /// The folder that contains `path` (a normalized absolute path). The parent
 /// of the root is the root.
 pub fn parent(path: &str) -> &str {
@@ -151,6 +167,20 @@ mod tests {
         for path in ["/Home", "/Volumes/STICK/a", "/Volumes/STICK/a/b", "/Home/Volumes", "/Volumes 2", "/Home/a"] {
             assert!(!is_a_volume(path), "{path}");
         }
+    }
+
+    #[test]
+    fn a_path_says_which_volume_it_is_on() {
+        for path in ["/", "/Home/a.txt", "/Volumes", "/Volumes 2/STICK", "/Home/Volumes/STICK"] {
+            assert_eq!(volume_of(path), None, "{path}");
+        }
+        assert_eq!(volume_of("/Volumes/STICK"), Some("STICK"));
+        assert_eq!(volume_of("/volumes/Disk 1 partition 2/a/b"), Some("Disk 1 partition 2"));
+        assert!(on_one_volume("/", "/Home/a"));
+        assert!(on_one_volume("/Volumes/STICK", "/volumes/stick/a/b"));
+        assert!(!on_one_volume("/Volumes/STICK/a", "/Volumes/STICK 2/a"));
+        assert!(!on_one_volume("/Volumes/STICK/a", "/Home/a"));
+        assert!(!on_one_volume("/Home", "/Volumes/STICK"));
     }
 
     #[test]

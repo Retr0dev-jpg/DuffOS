@@ -138,6 +138,12 @@ pub fn delete_question(things: &[(&str, bool)], inside: Measure) -> Words {
     }
 }
 
+/// Why something is deleted for good that is on another disk than the bin:
+/// what follows the question in [`delete_question`].
+pub fn no_bin_on(disk: &str) -> String {
+    tf!("Things on {disk} do not go to the Recycle Bin.", disk = disk)
+}
+
 /// What the status line says when things were deleted.
 pub fn deleted(names: &[&str]) -> Said {
     match names {

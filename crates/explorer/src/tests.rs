@@ -835,64 +835,147 @@ fn what_was_done_is_said_for_one_and_for_several() {
 
 #[test]
 fn what_letting_go_over_a_folder_would_do() {
-    use super::drop::{Dropping, into_folder};
+    use super::drop::{Dropping, Wish, into_folder};
     let paths = |paths: &[&str]| -> Vec<String> { paths.iter().map(|path| String::from(*path)).collect() };
     let notes = paths(&["/Home/Documents/notes.txt"]);
     // Into another folder: moved, and copied with the key for it.
-    assert_eq!(into_folder(&notes, "/Home/Pictures", false), Dropping::Move);
-    assert_eq!(into_folder(&notes, "/Home/Pictures", true), Dropping::Copy);
-    assert_eq!(into_folder(&notes, "/", false), Dropping::Move);
+    assert_eq!(into_folder(&notes, "/Home/Pictures", Wish::None), Dropping::Move);
+    assert_eq!(into_folder(&notes, "/Home/Pictures", Wish::Copy), Dropping::Copy);
+    assert_eq!(into_folder(&notes, "/", Wish::None), Dropping::Move);
     // Where it lies already: nothing to move. A copy gets a name of its
     // own there.
-    assert_eq!(into_folder(&notes, "/Home/Documents", false), Dropping::Nothing);
-    assert_eq!(into_folder(&notes, "/home/documents", false), Dropping::Nothing);
-    assert_eq!(into_folder(&notes, "/Home/Documents", true), Dropping::Copy);
+    assert_eq!(into_folder(&notes, "/Home/Documents", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&notes, "/home/documents", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&notes, "/Home/Documents", Wish::Copy), Dropping::Copy);
     // A folder onto itself and into a folder inside it, moved or copied.
     let work = paths(&["/Home/Work"]);
-    for copy in [false, true] {
-        assert_eq!(into_folder(&work, "/Home/Work", copy), Dropping::Nothing);
-        assert_eq!(into_folder(&work, "/HOME/WORK", copy), Dropping::Nothing);
-        assert_eq!(into_folder(&work, "/Home/Work/2026/Plans", copy), Dropping::Nothing);
+    for wish in [Wish::None, Wish::Move, Wish::Copy] {
+        assert_eq!(into_folder(&work, "/Home/Work", wish), Dropping::Nothing);
+        assert_eq!(into_folder(&work, "/HOME/WORK", wish), Dropping::Nothing);
+        assert_eq!(into_folder(&work, "/Home/Work/2026/Plans", wish), Dropping::Nothing);
     }
     // A folder whose name only begins the same is another folder.
-    assert_eq!(into_folder(&work, "/Home/Workshop", false), Dropping::Move);
-    assert_eq!(into_folder(&work, "/Home", false), Dropping::Nothing);
-    assert_eq!(into_folder(&work, "/Home", true), Dropping::Copy);
+    assert_eq!(into_folder(&work, "/Home/Workshop", Wish::None), Dropping::Move);
+    assert_eq!(into_folder(&work, "/Home", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&work, "/Home", Wish::Copy), Dropping::Copy);
     // Several together: onto one of them, nothing.
     let three = paths(&["/Home/a.txt", "/Home/Work", "/Home/b.txt"]);
-    assert_eq!(into_folder(&three, "/Home/Work", false), Dropping::Nothing);
-    assert_eq!(into_folder(&three, "/Home/Work", true), Dropping::Nothing);
-    assert_eq!(into_folder(&three, "/Home/Documents", false), Dropping::Move);
-    assert_eq!(into_folder(&three, "/Home", false), Dropping::Nothing);
+    assert_eq!(into_folder(&three, "/Home/Work", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&three, "/Home/Work", Wish::Copy), Dropping::Nothing);
+    assert_eq!(into_folder(&three, "/Home/Documents", Wish::None), Dropping::Move);
+    assert_eq!(into_folder(&three, "/Home", Wish::None), Dropping::Nothing);
     // Things from several folders, as a search shows them: the folder one
     // of them lies in takes the others.
     let found = paths(&["/Home/a.txt", "/Home/Documents/b.txt"]);
-    assert_eq!(into_folder(&found, "/Home", false), Dropping::Move);
-    assert_eq!(into_folder(&found, "/Home/Documents", false), Dropping::Move);
+    assert_eq!(into_folder(&found, "/Home", Wish::None), Dropping::Move);
+    assert_eq!(into_folder(&found, "/Home/Documents", Wish::None), Dropping::Move);
     // Nothing at all is nothing.
-    assert_eq!(into_folder(&[], "/Home", false), Dropping::Nothing);
-    assert_eq!(into_folder(&[], "/Home", true), Dropping::Nothing);
+    assert_eq!(into_folder(&[], "/Home", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&[], "/Home", Wish::Copy), Dropping::Nothing);
+}
+
+#[test]
+fn what_is_dragged_to_another_volume_is_copied() {
+    use super::drop::{Dropping, Wish, into_folder};
+    let paths = |paths: &[&str]| -> Vec<String> { paths.iter().map(|path| String::from(*path)).collect() };
+    let here = paths(&["/Home/a.txt", "/Home/Work"]);
+    let there = paths(&["/Volumes/STICK/a.txt"]);
+    for (sources, into) in [
+        (&here, "/Volumes/STICK"),
+        (&here, "/Volumes/STICK/Photos"),
+        (&there, "/Home"),
+        (&there, "/Volumes/STICK 2"),
+    ] {
+        assert_eq!(into_folder(sources, into, Wish::None), Dropping::Copy, "{into}");
+        assert_eq!(into_folder(sources, into, Wish::Copy), Dropping::Copy, "{into}");
+        assert_eq!(into_folder(sources, into, Wish::Move), Dropping::Move, "{into}");
+    }
+    // On one volume nothing is different, whichever it is.
+    assert_eq!(into_folder(&there, "/volumes/stick/Photos", Wish::None), Dropping::Move);
+    assert_eq!(into_folder(&there, "/Volumes/STICK", Wish::None), Dropping::Nothing);
+    assert_eq!(into_folder(&there, "/Volumes/STICK", Wish::Move), Dropping::Nothing);
+    assert_eq!(into_folder(&here, "/Home/Documents", Wish::Move), Dropping::Move);
+    // The keys, and both of them.
+    assert_eq!([(false, false), (false, true), (true, false), (true, true)].map(|(ctrl, shift)| Wish::of(ctrl, shift)), [
+        Wish::None,
+        Wish::Move,
+        Wish::Copy,
+        Wish::Copy
+    ]);
+}
+
+#[test]
+fn a_list_can_have_an_order_of_its_own() {
+    /// Disks, which are listed as they are to stand.
+    struct Disks;
+    impl Files for Disks {
+        fn list(&mut self, path: &str) -> Result<Vec<Metadata>, FsError> {
+            let names: &[&str] = if path == "/disks" { &["SYSTEM", "music", "ARCHIVE"] } else { return Err(FsError::NotFound) };
+            Ok(names.iter().map(|name| Metadata { name: String::from(*name), is_dir: true, size: 0, modified: None }).collect())
+        }
+        fn is_in_order(&self, path: &str) -> bool {
+            path == "/disks"
+        }
+        fn metadata(&mut self, _: &str) -> Result<Metadata, FsError> {
+            Err(FsError::NotFound)
+        }
+        fn read_at(&mut self, _: &str, _: u64, _: &mut [u8]) -> Result<usize, FsError> {
+            Err(FsError::NotFound)
+        }
+        fn write(&mut self, _: &str, _: &[u8], _: WriteMode) -> Result<(), FsError> {
+            Err(FsError::NotFound)
+        }
+        fn create_dir(&mut self, _: &str) -> Result<(), FsError> {
+            Err(FsError::NotFound)
+        }
+        fn remove(&mut self, _: &str) -> Result<(), FsError> {
+            Err(FsError::NotFound)
+        }
+        fn rename(&mut self, _: &str, _: &str) -> Result<(), FsError> {
+            Err(FsError::NotFound)
+        }
+        fn sync(&mut self, _: &str) -> Result<(), FsError> {
+            Ok(())
+        }
+    }
+    let names = |explorer: &Explorer| explorer.entries().iter().map(|entry| entry.name.clone()).collect::<Vec<_>>();
+    let mut explorer = Explorer::new("/disks", 10, &mut Disks);
+    assert_eq!(names(&explorer), ["SYSTEM", "music", "ARCHIVE"]);
+    explorer.sort_by(Column::Name);
+    explorer.set_search("m");
+    assert_eq!(names(&explorer), ["SYSTEM", "music"]);
+    // A folder on a volume that is gone stays what it is, with the reason:
+    // the folder above it is one of all volumes, which nobody has asked for.
+    explorer.go_to("/Volumes/STICK/Photos/2026", &mut Disks);
+    assert_eq!((explorer.folder(), explorer.error()), ("/Volumes/STICK", Some(FsError::NotFound)));
+    explorer.go_to("/Volumes/STICK/Music", &mut Disks);
+    explorer.leave("/Volumes/STICK", "/disks", &mut Disks);
+    assert_eq!((explorer.folder(), explorer.entries().len()), ("/disks", 3));
+    // Back leads to what was shown before the volume was, and not to it.
+    assert!(explorer.go_back(&mut Disks));
+    assert_eq!(explorer.folder(), "/disks");
+    assert!(!explorer.go_back(&mut Disks));
 }
 
 #[test]
 fn a_move_that_a_drop_would_make_is_one_that_pasting_makes() {
-    use super::drop::{Dropping, into_folder};
+    use super::drop::{Dropping, Wish, into_folder};
     // The rule and the work agree: what the rule calls a move changes the
     // disk, and what it calls nothing would not have.
     let mut disk = sample();
     FileSystem::create_dir(&mut disk, "/Target").unwrap();
     write(&mut disk, "/loose.txt", b"loose");
     let loose = vec![String::from("/loose.txt")];
-    assert_eq!(into_folder(&loose, "/", false), Dropping::Nothing);
+    assert_eq!(into_folder(&loose, "/", Wish::None), Dropping::Nothing);
     assert_eq!(ops::paste(&mut disk, &loose, true, "/", &mut always()), Ok(vec![String::from("loose.txt")]));
     assert_eq!(read(&mut disk, "/loose.txt"), b"loose");
-    assert_eq!(into_folder(&loose, "/Target", false), Dropping::Move);
+    assert_eq!(into_folder(&loose, "/Target", Wish::None), Dropping::Move);
     assert_eq!(ops::paste(&mut disk, &loose, true, "/Target", &mut always()), Ok(vec![String::from("loose.txt")]));
     assert_eq!(read(&mut disk, "/Target/loose.txt"), b"loose");
     assert_eq!(FileSystem::metadata(&mut disk, "/loose.txt"), Err(FsError::NotFound));
     // A folder into itself is nothing by the rule, and refused by the work.
     let target = vec![String::from("/Target")];
-    assert_eq!(into_folder(&target, "/Target", true), Dropping::Nothing);
+    assert_eq!(into_folder(&target, "/Target", Wish::Copy), Dropping::Nothing);
     assert_eq!(
         ops::paste(&mut disk, &target, false, "/Target", &mut always()),
         Err((String::from("/Target"), Halt::Error(FsError::IntoItself)))

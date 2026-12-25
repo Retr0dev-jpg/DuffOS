@@ -12,6 +12,7 @@
 //! * [`archives`] knows an archive by its name.
 //! * [`ops`] copies, moves and removes files and whole folders.
 //! * [`row`] goes from a file of a folder to the next one of its kind.
+//! * [`cards`] gives cards their places, for the list of the disks.
 //!
 //! Nothing here knows about pixels or windows, and the disk is reached
 //! through the [`Files`] trait, so all of it is tested on the host; the
@@ -22,6 +23,7 @@
 extern crate alloc;
 
 pub mod archives;
+pub mod cards;
 pub mod drop;
 pub mod names;
 pub mod ops;
@@ -55,6 +57,13 @@ pub trait Files {
     /// Waits until every change made so far on the volume that `path` is on is on the disk
     /// for good.
     fn sync(&mut self, path: &str) -> Result<(), FsError>;
+
+    /// Whether the list of this folder comes in an order that is to stay: a
+    /// list of disks does, one of files is ordered by its columns.
+    fn is_in_order(&self, path: &str) -> bool {
+        let _ = path;
+        false
+    }
 
     /// As [`Self::rename`], but the file at `from` takes the place of one that
     /// has the name `to`, and there is no moment without either. For whoever
@@ -250,6 +259,8 @@ pub struct Explorer {
     folder: String,
     /// Everything in the folder, in the order of `sorting`.
     all: Vec<Metadata>,
+    /// The folder came in an order of its own, which `sorting` leaves alone.
+    is_in_order: bool,
     /// Why the folder cannot be shown.
     error: Option<FsError>,
     /// The entries that match the search: what the list shows.
@@ -275,6 +286,7 @@ impl Explorer {
         let mut explorer = Self {
             folder: path::normalize(path::ROOT, folder),
             all: Vec::new(),
+            is_in_order: false,
             error: None,
             shown: Vec::new(),
             search: String::new(),
@@ -425,7 +437,9 @@ impl Explorer {
         // What the list showed, for the names of what was chosen in it.
         let before = core::mem::take(&mut self.shown);
         let mut all = core::mem::take(&mut self.all);
-        if self.sorting.column == Column::Kind {
+        if self.is_in_order {
+            // It is as it came.
+        } else if self.sorting.column == Column::Kind {
             // Each kind is asked for once, not at every comparison.
             let mut named: Vec<(String, Metadata)> = all.into_iter().map(|entry| ((self.kinds)(&entry), entry)).collect();
             named.sort_by(|(kind_a, a), (kind_b, b)| {
@@ -468,16 +482,18 @@ impl Explorer {
     }
 
     /// Reads the folder. If it is gone, the nearest folder above it that is
-    /// still there is shown instead.
+    /// still there is shown instead, but none on another volume: whoever
+    /// shows the list knows better where to go when a volume is gone.
     fn load(&mut self, files: &mut dyn Files) {
         loop {
+            self.is_in_order = files.is_in_order(&self.folder);
             match files.list(&self.folder) {
                 Ok(entries) => {
                     self.all = entries;
                     self.error = None;
                     return;
                 }
-                Err(FsError::NotFound | FsError::NotAFolder) if self.folder != path::ROOT => {
+                Err(FsError::NotFound | FsError::NotAFolder) if !path::is_a_volume(&self.folder) => {
                     self.folder = String::from(path::parent(&self.folder));
                     self.search.clear();
                 }
@@ -524,6 +540,13 @@ impl Explorer {
             }
         }
         self.show(&folder, None, files);
+    }
+
+    /// Shows another folder because the volume is gone whose top is at `gone`:
+    /// nothing leads back to what was on it.
+    pub fn leave(&mut self, gone: &str, folder: &str, files: &mut dyn Files) {
+        self.back.retain(|other| !inside(other, gone));
+        self.show(folder, None, files);
     }
 
     /// Shows the folder that was shown before. Returns `false` if there is
