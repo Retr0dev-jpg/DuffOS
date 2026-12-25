@@ -1,0 +1,132 @@
+# Disks in the File Explorer of somebody who is no administrator. Bruno opens a stick, makes a
+# folder on it and takes it out, and has a damaged disk checked, without a question to anybody.
+# A repair may cost files, everybody's: for that an administrator is asked, behind the question
+# whether it is to be done at all. Left with Escape, the question changes nothing on the disk,
+# and the status bar says why. The second time everything is in Italian, and Anna allows it.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 48 duff:Data
+option zero-sector 2048 target
+option zero-sector 7104 target
+option target-disk 48 fat32:STICK usb
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "crash detached /System/Apps/explorer.app"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /Home: 3 items" 20
+wait-idle
+key backspace
+wait-serial "explorer| /: " 10
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected DUFFOS" 20
+
+# The stick is his own affair.
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: 2 items" 30
+key ctrl-shift-n
+wait-serial "dialog| New folder: Name of the new folder:" 10
+type "Plans"
+key ret
+wait-serial "explorer| made /Volumes/STICK/Plans" 20
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected STICK" 20
+key shift-f10
+wait-serial ": Open | Safely remove | Check... | Properties" 10
+key down
+key down
+key ret
+wait-aside "explorer| closed STICK" 30
+wait-serial "explorer| Computer: 2 disks" 20
+reject-serial "guard| administrator"
+
+# So is a check. The repair is not.
+key home
+wait-serial "selected DUFFOS" 10
+key right
+wait-serial "selected Data" 10
+key shift-f10
+wait-serial ": Open | Check... | Properties" 10
+key down
+key down
+key ret
+wait-serial "dialog| Check Data for errors?: " 10
+key ret
+wait-serial "dialog| Check of Data: The volume is damaged (" 60
+key ret
+wait-serial "dialog| Repair Data?: " 10
+key ret
+wait-serial "dialog| answer: Repair" 10
+wait-serial "guard| administrator: File Explorer (Repair the disk Data), Anna, field empty" 20
+wait-idle
+shot s5-admin-repair-1-question
+sleep 1500
+key esc
+wait-serial "explorer| no administrator has allowed it" 20
+wait-idle
+shot s5-admin-repair-2-left
+reject-serial "Repairing /Volumes/Data"
+
+# Once more, in Italian. The language is everybody's here, and the prompt asks for itself.
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "admin && reg set system/language = it"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
+wait-serial "shell? /> " 20
+wait-log "explorer| title: Computer - Esplora file" 20
+key alt-tab
+wait-serial "desktop| focus {n} Computer - Esplora file" 10
+wait-idle
+key shift-f10
+wait-serial ": Apri | Controlla... | Proprietà" 10
+key down
+key down
+key ret
+wait-serial "dialog| Controllare se Data ha errori?: " 10
+key ret
+wait-serial "dialog| Controllo di Data: Il volume è danneggiato" 60
+key ret
+wait-serial "dialog| Riparare Data?: " 10
+key ret
+wait-serial "guard| administrator: Esplora file (Riparare il disco Data), Anna, field empty" 20
+wait-idle
+shot s5-admin-repair-3-italian
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] File Explorer has administrator rights (allowed by Anna: Repair the disk Data)" 30
+wait-serial "[ INFO ] Repairing /Volumes/Data" 20
+wait-serial "dialog| Controllo di Data: Il volume era danneggiato ed è stato riparato." 60
+wait-idle
+shot s5-admin-repair-4-repaired
+key ret
+key ret
+wait-serial "explorer| /Volumes/Data: 2 items" 20
+key alt-tab
+wait-serial "desktop| focus {n} Prompt dei comandi" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Letters/anna.txt" "Dear Anna"

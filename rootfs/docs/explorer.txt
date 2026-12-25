@@ -54,7 +54,9 @@ Disks
   the bar and go on with something else. Then you are told what was found.
   "Repair..." puts right what can be put right. What the check says is lost
   cannot be brought back after that, so copy first what can still be read.
-  The disk DuffOS runs from is not checked this way.
+  Where there are users, an administrator is asked before a repair, and for
+  nothing else that is done with a disk here. The disk DuffOS runs from is
+  not checked this way.
 
   Take a disk out only after "Safely remove". When one goes that a window
   shows, the window goes back to "Computer" and says so.
