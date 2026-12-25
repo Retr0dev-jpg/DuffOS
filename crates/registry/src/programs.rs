@@ -43,6 +43,7 @@ pub const PLAYER: &str = "player";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
+pub const DISKS: &str = "disks";
 pub const SETUP: &str = "setup";
 pub const UPDATE: &str = "update";
 pub const INSTALLER: &str = "installer";
@@ -150,6 +151,15 @@ pub const SYSTEM: [OfTheSystem; 16] = [
         file: "/System/Apps/regedit.app",
         name: "Registry Editor",
         icon: "registry",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: DISKS,
+        file: "/System/Apps/disks.app",
+        name: "Disks",
+        icon: "#5B7083 block 4 14 56 36 6; #2E8B6A block 10 20 22 13 2; #D98B1F block 34 20 8 13 2; #FFFFFF block 44 20 10 13 2, line 13 42 31 42 4, disc 49 42 3",
         single: true,
         tool: true,
         menu: true,
@@ -342,6 +352,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "disks",
                 "setup",
                 "update",
                 "installer",
@@ -364,7 +375,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists nine of them.
+        // The Menu lists ten of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -373,8 +384,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "setup",
-                "update"
+                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "disks",
+                "setup", "update"
             ]
         );
     }
@@ -399,6 +410,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "disks",
                 "setup",
                 "update",
                 "installer",
@@ -437,6 +449,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "disks",
                 "setup",
                 "update",
                 "installer",
@@ -477,6 +490,7 @@ mod tests {
                 "settings",
                 "taskmgr",
                 "regedit",
+                "disks",
                 "setup",
                 "update",
                 "installer",

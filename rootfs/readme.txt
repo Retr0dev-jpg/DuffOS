@@ -12,6 +12,7 @@ It boots, shows its boot log, and starts a desktop with nine programs:
   Settings         the screen, the desktop, the taskbar, the network
   Task Manager     what is running, and a way to end it
   Registry Editor  every setting as the registry keeps it, to change
+  Disks            what is on the disks, and how they are divided
   Programs and Updates
                    takes a new version of DuffOS, and goes back
 

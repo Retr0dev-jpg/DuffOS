@@ -1,0 +1,64 @@
+Disks
+=====
+
+Disks shows the disks of the computer and what is on each: as a bar, in
+which every partition has its share, and as a table with its number, its
+name, its format, its size, how much of it is free, and how it is doing.
+It is in the Menu; the File Explorer opens it as well (the menu of
+"Computer", "Manage disks..."), and so does Settings, on the page
+"System".
+
+What is done with the marked partition
+
+  Format...        a new volume in the place of what is on it. FAT32 is
+                   read by every computer; a file on it has 4 GB at most.
+                   DuffFS is read by DuffOS alone; a power cut does it no
+                   harm, and files are as large as you like
+  Delete...        it goes, and its room is free
+  Check...         looks for errors, and offers to repair them. The one
+                   DuffOS runs from is checked when the computer starts,
+                   if it has to be
+  Safely remove    closes everything on a stick, so that it can be taken
+                   out
+
+  "New..." makes a partition in free room, as large as you choose.
+
+What is done with a whole disk is behind the button "Whole disk"
+
+  New partition table...            the disk begins anew, with one
+                                    partition or with none
+  Write an image to this disk...    a file with the image of a disk goes
+                                    to a stick: to start a computer from
+                                    it, for one
+  Make an image of this disk...     every byte of a disk goes into a file
+
+Everything that is lost is said before it is lost, with the name of the
+disk and its size. Before a whole disk is erased you type the word
+"erase". What is written is read back and compared. If the power goes in
+the middle, all other partitions are as they were; a disk that was to get
+a new table or an image can have nothing on it then, and is done once
+more.
+
+What stays as it is
+
+  * The disk DuffOS runs from, and the one the computer was started from.
+    Nothing on them is changed, and no image is made of the one DuffOS
+    runs from: it changes while it is read.
+  * A disk that Windows uses together with others.
+  * Partitions of Windows and of Linux are shown and never formatted. They
+    can be deleted.
+  * On a disk with an older partition table (MBR) nothing is changed but
+    the whole table.
+  * What another program is writing to. Its name is said.
+
+Keys
+
+  Tab                 the disks, "Whole disk", the partitions, the buttons
+  Up, Down            the one before, the next one
+  Delete              delete the marked partition
+  Shift+F10           the menu, as the right mouse button opens it
+  F5                  read the disk again
+
+On a computer with accounts everybody can look. Before the first change an
+administrator is asked, and only then is seen what the disks themselves
+say: what partitions are called, and whose they are.

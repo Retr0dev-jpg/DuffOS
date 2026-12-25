@@ -19,7 +19,7 @@ line "reg set system/language = it"
 wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
 wait-serial "shell? /> " 20
 key ctrl-esc
-wait-serial "| Editor del Registro | Installa DuffOS | Programmi e aggiornamenti | Riavvia | Spegni" 10
+wait-serial "| Editor del Registro | Dischi | Installa DuffOS | Programmi e aggiornamenti | Riavvia | Spegni" 10
 wait-idle
 shot i4-updates-it-01-menu
 key up
