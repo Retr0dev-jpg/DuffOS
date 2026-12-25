@@ -147,7 +147,22 @@ pub struct Special {
 pub struct DiskFault {
     /// Whether writing fails; otherwise reading does.
     pub write: bool,
+    /// How many requests fail before the disk is all right again. `None` if it never is.
+    pub times: Option<usize>,
     pub place: FaultPlace,
+}
+
+impl DiskFault {
+    /// The rules that make this sector fail. One that is for once is gone after it was
+    /// used, and the next one counts.
+    fn rules(self, sector: u64) -> String {
+        let kind = if self.write { "write" } else { "read" };
+        let once = if self.times.is_some() { "once = \"on\"\n" } else { "" };
+        let rule = format!(
+            "[inject-error]\nevent = \"{kind}_aio\"\niotype = \"{kind}\"\nerrno = \"5\"\nsector = \"{sector}\"\n{once}"
+        );
+        rule.repeat(self.times.unwrap_or(1))
+    }
 }
 
 /// Which sector it is.
@@ -299,16 +314,7 @@ impl Disks {
             FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, self.special_partition())? + sectors,
             FaultPlace::BootFile(file) => disks::sector_of(&disk()?, file)?,
         };
-        let kind = if fault.write { "write" } else { "read" };
-        let rules = [
-            "[inject-error]".to_string(),
-            format!("event = {:?}", format!("{kind}_aio")),
-            format!("iotype = {kind:?}"),
-            "errno = \"5\"".to_string(),
-            format!("sector = {:?}", sector.to_string()),
-            String::new(),
-        ];
-        fs::write(folder.join(FAULT_RULES), rules.join("\n"))?;
+        fs::write(folder.join(FAULT_RULES), fault.rules(sector))?;
         Ok(())
     }
 
@@ -617,7 +623,7 @@ mod tests {
 
     #[test]
     fn a_sector_fails_on_the_medium_with_the_files_of_the_system() {
-        let fault = Some(DiskFault { write: false, place: FaultPlace::Sector(100_000) });
+        let fault = Some(DiskFault { write: false, times: None, place: FaultPlace::Sector(100_000) });
         for (media, faulty) in [
             (Media::Disk, "duffos.img"),
             (Media::Iso, "duffos.iso"),
@@ -636,6 +642,15 @@ mod tests {
         let arguments = arguments(&Disks { fault, special: Some(Special { index: 1, partition: "STICK".into() }), targets, ..Disks::default() });
         let behind: Vec<&String> = arguments.iter().filter(|argument| argument.contains("blkdebug")).collect();
         assert!(behind.len() == 1 && behind[0].ends_with(":target2.img"), "{behind:?}");
+    }
+
+    #[test]
+    fn a_sector_fails_for_ever_or_for_a_while() {
+        let read = DiskFault { write: false, times: None, place: FaultPlace::Sector(7) };
+        let rule = "[inject-error]\nevent = \"read_aio\"\niotype = \"read\"\nerrno = \"5\"\nsector = \"7\"\n";
+        assert_eq!(read.rules(7), rule);
+        let once = rule.replace("read", "write") + "once = \"on\"\n";
+        assert_eq!(DiskFault { write: true, times: Some(2), ..read }.rules(7), once.repeat(2));
     }
 
     #[test]

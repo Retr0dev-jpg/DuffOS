@@ -48,7 +48,10 @@
 //!                               file after the other. With record it is the sector of
 //!                               the boot record, on a disk with the boot manager, and
 //!                               with start-settings or next-start that of the file that
-//!                               the option with this name puts there.
+//!                               the option with this name puts there. A kind with a
+//!                               number, as "write:3", is for a disk that is all right
+//!                               again after so many requests have failed; the firmware
+//!                               and DuffOS ask several times before they give up.
 //!                               <disk> is a further disk that an `option target-disk`
 //!                               in front of this has given the machine: then it is
 //!                               about that one, and about the room of its first volume
@@ -371,7 +374,14 @@ fn repair_cut_off(options: &mut ScriptOptions, _: &Words) -> Result<()> {
 }
 
 fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let write = match words.text(0)? {
+    let (kind, times) = match words.text(0)?.split_once(':') {
+        None => (words.text(0)?, None),
+        Some((kind, times)) => match times.parse() {
+            Ok(times @ 1..) => (kind, Some(times)),
+            _ => return Err(format!("{times:?} is not a number of requests").into()),
+        },
+    };
+    let write = match kind {
         "read" => false,
         "write" => true,
         other => return Err(format!("unknown kind of disk fault {other:?}").into()),
@@ -387,7 +397,7 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
             None => FaultPlace::Sector(words.number(1)?),
         },
     };
-    options.config.disks.fault = Some(DiskFault { write, place });
+    options.config.disks.fault = Some(DiskFault { write, times, place });
     name_special(options, words, 2)
 }
 
@@ -898,17 +908,22 @@ mod tests {
         assert_eq!(options("option zero-sector 83968\noption zero-sector 83976\n").disk.zero_sectors, [83968, 83976]);
         assert_eq!(options("option disk-size 1024\n").disk.grown_to_mib, Some(1024));
         let fault = options("option disk-fault write 100000\n").config.disks.fault;
-        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::Sector(100_000) }));
+        assert_eq!(fault, Some(DiskFault { write: true, times: None, place: FaultPlace::Sector(100_000) }));
         let fault = options("option disk-fault read free+4000\n").config.disks.fault;
-        assert_eq!(fault, Some(DiskFault { write: false, place: FaultPlace::Free(4000) }));
+        assert_eq!(fault, Some(DiskFault { write: false, times: None, place: FaultPlace::Free(4000) }));
+        let fault = options("option disk-fault write:3 100000\n").config.disks.fault;
+        assert_eq!(fault, Some(DiskFault { write: true, times: Some(3), place: FaultPlace::Sector(100_000) }));
+        for refused in ["write:0", "write:", "write:x", "erase:1"] {
+            assert!(parse(&format!("option disk-fault {refused} 100000\n")).is_err(), "{refused}");
+        }
         let disks = options("option target-disk 40\noption target-disk 40 duff:DATA\noption disk-fault write free+1 target2\n").config.disks;
         assert_eq!(disks.special, Some(Special { index: 1, partition: "DATA".into() }));
         let settings = "option start-settings \"language = it\"\n";
         let fault = options(&format!("{settings}option disk-fault write start-settings\n")).config.disks.fault;
-        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::BootFile("/DUFFOS/SETTINGS.TXT") }));
+        assert_eq!(fault, Some(DiskFault { write: true, times: None, place: FaultPlace::BootFile("/DUFFOS/SETTINGS.TXT") }));
         assert!(parse("option disk-fault write start-settings\n").is_err());
         let fault = options("option next-start safe\noption disk-fault write next-start\n").config.disks.fault;
-        assert_eq!(fault, Some(DiskFault { write: true, place: FaultPlace::BootFile("/DUFFOS/NEXT.TXT") }));
+        assert_eq!(fault, Some(DiskFault { write: true, times: None, place: FaultPlace::BootFile("/DUFFOS/NEXT.TXT") }));
         assert!(parse("option disk-fault write next-start\n").is_err());
 
         let added = options("option add-file tests/old.app /Old/old.app\noption add-file \"a b.txt\" \"/Home/a b.txt\"\n");
