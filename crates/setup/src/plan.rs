@@ -555,11 +555,7 @@ impl Plan {
         }
         let mut writes = Vec::from([self.efi.run()]);
         if self.adds_partitions() || self.restores_table() {
-            // The first sector belongs to whoever divided the disk.
-            let units = self.view.sector_bytes as u64 / 512;
-            let [first, second] = self.view.table;
-            writes.push(Run::between(units.min(first.end()), first.end()));
-            writes.push(second);
+            writes.extend(self.view.table_writes());
         }
         if self.mend != Some(Mend::BootOnly) {
             writes.push(self.root.run());

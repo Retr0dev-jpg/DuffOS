@@ -21,8 +21,9 @@ use duffos_registry::network::TIME_ZONE;
 use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
 use duffos_registry::{Registry, Value};
 
-use crate::device::{Guarded, InOrder, MIB, Run, Untouched};
+use crate::device::{Guarded, InOrder, MIB, Run, Untouched, clear_ends, zero};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
+use crate::ids::new_guid;
 use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
 use crate::repaired::Repaired;
@@ -490,25 +491,7 @@ impl Work<'_, '_> {
     /// A GUID that no partition of the disk has, of the kind that is random
     /// (RFC 9562, version 4).
     fn new_guid(&mut self, taken: &mut Vec<Guid>) -> Result<Guid, Why> {
-        /// Random numbers that repeat this often are none.
-        const ATTEMPTS: usize = 16;
-        for _ in 0..ATTEMPTS {
-            let mut bytes = (self.tools.random)();
-            // Zeros would be one that is not random at all.
-            if bytes == [0; 16] {
-                continue;
-            }
-            // The version is in the third group of digits, which has its lowest
-            // byte first.
-            bytes[7] = bytes[7] & 0x0F | 0x40;
-            bytes[8] = bytes[8] & 0x3F | 0x80;
-            let guid = Guid(bytes);
-            if !taken.contains(&guid) {
-                taken.push(guid);
-                return Ok(guid);
-            }
-        }
-        Err(Why::NoRandom)
+        new_guid(self.tools.random, taken).ok_or(Why::NoRandom)
     }
 
     /// Makes the volume of the system and fills it. As long as the partition
@@ -642,11 +625,7 @@ impl Work<'_, '_> {
         };
         self.say(Step::Table, 0, 0);
         table.write(disk)?;
-        match gpt::read(disk) {
-            Ok(gpt) if !gpt.from_backup && gpt.partitions == table.partitions() => Ok(()),
-            Err(GptError::Disk(error)) => Err(error.into()),
-            _ => Err(Why::Table),
-        }
+        if table.is_on(disk)? { Ok(()) } else { Err(Why::Table) }
     }
 
     /// Asks the firmware to start DuffOS. This is the last step, and one that
@@ -696,26 +675,6 @@ impl Variables for Firmware<'_> {
     fn write(&mut self, name: &str, data: &[u8]) -> Result<(), String> {
         self.0.write(name, data)
     }
-}
-
-/// Writes zeros.
-fn zero(disk: &mut Disk<'_>, run: Run) -> Result<(), BlockError> {
-    const PIECE: u64 = MIB / 8;
-    let zeros = vec![0; Run { first: 0, sectors: PIECE }.bytes() as usize];
-    for at in (run.first..run.end()).step_by(PIECE as usize) {
-        let sectors = (run.end() - at).min(PIECE);
-        disk.write(at, &zeros[..Run { first: at, sectors }.bytes() as usize])?;
-    }
-    Ok(())
-}
-
-/// Takes the marks of older file systems away, which are at the beginning and at
-/// the end of a partition. What finds one there would take the new volume for
-/// the old one.
-fn clear_ends(disk: &mut Disk<'_>, run: Run) -> Result<(), BlockError> {
-    zero(disk, Run { first: run.first, sectors: MIB })?;
-    zero(disk, Run::between(run.end() - MIB, run.end()))?;
-    disk.flush()
 }
 
 /// What a new system has that the one it was copied from does not: its own

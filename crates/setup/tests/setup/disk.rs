@@ -136,7 +136,7 @@ pub enum Event {
 }
 
 /// Which requests a disk fails.
-#[derive(Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum Fails {
     #[default]
     Never,

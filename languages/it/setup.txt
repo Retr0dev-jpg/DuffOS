@@ -1,5 +1,6 @@
 # Italian: what the installation of DuffOS on a disk says. The words belong to
-# `duffos_setup`, which knows the disks; those of the window are with the program.
+# `duffos_setup`, which knows the disks; those of the window are with the program. Disks
+# reads this file as well.
 
 # --- What is on a disk -----------------------------------------------------------
 
@@ -23,6 +24,15 @@
 "EFI partition" = "partizione EFI"
 "room for memory" = "spazio per la memoria"
 "free" = "libero"
+
+"There is nothing on it." = "Non contiene niente."
+
+# --- Why nothing is written to a disk ---------------------------------------------
+# One line of 60 characters at 640x480 each.
+
+"The computer was started from this disk." = "Il computer è stato avviato da questo disco."
+"Windows uses it together with other disks." = "Windows lo usa insieme ad altri dischi."
+"The disk cannot be read: {error}." = "Il disco non si può leggere: {error}."
 
 # --- Why nothing goes beside what is there ---------------------------------------
 
@@ -153,6 +163,7 @@
 "The files that start DuffOS cannot be written: {error}." = "I file che avviano DuffOS non si possono scrivere: {error}."
 "The system gave no random numbers, which the new partitions need." = "Il sistema non ha dato numeri casuali, che servono alle nuove partizioni."
 "{path} is not a program that can start the computer" = "{path} non è un programma che può avviare il computer"
+"Nothing that was on the disk is lost, and the new partition is not made." = "Niente di quello che era sul disco va perso, e la nuova partizione non viene creata."
 "Nothing on the disk was changed." = "Sul disco non è cambiato niente."
 "Nothing that was on the disk is lost. You can start the installation again." = "Niente di quello che era sul disco è andato perso. Puoi ricominciare l'installazione."
 "What was on the disk is gone, and DuffOS is not on it yet. Start the installation again." = "Quello che era sul disco non c'è più, e DuffOS non c'è ancora. Ricomincia l'installazione."

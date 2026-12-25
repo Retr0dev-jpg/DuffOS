@@ -14,15 +14,16 @@ use duffos_fs::{FileSystem, FsError, VolumeKind, words};
 use duffos_lang::{Say, Speaker, say};
 use duffos_pack::{Sha256, Sum, versions};
 
-use crate::device::{MIB, Run, Untouched};
+use crate::device::{Run, Untouched};
 use crate::efi::{self, EfiView, Unusable, WithoutEntry};
 use crate::source::{KERNEL_FILE, MANAGER_FILE, version_file, whose};
 use crate::swap;
 use crate::volumes::Volumes;
 
 /// The name of the partition with the volume of the system. The kernel looks
-/// for it, with the type of the partition.
-pub(crate) const ROOT_NAME: &str = "DuffOS";
+/// for it, with the type of the partition. No other partition may have it: at the
+/// next start it could be taken for the system.
+pub const ROOT_NAME: &str = "DuffOS";
 
 /// What Windows keeps on a disk for itself, and its partition for repairs.
 const MICROSOFT_RESERVED: Guid = Guid::from_fields(0xE3C9E316, 0x0B5C, 0x4DB8, [0x81, 0x7D, 0xF9, 0x2D, 0xF0, 0x02, 0x15, 0xAE]);
@@ -368,15 +369,8 @@ fn with_table(mut disk: &mut dyn BlockDevice, gpt: &Gpt, view: &mut DiskView) ->
         view.closed = Some(Closed::EndInUse);
         return Ok(());
     }
-    view.free = table
-        .free_runs()
-        .iter()
-        .map(|&(first, sectors)| {
-            let end = (first + sectors) / MIB * MIB;
-            Run::between(first.next_multiple_of(MIB).min(end), end)
-        })
-        .filter(|run| run.sectors > 0)
-        .collect();
+    let free = table.free_runs().into_iter();
+    view.free = free.filter_map(|(first, sectors)| Run { first, sectors }.whole_mebibytes()).collect();
     Ok(())
 }
 
@@ -448,9 +442,9 @@ fn sum_of(disk: &mut dyn BlockDevice, runs: &[Run; 2]) -> Result<Sum, BlockError
 fn part_of_gpt(partition: &GptPartition) -> Part {
     let kind = if partition.type_guid == Guid::EFI_SYSTEM {
         Kind::Efi(EfiView::unknown())
-    } else if partition.type_guid == Guid::DUFFOS_DATA
-        || partition.type_guid == Guid::BASIC_DATA && partition.name == ROOT_NAME
-    {
+    } else if [Guid::BASIC_DATA, Guid::DUFFOS_DATA].contains(&partition.type_guid) && partition.name == ROOT_NAME {
+        // The one is the type of FAT32, the other one that of DuffFS. With another name
+        // it is a volume for somebody's files.
         Kind::DuffOs(RootView::unknown())
     } else if partition.type_guid == swap::PARTITION_TYPE {
         Kind::DuffOsSwap
@@ -644,6 +638,14 @@ impl DiskView {
         // Up to the first that overlaps, each ends where the next one begins or
         // before that.
         runs.windows(2).any(|pair| pair[0].end() > pair[1].first)
+    }
+
+    /// Where the two copies of the partition table are written to. The first sector
+    /// belongs to whoever divided the disk.
+    pub fn table_writes(&self) -> [Run; 2] {
+        let units = self.sector_bytes as u64 / SECTOR_SIZE as u64;
+        let [first, second] = self.table;
+        [Run::between(units.min(first.end()), first.end()), second]
     }
 
     /// The largest piece of free room.

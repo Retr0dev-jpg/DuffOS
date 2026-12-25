@@ -10,7 +10,7 @@ use crate::device::Run;
 use crate::look::{DiskView, Division, Kind, Part, System};
 
 /// A number of bytes, the way the language in use writes sizes.
-pub(crate) struct Size(pub u64);
+pub struct Size(pub u64);
 
 impl Say for Size {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
@@ -19,14 +19,17 @@ impl Say for Size {
 }
 
 impl Size {
-    pub(crate) fn of(run: Run) -> Self {
+    pub fn of(run: Run) -> Self {
         Self(run.bytes())
     }
 }
 
+/// What a partition is called that nobody has given a name.
+pub const UNNAMED: &str = "Basic data partition";
+
 /// What is on a partition or a disk. The names of file systems are the same in
 /// every language.
-pub(crate) struct ContentName(pub Content);
+pub struct ContentName(pub Content);
 
 impl Say for ContentName {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
@@ -128,12 +131,15 @@ impl Part {
             (Kind::LinuxPool, _) => said!("part of a RAID or LVM of Linux"),
             (Kind::Windows | Kind::WindowsReserved | Kind::Spread, _) | (_, Content::Ntfs) => said!("volume of Windows"),
             (Kind::Linux, _) => said!("volume of Linux"),
-            // Every tool gives its partitions this name, whatever is in them.
-            (Kind::Other, _) if !self.name.is_empty() && self.name != "Basic data partition" => {
-                Said::of(&Plain(&self.name))
-            }
+            (Kind::Other, _) if let Some(name) = self.own_name() => Said::of(&Plain(name)),
             (Kind::Other, Content::Empty) => said!("empty partition"),
             (Kind::Other, content) => Said::of(&ContentName(content)),
         }
+    }
+
+    /// The name in the partition table, if it is one that somebody has thought of.
+    pub fn own_name(&self) -> Option<&str> {
+        // Every tool gives its partitions this name, whatever is in them.
+        Some(self.name.trim()).filter(|name| !name.is_empty() && *name != UNNAMED)
     }
 }

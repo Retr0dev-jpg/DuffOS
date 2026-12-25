@@ -26,6 +26,9 @@ pub enum Owner {
 /// A piece of a disk in a picture of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Stripe {
+    /// The number of the partition; 0 for a disk that is one volume. `None` for free
+    /// room, and for what is not there yet.
+    pub number: Option<u32>,
     pub run: Run,
     pub name: Said,
     pub owner: Owner,
@@ -43,20 +46,21 @@ impl Stripe {
             Kind::Other if part.content == Content::Ntfs => Owner::Windows,
             Kind::Other => Owner::Other,
         };
-        Self { run: part.run, name: part.name_in_words(), owner, is_new: false }
+        Self { number: Some(part.number), run: part.run, name: part.name_in_words(), owner, is_new: false }
     }
 }
 
 /// Puts the pieces in the order they lie on the disk, with the room between them.
 /// Gaps of less than a mebibyte are what every tool leaves, and nothing for a
 /// picture.
-fn with_gaps(mut parts: Vec<Stripe>, sectors: u64) -> Vec<Stripe> {
+pub fn with_gaps(mut parts: Vec<Stripe>, sectors: u64) -> Vec<Stripe> {
     parts.sort_by_key(|stripe| stripe.run);
     let mut all = Vec::new();
     let mut end = 0;
     let gap = |from: u64, to: u64, all: &mut Vec<Stripe>| {
         if to.saturating_sub(from) > MIB {
-            all.push(Stripe { run: Run::between(from, to), name: said!("free"), owner: Owner::Nobody, is_new: false });
+            let run = Run::between(from, to);
+            all.push(Stripe { number: None, run, name: said!("free"), owner: Owner::Nobody, is_new: false });
         }
     };
     for part in parts {
@@ -75,11 +79,11 @@ impl DiskView {
         match self.division {
             Division::Undivided(content) if content != Content::Empty => {
                 let name = Said::of(&ContentName(content));
-                Vec::from([Stripe { run: whole, name, owner: Owner::Other, is_new: false }])
+                Vec::from([Stripe { number: Some(0), run: whole, name, owner: Owner::Other, is_new: false }])
             }
             Division::Damaged if self.parts.is_empty() => {
                 let name = said!("a damaged partition table");
-                Vec::from([Stripe { run: whole, name, owner: Owner::Other, is_new: false }])
+                Vec::from([Stripe { number: Some(0), run: whole, name, owner: Owner::Other, is_new: false }])
             }
             _ => with_gaps(self.parts.iter().map(Stripe::of).collect(), self.sectors),
         }
@@ -94,7 +98,7 @@ impl Plan {
             _ => self.view.parts.iter().map(Stripe::of).collect(),
         };
         let mut new = |run: Option<Run>, name: Said, owner| {
-            parts.extend(run.map(|run| Stripe { run, name, owner, is_new: true }));
+            parts.extend(run.map(|run| Stripe { number: None, run, name, owner, is_new: true }));
         };
         new(self.efi.new_run(), said!("EFI partition"), Owner::Efi);
         new(self.root.new_run(), Said::of(&System::DuffOs(Some(self.version.clone()))), Owner::DuffOs);

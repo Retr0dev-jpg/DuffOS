@@ -1,6 +1,7 @@
 //! What stands between the installation and a disk.
 
 use alloc::collections::BTreeMap;
+use alloc::vec;
 use alloc::vec::Vec;
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE};
@@ -29,6 +30,17 @@ impl Run {
 
     pub const fn bytes(&self) -> u64 {
         self.sectors * SECTOR_SIZE as u64
+    }
+
+    /// The part of it that begins and ends with a whole mebibyte, if there is one.
+    pub fn whole_mebibytes(&self) -> Option<Self> {
+        let (first, end) = (self.first.next_multiple_of(MIB), self.end() / MIB * MIB);
+        (first < end).then(|| Self::between(first, end))
+    }
+
+    /// Whether some sectors belong to both.
+    pub const fn overlaps(&self, other: &Self) -> bool {
+        self.first < other.end() && other.first < self.end()
     }
 
     /// Whether a request for `bytes` bytes at `first` lies in it.
@@ -175,4 +187,25 @@ impl<D: BlockDevice> BlockDevice for InOrder<D> {
     fn flush(&mut self) -> Result<(), BlockError> {
         self.0.flush()
     }
+}
+
+/// Writes zeros.
+pub fn zero(disk: &mut dyn BlockDevice, run: Run) -> Result<(), BlockError> {
+    const PIECE: u64 = MIB / 8;
+    let zeros = vec![0; Run { first: 0, sectors: PIECE }.bytes() as usize];
+    for at in (run.first..run.end()).step_by(PIECE as usize) {
+        let sectors = (run.end() - at).min(PIECE);
+        disk.write(at, &zeros[..Run { first: at, sectors }.bytes() as usize])?;
+    }
+    Ok(())
+}
+
+/// Takes the marks of older file systems away, which are at the beginning and at
+/// the end of a partition. What finds one there would take the new volume for
+/// the old one.
+pub fn clear_ends(disk: &mut dyn BlockDevice, run: Run) -> Result<(), BlockError> {
+    let end = run.sectors.min(MIB);
+    zero(disk, Run { first: run.first, sectors: end })?;
+    zero(disk, Run::between(run.end() - end, run.end()))?;
+    disk.flush()
 }
