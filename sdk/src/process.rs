@@ -4,7 +4,7 @@ use alloc::string::String;
 
 use duffos_abi::{Error, ExitInfo, FOREVER, SPAWN_CAPTURE, SPAWN_DETACHED, call, ended};
 pub use duffos_kcore::sched::Level;
-use duffos_lang::tr;
+use duffos_lang::{tr, tr_name};
 
 use crate::{env, sys, thread};
 
@@ -66,7 +66,8 @@ pub fn spawn_detached(path: &str, arguments: &[&str]) -> Result<Option<u32>, Err
 /// asked right after [`spawn`] or [`spawn_detached`] has failed with `error`.
 pub fn describe(error: Error) -> String {
     let words = crate::fs::error_detail();
-    if words.is_empty() { String::from(tr(error.message())) } else { words }
+    // Why a program may not be started the system says in English, like why it may not have a file.
+    String::from(if words.is_empty() { tr(error.message()) } else { tr_name(&words) })
 }
 
 impl Child {

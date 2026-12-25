@@ -192,7 +192,8 @@ struct Turn<'a>(&'a AtomicBool);
 
 impl<'a> Turn<'a> {
     fn take(is_asking: &'a AtomicBool) -> Option<Self> {
-        (!is_asking.swap(true, Ordering::AcqRel)).then_some(Self(is_asking))
+        // Made only if the turn is there to be taken: one that is made is given back as well.
+        (!is_asking.swap(true, Ordering::AcqRel)).then(|| Self(is_asking))
     }
 }
 
