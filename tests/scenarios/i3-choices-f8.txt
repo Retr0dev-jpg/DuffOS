@@ -31,6 +31,46 @@ sleep 300
 key f8
 sleep 300
 key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
+sleep 300
+key f8
 wait-serial "[ INFO ] Showing the choices of this start (F8 was pressed)" 60
 wait-serial " > Avvia DuffOS" 20
 wait-serial "Invio per avviare." 10

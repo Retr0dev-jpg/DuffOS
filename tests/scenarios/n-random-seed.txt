@@ -71,6 +71,7 @@ mouse-to 425 357
 mouse-click
 wait-serial "desktop| focus 1" 10
 # It still shows what it had searched for, the folder of the system.
+wait-serial "selected nothing" 10
 key down
 wait-serial "selected System" 10
 key ret
