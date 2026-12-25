@@ -12,7 +12,7 @@ use crate::{Outcome, Shell};
 pub(super) const ADMIN: Command = Command {
     name: "admin",
     arguments: "",
-    summary: t!("ask an administrator for the right to change the system"),
+    summary: t!("ask an administrator for leave to change the system"),
     more: &[],
     run: admin,
 };
