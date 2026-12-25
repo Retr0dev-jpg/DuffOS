@@ -151,7 +151,7 @@ wait-serial "desktop| carried over the desktop: use" 10
 wait-idle
 shot p5-drag-desktop-onto-program
 mouse-up
-wait-serial "icons| opened /Home/Work/e.txt with " 10
+wait-aside "icons| opened /Home/Work/e.txt with " 10
 wait-serial "notepad| opened /Home/Work/e.txt" 20
 wait-log "Started notepad (window 3" 10
 key alt-f4
