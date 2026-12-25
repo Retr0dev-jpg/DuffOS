@@ -1,0 +1,17 @@
+# The same as i3-next-stuck on a desktop in Italian. Whoever asked for the start that did
+# not come reads why in their own language, which is known later than that.
+option features test-mirror,start-windows
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option next-start safe
+option disk-fault write next-start
+wait-serial "), and every start would do it again; it is not done" 60
+wait-serial "[  OK  ] Started languages (Italiano, {n} texts for the desktop)" 120
+wait-serial "shell? /> " 60
+wait-log "notice: Questo avvio non è quello che hai chiesto. Il computer non ha potuto annotare che valeva per un solo avvio, e così ogni avvio sarebbe stato uguale. F8 all'avvio del computer mostra che cosa si può scegliere." 10
+wait-idle
+shot i3-next-stuck-it
+line "shutdown"
+wait-exit 60
+reject-serial "This start is not the one you asked for"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

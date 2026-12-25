@@ -93,9 +93,6 @@ pub fn start(handoff: &Handoff) {
         partition: esp::place().is_some(),
         settings: start.has_settings && firmware::has_variables(),
     };
-    if start.left_over == Some(LeftOver::Wish) {
-        tell_that_it_was_not_done();
-    }
     if start.left_over.is_some() {
         // The firmware could not write there. If it can the next time, nobody waits for that
         // any more.
@@ -117,6 +114,14 @@ pub fn start(handoff: &Handoff) {
     }
     // It is the only time.
     let _ = WAYS.set(ways);
+}
+
+/// Says that this start was asked for something and did not do it, if that is known from the
+/// beginning. The language stands on the volume, so it is said once that is known.
+pub fn tell() {
+    if origin::start().is_some_and(|start| start.left_over == Some(LeftOver::Wish)) {
+        tell_that_it_was_not_done();
+    }
 }
 
 /// Tells whoever has asked for something why this start is one like any other: whoever starts
