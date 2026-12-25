@@ -8,12 +8,21 @@ option features test-mirror,crash-test,start-windows
 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
-line "crash detached /System/Apps/update.app /Home/next.dsu"
-wait-serial "update| writes kernel.efi" 60
+# The second one waits in a window of its own until the first one has begun to write: what the
+# first one does then, all of the writing and the reading, takes longer than a program needs to
+# begin, also on a fast computer.
+line "echo 'until [ -d /System/Versions/*.new ]; do sleep 0.1; done; /System/Apps/update.app /Home/next.dsu' > /Home/2.sh"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/prompt.app /Home/2.sh"
+wait-serial "desktop| focus {n} Command Prompt" 20
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 20
 line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "update| writes kernel.efi" 60
 wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: another program is using the partition the computer starts from" 60
 wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
 wait-log "shell| /Home/next.dsu cannot be taken: another program is using the partition the computer starts from." 10
+wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
 wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
