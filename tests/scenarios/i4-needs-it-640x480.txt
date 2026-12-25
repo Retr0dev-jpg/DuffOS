@@ -56,6 +56,29 @@ key esc
 wait-serial "dialog| answer" 10
 key alt-f4
 wait-serial "shell? /> " 20
+
+# Nine more that need it, with names as long as they can be: the question names some of them
+# and counts the others, so that its buttons stay in the window.
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/tool-$n/name = Programma dal nome molto lungo numero $n; done"
+wait-serial "shell? /> " 30
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/tool-$n/folder = /Apps/Programma dal nome molto lungo numero $n; done"
+wait-serial "shell? /> " 30
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/tool-$n/version = 1.0.$n; reg set system/installed/tool-$n/needs = clock; done"
+wait-serial "shell? /> " 30
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 11 installed (" 20
+key tab
+wait-serial ", marked Clock, keyboard on Apps" 10
+key delete
+wait-serial "Serve a Curves, Programma dal nome molto lungo numero 1, Programma dal nome molto lungo numero 2 e altri 7. [Disinstalla | Annulla]" 10
+wait-idle
+shot i4-needs-it-5-many
+key esc
+wait-serial "dialog| answer" 10
+key alt-f4
+wait-serial "shell? /> " 20
+line "for n in 1 2 3 4 5 6 7 8 9; do for k in name folder version needs; do reg rm system/installed/tool-$n/$k; done; done"
+wait-serial "shell? /> " 30
 line "clear"
 wait-serial "shell? /> " 20
 type "uninstall orologio"
