@@ -1,0 +1,86 @@
+# A loudspeaker on a USB port, beside a controller for Intel HD Audio. The one on the cable
+# is what plays: whoever has plugged it in wants to hear with it. It has its volume by
+# itself. In the middle of a tone it is pulled out, and the tone goes on at the line output;
+# it is plugged in again, on another port, and the tone comes back. The program that plays
+# notices nothing.
+option sound hda
+option usb loudspeaker@1
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Detected USB device on port 5: QEMU USB Audio [46f4:0002], full-speed, sound\n" 120
+wait-log "[  OK  ] Started USB sound on port 5 (Speaker of QEMU USB Audio; USB audio 1.0, 48000 Hz, 16 bits, 2 channels in 1000 packets a second)" 20
+wait-serial "[  OK  ] Started sound (Speaker of QEMU USB Audio, 48000 Hz, 16 bits; volume 60 % by the device; 30 ms ahead)" 10
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/samples/beep.app list"
+wait-serial "shell| Plays: Speaker of QEMU USB Audio (in use)" 20
+wait-serial "shell| Plays: Line output of Intel HD Audio\n" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 440 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app rate 550 44100"
+wait-serial "shell| Played 2000 ms." 20
+wait-serial "shell? /> " 20
+
+line "crash detached /samples/beep.app long 700"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 1000 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+reject-serial " plays for the first time since the start"
+
+usb-unplug loudspeaker@1
+wait-log "[ INFO ] USB device on port 5 was removed: QEMU USB Audio [46f4:0002], sound" 20
+wait-log "[ INFO ] Sound goes to Line output of Intel HD Audio now" 20
+wait-log " plays for the first time since the start" 20
+line "/samples/beep.app list"
+wait-serial "shell| Plays: Line output of Intel HD Audio (in use)\n" 20
+wait-serial "shell? /> " 20
+# The other one is not in the list any more.
+reject-serial "shell| Plays: Speaker of QEMU USB Audio\n"
+line "/samples/beep.app 1300 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+usb-plug loudspeaker@2
+wait-log "[  OK  ] Started USB sound on port 6 (Speaker of QEMU USB Audio; " 20
+wait-log "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+line "/samples/beep.app 1600 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+# The volume is that of whatever plays.
+line "reg set system/sound/muted = yes"
+wait-log "[  OK  ] Changed registry (system/sound/muted = yes;" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 1700 500"
+wait-serial "shell| Played 500 ms." 20
+wait-serial "shell? /> " 20
+line "reg set system/sound/muted = no"
+wait-log "[  OK  ] Changed registry (system/sound/muted = no;" 20
+wait-serial "shell? /> " 20
+line "reg set system/sound/volume = 100"
+wait-log "[  OK  ] Changed registry (system/sound/volume = 100;" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 2000 500"
+wait-serial "shell| Played 500 ms." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-serial "[  OK  ] Stopped sound (" 30
+wait-exit 60
+expect-serial "[  OK  ] Stopped USB controller at "
+host-sound 440 900 alone
+host-sound 550 1800 alone
+host-sound 700 200 alone
+host-sound 700+1000 900 alone
+host-sound 700 200 alone
+host-sound 700+1300 900 alone
+host-sound 700+1600 900 alone
+host-sound 700 200 alone
+host-silence 500
+host-sound 700+2000 400 alone
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

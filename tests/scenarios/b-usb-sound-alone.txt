@@ -1,0 +1,50 @@
+# A computer without anything that plays, and a loudspeaker that is plugged in behind a
+# hub while it runs. A program plays all the time: nobody hears it before, and it is heard
+# from then on. Pulled out, nothing is heard and the program goes on; plugged in again, the
+# sound comes back. At the end the hub is pulled out with it.
+option sound
+option usb hub@1
+option features test-mirror,crash-test,start-windows
+wait-serial "[ INFO ] No sound device found; what programs play is not heard" 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "crash detached /samples/beep.app long 700"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+
+usb-plug loudspeaker@1.3
+wait-log "[  OK  ] Detected USB device on port 5-3: QEMU USB Audio [46f4:0002], full-speed, sound" 20
+wait-log "[  OK  ] Started USB sound on port 5-3 (Speaker of QEMU USB Audio; USB audio 1.0, 48000 Hz, " 20
+wait-log "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+line "/samples/beep.app 1000 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+usb-unplug loudspeaker@1.3
+wait-log "[ INFO ] USB device on port 5-3 was removed: QEMU USB Audio [46f4:0002], sound" 20
+wait-log "[ INFO ] What programs play is not heard from here on" 20
+line "/samples/beep.app 1300 500"
+wait-serial "shell| Played 500 ms." 20
+wait-serial "shell| Nobody hears it: this computer has no device that plays, or none that DuffOS knows." 20
+wait-serial "shell? /> " 20
+
+usb-plug loudspeaker@1.4
+wait-log "[  OK  ] Started USB sound on port 5-4 (Speaker of QEMU USB Audio; " 20
+wait-log "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+line "/samples/beep.app 1600 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+usb-unplug hub@1
+wait-log "[ INFO ] USB device on port 5-4 was removed: QEMU USB Audio [46f4:0002], sound" 20
+wait-log "[ INFO ] What programs play is not heard from here on" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-exit 60
+# QEMU begins its file anew with each loudspeaker if nothing else plays, so what is in it is
+# what was heard after the second time.
+host-sound 700 100 alone
+host-sound 700+1600 900 alone
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

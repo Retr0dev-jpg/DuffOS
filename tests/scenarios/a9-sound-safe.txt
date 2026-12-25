@@ -1,10 +1,16 @@
 # In safe mode the sound is left out, whose driver may be what keeps a computer from
-# starting. A program that plays goes on as if it were heard.
+# starting. A program that plays goes on as if it were heard. A loudspeaker on a USB port is
+# left alone as well, whether it was there from the start or is plugged in later.
 option sound hda
+option usb loudspeaker@1
 option boot-options safe
 option features test-mirror,crash-test,start-windows
-wait-serial "[ INFO ] Sound: not started (safe mode)" 120
+wait-serial "[ INFO ] USB device on port 5 is not used: QEMU USB Audio [46f4:0002], full-speed, audio" 120
+wait-serial "[ INFO ] Sound: not started (safe mode)" 20
 wait-serial "shell? /> " 60
+usb-unplug loudspeaker@1
+usb-plug loudspeaker@2
+wait-log "[ INFO ] USB device on port 6 is not used: QEMU USB Audio [46f4:0002], full-speed, audio" 20
 line "/samples/beep.app"
 wait-serial "shell| Played 500 ms." 20
 wait-serial "shell| Nobody hears it: this computer has no device that plays, or none that DuffOS knows." 20
@@ -13,5 +19,6 @@ line "shutdown"
 wait-exit 60
 host-silence
 reject-serial "Detected sound controller"
+reject-serial "Started USB sound"
 reject-serial "kernel panic"
 reject-serial "[FAILED]"

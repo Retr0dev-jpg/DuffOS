@@ -1,0 +1,94 @@
+# Devices with a clock of their own, which goes a little faster or slower than that of the
+# computer, and which say how fast it is. The runner plays them, and notices when one runs
+# dry or gets more than it can keep; without listening to them the system would have brought
+# one or the other about after a few seconds. What each has played is looked at as well: a tone
+# in the right pitch, without anything in it that does not belong there, for a second of the three.
+# If this computer has much else to do, the machine is late now and then, and that is a gap.
+#
+# First headsets of version 1.0 of the specification at 12 Mbit/s, then the box with a
+# socket of version 2.0 at 480. At the end those that are not as they should be.
+option usb-lab headset fast
+option features test-mirror,crash-test,start-windows
+wait-log "[  OK  ] Detected USB device on port 5: Lab Headset [1209:0005], full-speed, sound" 120
+wait-log "[  OK  ] Started USB sound on port 5 (Headphones of Lab Headset; USB audio 1.0, 48000 Hz, 16 bits, 2 channels in 1000 packets a second; it says how fast it is)" 20
+wait-log "[ INFO ] Microphone of the USB device on port 5 is not used yet: nothing can be recorded" 5
+wait-log "[  OK  ] Started sound (Headphones of Lab Headset, 48000 Hz, 16 bits; volume 60 % by the device; 30 ms ahead)" 20
+wait-usb "headset: is not mute" 5
+wait-usb "headset: volume -20.0 dB on channel 1" 5
+wait-usb "headset: volume -20.0 dB on channel 2" 5
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "/samples/beep.app 440 3000"
+wait-usb "headset: setting 1 of interface 1" 20
+wait-usb "headset: 48000 frames a second" 5
+wait-serial "shell| Played 3000 ms." 60
+wait-serial "shell? /> " 20
+# Silence for some seconds, for the case that something else is to be heard.
+wait-usb "with 48000 frames a second; it ran dry: never; it had too much: never" 60
+usb-sound 1 440 1000 alone
+
+usb-lab plug slow cd
+wait-log "USB audio 1.0, 44100 Hz, 16 bits, 2 channels in 1000 packets a second; it says how fast it is)" 20
+wait-log "[ INFO ] Sound goes to Headphones of Lab Headset now" 20
+line "/samples/beep.app 550 3000"
+wait-serial "shell| Played 3000 ms." 60
+wait-serial "shell? /> " 20
+wait-usb "with 44100 frames a second; it ran dry: never; it had too much: never" 60
+usb-sound 2 550 1000 alone
+
+# One whose clock is right, and which says things about it that cannot be.
+usb-lab plug nonsense
+wait-log "[  OK  ] Started USB sound on port {n:here} (Headphones of Lab Headset; USB audio 1.0, 48000 Hz, " 20
+line "/samples/beep.app 700 3000"
+wait-serial "shell| Played 3000 ms." 60
+wait-serial "shell? /> " 20
+wait-usb "with 48000 frames a second; it ran dry: never; it had too much: never" 60
+usb-sound 3 700 1000 alone
+
+# The box, at eight times as many packets.
+usb-lab plug converter fast
+wait-log "[  OK  ] Started USB sound on port 5 (Line output of Lab Converter; USB audio 2.0, 48000 Hz, 24 bits, 2 channels in 8000 packets a second; it says how fast it is)" 20
+wait-log "[ INFO ] Sound goes to Line output of Lab Converter now" 20
+line "/samples/beep.app 1000 3000"
+wait-usb "headset: 48000 frames a second" 20
+wait-serial "shell| Played 3000 ms." 60
+wait-serial "shell? /> " 20
+wait-usb "with 48000 frames a second; it ran dry: never; it had too much: never" 60
+usb-sound 4 1000 1000 alone
+
+# Pulled out in the middle of it, and another one comes: the tone goes on there.
+line "crash detached /samples/beep.app long 1300"
+wait-serial "shell? /> " 20
+sleep 2000
+usb-lab unplug
+wait-usb "played for " 5
+wait-log "[ INFO ] What programs play is not heard from here on" 20
+usb-lab plug converter slow
+wait-usb "headset: setting 1 of interface 1" 20
+sleep 2000
+usb-lab plug stalls
+wait-usb "it ran dry: never; it had too much: never" 5
+
+# These refuse what they are told about their sound, or say nothing to it. A headset plays all
+# the same, and the mixer makes the volume; of the box nobody knows how fast it is.
+wait-log "2 channels in 1000 packets a second; it says how fast it is; no volume of its own)" 20
+wait-usb "headset: setting 1 of interface 1" 20
+sleep 2000
+usb-lab plug silent
+wait-usb "played for " 5
+wait-usb "headset: setting 1 of interface 1" 30
+sleep 2000
+usb-lab plug converter stalls
+wait-usb "played for " 5
+wait-log "[ INFO ] Line output of the USB device on port 5 is not used: it has no form of sound that DuffOS knows" 20
+usb-lab unplug
+usb-sound 5 1300 500 alone
+usb-sound 6 1300 500 alone
+usb-sound 7 1300 500 alone
+usb-sound 8 1300 500 alone
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-exit 60
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

@@ -1,0 +1,20 @@
+# The kernel panics while a loudspeaker on a USB port plays. Nobody hands packets to the
+# controller any more, so it is silent as soon as those are over that were on their way. That
+# is a few hundredths of a second, and nothing has to be done for it: what is no controller for
+# Intel HD Audio does not go around in the last sound by itself (a9-sound-panic).
+option sound
+option usb loudspeaker@1
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Speaker of QEMU USB Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "crash detached /samples/beep.app long 440"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+sleep 1000
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 20
+sleep 14000
+quit
+host-sound 440 500 alone
+host-played-at-most 12000

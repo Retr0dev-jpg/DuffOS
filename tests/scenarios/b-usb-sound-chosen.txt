@@ -1,0 +1,61 @@
+# What the user has chosen that the sound comes out of, and a loudspeaker on a USB port that
+# comes and goes. What was chosen plays whenever it is there; as long as it is not, the
+# system chooses, and takes what was plugged in last. The sign in the taskbar follows.
+option sound hda
+option usb loudspeaker@1
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Speaker of QEMU USB Audio, 48000 Hz, 16 bits; volume 60 % by the device; 30 ms ahead)" 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+mouse-to 1062 779
+wait-serial "desktop| sound sign says: Speaker: 60 %" 20
+mouse-click
+wait-serial "desktop| sound panel at {n} {n} 320 {n}: Speaker of QEMU USB Audio | Line output of Intel HD Audio" 20
+sleep 500
+shot panel
+key esc
+wait-serial "desktop| sound panel closed" 20
+
+# The other one is chosen: the loudspeaker can come and go, and nothing changes.
+line "crash detached /samples/beep.app long 700"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+line "reg set system/sound/output = Line output of Intel HD Audio"
+wait-log "[ INFO ] Sound goes to Line output of Intel HD Audio now" 20
+wait-serial "shell? /> " 20
+usb-unplug loudspeaker@1
+wait-log "[ INFO ] USB device on port 5 was removed: QEMU USB Audio [46f4:0002], sound" 20
+usb-plug loudspeaker@2
+wait-log "[  OK  ] Started USB sound on port 6 (Speaker of QEMU USB Audio; " 20
+line "/samples/beep.app list"
+wait-serial "shell| Plays: Speaker of QEMU USB Audio\n" 20
+wait-serial "shell| Plays: Line output of Intel HD Audio (in use)\n" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 1000 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+
+# Now the loudspeaker is: it plays, is pulled out, and plays again when it is back.
+line "reg set system/sound/output = Speaker of QEMU USB Audio"
+wait-serial "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app 1300 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+usb-unplug loudspeaker@2
+wait-log "[ INFO ] USB device on port 6 was removed: QEMU USB Audio [46f4:0002], sound" 20
+wait-serial "[ INFO ] Sound goes to Line output of Intel HD Audio now" 20
+usb-plug loudspeaker@1
+wait-serial "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+line "/samples/beep.app 1600 1000"
+wait-serial "shell| Played 1000 ms." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+host-sound 700 200 alone
+host-sound 700+1000 900 alone
+host-sound 700+1300 900 alone
+host-sound 700+1600 900 alone
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"

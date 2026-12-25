@@ -1,0 +1,29 @@
+# A loudspeaker that is plugged in and pulled out a hundred times while a program plays: the
+# tone goes to it and back to the line output each time, and no memory is gone at the end.
+option sound hda
+option usb mouse
+option features test-mirror,crash-test,start-windows
+wait-serial "[  OK  ] Started sound (Line output of Intel HD Audio, " 120
+wait-serial "shell? /> " 60
+wait-log "Started desktop (" 20
+line "crash detached /samples/beep.app long 700"
+wait-serial "[  OK  ] Started Beep (program " 20
+wait-serial "shell? /> " 20
+# What is made once and kept is made now.
+usb-in-and-out loudspeaker@2 5 "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" "[ INFO ] Sound goes to Line output of Intel HD Audio now"
+line "crash usb memory"
+wait-serial "shell| Noted." 20
+wait-serial "shell? /> " 20
+usb-in-and-out loudspeaker@2 100 "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" "[ INFO ] Sound goes to Line output of Intel HD Audio now"
+line "crash usb memory"
+wait-serial "shell| Since then no memory is gone (" 20
+wait-serial "shell? /> " 20
+line "/samples/beep.app list"
+wait-serial "shell| Plays: Line output of Intel HD Audio (in use)\n" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped user space (" 30
+wait-exit 60
+host-sound 700 1000
+reject-serial "[ WARN ] Sound — "
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
