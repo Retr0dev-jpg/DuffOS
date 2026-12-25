@@ -1,0 +1,24 @@
+# A DuffOS whose volume was damaged, part 2 of 2: it starts, its volume is in order, and it
+# has its programs again. Those it had before are in the folder with what was found.
+option media target
+option target-disk 700 setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "ls /Recovered"
+wait-serial "<DIR>  folder " 20
+wait-serial "shell? /> " 20
+line "ls /System/Apps"
+wait-serial "explorer.app" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/Home/Documents/Welcome.txt"

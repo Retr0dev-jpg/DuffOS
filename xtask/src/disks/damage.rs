@@ -1,20 +1,23 @@
-//! Damages the FAT32 volume of the system in places that there is no second copy of
-//! (`option damage`), and has it say that it was in use: what a repair is for.
+//! Damages the volume of the system in places that there is no second copy of (`option
+//! damage`): what a repair is for. One with FAT32 says that it was in use as well.
 //!
-//! The driver never writes such things, so this does it by itself, and knows no more of a
-//! volume than it needs for that.
+//! The drivers never write such things, so this does it by itself, and knows no more of a
+//! FAT32 volume than it needs for that. On DuffFS a reader finds the place that shares
+//! nothing with the driver.
 //!
 //! The repair can be begun here as well, for the power to go in the middle of it
 //! ([`cut_repair_off`]).
 
+use std::io::Cursor;
 use std::ops::Range;
 use std::path::Path;
 
-use duffos_fs::Timestamp;
+use duffos_duff_reader as reader;
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
+use duffos_fs::{Timestamp, VolumeKind};
 
-use super::{ImageFile, SYSTEM_PARTITION, partition_named};
+use super::{ImageFile, SYSTEM_PARTITION, partition_named, zero_sector};
 use crate::Result;
 
 const SLOT: usize = 32;
@@ -34,6 +37,8 @@ pub enum Damage {
     Crossed(String, String),
     /// Nothing but the mark that a volume has while it is in use.
     Mark,
+    /// On DuffFS: there are zeros where it says what this file or folder is.
+    Lost(String),
 }
 
 impl Damage {
@@ -45,8 +50,14 @@ impl Damage {
             ["folder", folder] => Self::Folder(folder.into()),
             ["crossed", file, other] => Self::Crossed(file.into(), other.into()),
             ["mark"] => Self::Mark,
+            ["lost", path] => Self::Lost(path.into()),
             _ => return None,
         })
+    }
+
+    /// The file system that it is about.
+    pub fn file_system(&self) -> VolumeKind {
+        if matches!(self, Self::Lost(_)) { VolumeKind::Duff } else { VolumeKind::Fat32 }
     }
 
     /// Does it to the volume of the system on a disk. Returns which bytes of the disk are
@@ -54,6 +65,10 @@ impl Damage {
     pub fn apply(&self, image: &Path) -> Result<Vec<Range<u64>>> {
         let partition = partition_named(image, SYSTEM_PARTITION)?;
         let mut disk = ImageFile::open_to_change(image)?;
+        if let Self::Lost(path) = self {
+            let sector = node_sector(disk.contents(&partition)?, path)?;
+            return Ok(vec![zero_sector(image, partition.first_lba + sector)?]);
+        }
         let mut volume = Volume::new(disk.contents(&partition)?)?;
         self.change(&mut volume)?;
         disk.write_changes(partition.first_lba, &volume.bytes)
@@ -79,12 +94,21 @@ impl Damage {
                 let (chain, into) = (volume.chain(volume.first(file)?), volume.chain(volume.first(other)?));
                 volume.set_link(chain[chain.len() / 2], into[into.len() / 2]);
             }
-            Self::Mark => {}
+            Self::Mark | Self::Lost(_) => {}
         }
         // It was in use when this happened. Nobody would look otherwise.
         volume.bytes[0x41] |= 1;
         Ok(())
     }
+}
+
+/// The sector of a DuffFS volume that says what the file or folder with this path is.
+fn node_sector(volume: Vec<u8>, path: &str) -> Result<u64> {
+    let bytes = volume.len() as u64;
+    let found = reader::read(&mut reader::Part::new(Cursor::new(volume), 0, bytes))?;
+    let node = found.find(path).ok_or_else(|| format!("there is no {path} on the volume"))?.number;
+    // A node is as large as a sector.
+    Ok(u64::from(found.superblock.node_table) * (reader::BLOCK / SECTOR_SIZE) as u64 + u64::from(node))
 }
 
 /// Begins to repair the volume of the system on a disk, and lets the power go when half of
@@ -213,9 +237,8 @@ impl Volume {
 
 #[cfg(test)]
 mod tests {
-    use duffos_fs::VolumeKind;
-    use duffos_fs::block::MemoryDisk;
-    use duffos_fs::fat32::Fat32;
+    use duffos_fs::duff::Duff;
+    use duffos_fs::{FileSystem, FsError};
 
     use super::*;
     use crate::disks::files::{change, new_volume};
@@ -256,5 +279,22 @@ mod tests {
         assert_eq!(Damage::parse(&["crossed", "/one"]), None);
         assert!(begin_repair(sound.clone(), 9).is_err());
         assert!(Volume::new(sound).unwrap().entry("/Home/three.txt").is_err());
+    }
+
+    #[test]
+    fn what_is_lost_on_duff_is_what_the_path_says() {
+        let mut volume = new_volume(VolumeKind::Duff, 80 * 2048, 512, "TEST").unwrap();
+        change(&mut volume, |files| {
+            files.put("/Home/one.txt", b"one")?;
+            files.put("/Home/two.txt", b"two")
+        })
+        .unwrap();
+        let sector = node_sector(volume.clone(), "/Home/two.txt").unwrap() as usize;
+        assert!(node_sector(volume.clone(), "/Home/three.txt").is_err());
+        volume[sector * SECTOR_SIZE..][..SECTOR_SIZE].fill(0);
+        let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
+        assert!(volume.metadata("/Home/one.txt").is_ok());
+        assert!(matches!(volume.metadata("/Home/two.txt"), Err(FsError::Corrupt(_))));
+        assert_eq!(volume.check(false, &mut |_| {}).unwrap().lost.count, 1);
     }
 }

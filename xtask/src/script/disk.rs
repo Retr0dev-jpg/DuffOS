@@ -42,16 +42,18 @@
 //!                               file-system duff`, or fat32 and `option damage`: then it
 //!                               is as if the power had gone when half of the repair of
 //!                               that was written
-//! option damage <what> [<paths>]  damage the volume of the system on the disk image
-//!                               where there is no second copy, and have it say that it
-//!                               was in use: circle has the end of a file lead back to
-//!                               its start, size has a file say that it is much larger
-//!                               than it is, folder has the entry of a folder lead to
-//!                               nothing, crossed has the first file go on in the middle
-//!                               of the second one, and mark only says that the volume
-//!                               was in use. The names are the short ones
-//!                               of FAT, of eight letters and three. Needs `option
-//!                               file-system fat32`
+//! option damage <what> [<paths>] [<disk>]  damage the volume of the system on the disk
+//!                               image, or on a further disk that is named in front of
+//!                               this, where there is no second copy. On FAT32 (`option
+//!                               file-system fat32`) it also says that it was in use:
+//!                               circle has the end of a file lead back to its start,
+//!                               size has a file say that it is much larger than it is,
+//!                               folder has the entry of a folder lead to nothing,
+//!                               crossed has the first file go on in the middle of the
+//!                               second one, and mark does nothing else. The names are
+//!                               the short ones of FAT, of eight letters and three. On
+//!                               DuffFS lost takes away what the volume knows of a file
+//!                               or folder, for whoever opens it to find
 //! option disk-fault <kind> <n> [<disk>]  make every read (kind "read") or write ("write")
 //!                               that touches sector <n> fail: of the disk image, of
 //!                               the first further disk with `option media target`, or
@@ -301,8 +303,9 @@ pub struct DiskOptions {
     newer: Option<Newer>,
     /// It says that a repair of it was begun and not finished.
     is_repair_cut_off: bool,
-    /// What is damaged on it where there is no second copy.
-    damages: Vec<Damage>,
+    /// What is damaged on it where there is no second copy, or on the further disk with
+    /// this index.
+    damages: Vec<(Option<usize>, Damage)>,
     /// Sectors of the disk image to fill with zeros.
     zero_sectors: Vec<u64>,
     /// What is put on the volume. The files are said by their paths from the
@@ -409,7 +412,15 @@ fn repair_cut_off(options: &mut ScriptOptions, _: &Words) -> Result<()> {
 
 fn damage(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let said: Vec<&str> = words.words.iter().map(String::as_str).collect();
-    options.disk.damages.push(Damage::parse(&said).ok_or_else(|| format!("a damage is not {said:?}"))?);
+    let on_a_further_one = || said.split_last().and_then(|(_, what)| Damage::parse(what));
+    let (disk, damage) = match Damage::parse(&said) {
+        Some(damage) => (None, damage),
+        None => match on_a_further_one() {
+            Some(damage) => (further_disk(options, words, said.len() - 1)?, damage),
+            None => return Err(format!("a damage is not {said:?}").into()),
+        },
+    };
+    options.disk.damages.push((disk, damage));
     Ok(())
 }
 
@@ -573,8 +584,11 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if disk.is_repair_cut_off && !is_on_duff && disk.damages.is_empty() {
         return Err("repair-cut-off is about a disk image with option file-system duff or option damage".into());
     }
-    if !disk.damages.is_empty() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Fat32)) {
-        return Err("damage is about a disk image with option file-system fat32".into());
+    for (further, damage) in &disk.damages {
+        let has_the_system = further.map_or(media.has_disk_image(), |index| disk.targets[index].contents.is_duffos());
+        if !has_the_system || damage.file_system() != disk.system_is_on() {
+            return Err("damage is about a disk with the system: lost on DuffFS, and the others with option file-system fat32".into());
+        }
     }
     if disk.file_system.is_some() && media.has_iso() && !media.has_disk_image() && !disk.has_further_system() {
         return Err("file-system is about the disk image or a further disk with the system, not about a live medium".into());
@@ -661,7 +675,7 @@ pub(super) fn prepare(
             if let Some(newer) = *newer {
                 changed.extend(disks::make_newer(&image, newer)?);
             }
-            for damage in damages {
+            for (_, damage) in damages.iter().filter(|(further, _)| further.is_none()) {
                 changed.extend(damage.apply(&image)?);
             }
             if *is_repair_cut_off {
@@ -694,6 +708,9 @@ pub(super) fn prepare(
             let mut changed = disks::write_for_the_kernel(&file, told)?;
             for change in boot_changes.iter().filter(|_| contents.has_boot_manager()) {
                 changed.extend(change.apply(&file, |features| built.update(Wanted { features: Some(features), ..wanted }))?);
+            }
+            for (_, damage) in damages.iter().filter(|(further, _)| *further == Some(index)) {
+                changed.extend(damage.apply(&file)?);
             }
             for &sector in zero_sectors {
                 changed.push(disks::zero_sector(&file, sector)?);
@@ -1159,6 +1176,11 @@ mod tests {
     fn a_script_says_which_file_system_the_system_is_on() {
         assert_eq!(options("sleep 5\n").disk.file_system, None);
         assert_eq!(options("option file-system duff\n").disk.file_system, Some(VolumeKind::Duff));
+        // What is damaged goes by that: something is lost on DuffFS only.
+        let lost = Damage::Lost("/Home/a.txt".into());
+        assert_eq!(options("option damage lost /Home/a.txt\n").disk.damages, [(None, lost.clone())]);
+        let damaged = options("option media iso\noption target-disk 700 setup\noption damage lost /Home/a.txt target\n").disk;
+        assert_eq!(damaged.damages, [(Some(0), lost)]);
         let further = "option media target\noption target-disk 160 installed\noption file-system fat32\n";
         assert_eq!(options(further).disk.file_system, Some(VolumeKind::Fat32));
         for wrong in [
@@ -1177,6 +1199,11 @@ mod tests {
             "option file-system duff\noption damage circle /Home/a.txt\n",
             "option file-system fat32\noption damage flood /Home/a.txt\n",
             "option file-system fat32\noption damage crossed /Home/a.txt\n",
+            "option file-system fat32\noption damage lost /Home/a.txt\n",
+            "option media iso\noption damage lost /Home/a.txt\n",
+            "option damage lost /Home/a.txt target\n",
+            "option target-disk 700 windows\noption damage lost /Home/a.txt target\n",
+            "option target-disk 700 setup\noption damage circle /Home/a.txt target\n",
             "option media iso\noption target-disk 64\noption file-system duff\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");

@@ -1,0 +1,42 @@
+# A DuffOS whose volume has lost two things, part 1 of 2: what it knows of its folder of
+# programs, and what it knows of a file in somebody's documents. It has no program left but
+# the prompt that the kernel brings, and no other system reads DuffFS, so the medium has to
+# put it in order. The plan says that the volume is damaged; afterwards the window says what
+# is gone and where the rest is, and the log names all of it.
+option media iso
+option target-disk 700 setup
+option damage lost /System/Apps target
+option damage lost /Home/Documents/Welcome.txt target
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (700 MB): DuffOS, 1 more partition" 60
+key ret
+wait-serial " | Repair the DuffOS that is there" 20
+key up
+wait-serial "setup| chosen: a repair of partition 2" 10
+key ret
+wait-serial "setup| plan: The files of the DuffOS that is there are replaced by those of version {n}." 20
+wait-serial "setup| plan: The volume of this DuffOS is damaged, and it is repaired first. Your files, your programs and your settings stay as far as the damage has left them." 10
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-damaged-01-plan
+key tab
+key ret
+wait-serial "[ INFO ] Repairing DuffOS on disk 1 (partition 2)" 20
+wait-serial "[ WARN ] The volume of DuffOS on disk 1 was damaged (node); it is repaired" 200
+wait-serial "[ WARN ] Repaired: /Home/Documents is damaged, or something in it is gone" 5
+wait-serial "[ WARN ] Repaired: what has lost its folder is in /Recovered" 5
+wait-serial "[  OK  ] Repaired DuffOS {n} on disk 1 (" 20
+wait-serial "The volume of this DuffOS was damaged, and it has been repaired. Something is damaged or gone here: " 20
+wait-serial "What has lost its folder is in /Recovered now. [Restart now | Later]" 5
+wait-idle
+shot i2-install-damaged-02-repaired
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
