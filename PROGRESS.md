@@ -7570,6 +7570,18 @@ Found when the lines were put together:
   which are said by two threads of a program in the same moment.
 * **Some texts stood in two files of the Italian list**, because programs of two
   branches say the same; `cargo xtask words` found them.
+* **The PDF Viewer gave up drawing a page without an end after a minute, but
+  went on reading its text** for as long as the document was open, with a
+  processor of its own. Such a page has no text to select now.
+* **The self-test of the task switches at the start took a machine that had stood
+  still for a fault**, and DuffOS did not start: with one processor that others
+  want as well, the task that keeps it busy may not have had its turn yet. The
+  test waits for that now, two seconds at most.
+* **Nine of the scenarios that failed at first had lost letters**, on a busy
+  computer: the script typed its next line before the Command Prompt had
+  the keyboard, because it had only just been opened, the window before it was
+  still closing, or the desktop had not yet followed Alt+Tab. `line` waits for
+  the prompt by itself now.
 * **What the notes of the memory keeper say about unsaved work is not quite what
   it does.** A program with unsaved work goes only when there is none without,
   they say; but a program that is not of the system goes before one that is,
@@ -7578,21 +7590,43 @@ Found when the lines were put together:
 
 ## Final checks (phase 7, wave 5, first part)
 
-All on 24 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
+All on 24 and 25 December 2026, on the merged source, under Linux (Ubuntu 24.04, four
 processors, QEMU 8.2.2 without an accelerator, Rust 1.98.1), on a computer
 that did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in `DuffOS` and in `DuffOS Apps` | @HOST5@ |
-| `cargo xtask words` | @WORDS5@ |
+| `cargo test` in `DuffOS` | 3338 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 65 ignored: 9 examples in the documentation of the SDK, and 56 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 164 pass; 1 long one ignored |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | 82 files in 19 folders of the disk image and 83 of the ISO image the same as on the build machine |
+| `cargo xtask words` | 2326 texts; Italian is complete |
 
 The whole suite of 528 scenarios:
 
-| Processors in each machine | How it went |
-|---|---|
-| one | @SUITE15@ |
-| four | @SUITE45@ |
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 510 | 16 | 2 |
+| four | 502 | 24 | 2 |
+
+That is how each of them went the first time, on a computer that did much else
+meanwhile. Left out are `m4-whpx` and `m7-x2apic`, as before. With one processor
+as with four `m7-memory-51m`, `-52m`, `-53m` and `-73m` failed: they pin amounts
+of memory that hold for another build of the firmware.
+
+Of the others three had found a fault of the system: `a9-pdf-harm` the PDF
+Viewer that went on reading, `s5-users-it` and `m6-fallback-triple-fault` the
+self-test at the start (both above). Two still had an old list of the Menu
+(`i2-install-it-640x480` and `-2`), and nine had lost letters. The rest wanted
+two lines in an order that nobody promises, or did not wait long enough for this
+computer. All of them passed when they had been corrected or run again.
+
+Four are about sound, in which the busy computer makes gaps (`TESTING.md` says how
+to tell them from gaps of the system). `a9-player` and `a9-sound-polled` did not
+pass a second time either while other suites ran beside them. One at a time and
+before everything else on this computer they did, with one processor and with
+four, and the mixer, which had been late up to 70 times in a song, was late
+twice at most.
 
 Run along the way, on the parts, and not again on the merged source:
 

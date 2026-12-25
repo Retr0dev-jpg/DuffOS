@@ -373,16 +373,17 @@ impl SerialLog {
         String::from_utf8_lossy(&fs::read(&self.file).unwrap_or_default()).replace("\r\n", "\n")
     }
 
-    /// The script is about to press the keys that give the keyboard to the window before.
+    /// The script is about to press the keys that give the keyboard to another window, or that
+    /// close the one that has it.
     pub(super) fn switches_windows(&mut self) {
         self.switched_at = Some(self.text().len());
     }
 
     /// Waits until the Command Prompt that was opened last has the keyboard. It asks for its
     /// first line before its window is there, and what is typed in between goes to whoever
-    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab,
-    /// or before the window of a program that has ended is gone. One that does not get the
-    /// keyboard is not waited for long, and only once.
+    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab
+    /// or Alt+F4, or before the window of a program that has ended is gone. One that does not
+    /// get the keyboard is not waited for long, and only once.
     pub(super) fn wait_for_the_prompt(&mut self) {
         let end = Instant::now() + Duration::from_millis(PROMPT_OPENS_MS);
         let switched_at = self.switched_at.take();

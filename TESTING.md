@@ -13,16 +13,16 @@ tested on the build machine:
 cargo test
 ```
 
-3131 tests, 709 of them in the crates that were written ahead for phases to
-come, four of which nothing uses yet. (Who adds up what `cargo test` prints
+3305 tests, 253 of them in the four crates that were written ahead for phases to
+come and that nothing uses yet. (Who adds up what `cargo test` prints
 finds 33 more: a test of `duffos-secrets` runs those below `src/` of its crate
 and of `duffos-crypt` once more, with the code that runs in DuffOS.) The
 programs themselves have nothing the build machine could run; the tool of their
 folder and the library that draws PDF have 164 tests of their own (`cargo test`
 in `DuffOS Apps`).
 
-63 more are named as ignored. Nine are examples in the documentation of
-the SDK, which are written to be read and not run. The other 54 are run by
+65 more are named as ignored. Nine are examples in the documentation of
+the SDK, which are written to be read and not run. The other 56 are run by
 hand after a change in what they look at. Most take from half a minute to
 thirteen minutes each; four of `duffos-tls` talk to OpenSSL, which has to be
 installed; two of `duffos-setup` write disk images into a folder for somebody
@@ -705,7 +705,9 @@ USB, for the streams.
 **Keys and pointers.** `type` and `line` press the keys that have the
 characters on an American keyboard, or on the one the step `keyboard <layout>`
 has named before; what the system makes of the keys is another matter, and is
-set there. `mouse-side-click back|forward` presses a button at the side of the
+set there. `line` is for the Command Prompt: before it types it waits until the
+prompt has the keyboard, which takes a moment after its start, after Alt+Tab or
+Alt+F4, and when a program with a window has just ended. `mouse-side-click back|forward` presses a button at the side of the
 mouse, which only one on USB has. `tablet-to <x> <y>` puts the pointer of the
 tablet (`option usb tablet`) on a point of the screen.
 

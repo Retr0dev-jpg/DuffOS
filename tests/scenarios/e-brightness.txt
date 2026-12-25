@@ -25,6 +25,9 @@ usb-lab key brightnessdown
 wait-aside "[  OK  ] Changed registry (system/power/brightness = 10; saved to" 20
 expect-monitor "i /b 0xe3" "= 0x0a"
 usb-lab key brightnessdown
+# What is pressed at one and the same moment is added up first, and that would be nothing.
+wait-serial "desktop| key for the computer: BrightnessDown" 10
+wait-idle
 usb-lab key brightnessup
 wait-aside "[  OK  ] Changed registry (system/power/brightness = 20; saved to" 20
 expect-monitor "i /b 0xe3" "= 0x14"
