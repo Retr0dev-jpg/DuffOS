@@ -4438,8 +4438,8 @@ tagged.
 | 4, the first part. The Calculator, Archive and Pictures, the boot manager, DuffFS as the file system of the system for whoever asks for it, the programs in the tables of the firmware, interrupts by a line, programs at random places, the Command Prompt and the Task Manager in Italian | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, first part)" |
 | 4, the second part. The power button, the lid and the embedded controller of laptops, programs without the kernel in their page tables where a processor needs that; printing into a PDF file and the PDF Viewer; and from wave 5 sound with Intel HD Audio and the panel in which the system asks for passwords | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 4, second part)" |
 | 5, the first part, with what was left of 4 but for Secure Boot, and with printers from wave 6. *Install DuffOS*, also beside another system; users with a sign-in, a lock and a home each; printers on the network, and USB devices for programs; the battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
-| 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, and sticks that come and go; packages that say who has made them, and what they need; the file a new version comes in; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
-| 5, the rest | in work: recovery and the repair of volumes, and the rest of the installer; and with them the next steps of 6 and 7: permissions of programs, DuffFS as the usual file system, an encrypted disk, memory that programs share, disks in the File Explorer, the window for updates and the catalogue. Nothing of it is in this tree yet |
+| 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, and sticks that come and go; packages that say who has made them, and what they need; the file a new version comes in; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has; the code of programs once in memory, and a library for what encrypts | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
+| 5, the rest | in work: recovery and the repair of volumes, and the rest of the installer; and with them the next steps of 6 and 7: permissions of programs, DuffFS as the usual file system, an encrypted disk, disks in the File Explorer, the window for updates and the catalogue. Nothing of it is in this tree yet |
 | 7 to 9 | not begun otherwise, but for the crates that are written ahead of them. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
@@ -4549,6 +4549,9 @@ signed with a key of DuffOS, and **there is no such key yet**: only the owner of
 the project can make one, at home. Until then no DuffOS takes any update, and
 says so. What that takes is in `README.md`, "Keys of whoever publishes DuffOS".
 
+What is below that shows in the Task Manager at most. A program that runs twice
+has its code in memory once, and what encrypts connections is a file of its own
+that three programs open, where each of them had a megabyte of it before.
 **None of it has run on a real computer.** Every disk it was installed on,
 every Windows and every Linux beside it, every stick, every printer, every
 headset, every battery and every screen that was dimmed so far was made for the
@@ -4581,9 +4584,9 @@ steps and their numbers are the same. The last wave, which that table calls
 | 4, the first part (done on 24 December 2026) | 9.13 with the part of 8.14 it needs, 9.18, 9.20; 8.7e and the rest of 8.7c; 1.10; 3.5, 6.6; 5.13; from wave 5: 2.12, 2.14, 2.15 | pictures, archives and the calculator; all programs in Italian; a boot manager, for the installer; interrupts by a line; programs at random places; DuffFS as the root, by choice |
 | 4, the second part (done on 24 December 2026) | 6.7, 6.8; 5.15; the rest of 3.15, 9.31; from wave 5: 9.5, 9.3, 9.4; 5.5 | the power button and the lid; Meltdown closed; printing into a PDF file; the PDF Viewer; programs that are heard; the panel in which the system asks |
 | 5, the first part (done on 24 December 2026) | from wave 4: 1.12; 4.14, 4.15; 1.13; 6.9 to 6.11; and 5.6; 9.6, 9.15; from wave 6: 3.14, 3.16 | the installer, also beside another system; users, a sign-in and a lock; printers on the network; the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
-| 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and 5.7, 5.8; 2.16, 2.23; from wave 6: 5.12; 3.17; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, and disks that come and go; signed packages, and what a package needs; the file of a new version; printers and sound on a USB cable |
+| 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, and disks that come and go; signed packages, and what a package needs; the file of a new version; printers and sound on a USB cable; what programs have in common once in memory |
 | 5, the rest | 1.14, 1.15, 2.10 | recovery, and volumes that are repaired |
-| 6 | 5.9 to 5.11; 2.20, 2.22, 2.24, 5.17, 5.18; 4.18, 4.19; 9.7 | permissions; owners and rights of files; an encrypted disk; what programs have in common once in memory |
+| 6 | 5.9 to 5.11; 2.20, 2.22, 2.24, 5.17, 5.18; 9.7 | permissions; owners and rights of files; an encrypted disk |
 | 7 | 1.16, 1.18, 1.20; 2.18, 2.19, 9.21, 9.23; 3.18 and the rest of 3.19 and 3.20; 9.8, 9.24, 9.25, 9.28 | the first start; the window for updates, and a catalogue; disks in the File Explorer; backup; a camera and Bluetooth |
 | 8 | 9.32 to 9.34; 6.12 to 6.16, 9.10; 3.11, 3.13, 3.21, 7.14; 4.16, 8.10, 8.20 | the first programs in C; sleep; the touchpads of laptops; swap; less painting |
 | 9 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
@@ -7792,10 +7795,11 @@ emulated.
 
 ## What was built (phase 7, wave 5, second part)
 
-Eleven steps: five of wave 5, and three each of the waves 6 and 7 that hang on
-nothing else and were taken up beside them. They are some 110 commits in
-`DuffOS` and some 40 in `DuffOS Apps`, without those of the documents, made on
-six branches; each step was reviewed, and what the reviews found is below.
+Thirteen steps, and what 4.15 had left open: five of wave 5, and five of wave 6
+and three of wave 7 that hang on nothing else and were taken up beside them.
+They are some 120 commits in `DuffOS` and some 45 in `DuffOS Apps`, without
+those of the documents, made on seven branches; each step was reviewed, and
+what the reviews found is below.
 
 **Volumes beside the one of the system** (2.16, 2.17)
 
@@ -7897,6 +7901,24 @@ six branches; each step was reviewed, and what the reviews found is below.
   are pulled out (USB audio 1.0 and 2.0). Each has a clock of its own, and the
   packets are cut to what it says about that. Nothing is recorded yet.
 
+**What programs have in common** (4.18, 4.19, the rest of 4.15)
+
+* **What never changes in a program is in memory once**, however often it runs:
+  between 85 and 97 % of each. A second Notepad takes 48 KiB for itself where
+  the first took 472. Each run still has places of its own that nobody can
+  guess, because no address stands in those pages. A program that is told
+  secrets can have everything for itself (`share: "no"`); none does yet.
+* **Programs can open a library**, by a system call and with a table of
+  functions that is promised for good as the calls are. The first one is what
+  encrypts, `/System/Libraries/tls.dlib`: `curl`, Print and `knock.app` had 790
+  KiB of it each. If it is missing or too old, what is not encrypted is fetched
+  all the same, and the rest is refused with a sentence that says why.
+* **Three were measured and got no library**: the font (44 KiB), the icons (28)
+  and all of the drawing (92). The shared pages save the same where a program
+  runs twice.
+* **DuffFS asks for the memory a volume decides about as well.** A change
+  without it has not happened, and the volume is in order; a volume without the
+  memory for its mount is not mounted, and is not taken for damaged.
 **What a start has to know** (2.23): the size of the screen, the number of
 processors, the language and the layout are kept in `\DUFFOS\SETTINGS.TXT` on
 the partition the computer starts from, one sector with a sum. Up to now the
@@ -7911,31 +7933,38 @@ others, signatures for the firmware (`option signature`), settings for the
 start (`option start-settings`), and in its USB lab printers of six tempers and
 headsets whose clocks are not that of the computer; it listens to what a
 headset has played. **Test builds** have the commands `crash volumes`, `crash
-free`, `crash disks exchanged` and `crash usb memory`; `faults.app` has a mode
-more, `volumes`, and so 46.
+free`, `crash disks exchanged` and `crash usb memory`; `faults.app` has five
+modes more, `volumes`, `shared`, `shared-full`, `libraries` and
+`libraries-full`, and so 50.
 
-**The contract**: 131 calls are answered, five more than before: four for
-volumes, and one that has an administrator asked. The record `VolumeRecord` is
-new. `ABI_VERSION` is still 1.
+**The contract**: 132 calls are answered, six more than before: four for
+volumes, one that has an administrator asked, and `LIBRARY_OPEN`. The records
+`VolumeRecord`, `LibraryHead`, `TlsTrouble` and `TlsTable` are new, the last
+one with the thirteen functions of the library `tls`, and the error
+`WrongVersion` is used for the first time. `ABI_VERSION` is still 1. **The note
+of a program** knows two lines more, `share = no` and `library = yes`.
 
 **New keys of the registry**: `system/storage/open removable disks`,
 `system/installed/<id>/key` and `needs`, `system/printers/<number>/usb port`.
 
 **New on the volume**: `update.app` in `/System/Apps` (18 files are there now),
-`/docs/update.txt`; `/System/Keys` once a maker is trusted; `/Volumes` while a
-volume is open; and `\DUFFOS\SETTINGS.TXT` on the partition for the start, with
-`\EFI\DUFFOS\duffos.cer` beside the boot manager if somebody has signed it.
+`/docs/update.txt`; `/System/Libraries` with `tls.dlib`, which changes with the
+version as the programs do; `/System/Keys` once a maker is trusted; `/Volumes`
+while a volume is open; and `\DUFFOS\SETTINGS.TXT` on the partition for the
+start, with `\EFI\DUFFOS\duffos.cer` beside the boot manager if somebody has
+signed it.
 
 **New crates**: none, and none from outside. The four of those written ahead
 for which there is no use yet are the same: `backup`, `bluetooth`, `catalogue`,
 which only the build tool uses, and `crypt`.
 
-**Scenarios**: 617, of which 89 are new: 21 for volumes and 14 for
-sticks, nine for users, six for signed packages, two for what a package needs
-and nine for updates, ten for Secure Boot, five for printers and six for sound
-on a cable, and seven for the settings of a start. 34 older ones were
-changed, most of them because Settings has two pages more or because the
-Installer says another sentence.
+**Scenarios**: 623, of which 95 are new: 21 for volumes and 14 for sticks, nine
+for users, six for signed packages, two for what a package needs and nine for
+updates, ten for Secure Boot, five for printers and six for sound on a cable,
+seven for the settings of a start, three for shared code, two for the library,
+and one for DuffFS without memory. 36 older ones were changed, most of them
+because Settings has two pages more or because the Installer says another
+sentence.
 
 ## Decisions that depart from the plan (phase 7, wave 5, second part)
 
@@ -7989,6 +8018,22 @@ Installer says another sentence.
 * **A headset plays by a clock of its own, and what it says is followed.** How
   far the sound is comes from the packets the controller is done with, never
   from the time of day.
+* **Shared code is found by what is in the file**, every byte of it, and not by
+  its length and its time, as the plan has it. Somebody could make a file with
+  the code of another program and something of his own beside it, and watch
+  that program through the pages the two have together.
+* **A library is at another place in each program.** The plan gives each one a
+  fixed place, or one for each start of the system. Nothing in the shared pages
+  is an address, so that is not needed, and a program learns nothing about
+  another one.
+* **The keeper of the memory frees no shared pages**, which the plan has it do:
+  there are none that nobody uses. They go with the last program that has them.
+* **The first library is what encrypts, and not the font.** The rule was 100
+  KiB in several programs; the font has 44. What encrypts has 790, in exactly
+  three.
+* **A library is for the system only.** A package cannot bring one: the call
+  takes a name and not a path, so nobody's code gets into a program by way of a
+  folder.
 * **Nobody writes the first `SETTINGS.TXT`**: a file that is missing says as
   much as one with the usual values. Whoever changes the registry of a FAT32
   volume by hand on another computer has the size of the screen one start later
@@ -8013,6 +8058,9 @@ Faults that were there before:
 * **An installation that failed could take away the folder of another
   program**, if that folder had become somebody else's between the check and
   the answer of the user.
+* **A DuffFS volume that found no memory for its mount could be taken for
+  damaged**, and its disk for one that cannot be read. And to see what is on a
+  partition took 128 KiB in one piece, which is refused when there is little.
 * **The runner took every disk with an installed DuffOS for FAT32**, whatever
   it had, so `--file-system duff` left those disks out without a word.
 
@@ -8047,6 +8095,17 @@ Of the new code, found by its review or by the runs:
 * **A headset with 500 units in its description, all of which lead to each
   other, stopped the USB task for most of a minute**; and one that had not
   taken its volume once stayed as quiet as it was until it was pulled out.
+* **The keeper of the memory counted pages that would not come back.** Of two
+  PDF Viewers it ended one, which brought 3.8 MiB where the log promised 7.9,
+  and then the next program. It counts now what comes back.
+* **A connection could be used by two threads at once** without the compiler
+  saying anything, and the library is told one thing at a time. No program did
+  it; the type forbids it now.
+* **`/System/Libraries` was missing among the folders** a start looks into
+  before it repairs a DuffFS volume, and a shutdown with a program that hangs
+  could have waited for the lock of the shared pages.
+* **A damaged DuffFS volume was mounted without the memory for its maps**, with
+  "nothing is free" in them, and written to: only the damage was told.
 * **Keys that are not strict**: of Ed25519 there are fourteen ways to write a
   point of small order, for which a check that does not ask takes signatures
   that nobody has made. The strict one of the crate is used, and a test holds
@@ -8078,7 +8137,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES6@ |
 | `cargo xtask words` | @WORDS6@ |
 
-The whole suite of 617 scenarios:
+The whole suite of 623 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|
@@ -8126,6 +8185,14 @@ Run along the way, on the parts, and not again on the merged source:
   all passed.
 * **The settings for the start**: 19 scenarios with one processor and 13 with
   four on FAT32, and 19 on DuffFS, all passed.
+* **Shared code and the library**: after the review their five scenarios and 20
+  others about memory, DuffFS and a program that fetches, with one processor
+  and with four: all passed. Before it 72 older ones with four: 71 passed, and
+  `m7-memory-80m` failed, as it does without any of this (see below).
+* **DuffFS without memory**: on the build machine 27 operations, a mount, a
+  format and a repair with every request refused in turn, and once by hand a
+  repair of 300 volumes damaged at random with some ninety refusals each: what
+  had no memory had not happened, and every volume was in order in the end.
 * **The pictures of the new scenarios were looked at**, in both languages and
   both themes where they have them.
 
@@ -8159,6 +8226,16 @@ will be at the end of the phase.
   opened like any other, and says so only when something is saved.
 * **There is no backup yet**: the crate is written, and no program uses it
   (9.23).
+* **Of 80 MB nothing is left over.** With four processors `m7-memory-80m` fails
+  on the branch of the shared code and without any of it, because there is no
+  memory for the prompt it starts; with one it passes, and with four from 81 MB
+  on. The kernel has grown by nearly a megabyte since the second part of wave
+  4, and either it or what the scenario asks for has to change.
+* **A second start of a program is not faster**, it only takes less memory: the
+  file is read and summed up each time, which costs a millisecond. A repair of
+  a DuffFS volume that runs out of memory after its first step stays where it
+  is until the next one. The measuring by which one program could watch another
+  through shared pages was never tried.
 * **A yes of an administrator holds as long as the program runs**, also if he
   has left the computer meanwhile. If somebody deletes with it what belongs to
   everybody, it goes to his own Recycle Bin.
