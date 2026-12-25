@@ -1914,11 +1914,11 @@ at the end. A line that is not finished goes on at the prompt `>`.
 ```
 
 * **A script** is a text file with such lines. Its name ends in `.sh`, or it
-  begins with `#!`, and it is started like a program: `hello.sh Ada`. What it
+  begins with `#!`, and it is started like a program: `hello.sh Anna`. What it
   changes, such as the folder and the variables, stays with it; `. hello.sh`
   runs the lines in the prompt itself. `/Home/.profile`, if there is one, runs
   whenever a prompt begins.
-* `/System/Apps/prompt.app hello.sh Ada` runs a script in a window of its own,
+* `/System/Apps/prompt.app hello.sh Anna` runs a script in a window of its own,
   and `prompt.app -c "ls; pwd"` commands.
 * `echo $?` says how the last command ended: 0 for well, 1 for not, 2 for a
   command that was called the wrong way, 126 and 127 for a program that could

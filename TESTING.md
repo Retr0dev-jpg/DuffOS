@@ -1357,7 +1357,7 @@ Command prompt
 - [ ] `for i in 1 2 3; do`, Enter: the prompt is `> `. `echo $i; done`, Enter:
       1, 2 and 3. Ctrl+C gets out of a line that is not finished.
 - [ ] `notepad /tmp/hello.sh`, with the line `echo "Hello $1"`, saved; then
-      `/tmp/hello.sh Ada` answers. `/System/Apps/prompt.app /tmp/hello.sh Ada`
+      `/tmp/hello.sh Anna` answers. `/System/Apps/prompt.app /tmp/hello.sh Anna`
       does it in a window of its own, which stays until Enter.
 - [ ] `help sort` says more about one command.
 - [ ] `calc '2 * (3 + 4)'` says 14. `cd /tmp`, `zip docs.zip /docs` and `unzip
