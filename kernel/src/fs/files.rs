@@ -135,25 +135,22 @@ impl Files<'_> {
 
     /// Gives a file or a folder another name, another folder, or both. It stays whose it is.
     pub fn rename(&self, from: &str, to: &str) -> Result<(), FsError> {
-        self.between_two(from, to, |volume, _, from, to| volume.rename(from, to))
+        self.take(from, to, false, |volume, from, to| volume.rename(from, to))
     }
 
-    /// Puts a file in the place of another one, if there is one at `to`. That one he has to
-    /// be allowed to change.
+    /// Puts a file in the place of another one, if there is one at `to`.
     pub fn replace(&self, from: &str, to: &str) -> Result<(), FsError> {
-        self.between_two(from, to, |volume, who, from, to| {
-            access::ask(volume, who, to, Want::Write)?;
-            volume.replace(from, to)
-        })
+        self.take(from, to, true, |volume, from, to| volume.replace(from, to))
     }
 
-    /// Lets `f` do something with two paths, which have to be on one volume, if he may
-    /// change the folders of both.
-    fn between_two(
+    /// Lets `f` take something from one place to another, both of which have to be on one
+    /// volume, if he may do that.
+    fn take(
         &self,
         from: &str,
         to: &str,
-        f: impl FnOnce(&mut AnyVolume, &Who<'_>, &str, &str) -> Result<(), FsError>,
+        replacing: bool,
+        f: impl FnOnce(&mut AnyVolume, &str, &str) -> Result<(), FsError>,
     ) -> Result<(), FsError> {
         let (at, target) = (not_a_volume(volumes::find(from))?, not_a_volume(place_for_new(to)?)?);
         let to = match (&at, &target) {
@@ -165,9 +162,9 @@ impl Files<'_> {
             _ => return Err(FsError::OtherVolume),
         };
         let who = self.on(&at);
-        self.change(at, from, Want::Change, |volume, from| {
-            access::ask(volume, &who, to, Want::Change)?;
-            f(volume, &who, from, to)
+        modifying(at, from, |volume, from| {
+            access::ask_to_take(volume, &who, from, to, replacing)?;
+            f(volume, from, to)
         })
     }
 

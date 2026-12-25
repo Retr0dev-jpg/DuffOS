@@ -48,6 +48,10 @@ wait-serial "shell| rw r-  Bruno             /tmp/shared/open.txt" 10
 wait-serial "shell| rw --  Bruno             /tmp/shared/tool.app" 10
 wait-serial "shell? /> " 20
 
+# In a folder that is there for everybody a file is closed by itself, also one that is further down.
+line "cd /tmp; echo hidden > secret.txt; mkdir bag bag/deep; echo deep > bag/deep/note.txt; rights -a - secret.txt bag/deep/note.txt; cd /"
+wait-serial "shell? /> " 20
+
 # What is not his, he does not change, and he gives nothing away.
 line "rights -a - /docs/shell.txt"
 wait-serial "shell| rights: /docs/shell.txt: not allowed (only an administrator may do this)" 20
@@ -150,6 +154,32 @@ wait-serial "shell| /tmp/shared/tool.app: only an administrator may do this" 20
 line "rights -a rw /tmp/shared/open.txt"
 wait-serial "shell| rights: /tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
 wait-serial "shell? /> " 20
+# What she may take from there she does not get to see by that: not in her home folder, where all
+# is hers, not in the place of a file of hers, and not in the Recycle Bin.
+line "mv /tmp/secret.txt /Home"
+wait-serial "shell| mv: /tmp/secret.txt: not allowed (only an administrator may do this)" 20
+line "mv /tmp/bag /Home"
+wait-serial "shell| mv: /tmp/bag: not allowed (only an administrator may do this)" 20
+line "echo hers > /tmp/hers.txt; mv -f /tmp/secret.txt /tmp/hers.txt; cat /tmp/hers.txt; mv /tmp/secret.txt /tmp/same.txt; cat /tmp/same.txt"
+wait-serial "shell| mv: /tmp/hers.txt: not allowed (only an administrator may do this)" 20
+wait-serial "shell| hers" 10
+wait-serial "/tmp/same.txt: not allowed (only an administrator may do this)" 10
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/explorer.app /tmp"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /tmp: " 20
+type "same"
+wait-serial "search \"same\"" 10
+key down
+wait-serial "selected same.txt" 10
+key delete
+wait-serial "guard| administrator: File Explorer (Delete same.txt), Anna" 20
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key alt-f4
+wait-idle
 # A program of somebody else tries what there is.
 line "samples/faults.app reach /tmp/shared/closed/letter.txt"
 wait-serial "faults: /tmp/shared/closed/letter.txt is closed to me in {n} ways" 30
@@ -219,3 +249,7 @@ host-rights "/tmp/shared/open.txt" "rw r- 2"
 host-rights "/tmp/shared/mine.txt" "r- -- 1"
 host-rights "/tmp/shared/closed" "rw -- 2"
 host-file "/tmp/shared/open.txt" "for all"
+host-rights "/tmp/same.txt" "rw -- 2"
+host-file "/tmp/same.txt" "hidden"
+host-file "/tmp/bag/deep/note.txt" "deep"
+host-missing "/Users/anna/bag"

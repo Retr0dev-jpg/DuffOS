@@ -60,25 +60,44 @@ impl Person<'_> {
 }
 
 impl Volume {
-    /// What somebody may do with what is at `path`. `None` if nothing is there.
-    pub fn allowed(&self, path: &str, who: Person<'_>) -> Option<Allowed> {
-        let thing = self.find(path)?;
-        let ends: Vec<usize> = path.match_indices('/').map(|(at, _)| at).filter(|&at| at > 0).collect();
+    /// Whether somebody gets to `path`, and whether he may make, remove or rename something
+    /// there. Nothing has to be there but the folder.
+    fn way(&self, path: &str, who: Person<'_>) -> (bool, bool) {
+        if path == "/" {
+            return (true, false);
+        }
+        let ends = path.match_indices('/').map(|(at, _)| at).filter(|&at| at > 0);
         // All folders it is in, the root folder first. The way to his own home is open; the home
         // folder is his own, and closed if he has closed it.
-        let folders: Vec<&str> = std::iter::once("/").chain(ends.iter().map(|&end| &path[..end])).collect();
-        let folders = if thing.number == crate::ROOT { Vec::new() } else { folders };
+        let folders: Vec<&str> = std::iter::once("/").chain(ends.map(|end| &path[..end])).collect();
         let is_open = |folder: &str| {
             let is_above = who.home.is_some_and(|home| who.is_at_home(path) && Person::is_in(home, folder) && !who.is_at_home(folder));
             is_above || self.find(folder).is_some_and(|node| who.may_read(folder, node))
         };
         let see = folders.iter().all(|folder| is_open(folder));
-        let folder = folders.last().and_then(|&folder| Some((folder, self.find(folder)?)));
-        Some(Allowed {
-            see,
-            read: see && who.may_read(path, thing),
-            write: see && who.may_write(path, thing),
-            rename: see && folder.is_some_and(|(folder, node)| who.may_write(folder, node)),
-        })
+        let folder = folders[folders.len() - 1];
+        (see, see && self.find(folder).is_some_and(|node| who.may_write(folder, node)))
+    }
+
+    /// What somebody may do with what is at `path`. `None` if nothing is there.
+    pub fn allowed(&self, path: &str, who: Person<'_>) -> Option<Allowed> {
+        let thing = self.find(path)?;
+        let (see, rename) = self.way(path, who);
+        Some(Allowed { see, read: see && who.may_read(path, thing), write: see && who.may_write(path, thing), rename })
+    }
+
+    /// Whether somebody may take what is at `from` to `to`, where nothing is, or put it in the
+    /// place of the file that is there.
+    pub fn may_take(&self, from: &str, to: &str, who: Person<'_>) -> bool {
+        let there = self.allowed(to, who);
+        let becomes_his = who.is_at_home(to) && !who.is_at_home(from);
+        let reads = |path: &str| self.allowed(path, who).is_some_and(|allowed| allowed.read);
+        let reads_all = || {
+            self.tree().iter().filter(|item| Person::is_in(&item.path, from)).all(|item| reads(&item.path))
+        };
+        self.way(from, who).1
+            && self.way(to, who).1
+            && there.is_none_or(|there| there.write && reads(from))
+            && (!becomes_his || reads_all())
     }
 }

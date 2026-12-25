@@ -193,7 +193,8 @@ pub fn remove(path: &str) -> Result<(), Error> {
     change(call::FS_REMOVE, path)
 }
 
-/// Gives a file or a folder another name or another place.
+/// Gives a file or a folder another name or another place. It keeps its owner and its
+/// rights ([`access()`]); into the home folder of somebody comes nothing that he cannot read.
 pub fn rename(from: &str, to: &str) -> Result<(), Error> {
     let (from_at, from_len) = sys::span(from.as_bytes());
     let (to_at, to_len) = sys::span(to.as_bytes());
@@ -208,7 +209,8 @@ pub fn rename(from: &str, to: &str) -> Result<(), Error> {
 /// A program that writes a file anew writes the new contents beside it, with
 /// [`write`], and then calls this: a disk that is full or a power cut in the
 /// middle leaves the old file whole. The new contents outlast a power cut
-/// from the next [`sync`] on.
+/// from the next [`sync`] on. The owner and the rights are those of the old
+/// file afterwards, and until then what is beside it has those of the folder.
 pub fn replace(from: &str, to: &str) -> Result<(), Error> {
     let (from_at, from_len) = sys::span(from.as_bytes());
     let (to_at, to_len) = sys::span(to.as_bytes());

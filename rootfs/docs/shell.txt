@@ -435,9 +435,10 @@ Whose files are:
   What is made in a folder has the same rights as the folder, and belongs
   to whoever makes it. To delete a file or to give it another name takes
   the right to change its folder, not the file. What is in a home folder
-  is its user's, whoever made it, and what others can do counts only where
-  they get at all: not in his home folder. An administrator ("admin") can
-  use the files of the others. What belongs to the system, in /System and
+  is its user's, whoever made it, so nobody can move a file there that he
+  cannot read. What others can do counts only where they get at all: not
+  in the home folder of somebody else. An administrator ("admin") can use
+  the files of the others. What belongs to the system, in /System and
   /Apps, keeps its rights.
 
   This is so on the volume that DuffOS runs from, if it has DuffFS. FAT32

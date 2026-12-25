@@ -447,7 +447,8 @@ pub const FUTEX_WAKE: u64 = 151;
 pub const FS_SYNC: u64 = 160;
 /// `(text from, text to)`: like [`FS_RENAME`], but a file that has the name
 /// already is replaced: there is no moment at which neither of the two is
-/// there.
+/// there. Its owner and its rights stay, so the program must be allowed to read
+/// what it puts there.
 pub const FS_REPLACE: u64 = 161;
 /// `(text path, bytes buffer)`: the volume with this path, as the record that
 /// [`VOLUME_LIST`] writes of it.

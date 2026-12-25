@@ -9,6 +9,9 @@
 //! every other one nobody is asked for: whoever lets somebody at files there does it for
 //! the system ([`Who::SYSTEM`]).
 
+use alloc::string::String;
+use alloc::vec;
+
 use crate::name::names_equal;
 use crate::words::PROTECTED;
 use crate::{Access, FileSystem, FsError, Reach, Rights, VolumeKind, path};
@@ -63,6 +66,11 @@ impl<'a> Who<'a> {
     pub fn maker(&self, path: &str) -> Option<u32> {
         let is_at_the_top = path::parent(path) == path::ROOT;
         (is_at_the_top || self.user != SYSTEM && !self.is_administrator).then_some(self.user)
+    }
+
+    /// Whether `path`, a normalized one, is a place where all is his.
+    fn has_place(&self, path: &str) -> bool {
+        [self.home, self.bin].iter().any(|place| down_to(*place, path).is_some())
     }
 
     /// What he may do with the things on the way to `path`, a normalized one, and with
@@ -137,6 +145,55 @@ pub fn ask(volume: &mut (impl FileSystem + ?Sized), who: &Who<'_>, path: &str, w
         (false, true) => Err(FsError::NotAllowed(PROTECTED)),
         (false, false) => Err(FsError::NotAllowed(who.refusal)),
     }
+}
+
+/// Fails unless `who` may take what is at `from` to `to`, two normalized paths, or with
+/// `replacing` put it in the place of the file that is there.
+///
+/// It takes the right to change both folders. That is no right to look into the thing
+/// itself, and where it comes to must not make one of it: in his home folder and in his bin
+/// all is his, and in the place of another file it has the rights of that one. So there he
+/// has to be allowed to read it before, with everything in it, as for a copy.
+pub fn ask_to_take(
+    volume: &mut (impl FileSystem + ?Sized),
+    who: &Who<'_>,
+    from: &str,
+    to: &str,
+    replacing: bool,
+) -> Result<(), FsError> {
+    ask(volume, who, from, Want::Change)?;
+    ask(volume, who, to, Want::Change)?;
+    if who.user == SYSTEM || volume.kind() == VolumeKind::Fat32 {
+        return Ok(());
+    }
+    if from == path::ROOT {
+        return Err(FsError::RootFolder);
+    }
+    let is_in_the_way = replacing && volume.rights(to, who)?.thing.is_some();
+    if is_in_the_way {
+        ask(volume, who, to, Want::Write)?;
+    }
+    let becomes_his = who.has_place(to) && !who.has_place(from);
+    if is_in_the_way || becomes_his {
+        ask(volume, who, from, Want::Read)?;
+    }
+    // An administrator can read it all.
+    if !becomes_his || who.is_administrator || !volume.metadata(from)?.is_dir {
+        return Ok(());
+    }
+    // This comes to an end on a damaged volume too: something is in the folder that its node
+    // names, and in no other.
+    let mut pending = vec![String::from(from)];
+    while let Some(folder) = pending.pop() {
+        for entry in volume.list(&folder)? {
+            let path = path::join(&folder, &entry.name);
+            ask(volume, who, &path, Want::Read)?;
+            if entry.is_dir {
+                pending.push(path);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whose a folder is on the volume of a new system, if that is not what it gets from the

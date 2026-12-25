@@ -27,7 +27,7 @@ mod sparse;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use duffos_fs::access::{Want, Who, ask};
+use duffos_fs::access::{Want, Who, ask, ask_to_take};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
 use duffos_fs::duff::{Duff, Format, FormatError, format, sectors_for};
 use duffos_fs::fat32::{self, Fat32};
@@ -434,6 +434,69 @@ fn nobody_does_what_the_rights_do_not_allow() {
     // He is not held back by the others, but by himself: that is what he has protected it for.
     let elevated = Who { is_administrator: true, ..anna };
     assert_eq!(ask(&mut volume, &elevated, "/open/protected", Write), protected);
+}
+
+/// In a folder that is open to everybody, as /tmp is: whoever may take a file from there does
+/// not get to see by that what is in it.
+#[test]
+fn a_closed_file_is_not_read_by_taking_it_elsewhere() {
+    let mut volume = mount(new_image(8 * MIB));
+    for folder in ["/tmp", "/tmp/bag", "/tmp/bag/deeper", "/tmp/of bruno", "/Users", "/Users/bruno", "/bin", "/tmp/shut"] {
+        volume.create_dir(folder).unwrap();
+        volume.set_access(folder, Access { owner: 1, mode: 15 }).unwrap();
+    }
+    for (file, owner, mode) in [
+        ("/tmp/closed", 1, 3),
+        ("/tmp/open", 1, 7),
+        ("/tmp/bag/open", 1, 15),
+        ("/tmp/bag/deeper/closed", 1, 3),
+        ("/tmp/mine", 2, 15),
+        ("/tmp/shut/closed", 1, 3),
+        ("/tmp/to write", 1, 9),
+        ("/Users/bruno/mine", 2, 15),
+        ("/Users/bruno/of anna", 1, 3),
+    ] {
+        volume.write(file, b"x", WriteMode::Replace).unwrap();
+        volume.set_access(file, Access { owner, mode }).unwrap();
+    }
+    volume.set_access("/tmp/shut", Access { owner: 2, mode: 2 }).unwrap();
+    let bruno = Who { home: Some("/Users/bruno"), bin: Some("/bin"), ..user(2) };
+    let elevated = Who { is_administrator: true, ..bruno };
+    let not_his = Err(FsError::NotAllowed("it is not his"));
+    let cases = [
+        // To another place where it has its own rights it can go, as from any folder.
+        ("/tmp/closed", "/tmp/of bruno/x", false, Ok(())),
+        ("/tmp/bag", "/tmp/of bruno/x", false, Ok(())),
+        // What is there is his, so it cannot come there; nor by way of a folder.
+        ("/tmp/closed", "/users/BRUNO/x", false, not_his),
+        ("/tmp/closed", "/bin/x", false, not_his),
+        ("/tmp/bag", "/Users/bruno/x", false, not_his),
+        ("/tmp/bag/open", "/Users/bruno/x", false, Ok(())),
+        ("/tmp/open", "/Users/bruno/x", false, Ok(())),
+        ("/tmp/open", "/bin/x", false, Ok(())),
+        // He has closed it to himself. Before he takes it home he has to look what is in it.
+        ("/tmp/shut", "/Users/bruno/x", false, Err(FsError::NotAllowed(words::PROTECTED))),
+        // The rights of the other file would be those of this one.
+        ("/tmp/closed", "/tmp/mine", true, not_his),
+        ("/tmp/to write", "/tmp/mine", true, not_his),
+        ("/tmp/open", "/tmp/mine", true, Ok(())),
+        ("/tmp/mine", "/tmp/open", true, not_his),
+        ("/tmp/mine", "/tmp/to write", true, Ok(())),
+        ("/tmp/closed", "/tmp/nothing", true, Ok(())),
+        // Between his own places, and out of them, it is his already.
+        ("/Users/bruno/of anna", "/bin/x", false, Ok(())),
+        ("/Users/bruno/of anna", "/tmp/x", false, Ok(())),
+        ("/Users/bruno/of anna", "/Users/bruno/mine", true, Ok(())),
+        ("/tmp/nothing", "/Users/bruno/x", false, Err(FsError::NotFound)),
+        ("/tmp/open", "/nowhere/x", false, Err(FsError::NotFound)),
+        ("/", "/Users/bruno/x", false, Err(FsError::RootFolder)),
+    ];
+    for (from, to, replacing, expected) in cases {
+        assert_eq!(ask_to_take(&mut volume, &bruno, from, to, replacing), expected, "{from} to {to}");
+        let said = ask_to_take(&mut volume, &elevated, from, to, replacing);
+        assert!(matches!(said, Ok(()) | Err(FsError::NotFound | FsError::RootFolder)), "an administrator, {from} to {to}: {said:?}");
+        assert_eq!(ask_to_take(&mut volume, &Who::SYSTEM, from, to, replacing), Ok(()));
+    }
 }
 
 #[test]

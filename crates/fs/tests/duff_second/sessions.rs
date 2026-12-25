@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use duffos_duff_reader::{Allowed, Kind, Person, Source, Volume, name};
-use duffos_fs::access::{Want, Who, ask};
+use duffos_fs::access::{Want, Who, ask, ask_to_take};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Whole};
 use duffos_fs::duff::{Duff, Format, format};
 use duffos_fs::{Access, FileSystem, FsError, WriteMode};
@@ -54,6 +54,8 @@ struct Session {
     extents: usize,
     /// How often somebody was not let at the contents of something, and how often he was.
     answers: [usize; 2],
+    /// The same for taking something elsewhere, where he might have changed both folders.
+    taken: [usize; 2],
 }
 
 impl Session {
@@ -65,7 +67,7 @@ impl Session {
         let bytes = ((8 << 20) + dice.below(most)).next_multiple_of(sector as usize);
         let disk = Shared(Rc::new(RefCell::new(made_by_driver(bytes, seed as u8).with_sectors_of(sector))));
         let volume = Duff::mount(Whole::new(disk.clone()).unwrap(), clock).unwrap();
-        Self { disk, sector, volume, dice, records: 0, extents: 0, answers: [0; 2] }
+        Self { disk, sector, volume, dice, records: 0, extents: 0, answers: [0; 2], taken: [0; 2] }
     }
 
     /// Reads the disk as it is at this moment, and asks the driver.
@@ -123,6 +125,27 @@ impl Session {
                 said.rename &= path != "/";
                 assert_eq!(volume.allowed(path, person), Some(said), "{who:?} {path}");
                 self.answers[usize::from(said.read)] += 1;
+            }
+            let is_folder = |path: &String| volume.find(path).is_some_and(|node| node.kind == Kind::Folder);
+            let folders: Vec<String> = paths.iter().filter(|path| is_folder(path)).cloned().collect();
+            for _ in 0..20 {
+                let from = self.dice.pick(&paths).clone();
+                let to = if self.dice.chance(40) {
+                    self.dice.pick(&paths).clone()
+                } else {
+                    let own = home.as_ref().filter(|home| folders.contains(home) && self.dice.chance(60));
+                    let folder = own.unwrap_or_else(|| self.dice.pick(&folders));
+                    format!("{}/taken there", folder.trim_end_matches('/'))
+                };
+                if from == "/" || to == "/" {
+                    continue;
+                }
+                let may = ask_to_take(&mut self.volume, &who, &from, &to, true);
+                assert!(matches!(may, Ok(()) | Err(FsError::NotAllowed(_))), "{from} to {to}: {may:?}");
+                assert_eq!(volume.may_take(&from, &to, person), may.is_ok(), "{who:?} {from} to {to}");
+                if [&from, &to].into_iter().all(|path| ask(&mut self.volume, &who, path, Want::Change).is_ok()) {
+                    self.taken[usize::from(may.is_ok())] += 1;
+                }
             }
         }
     }
@@ -249,7 +272,7 @@ impl Session {
 }
 
 fn many(seeds: std::ops::Range<u64>) {
-    let (mut records, mut extents, mut answers) = (0, 0, [0; 2]);
+    let (mut records, mut extents, mut answers, mut taken) = (0, 0, [0; 2], [0; 2]);
     for seed in seeds {
         let mut session = Session::new(seed);
         println!("session {seed}: {} bytes, sectors of {}", session.disk.0.borrow().as_slice().len(), session.sector);
@@ -267,11 +290,14 @@ fn many(seeds: std::ops::Range<u64>) {
         records += session.records;
         extents = extents.max(session.extents);
         answers = [answers[0] + session.answers[0], answers[1] + session.answers[1]];
+        taken = [taken[0] + session.taken[0], taken[1] + session.taken[1]];
         session.end();
     }
     println!("{records} records were read, and a file with {extents} extents; {answers:?} times somebody could not read and could");
+    println!("{taken:?} times somebody could not take something to where he could change things, and could");
     assert!(records > 1000 && extents > 14 + 509, "these sessions show little");
     assert!(answers.iter().all(|&times| times > 1000), "these sessions show little of the rights");
+    assert!(taken.iter().all(|&times| times > 100), "these sessions show little of what is taken elsewhere");
 }
 
 #[test]

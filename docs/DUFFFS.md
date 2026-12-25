@@ -312,7 +312,8 @@ To read something, or the list of a folder, takes the right to read it and every
 to it; to see that it is there, the right to read the folders on the way alone. To change a file
 takes the right to write to it. To make, remove or rename something takes the right to write to its
 folder, and to take it to another folder the right to write to both. Whoever puts a file in the
-place of another one also needs the right to write to that one. All of them take the right to read
+place of another one also needs the right to write to that one, and the right to read the one he
+puts there, which has the rights of the other one from then on. All of them take the right to read
 the folders on the way.
 
 Who asks is one of these:
@@ -344,7 +345,12 @@ its folder.
 Nor does the volume know what becomes of a number. A user can be removed, and the number be given to
 somebody else later. So DuffOS counts the home folder of a user and everything in it as his own,
 whatever number it has, and the folders on the way to it let him through, whatever their modes say:
-to it and to what is in it, and to nothing beside it.
+to it and to what is in it, and to nothing beside it. His Recycle Bin counts as his own in the same
+way, and nothing in it is closed to him at all: what was thrown away can be thrown away for good.
+
+What is his own there he can open. So to take something into one of these two that was in neither
+takes the right to read it, and if it is a folder everything in it, however deep: without that,
+whoever may write to a folder would get at a file in it that is closed to him.
 
 The rights change nothing in where things are, so a version of DuffOS that knows nothing of them
 reads and writes a volume that has them, and leaves them as they are. It lets everybody do
