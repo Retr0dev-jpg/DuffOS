@@ -42,6 +42,7 @@ wait-serial "installer| no administrator has allowed it" 20
 wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. [Install | Cancel] (x) Trust this maker from now on (x) Put a shortcut on the desktop" 10
 reject-serial "installer| installed"
 reject-serial "installer| trusts"
+wait-idle
 key ret
 wait-serial "dialog| Trust a maker: " 10
 type "Anna's programs"
