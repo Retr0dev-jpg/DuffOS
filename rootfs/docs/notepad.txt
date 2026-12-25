@@ -50,6 +50,9 @@ File Explorer, or off the desktop, and let go on the window: Notepad
 asks about changes that are not saved first. It takes one file at a
 time, and no folder.
 
+If the disk goes that the file is on, the text stays in the window. Saving
+says that the disk is not there, and offers to save on another one.
+
 Printing asks for the printer, the pages and the paper, and for copies,
 both sides and colours as far as the printer has them. Settings, page
 Printers, adds printers of the network; one on a USB cable is there while

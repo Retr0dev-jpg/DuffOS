@@ -208,7 +208,8 @@ The Recycle Bin
   A thing in the bin is not opened, named or copied: restore it first.
   Shift and Delete delete for good, after a question. So does Delete
   for what lies under /System and /Apps, which the bin does not take,
-  and on a volume that is full. The command "rm" never uses the bin.
+  for what is on another disk than the one DuffOS runs from, and on a
+  volume that is full. The command "rm" never uses the bin.
 
   The bin is the folder /System/Recycle: for each thing a folder with
   a number, in which it lies, and a record of three lines beside it
@@ -266,6 +267,8 @@ Dragging
   let go                       the things are moved there, and the
                                window they went to comes to the front
   let go with Ctrl held        they are copied there
+  let go on another disk       they are copied there; with Shift held
+                               they are moved
   Escape                       they are carried no further, and what
                                was chosen is still chosen; so it is
                                when they are let go where nothing
@@ -281,7 +284,8 @@ Dragging
                                where it was let go
   on a folder, or on a         into that folder
   shortcut to one
-  on the Recycle Bin           what Delete does
+  on the Recycle Bin           what Delete does; you are asked first for
+                               what is on another disk
   on a program, or on a        the files are opened with that program
   shortcut to one
 

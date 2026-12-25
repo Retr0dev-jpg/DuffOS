@@ -10,8 +10,8 @@ Getting around
   Home, Documents, Pictures             the places at the left
   Computer                              one more: the disks, each with a
                                         bar that shows how full it is and
-                                        with the room that is left on it.
-                                        Open a disk to see what is on it
+                                        with the room that is left on it;
+                                        see "Disks" below
   Recycle Bin                           what was deleted; see below
   double-click a folder                 open it
   the way in the bar at the top         where the folder lies: Computer,
@@ -33,6 +33,31 @@ In another language the places at the left have another name: "Documents" is
 "Documenti" in Italian. The folder is the same and keeps its name on the disk,
 in the list, in the way to it and in the title. A copy is called so in the
 language of that moment, "Welcome - copia.txt", and stays called so.
+
+Disks
+
+  "Computer" shows a card for each disk: those that stay in the computer
+  under "Disks", and those that are plugged in under "Removable disks". A
+  disk with several partitions has a card for each that can hold files.
+
+  click a card                  open the disk
+  the picture at the right end  Safely remove: closes the disk and says
+  of a removable disk           when it can be taken out
+  right mouse button            Open, Safely remove, Check, Properties
+
+  Where a card has no bar, it says why: the disk is not opened yet, is
+  locked with a password, or has a format that DuffOS cannot read. One
+  that is damaged can only be read, until it is repaired.
+
+  "Check..." looks for errors on a disk. That can take some minutes, in
+  which nothing on the disk can be opened; you can hide the window with
+  the bar and go on with something else. Then you are told what was found.
+  "Repair..." puts right what can be put right. What the check says is lost
+  cannot be brought back after that, so copy first what can still be read.
+  The disk DuffOS runs from is not checked this way.
+
+  Take a disk out only after "Safely remove". When one goes that a window
+  shows, the window goes back to "Computer" and says so.
 
 Opening
 
@@ -83,7 +108,8 @@ Doing things
                         folder, New text file, Paste, Refresh,
                         Properties; on a heading: the order of the list
 
-  Copy puts a copy where you paste it; Cut moves the thing there.
+  Copy puts a copy where you paste it; Cut moves the thing there. With
+  Shift held (Ctrl+Shift+V), what was copied on another disk is moved.
   "Shortcut on the desktop" puts an icon there that leads to the thing,
   which stays where it is. For a program the shortcut names the program
   and is called as the program is; see desktop.txt.
@@ -126,8 +152,9 @@ Dragging
   a place at the left           into that place; on "Recycle Bin",
                                 what Delete does
 
-  With Ctrl held when the button is let go, they are copied. Escape
-  carries them no further. Nothing is taken where the thing already
+  With Ctrl held when the button is let go, they are copied. To another
+  disk they are always copied, unless Shift is held: then they are moved.
+  Escape carries them no further. Nothing is taken where the thing already
   is, and a folder goes neither into itself nor into a folder inside
   it: the crossed circle beside the pointer says so. A name that is
   taken there is said as Paste says it.
@@ -153,12 +180,14 @@ The Recycle Bin
                         asks, and says how much goes
 
   Nothing in the bin is opened, named or copied: restore it first. What
-  lies under /System and /Apps never goes to the bin: there the menu
+  lies under /System and /Apps never goes to the bin, and neither does
+  what is on another disk than the one DuffOS runs from: there the menu
   says "Delete...", and deleting asks and is final. See desktop.txt.
 
 Keyboard
 
-  Up, Down, Page Up, Page Down, Home, End   move the selection
+  Up, Down, Page Up, Page Down, Home, End   move the selection; among the
+                        disks also Left and Right
   Enter                 open
   Backspace, Alt+Up     the folder this one is in; above a disk, the disks
   Alt+Left              back
@@ -166,6 +195,7 @@ Keyboard
   Delete                delete: to the Recycle Bin
   Shift+Delete          delete for good, after a question
   Ctrl+C, Ctrl+X, Ctrl+V   copy, cut, paste
+  Ctrl+Shift+V          paste, and move what was copied on another disk
   Ctrl+Shift+N          new folder
   Ctrl+F                the search box
   Alt+Enter             properties
