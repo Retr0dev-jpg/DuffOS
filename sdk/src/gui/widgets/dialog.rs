@@ -7,8 +7,8 @@ use duffos_gfx::controls::button_rects;
 use duffos_lang::tr;
 
 use super::{
-    CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, TICK_BOX, TICK_LINE, TextField, Touch, button,
-    run_panel, tick_box, wrap,
+    CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, Scrollbar, TICK_BOX, TICK_LINE, TextField, Touch,
+    button, run_panel, tick_box, wrap,
 };
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{self, CELL_H, Weight};
@@ -24,10 +24,17 @@ use crate::test_line;
 pub(super) const DIALOG_WIDTH: i32 = 420;
 /// Height of a line of the text of a dialog.
 pub(super) const DIALOG_LINE: i32 = 20;
+/// Height of the bar that says how far something is.
+const BAR: i32 = 12;
+/// How often it is asked how far that is.
+const BAR_MS: u64 = 200;
+/// Lines the text moves by for one notch of the mouse wheel.
+const WHEEL_LINES: isize = 3;
 
 /// A panel that tells or asks the user something, with one to three
 /// buttons to answer with, a text field if the answer is a text, and a
-/// box to tick if there is something to say yes or no to besides.
+/// box to tick if there is something to say yes or no to besides. A text
+/// that is longer than the window is high is scrolled.
 pub struct Dialog {
     title: String,
     text: String,
@@ -47,6 +54,13 @@ pub struct Dialog {
     main: usize,
     rect: Rect,
     lines: Vec<String>,
+    /// How many of the lines there is room for, and which is the first of
+    /// them.
+    shown: usize,
+    top: usize,
+    scrollbar: Scrollbar,
+    /// How far something is, in thousandths: see [`Self::run_while`].
+    bar: Option<u32>,
     /// Where the keyboard is: the number of a button, or the number behind
     /// the last button for the text field, and the one behind that for the
     /// box.
@@ -72,6 +86,10 @@ impl Dialog {
             main: 0,
             rect: Rect::new(0, 0, 0, 0),
             lines: Vec::new(),
+            shown: 0,
+            top: 0,
+            scrollbar: Scrollbar::new(true),
+            bar: None,
             focus: 0,
             hovered: None,
             pressed: None,
@@ -170,22 +188,56 @@ impl Dialog {
     /// Shows the dialog in the window until the user has answered. Returns
     /// the number of the button that was chosen, counted from 0.
     pub fn run(&mut self, window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>)) -> usize {
-        let mark = |ticked: bool| if ticked { 'x' } else { ' ' };
+        self.announce();
+        let stays = self.stays;
+        run_panel(window, behind, self, stays);
+        self.tell_the_answer();
+        self.chosen
+    }
+
+    /// Shows the dialog with a bar below the text for as long as something
+    /// goes on that the user may wait for or not. `ask` is asked every now
+    /// and then how far that is, in thousandths, and says `None` once it is
+    /// over. Returns the number of the button that was chosen, or `None` if
+    /// it was over before one was.
+    pub fn run_while(
+        &mut self,
+        window: &Window,
+        behind: &mut dyn FnMut(&mut Canvas<'_>),
+        ask: &mut dyn FnMut() -> Option<u32>,
+    ) -> Option<usize> {
+        self.bar = Some(ask()?);
+        self.announce();
+        let mut waiting = Waiting { dialog: self, ask, is_over: false };
+        run_panel(window, behind, &mut waiting, false);
+        if waiting.is_over {
+            test_line!("dialog", "it is over");
+            return None;
+        }
+        self.tell_the_answer();
+        Some(self.chosen)
+    }
+
+    /// Tells the test scenarios what is asked.
+    fn announce(&self) {
+        let mark = if self.ticked { 'x' } else { ' ' };
         test_line!(
             "dialog",
             "{}: {} [{}]{}",
             self.title,
             self.text.replace('\n', " "),
             self.buttons.join(" | "),
-            self.tick.as_deref().map(|words| alloc::format!(" ({}) {words}", mark(self.ticked))).unwrap_or_default()
+            self.tick.as_deref().map(|words| alloc::format!(" ({mark}) {words}")).unwrap_or_default()
         );
-        let stays = self.stays;
-        run_panel(window, behind, self, stays);
+    }
+
+    /// Tells them what was answered.
+    fn tell_the_answer(&self) {
+        let mark = if self.ticked { 'x' } else { ' ' };
         match &self.tick {
-            Some(_) => test_line!("dialog", "answer: {}, box ({})", self.buttons[self.chosen], mark(self.ticked)),
+            Some(_) => test_line!("dialog", "answer: {}, box ({mark})", self.buttons[self.chosen]),
             None => test_line!("dialog", "answer: {}", self.buttons[self.chosen]),
         }
-        self.chosen
     }
 
     /// What the text field of a prompt holds.
@@ -252,7 +304,7 @@ impl Dialog {
     fn tick_rect(&self) -> Rect {
         let words = self.tick.as_deref().map_or(0, font::text_width);
         let width = (TICK_BOX + 8 + words).min(self.rect.w - 2 * PANEL_INSET);
-        let mut top = self.text_top() + self.lines.len() as i32 * DIALOG_LINE + 8;
+        let mut top = self.text_top() + self.shown as i32 * DIALOG_LINE + 8;
         if self.field.is_some() {
             top += theme::CONTROL_HEIGHT + 8;
         }
@@ -268,7 +320,44 @@ impl Dialog {
         test_line!("dialog", "box ({})", if self.ticked { 'x' } else { ' ' });
     }
 
+    /// Where the bar is: right below the text.
+    fn bar_rect(&self) -> Rect {
+        let left = self.text_left();
+        let top = self.text_top() + self.shown as i32 * DIALOG_LINE + 8;
+        Rect::new(left, top, (self.rect.right() - PANEL_INSET - left).max(0), BAR)
+    }
+
+    fn scroll_to(&mut self, top: usize) -> Handled {
+        let top = top.min(self.lines.len().saturating_sub(self.shown));
+        if top == self.top {
+            return Handled::Ignored;
+        }
+        self.top = top;
+        Handled::Changed
+    }
+
+    /// The keys that scroll a text with more lines than there is room for.
+    fn scroll_key(&mut self, key: &KeyEvent) -> Option<Handled> {
+        if self.shown >= self.lines.len() || self.on_field() {
+            return None;
+        }
+        let page = self.shown.saturating_sub(1).max(1);
+        let top = match key.key {
+            Key::Up => self.top.saturating_sub(1),
+            Key::Down => self.top + 1,
+            Key::PageUp => self.top.saturating_sub(page),
+            Key::PageDown => self.top + page,
+            Key::Home => 0,
+            Key::End => self.lines.len(),
+            _ => return None,
+        };
+        Some(self.scroll_to(top))
+    }
+
     fn key(&mut self, key: KeyEvent) -> Handled {
+        if let Some(handled) = self.scroll_key(&key) {
+            return handled;
+        }
         match key.key {
             Key::Escape => {
                 self.cancel();
@@ -305,14 +394,10 @@ impl Dialog {
 impl Panel for Dialog {
     fn place(&mut self, client: Rect) {
         let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH);
-        let columns = (width - 2 * PANEL_INSET - icons::LARGE as i32 - 12) / CELL;
-        self.lines = if self.facts.is_empty() {
-            wrap(&self.text, columns.max(1) as usize)
-        } else {
-            // One line each; what does not fit is cut.
-            self.facts.iter().map(|(_, fact)| fact.clone()).collect()
-        };
-        let mut height = PANEL_INSET + CELL_H as i32 + 10 + self.lines.len() as i32 * DIALOG_LINE;
+        let mut height = PANEL_INSET + CELL_H as i32 + 10;
+        if self.bar.is_some() {
+            height += 8 + BAR;
+        }
         if self.field.is_some() {
             height += 8 + theme::CONTROL_HEIGHT;
         }
@@ -320,14 +405,34 @@ impl Panel for Dialog {
             height += 8 + TICK_LINE;
         }
         height += 18 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
+        // The text has the room that is left, with a scroll bar beside it if
+        // that is not enough.
+        let room = ((client.h - 8 - height) / DIALOG_LINE).max(1) as usize;
+        let columns = |right: i32| ((width - 2 * PANEL_INSET - icons::LARGE as i32 - 12 - right) / CELL).max(1) as usize;
+        self.lines = if self.facts.is_empty() {
+            let lines = wrap(&self.text, columns(0));
+            if lines.len() > room { wrap(&self.text, columns(theme::SCROLLBAR)) } else { lines }
+        } else {
+            // One line each; what does not fit is cut.
+            self.facts.iter().map(|(_, fact)| fact.clone()).collect()
+        };
+        self.shown = self.lines.len().min(room);
+        self.top = self.top.min(self.lines.len() - self.shown);
+        height += self.shown as i32 * DIALOG_LINE;
         self.rect = Rect::new(
             client.x + (client.w - width) / 2,
             (client.y + (client.h - height) / 2).max(client.y + 4),
             width,
             height,
         );
-        let top = self.text_top() + self.lines.len() as i32 * DIALOG_LINE + 8;
+        let top = self.text_top() + self.shown as i32 * DIALOG_LINE + 8;
         let (left, right) = (self.rect.x + PANEL_INSET, self.rect.right() - PANEL_INSET);
+        self.scrollbar.set(
+            Rect::new(right - theme::SCROLLBAR, self.text_top(), theme::SCROLLBAR, self.shown as i32 * DIALOG_LINE),
+            self.lines.len(),
+            self.shown,
+            self.top,
+        );
         if let Some(field) = &mut self.field {
             field.place(Rect::new(left, top, right - left, theme::CONTROL_HEIGHT));
         }
@@ -350,13 +455,22 @@ impl Panel for Dialog {
         painter.icon(self.icon, icons::LARGE, left, self.text_top(), theme::ACCENT);
         // The names of facts are as wide as the longest of them.
         let names = self.facts.iter().map(|(name, _)| font::text_width(name) + 2 * CELL).max().unwrap_or(0);
-        for (index, line) in self.lines.iter().enumerate() {
-            let y = self.text_top() + index as i32 * DIALOG_LINE + (DIALOG_LINE - CELL_H as i32) / 2;
+        let scrolling = if self.scrollbar.needed() { theme::SCROLLBAR } else { 0 };
+        for (index, line) in self.lines.iter().enumerate().skip(self.top).take(self.shown) {
+            let y = self.text_top() + (index - self.top) as i32 * DIALOG_LINE + (DIALOG_LINE - CELL_H as i32) / 2;
             if let Some((name, _)) = self.facts.get(index) {
                 painter.text(self.text_left(), y, name, theme::TEXT_MUTED);
             }
             let x = self.text_left() + names;
-            painter.text_fitted(x, y, line, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+            painter.text_fitted(x, y, line, self.rect.right() - PANEL_INSET - scrolling - x, theme::TEXT, Weight::Regular);
+        }
+        self.scrollbar.paint(painter, false);
+        if let Some(done) = self.bar {
+            let area = self.bar_rect();
+            painter.panel(area, 0, theme::CHROME_INACTIVE, theme::BORDER);
+            let inside = area.inset(1);
+            let filled = (i64::from(inside.w) * i64::from(done.min(1000)) / 1000) as i32;
+            painter.fill(Rect::new(inside.x, inside.y, filled, inside.h), theme::ACCENT_MARK);
         }
         if let Some(field) = &self.field {
             field.paint(painter);
@@ -376,7 +490,13 @@ impl Panel for Dialog {
     fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled {
         match event {
             WindowEvent::Key(key) if key.pressed => return self.key(key),
+            WindowEvent::Wheel { delta, .. } => {
+                return self.scroll_to(self.top.saturating_add_signed(delta as isize * WHEEL_LINES));
+            }
             WindowEvent::MouseMove { x, y } => {
+                if self.scrollbar.dragging() {
+                    return self.scrollbar.drag(x, y).map_or(Handled::Ignored, |top| self.scroll_to(top));
+                }
                 let over_field = self.field.as_ref().is_some_and(|field| field.contains(x, y));
                 window.set_cursor(if over_field { Cursor::Text } else { Cursor::Arrow });
                 if let Some(field) = self.field.as_mut().filter(|field| field.is_selecting()) {
@@ -415,6 +535,8 @@ impl Panel for Dialog {
                             MouseButton::Middle => {}
                         }
                     }
+                } else if button == MouseButton::Left && self.scrollbar.contains(x, y) {
+                    return self.scrollbar.press(x, y).map_or(Handled::Ignored, |top| self.scroll_to(top));
                 } else if button == MouseButton::Left && self.over_tick(x, y) {
                     self.set_focus(self.tick_stop());
                     self.flip_tick();
@@ -445,6 +567,7 @@ impl Panel for Dialog {
                 if let Some(field) = &mut self.field {
                     field.release();
                 }
+                self.scrollbar.release();
                 match self.pressed.take() {
                     Some(index) if self.button_at(x, y) == Some(index) => {
                         self.chosen = index;
@@ -471,5 +594,53 @@ impl Panel for Dialog {
 
     fn cancel(&mut self) {
         self.chosen = self.buttons.len() - 1;
+    }
+}
+
+/// A dialog while something goes on that it tells of.
+struct Waiting<'a> {
+    dialog: &'a mut Dialog,
+    ask: &'a mut dyn FnMut() -> Option<u32>,
+    /// It was over before the user had said anything.
+    is_over: bool,
+}
+
+impl Panel for Waiting<'_> {
+    fn place(&mut self, client: Rect) {
+        self.dialog.place(client);
+    }
+
+    fn rect(&self) -> Rect {
+        self.dialog.rect()
+    }
+
+    fn paint(&self, painter: &mut Painter<'_, '_>) {
+        self.dialog.paint(painter);
+    }
+
+    fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled {
+        self.dialog.handle(window, event)
+    }
+
+    fn cancel(&mut self) {
+        self.dialog.cancel();
+    }
+
+    fn looks_every(&self) -> Option<u64> {
+        Some(BAR_MS)
+    }
+
+    fn look(&mut self) -> Handled {
+        match (self.ask)() {
+            None => {
+                self.is_over = true;
+                Handled::Done
+            }
+            now if now == self.dialog.bar => Handled::Ignored,
+            now => {
+                self.dialog.bar = now;
+                Handled::Changed
+            }
+        }
     }
 }

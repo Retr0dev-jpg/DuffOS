@@ -1,11 +1,11 @@
-//! The panel that lets the user choose a file.
+//! The panel that lets the user choose a file, on any disk of the computer.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, path, sort_entries};
 use duffos_gfx::controls::button_rects;
-use duffos_lang::{t, tr};
+use duffos_lang::{shown, t, tf, tr};
 
 use super::dialog::DIALOG_LINE;
 use super::{
@@ -20,12 +20,17 @@ use crate::gui::menu::MenuItem;
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use crate::volumes::{self, Asked, Volume};
 use crate::{files as fs, test_line};
 
 /// Height of a line of the list of a file picker.
 const PICK_ROW: i32 = 24;
 const PICKER_WIDTH: i32 = 500;
 const PICKER_HEIGHT: i32 = 400;
+/// How long the panel waits for an answer about the disks before it says that
+/// it does, and how often it looks from then on whether there is one.
+const AT_ONCE_MS: u64 = 100;
+const LOOK_MS: u64 = 50;
 
 /// The buttons of a file picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,20 +40,33 @@ enum PickButton {
     Cancel,
 }
 
+/// What the panel waits for that a disk has to do first.
+enum Waiting {
+    /// Which disks there are; with the one that is the selected one then.
+    Disks(Asked<Result<Vec<Volume>, FsError>>, Option<String>),
+    /// This one is opened.
+    Open(Asked<Result<(), FsError>>, Volume),
+}
+
 /// The panel that lets the user choose a file to open, or a folder and a
 /// name to save under.
 struct FilePicker {
     save: bool,
     folder: String,
     entries: Vec<Metadata>,
+    /// The disks of the computer, while those are what the list shows, in the
+    /// place of a folder.
+    disks: Option<Vec<Volume>>,
+    waiting: Option<Waiting>,
     /// Why the folder cannot be shown.
     problem: Option<&'static str>,
     selected: Option<usize>,
     /// The first entry that is shown.
     top: usize,
     name: TextField,
-    /// What is wrong with the name that was typed.
-    remark: &'static str,
+    /// What is wrong with the name that was typed, or with the disk that was
+    /// chosen.
+    remark: String,
     scrollbar: Scrollbar,
     hovered: Option<PickButton>,
     pressed: Option<PickButton>,
@@ -72,11 +90,13 @@ impl FilePicker {
             save,
             folder: String::new(),
             entries: Vec::new(),
+            disks: None,
+            waiting: None,
             problem: None,
             selected: None,
             top: 0,
             name: field,
-            remark: "",
+            remark: String::new(),
             scrollbar: Scrollbar::new(true),
             hovered: None,
             pressed: None,
@@ -86,6 +106,13 @@ impl FilePicker {
             list: Rect::new(0, 0, 0, 0),
         };
         picker.enter(folder);
+        // The program was at work on a disk that is not there any more.
+        if picker.problem.is_some()
+            && let Some(disk) = path::volume_of(&picker.folder).map(String::from)
+        {
+            picker.show_disks(None);
+            picker.remark = tf!("The disk {disk} is not there any more.", disk = disk);
+        }
         picker
     }
 
@@ -101,9 +128,16 @@ impl FilePicker {
     /// Shows another folder.
     fn enter(&mut self, folder: &str) {
         self.folder = path::normalize(path::ROOT, folder);
+        if volumes::is_their_folder(&self.folder) {
+            self.show_disks(None);
+            return;
+        }
+        self.disks = None;
+        self.waiting = None;
         match fs::list(&self.folder) {
             Ok(mut entries) => {
                 sort_entries(&mut entries);
+                volumes::hide_their_folder(&self.folder, &mut entries);
                 self.entries = entries;
                 self.problem = None;
             }
@@ -114,8 +148,75 @@ impl FilePicker {
         }
         self.selected = None;
         self.top = 0;
-        self.remark = "";
+        self.remark.clear();
         test_line!("picker", "{} in {}: {} items", self.title(), self.folder, self.entries.len());
+    }
+
+    /// Shows the disks of the computer, with the one that is called `select`
+    /// selected.
+    fn show_disks(&mut self, select: Option<&str>) {
+        self.folder = String::from(path::ROOT);
+        self.entries = Vec::new();
+        self.disks = Some(Vec::new());
+        self.problem = Some(tr("Looking at the disks..."));
+        self.selected = None;
+        self.top = 0;
+        self.remark.clear();
+        let mut asked = Asked::send(|| volumes::list().map_err(fs::error), || {});
+        let select = select.map(String::from);
+        match asked.answer(AT_ONCE_MS) {
+            Some(found) => self.found_disks(found, select.as_deref()),
+            None => self.waiting = Some(Waiting::Disks(asked, select)),
+        }
+    }
+
+    fn found_disks(&mut self, found: Result<Vec<Volume>, FsError>, select: Option<&str>) {
+        self.waiting = None;
+        self.problem = found.as_ref().err().map(|&error| explain(error));
+        let disks = volumes::for_people(found.unwrap_or_default());
+        let entry = |disk: &Volume| Metadata { name: disk.title().into(), is_dir: true, size: 0, modified: None };
+        self.entries = disks.iter().map(entry).collect();
+        // The one the system runs from has no name in a path.
+        self.selected = match select {
+            Some(name) => disks.iter().position(|disk| !disk.is_root && disk.name.eq_ignore_ascii_case(name)),
+            None => disks.iter().position(|disk| disk.is_root),
+        };
+        let names: Vec<&str> = self.entries.iter().map(|entry| entry.name.as_str()).collect();
+        test_line!("picker", "{} in Computer: {}", self.title(), names.join(", "));
+        self.disks = Some(disks);
+        self.show_selected();
+    }
+
+    /// Shows what is on a disk, and opens it first if it is closed.
+    fn enter_disk(&mut self, disk: Volume) {
+        // On one that is damaged there may still be what is looked for.
+        if let Some(path) = disk.path.as_deref().filter(|_| disk.progress.is_none()) {
+            self.enter(path);
+        } else if disk.can_be_opened() && !disk.needs_password() {
+            let id = disk.id;
+            let mut asked = Asked::send(move || volumes::open(id).map_err(fs::error), || {});
+            match asked.answer(AT_ONCE_MS) {
+                Some(opened) => self.opened(&disk, opened),
+                None => {
+                    self.remark = tf!("Opening {disk}...", disk = disk.title());
+                    self.waiting = Some(Waiting::Open(asked, disk));
+                }
+            }
+        } else {
+            let why = disk.remark().map(|remark| shown(&remark).to_string()).unwrap_or_default();
+            self.remark = tf!("{disk}: {why}.", disk = disk.title(), why = why);
+        }
+    }
+
+    fn opened(&mut self, disk: &Volume, opened: Result<(), FsError>) {
+        self.waiting = None;
+        match opened {
+            // It is called by its name there, which nobody else can have.
+            Ok(()) => self.enter(&path::join(&path::join(path::ROOT, path::VOLUMES), &disk.name)),
+            Err(error) => {
+                self.remark = tf!("{disk} could not be opened. {why}", disk = disk.title(), why = explain(error));
+            }
+        }
     }
 
     fn rows(&self) -> usize {
@@ -156,11 +257,17 @@ impl FilePicker {
     }
 
     fn at_the_top(&self) -> bool {
-        self.folder == path::ROOT
+        self.disks.is_some()
     }
 
     fn go_up(&mut self) {
-        if !self.at_the_top() {
+        if self.at_the_top() {
+            return;
+        }
+        if path::is_a_volume(&self.folder) {
+            let disk = path::volume_of(&self.folder).map(String::from);
+            self.show_disks(disk.as_deref());
+        } else {
             let from = self.folder.clone();
             self.enter(path::parent(&from));
             // The folder one came from is the one to go back into.
@@ -199,7 +306,7 @@ impl FilePicker {
             let name = self.entries[index].name.clone();
             self.name.set_text(&name);
         }
-        self.remark = "";
+        self.remark.clear();
         self.show_selected();
     }
 
@@ -215,9 +322,24 @@ impl FilePicker {
     /// The user is done choosing: opens the folder that is meant, or takes
     /// the file.
     fn accept(&mut self) -> Handled {
+        // The disk is not ready yet.
+        if self.waiting.is_some() {
+            return Handled::Ignored;
+        }
         let selected_folder = self.selected.filter(|&index| self.entries[index].is_dir);
         let typed = self.name.text();
         let typed = typed.trim();
+        if let Some(disks) = &self.disks {
+            // A path says itself where it leads.
+            if self.name.is_focused() && typed.starts_with(path::SEPARATOR) {
+                return self.take(typed);
+            }
+            match self.selected.and_then(|index| disks.get(index)) {
+                Some(disk) => self.enter_disk(disk.clone()),
+                None => self.remark = tr("Choose a disk first.").into(),
+            }
+            return Handled::Changed;
+        }
         // With the keyboard in the list, a folder there is the one meant.
         if let Some(index) = selected_folder.filter(|_| !self.name.is_focused() || typed.is_empty()) {
             let folder = path::join(&self.folder, &self.entries[index].name);
@@ -225,9 +347,14 @@ impl FilePicker {
             return Handled::Changed;
         }
         if typed.is_empty() {
-            self.remark = if self.save { tr("Type a name for the file first.") } else { tr("Choose a file first.") };
+            self.remark = if self.save { tr("Type a name for the file first.") } else { tr("Choose a file first.") }.into();
             return Handled::Changed;
         }
+        self.take(typed)
+    }
+
+    /// Takes the file with this name, or shows the folder that has it.
+    fn take(&mut self, typed: &str) -> Handled {
         let target = path::normalize(&self.folder, typed);
         match fs::metadata(&target) {
             Ok(found) if found.is_dir => {
@@ -244,16 +371,16 @@ impl FilePicker {
                     self.result = Some(target);
                     Handled::Done
                 } else {
-                    self.remark = tr("There is no such folder.");
+                    self.remark = tr("There is no such folder.").into();
                     Handled::Changed
                 }
             }
             Err(FsError::NotFound) => {
-                self.remark = tr("There is no file with this name here.");
+                self.remark = tr("There is no file with this name here.").into();
                 Handled::Changed
             }
             Err(error) => {
-                self.remark = explain(error);
+                self.remark = explain(error).into();
                 Handled::Changed
             }
         }
@@ -299,7 +426,9 @@ impl FilePicker {
                 if !self.name.is_focused() || self.name.key(&key) == Edited::No {
                     return Handled::Ignored;
                 }
-                self.remark = "";
+                if self.waiting.is_none() {
+                    self.remark.clear();
+                }
             }
         }
         Handled::Changed
@@ -346,15 +475,11 @@ impl Panel for FilePicker {
         let touch = Touch::new(self.hovered == Some(PickButton::Up), self.pressed == Some(PickButton::Up))
             .disabled(self.at_the_top());
         icon_button(painter, up, Icon::Up, touch);
-        painter.icon(Icon::Folder, icons::SMALL, up.right() + 8, up.y + (up.h - icons::SMALL as i32) / 2, theme::TEXT);
-        // The way to the folder, in the words the File Explorer uses.
-        let mut shown = String::from(tr("Computer"));
-        for part in self.folder.split('/').filter(|part| !part.is_empty()) {
-            shown.push_str(" > ");
-            shown.push_str(part);
-        }
+        let picture = if self.at_the_top() { Icon::Computer } else { Icon::Folder };
+        painter.icon(picture, icons::SMALL, up.right() + 8, up.y + (up.h - icons::SMALL as i32) / 2, theme::TEXT);
         let x = up.right() + 8 + icons::SMALL as i32 + 6;
-        painter.text_fitted(x, text_y(up), &shown, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+        let way = way_to(&self.folder).join(" > ");
+        painter.text_fitted(x, text_y(up), &way, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
 
         // The list.
         painter.panel(self.list, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
@@ -376,7 +501,10 @@ impl Panel for FilePicker {
             } else if self.hovered_row == Some(index) {
                 painter.round(area.inset(1), 4, theme::HOVER);
             }
-            let icon = if entry.is_dir {
+            let disk = self.disks.as_ref().and_then(|disks| disks.get(index));
+            let icon = if let Some(disk) = disk {
+                if disk.can_be_taken_out() { Icon::Stick } else { Icon::Disk }
+            } else if entry.is_dir {
                 Icon::Folder
             } else if looks_like_text(&entry.name) {
                 Icon::TextFile
@@ -388,6 +516,12 @@ impl Panel for FilePicker {
             painter.icon(icon, icons::SMALL, area.x + 8, area.y + (area.h - icons::SMALL as i32) / 2, theme::TEXT);
             let x = area.x + 8 + icons::SMALL as i32 + 8;
             painter.text_fitted(x, text_y(area), &entry.name, area.right() - 8 - x, theme::TEXT, Weight::Regular);
+            // Why a disk may not be the one to choose.
+            if let Some(remark) = disk.and_then(Volume::remark) {
+                let x = x + font::text_width(&entry.name) + 2 * CELL;
+                let words = shown(&remark).to_string();
+                painter.text_fitted(x, text_y(area), &words, area.right() - 8 - x, theme::TEXT_MUTED, Weight::Regular);
+            }
         }
         if self.entries.is_empty() {
             let words = self.problem.unwrap_or(tr("This folder is empty."));
@@ -410,15 +544,17 @@ impl Panel for FilePicker {
         if !self.remark.is_empty() {
             // Beside the buttons there is room for two lines.
             let room = accept.x - 10 - left;
-            let mut lines = wrap(self.remark, (room / CELL).max(1) as usize);
+            let mut lines = wrap(&self.remark, (room / CELL).max(1) as usize);
             if lines.len() > 2 {
                 let rest = lines.split_off(1).join(" ");
                 lines.push(rest);
             }
             let first = text_y(accept) - (lines.len() as i32 - 1) * CELL_H as i32 / 2;
+            // That something takes a while is no mistake.
+            let color = if self.waiting.is_some() { theme::TEXT_MUTED } else { theme::DANGER };
             for (index, line) in lines.iter().enumerate() {
                 let y = first + index as i32 * CELL_H as i32;
-                painter.text_fitted(left, y, line, room, theme::DANGER, Weight::Regular);
+                painter.text_fitted(left, y, line, room, color, Weight::Regular);
             }
         }
         for (which, label, look) in [
@@ -540,6 +676,41 @@ impl Panel for FilePicker {
     fn cancel(&mut self) {
         self.result = None;
     }
+
+    fn looks_every(&self) -> Option<u64> {
+        self.waiting.is_some().then_some(LOOK_MS)
+    }
+
+    fn look(&mut self) -> Handled {
+        match self.waiting.take() {
+            Some(Waiting::Disks(mut asked, select)) => match asked.answer(0) {
+                Some(found) => self.found_disks(found, select.as_deref()),
+                None => {
+                    self.waiting = Some(Waiting::Disks(asked, select));
+                    return Handled::Ignored;
+                }
+            },
+            Some(Waiting::Open(mut asked, disk)) => match asked.answer(0) {
+                Some(opened) => self.opened(&disk, opened),
+                None => {
+                    self.waiting = Some(Waiting::Open(asked, disk));
+                    return Handled::Ignored;
+                }
+            },
+            None => return Handled::Ignored,
+        }
+        Handled::Changed
+    }
+}
+
+/// The names on the way to a folder as people read it, from the top: the
+/// computer, the volume if it is not the one of the system, and the folders.
+/// The folder the volumes are in is none of them.
+pub fn way_to(folder: &str) -> Vec<&str> {
+    let above = usize::from(path::volume_of(folder).is_some());
+    let mut way = alloc::vec![tr("Computer")];
+    way.extend(path::components(folder).skip(above));
+    way
 }
 
 /// Whether the name of a file ends like that of a text file. Only for the

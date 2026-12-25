@@ -23,7 +23,7 @@ pub use duffos_gfx::controls::{
     TICK_BOX, TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items,
     icon_button, icon_text_button, option_ring, stepped, switch, tick_box, wrap,
 };
-pub use picker::{looks_like_text, pick_file};
+pub use picker::{looks_like_text, pick_file, way_to};
 pub use print::{PrintPanel, show_progress};
 
 use alloc::vec::Vec;
@@ -37,6 +37,7 @@ use super::canvas::{Canvas, Rect};
 use super::font::CELL_W;
 use super::painter::Painter;
 use super::window::{Cursor, Window, WindowEvent};
+use crate::time;
 
 /// Width of a character in pixels.
 const CELL: i32 = CELL_W as i32;
@@ -114,16 +115,26 @@ trait Panel {
     fn waits_for(&self, _value: u64) -> bool {
         false
     }
-    /// How often it wants to look at something that nobody tells it, if there is such a thing.
-    fn every_ms(&self) -> Option<u64> {
-        None
-    }
-    /// Looks at it, and says whether that changes what is shown.
-    fn tick(&mut self) -> bool {
-        false
-    }
     /// Makes the answer the one that changes nothing.
     fn cancel(&mut self);
+    /// How many milliseconds pass before [`Self::look`] is asked the next time, for a panel
+    /// that waits for more than the user.
+    fn looks_every(&self) -> Option<u64> {
+        None
+    }
+    /// Looks how far that is.
+    fn look(&mut self) -> Handled {
+        Handled::Ignored
+    }
+}
+
+/// Gives the program back what came while a panel was shown and is for the program.
+fn hand_back(window: &Window, for_later: Vec<WindowEvent>) {
+    // The first one is put back last, so that it is the next one. What has ended the panel
+    // comes behind them all.
+    for event in for_later.into_iter().rev() {
+        window.unread(event);
+    }
 }
 
 /// Shows a panel in the middle of a window and lets the user deal with it.
@@ -135,6 +146,7 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
     window.set_cursor(Cursor::Arrow);
     let mut redraw = true;
     let mut for_later = Vec::new();
+    let mut looked_at = time::uptime_ms();
     loop {
         if redraw {
             let (width, height) = window.size();
@@ -150,13 +162,23 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
                 bounds
             });
         }
-        let event = match panel.every_ms() {
-            Some(ms) => window.next_event_timeout(ms),
-            None => Some(window.next_event()),
-        };
-        let Some(event) = event else {
-            redraw = panel.tick();
-            continue;
+        let event = match panel.looks_every() {
+            None => window.next_event(),
+            // However much comes from the user, it is looked in time.
+            Some(every) => {
+                let left = every.saturating_sub(time::uptime_ms().saturating_sub(looked_at));
+                match if left > 0 { window.next_event_timeout(left) } else { None } {
+                    Some(event) => event,
+                    None => {
+                        looked_at = time::uptime_ms();
+                        match panel.look() {
+                            Handled::Done => return hand_back(window, for_later),
+                            handled => redraw = handled == Handled::Changed,
+                        }
+                        continue;
+                    }
+                }
+            }
         };
         let handled = match event {
             WindowEvent::CloseRequest if stays => {
@@ -182,14 +204,7 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
             event => panel.handle(window, event),
         };
         match handled {
-            Handled::Done => {
-                // The first one is put back last, so that it is the next one. What
-                // has ended the panel comes behind them all.
-                for event in for_later.into_iter().rev() {
-                    window.unread(event);
-                }
-                return;
-            }
+            Handled::Done => return hand_back(window, for_later),
             Handled::Changed => redraw = true,
             Handled::Ignored => redraw = false,
         }

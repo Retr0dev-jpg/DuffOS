@@ -808,12 +808,12 @@ impl Panel for PrintPanel<'_> {
         Handled::Changed
     }
 
-    fn every_ms(&self) -> Option<u64> {
+    fn looks_every(&self) -> Option<u64> {
         Some(Lookout::EVERY_MS)
     }
 
-    fn tick(&mut self) -> bool {
-        self.lookout.look() && self.renew()
+    fn look(&mut self) -> Handled {
+        if self.lookout.look() && self.renew() { Handled::Changed } else { Handled::Ignored }
     }
 
     fn cancel(&mut self) {

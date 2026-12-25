@@ -18,9 +18,12 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, VolumeRecord, call, volume as abi};
+use duffos_fs::{Metadata, path};
 pub use duffos_fs::probe::Content;
+use duffos_lang::{Plain, Said, said, tf, tr};
 
-use crate::sys;
+use crate::sync::{Receiver, channel};
+use crate::{sys, thread};
 
 /// A volume, or a part of a disk that could be one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,6 +62,120 @@ impl Volume {
     /// Whether it is closed and [`open`] can do something about that.
     pub fn can_be_opened(&self) -> bool {
         self.path.is_none() && !self.is_system && matches!(self.content, Content::Fat32 | Content::Duff)
+    }
+
+    /// Whether somebody who looks at the disks of the computer is to see it. Not what the
+    /// computer starts from, nor what another system keeps for itself. A place with nothing in
+    /// it, or nothing that is known, is one to be seen only where it is all that can be said
+    /// about a disk that was just plugged in.
+    pub fn is_for_people(&self) -> bool {
+        match self.content {
+            _ if self.is_root => true,
+            _ if self.is_system => false,
+            Content::Swap => false,
+            Content::Unknown | Content::Empty => self.is_removable,
+            _ => true,
+        }
+    }
+
+    /// What it is called where people read it: as it calls itself. One that was given no name
+    /// is called after its disk, but for the one the system runs from.
+    pub fn title(&self) -> &str {
+        match self.name.trim() {
+            "" => tr("Local Disk"),
+            name => name,
+        }
+    }
+
+    /// Whether its disk is one that people take out. The one the system runs from is not,
+    /// wherever it can be plugged in.
+    pub fn can_be_taken_out(&self) -> bool {
+        self.is_removable && !self.is_root
+    }
+
+    /// Whether it can only be read once somebody has said a password.
+    pub fn needs_password(&self) -> bool {
+        self.is_locked || self.content == Content::Encrypted
+    }
+
+    /// Why it is not there for files to be saved on, in a few words; `None` if it is.
+    pub fn remark(&self) -> Option<Said> {
+        if let Some(progress) = self.progress {
+            return Some(said!("Being checked: {percent}%", percent = Plain(progress / 10)));
+        }
+        if self.path.is_some() {
+            return match (self.is_damaged, self.is_read_only) {
+                (true, _) => Some(said!("Damaged: can only be read")),
+                (false, true) => Some(said!("Can only be read")),
+                (false, false) => None,
+            };
+        }
+        Some(match self.content {
+            _ if self.needs_password() => said!("Locked"),
+            Content::Fat32 | Content::Duff => said!("Not opened"),
+            Content::Empty => said!("Not formatted"),
+            Content::Unknown => said!("Unknown format, cannot be read"),
+            foreign => said!("Format {format}, cannot be read", format = Plain(foreign)),
+        })
+    }
+
+    /// Where it is: "Disk 1, partition 1", or the disk alone if all of that is the volume.
+    pub fn place(&self) -> String {
+        match self.partition {
+            0 => tf!("Disk {disk}", disk = self.disk),
+            partition => tf!("Disk {disk}, partition {partition}", disk = self.disk, partition = partition),
+        }
+    }
+}
+
+/// The volumes for somebody who looks at the disks of the computer
+/// ([`Volume::is_for_people`]): that of the system, the others that stay in the computer, and
+/// at the end those on disks that people take out.
+pub fn for_people(mut volumes: Vec<Volume>) -> Vec<Volume> {
+    volumes.retain(Volume::is_for_people);
+    volumes.sort_by_key(|volume| (volume.can_be_taken_out(), !volume.is_root));
+    volumes
+}
+
+/// Whether this is the folder that the system shows the volumes in, and which is on none of
+/// them. For people it is not there: they find the volumes among the disks of the computer.
+/// Somebody can have a folder of that name of their own, as long as no volume is open.
+pub fn is_their_folder(folder: &str) -> bool {
+    folder != path::ROOT && path::is_a_volume(folder) && path::volume_of(folder).is_none() && of(folder).is_err()
+}
+
+/// Takes [`that folder`](is_their_folder) out of what is in the folder `folder`, for whoever
+/// shows that to people.
+pub fn hide_their_folder(folder: &str, entries: &mut Vec<Metadata>) {
+    if folder == path::ROOT {
+        entries.retain(|entry| !entry.is_dir || !is_their_folder(&path::join(folder, &entry.name)));
+    }
+}
+
+/// What a thread was sent to ask of the system, for a program with a window: that is not to
+/// stand still while a disk takes its time.
+pub struct Asked<T>(Result<Receiver<T>, Option<T>>);
+
+impl<T: Send + 'static> Asked<T> {
+    /// Sends a thread. It calls `done` when it knows the answer, to wake whoever waits for it.
+    pub fn send(ask: impl Fn() -> T + Send + Clone + 'static, done: impl FnOnce() + Send + 'static) -> Self {
+        let (sender, receiver) = channel();
+        let work = ask.clone();
+        let sent = thread::spawn("volumes", move || {
+            // Nobody may want to know it any more.
+            let _ = sender.send(work());
+            done();
+        });
+        // Without room for a thread the answer is waited for.
+        Self(if sent.is_ok() { Ok(receiver) } else { Err(Some(ask())) })
+    }
+
+    /// The answer, if it comes within so many milliseconds. It is handed out once.
+    pub fn answer(&mut self, milliseconds: u64) -> Option<T> {
+        match &mut self.0 {
+            Ok(receiver) => receiver.recv_for(milliseconds).ok(),
+            Err(answer) => answer.take(),
+        }
     }
 }
 
@@ -236,6 +353,57 @@ mod tests {
         assert_eq!((volumes[1].content, &volumes[1].path, volumes[1].progress), (Content::Duff, &None, None));
         assert_eq!(volumes[3].content, Content::Unknown);
         assert_eq!(volumes.iter().map(Volume::can_be_opened).collect::<Vec<_>>(), [false, true, false, false]);
+    }
+
+    fn volume(name: &str, content: u32, flags: u32) -> Volume {
+        let path = if flags & abi::OPEN != 0 { "/x" } else { "" };
+        parse(&record(name, path, content, flags)).remove(0)
+    }
+
+    #[test]
+    fn what_people_see_of_a_volume() {
+        let said = |volume: &Volume| volume.remark().map(|remark| alloc::format!("{remark}"));
+        for (content, flags, remark) in [
+            (abi::FAT32, abi::OPEN | abi::REMOVABLE, None),
+            (abi::FAT32, abi::REMOVABLE, Some("Not opened")),
+            (abi::DUFF, abi::OPEN | abi::READ_ONLY, Some("Can only be read")),
+            (abi::DUFF, abi::OPEN | abi::READ_ONLY | abi::DAMAGED, Some("Damaged: can only be read")),
+            (abi::DUFF, abi::OPEN | abi::DAMAGED | abi::BUSY, Some("Being checked: 25%")),
+            (abi::ENCRYPTED_DUFF, 0, Some("Locked")),
+            (abi::DUFF, abi::LOCKED, Some("Locked")),
+            (abi::NTFS, 0, Some("Format NTFS, cannot be read")),
+            (abi::EMPTY, abi::REMOVABLE, Some("Not formatted")),
+            (200, abi::REMOVABLE, Some("Unknown format, cannot be read")),
+        ] {
+            let volume = volume("x", content, flags);
+            assert_eq!(said(&volume).as_deref(), remark, "{content} {flags}");
+            assert!(volume.is_for_people(), "{content} {flags}");
+        }
+        // What nobody has asked for.
+        for (content, flags) in [(abi::FAT32, abi::SYSTEM), (abi::SWAP, abi::REMOVABLE), (abi::EMPTY, 0), (200, 0)] {
+            assert!(!volume("x", content, flags).is_for_people(), "{content} {flags}");
+        }
+        assert!(volume("x", abi::FAT32, abi::ROOT | abi::OPEN | abi::REMOVABLE).is_for_people());
+
+        let mut there = volume("x", abi::FAT32, 0);
+        assert_eq!(there.place(), "Disk 2, partition 1");
+        there.partition = 0;
+        assert_eq!(there.place(), "Disk 2");
+    }
+
+    #[test]
+    fn the_order_in_which_people_see_them() {
+        let volumes = [
+            volume("STICK", abi::FAT32, abi::OPEN | abi::REMOVABLE),
+            volume("Disk 1 partition 1", abi::FAT32, abi::SYSTEM),
+            volume("DATA", abi::NTFS, 0),
+            volume("CARD", abi::EXFAT, abi::REMOVABLE),
+            volume("DUFFOS", abi::DUFF, abi::OPEN | abi::ROOT | abi::REMOVABLE),
+            volume("MUSIC", abi::DUFF, 0),
+        ];
+        let shown = for_people(volumes.to_vec());
+        let names: Vec<(&str, bool)> = shown.iter().map(|volume| (volume.name.as_str(), volume.can_be_taken_out())).collect();
+        assert_eq!(names, [("DUFFOS", false), ("DATA", false), ("MUSIC", false), ("STICK", true), ("CARD", true)]);
     }
 
     #[test]

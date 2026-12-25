@@ -53,6 +53,29 @@
 "There is no such folder." = "Questa cartella non esiste."
 "There is no file with this name here." = "Qui non c'è un file con questo nome."
 "There is nothing to choose from." = "Non c'è nulla da scegliere."
+"Looking at the disks..." = "Ricerca dei dischi..."
+"Opening {disk}..." = "Apertura di {disk}..."
+"Choose a disk first." = "Scegli prima un disco."
+# Behind the colon stands one of the lines below: "STICK: Locked."
+"{disk}: {why}." = "{disk}: {why}."
+"{disk} could not be opened. {why}" = "{disk} non si è potuto aprire. {why}"
+"The disk {disk} is not there any more." = "Il disco {disk} non c'è più."
+
+# --- The disks, wherever they are shown -------------------------------------------
+# What a disk is called that has no name, and where it is in the computer.
+
+"Local Disk" = "Disco locale"
+"Disk {disk}" = "Disco {disk}"
+"Disk {disk}, partition {partition}" = "Disco {disk}, partizione {partition}"
+# Why it is not open, or what else has to be known of it. In place of the bar.
+"Not opened" = "Non aperto"
+"Locked" = "Bloccato"
+"Damaged: can only be read" = "Danneggiato: si può solo leggere"
+"Can only be read" = "Si può solo leggere"
+"Not formatted" = "Non formattato"
+"Unknown format, cannot be read" = "Formato sconosciuto, non leggibile"
+"Format {format}, cannot be read" = "Formato {format}, non leggibile"
+"Being checked: {percent}%" = "Controllo in corso: {percent}%"
 
 # --- Files and folders: the File Explorer and the Desktop -------------------------
 
@@ -156,6 +179,8 @@
 "{name} cannot go to the Recycle Bin. Delete it for good?" = "{name} non può andare nel Cestino. Eliminarlo definitivamente?"
 "{names} cannot go to the Recycle Bin. Delete them for good?" = "{names} non possono andare nel Cestino. Eliminarli definitivamente?"
 "{missing} Delete the shortcut? It goes to the Recycle Bin." = "{missing} Eliminare il collegamento? Andrà nel Cestino."
+# Behind the question whether something is to be deleted for good.
+"Things on {disk} do not go to the Recycle Bin." = "Quello che è su {disk} non passa dal Cestino."
 # Of a thing in the Recycle Bin, and of a window that goes back to its size.
 "Restore" = "Ripristina"
 "Restored {name}." = "Ripristinato {name}."
