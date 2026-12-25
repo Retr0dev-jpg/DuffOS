@@ -2344,7 +2344,7 @@ the program goes on where it was.
 | *Install DuffOS* | at its start, to look at the disks |
 | the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened |
 | the Registry Editor | when a key of everybody's is changed |
-| the Command Prompt | only if one asks for it, with the command `admin` |
+| the Command Prompt | for `uninstall`; for anything else only if one asks for it, with the command `admin` |
 | `update.app` | when it takes a new version of the system |
 
 * **The yes is for this one program, until it ends.** It is not asked again,
@@ -6995,7 +6995,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 56 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 623 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 625 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -7181,7 +7181,7 @@ In short:
   same moment, and a list of users that is damaged once and twice; printers
   that are asked what they can do, that get their pages in each of their
   languages, that have no paper, no time or no sense, and one that wants to be
-  spoken to in secret; and a program that drives a USB device. Ninety-five more
+  spoken to in secret; and a program that drives a USB device. Ninety-seven more
   came with the second part of the fifth wave: volumes with FAT32 and DuffFS
   beside that of the system, opened, checked, repaired, moved to and from,
   damaged, dead, and in the middle of a power cut; sticks that are plugged in
@@ -7200,7 +7200,7 @@ In short:
   registry the firmware cannot read; programs that have their code in memory
   once and end in every way, and the library that encrypts, also gone, older
   and replaced while somebody has it; and DuffFS without memory in the middle
-  of its changes. Five hundred and nineteen of all run with a test build that
+  of its changes. Five hundred and twenty-one of all run with a test build that
   opens the two windows of the old start, so that they test what they tested.
   Several machines run at once, each in a folder of its own, and each can have
   several processors (`--smp 4`). How long all of them take is in

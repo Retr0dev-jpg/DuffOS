@@ -7832,10 +7832,11 @@ what the reviews found is below.
   last one the computer is used without accounts again.
 * **An administrator is asked where something belongs to everybody**: by
   Settings, the Installer, *Install DuffOS*, the File Explorer, the Registry
-  Editor, `update.app`, and by the command `admin` at the prompt. The panel is the system's;
-  it says who wants it and what it is for, and how long a yes holds, which is
-  until that program ends. A change to the users is the exception while
-  somebody is signed in who is no administrator: that is allowed one by one.
+  Editor, `update.app`, and at the prompt by `uninstall` and by the command
+  `admin`. The panel is the system's; it says who wants it and what it is for,
+  and how long a yes holds, which is until that program ends. A change to the
+  users is the exception while somebody is signed in who is no administrator:
+  that is allowed one by one.
 * **A program does not ask before it tries.** It tries, and asks if the system
   says that this is what was missing. So no program has to know the rules, and
   a computer without accounts is no case of its own.
@@ -7959,9 +7960,9 @@ signed it.
 for which there is no use yet are the same: `backup`, `bluetooth`, `catalogue`,
 which only the build tool uses, and `crypt`.
 
-**Scenarios**: 623, of which 95 are new: 21 for volumes and 14 for sticks, nine
+**Scenarios**: 625, of which 97 are new: 21 for volumes and 14 for sticks, ten
 for users, six for signed packages, two for what a package needs and nine for
-updates, ten for Secure Boot, five for printers and six for sound on a cable,
+updates, eleven for Secure Boot, five for printers and six for sound on a cable,
 seven for the settings of a start, three for shared code, two for the library,
 and one for DuffFS without memory. 36 older ones were changed, most of them
 because Settings has two pages more or because the Installer says another
@@ -8121,6 +8122,10 @@ Found when the lines were put together:
   more**, and pages for it lay where everybody can read them: neither line knew
   of the other. *Printers*, *Power*, *System* and *Install DuffOS* had to learn
   to ask for an administrator.
+* **On a computer with users nobody could take an update**: `update.app` looked
+  at the partition the computer starts from before it had an administrator
+  asked, and was refused there. It asks after the first look at the file now,
+  and says which version it is about.
 * **One English sentence had two Italian ones**, "{name} was removed.", for a
   printer and for a user; of a user it is "{name} is no user any more." now.
 * **Lists that name everything were too short again**: the pages of Settings,
@@ -8138,7 +8143,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES6@ |
 | `cargo xtask words` | @WORDS6@ |
 
-The whole suite of 623 scenarios:
+The whole suite of 625 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|
