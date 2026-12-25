@@ -1,19 +1,55 @@
 Programs and Updates
 ====================
 
-A new version of DuffOS comes in one file, DuffOS-0.8.0.dsu for instance.
-It has the whole system in it: the kernel, the boot manager, the programs,
-the languages and the fonts. Your own files, your settings and the programs
-you have installed stay where they are.
+This program looks after new versions of DuffOS (the page "Updates") and
+after the programs that you add to it (the page "Programs"). A click on the
+name of a page shows it, and so does Ctrl+Tab.
 
-It is for a DuffOS that is installed on a disk. One that runs from the
-medium it came on is replaced with the medium.
+A new version of DuffOS has the whole system in it: the kernel, the boot
+manager, the programs, the languages and the fonts. Your own files, your
+settings and the programs you have installed stay where they are. It is for
+a DuffOS that is installed on a disk. One that runs from the medium it came
+on is replaced with the medium; programs can be installed there too.
 
-Taking a new version
+From the network
 
-  Open the file in the File Explorer, or start Programs and Updates from
-  the Menu and press "From a file...". A file can also be let go of over
-  the window.
+  DuffOS asks one address for a catalogue: a list of the newest DuffOS and
+  of the programs there are. There is no such address yet, so nothing is
+  asked for, and the window says so. New versions come as files until then
+  (see "From a file").
+
+  With an address, the page "Updates" says whether there is a later DuffOS,
+  and "Install" fetches it, looks at it and writes it. The page "Programs"
+  has a list with a box to search in: every program with its version, what
+  it is about, and how it stands, which is the size of what would be
+  fetched, "installed", or a newer version in bold. "Install" and "Update
+  now" are for the one that is marked. If it needs other programs, the
+  question names them, and they come with it. "Update all" brings every
+  installed program up to date and names those that have to stay as they
+  are.
+
+  First everything is fetched, then it is installed. "Cancel" stops it, and
+  what is not installed by then stays as it was. If the power fails, the
+  next start takes away what was fetched.
+
+  Only a catalogue that the makers of DuffOS have signed is used, and none
+  that is older than one that was there before. Every file is held against
+  the sum that the catalogue has for it. A network that shows a page of its
+  own first, as in a hotel, is recognized: sign in there, and then press
+  "Check now".
+
+Once a day
+
+  "Look for new versions once a day" has the computer do that by itself
+  while somebody uses it. It says in the corner of the screen when there is
+  something new, once for each version. Nothing is installed without you.
+
+From a file
+
+  A new version of DuffOS also comes in one file, DuffOS-0.8.0.dsu for
+  instance. Open the file in the File Explorer, or start Programs and
+  Updates from the Menu and press "From a file...". A file can also be let
+  go of over the window.
 
   The file is looked at first: whether it was made by the makers of DuffOS,
   whether it is later than what you have, whether there is room for it, and
@@ -64,6 +100,11 @@ Keys
   Enter          press the one that is marked
   Escape         Cancel, Later or OK, whichever there is
   Ctrl+O         From a file...
+  Ctrl+Tab       the other page
+
+  On the page "Programs" what you type goes into the box, the arrows go
+  through the list, Enter installs the marked program or brings it up to
+  date, and Tab goes from the box to the list and to the buttons.
 
 In the Command Prompt
 
@@ -73,3 +114,17 @@ In the Command Prompt
   before has to go for it, nothing happens unless you say -f:
 
   /System/Apps/update.app -f /Home/DuffOS-0.8.0.dsu
+
+  /System/Apps/update.app --check
+
+  asks for the catalogue and says what is new, here and in the corner of
+  the screen. This is what the computer does once a day.
+
+In the registry
+
+  system/update/source           the address of the folder with the
+                                 catalogue; nothing is asked for without it
+  system/update/check            yes: look once a day
+  system/update/last check       when there was a catalogue last, in UTC
+  system/update/last catalogue   its date: none that is older is used
+  apps/update/told               the versions you were told of
