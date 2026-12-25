@@ -3236,7 +3236,8 @@ sdk/                 what a program is built against: the place it starts at, it
                      file it comes in to the next start (update.rs, update/)
 crates/abi/          the contract between the kernel and the programs: the numbers of
                      the system calls, the error codes, the structures that cross, and
-                     since which version of the contract each of them holds
+                     since which version of the contract each of them holds; and the
+                     tables of the libraries (libraries.rs)
 crates/boot/         how the system starts, as far as that needs no hardware: which disk a
                      start came from and which volume is the root, the options, the state
                      of Secure Boot; the list of systems of the firmware, which of its
@@ -3253,7 +3254,8 @@ crates/bootui/       what is shown before there is a desktop, on the text consol
                      boot manager
 crates/exe/          the executable format: reading and checking an ELF file, the note in it
                      that makes it a DuffOS program, where in its address space it goes,
-                     and putting the addresses in its data right for that
+                     and putting the addresses in its data right for that; what of it is
+                     the same in every run (shared.rs), and what makes a file a library
 crates/gfx/          drawing, for the kernel and the programs alike: canvas, font,
                      painter, the look (what each colour is for, the light and the dark
                      palette, measures), icons, the parts windows are built from
@@ -4551,6 +4553,7 @@ what belongs there.
 | device that plays | a driver with a type that has the trait `Output` (`kernel/src/audio/output.rs`): it begins, takes a step of 10 ms after the other, and says how far it is; what is wrong with it is a `Fault`, and the engine does the rest | in `start` in `kernel/src/audio/mod.rs`, where the devices are looked for; one that comes while the system runs is given to `audio::add`, and says itself when it is gone | the scenarios `a9-sound-...`, which listen to what was played |
 | kind of USB device | a file in `kernel/src/drivers/usb/` with a `ClassDriver`, which looks at what a device says about itself and takes the interfaces it knows, and a `Function`, which is started and looked after | in `CLASSES` (`class.rs`) | the log says of every device what it is used for, or that no driver knows it |
 | program of the system | its folder in `DuffOS Apps`, with a line in `programs.txt` | in `SYSTEM` (`crates/registry/src/programs.rs`), if it is in the Menu, opens files or is started by its name; one row more in the Menu moves the clicks of every scenario that uses the mouse there | the build, if its note says something else than that list; `p4-program-files`, which has all of them |
+| library that programs share | a folder in `DuffOS Apps` like `tls/`: the macro `library!`, and a `build.rs` that names its table as the place where the file starts; the table in `crates/abi/src/libraries.rs`, whose functions take numbers and addresses only, and in which further ones are added at the end; the call of it in a module of the SDK, which has to do without the library if it is not there | in `programs.txt`, with the path `/System/Libraries/<id>.dlib`; the table in `crates/abi/src/contract.rs` | the build, which reads it as the system will; `crates/abi/tests/frozen.rs` |
 | lock that is held while others are taken | where it is needed, with a name | its place in `RULES` (`kernel/src/sync/mod.rs`), and in the comment above it | every scenario: a test build stops at two locks that are taken in both orders |
 | colour | a role in the list `roles!` of `crates/gfx/src/theme.rs`, with what it is for, its light and its dark colour | the same file | `crates/gfx/src/theme/tests.rs`: what is written on what, and how much contrast that needs; `crates/gfx/tests/palette.rs`: that what is drawn follows the theme |
 | text the user reads | `tr`, `t!` or `tf!` of `crates/lang` around the English words, and a line in the files of `languages/` (see `languages/README.md`); a reason in an error of the file system is marked with `t!` where it is made | none | `cargo xtask words` lists what a language lacks; the test in `crates/fs/src/words.rs` finds a reason that is not marked |
