@@ -165,8 +165,8 @@ pub fn signer() -> Result<Option<String>, Error> {
 }
 
 /// Why a variable could not be read or written, or the next start cannot be asked for
-/// something: "the firmware reported an error (SetVariable answers OUT_OF_RESOURCES)". In English as it stands, and through
-/// [`crate::lang::shown`] in the language of the user.
+/// something: "the firmware reported an error (SetVariable answers OUT_OF_RESOURCES)". In
+/// English as it stands, and through [`crate::lang::shown`] in the language of the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {
     /// [`Error::NotOffered`] if there are no variables to use, or nobody who would do it at
@@ -350,7 +350,8 @@ mod tests {
         record.offers = 1 << abi::NEXT_SAFE | 1 << abi::NEXT_FIRMWARE | 1 << 30;
         record.next = abi::NEXT_FIRMWARE;
         let info = Info::from(record);
-        assert_eq!((info.offers, info.next), (vec![NextStart::Safe, NextStart::Firmware], Some(NextStart::Firmware)));
+        assert_eq!(info.offers, [NextStart::Safe, NextStart::Firmware]);
+        assert_eq!(info.next, Some(NextStart::Firmware));
     }
 
     #[test]

@@ -15,6 +15,7 @@
 //! partition for as long as it reads the record and writes it again, so none of them writes
 //! over what another one has just written.
 
+use alloc::vec::Vec;
 use core::fmt;
 use core::sync::atomic::{AtomicU32, Ordering};
 
@@ -81,7 +82,7 @@ impl From<firmware::Failure> for Failure {
     }
 }
 
-/// Finds out who there is to do something. After the disks and the firmware are there.
+/// Finds out who there is to do something. Once the disks are there.
 pub fn start(handoff: &Handoff) {
     let Some(start) = origin::start() else {
         return;
@@ -103,15 +104,13 @@ pub fn start(handoff: &Handoff) {
             Err(error) => log_warn!("What this start was asked for — {error}; it stays in {}", origin::NEXT_NAME),
         }
     }
-    // Whether there is a version before is said once this start has proved itself.
-    let mut offers = ways.offers(true);
-    match offers.next() {
-        Some(first) => {
-            let mut text = alloc::format!("{first}");
-            offers.for_each(|next| text.push_str(&alloc::format!(", {next}")));
-            log_info!("The next start can be asked for {text}");
-        }
-        None => log_info!("The next start can be asked for nothing special"),
+    // By the words of the command `reboot`. Whether there is a version before is said once
+    // this start has proved itself.
+    let words: Vec<&str> = ways.offers(true).map(NextStart::word).collect();
+    if words.is_empty() {
+        log_info!("What the next start does: it cannot be asked for anything");
+    } else {
+        log_info!("What the next start does: it can be asked for {}", words.join(", "));
     }
     // It is the only time.
     let _ = WAYS.set(ways);
