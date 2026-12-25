@@ -15,9 +15,11 @@ space of its own, and more of them can be installed from packages.
 * Boot: the kernel is itself the UEFI application; an image starts without a
   boot loader. A disk that DuffOS is installed on has a small boot manager,
   which goes back to the version before by itself if a new one does not get to
-  the desktop, and the programs of that version come back with it (see
-  [Starting an installed system](#starting-an-installed-system)). Nothing
-  fetches a new version yet.
+  the desktop, and the programs of that version come back with it. A new
+  version comes in one signed file, which a program for the prompt takes;
+  nothing fetches one, and **no DuffOS takes one yet**, for whoever publishes
+  DuffOS has no key so far (see [Starting an installed
+  system](#starting-an-installed-system)).
 * Installing the system: a program of the system puts DuffOS on a disk, from
   the ISO image, from a stick or from another disk: on the whole of it, beside
   Windows or Linux in the free room, or over a DuffOS that does not start any
@@ -25,9 +27,9 @@ space of its own, and more of them can be installed from packages.
   never run on a real computer** (see [Installing DuffOS](#installing-duffos)).
 * Users: a computer has none until somebody makes the first one, and then each
   signs in with a password, locks the screen and signs out, and has a home,
-  settings and a Recycle Bin of his own. What is everybody's needs an
-  administrator. **The page of Settings that makes them is not there yet**: so
-  far only a test build can (see [Users](#users)).
+  settings and a Recycle Bin of his own. The page *Users* of Settings makes
+  them. What is everybody's needs an administrator, and the system asks for one
+  in a panel of its own where a program needs him (see [Users](#users)).
 * Processors: all those of the computer, up to 64, run the programs and the
   tasks of the system. Who is more urgent goes first: a program that
   computes takes nothing from the pointer, the keys and the menus. A program
@@ -36,16 +38,20 @@ space of its own, and more of them can be installed from packages.
   stick, with sectors of 512 to 4096 bytes; GPT, FAT32 with long file names,
   reading and writing. Where the first copy of a partition table, of a boot
   sector or of a file allocation table is damaged, the second one is used and
-  the first is put in order. DuffOS can also run from a file system of its
-  own, DuffFS, which keeps a journal; every image still has FAT32 unless
-  whoever builds it asks for the other one.
+  the first is put in order. DuffOS can also run from a file system of its own,
+  DuffFS, which keeps a journal; every image still has FAT32 unless whoever
+  builds it asks for the other one. A stick that is plugged in while the
+  computer runs is opened by itself, and other disks when somebody wants it;
+  their files are in `/Volumes` (see **Sticks and other disks** in [Using
+  DuffOS](#using-duffos)).
 * Input: keyboard and mouse, USB or PS/2, and tablets and touch screens on
   USB. The keyboard has seven layouts (US, US International, UK, Italian,
   German, French, Spanish), and System+Space changes between two of them.
 * USB: a driver for xHCI controllers, written here like everything else, for
-  exactly those devices: keyboards, mice, tablets and disks, in the sockets of
-  the computer and behind hubs. A program of the system can drive a device of
-  another kind itself; none does yet.
+  keyboards, mice, tablets, disks, and headsets and loudspeakers, in the
+  sockets of the computer and behind hubs. A program of the system can drive a
+  device of another kind itself, and the one that prints does so with a
+  printer.
 * Graphics: the UEFI linear framebuffer, drawn by the CPU: a font with
   smooth edges, rounded corners, soft shadows, icons made of simple shapes,
   in a light theme or a dark one, with seven colours to choose the accent
@@ -74,9 +80,10 @@ space of its own, and more of them can be installed from packages.
 * Player, which plays the WAV, FLAC, MP3 and Ogg Vorbis files of a folder one
   after the other and without a gap, with title, artist and cover.
 * Printing from Notepad and from the PDF Viewer, on a printer on the network or
-  into a PDF file. A printer is added by its address; it speaks IPP or listens
-  at port 9100. **No real one has printed anything yet**, and one on a USB
-  cable cannot be used (see **Printing** in [Using DuffOS](#using-duffos)).
+  on a USB cable, or into a PDF file. One on the network is added by its
+  address and speaks IPP or listens at port 9100; one on a cable is there when
+  it is plugged in. **No real one has printed anything yet** (see **Printing**
+  in [Using DuffOS](#using-duffos)).
 * A command prompt with the language of `sh`: pipes, patterns for the names of
   files, variables, decisions, loops, functions and scripts, and the usual
   commands for files and text, from `cp` and `mv` to `find`, `grep`, `sort` and
@@ -90,9 +97,9 @@ space of its own, and more of them can be installed from packages.
   registry knows which program opens which kind, and "Open with" changes
   it.
 * Installing programs: a program comes as one file, a package (`.duff`). The
-  Installer checks it, asks, and puts the program into its own folder and into
-  the Menu; Settings takes it off again. An installation that is cut off leaves
-  nothing behind.
+  Installer checks it, says who has signed it, asks, and puts the program into
+  its own folder and into the Menu; Settings takes it off again. An
+  installation that is cut off leaves nothing behind.
 * Network: one Ethernet adapter. There are drivers for those QEMU and
   VMware give a machine, and for the ones of Intel and of Realtek that most
   PCs have; these were written from documents and **have never been run**
@@ -104,7 +111,8 @@ space of its own, and more of them can be installed from packages.
   `curl` does; the cryptography for it is the work of others, and **most of it
   was never audited**. No Wi-Fi and no IPv6.
 * Sound: what several programs play is heard together, on computers with Intel
-  HD Audio, which nearly every PC has. **It was heard in an emulator only.** How
+  HD Audio, which nearly every PC has, and on headsets and loudspeakers on a
+  USB cable. **It was heard in an emulator only.** How
   loud it is stands in the taskbar and in Settings, headphones have a volume of
   their own, and the keys of a keyboard for it work (see [Sound](#sound)).
 * Laptops: how full the battery is and how long it lasts, the brightness of the
@@ -120,6 +128,10 @@ space of its own, and more of them can be installed from packages.
   a processor offers are switched on, and on those that are open to Meltdown a
   program runs without the kernel in its page tables. What stays open is in the
   log of every start.
+* Secure Boot: DuffOS has no signature of Microsoft, so it starts with Secure
+  Boot off, or with it on if somebody builds it signed with a key of their own
+  and puts the certificate into the firmware
+  ([docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)).
 * Random numbers that cannot be guessed, for the programs and the system,
   from the generators of the processor and the firmware, from timing, and
   from a seed that one run leaves for the next.
@@ -141,6 +153,7 @@ Contents:
 [Running in QEMU](#running-in-qemu) ·
 [Running in VMware](#running-in-vmware) ·
 [Releases and CI](#releases-and-ci) ·
+[Keys of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos) ·
 [Installing DuffOS](#installing-duffos) ·
 [Using DuffOS](#using-duffos) ·
 [The network](#the-network) ·
@@ -206,6 +219,7 @@ cargo xtask run --usb       # a machine whose disk, keyboard and mouse are USB d
 cargo xtask run --no-network  # a machine without a network adapter
 cargo xtask vmware          # build everything and write a VMware machine to build/vmware
 cargo xtask dist            # build everything and collect the files of a release in build/dist
+cargo xtask update-file     # build everything and the file that an installed DuffOS is updated with
 cargo test                  # tests that run on the build machine
 cargo xtask test            # tests that boot the system in QEMU
 ```
@@ -242,7 +256,10 @@ nothing but Cargo is needed to build.
 | `cargo xtask iso` | the kernel and the ISO image `build/duffos.iso` |
 | `cargo xtask run` | the disk image (or, with `--iso`, the ISO image), booted in QEMU |
 | `cargo xtask vmware` | the disk image as a VMware virtual machine in `build/vmware/` |
-| `cargo xtask dist` | the files of a release in `build/dist/`: the ISO image, a folder for VMware, a folder for QEMU |
+| `cargo xtask update-file` | the file that an installed DuffOS is updated with, `build/DuffOS-<version>.dsu`. `--about <text>` puts a line about the version into it, and `--from <version>` says the oldest version that can take it. It is signed if `DUFFOS_SIGNING_KEY` names a key |
+| `cargo xtask dist` | the files of a release in `build/dist/`: the ISO image, the file for an update, a folder for VMware, a folder for QEMU |
+| `cargo xtask keygen <file>` | a key that packages, updates and a catalogue of programs are signed with: a file with the secret half, which a passphrase opens (see [Keys of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)) |
+| `cargo xtask sign <file>...` | nothing new: it signs packages (`.duff`) and updates (`.dsu`), which have the signature inside, and a catalogue, which has it in a file beside it (`.sig`). `--key <file>` or `DUFFOS_SIGNING_KEY` names the key |
 | `cargo xtask volume <what> <file>` | a volume in a file, a disk image or a disk of this computer: `make` an empty one or one with a folder in it, `list` it, `read` a file out of it, `write` one into it, `check` or `repair` it. It knows FAT32 and DuffFS; for DuffFS there is no other program that could do this |
 | `cargo xtask words` | nothing: it says which texts of the system and its programs have no translation in one of the languages in `languages/`, and what is wrong in the files there |
 | `cargo xtask acpi-tables` | the ACPI tables of the tests, in `tests/acpi/`, made anew from their sources, and what another interpreter answers about them. It needs `iasl` and `acpiexec` of ACPICA, and nobody needs it who only runs the tests. With `--check` it changes nothing and says what is not as it would be made |
@@ -251,11 +268,18 @@ nothing but Cargo is needed to build.
 the disk image a DuffFS volume instead of a FAT32 one (see [DuffFS](#dufffs)).
 The ISO image has FAT32 always.
 
+`--sign-key <file>` and `--sign-cert <file>` behind `build`, `image`, `iso`,
+`run`, `vmware`, `update-file` and `dist` sign the kernel and the boot manager
+for Secure Boot, with a key of whoever builds them
+([docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)). `-` as the file of the key is the
+standard input. The variables `DUFFOS_SECURE_BOOT_KEY` and
+`DUFFOS_SECURE_BOOT_CERT` take the place of the two.
+
 The disk image is a raw 128 MiB disk with a GUID partition table:
 
 | Partition | Start | Size | Contents |
 |-----------|-------|------|----------|
-| 1, EFI system partition | sector 2048 | 40 MiB | FAT32 with the kernel as `\EFI\BOOT\BOOTX64.EFI` |
+| 1, EFI system partition | sector 2048 | 40 MiB | FAT32 with the kernel as `\EFI\BOOT\BOOTX64.EFI`, and the certificate of whoever has signed it, if somebody has, as `\EFI\DUFFOS\duffos.cer` |
 | 2, basic data partition named `DuffOS` | sector 83968 | 86 MiB | FAT32, mounted by DuffOS as `/`, filled from the folder `rootfs/`, with the programs, the font files and the texts of the other languages |
 
 On the second one, in `/System/Versions/0.6.0`, are the kernel once more, the
@@ -641,7 +665,12 @@ Notes:
 | `SHA256SUMS.txt` | the SHA-256 checksums of the three |
 
 `cargo xtask dist` builds the same files in `build/dist/`, the two packages
-as folders. The texts and the scripts in them come from `packaging/`.
+as folders, and one more that no release has yet: `DuffOS-<version>.dsu`, the
+file that an installed DuffOS is updated with. It is worth something only when
+it is signed with a key that DuffOS knows, and there is none so far (see [Keys
+of whoever publishes DuffOS](#keys-of-whoever-publishes-duffos)). If the kernel
+is signed for Secure Boot, the certificate is there as well, as
+`DuffOS-<version>.cer`. The texts and the scripts in them come from `packaging/`.
 Packing the folders is left to the CI, which uses `zip`; that way the build
 tool needs no code for an archive format.
 
@@ -726,6 +755,148 @@ builds and starts the files that are published. If there is no such run
 (the tag was pushed before the CI had passed, or the programs' `main` was
 another commit at the time), the release runs all of the CI.
 
+## Keys of whoever publishes DuffOS
+
+This section is for the owner of the project, and for whoever publishes a
+DuffOS of their own. Who only uses DuffOS, or builds it for a computer of their
+own, needs none of it, but for the key for Secure Boot at the end.
+
+**There is no key of DuffOS yet.** The place for it in the source, `OF_DUFFOS`
+in `crates/pack/src/keys.rs`, is empty. So this is how DuffOS behaves today:
+
+* A package that somebody has signed is by "somebody unknown" until the user
+  trusts its maker. No package is one of DuffOS, and one that nobody has signed
+  is said to be that. All of them can be installed.
+* No update is taken, by any DuffOS but a test build: "This DuffOS knows no
+  maker of updates yet." A maker whom the user trusts does not count for this:
+  whoever makes programs does not make DuffOS.
+
+### Making the two keys
+
+There are two, the main key and a spare. They have the same name in the source,
+and are worth the same. What makes the spare a spare is that it is somewhere
+else.
+
+1. Do this on your own computer, never on one that builds for everybody, and
+   with a folder that is not kept by Git. `keygen` refuses the folders of
+   DuffOS and every other one that Git keeps.
+
+   ```
+   cargo xtask keygen <folder>/duffos-main.key
+   cargo xtask keygen <other folder>/duffos-spare.key
+   ```
+
+   It asks for a passphrase of 12 characters or more, twice. Take another one
+   for the spare.
+2. For each of the two it prints a piece of source with the public half. Both
+   pieces go into `OF_DUFFOS` in `crates/pack/src/keys.rs`.
+3. Two tests say today that there is no key,
+   `an_ordinary_build_knows_nobody_yet` in `crates/pack/src/keys.rs` and
+   `an_ordinary_build_takes_no_update_yet` in `crates/pack/src/system.rs`: take
+   them out. The scenario `i4-update-ordinary` waits for the sentence that
+   there is no maker of updates; it is another one from then on.
+4. Commit the change of the source, and nothing else. Publish a version with it
+   in the usual way. **This first one has to be installed from its image**: the
+   DuffOS that people have knows no key, so it takes no update. The version
+   after it can come as an update.
+
+| What | Who may see it | Where it belongs |
+|---|---|---|
+| `duffos-main.key`, `duffos-spare.key` | nobody but you | not in a repository, not in the secrets, the logs or the files of the CI, not in a mail or a chat, not in a folder that goes to a cloud by itself. The two are not to be kept in the same place |
+| the two passphrases | nobody but you | in a program for passwords or on paper, not beside the file they open |
+| the public halves | everybody | in the source |
+
+**Keep a copy of each file and each passphrase** on another medium, in another
+place. Nobody can bring back a file that is gone or a passphrase that is
+forgotten, not even you. Try once whether the copy can be opened: `cargo xtask
+sign <some package> --key <the copy>` asks for the passphrase and says if it is
+wrong.
+
+### Signing a release
+
+1. Have the CI build the release as always. What it builds is signed by nobody,
+   and it has to stay like that: **the key never goes to the CI**, for whoever
+   can change a workflow could read it there.
+2. Fetch `DuffOS-<version>.dsu` to your own computer, or build it there from
+   the tagged commit (`cargo xtask update-file`), and sign it:
+
+   ```
+   cargo xtask sign DuffOS-<version>.dsu --key <folder>/duffos-main.key
+   ```
+
+   It asks for the passphrase and says whose signatures are in the file now.
+3. Take the update on a computer or a virtual machine with the version before,
+   and see that it comes up.
+4. Publish the signed file, and a `SHA256SUMS.txt` that was made after it was
+   signed. Do not publish one that nobody has signed: nobody could take it.
+
+The same with packages: `cargo xtask sign <file>.duff --key ...`, or `cargo
+xtask pack` in `DuffOS Apps`, which signs what it packs if `DUFFOS_SIGNING_KEY`
+names the key. A sum beside a package (`.sha256`) is made after the signature,
+which changes the file.
+
+`.github/` does not do any of this yet. Today its workflow for a release
+neither keeps nor publishes the `.dsu`.
+
+### When a key is lost or somebody else has it
+
+* **The main key is lost, or somebody has it, or may have it**: make a new main
+  key. In `OF_DUFFOS` the old entry stays and gets `kinds: &[]`, so that it
+  counts for nothing any more, and the new one goes beside it with the same
+  name. Sign an update of this source with the spare, and publish it.
+* **Never take the old entry out.** On the computers of the users the programs
+  that were signed with the old key are recorded as those of that key. Only
+  because it has the name of the others may the new one replace them.
+* **The spare is lost**: make a new one, put it into the source and publish
+  that as an update that the main key signs.
+* **Both are lost**: no DuffOS that is out there will ever take an update
+  again. Everybody has to install a new version from its image.
+* **Somebody has a key and its passphrase**: until a computer has taken the
+  update that switches the old key off, whoever has it can make updates and
+  packages for it that are believed. There is no other way to call a key back,
+  so say it publicly and at once.
+
+A signature says who made a file, not that it is good. And it does not protect
+the images: whoever fetches the ISO image has only the sum on the page it comes
+from.
+
+### The key for Secure Boot
+
+It is another key, for another thing: with it the firmware of a computer knows
+the kernel and the boot manager. The project gives out nothing that is signed
+like that, and need not: a certificate of the project would have to be put into
+the firmware by everybody on their own, and with it everything that the project
+signs could start there. Who wants Secure Boot makes a key of their own and
+builds DuffOS with it. [docs/SECURE-BOOT.md](docs/SECURE-BOOT.md) goes through
+all of it, from the key to the setup of the firmware; in short:
+
+```
+openssl req -x509 -newkey rsa:2048 -sha256 -days 7300 \
+    -subj "/CN=Anna's key for Secure Boot" -keyout secure-boot.key -out secure-boot.crt
+openssl pkey -in secure-boot.key | cargo xtask iso --sign-key - --sign-cert secure-boot.crt
+```
+
+* `secure-boot.key` is secret, like the two above, and the same is true for
+  where it must not go. `cargo xtask` refuses a key that lies in a folder kept
+  by Git. `secure-boot.crt` is for everybody.
+* The variables `DUFFOS_SECURE_BOOT_KEY` and `DUFFOS_SECURE_BOOT_CERT` name the
+  two files where the options do not. In this way the file must have no
+  passphrase; the way through the standard input has the passphrase asked for
+  by OpenSSL, and leaves no open key on a disk.
+* If `DUFFOS_SIGNING_KEY` is set at the same time, `dist` and `update-file`
+  want its passphrase from the same input, where there is none any more. Sign
+  the `.dsu` afterwards, with `cargo xtask sign`.
+* If this key is lost, make another one and put its certificate into the
+  firmware as well; what is installed goes on starting. If somebody else has
+  it, take its certificate out of the firmware.
+* Whoever has Secure Boot on with a key of their own cannot use an update of
+  the project: the firmware would refuse its kernel, and the computer would go
+  back to the version before. Their updates are those they build themselves,
+  with their own key for Secure Boot and the public half of their own signing
+  key in `OF_DUFFOS`.
+* The firmware checks the kernel and the boot manager with it, and nothing
+  else: not the programs, not the settings, not the options of a start.
+
 ## Installing DuffOS
 
 *Install DuffOS* is a program of the system that puts DuffOS on a disk of the
@@ -809,11 +980,20 @@ became of it. If the firmware does not take the entry that starts DuffOS, the
 page says that too; the boot manager makes it at its first start. What was done
 is in the log, a line for each step.
 
+**On a computer that has [users](#users)** the system asks for an administrator
+as soon as the program starts, for it has to look at the disks ("Look at the
+disks, and install DuffOS on one").
+
+**Secure Boot.** The plan says how it stands: whether the firmware asks for
+signatures, and whether what is installed has one. If it does and nobody has
+signed this DuffOS, the computer will not start it until Secure Boot is off,
+and the plan says that too. A certificate that the medium has goes along, as
+`\EFI\DUFFOS\duffos.cer` (see [docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)).
+
 **What it does not do yet.** The new volume is FAT32, nothing on it is
 encrypted, and there is no partition for memory that is moved to the disk. The
 new system greets nobody and asks nothing: it starts as the image does, without
-users. On a computer that has [users](#users) the program cannot be used: it
-needs an administrator, and nothing asks for him yet.
+users.
 
 How the computer starts afterwards is in [Starting an installed
 system](#starting-an-installed-system).
@@ -1111,8 +1291,49 @@ that holds something and has no record that can be read is kept, and what
 it holds is listed without a past ("Not known") and comes back to `Home`.
 Nothing that was deleted is lost for want of a record.
 
-**The keyboard.** A layout says what the keys type. There are seven, and
-they are those that Windows has under the same names:
+**Sticks and other disks.** A stick that is plugged in while the computer runs
+is opened by itself, and a notice says so: "STICK was opened. Click here to see
+what is on it." What was there when the computer started, another partition of
+the disk or a second one, stays closed until somebody opens it at the prompt.
+Whatever is open has its files in the folder `/Volumes/<name>`, for every
+program and for every command. In the File Explorer that folder is among those
+of the disk of the system while something is open.
+
+| To | Do this |
+|----|---------|
+| see what there is | `disks` at the prompt: the volumes with their names, sizes and folders; with `-a` also what is for a system only or in a format DuffOS does not read |
+| open one | `disks -o STICK` |
+| take a stick out | `eject STICK`, and wait for "STICK can be taken out now." |
+| see whether one is damaged | `check STICK`. `check --repair STICK` repairs one that has DuffFS; what cannot be saved is lost, so it does nothing without the word, and with users it takes an administrator |
+| have nothing opened by itself | *Settings*, *System*, the switch *Open disks that are plugged in*, or `system/storage/open removable disks = no` in the registry |
+
+* **Nothing on a stick is ever started by itself**, and no program on it comes
+  into the Menu.
+* DuffOS reads and writes FAT32, as most sticks have it, and its own DuffFS. A
+  stick with something else (NTFS, exFAT, the file systems of Linux) is left
+  alone, and a notice names the format. Nothing here can format one yet.
+* A volume has the name it was given, or that of its disk: "Disk 1", or "Disk 1
+  partition 2". Where two are called the same, the second is "STICK 2".
+* **A stick can be pulled out at any moment.** Whoever is copying to it is told
+  that the device is no longer connected, and a notice says so if something may
+  be missing. What was written in the last seconds may not be on it. When it
+  comes back it is checked first. `eject` avoids all of that.
+* A volume with FAT32 that is damaged can be read and not written to: the check
+  names what is wrong, and another system has to mend it. One with DuffFS keeps
+  a journal and puts itself in order after a power cut.
+* What is deleted on another volume does not go to the Recycle Bin, which is on
+  the disk of the system: the File Explorer says so, and Shift and Delete
+  delete it for good.
+* The partition that a computer was started from is never opened, and a live
+  system leaves the disks of the computer alone until somebody opens one. So
+  the files of a DuffOS that does not start any more can be copied to a stick
+  from the ISO image.
+* *Computer* in the File Explorer shows the disk of the system only; a list of
+  all of them there comes later. **No stick from a shop has been in it yet**,
+  only those of an emulator.
+
+**The keyboard.** A layout says what the keys type. There are seven, and they
+are those that Windows has under the same names:
 
 | Name | In the registry | Sign | What to know |
 |------|-----------------|------|--------------|
@@ -1579,10 +1800,18 @@ there are also the number of copies, both sides of the sheet, and colour.
 asks for a folder and a name, and writes a file that other computers can open
 and print.
 
-**A printer is added** on the page *Printers* of Settings, by its address; its
-own menu says that, or a page it prints about itself. It has to be on the
-network: one on a USB cable cannot be used yet, and printers are not found by
-themselves.
+**A printer on a USB cable** is in the list while it is plugged in, a moment
+after somebody looks at the list: DuffOS asks it what it is, and the first
+printer there is at all becomes the one that is chosen beforehand. It is known
+again by its serial number, whichever port it is in. *Printers* in Settings
+shows "USB cable" beside it and cannot remove it, for it would be back at once.
+A printer that knows only a language of its own maker, as many cheap ones do,
+is refused with a sentence that says so; if it is on the network as well, it
+can often be used from there. In safe mode there are none.
+
+**A printer on the network is added** on the page *Printers* of Settings, by
+its address; its own menu says that, or a page it prints about itself. Those on
+the network are not found by themselves.
 
 | Address | What it is for |
 |---|---|
@@ -1599,14 +1828,18 @@ What is printed goes on without the program it comes from, which can be closed.
 A small window of its own stays until the paper is out. It says how far the
 printer is and what is wrong there: no paper, a jam, an open cover, no toner;
 when that is put right it goes on by itself, also after hours. *Cancel* takes
-the document back. A printer at port 9100 tells nothing, so the window ends
-with *Sent* and not with *Printed*. The log has a line for each document.
+the document back. A printer at port 9100 tells nothing, and most on a cable do
+not say when a page is out, so the window ends with *Sent* there and not with
+*Printed*. A printer on a cable whose document was cut off, by *Cancel* or by
+pulling the cable, is told to forget what it has, so that the next one begins
+on a clean sheet. The log has a line for each document.
 
 What a printer gets is what it can read: the PDF document itself, if it is one
 and the printer reads that; otherwise pictures of the pages, as PWG raster,
 URF, PCL 5 or PostScript. **None of it was ever on paper**: the printers so far
 are those of the tests, and what is likeliest to go wrong with a real one is
-the second side of a sheet (see [Real hardware](#real-hardware)).
+the second side of a sheet, or a cable that brings something else than the
+standard says (see [Real hardware](#real-hardware)).
 
 Notepad prints the text as it is in the window, saved or not, with the name of
 the file and the number of the page above it; a page of A4 has 63 lines of 83
@@ -1632,7 +1865,12 @@ no text can be searched or marked.
 | `cat <file>...` | prints files |
 | `mkdir <folder>...` | creates folders |
 | `rm [-rf] <path>...` | removes files and empty folders; with `-r` whole folders, and then it asks at the prompt whether that is meant, unless there is an `-f`. What is removed is gone, and not in the Recycle Bin |
-| `sync` | waits until every change is safe on the disk; without it the system sees to that by itself a moment later (see [Drivers and services](#drivers-and-services)) |
+| `sync [path]` | waits until every change is safe on the disks, or on the one that the path leads to; without it the system sees to that by itself a moment later (see [Drivers and services](#drivers-and-services)) |
+| `disks [-a] [-o <name>]` | lists the volumes there are, and opens one (see **Sticks and other disks** above) |
+| `eject <name>...` | closes a volume, so that its disk can be taken out |
+| `check [--repair] <name>` | reads a whole volume and says what is damaged on it; with `--repair` one with DuffFS is repaired |
+| `admin` | on a computer with [users](#users): has an administrator asked, and what is typed into this window may then change what is everybody's until the window is closed: `admin && rm /docs/old.txt`. Programs that are started from it ask for themselves |
+| `uninstall [-f] <program>...` | takes a program off that was installed, by its name or its id. It names the programs that need it and asks first; with `-f` it does it at once |
 | `echo [text]` | prints text |
 | `notepad [file]` | opens Notepad, with the file if one is named |
 | `clear` | clears the window |
@@ -1645,7 +1883,7 @@ no text can be searched or marked.
 | `arp [-a]` | lists the machines that were heard on the cable, each with its MAC address |
 | `netstat` | lists the sockets the programs have open: kind, both ends, state, program |
 | `curl [-I] [-C] [-o <file>] <address>` | fetches what an `http://` or `https://` address names and prints it, or writes it into the file. It goes along when the server names another address, up to five times, but never from an encrypted one to one that is not. Until all of a file is there it is called `<file>.part`; `-C` goes on with one that was cut off. `-I` shows what the server says about the thing, and not the thing. `curl` is a program of its own, `/System/Apps/curl.app` |
-| `cp [-rinv] <path>... <to>`, `mv [-inv] <path>... <to>` | copies files, with `-r` folders with everything in them; gives them another name or another place. A file that takes the place of another one does so in one step, when it is whole; a folder is never replaced |
+| `cp [-rinv] <path>... <to>`, `mv [-inv] <path>... <to>` | copies files, with `-r` folders with everything in them; gives them another name or another place. A file that takes the place of another one does so in one step, when it is whole; a folder is never replaced. `mv` to another volume copies first, and removes a thing only when the copy is safe on the other disk |
 | `calc [-d] <term>` | works out a term: `calc '2 * (3 + 4)'`. It has the functions of the Calculator and its fifty digits; angles are in radians here, and with `-d` in degrees |
 | `touch`, `find`, `grep`, `head`, `tail`, `sort`, `uniq`, `wc`, `tee`, `basename`, `dirname`, `printf`, `seq`, `date`, `sleep`, `which`, `type` | the usual commands for files and text, with the letters they have on other systems such as Linux; `help find` says what `find` can do |
 | `zip <archive> <path>...`, `unzip [-l] <archive> [-d <folder>]` | puts files and folders into a ZIP archive, and takes all of it out, into the current folder or another one; `-l` only lists it. The program Archive does it, without a window. A file that is there already stays as it is, and is named |
@@ -1719,21 +1957,22 @@ wrapped again at the new width.
 | Taskbar | one button for all windows of a program, or one for each window; the date beside the clock, or the time alone; whether windows that are dragged to an edge of the screen take a half or a quarter of it |
 | Keyboard | the shortcuts beside the items of a menu (*Ctrl+V* beside *Paste*), shown or not: one switch for the menus of the system and of every program. The layouts, up to five: **Add...**, **Remove**, and **Up**, which takes one towards the top, where it is in use; and a field to try the keys in |
 | Network | three groups, from the top down. *Connection*: the state with the speed of the cable, the adapter, its MAC address. *Address*: the switch "Address from a DHCP server"; the address, the mask, the gateway and the name server; the lease, with **Renew** beside it. With the switch off the four values become four fields in the same places and **Renew** becomes **Apply**. *This computer*: its name, and the time from the network, on or off. What the page did, or why it could not, is said beside the button of the address, or beside the heading *This computer* |
-| Apps | the programs that were installed; **Uninstall** takes one off the system, **Put on the desktop** makes a shortcut to it |
-| About | the version of DuffOS, the processor, how many processors there are and are in use, the memory, the disk, the screen, and how long the system has been running. Where a version of DuffOS came after another one, also the version before, and the last one that did not get to the desktop. On a computer with more than one processor, **Processors...** chooses how many of them DuffOS uses |
+| Apps | the programs that were installed; **Uninstall** takes one off the system, and says beforehand which others need it; **Put on the desktop** makes a shortcut to it |
+| About | the version of DuffOS, the processor, how many processors there are and are in use, the memory, the disk, the screen, and how long the system has been running. Where a version of DuffOS came after another one, also the version before, and the last one that did not get to the desktop. How it stands with Secure Boot, and who has signed this kernel, if somebody has. On a computer with more than one processor, **Processors...** chooses how many of them DuffOS uses |
 | Appearance | light or dark, and the colour that stands out: Blue, Teal, Green, Violet, Rose, Amber or Graphite |
 | Language | the languages the system has texts in, and how each of them writes a date, a time and a number. The window speaks a new language at once, and asks in it whether to take the keyboard that goes with it |
 | Notifications | *Do not disturb*: what is told goes only to the list above the clock |
 | Date and time | the time from the network, on or off. With it off there are fields for the date and the time, and **Set** writes what they hold into the clock of the computer. The time zone: one from a list, or *Automatic*, which is the one the clock of the computer stands in |
 | Power | what the computer has of this: the battery, with how full it is, how long it lasts and how much it still holds of what it once did; the brightness of the screen; what the power button does, and closing the lid; the per cent beside the sign of the battery; the temperature. A computer on a desk has the line for the button only |
 | Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Test**, a tone at the left and one at the right |
-| Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above) |
+| Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above). Those on a USB cable come and go by themselves |
+| System | whether disks that are plugged in are opened (see **Sticks and other disks** above) |
+| Users | who uses this computer: makes the first user and others, changes name, picture, password and rights, removes them; when the screen locks by itself; **Lock now** and **Sign out** (see [Users](#users)) |
 
 Everything takes effect at once and is kept for the next start, in the
 registry, with two exceptions. The number of processors holds from the next
-start on. The size of the screen can only be set while the
-computer starts: the page says what the size will be and offers **Restart
-now**. With *Automatic*, DuffOS takes the size the screen names as its
+start on. The size of the screen can only be set while the computer starts: the
+page says what the size will be and offers **Restart now**. With *Automatic*, DuffOS takes the size the screen names as its
 own, if the firmware passes that on and it is not above 1920x1200;
 without that knowledge, the largest size offered up to 1280x800. A size
 that was chosen and is not offered (the disk was moved to another
@@ -1755,8 +1994,11 @@ in safe mode; the page *Network* says that the network was not started.
 On a computer with [users](#users) the pages that are a matter of taste
 (*Desktop*, *Taskbar*, *Keyboard*, *Appearance*, *Language*, *Notifications*,
 *Sound*, and the per cent of the battery) change only what the one who is
-signed in sees and hears. The others change the computer for everybody and say
-"only an administrator may do this"; asking for one comes with a later version.
+signed in sees and hears. The others change the computer for everybody, and the
+system asks for an administrator the first time that somebody changes something
+on them; his yes holds until Settings is closed. *Cancel* leaves everything as
+it was. A change to the users is asked about every time if whoever is signed in
+is no administrator.
 
 DuffOS knows no rules for summer time. With a zone from the list, whoever
 lives where the clocks are changed takes the next one for the summer; the
@@ -1776,7 +2018,7 @@ with how much was sent and received since the start. Below that the list, read
 again every second: the open windows first, then the programs that run without
 a window (the Desktop, which draws the icons, is always one of them), then the
 tasks of the system itself (kernel, idle, desktop, usb, network, sound, power,
-memory), each with its state, the memory it has (a program) and its share of the
+memory, and disks once a stick or another disk was opened), each with its state, the memory it has (a program) and its share of the
 computer over the last second. A program has one row, however many windows and
 threads it has, and the row counts what all of its threads do. With several
 processors all of them together are 100 %: a program that keeps one of four busy
@@ -1851,13 +2093,15 @@ the field stays.
 ### Programs
 
 A program is a file whose name ends with `.app`. The nine in the Menu are in
-`/System/Apps`, and so are eight that are not in it: Archive, Pictures, the PDF
+`/System/Apps`, and so are nine that are not in it: Archive, Pictures, the PDF
 Viewer and the Installer, which open with a file, Desktop, which draws the
 icons of the desktop, Message, which shows in a window of its own what the
 Desktop has to say or to ask, Print, which brings a document to a printer, and
-`curl.app`, the command `curl`, which has no window. Any other program runs
-from wherever its file is: a double click in the File Explorer starts it, and
-so does its path at the Command Prompt.
+two without a window, `curl.app`, the command `curl`, and `update.app`, which
+takes a new version of the system (see [Starting an installed
+system](#starting-an-installed-system)). Any other program runs from wherever
+its file is: a double click in the File Explorer starts it, and so does its
+path at the Command Prompt.
 
 ```
 /> /samples/hello.app /samples/hello.txt
@@ -1929,19 +2173,47 @@ Nothing lies over what there is to decide about.
   says which it is, and writes nothing.
 * If another window is in front when the installation is over, a
   notification says how it went.
-* A program that is installed already is replaced after a question
-  ("Replace Clock 2.0.0 with version 2.1.0?"). What the
+* **Signed by** is a line among what is known of the package:
+
+  | The line says | What it means |
+  |---|---|
+  | a name with a shield | this computer knows the key. A maker whom the user trusts stands there under the name the user has given, with sixteen digits behind it: "Anna's programs (fe81 2c12 f3ab 4ce6)" |
+  | "somebody unknown (dbc2 9825 1c51 321b)" | the package is as its maker has signed it, and this computer does not know who that is |
+  | "nobody" | it has no signature: nothing says who made it |
+
+  All three can be installed, for whoever wants to write a program and give it
+  to others needs nobody's leave. A package whose signature is wrong is
+  refused: it was changed after it was signed.
+* **Trust this maker from now on** is a second box, for a maker who is unknown,
+  and never ticked beforehand. The Installer then asks for a name, and shows it
+  with every later package of that maker. The sixteen digits are what is to be
+  compared before, with those that the maker says somewhere else than where the
+  package comes from. Each such maker is a small text file in `/System/Keys`;
+  whoever deletes it does not trust them any more. It holds for packages only:
+  nobody whom a user trusts can sign an update of DuffOS.
+* A package can say that it needs another program, or a DuffOS of some version
+  or later. As long as something is missing the Installer refuses it and names
+  all that is; nothing is fetched by itself.
+* On a computer with [users](#users) the system asks for an administrator when
+  *Install* is pressed.
+* A program that is installed already is replaced after a question ("Replace
+  Clock 2.0.0 with version 2.1.0?"). One that was signed is replaced only by a
+  package of the same maker; for that of somebody else it has to be uninstalled
+  first. What the
   program kept for itself stays, and so does the desktop: that question
   has no box, no icon is added, and the one that is there starts the
   newer version.
 * If the computer goes off in the middle, the next start undoes what was
   begun, with a line in the log: the program is there whole, or nothing
   of it is.
-* **A package is not signed.** Its sums show that it arrived as it was
-  made, not who made it, and the Installer says so under every question
-  it asks. An installed program can do what any program outside
-  `/System/Apps` can: read every file but one (the seed of the random
-  numbers), and change everything outside `/System` and `/Apps`.
+* **A signature says who, and not that a program is good.** An installed
+  program can do what any program outside `/System/Apps` can: read every file
+  but one (the seed of the random numbers), and change everything outside
+  `/System` and `/Apps`; on a computer with [users](#users), what whoever has
+  started it can. **There is no key of DuffOS yet**, so no package today is one
+  of the project (see [Keys of whoever publishes
+  DuffOS](#keys-of-whoever-publishes-duffos)). The two in `/samples` are signed
+  by nobody.
 
 ![Clock 2.1.0, installed from its package and started from the Menu: the page Clock, and its icon on the desktop](docs/clock.png)
 
@@ -1982,9 +2254,11 @@ the program with everything in it, its line in the Menu, its shortcuts on
 the desktop (the question says that they go too), and what the program
 kept in the registry. A window of the program that is still open stays
 until it is closed. A shortcut to the program in another folder is not
-looked for: it stays, is shown with a warning, and says when it is opened
-that the program is not there. **Put on the desktop**, beside
-*Uninstall*, makes a shortcut to the program that is marked.
+looked for: it stays, is shown with a warning, and says when it is opened that
+the program is not there. If another program needs this one, the question names
+it; that one stays, and may not work any more. The command `uninstall clock` at
+the prompt does the same. **Put on the desktop**, beside *Uninstall*, makes a
+shortcut to the program that is marked.
 
 ![The page "Apps" of Settings with Clock on it](docs/settings-apps.png)
 
@@ -1998,13 +2272,18 @@ asked for anything, and that is how the rest of this file describes it. The
 first user who is made changes it, and when the last one is removed, everything
 is as before.
 
-**Only a test build can make a user so far.** The page of Settings for it does
-not exist yet, nor does the first start that asks who somebody is; until then
-the Command Prompt of a test build has the command `crash users` (see
-[TESTING.md](TESTING.md)). Nor does any program ask for an administrator yet,
-but for that command. So on a computer with users nobody can change what is
-everybody's, and **users are something to try out in this version, and not to
-work with**. Everything else described here is in every build.
+**The page *Users* of Settings** makes them, changes them and removes them:
+
+| To | Do this |
+|----|---------|
+| make the first user | *Create a user...*: the page asks for a name, and then the system asks for a password in a panel of its own, twice. An empty one is none |
+| make another one | *Create...*: a name, and the box *Administrator, who may change the computer* |
+| change one | the switch *Administrator* beside the name, *Name...*, *Picture...* (eight to choose from), *Password...* |
+| remove one | *Remove...*, with *Keep files* or *Delete files*. The only administrator cannot be removed while there are others, nor somebody who is signed in, unless it is the only user |
+| have the screen lock | *Lock after...*: 5, 10 or 30 minutes, or never; *Lock now* |
+
+There is no first start yet that asks who somebody is: a new system has no
+users.
 
 **Where the files are:**
 
@@ -2019,7 +2298,8 @@ The first user is an administrator and gets the files that are there, in one
 step for each folder; an Explorer that shows them, or a prompt that stands in
 one, goes on. A power cut in the middle is mended by the next start. When a
 user is removed, his files are deleted, or go into the documents of the
-administrator who has allowed it; those of the last one become `/Home` again.
+administrator who has allowed it (of another one, if it is he who is removed);
+those of the last one become `/Home` again.
 
 **Signing in.** Before the desktop, and before any program is started, a panel
 asks who uses the computer and for his password. It has *Restart* and *Shut
@@ -2042,6 +2322,40 @@ clipboard, no notification. One user is signed in at a time; *Change user* on
 the lock signs the first one out, and is refused while he has work that is not
 saved.
 
+**Who asks for an administrator, and what a yes holds for.** What is
+everybody's is changed by a program of the system that an administrator has
+allowed it. The program does not say so beforehand: it tries, and if that is
+what is missing, the system puts a panel over everything. It says who wants to
+do what, "Settings wants to change this computer. Change the size of the
+screen", and how long the answer holds. An administrator who is signed in gives
+his own password (or says *Yes*, if he has none); for somebody else, an
+administrator is chosen there and types his. *Cancel* changes nothing, and the
+program goes on where it was.
+
+| Who asks | When |
+|---|---|
+| Settings | the size of the screen, the processors, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened; and the users |
+| the Installer | *Install* |
+| *Install DuffOS* | at its start, to look at the disks |
+| the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened |
+| the Registry Editor | when a key of everybody's is changed |
+| the Command Prompt | only if one asks for it, with the command `admin` |
+
+* **The yes is for this one program, until it ends.** It is not asked again,
+  and no time runs out: whoever allows something should see that the window is
+  closed afterwards. A program that is started from it asks for itself.
+* **A change to the users is asked about each time** while somebody is signed
+  in who is no administrator, and the yes is for that one change. Otherwise
+  whoever was allowed another size of the screen could make himself an
+  administrator in the same window.
+* Notepad, Archive, Pictures and the desktop do not ask. They open files that
+  come from others, and whoever got into them would have the rights as well. To
+  change a file of the system, change a copy and move it there with the File
+  Explorer.
+* Nobody is asked for a stick that is plugged in or taken out, for the printer
+  on a cable, for the volume and for the brightness.
+* A program that is not of the system cannot ask.
+
 **What is each one's own, and what is everybody's:**
 
 | | |
@@ -2056,13 +2370,16 @@ another user, not by any name of a file.
 
 **What users do not protect from.** The disk is not encrypted. Whoever starts
 another system on the computer, or takes the disk out, reads and changes
-everything on it, the registry and what the programs keep there included. The
-log is one for all, and names the programs that were started and the files they
-were started with. If neither of the two lists can be read, the computer says
-"The list of users cannot be read. Start from the installation medium to repair
-it.", with *Restart* and *Shut down*, and lets nobody in; what is missing is
-the program that repairs it. Safe mode asks for the password like any other
-start.
+everything on it, the registry and what the programs keep there included.
+Nobody can bring back a password that is forgotten; if it is that of the only
+administrator, there is no way yet to give him another one, but his files can
+still be copied from the installation medium. The log is one for all. It names
+the programs that were started and who has allowed what, and of the files of a
+user it says only that they are "a file of a user". If neither of the two lists
+can be read, the computer says "The list of users cannot be read. Start from
+the installation medium to repair it.", with *Restart* and *Shut down*, and
+lets nobody in; what is missing is the program that repairs it. Safe mode asks
+for the password like any other start.
 
 ### The registry
 
@@ -2072,7 +2389,7 @@ key is a path of names, a value is a text, a number, yes or no, or a list
 
 | Branch | What it holds |
 |--------|---------------|
-| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`) |
+| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
 | `types/...` | which program opens the files of an ending (`types/txt/program = notepad`) |
 | `apps/<name>/...` | what a program keeps for itself; no other program reads or writes it but those of the system, and uninstalling the program removes it |
 | `user/...` | on a computer with [users](#users): what the user has set for himself, under the name it has in `system/` (`user/desktop/colour`), and after how many minutes the screen locks (`user/security/lock after`) |
@@ -2110,8 +2427,8 @@ the Registry Editor only:
 | `system/mouse/speed` | how far the pointer goes when the mouse is moved: `1`, slow, to `9`, fast | `5`: as far as the mouse says |
 | `system/mouse/left-handed` | whether the mouse lies in the left hand, and its two buttons change places: `yes` or `no`. It holds for mice, not for tablets and touch screens | `no` |
 
-What Settings shows can be set there as well. The keys that its two pages for
-the power and the sound have are these:
+What Settings shows can be set there as well. The keys that its pages for the
+power, the sound and the disks have are these:
 
 | Key | What it holds | When nothing is set |
 |-----|---------------|---------------------|
@@ -2123,6 +2440,7 @@ the power and the sound have are these:
 | `system/sound/volume headphones` | the same while the sound comes out of headphones | `60` |
 | `system/sound/muted` | whether nothing is heard at all: `yes` or `no`. The volume stays what it is, and holds again afterwards | `no` |
 | `system/sound/output` | what the sound comes out of: `automatic`, or the name that Settings shows, such as `Speaker of Intel HD Audio`. While it is not there, or nothing is plugged into it, the system chooses | `automatic` |
+| `system/storage/open removable disks` | whether a stick or another disk that is plugged in while the computer runs is opened: `yes` or `no` | `yes` |
 
 The printers, which the page *Printers* writes, are numbered from 1 to 50:
 
@@ -2130,7 +2448,8 @@ The printers, which the page *Printers* writes, are numbered from 1 to 50:
 |-----|---------------|
 | `system/printers/default` | the number of the printer that is chosen beforehand; `0`, or nothing, is *Save as PDF* |
 | `system/printers/paper` | the paper all programs begin with: `A4`, `A5`, `Letter` or `Legal` |
-| `system/printers/<number>/name`, `address` | what the printer is called and where it is. Without the two it is none |
+| `system/printers/<number>/name`, `address` | what the printer is called and where it is. Without the two it is none. One on a USB cable has an address such as `usb:03f0:1234:MXL0123456`: the maker, the model and the serial number |
+| `system/printers/<number>/usb port` | where one on a cable was seen last |
 | `system/printers/<number>/language` | what it reads: `pwg`, `urf`, `postscript`, `pcl` or `pdf`. One that can be asked is asked again each time |
 | `system/printers/<number>/colour`, `both sides`, `pdf` | whether it can print in colour and on both sides, and whether it takes a PDF document as it is: `yes` or `no` |
 
@@ -2184,29 +2503,42 @@ is in it is on the desktop), `Documents` and `Pictures` and a few files to try
 things on; `/Home/.profile`, which is not there until somebody writes it, is
 for the Command Prompt. `/readme.txt` and the texts in `/docs` (`desktop.txt`,
 `notepad.txt`, `explorer.txt`, `archive.txt`, `pictures.txt`, `player.txt`,
-`pdf.txt`, `calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`)
-describe the system from the inside, and `/samples` has files for the commands
-of the Command Prompt, seven programs and the two packages. `/System/Apps`
-holds the programs of the system, `/System/Registry` the registry,
-`/System/Fonts` the font in four sizes with its licence, `/System/Languages`
-the texts of the other languages, `/System/Certificates` the certificates of
-this computer (see [The network](#the-network)), `/System/Versions` the kernel
-and the boot manager of this version, with their sums (and, on a disk that
-DuffOS is installed on, whole versions that are not in use, see [Starting an
-installed system](#starting-an-installed-system)), `/System/Logs` the log of
-this start and of the two before it and the reports of a system that has failed
-(see [The log](#the-log)), and `/Apps` (once something was installed) a folder
-for each installed program. A program that is not of the system may change
-files anywhere but under `/System` and `/Apps` (with users only in the home of
-its user and in `/tmp`), and read all but those of the registry, of the list of
-the users and of other users, by whatever name: on FAT32 a folder can have a
-short one beside its own (`/APPS~1`), and that is the same folder.
+`pdf.txt`, `calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`,
+`update.txt`) describe the system from the inside, and `/samples` has files for
+the commands of the Command Prompt, seven programs and the two packages.
+`/Volumes` is there while a stick or another disk is open, and has a folder for
+each; it is on no disk itself, and nothing else can be put there.
+`/System/Apps` holds the programs of the system, `/System/Registry` the
+registry, `/System/Fonts` the font in four sizes with its licence,
+`/System/Languages` the texts of the other languages, `/System/Certificates`
+the certificates of this computer (see [The network](#the-network)),
+`/System/Keys` (once there is one) the makers of packages that the user trusts,
+`/System/Versions` the kernel and the boot manager of this version, with their
+sums (and, on a disk that DuffOS is installed on, whole versions that are not
+in use, see [Starting an installed system](#starting-an-installed-system)),
+`/System/Logs` the log of this start and of the two before it and the reports
+of a system that has failed (see [The log](#the-log)), and `/Apps` (once
+something was installed) a folder for each installed program. A program that is
+not of the system may change files anywhere but under `/System` and `/Apps`
+(with users only in the home of its user and in `/tmp`), and read all but those
+of the registry, of the list of the users and of other users, by whatever name:
+on FAT32 a folder can have a short one beside its own (`/APPS~1`), and that is
+the same folder.
 
 On a computer where neither the processor nor the firmware has a generator
 of random numbers there is one more file, `/System/random seed`: what the
 random numbers of the next start are made from, among other things. It is
 the only file no program can read, not even one of the system, and none can
 put another in its place. It may be deleted; the next start does without it.
+
+One more small file is not on this volume but on the partition that the
+computer starts from: `\DUFFOS\SETTINGS.TXT` has the four settings that the
+start needs before it can read the registry, which are the size of the screen,
+the number of processors, the language and the layout of the keyboard. The
+system writes it two seconds after one of them was changed, or at the shutdown.
+The registry has the last word: if the file is missing, damaged or says
+something else, the start notices, says so in the log and writes it anew, and
+the next start is right. A live medium has none.
 
 One file is there only for moments: `/System/firmware.txt`, from just before
 the firmware is asked for one of its variables (what the computer starts) until
@@ -2252,9 +2584,9 @@ In safe mode this is different, and everything else is as always:
 | Look | the colours and the theme of a new system. What is chosen in Settings, the size of the screen too, stays stored and shows at the next start |
 | Processors | one |
 | Network | not started: no adapter is touched. The sign in the taskbar is crossed out, and `ipconfig`, `curl` and the others say *The network is not started in safe mode* |
-| Sound | not started: no device for it is touched. A program that plays goes on as if it were heard |
+| Sound | not started: no device for it is touched, on a USB cable neither. A program that plays goes on as if it were heard |
 | Menu | the programs of the system alone. What was installed can still be started from the File Explorer and at the prompt |
-| USB devices for programs | none is given to a program |
+| USB devices for programs | none is given to a program, so no printer on a cable is in the list |
 | Keyboard | the layouts that were chosen, and the American one besides, in case the wrong layout is what went wrong: System+Space changes to it where no other was chosen, and otherwise it stands in the list on the page *Keyboard* of Settings. What is changed with the key is not kept |
 | Taskbar | the words *Safe mode* beside the clock |
 | Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature |
@@ -2269,12 +2601,10 @@ The boot manager shows the same one with more in it.
 ### Starting an installed system
 
 How DuffOS gets onto a disk is in [Installing DuffOS](#installing-duffos).
-**Nothing brings a new version onto a disk that has one yet.** A newer medium
-can install it anew, without the files of the one that is there; *Repair* leaves
-the version that is there, as long as that has the files it starts with. That a
-new version is tried once, and that the computer goes back by itself, holds for
-one that comes to the running system as an update does; no program fetches one
-yet, so that part has only been seen in the scenarios.
+A newer version comes in one file, and what takes it is below. A newer medium
+can install it anew as well, without the files of the one that is there;
+*Repair* leaves the version that is there, as long as that has the files it
+starts with.
 
 On a disk that DuffOS is installed on, the firmware does not start the kernel
 but a small program beside it, the boot manager
@@ -2327,14 +2657,49 @@ does nothing any more.
 to no other. What belongs to no version stays as the newer one has left it: the
 registry, the files in `/Home`, the programs that were installed, and the
 certificates. A version that cannot read the volume is not offered, and before
-0.7.0 none can read DuffFS. If somebody has taken the programs of a version away
-that has proved itself, it runs with those that are there, and a notice says so.
+0.7.0 none can read DuffFS. If somebody has taken the programs of a version
+away that has proved itself, it runs with those that are there, and a notice
+says so.
 
-What is not there: the updates themselves (nothing fetches a version, checks
-who has made it, or puts it on the disk), a program for recovery, and a
-signature for Secure Boot. The two halves of an update that are there, how much
-room it needs and the change to it at the next start, wait for that in the SDK
-(`duffos_sdk::update`), and only a test build calls them.
+**The file a new version comes in** is called `DuffOS-<version>.dsu` and has
+all of the version in it, about 21 MB: the kernel, the boot manager, the
+programs, the languages and the fonts. A program at the Command Prompt takes
+it, wherever the file came from:
+
+```
+/> /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
+DuffOS 0.8.0 of 2027-01-15, signed by Test maker: 47 files, 21.1 MB.
+Writing it...
+Reading it again...
+DuffOS 0.8.0 is ready. It is used from the next start.
+```
+
+* **Only who makes DuffOS can sign it, and no DuffOS takes an update yet.** The
+  system knows a maker of updates by a key that is part of it, and there is
+  none so far (see [Keys of whoever publishes
+  DuffOS](#keys-of-whoever-publishes-duffos)). Until then the answer is "This
+  DuffOS knows no maker of updates yet."; what is above is a build for tests. A
+  maker of packages whom the user trusts does not count here, and there is no
+  way around it.
+* It looks at the signature, whether the version is later than the one that
+  runs and can be taken by it, whether there is room on the volume and on the
+  partition the computer starts from, and at every byte. What is not taken gets
+  one sentence, and nothing was changed then.
+* The version is written beside the one that runs, and read again. One can go
+  on working, and if the power goes, nothing has happened. The next start tries
+  it, as above.
+* If the kernel of the version before has to go so that the new one has room,
+  it says so and does nothing without `-f`.
+* On a computer with [users](#users) it has an administrator asked.
+* A system that runs from the ISO image or from the image for a stick is
+  replaced with its medium.
+
+`/docs/update.txt` says the same for the user.
+
+What is not there: a window for this, anything that looks for new versions and
+fetches them, and a program for recovery. **No update between two versions that
+were published was ever taken**; what there was came from the build tool, in
+the scenarios.
 
 ### DuffFS
 
@@ -2365,12 +2730,12 @@ it in a notification once there is a desktop:
 
 What does not work on it yet:
 
-* **The size of the screen and the number of processors that are chosen in
-  Settings have no effect.** The kernel reads them while the firmware still
-  runs the computer, and the firmware reads FAT32 only.
 * No other system can read it, so nobody can put a file on such a stick from
   another computer. `cargo xtask volume` can, on Linux and with an image
-  anywhere.
+  anywhere. Another DuffOS can, too (see **Sticks and other disks** in [Using
+  DuffOS](#using-duffos)).
+* After an update there is no way back to the version before as long as that
+  one is older than 0.7.0, for none of those can read it.
 * It has room for a limited number of files, one for every 16 KiB of the volume
   (5,504 on that of the image), and nothing shows how many are left.
 * The contents of files have no sums: a damaged block in the middle of a
