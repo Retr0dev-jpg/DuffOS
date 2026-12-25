@@ -22,7 +22,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use super::memmap::PAGE_SIZE;
 use super::phys;
-use super::user::{UserMapError, alloc_user_frame};
+use super::user::{UserMapError, wait_for_user_frame};
 
 const PAGE_BYTES: usize = PAGE_SIZE as usize;
 /// What [`Shared::counted_for`] says when that is none. No address space has this number.
@@ -42,7 +42,7 @@ impl Shared {
         frames.try_reserve_exact(pages).map_err(|_| UserMapError::OutOfMemory)?;
         let mut shared = Self { frames, counted_for: AtomicU64::new(NOBODY) };
         for _ in 0..pages {
-            shared.frames.push(alloc_user_frame().ok_or(UserMapError::OutOfMemory)?);
+            shared.frames.push(wait_for_user_frame().ok_or(UserMapError::OutOfMemory)?);
         }
         Ok(shared)
     }

@@ -1,0 +1,51 @@
+//! What the task that moves memory to the disk ([`crate::mm::swap`]) wants of the programs.
+//!
+//! Like the memory keeper ([`super::shortage`]) it waits for none of the mutexes that programs are looked
+//! after with: whoever holds one of them may be waiting for memory. So it finds the programs by their
+//! threads, and leaves one alone whose memory somebody is working on.
+
+use alloc::sync::Arc;
+
+use super::{Process, current_thread, shortage};
+use crate::mm::user::Swept;
+
+/// How many pages of a program are looked at while its memory is locked, if none of them goes. That takes less than
+/// a request to a disk does.
+const LOOKS: usize = 8192;
+
+/// A program that may have pages that could go.
+pub struct Program(Arc<Process>);
+
+/// The program with the number `least`, or the next one after it. `None` if there is none any more.
+pub fn from(least: u32) -> Option<Program> {
+    let mut next: Option<Arc<Process>> = None;
+    shortage::for_each_thread(|process| {
+        // One that is ending gives back all it has in a moment.
+        if process.id >= least && !process.is_killed() && next.as_ref().is_none_or(|next| process.id < next.id) {
+            next = Some(process.clone());
+        }
+    });
+    next.map(Program)
+}
+
+impl Program {
+    pub fn id(&self) -> u32 {
+        self.0.id
+    }
+
+    /// Moves some of its pages to the disk, with one request. `None` if somebody is working on its memory.
+    pub fn move_out(&self) -> Option<Swept> {
+        let mut memory = self.0.memory.try_lock()?;
+        let Some(memory) = memory.as_mut() else {
+            return Some(Swept { moved: 0, is_round: true });
+        };
+        let swept = memory.space.move_out(LOOKS);
+        self.0.note_memory(memory);
+        Some(swept)
+    }
+}
+
+/// Whether the calling task belongs to a program that somebody wants ended.
+pub fn is_ending_here() -> bool {
+    current_thread().is_some_and(|thread| thread.process.is_killed())
+}

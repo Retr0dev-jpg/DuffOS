@@ -357,6 +357,7 @@ fn start_loaded(
         is_alone: loaded.is_alone,
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         pages: AtomicUsize::new(frames),
+        counted: AtomicUsize::new(image_pages),
         kill: AtomicBool::new(false),
         for_memory: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),

@@ -36,6 +36,10 @@
 //!   first of all in a call, and the file system is asked and programs are started
 //!   in it. That goes for the list of what programs share (`shared-parts`) as well, with which only
 //!   memory is taken.
+//! * The memory of a program before the partition that a part of it is moved to (`swap`), and that before
+//!   its disk. A page comes back for whoever wants to read it, and that may be somebody who has the
+//!   pixels of a window. Nobody who has a disk wants memory of a program. Which places on the partition are free
+//!   (`swap-slots`) is looked up for a moment, and no disk is waited for with that.
 //! * The processors as a whole (`processors`): who starts or halts them, or has
 //!   each of them do something, holds nothing else, since others may want it
 //!   before they come to that.
@@ -148,10 +152,11 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 28] = [
+const RULES: [&[&str]; 29] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
-    &["program-memory", "disk"],
+    &["program-memory", "window-surface", "swap", "disk", "nvme"],
+    &["program-memory", "swap-slots"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],

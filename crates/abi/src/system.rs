@@ -93,8 +93,15 @@ pub struct SystemState {
     pub kernel_heap: u64,
     /// How many programs were ended since the start because the memory ran out.
     pub programs_ended_for_memory: u32,
-    /// Zero, until it says something.
-    pub reserved: u32,
+    /// 1 if memory of programs is not moved to the disk because the registry said so at the start; 0 otherwise.
+    pub swap_off: u32,
+    /// How much memory of programs there is room for on the disk; zero if it is not moved there.
+    pub swap_bytes: u64,
+    /// How much of that is not in use.
+    pub swap_free: u64,
+    /// How much was moved to the disk since the start, and how much has come back.
+    pub swapped_out: u64,
+    pub swapped_in: u64,
 }
 
 // SAFETY: as above.

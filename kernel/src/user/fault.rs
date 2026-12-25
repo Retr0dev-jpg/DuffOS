@@ -11,9 +11,33 @@ use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::paging::{USER_BASE, USER_END};
 
+/// Why the system has ended a program.
+#[derive(Clone, Copy, Debug)]
+pub enum Fault {
+    /// Because of what it did.
+    Exception(Exception),
+    /// It has done nothing wrong, but cannot go on: the disk does not give back what was moved there.
+    LostMemory,
+}
+
+impl Say for Fault {
+    fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
+        match self {
+            Fault::Exception(exception) => exception.say(to),
+            Fault::LostMemory => say!(to, "a part of its memory was moved to the disk and cannot be read back"),
+        }
+    }
+}
+
+impl fmt::Display for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.say(&mut Speaker::english(f))
+    }
+}
+
 /// A CPU exception that a program raised.
 #[derive(Clone, Copy, Debug)]
-pub struct Fault {
+pub struct Exception {
     vector: u64,
     error_code: u64,
     /// Where the instruction is that raised it.
@@ -52,7 +76,14 @@ impl fmt::Display for At {
     }
 }
 
-impl Fault {
+/// Whether a frame that came from a program says that it wanted something of a page that is not there. That page
+/// may be on the disk.
+pub fn is_missing_page(frame: &InterruptFrame) -> bool {
+    // Bit 0 of the error code: the page is there, and the program may not do that with it.
+    frame.vector == vector::PAGE_FAULT && frame.error_code & 1 == 0
+}
+
+impl Exception {
     /// What a frame says that came from a program. `address` is what the
     /// processor names for a page fault, and `full` the thread below whose stack it lies.
     /// `in_the_file` is the address of the instruction in the file, if that is another one.
@@ -97,7 +128,7 @@ impl Fault {
     }
 }
 
-impl Say for Fault {
+impl Say for Exception {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         let at = At {
             instruction: self.instruction,
@@ -157,11 +188,5 @@ impl Say for Fault {
                 at = at
             ),
         }
-    }
-}
-
-impl fmt::Display for Fault {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.say(&mut Speaker::english(f))
     }
 }

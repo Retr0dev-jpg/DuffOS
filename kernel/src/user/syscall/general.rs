@@ -10,7 +10,7 @@ use super::Outcome;
 use crate::arch::percpu;
 use crate::drivers::rtc;
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::{self, heap, keeper, large, phys};
+use crate::mm::{self, heap, keeper, large, phys, swap};
 use crate::net::clock::{self, SetError};
 use crate::user::Process;
 use crate::user::access::{check, copy_in, copy_out, length, record_out, text_in, unused};
@@ -78,6 +78,7 @@ fn state() -> SystemState {
     let present = acpi::get().and_then(|acpi| acpi.madt.as_ref()).map_or(1, |madt| madt.enabled_cpus);
     let (free, tracked) = phys::frame_counts();
     let bytes = |pages: usize| pages as u64 * PAGE_SIZE;
+    let swap = swap::state();
     SystemState {
         // The table of the firmware may leave out the one that runs this.
         processors: present.max(in_use) as u32,
@@ -87,7 +88,11 @@ fn state() -> SystemState {
         kept_back: bytes(mm::user::kept_back()),
         kernel_heap: heap::usage().0 as u64 + large::usage().1,
         programs_ended_for_memory: keeper::programs_ended(),
-        reserved: 0,
+        swap_off: swap.is_off.into(),
+        swap_bytes: swap.bytes,
+        swap_free: swap.free,
+        swapped_out: swap.moved_out,
+        swapped_in: swap.moved_in,
     }
 }
 

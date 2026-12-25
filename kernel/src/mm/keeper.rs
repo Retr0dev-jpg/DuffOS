@@ -13,6 +13,9 @@
 //! The timer looks ten times a second whether there is something to do. And whoever wants
 //! memory and finds none wakes the keeper and waits for it, if it can ([`Request`]).
 //!
+//! Before it comes to that, memory of programs is moved to the disk where there is a partition for it ([`super::swap`]).
+//! Another task does that, because a disk may take long.
+//!
 //! # Nobody is waited for who may be waiting for the keeper
 //!
 //! A task that waits for memory has whatever locks it has. If the keeper wanted one of
@@ -33,7 +36,7 @@ use crate::klog::log_warn;
 use crate::sync;
 use crate::task::{self, Level, TaskError, TaskId};
 use crate::time::{self, Deadline};
-use crate::user::shortage;
+use crate::user::{shortage, swapping};
 use crate::util::Mib;
 
 /// How long somebody who finds no memory waits for some, before it is taken for sure that
@@ -68,6 +71,11 @@ fn keeper() -> Option<TaskId> {
 /// Whether the calling task is the keeper.
 pub fn is_running_here() -> bool {
     keeper() == Some(task::current())
+}
+
+/// A program is ended for that without the keeper: a page of it is on the disk, and there is no memory for it.
+pub fn note_ended() {
+    ENDED.fetch_add(1, Ordering::Relaxed);
 }
 
 /// How many programs were ended because memory ran out.
@@ -171,7 +179,7 @@ fn end_programs() {
         let (left, has) = (pages_left() as u64 * PAGE_SIZE, program.bytes());
         // One that is ending already needs no second word.
         if program.end() {
-            ENDED.fetch_add(1, Ordering::Relaxed);
+            note_ended();
             log_warn!(
                 "Memory — {} are left; ending {} (program {}), which has {}",
                 Mib(left),
@@ -195,9 +203,9 @@ fn wait_while(more: impl Fn() -> bool) {
     }
 }
 
-/// Whether the caller can wait for the keeper. An interrupt handler cannot, nor whoever holds a spin
+/// Whether the caller can wait for somebody who makes room. An interrupt handler cannot, nor whoever holds a spin
 /// lock, nor the keeper.
-fn can_wait() -> bool {
+pub(super) fn can_wait() -> bool {
     if !cpu::interrupts_enabled() || !task::can_wait() || is_running_here() {
         return false;
     }
@@ -208,6 +216,9 @@ fn can_wait() -> bool {
 /// A request for memory that could not be met at once.
 pub(super) struct Request {
     is_small: bool,
+    /// It is for a page that a program was given once ([`super::swap`]). Whoever wants it holds the memory of the program, and
+    /// that may be the one that has to go: then nobody needs the page any more.
+    is_for_a_program: bool,
     /// The tick at which the hope is over; none before the first wait.
     until: Option<u64>,
 }
@@ -216,7 +227,12 @@ impl Request {
     /// A small one ([`cushion::MOST_BYTES`]) is one that whoever has made it cannot do without. A
     /// larger one is refused sooner: whoever has made it can live with that.
     pub(super) fn new(is_small: bool) -> Self {
-        Self { is_small, until: None }
+        Self { is_small, is_for_a_program: false, until: None }
+    }
+
+    /// One for a page of the calling program that has to come back from the disk.
+    pub(super) fn for_a_program() -> Self {
+        Self { is_small: true, is_for_a_program: true, until: None }
     }
 
     /// There is no memory for the request: has the keeper make room, and waits for that. Returns
@@ -240,6 +256,9 @@ impl Request {
         let ticket = ASKED.fetch_add(1, Ordering::AcqRel) + 1;
         task::wake(keeper);
         while ANSWERED.load(Ordering::Acquire) < ticket {
+            if self.is_for_a_program && swapping::is_ending_here() {
+                return false;
+            }
             let now = time::ticks();
             if now >= until {
                 break;

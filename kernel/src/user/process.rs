@@ -21,7 +21,7 @@ use super::fault::{Fault, InFile};
 use super::library::{self, Library, LibraryName};
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
-use super::{current_thread, level, reap};
+use super::{current_thread, ending, level, reap};
 use crate::mm::cushion;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
@@ -301,6 +301,8 @@ pub struct Process {
     /// How many of its pages would come back if the program ended, for whoever cannot wait for the
     /// lock ([`Self::pages_to_come_back`]). Written with the lock held.
     pub(super) pages: AtomicUsize,
+    /// How many pages are counted for it, those on the disk included, for the same reason.
+    pub(super) counted: AtomicUsize,
     /// How urgent it is, as the user has said, or whoever has started it: a
     /// [`Level`](task::Level). What each thread has said stands with the threads.
     pub(super) level: AtomicU8,
@@ -345,10 +347,25 @@ impl Process {
     }
 
     /// The memory the program has, in bytes: what it was loaded into and
-    /// what it has asked for since. What it has together with others is counted for one
+    /// what it has asked for since, also what of it is on the disk. What it has together with others is counted for one
     /// of them only. Zero once it has been given back.
+    ///
+    /// Whoever asks may have the list of the programs in his hands, for which the desktop is waiting. So nobody
+    /// waits here for the disk that a page of the program comes from: then it is what it was a moment ago.
     pub fn memory_bytes(&self) -> u64 {
-        self.memory.lock().as_ref().map_or(0, |memory| memory.space.frames() as u64 * PAGE_SIZE)
+        if let Some(memory) = self.memory.try_lock() {
+            match memory.as_ref() {
+                Some(memory) => self.note_memory(memory),
+                None => return 0,
+            }
+        }
+        self.counted.load(Ordering::Relaxed) as u64 * PAGE_SIZE
+    }
+
+    /// Writes down how much memory the program has, for those who do not wait for the lock.
+    pub(super) fn note_memory(&self, memory: &Memory) {
+        self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
+        self.counted.store(memory.space.counted_pages(), Ordering::Relaxed);
     }
 
     /// The program has been told which disks there are, of the first `known` that there were
@@ -492,15 +509,21 @@ impl Process {
         is_first
     }
 
-    /// Runs `f` with the memory of the program.
+    /// Runs `f` with the memory of the program. If `f` wanted a page that is on the disk and does not come
+    /// back, that is the end of the program.
     pub(super) fn with_memory<R>(&self, f: impl FnOnce(&mut Memory) -> Result<R, Error>) -> Result<R, Error> {
-        match self.memory.lock().as_mut() {
-            Some(memory) => {
-                let result = f(memory);
-                self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
-                result
+        let mut guard = self.memory.lock();
+        let memory = guard.as_mut().ok_or(Error::BadAddress)?;
+        let result = f(memory);
+        self.note_memory(memory);
+        let lost = memory.space.take_lost();
+        drop(guard);
+        match lost {
+            Some(lost) => {
+                ending::lose(self, lost);
+                Err(Error::Interrupted)
             }
-            None => Err(Error::BadAddress),
+            None => result,
         }
     }
 
@@ -510,8 +533,10 @@ impl Process {
     /// then it is what it was the last time.
     pub(super) fn pages_to_come_back(&self) -> usize {
         if let Some(memory) = self.memory.try_lock() {
-            let pages = memory.as_ref().map_or(0, |memory| memory.space.frames_to_come_back());
-            self.pages.store(pages, Ordering::Relaxed);
+            match memory.as_ref() {
+                Some(memory) => self.note_memory(memory),
+                None => self.pages.store(0, Ordering::Relaxed),
+            }
         }
         self.pages.load(Ordering::Relaxed)
     }

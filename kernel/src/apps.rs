@@ -56,7 +56,7 @@ use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::user::loader::{self, About};
-use crate::user::{self, Ended, Process, StartError, shortage};
+use crate::user::{self, Ended, Fault, Process, StartError, shortage};
 use crate::volumes::{self, At};
 
 /// Windows that can be open at the same time.
@@ -915,6 +915,11 @@ pub fn reap() {
         // say so: the desktop does.
         if let Runner::Process(process) = &program.runner {
             match process.ended() {
+                Some(Ended::Faulted(fault @ Fault::LostMemory)) => desktop::notice(&tf!(
+                    "{name} was closed by the system: {reason}.",
+                    name = program.identity.shown_title(),
+                    reason = shown(&fault)
+                )),
                 Some(Ended::Faulted(fault)) => desktop::notice(&tf!(
                     "{name} was closed by the system, because it did something a program may not do: {reason}.",
                     name = program.identity.shown_title(),

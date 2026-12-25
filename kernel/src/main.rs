@@ -113,6 +113,7 @@ fn kernel_main() -> ! {
     if !users::has_accounts() {
         installer::recover();
     }
+    start::swap::start_swap();
     // After the registry, which holds the settings of the network; before
     // the desktop, which shows how the network stands.
     net::start();

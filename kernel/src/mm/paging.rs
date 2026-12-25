@@ -222,6 +222,28 @@ pub(super) unsafe fn write_entry(entry: *mut u64, value: u64) {
     unsafe { (*entry.cast::<AtomicU64>()).store(value, Ordering::Release) };
 }
 
+/// Writes an entry of a page table like [`write_entry`], and returns what was there until then. A processor that
+/// notes in the entry that the page was used does so before or after it, and not in between.
+///
+/// # Safety
+///
+/// As for [`write_entry`].
+pub(super) unsafe fn exchange_entry(entry: *mut u64, value: u64) -> u64 {
+    // SAFETY: as above.
+    unsafe { (*entry.cast::<AtomicU64>()).swap(value, Ordering::AcqRel) }
+}
+
+/// Takes `bits` out of an entry of a page table and leaves the others as they are, whatever a processor notes there
+/// meanwhile.
+///
+/// # Safety
+///
+/// As for [`write_entry`].
+pub(super) unsafe fn clear_in_entry(entry: *mut u64, bits: u64) {
+    // SAFETY: as above.
+    unsafe { (*entry.cast::<AtomicU64>()).fetch_and(!bits, Ordering::AcqRel) };
+}
+
 /// Index into the page table at `level` (1 = page table ... 5 = PML5).
 pub(super) fn table_index(address: u64, level: u8) -> usize {
     ((address >> (12 + 9 * (level as u32 - 1))) & 0x1FF) as usize

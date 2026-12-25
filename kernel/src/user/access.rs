@@ -39,14 +39,35 @@ pub(super) fn check(process: &Process, address: u64, length: usize, write: bool)
     })
 }
 
+/// How much is copied before the memory of the program is let go of for a moment. All of it may have to come from the disk,
+/// and the other threads of the program want something of it too.
+const PIECE_BYTES: usize = 256 * 1024;
+
 /// Copies memory of the program into `buffer`.
 pub(super) fn copy_in(process: &Process, address: u64, buffer: &mut [u8]) -> Result<(), Error> {
-    process.with_memory(|memory| if memory.space.read(address, buffer) { Ok(()) } else { Err(Error::BadAddress) })
+    pieces(address, buffer.chunks_mut(PIECE_BYTES)).try_for_each(|(address, piece)| {
+        still_wanted(process)?;
+        process.with_memory(|memory| if memory.space.read(address?, piece) { Ok(()) } else { Err(Error::BadAddress) })
+    })
 }
 
 /// Copies `data` into memory of the program.
 pub(super) fn copy_out(process: &Process, address: u64, data: &[u8]) -> Result<(), Error> {
-    process.with_memory(|memory| if memory.space.write(address, data) { Ok(()) } else { Err(Error::BadAddress) })
+    pieces(address, data.chunks(PIECE_BYTES)).try_for_each(|(address, piece)| {
+        still_wanted(process)?;
+        process.with_memory(|memory| if memory.space.write(address?, piece) { Ok(()) } else { Err(Error::BadAddress) })
+    })
+}
+
+/// The pieces, each with the address of the program where it belongs, counted from `address` on.
+fn pieces<P>(address: u64, pieces: impl Iterator<Item = P>) -> impl Iterator<Item = (Result<u64, Error>, P)> {
+    let place = move |index: usize| address.checked_add((index * PIECE_BYTES) as u64).ok_or(Error::BadAddress);
+    pieces.enumerate().map(move |(index, piece)| (place(index), piece))
+}
+
+/// Fails once somebody wants the program ended: nobody looks at what is copied any more.
+fn still_wanted(process: &Process) -> Result<(), Error> {
+    if process.is_killed() { Err(Error::Interrupted) } else { Ok(()) }
 }
 
 /// Copies `length` bytes of the program's memory, `max` at most.

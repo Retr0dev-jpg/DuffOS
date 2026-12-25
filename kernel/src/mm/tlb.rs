@@ -324,6 +324,13 @@ pub fn flush_space(space: SpaceId, start: u64, pages: usize) {
     ask(Work { space: Some(space), start, pages }, || SPACES[space.0].on.load(Ordering::Acquire));
 }
 
+/// Makes every processor forget all it knows of the address space `space`, in which the entries of `pages` pages
+/// have been changed that need not lie next to each other.
+pub fn forget_space(space: SpaceId, pages: usize) {
+    count(pages);
+    ask(Work { space: Some(space), start: 0, pages: usize::MAX }, || SPACES[space.0].on.load(Ordering::Acquire));
+}
+
 /// Makes every processor that has the address space loaded load the kernel's
 /// own tables instead, because it is about to be freed. That the program's
 /// task is over does not mean that nobody has it: a task of the kernel keeps

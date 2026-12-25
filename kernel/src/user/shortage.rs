@@ -36,7 +36,7 @@ use crate::mm::memmap::PAGE_SIZE;
 pub struct Program(Arc<Process>);
 
 /// Calls `f` for each thread of each program, with the program.
-fn for_each_thread(mut f: impl FnMut(&Arc<Process>)) {
+pub(super) fn for_each_thread(mut f: impl FnMut(&Arc<Process>)) {
     for place in &BY_TASK {
         // Not with the lock held: this may be the last hold on the thread.
         let thread = place.lock().clone();
@@ -112,7 +112,7 @@ impl Program {
             && let Some(memory) = memory.as_mut()
         {
             memory.give_up();
-            self.0.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
+            self.0.note_memory(memory);
         }
     }
 

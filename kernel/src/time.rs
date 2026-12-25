@@ -255,6 +255,7 @@ fn on_tick(_frame: &mut InterruptFrame) {
     // has come.
     crate::net::on_tick();
     crate::mm::keeper::on_tick(now);
+    crate::mm::swap::on_tick(now);
     crate::task::on_tick(now);
 }
 

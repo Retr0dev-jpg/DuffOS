@@ -356,7 +356,8 @@ pub(super) extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
     // The two low bits of the code segment are the ring the CPU was in.
     let from_program = frame.cs & 3 == 3;
     if vector < 32 {
-        // What a program does wrong ends the program. The three exceptions
+        // What a program does wrong ends the program, unless it only wanted a page
+        // that is on the disk. The three exceptions
         // that say the machine itself is in trouble stop the system wherever
         // they arrive.
         let machine = matches!(vector, vector::NMI | vector::DOUBLE_FAULT | vector::MACHINE_CHECK);
@@ -371,6 +372,7 @@ pub(super) extern "sysv64" fn interrupt_dispatch(frame: &mut InterruptFrame) {
         }
         if from_program && !machine {
             crate::user::fault(frame);
+            return;
         }
         if vector == vector::BREAKPOINT {
             BREAKPOINTS.fetch_add(1, Ordering::SeqCst);

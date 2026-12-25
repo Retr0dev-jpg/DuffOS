@@ -588,6 +588,7 @@ dependencies = [
  "duffos-audio",
  "duffos-boot",
  "duffos-bootui",
+ "duffos-crypt",
  "duffos-desk",
  "duffos-exe",
  "duffos-fs",

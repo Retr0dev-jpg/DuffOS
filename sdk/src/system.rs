@@ -113,6 +113,12 @@ pub struct MemoryUse {
     pub system: u64,
     /// How many programs were ended since the start because memory ran out.
     pub programs_ended: u32,
+    /// How much memory of programs there is room for on the disk; zero if it is not moved there.
+    pub swap: u64,
+    /// How much of that is not in use.
+    pub swap_free: u64,
+    /// Whether it is not moved there because the registry said so at the start.
+    pub is_swap_off: bool,
 }
 
 /// How the memory of the computer is used. Everything is zero on a system that is too old to say it.
@@ -124,6 +130,9 @@ pub fn memory() -> MemoryUse {
         kept_back: state.kept_back,
         system: state.kernel_heap,
         programs_ended: state.programs_ended_for_memory,
+        swap: state.swap_bytes,
+        swap_free: state.swap_free,
+        is_swap_off: state.swap_off != 0,
     }
 }
 

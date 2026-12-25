@@ -337,7 +337,8 @@ Settings
                           programs.txt)
   About                   the system and the computer it runs on; whose
                           cryptography it uses; how many of its
-                          processors are used after a restart
+                          processors are used after a restart, and
+                          whether memory is moved to the disk (swap)
   Appearance              light or dark, and the colour that stands out
   Language                the language of the system and its programs.
                           The log of the system is English in any
@@ -433,6 +434,12 @@ Task Manager
   brings a window to the front; "End task" closes a program, also one
   that no longer answers. "Desktop" in the list is the program that
   draws the icons; when it is ended, the system starts it again.
+
+  Below the memory that is in use stands "Swap", if the disk has a
+  partition for that: what programs have not used for a while is moved
+  there, encrypted, when there is little memory left, and comes back when
+  they want it. An installation on a disk with enough room makes one. If
+  the memory runs out all the same, the system ends a program.
 
   The right button on a program opens a menu with the same two, and with
   "Low priority": the program then has only what the others leave of the

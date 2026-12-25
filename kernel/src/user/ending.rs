@@ -9,14 +9,16 @@ use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use duffos_kcore::tasks::TaskSet;
 
-use super::fault::Fault;
+use super::fault::{self, Exception, Fault};
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
 use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::keeper;
 use crate::mm::memmap::PAGE_SIZE;
+use crate::mm::user::Lost;
 use crate::task::{self, TaskId};
 use crate::time;
 
@@ -148,9 +150,35 @@ pub fn at_border() {
     }
 }
 
-/// Called for a CPU exception that was raised in ring 3: ends the program
+/// A page of the program is on the disk and does not come back. The program cannot go on without it, and ends as
+/// soon as its threads come to the border of the kernel.
+pub(super) fn lose(process: &Process, lost: Lost) {
+    if process.is_killed() {
+        return;
+    }
+    match lost {
+        Lost::Unreadable => {
+            if process.end(Ended::Faulted(Fault::LostMemory)) && !process.quiet {
+                log_warn!("Ended {} (program {}) — {}", process.name, process.id, Fault::LostMemory);
+            }
+        }
+        Lost::NoRoom => {
+            process.for_memory.store(true, Ordering::Release);
+            keeper::note_ended();
+            log_warn!(
+                "Memory — there is none left to bring a page of {} (program {}) back from the disk; ending it",
+                process.name,
+                process.id
+            );
+        }
+    }
+    process.kill();
+}
+
+/// Called for a CPU exception that was raised in ring 3. If the program wanted a page that is on the disk, it
+/// is brought back, and when this returns, the program does the same once more and finds it. Anything else ends the program
 /// that raised it, and nothing else.
-pub fn fault(frame: &InterruptFrame) -> ! {
+pub fn fault(frame: &InterruptFrame) {
     // The address a page fault was about; read before anything can fault
     // again.
     let address = cpu::read_cr2();
@@ -164,6 +192,16 @@ pub fn fault(frame: &InterruptFrame) -> ! {
     // the kernel is held.
     unsafe { cpu::enable_interrupts() };
     let process = &thread.process;
+    if fault::is_missing_page(frame) && process.with_memory(|memory| Ok(memory.space.bring_back(address))) == Ok(true) {
+        drop(thread);
+        // The way back to ring 3 is not to be interrupted half way, and it goes over the border like any other.
+        cpu::disable_interrupts();
+        at_border();
+        return;
+    }
+    if process.is_killed() {
+        finish(thread, Leaves::WithAll(Ended::Killed));
+    }
     let (full, in_the_file, given_up) = process
         .with_memory(|memory| {
             Ok((memory.whose_stack_is_full(address), memory.in_the_file(frame.rip), memory.given_up.is_some()))
@@ -174,7 +212,7 @@ pub fn fault(frame: &InterruptFrame) -> ! {
         // and has not done anything wrong.
         finish(thread, Leaves::WithAll(Ended::Killed));
     }
-    let reason = Fault::new(frame, address, full, in_the_file);
+    let reason = Fault::Exception(Exception::new(frame, address, full, in_the_file));
     // Another thread can have ended the program in the meantime. Then that is how it ends.
     if process.end(Ended::Faulted(reason)) && !process.quiet {
         match thread.number {

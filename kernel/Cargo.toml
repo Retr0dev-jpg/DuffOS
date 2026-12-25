@@ -17,6 +17,8 @@ duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.
 duffos-hid = { path = "../crates/hid" }
+# Encrypts what is moved from memory to the disk.
+duffos-crypt = { path = "../crates/crypt" }
 # What the desktop says, in the language of the user.
 duffos-lang = { path = "../crates/lang" }
 duffos-fs = { path = "../crates/fs" }

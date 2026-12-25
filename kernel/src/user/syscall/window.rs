@@ -148,6 +148,8 @@ fn window_draw(process: &Process, window: u64, pixels: u64, [stride, x, y, width
     // straight into the window: where the program may not read, the call
     // ends, and nothing but the picture in its own window has suffered.
     let taken = process.with_memory(|memory| {
+        // What of them is on the disk comes back before the window is locked, for which the desktop is waiting.
+        memory.space.bring_all_back(pixels.saturating_add((y * stride + x) * 4), height * stride * 4);
         Ok(window.take_over(rect, |row, column, bytes| {
             read_pixels(memory, pixels, row as u64 * stride + column as u64, bytes)
         }))
@@ -157,7 +159,7 @@ fn window_draw(process: &Process, window: u64, pixels: u64, [stride, x, y, width
 
 /// Copies pixels of a picture that lies at `pixels` in the memory of the program, from the one
 /// with the number `first` on.
-fn read_pixels(memory: &Memory, pixels: u64, first: u64, bytes: &mut [u8]) -> bool {
+fn read_pixels(memory: &mut Memory, pixels: u64, first: u64, bytes: &mut [u8]) -> bool {
     // The address can be any number, and end right behind this picture.
     pixels.checked_add(first * 4).is_some_and(|address| memory.space.read(address, bytes))
 }
@@ -173,6 +175,7 @@ fn window_draw_part(process: &Process, window: u64, pixels: u64, [x, y, width, h
     // rectangle. What of the rectangle lies outside the window is left
     // out, so `row` and `column` are never before `y` and `x`.
     let taken = process.with_memory(|memory| {
+        memory.space.bring_all_back(pixels, height * width * 4);
         Ok(window.take_over(rect, |row, column, bytes| {
             read_pixels(memory, pixels, (row as u64 - y) * width + (column as u64 - x), bytes)
         }))

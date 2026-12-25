@@ -35,6 +35,7 @@ pub mod refusals;
 pub mod shared;
 pub mod split;
 pub mod stacks;
+pub mod swap;
 pub mod tlb;
 pub mod user;
 pub mod workspace;

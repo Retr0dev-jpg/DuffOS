@@ -89,6 +89,7 @@
 "Settings cannot be opened: {error}." = "Le Impostazioni non si possono aprire: {error}."
 "File Explorer cannot be opened: {error}." = "Esplora file non si può aprire: {error}."
 "{name} was closed by the system, because it did something a program may not do: {reason}." = "{name} è stato chiuso dal sistema, perché ha fatto qualcosa che un programma non può fare: {reason}."
+"{name} was closed by the system: {reason}." = "{name} è stato chiuso dal sistema: {reason}."
 "{name} closed itself, because it could not go on" = "{name} si è chiuso, perché non poteva continuare"
 "That happens when memory runs out, or when the program has a mistake." = "Succede quando la memoria finisce, o quando nel programma c'è un errore."
 "{name} was ended because the memory of the computer ran out" = "{name} è stato chiuso perché la memoria del computer era finita"
@@ -158,6 +159,7 @@
 "it ran an instruction that does not exist or that programs may not use (invalid opcode at {at})" = "ha eseguito un'istruzione che non esiste o che i programmi non possono usare (invalid opcode a {at})"
 "it did a floating-point calculation that it had asked to be stopped for (instruction at {at})" = "ha fatto un calcolo in virgola mobile per cui aveva chiesto di essere fermato (istruzione a {at})"
 "it used an instruction or a part of the machine that is the kernel's alone (general protection fault at instruction {at})" = "ha usato un'istruzione o una parte della macchina riservata al kernel (general protection fault all'istruzione {at})"
+"a part of its memory was moved to the disk and cannot be read back" = "una parte della sua memoria era stata spostata sul disco e non si può più leggere"
 "{exception} at instruction {at}" = "{exception} all'istruzione {at}"
 
 # --- What the check of a volume has found -----------------------------------------

@@ -41,7 +41,8 @@
 //! together with others that were started from the same file is in `shared.rs`, and the code that programs
 //! share in files of its own in `library.rs`. Its threads
 //! are in `thread.rs`, how they wait for each other in `futex.rs`, and its windows
-//! in `windows.rs`. What a program asks for while it runs is in [`syscall`]. Here is what they
+//! in `windows.rs`. What of its memory may go to the disk is looked for in `swapping.rs`.
+//! What a program asks for while it runs is in [`syscall`]. Here is what they
 //! share: which programs there are, and whether any can be started.
 
 mod access;
@@ -67,6 +68,7 @@ pub mod shared;
 pub mod shortage;
 mod sound;
 mod start;
+pub mod swapping;
 pub mod syscall;
 mod tasks;
 mod thread;
@@ -91,6 +93,7 @@ use crate::task::{self, MAX_TASKS};
 
 pub use access::Named;
 pub use ending::{at_border, end_program, end_session, fault, reap, running, stop_all};
+pub use fault::Fault;
 pub use level::set_front;
 pub use process::{Child, Ended, Process};
 pub use selftest::self_test;
@@ -103,6 +106,8 @@ use thread::Thread;
 pub const MAX_PROGRAMS: usize = 16;
 /// The most memory a single program may have, whatever the machine has.
 const MAX_PROGRAM_BYTES: u64 = 1024 * 1024 * 1024;
+/// The same where memory of programs can be moved to the disk.
+const MAX_PROGRAM_BYTES_WITH_SWAP: u64 = 4 * 1024 * 1024 * 1024;
 
 /// The programs that run or have ended and are not cleaned up after yet.
 static PROCESSES: Mutex<Vec<Arc<Process>>> = Mutex::new("programs-outside", Vec::new());
@@ -184,6 +189,16 @@ pub fn init() -> Result<UserSpace, InitError> {
         measures,
         registers,
     })
+}
+
+/// From now on there is room for `room` pages of programs on the disk ([`crate::mm::swap`]): programs that are started from here
+/// on may have more. Returns how much, in bytes.
+pub fn allow_more(room: u64) -> u64 {
+    let (_, tracked) = phys::frame_counts();
+    let pages = (tracked as u64).saturating_add(room) / 4;
+    let limit = pages.min(MAX_PROGRAM_BYTES_WITH_SWAP / PAGE_SIZE);
+    LIMIT_PAGES.store(limit as usize, Ordering::Release);
+    limit * PAGE_SIZE
 }
 
 /// Takes user space out of service after its self-test has failed: nothing

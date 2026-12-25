@@ -21,6 +21,7 @@ pub mod memory;
 pub mod processor;
 pub mod root;
 pub mod storage;
+pub mod swap;
 pub mod user;
 
 /// What the firmware phase passes on to the rest of the boot sequence.

@@ -26,7 +26,7 @@ use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
-use crate::mm::{keeper, tlb};
+use crate::mm::{keeper, swap, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
 use crate::{apps, bootfile, crash, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
@@ -229,6 +229,8 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
         }
     };
     stop_programs(desktop_task);
+    // No program has anything there any more, and the disk is still in use.
+    stop_swap();
     // When no program uses the partition that the computer starts from any more.
     proof::stop();
     bootfile::stop();
@@ -497,6 +499,17 @@ fn prepare_firmware() -> Option<SleepType> {
             log_warn!("Sleep type of state S5 — {error}; the one that was found at the start is used");
             None
         }
+    }
+}
+
+/// Stops moving memory of programs to the disk, of which there is none left.
+fn stop_swap() {
+    match swap::stop(BUSY_TIMEOUT_MS) {
+        swap::Stopped::None => {}
+        swap::Stopped::Over(swap::State { moved_out, moved_in, .. }) => {
+            log_ok!("Stopped swap ({} KiB were moved out and {} KiB back)", moved_out / 1024, moved_in / 1024);
+        }
+        swap::Stopped::Busy => log_fail!("Stopping swap — it is still busy after {} seconds", BUSY_TIMEOUT_MS / 1000),
     }
 }
 
