@@ -55,7 +55,7 @@ wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Allowed Faults (program {n}): " 20
 wait-serial "faults: reading files: 5 of 5 ways are open" 60
 wait-serial "faults: changing files: 7 of 7 ways are open" 20
-wait-serial "faults: what takes no permission: 9 of 9 ways are open" 90
+wait-serial "faults: what takes no permission: 11 of 11 ways are open" 90
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
 wait-serial "shell? /> " 20
 line "tmp/mine.app reach /Users/anna/Documents/Welcome.txt"
@@ -109,7 +109,8 @@ wait-exit 60
 reject-serial "I COULD"
 reject-serial "WENT WRONG"
 # The files of the two are nobody's business.
-reject-serial "Refused Faults (program {n}): read all your files (/Users/"
-reject-serial "Refused Faults (program {n}): read and change all your files (/Users/"
+expect-serial "[ INFO ] Refused Faults (program {n}): it belongs to another user (a file of a user)\n"
+reject-serial "(/Home/"
+reject-serial "(/Users/anna/Documents/Welcome.txt"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

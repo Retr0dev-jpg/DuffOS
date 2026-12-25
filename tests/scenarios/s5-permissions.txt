@@ -17,7 +17,7 @@ wait-serial "faults: changing files: 7 of 7 ways are open" 20
 wait-serial "faults: using the network: 5 of 5 ways are open" 60
 wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
-wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
 wait-serial "shell? /> " 20
 reject-serial "guard|"
@@ -25,6 +25,15 @@ reject-serial "guard|"
 expect-serial "[ INFO ] Refused Faults (program {n}): a program can only use the keys of its own\n"
 expect-serial "[ INFO ] Refused Faults (program {n}): only programs of the system may change this folder (/System/faults.txt)\n"
 expect-serial "[ INFO ] Refused Faults (program {n}): only the program in front may use the clipboard\n"
+# With a window it may, and hands on what it may use itself. A path that would mean another file to whoever
+# pastes it is none.
+line "samples/faults.app hand-on"
+wait-aside "desktop| focus 2" 30
+wait-serial "faults: handing on a file for everybody: done" 30
+wait-serial "faults: handing on the same, to be moved: done" 20
+wait-serial "faults: handing on a file of the user: done" 20
+wait-serial "faults: handing on a file without a folder: invalid name" 20
+wait-serial "shell? /> " 20
 
 # Another byte, and nobody knows it. While the user is asked the program waits. He says no.
 line "cp samples/faults.app Home/mine.app"
@@ -46,14 +55,21 @@ wait-serial "faults: changing files: 0 of 7 ways are open" 20
 wait-serial "faults: using the network: 0 of 5 ways are open" 20
 wait-serial "faults: accepting connections: 0 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 0 of 1 ways are open" 20
-wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
 wait-serial "shell? /> " 20
 
 # It is remembered: not a second question, whatever it does and however often.
 line "Home/mine.app permissions"
 wait-serial "faults: reading files: 0 of 5 ways are open" 60
-wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
+wait-serial "shell? /> " 20
+line "Home/mine.app hand-on"
+wait-aside "desktop| focus 2" 30
+wait-serial "faults: handing on a file for everybody: done" 30
+wait-serial "faults: handing on the same, to be moved: not allowed" 20
+wait-serial "faults: handing on a file of the user: not allowed" 20
+wait-serial "faults: handing on a file without a folder: invalid name" 20
 wait-serial "shell? /> " 20
 line "reg user/permissions"
 wait-serial "/asks = files, network, network-listen, programs" 20
@@ -79,7 +95,7 @@ wait-serial "faults: changing files: 7 of 7 ways are open" 20
 wait-serial "faults: using the network: 5 of 5 ways are open" 60
 wait-serial "faults: accepting connections: 2 of 2 ways are open" 20
 wait-serial "faults: starting other programs: 1 of 1 ways are open" 60
-wait-serial "faults: what takes no permission: 9 of 9 ways are open" 60
+wait-serial "faults: what takes no permission: 11 of 11 ways are open" 60
 wait-serial "faults: what no program is given: 0 of 7 ways are open" 20
 wait-serial "shell? /> " 20
 
