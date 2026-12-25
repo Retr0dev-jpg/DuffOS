@@ -54,7 +54,8 @@ wait-serial "status \"STICK can be taken out when the check is over.\"" 10
 wait-idle
 shot s2-disks-two-2-checked
 monitor "block_set_io_throttle target 0 0 0 0 0 0"
-wait-aside "explorer| kind of STICK: Disk, {n} MB free of " 90
+wait-aside "explorer| Computer: 3 disks, selected STICK, search \"\", by Name up, top 0, status \"\"" 90
+wait-aside "explorer| kind of STICK: Disk, {n} MB free of " 10
 wait-serial "shell| No errors were found (files: 2, folders: 1)." 90
 
 # And a folder on it.
