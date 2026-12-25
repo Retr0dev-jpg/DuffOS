@@ -13,7 +13,7 @@ use std::path::Path;
 use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, Table};
-use duffos_fs::parts;
+use duffos_fs::{parts, swap};
 
 use crate::image::{MadeFor, USUAL_SECTOR_BYTES};
 use crate::Result;
@@ -79,6 +79,8 @@ pub enum Contents {
     /// The mark of a volume that is locked with a password, and nothing behind it: what
     /// there is to see of one from outside.
     Locked,
+    /// Nothing but a partition for memory of programs.
+    Swap,
     /// Volumes that nobody should trust.
     Strange,
     /// The same with a table that cannot be.
@@ -101,6 +103,7 @@ impl Contents {
             "setup" => Some(Contents::Setup),
             "windows+setup" => Some(Contents::WindowsAndSetup),
             "locked" => Some(Contents::Locked),
+            "swap" => Some(Contents::Swap),
             "strange" => Some(Contents::Strange),
             "strange-table" => Some(Contents::StrangeTable),
             _ => Volumes::parse(name).map(Contents::Volumes),
@@ -111,6 +114,7 @@ impl Contents {
     pub fn main_partition(&self) -> &str {
         match self {
             Contents::Volumes(volumes) => volumes.first(),
+            Contents::Swap => swap::PARTITION_NAME,
             _ => SYSTEM_PARTITION,
         }
     }
@@ -179,6 +183,7 @@ pub fn make(
         Contents::WindowsAndSetup => setup::make(file, index, mib, made_for, true, sources),
         Contents::Volumes(volumes) => stick::make(file, index, mib, sector_bytes, volumes),
         Contents::Locked => Ok(new_file(file, mib)?.write_all(b"DUFFLOCK\x01")?),
+        Contents::Swap => make_swap(file, index, mib),
         Contents::Strange => stick::make_strange(file, mib),
         Contents::StrangeTable => stick::make_strange_table(file, mib),
     }
@@ -221,6 +226,21 @@ fn divide(file: &Path, index: usize, mib: u32, disk_guid: Guid, parts: &[Part]) 
     }
     table.write(&mut disk).map_err(|e| e.to_string())?;
     Ok((disk, table))
+}
+
+/// Makes a disk with a partition for memory of programs, which takes all but the first and the last MiB.
+fn make_swap(file: &Path, index: usize, mib: u32) -> Result<()> {
+    let guid = |last| Guid::from_fields(0xD0FF_055A, 0x5C04, 0x4D1F, [0x80, last, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
+    let part = Part {
+        type_guid: swap::PARTITION_TYPE,
+        unique_guid: guid(2),
+        mib: u64::from(mib).saturating_sub(2),
+        name: swap::PARTITION_NAME,
+    };
+    let (mut disk, table) = divide(file, index, mib, guid(1), &[part])?;
+    let partition = &table.partitions()[0];
+    disk.write(partition.first_lba, &swap::header(partition.sectors())).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Gives a disk that holds a copy of the disk image identifiers of its own, and
@@ -521,6 +541,35 @@ pub fn first_free_sector(image: &Path, partition: &str) -> Result<u64> {
     Ok(place.first_lba + place.sectors() - free / SECTOR_SIZE as u64)
 }
 
+/// The sector of a disk with which the pages begin that are moved to it, behind the header of the partition for that.
+pub fn first_sector_of_swap(image: &Path) -> Result<u64> {
+    let place = partition_named(image, swap::PARTITION_NAME)?;
+    Ok(place.first_lba + swap::PAGE_SECTORS)
+}
+
+/// How many pages of programs were moved to the partition of a disk for that. An error if one of them
+/// is there so that it can be read.
+///
+/// What is encrypted looks like chance: that sixteen bytes are there twice in a page does not happen. In a page of a
+/// program it does, if only because something in it is zero.
+pub fn encrypted_pages(image: &Path) -> Result<usize> {
+    const BLOCK: usize = 16;
+    let pages = load_partition(image, swap::PARTITION_NAME)?;
+    let mut count = 0;
+    for (index, page) in pages.chunks_exact(swap::PAGE_BYTES).enumerate().skip(1) {
+        if page.iter().all(|&byte| byte == 0) {
+            continue;
+        }
+        let mut blocks: Vec<&[u8]> = page.chunks_exact(BLOCK).collect();
+        blocks.sort_unstable();
+        if blocks.windows(2).any(|pair| pair[0] == pair[1]) {
+            return Err(format!("page {index} of the partition {:?} is not encrypted", swap::PARTITION_NAME).into());
+        }
+        count += 1;
+    }
+    Ok(count)
+}
+
 /// Reads one file from a partition of a disk.
 pub fn read_guest_file(image: &Path, partition: &str, path: &str) -> Result<Vec<u8>> {
     files::look_at(load_partition(image, partition)?, |volume| volume.read(path))
@@ -782,6 +831,43 @@ pub(crate) mod tests {
         assert_eq!(table_of(&kept.0).unwrap().sector_bytes, 512);
         assert!(make(&kept.0, 0, 600, &Contents::System, MadeFor { sector_bytes: 2048, ..USUAL }, &Small).is_err());
         assert!(make(&kept.0, 0, 600, &Contents::Windows, LARGE, &Small).is_err());
+    }
+
+    #[test]
+    fn memory_of_programs_has_a_partition_where_it_is_asked_for() {
+        let pages = |file: &Path, first| {
+            let place = partition_named(file, swap::PARTITION_NAME).unwrap();
+            assert_eq!((place.first_lba, first_sector_of_swap(file).unwrap()), (first, first + 8));
+            swap::look(&mut duffos_fs::block::Partition::new(ImageFile::open(file).unwrap(), first, place.sectors()).unwrap())
+        };
+        // Behind the others, which are where they always are.
+        let image = Temporary::new("swap");
+        make(&image.0, 0, 152, &Contents::System, MadeFor { swap_mib: 24, ..USUAL }, &Small).unwrap();
+        let described = describe(&image.0).unwrap();
+        let expected = "3 partitions\n\
+             1 \"EFI System\" (EFI system partition, 40.0 MiB from sector 2048 on)\n\
+             2 \"DuffOS\" (DuffOS data partition, 86.0 MiB from sector 83968 on)\n\
+             3 \"DuffOS swap\" (DuffOS swap partition, 24.0 MiB from sector 260096 on)\n";
+        assert!(described.starts_with(expected), "{described}");
+        assert_eq!(pages(&image.0, 260_096), Ok(24 * 256 - 1));
+        // Alone on a disk of its own.
+        make(&image.0, 1, 16, &Contents::Swap, USUAL, &NothingBuilt).unwrap();
+        let described = describe(&image.0).unwrap();
+        assert!(described.contains("1 \"DuffOS swap\" (DuffOS swap partition, 14.0 MiB from sector 2048 on)"), "{described}");
+        assert_eq!(pages(&image.0, 2048), Ok(14 * 256 - 1));
+
+        // Nothing is there yet; then something that looks like chance, and then something that does not.
+        assert_eq!(encrypted_pages(&image.0).unwrap(), 0);
+        let mut disk = ImageFile::open_to_change(&image.0).unwrap();
+        let first = first_sector_of_swap(&image.0).unwrap();
+        let mut page: Vec<u8> = (0u64..512).flat_map(|word| word.wrapping_mul(0x9E37_79B9_7F4A_7C15).to_le_bytes()).collect();
+        disk.write(first + 8, &page).unwrap();
+        assert_eq!(encrypted_pages(&image.0).unwrap(), 1);
+        page[4080..].fill(0);
+        page[..16].fill(0);
+        disk.write(first + 80, &page).unwrap();
+        let error = encrypted_pages(&image.0).unwrap_err().to_string();
+        assert!(error.contains("page 11 "), "{error}");
     }
 
     #[test]

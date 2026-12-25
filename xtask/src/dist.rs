@@ -63,7 +63,7 @@ fn copy_script(from: &Path, to: &Path) -> Result<()> {
 /// Builds the release files into `build/dist`, which is emptied first, and
 /// returns that directory.
 pub fn write_dist(paths: &Paths) -> Result<PathBuf> {
-    let image = crate::make_image(paths, None, crate::USUAL_FILE_SYSTEM)?;
+    let image = crate::make_image(paths, None, crate::image::MadeFor::USUAL)?;
     let iso = crate::make_iso(paths, None)?;
     let update = crate::make_update(paths, None, update::About::default())?;
     let packaging = paths.root.join("packaging");

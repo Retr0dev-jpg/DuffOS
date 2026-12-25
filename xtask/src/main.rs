@@ -119,9 +119,6 @@ pub struct Paths {
     pub signer: Option<secure_boot::Signer>,
 }
 
-/// The file system of the volume of the system where nothing else is asked for.
-const USUAL_FILE_SYSTEM: VolumeKind = MadeFor::USUAL.file_system;
-
 const KERNEL_TARGET: &str = "x86_64-unknown-uefi";
 
 const HELP: &str = "\
@@ -226,6 +223,11 @@ OPTIONS for image, run, vmware, test and script:
                          DuffFS (default), or fat32. A scenario that says it itself
                          (`option file-system ...`) stays with that. The ISO image has
                          FAT32
+
+OPTIONS for image, run and vmware:
+    --swap <MiB>         Give the disk image a partition of that size that memory of
+                         programs is moved to, as the installation makes it (default:
+                         none). In a scenario that is `option swap <MiB>`
 
 OPTIONS for volume:
     --partition <name>   Which partition of a disk image is meant, by its name or its
@@ -406,9 +408,8 @@ fn build_boot_files(
     }
 }
 
-/// Builds the kernel, the programs and the disk image, with the volume of the
-/// system in `file_system`, and returns the image path.
-pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind) -> Result<PathBuf> {
+/// Builds the kernel, the programs and the disk image for `made_for`, and returns the image path.
+pub fn make_image(paths: &Paths, features: Option<&str>, made_for: MadeFor) -> Result<PathBuf> {
     let programs = programs::build(paths)?;
     let boot_files = build_boot_files(paths, features, &programs)?;
     fs::create_dir_all(&paths.build)?;
@@ -421,7 +422,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind
         boot_files: Some(&boot_files),
         added: &image::Added::default(),
     };
-    image::build_image(&boot_files.kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
+    image::build_image(&boot_files.kernel, &contents, made_for, &image)?;
     build_duff_reader(paths)?;
     println!("Disk image: {}", image.display());
     Ok(image)
@@ -528,6 +529,15 @@ fn take_file_system(args: &mut Vec<String>) -> Result<Option<VolumeKind>> {
     take_option(args, "--file-system")?.as_deref().map(files::kind_of).transpose()
 }
 
+/// Removes from the argument list what it says about the disk image.
+fn take_made_for(args: &mut Vec<String>) -> Result<MadeFor> {
+    let file_system = take_file_system(args)?.unwrap_or(MadeFor::USUAL.file_system);
+    let swap_mib = take_option(args, "--swap")?.map_or(Ok(0), |mib| {
+        mib.parse().map_err(|_| format!("{mib:?} is not a number of MiB for the partition for swap"))
+    })?;
+    Ok(MadeFor { file_system, swap_mib, ..MadeFor::USUAL })
+}
+
 /// Removes from the argument list what it says about the machines of all scripts.
 fn take_for_all(args: &mut Vec<String>) -> Result<script::ForAll> {
     Ok(script::ForAll {
@@ -576,9 +586,9 @@ fn run() -> Result<()> {
             println!("Boot manager: {}", boot_files.manager.display());
         }
         "image" => {
-            let file_system = take_file_system(&mut args)?;
+            let made_for = take_made_for(&mut args)?;
             reject_leftovers(&args)?;
-            make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
+            make_image(&paths, features.as_deref(), made_for)?;
         }
         "iso" => {
             reject_leftovers(&args)?;
@@ -598,7 +608,7 @@ fn run() -> Result<()> {
                 config.machine.memory_mib = memory.parse()?;
             }
             config.machine.processors = take_processors(&mut args)?;
-            let file_system = take_file_system(&mut args)?;
+            let made_for = take_made_for(&mut args)?;
             if take_flag(&mut args, "--iso") {
                 config.disks.media = Media::Iso;
             }
@@ -617,9 +627,9 @@ fn run() -> Result<()> {
             }
             reject_leftovers(&args)?;
             if config.disks.media != Media::Iso {
-                make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
-            } else if file_system.is_some() {
-                return Err("the volume of the ISO image is always FAT32".into());
+                make_image(&paths, features.as_deref(), made_for)?;
+            } else if made_for != MadeFor::USUAL {
+                return Err("the volume of the ISO image is always FAT32, and there is no swap on it".into());
             } else {
                 make_iso(&paths, features.as_deref())?;
             }
@@ -635,9 +645,9 @@ fn run() -> Result<()> {
         }
         "vmware" => {
             let usb = take_flag(&mut args, "--usb");
-            let file_system = take_file_system(&mut args)?;
+            let made_for = take_made_for(&mut args)?;
             reject_leftovers(&args)?;
-            let image = make_image(&paths, features.as_deref(), file_system.unwrap_or(USUAL_FILE_SYSTEM))?;
+            let image = make_image(&paths, features.as_deref(), made_for)?;
             let folder = if usb { "vmware-usb" } else { "vmware" };
             let vmx = vmware::write_vm(&paths.build.join(folder), &image, usb)?;
             println!("VMware virtual machine: {}", vmx.display());

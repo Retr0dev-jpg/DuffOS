@@ -37,6 +37,8 @@
 //!                               a version of DuffOS to come has made: only-to-read, or
 //!                               unreadable for the version of today. Needs `option
 //!                               file-system duff`
+//! option swap <MiB>             give the disk image a third partition, behind the two others,
+//!                               for memory of programs that is moved to the disk
 //! option repair-cut-off         have the volume of the system on the disk image say that
 //!                               a repair of it was begun and not finished. Needs `option
 //!                               file-system duff`, or fat32 and `option damage`: then it
@@ -61,13 +63,16 @@
 //!                               512 bytes, from the start of the disk, or with
 //!                               free+<n> from where the free room of the system's
 //!                               volume begins: what the script writes goes there, one
-//!                               file after the other. With record it is the sector of
-//!                               the boot record, on a disk with the boot manager, and
-//!                               with start-settings or next-start that of the file that
-//!                               the option with this name puts there. A kind with a
-//!                               number, as "write:3", is for a disk that is all right
-//!                               again after so many requests have failed; the firmware
-//!                               and DuffOS ask several times before they give up.
+//!                               file after the other. With swap+<n> they are counted
+//!                               from the first page on that is moved to the disk (`option
+//!                               swap`, or a further disk with swap). With record it is
+//!                               the sector of the boot record, on a disk with the boot
+//!                               manager, and with start-settings or next-start that of
+//!                               the file that the option with this name puts there. A
+//!                               kind with a number, as "write:3", is for a disk that is
+//!                               all right again after so many requests have failed; the
+//!                               firmware and DuffOS ask several times before they give
+//!                               up.
 //!                               <disk> is a further disk that an `option target-disk`
 //!                               in front of this has given the machine: then it is
 //!                               about that one, and about the room of its first volume
@@ -138,7 +143,8 @@
 //!                               nobody should trust (strange, 80 MiB at least) has a
 //!                               volume that leads in circles and one that is larger than
 //!                               any disk; strange-table is the same with partitions
-//!                               that do not fit the disk
+//!                               that do not fit the disk. One with swap has nothing but
+//!                               a partition for memory of programs, as large as it can be
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
@@ -233,6 +239,8 @@
 //!                               of it is printed: a line for each partition with its
 //!                               number, name, kind, size and first sector, and how
 //!                               large the largest free piece is
+//! host-swap <disk> <pages>      fail unless at least so many pages of programs were moved to
+//!                               the partition of a disk for that, and all are encrypted
 //! ```
 
 use std::fs::File;
@@ -260,6 +268,7 @@ pub(super) const AREA: Area = Area {
         ("disk-bus", disk_bus),
         ("sector-size", sector_size),
         ("file-system", file_system),
+        ("swap", swap),
         ("newer-volume", newer_volume),
         ("repair-cut-off", repair_cut_off),
         ("damage", damage),
@@ -286,6 +295,7 @@ pub(super) const AREA: Area = Area {
         ("host-same-outside", host_same_outside),
         ("host-same-files", host_same_files),
         ("host-table", host_table),
+        ("host-swap", host_swap),
     ],
     check_options,
     check_step,
@@ -304,6 +314,8 @@ pub struct DiskOptions {
     pub file_system: Option<VolumeKind>,
     /// The size the disk image file is grown to, in MiB.
     grown_to_mib: Option<u64>,
+    /// The size of its partition for swap, in MiB; 0 for none.
+    swap_mib: u32,
     /// The volume on it says that a newer version has made it.
     newer: Option<Newer>,
     /// It says that a repair of it was begun and not finished.
@@ -404,6 +416,11 @@ fn file_system(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+fn swap(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    options.disk.swap_mib = words.number(0)?;
+    Ok(())
+}
+
 fn newer_volume(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     let name = words.text(0)?;
     options.disk.newer = Some(Newer::parse(name).ok_or_else(|| format!("a newer volume is not {name:?}"))?);
@@ -446,12 +463,17 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "record" => FaultPlace::BootFile(volume::RECORD),
         "start-settings" => FaultPlace::BootFile(volume::SETTINGS),
         "next-start" => FaultPlace::BootFile(volume::NEXT),
-        text => match text.strip_prefix("free+") {
-            Some(sectors) => {
-                FaultPlace::Free(sectors.parse().map_err(|_| format!("{sectors:?} is not a number of sectors"))?)
+        text => {
+            let after = |begin: &str| text.strip_prefix(begin).map(str::parse).transpose();
+            let not_a_number = |_| format!("{text:?} does not end with a number of sectors");
+            if let Some(sectors) = after("free+").map_err(not_a_number)? {
+                FaultPlace::Free(sectors)
+            } else if let Some(sectors) = after("swap+").map_err(not_a_number)? {
+                FaultPlace::Swap(sectors)
+            } else {
+                FaultPlace::Sector(words.number(1)?)
             }
-            None => FaultPlace::Sector(words.number(1)?),
-        },
+        }
     };
     options.config.disks.fault = Some(DiskFault { write, times, place });
     name_special(options, words, 2)
@@ -575,6 +597,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if disk.keep_image && !media.has_disk_image() && disk.targets.is_empty() {
         return Err("keep-image needs a disk: the disk image (media disk or iso+disk) or option target-disk".into());
     }
+    if !media.has_disk_image() && disk.swap_mib != 0 {
+        return Err("swap is about the disk image (media disk or iso+disk); a further disk with it is `target-disk <MiB> swap`".into());
+    }
     if !media.has_disk_image() && config.disks.sector_bytes != USUAL_SECTOR_BYTES {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
@@ -627,7 +652,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     if matches!(words.name.as_str(), "host-synced" | "host-cuts") && !options.config.disks.is_recorded {
         return Err(format!("{} needs option record-writes", words.name).into());
     }
-    if matches!(words.name.as_str(), "host-on" | "host-table") {
+    if matches!(words.name.as_str(), "host-on" | "host-table" | "host-swap") {
         return knows(options, words.text(0)?);
     }
     Ok(())
@@ -678,7 +703,8 @@ pub(super) fn prepare(
     if media.has_disk_image() {
         let image = folder.join("duffos.img");
         let make = || {
-            let made_for = MadeFor { sector_bytes: options.config.disks.sector_bytes, file_system };
+            let sector_bytes = options.config.disks.sector_bytes;
+            let made_for = MadeFor { sector_bytes, file_system, swap_mib: options.disk.swap_mib };
             built.disk_image(wanted, &added, made_for, &image)
         };
         let change = || {
@@ -712,7 +738,7 @@ pub(super) fn prepare(
     for (index, (target, further)) in options.config.disks.targets.iter().zip(targets).enumerate() {
         let &Further { mib, ref contents, sector_bytes, ref zero_sectors } = further;
         let file = folder.join(target.file());
-        let made_for = MadeFor { sector_bytes, file_system };
+        let made_for = MadeFor { sector_bytes, file_system, swap_mib: 0 };
         let make = || disks::make(&file, index, mib, contents, made_for, &sources);
         let told = if contents.is_duffos() { for_the_kernel.as_slice() } else { &[] };
         let change = || {
@@ -995,6 +1021,13 @@ fn host_table(runner: &mut Runner, words: &Words) -> Result<()> {
     says_all(runner, "the partition table", &table, &words.words[1..])
 }
 
+fn host_swap(runner: &mut Runner, words: &Words) -> Result<()> {
+    let least: usize = words.number(1)?;
+    let pages = disks::encrypted_pages(file_of(runner, words.text(0)?)?)?;
+    runner.say(&format!("  encrypted pages: {pages}"));
+    if pages < least { Err(format!("only {pages} pages were moved to the disk").into()) } else { Ok(()) }
+}
+
 /// The file with the disk of this name, once the machine has ended.
 pub(super) fn file_of<'a>(runner: &'a mut Runner, name: &str) -> Result<&'a Path> {
     if !runner.vm.has_exited() {
@@ -1027,6 +1060,9 @@ mod tests {
         for refused in ["write:0", "write:", "write:x", "erase:1"] {
             assert!(parse(&format!("option disk-fault {refused} 100000\n")).is_err(), "{refused}");
         }
+        let swaps = options("option swap 32\noption disk-fault read swap+8\n");
+        assert_eq!(swaps.disk.swap_mib, 32);
+        assert_eq!(swaps.config.disks.fault, Some(DiskFault { write: false, times: None, place: FaultPlace::Swap(8) }));
         let disks = options("option target-disk 40\noption target-disk 40 duff:DATA\noption disk-fault write free+1 target2\n").config.disks;
         assert_eq!(disks.special, Some(Special { index: 1, partition: "DATA".into() }));
         let settings = "option start-settings \"language = it\"\n";
@@ -1051,6 +1087,9 @@ mod tests {
             "option disk-fault read\n",
             "option disk-fault read free+\n",
             "option disk-fault read free+x\n",
+            "option disk-fault read swap+\n",
+            "option swap\n",
+            "option swap 32\noption media iso\n",
             // The disk comes first, and then what is wrong with it.
             "option disk-fault read 5 target\noption target-disk 40\n",
             "option zero-sector 5 target\n",

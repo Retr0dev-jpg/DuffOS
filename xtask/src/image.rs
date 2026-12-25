@@ -9,6 +9,9 @@
 //!    disk that DuffOS is installed on. The image itself does without a boot
 //!    manager.
 //!
+//! If it is asked for ([`MadeFor::swap_mib`]), there is a third one behind them that memory
+//! of programs is moved to, as the installation makes it.
+//!
 //! Where they are signed for Secure Boot, the certificate lies in both places as well, as
 //! `duffos.cer`: the firmware of a computer reads it from the first partition when its
 //! owner adds it to what it accepts (see `secure_boot.rs`).
@@ -42,7 +45,7 @@ use std::path::{Path, PathBuf};
 
 use duffos_boot::{signature, volume};
 use duffos_desk::standard;
-use duffos_fs::VolumeKind;
+use duffos_fs::{VolumeKind, swap};
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_pack::{SUMS_FILE, Sums, versions};
 use duffos_setup::{CERTIFICATE_FILE, KERNEL_FILE, MANAGER_FILE, version_file};
@@ -73,6 +76,8 @@ pub struct MadeFor {
     pub sector_bytes: u32,
     /// The file system of the volume that is mounted as `/`.
     pub file_system: VolumeKind,
+    /// The size of the partition for memory that is moved to the disk; none if it is zero.
+    pub swap_mib: u32,
 }
 
 impl MadeFor {
@@ -80,12 +85,14 @@ impl MadeFor {
     pub const USUAL: Self = Self {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Duff,
+        swap_mib: 0,
     };
 
     /// A live medium. Its files are in memory: there is nothing that DuffFS could save.
     const LIVE: Self = Self {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Fat32,
+        swap_mib: 0,
     };
 }
 
@@ -135,8 +142,14 @@ impl Layout {
         ESP_START + self.esp_sectors
     }
 
+    /// First sector behind it, where the partition for swap begins if there is one. The others
+    /// are where they are without it.
+    const fn data_end(self) -> u64 {
+        self.data_start() + self.data_sectors
+    }
+
     const fn image_sectors(self) -> u64 {
-        self.data_start() + self.data_sectors + MIB
+        self.data_end() + MIB
     }
 }
 
@@ -197,10 +210,13 @@ const TYPE_BASIC_DATA: Guid = Guid(0xEBD0A0A2, 0xB9E5, 0x4433, [0x87, 0xC0, 0x68
 /// The type of a partition with a DuffFS volume, so that no other system offers to
 /// format it.
 const TYPE_DUFFOS_DATA: Guid = Guid(0xD0FF0500, 0x5C21, 0x4D1F, [0x80, 0x21, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
+/// The type of the partition for swap.
+const TYPE_DUFFOS_SWAP: Guid = Guid(0xD0FF0500, 0x5C20, 0x4D1F, [0x80, 0x20, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 // Fixed identifiers keep the image reproducible from build to build.
 const DISK_GUID: Guid = Guid(0xD0FF05D1, 0x5C00, 0x4D1F, [0x80, 0x01, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 const ESP_GUID: Guid = Guid(0xD0FF05E5, 0x5C01, 0x4D1F, [0x80, 0x02, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 const DATA_GUID: Guid = Guid(0xD0FF05DA, 0x5C02, 0x4D1F, [0x80, 0x03, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
+const SWAP_GUID: Guid = Guid(0xD0FF055A, 0x5C03, 0x4D1F, [0x80, 0x04, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 const LIVE_DISK_GUID: Guid = Guid(0xD0FF0511, 0x5C10, 0x4D1F, [0x80, 0x11, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 const LIVE_DATA_GUID: Guid = Guid(0xD0FF051A, 0x5C12, 0x4D1F, [0x80, 0x13, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 
@@ -530,7 +546,7 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor, is_live
 }
 
 /// Writes a GPT disk: both copies of the partition table, and each partition with
-/// its contents. What `out` holds already has to be zeros, as in a new file: those
+/// its contents, of which zeros at the end can be left out. What `out` holds already has to be zeros, as in a new file: those
 /// of the partitions are not written, so that a large volume takes no more room on
 /// this computer than what is on it.
 fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition, &[u8])]) -> Result<()> {
@@ -560,8 +576,8 @@ fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition
     write_at(units, &header(1, last_lba, 2))?;
     write_at(2 * units, &entries)?;
     for (partition, contents) in partitions {
-        if contents.len() as u64 != partition.sectors * SECTOR {
-            return Err(format!("the contents of partition {:?} do not have its size", partition.name).into());
+        if contents.len() as u64 > partition.sectors * SECTOR {
+            return Err(format!("the contents of partition {:?} do not fit into it", partition.name).into());
         }
         write_at(partition.first_lba, contents)?;
     }
@@ -577,7 +593,9 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
     let data = data_volume(contents, layout.data_sectors, made_for, false)?;
-    let partitions = [
+    let swap_sectors = u64::from(made_for.swap_mib) * MIB;
+    let swap = swap::header(swap_sectors);
+    let mut partitions = vec![
         (
             Partition {
                 type_guid: TYPE_ESP,
@@ -602,9 +620,20 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
             data.as_slice(),
         ),
     ];
+    if swap_sectors != 0 {
+        let partition = Partition {
+            type_guid: TYPE_DUFFOS_SWAP,
+            unique_guid: SWAP_GUID,
+            first_lba: layout.data_end(),
+            sectors: swap_sectors,
+            name: swap::PARTITION_NAME,
+        };
+        partitions.push((partition, swap.as_slice()));
+    }
+    let sectors = layout.image_sectors() + swap_sectors;
     let mut image = fs::File::create(out)?;
-    image.set_len(layout.image_sectors() * SECTOR)?;
-    write_disk(&mut image, Disk { guid: DISK_GUID, sectors: layout.image_sectors(), sector_bytes }, &partitions)
+    image.set_len(sectors * SECTOR)?;
+    write_disk(&mut image, Disk { guid: DISK_GUID, sectors, sector_bytes }, &partitions)
 }
 
 /// Builds the live image: a GPT disk, in memory, with the data partition
@@ -659,6 +688,7 @@ mod tests {
     fn the_type_of_the_partition_says_which_file_system_it_has() {
         assert_eq!(TYPE_BASIC_DATA.to_disk(), duffos_fs::gpt::Guid::BASIC_DATA.0);
         assert_eq!(TYPE_DUFFOS_DATA.to_disk(), duffos_fs::gpt::Guid::DUFFOS_DATA.0);
+        assert_eq!(TYPE_DUFFOS_SWAP.to_disk(), swap::PARTITION_TYPE.0);
     }
 
     #[test]

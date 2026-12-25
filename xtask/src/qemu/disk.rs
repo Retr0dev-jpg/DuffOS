@@ -174,6 +174,8 @@ pub enum FaultPlace {
     /// volume on a disk with files, as it is before the machine starts. What a scenario writes goes there one after
     /// the other, however much the system itself takes by now.
     Free(u64),
+    /// Counted from the first page on that memory of programs is moved to.
+    Swap(u64),
     /// The first one of this file on the partition the firmware starts from, as the
     /// boot record.
     BootFile(&'static str),
@@ -312,6 +314,7 @@ impl Disks {
         let sector = match fault.place {
             FaultPlace::Sector(sector) => sector,
             FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, self.special_partition())? + sectors,
+            FaultPlace::Swap(sectors) => disks::first_sector_of_swap(&disk()?)? + sectors,
             FaultPlace::BootFile(file) => disks::sector_of(&disk()?, file)?,
         };
         fs::write(folder.join(FAULT_RULES), fault.rules(sector))?;
