@@ -8334,21 +8334,20 @@ will be at the end of the phase.
 * **On DuffFS nobody can go back after an update** as long as the version
   before is older than 0.7.0, which none of today's can help.
 * **Nothing formats a stick**, exFAT is not read, and a volume of FAT32 that is
-  damaged is not repaired (2.10, 2.19). An encrypted volume is shown as
-  *Locked*, and nobody can type its password yet. A window that copies much, or
-  counts what a large disk contains, does nothing else meanwhile, and says only
-  that it does so; Escape ends it. *Extract all...* in Archive wants a path
-  typed, also for a stick.
-  A card reader has to be plugged in again when a card was put in. A stick with
-  its lock on is opened like any other, and says so only when something is
-  saved.
+  damaged is not repaired (2.10, 2.19). A volume that DuffOS has encrypted would
+  be shown as *Locked*; nothing makes one yet, and nobody could type its
+  password. A window that copies much, or counts what a large disk contains,
+  does nothing else meanwhile, and says only that it does so; Escape ends it.
+  *Extract all...* in Archive wants a path typed, also for a stick. A card
+  reader has to be plugged in again when a card was put in. A stick with its
+  lock on is opened like any other, and says so only when something is saved.
 * **What the next start does hangs on the firmware**, and only that of QEMU was
   asked: whether another one writes over a file before anything runs, and
   whether it shows its settings when it says that it does. One that does not
   take that wish out itself would show them at every start, and the page would
   say *As usual*, since the kernel does not read the variable by itself. A
-  program that puts things right, and a check of the volume at the start, can
-  be asked for by number only and are refused (1.15, 2.10).
+  program that puts things right, and a check of the volume at the start, are
+  refused with a sentence, and no help and no page names them (1.15, 2.10).
 * **There is no backup yet**: the crate is written, and no program uses it
   (9.23).
 * **Of 80 MB nothing is left over.** With four processors `m7-memory-80m` fails

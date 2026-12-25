@@ -1325,10 +1325,10 @@ those that are plugged in. A disk with several partitions has a card for each
 that can hold files; what only a system wants to know of, such as the partition
 a computer starts from, is not shown. A card has the name of the disk, a bar
 and the room that is left on it, and the bar is red when less than a tenth is
-free. Where there is nothing to be opened yet it says why: *Not opened*,
-*Locked*, *Damaged: can only be read*, *Can only be read*, *Format NTFS, cannot
-be read*, *Unknown format, cannot be read*, *Not formatted*, or *Being checked:
-41%*.
+free. Where files cannot be opened and saved as usual, words stand there
+instead: *Not opened*, *Locked*, *Format NTFS, cannot be read*, *Unknown format,
+cannot be read* or *Not formatted*; *Can only be read* or *Damaged: can only be
+read* on one that is open; and *Being checked: 41%*, with a bar for the check.
 
 | To | With the mouse | At the prompt |
 |----|----------------|---------------|
@@ -1376,15 +1376,16 @@ top of a disk as well.
   a journal and puts itself in order after a power cut. When it is repaired,
   what cannot be saved is lost: so nothing is repaired without being asked for,
   and with [users](#users) it takes an administrator. The disk of the system is
-  not checked while it is in use, but when the computer starts.
+  not checked while it is in use, but when the computer starts, if it has to be.
 * What is deleted on another disk does not go to the Recycle Bin (see above).
 * The partition that a computer was started from is never opened, and a live
   system leaves the disks of the computer alone until somebody opens one. So
   the files of a DuffOS that does not start any more can be copied to a stick
   from the ISO image.
-* A volume that is encrypted with a password is *Locked*, and there is no way
-  yet to type the password. **No stick from a shop has been in DuffOS yet**,
-  only those of an emulator.
+* *Locked* is for a volume that DuffOS has encrypted with a password. Nothing
+  makes such a one yet, and there is no way to type the password. What Windows
+  or Linux has encrypted has a format that cannot be read (BitLocker, LUKS).
+* **No stick from a shop has been in DuffOS yet**, only those of an emulator.
 
 **The keyboard.** A layout says what the keys type. There are seven, and they
 are those that Windows has under the same names:
@@ -1688,7 +1689,7 @@ The menu of the right mouse button, or the keyboard, does the rest:
 | Ctrl+Shift+V | paste, and move what was copied on another disk |
 | Ctrl+Shift+N | new folder |
 | Ctrl+F | the search box |
-| Alt+Enter | properties: kind, the program that opens it (for a program: its name and version), location, size, what a folder contains, date modified; for the disk, its size and the free space |
+| Alt+Enter | properties: kind, the program that opens it (for a program: its name and version), location, size, what a folder contains, date modified; for a disk, its name and format, where it is, what it contains, its size and the free space |
 | Shift+F10 | the menu of what is selected |
 | F5 | read the folder again |
 
@@ -2048,13 +2049,13 @@ wrapped again at the new width.
 Everything takes effect at once and is kept for the next start, in the
 registry, with three exceptions. What is chosen on the page *Start* is for one
 start and then gone. The number of processors holds from the next start on. The
-size of the screen can only be set while the computer starts: the
-page says what the size will be and offers **Restart now**. With *Automatic*,
-DuffOS takes the size the screen names as its own, if the firmware passes that
-on and it is not above 1920x1200; without that knowledge, the largest size
-offered up to 1280x800. A size that was chosen and is not offered (the disk was
-moved to another computer, say) is passed over with a line in the log, and the
-page says so.
+size of the screen can only be set while the computer starts: the page says
+what the size will be and offers **Restart now**. With *Automatic*, DuffOS
+takes the size the screen names as its own, if the firmware passes that on and
+it is not above 1920x1200; without that knowledge, the largest size offered up
+to 1280x800. A size that was chosen and is not offered (the disk was moved to
+another computer, say) is passed over with a line in the log, and the page says
+so.
 
 With the keyboard: Up and Down choose the page, Tab goes to what is on
 it, Space or Enter flips a switch or takes a size, Left and Right change
@@ -2443,10 +2444,9 @@ the program goes on where it was.
 | everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
 
 Everybody can switch the computer off, restart it and choose the brightness of
-the screen.
-A program that is not of the system can read and change the files of the user
-who has started it and, as always, reach the network; it gets at nothing of
-another user, not by any name of a file.
+the screen. A program that is not of the system can read and change the files
+of the user who has started it and, as always, reach the network; it gets at
+nothing of another user, not by any name of a file.
 
 **What users do not protect from.** The disk is not encrypted. Whoever starts
 another system on the computer, or takes the disk out, reads and changes
@@ -2630,9 +2630,10 @@ One file is there only for moments: `/System/firmware.txt`, from just before
 the firmware is asked for one of its variables (what the computer starts) until
 two seconds after the last time. If it is there after a start, the computer did
 not come back from such a question: the log says so, and DuffOS asks the
-firmware for no variable any more until somebody deletes the file. The programs
-of the system that ask are *Install DuffOS*, for the entry that starts the new
-system, and the Command Prompt of a test build.
+firmware for no variable any more until somebody deletes the file. It asks when
+*Install DuffOS* makes the entry that starts the new system, when the next start
+is to show the settings of the computer (see [The next
+start](#the-next-start)), and at the Command Prompt of a test build.
 
 ### Safe mode
 
@@ -2812,11 +2813,13 @@ start**: the one after it is like any other, also if the power goes in between.
 system for it, and **Restart now** does the rest; whoever restarts or shuts
 down later gets it then. There is one wish at a time: another one takes its
 place, and *As usual* takes it back. If the restart is called off, because a
-program has work that is not saved, `reboot` takes the wish back too.
+program has work that is not saved, `reboot` takes its wish back too, and what
+was asked for before it holds again.
 
 **What can be asked for** depends on who starts the computer. The page lists
-what there is and says why the rest is not; the prompt says it in one sentence
-and restarts nothing.
+what there is, with the reason below it if this computer cannot do the rest.
+(That there is no version before this one it does not say: most computers have
+none.) The prompt says why not in one sentence, and restarts nothing.
 
 | Started from | Safe mode, the choices | The version before |
 |---|---|---|
@@ -2832,10 +2835,10 @@ and at the prompt `admin` does. A plain restart is everybody's.
 **Nothing is done that cannot be taken out again.** Whoever starts the computer
 takes the wish out before he does it. If the disk does not let him, every start
 would be the same from then on, so this one is a usual one, and a notice says
-so: "This start is not the one you asked for". Only the list of the choices
-shows all the same, for there somebody chooses. When a new version waits for
-its first start, the wish goes first and the new version waits for the next
-usual start.
+so: "This start is not the one you asked for". Only the boot manager shows the
+list of the choices all the same, for there somebody chooses. When a new
+version waits for its first start, the wish goes first and the new version
+waits for the next usual start.
 
 ### DuffFS
 
@@ -4065,8 +4068,8 @@ responding.
   and nothing can be made, removed or renamed there. What a window says of a
   volume, its title, why it cannot be opened, where it is, is in the SDK, so
   that the File Explorer and the panels for files say the same; and a question
-  to a disk can be asked by a thread (`Asked`), whose answer comes among the
-  events of the window.
+  to a disk can be asked by a thread (`Asked`), which wakes the window when it
+  has the answer.
 * **USB devices for programs** (`duffos_sdk::usb`). A program of the system can
   take an interface of a device for itself, up to eight at a time, and move
   bytes over it, up to a mebibyte with each call and for as long as it says.
@@ -4699,7 +4702,7 @@ what belongs there.
 | call that takes the path of a file, or changes something that is everybody's | the same; the path goes through `rights::file` inside `users::with_view` and what comes back goes to the file system, and a change for everybody begins with `rights::administrator` (`kernel/src/rights.rs`) | a new kind of file that not everybody may see: its zone in `crates/guard/src/rules.rs` | the tests of `crates/guard`; `faults.app reach <path>`, which tries fifteen ways to a file, and the scenario `s5-two-homes` |
 | error, number, structure of the contract | `error.rs`, or the file of its area in `crates/abi/src/` | in the tables of `contract.rs`, the same way | the same tests |
 | command of the prompt | `crates/shell/src/commands/<name>.rs` with a `Command`: name, arguments, a line for `help` and more lines for `help <name>`, the function that runs it | in `commands!` in `commands/mod.rs`, in one of its three lists (what does something by itself, what works on files and text, what belongs to the language), at the place where `help` is to list it | the test of the table (no name twice); `help_lists_every_command` in `crates/shell/tests/commands.rs`, which names them all |
-| page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row | the compiler; the scenarios that step through the pages |
+| page of Settings | `settings/src/pages/<name>.rs` in `DuffOS Apps`, with a type that has the trait `Page` (`settings/src/page.rs`) | in `pages!` in `pages/mod.rs`, below the others, so that each keeps its row; only *Users* stays the last | the compiler; the scenarios that step through the pages |
 | sign of the taskbar | a type with the trait `TraySign` (`kernel/src/gui/desktop/tray.rs`, where that of the network is): what it reads, its face (a picture or a few letters), its words, its click | in `signs()`, counted from the clock to the left. Who changes what the sign shows calls `desktop::signs_changed()` | the scenarios of the taskbar |
 | setting of the system | a `Setting` in the file of its group in `crates/registry/src/system/`, and its field in `Settings` (`crates/kcore/src/settings.rs`) | in `SETTINGS` of that file; a new group also in `GROUPS` (`system/mod.rs`) | the test of the group, which has an example for each key |
 | setting that each user has for himself | the same as any setting; a program writes it with `registry::settings_key` of the SDK, the kernel with `write_together` | its folder or its key in `PERSONAL` (`crates/registry/src/system/mod.rs`) | the tests beside it; `s5-two-homes` |
