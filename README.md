@@ -2511,22 +2511,22 @@ for the Command Prompt. `/readme.txt` and the texts in `/docs` (`desktop.txt`,
 the commands of the Command Prompt, seven programs and the two packages.
 `/Volumes` is there while a stick or another disk is open, and has a folder for
 each; it is on no disk itself, and nothing else can be put there.
-`/System/Apps` holds the programs of the system, `/System/Registry` the
-registry, `/System/Fonts` the font in four sizes with its licence,
-`/System/Languages` the texts of the other languages, `/System/Certificates`
-the certificates of this computer (see [The network](#the-network)),
-`/System/Keys` (once there is one) the makers of packages that the user trusts,
-`/System/Versions` the kernel and the boot manager of this version, with their
-sums (and, on a disk that DuffOS is installed on, whole versions that are not
-in use, see [Starting an installed system](#starting-an-installed-system)),
-`/System/Logs` the log of this start and of the two before it and the reports
-of a system that has failed (see [The log](#the-log)), and `/Apps` (once
-something was installed) a folder for each installed program. A program that is
-not of the system may change files anywhere but under `/System` and `/Apps`
-(with users only in the home of its user and in `/tmp`), and read all but those
-of the registry, of the list of the users and of other users, by whatever name:
-on FAT32 a folder can have a short one beside its own (`/APPS~1`), and that is
-the same folder.
+`/System/Apps` holds the programs of the system, `/System/Libraries` the code
+that several of them share, `/System/Registry` the registry, `/System/Fonts`
+the font in four sizes with its licence, `/System/Languages` the texts of the
+other languages, `/System/Certificates` the certificates of this computer (see
+[The network](#the-network)), `/System/Keys` (once there is one) the makers of
+packages that the user trusts, `/System/Versions` the kernel and the boot
+manager of this version, with their sums (and, on a disk that DuffOS is
+installed on, whole versions that are not in use, see [Starting an installed
+system](#starting-an-installed-system)), `/System/Logs` the log of this start
+and of the two before it and the reports of a system that has failed (see [The
+log](#the-log)), and `/Apps` (once something was installed) a folder for each
+installed program. A program that is not of the system may change files
+anywhere but under `/System` and `/Apps` (with users only in the home of its
+user and in `/tmp`), and read all but those of the registry, of the list of the
+users and of other users, by whatever name: on FAT32 a folder can have a short
+one beside its own (`/APPS~1`), and that is the same folder.
 
 On a computer where neither the processor nor the firmware has a generator
 of random numbers there is one more file, `/System/random seed`: what the
@@ -2618,13 +2618,14 @@ does nothing any more.
 * **It keeps the version before.** The kernels stand beside each other in
   `\EFI\DUFFOS`, each with its version in its name, and a small file, the boot
   record (`start.txt`), says which one is used and how the last starts went.
-* **Each version has its own programs**, texts and fonts, and they change places
-  with it. Those of the version that runs are in `/System/Apps`,
-  `/System/Languages` and `/System/Fonts`, where a file `version.txt` says whose
-  they are; those of the other one lie in `/System/Versions/<version>`, beside
-  its kernel and its boot manager. The kernel moves its own ones into place
-  before it reads anything from there. If the power goes in the middle of that,
-  the next start puts it right, whichever version it is.
+* **Each version has its own programs**, libraries, texts and fonts, and they
+  change places with it. Those of the version that runs are in `/System/Apps`,
+  `/System/Libraries`, `/System/Languages` and `/System/Fonts`, where a file
+  `version.txt` says whose they are; those of the other one lie in
+  `/System/Versions/<version>`, beside its kernel and its boot manager. The
+  kernel moves its own ones into place before it reads anything from there. If
+  the power goes in the middle of that, the next start puts it right, whichever
+  version it is.
 * **A new version has one try.** It counts as good when the desktop has been
   there for ten seconds, or when the computer is shut down in an orderly way
   before that. If it panics, the report is shown and saved as always, the
@@ -2665,9 +2666,9 @@ away that has proved itself, it runs with those that are there, and a notice
 says so.
 
 **The file a new version comes in** is called `DuffOS-<version>.dsu` and has
-all of the version in it, about 21 MB: the kernel, the boot manager, the
-programs, the languages and the fonts. A program at the Command Prompt takes
-it, wherever the file came from:
+all of the version in it, some 20 MB: the kernel, the boot manager, the
+programs and their library, the languages and the fonts. A program at the
+Command Prompt takes it, wherever the file came from:
 
 ```
 /> /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
@@ -2895,16 +2896,16 @@ another address, goes on with a file that was cut off, gives up a server that
 falls silent, and takes no more than the program has allowed. `knock.app page
 <address>` shows it, and the command `curl` is made of it.
 
-**HTTPS** is spoken with TLS 1.3 and 1.2. A server has to show by a
-certificate that it is the one that was asked for, and there is no way
-around that: no option, and no question that can be answered with *go on*.
-What is wrong is said in words: that nobody who is known has signed the
-certificate, that it is for another name, that it has run out. Trusted is
-whom the browser Firefox trusts, about 120 in all, from a list that is part of
-each program; and whoever has a certificate in `/System/Certificates`, one in
-each file with the ending `.der`, for the server of a company or of one's own
-(`readme.txt` there says how). Only the user and the programs of the system
-can put one there. The clock of the computer has to be right to the day.
+**HTTPS** is spoken with TLS 1.3 and 1.2. A server has to show by a certificate
+that it is the one that was asked for, and there is no way around that: no
+option, and no question that can be answered with *go on*. What is wrong is
+said in words: that nobody who is known has signed the certificate, that it is
+for another name, that it has run out. Trusted is whom the browser Firefox
+trusts, about 120 in all, from a list that is part of the system; and whoever
+has a certificate in `/System/Certificates`, one in each file with the ending
+`.der`, for the server of a company or of one's own (`readme.txt` there says
+how). Only the user and the programs of the system can put one there. The clock
+of the computer has to be right to the day.
 
 What to know before relying on it:
 
@@ -2916,10 +2917,12 @@ What to know before relying on it:
   was the piece of DuffOS that joins the two projects. The library that rustls
   usually works with is C and assembly and cannot be built for DuffOS.
 * A certificate that was taken back before its time is not noticed.
-* The list of those who are trusted is as old as the program. Nothing brings a
-  newer one but a newer version.
-* A program with the feature is about 1.1 MB larger, whether it asks for such
-  an address or not.
+* The list of those who are trusted is as old as the system. Nothing brings a
+  newer one but a newer version of it.
+* What encrypts is one file for all programs, the library
+  `/System/Libraries/tls.dlib`. If it is missing, or older than a program
+  needs, addresses without encryption work as before, and the others are
+  refused with a sentence that says so.
 * The command `curl` is the program `curl.app` and nothing else: where that file
   cannot be read, the Command Prompt fetches nothing and says so.
 
@@ -3147,7 +3150,9 @@ kernel/              the kernel: the UEFI application that is the system without
                        into), the panel in which the system asks for passwords (guard.rs,
                        guard/)
   src/user/            programs: loading a file into an address space of its own, each
-                       time at other addresses, running it in ring 3, ending it, also to
+                       time at other addresses, with the code of one that runs already
+                       (shared.rs) and the libraries it asks for (library.rs), running it
+                       in ring 3, ending it, also to
                        get its memory back when there is none (shortage.rs); its threads
                        (thread.rs) and how they wait for one another (futex.rs), how
                        urgent each is (level.rs); its windows (windows.rs); the disks as
@@ -3306,7 +3311,9 @@ crates/fetch/        fetching over HTTP: going along to another address, going o
                      the command `curl`
 crates/tls/          encrypted connections (TLS 1.3 and 1.2) on top of that: who is
                      believed, what is wrong with a certificate in words, and the piece
-                     that joins `rustls` with the cryptography of RustCrypto
+                     that joins `rustls` with the cryptography of RustCrypto. All of that
+                     is the library `tls` (engine.rs, table.rs); a program has the half
+                     that calls it (library.rs, session.rs)
 crates/fs/           block devices, partition tables (GPT, read, written and repaired from
                      the second one, and the old MBR), the FAT32 driver, on sectors of 512
                      to 4096 bytes, what is put in order from a second copy, making a FAT32
@@ -3476,9 +3483,10 @@ and the SDK (`sdk/`), which is the programs' half of every system call and
 changes together with the kernel's half. `crates/shell`, `crates/calc`,
 `crates/archive`, `crates/picture`, `crates/media`, `crates/player`,
 `crates/print`, `crates/fetch`, `crates/tls` and `crates/setup` are used by the
-programs alone; the kernel does not depend on them, and `crates/explorer` and
-`crates/text` it has only by way of the desktop and drawing crates. What draws
-the pages of a PDF document is in the folder of the programs (`pdf/`).
+programs and their library alone; the kernel does not depend on them, and
+`crates/explorer` and `crates/text` it has only by way of the desktop and
+drawing crates. What draws the pages of a PDF document is in the folder of the
+programs (`pdf/`).
 
 Every command of the build tool that makes an image builds the programs first,
 reads each file with the checks the loader of the kernel makes, and puts it
@@ -3644,7 +3652,7 @@ instruction, so that what is typed at once is kept for it. Two lines go
 to the log, one of user space and one of the program manager:
 
 ```
-[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 288 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started Notepad (program 9, /System/Apps/notepad.app, a program of the system; 472 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started notepad (window 3, opening /Home/Documents/Welcome.txt)
 ```
 
@@ -3669,19 +3677,19 @@ responding.
 ### User space
 
 * **The file.** A program is an ELF executable for `x86_64-unknown-none`, or
-  for `x86_64-unknown-linux-musl` if it wants the registers for
-  floating-point numbers (nothing of Linux is in it, and the loader sees no
-  difference), linked to run at any address. It has up to four parts to load
-  (constants, code, tables of addresses that are read-only once loaded, data),
-  a list of the addresses in its data, and a note that names the program (`id`,
-  `name`, `version`) and says what the system has to know before it starts
-  it: the size of its window, its picture, whether there is one window of it
-  at most, the endings of the files it opens. `crates/exe` refuses a file
-  whose headers are cut short, whose parts overlap or lie outside the memory
-  of a program, that asks for memory which is writable and executable at
-  once, that wants an address written where it has no data, that needs a
-  library, that has no such note, or that was built for a version of the system
-  calls this system does not have (see "The promise" below). The kernel
+  for `x86_64-unknown-linux-musl` if it wants the registers for floating-point
+  numbers (nothing of Linux is in it, and the loader sees no difference),
+  linked to run at any address. It has up to four parts to load (constants,
+  code, tables of addresses that are read-only once loaded, data), a list of
+  the addresses in its data, and a note that names the program (`id`, `name`,
+  `version`) and says what the system has to know before it starts it: the size
+  of its window, its picture, whether there is one window of it at most, the
+  endings of the files it opens. `crates/exe` refuses a file whose headers are
+  cut short, whose parts overlap or lie outside the memory of a program, that
+  asks for memory which is writable and executable at once, that wants an
+  address written where it has no data, that wants to be linked with a library
+  when it starts, that has no such note, or that was built for a version of the
+  system calls this system does not have (see "The promise" below). The kernel
   reads the note of a file without loading it; that is where the Menu, the
   taskbar and the Task Manager have names and pictures from.
 * **Its places.** The kernel chooses at each start, at random, where the image
@@ -3692,6 +3700,35 @@ responding.
   nothing has to be writable for that. A program that is linked to its address,
   as all of them were up to 0.6, goes there and still runs. What this does not
   do: the kernel itself is always where the firmware has put it.
+* **Once in memory.** What never changes in a program, its code and its
+  constants, is in memory once, however often it runs: a second Notepad takes
+  48 KiB for itself where the first took 472. Each still has a place of its own
+  that nobody can guess, because no address stands in those pages. They are
+  there as long as somebody has them, and nothing is kept for later. Two files
+  are the same program if they are the same to the last byte, wherever they lie
+  and whatever they are called; one that was changed on the disk while it runs
+  is another program from the next start on. A shared page counts for one of
+  those that have it, so that the memory of all programs together is what they
+  take of the computer. Whoever shares pages can measure which of them the
+  other one has just used, so a program that is told secrets, such as a
+  password, puts `share: "no"` into its description and has everything for
+  itself. None has that line yet. A second start is not faster than the first:
+  the file is read, summed up and compared, which costs about a millisecond.
+* **Libraries.** The programs carry some things several times, and it was
+  measured how much that is: the font is 44 KiB, the icons 28, all of the
+  drawing 92. That is too little for a library each, and the shared pages save
+  the same where it counts. What encrypts connections was 790 KiB in each
+  program that fetches something, so that is a library:
+  `/System/Libraries/tls.dlib`. With it `curl.app`, Print and `knock.app` take
+  2.1 MB of the disk, the library included, where they took 4.4. A program asks
+  the system for a library by name while it runs, and gets the address of a
+  table of functions in its own memory; the table is promised for good, as the
+  system calls are. The code of the library is in memory once, at another place
+  in each program, and what it writes to is each program's own. It has the
+  rights of the program it is in, so only what lies in `/System/Libraries` is
+  taken, where nobody but the system can put anything. Whoever writes a program
+  does not see any of this: `duffos_sdk::web` opens the library with the first
+  `https://`.
 * **The address space.** Every program has a top-level page table of its own.
   On most processors its upper half and the lower quarter are the kernel's,
   without the user bit; the second quarter is the program's (see [Memory
@@ -3705,7 +3742,7 @@ responding.
   `rax`, up to six arguments in registers, the answer in `rax`. The two
   instructions that lead into a kernel without an interrupt, `syscall` and
   `sysenter`, are switched off on every processor, whatever the firmware has
-  left in their registers. There are 131 calls: files and folders, memory,
+  left in their registers. There are 132 calls: files and folders, memory,
   time, starting and ending programs and reading what they write, threads, the
   registry, the windows (their events, drawing, menus), the clipboard, what the
   mouse carries from one window to another, notifications, the network (how it
@@ -3714,7 +3751,7 @@ responding.
   the sizes of the screen, shutting down, the log, the disks as such, USB
   devices, the users, asking for an administrator), the volumes beside that of
   the system, and two that only a test build answers. 72 of them came with
-  version 1 of the contract. The other 59 are new and belong to the next
+  version 1 of the contract. The other 60 are new and belong to the next
   version:
 
   | Calls | What for |
@@ -3730,6 +3767,7 @@ responding.
   | 2 | the variables of the firmware |
   | 6 | disks as such: which there are, reading, claiming a part and giving it back, writing there, emptying the cache |
   | 1 | how the system was started |
+  | 1 | opening a library that programs share |
   | 6 | sound: opening a stream and closing it, writing to it, stopping it and saying how loud it is, how far it is, and which devices and streams there are |
   | 1 | waiting until the other side of a connection has everything that was sent |
   | 7 | devices on the USB that no driver uses: the list, which every program may read; and, for the programs of the system, taking an interface and giving it back, the bytes that describe it, another setting, a request, and moving bytes |
@@ -3909,10 +3947,10 @@ responding.
   `/System/Languages`, in the one all programs share, or in the program's
   own folder if it was installed from a package, which brings its texts
   along. What is not found is shown in English.
-* **Fetching from the web** (`duffos_sdk::web`, with the feature `web`) is
-  code of the program and not of the kernel: `crates/fetch` speaks HTTP over
-  the sockets, and `crates/tls` lays the encryption between the two. So a
-  mistake in what reads the words of a stranger ends one program.
+* **Fetching from the web** (`duffos_sdk::web`, with the feature `web`) is code
+  of the program and not of the kernel: `crates/fetch` speaks HTTP over the
+  sockets, and the library `tls` (`crates/tls`) lays the encryption between the
+  two. So a mistake in what reads the words of a stranger ends one program.
 * **Notifications.** `notify::show` tells the user something, with a title,
   some sentences, how much it matters and a word that the program gets back
   when the user clicks on it. It can be taken back (`withdraw`). The name
@@ -4549,6 +4587,8 @@ which has been 4-level paging on every machine so far (see
                         the user bit
 0x0000_4000_0000_0000   the program that runs, in its own address space:
 0x0000_4000_0040_0000     its image, somewhere from here to 0x4700_0000_0000
+0x0000_4800_0000_0000     the libraries it has opened, each somewhere from here to
+                          0x5000_0000_0000
 0x0000_5000_0000_0000     memory it asks the system for, which begins up to 1 TiB
                           further
 0x0000_7000_0000_0000     the end of its first stack, or up to 64 GiB below that:
@@ -4599,14 +4639,16 @@ Physical memory:
 * The kernel image is about 4.3 MiB, the copy of the Command Prompt in it
   included. After boot on a machine with 512 MiB, about 456 MiB are free
   before the first program is started.
-* A program's memory is page frames of its own: the parts of its file,
-  its stacks, what it asks for (the SDK takes it in pieces of 256 KiB), and
-  its page tables. All of it goes back to the frame allocator when the
-  program has ended; the Task Manager shows the count for each program.
-  The Desktop, which the system starts by itself, has about 1.2 MiB, a
-  File Explorer and a Command Prompt about 3 MiB together. With QEMU's
-  firmware DuffOS 0.6.0 needed 76 MiB of memory for those three at work,
-  at 1280x800 (see [Known limitations](#known-limitations)).
+* A program's memory is page frames of its own: the parts of its file, its
+  stacks, what it asks for (the SDK takes it in pieces of 256 KiB), and its
+  page tables. All of it goes back to the frame allocator when the program has
+  ended, but for its code and its constants while another run of it is there:
+  those are in memory once for all of them. The Task Manager shows the count
+  for each program, and a page that several have for one of them. The Desktop,
+  which the system starts by itself, has about 1.2 MiB, a File Explorer and a
+  Command Prompt about 3 MiB together. With QEMU's firmware DuffOS 0.6.0 needed
+  76 MiB of memory for those three at work, at 1280x800 (see [Known
+  limitations](#known-limitations)).
 
 **When there is no more memory.** A sixteenth of it, and never less than 4 MiB,
 is kept back for the kernel, and a program that asks for more than is left
@@ -4619,14 +4661,16 @@ kernel needs memory itself and finds none, this happens in turn:
    of 64 KiB or more is refused already if it would leave the kernel less than
    half of what is kept back.
 2. A small one is met from the cushion, which nobody else gets anything of.
-3. If that is empty, whoever can wait does so, for up to five seconds, until the
-   memory keeper has made room. It looks ten times a second whether the kernel
-   still has half of what is kept back for it, and if not, ends one program
-   after the other: first one that is ending anyway, then those that are not of
-   the system before those that are, those without unsaved work before those
-   with some, those behind before the one in front, the larger one first. It
-   takes the memory of the program away before the program is over, so that it
-   does not have to wait for anybody who may be waiting for memory himself.
+3. If that is empty, whoever can wait does so, for up to five seconds, until
+   the memory keeper has made room. It looks ten times a second whether the
+   kernel still has half of what is kept back for it, and if not, ends one
+   program after the other: first one that is ending anyway, then those that
+   are not of the system before those that are, those without unsaved work
+   before those with some, those behind before the one in front, the one first
+   whose end gives back the most (what another run of it still uses does not
+   come back). It takes the memory of the program away before the program is
+   over, so that it does not have to wait for anybody who may be waiting for
+   memory himself.
 4. Only then, or where nobody can wait and the cushion is empty, is it a panic,
    as it always was before.
 
@@ -4736,11 +4780,11 @@ in files of their own). In order, each step with its own log line:
     when somebody signs in); the log on the disk; the place for the report of a
     panic, and what the last start may have left there; on a disk with the boot
     manager, whether this is the first start of a new version, and the
-    programs, texts and fonts of the version that runs, which are put into
-    their place if another one ran last; whether the variables of the firmware
-    may be used; the registry, with the number of branches and values it found
-    in `/System/Registry` (a settings file of 0.3 is taken over into it, and
-    what a change that was cut short left behind is cleared); then an
+    programs, libraries, texts and fonts of the version that runs, which are
+    put into their place if another one ran last; whether the variables of the
+    firmware may be used; the registry, with the number of branches and values
+    it found in `/System/Registry` (a settings file of 0.3 is taken over into
+    it, and what a change that was cut short left behind is cleared); then an
     installation that was cut off is undone, if its journal is there; then
     whether the settings that the start has gone by are those of the registry,
     with a line that has all four of them. (On a computer whose processor and
@@ -4857,6 +4901,7 @@ changed:
 [  OK  ] Started user space (an address space for each program, 4-level tables; up to 16 programs, 127.5 MiB each at most, 31.8 MiB kept back for the kernel)
 [  OK  ] Started threads of programs (up to 32 in each, 104 in all; 128 KiB of stack in the kernel for each)
 [  OK  ] Started program loader (ELF64 for x86_64 with a DuffOS note, at a random address)
+[  OK  ] Started sharing the code of programs (what never changes in one that runs twice is in memory once)
 ...
 [  OK  ] Verified user space (6 test programs in 330 ms: system calls from ring 3, bad pointers and unknown calls refused, two copies with memory and threads of their own, a write to kernel memory contained, an endless loop ended from outside)
 [ INFO ] A system call takes about 1765 ns (4662 clock cycles, the average of 20000 calls)
@@ -5140,6 +5185,7 @@ do with it`, and the shutdown waits for the answer.)
 [  OK  ] Stopped desktop icons (window 0)
 [  OK  ] Stopped program manager (3 programs were started since boot)
 [  OK  ] Stopped user space (3 programs were started since boot, 0 still ran and were ended)
+[  OK  ] Stopped sharing the code of programs (0 of them found 0 KiB of theirs in memory)
 [  OK  ] Stopped clipboard (it was empty)
 [  OK  ] Stopped guard (0 questions since boot)
 [  OK  ] Stopped notifications (0 shown)
@@ -6019,8 +6065,9 @@ decided in it:
   read.
 * **HTTPS is in the programs and not in the kernel**, and only in those that
   ask for it. What strangers send is read outside of the kernel, by a program
-  that can be ended; and one that never fetches anything should not carry
-  1.1 MB for it.
+  that can be ended; and one that never fetches anything should not carry a
+  megabyte for it. (Since phase 7 no program does: it is a
+  [library](#user-space) that is opened with the first such address.)
 * **The cryptography is written by others, and most of it was never audited.**
   Of the ways there are, one is C and assembly and cannot be built for DuffOS,
   and one says of itself that it is not for use. What was taken is the work of
@@ -6118,11 +6165,11 @@ can name, programs that are at another place each time, DuffFS under a running
 system, a boot manager, and the Command Prompt and the Task Manager in Italian.
 What was decided in it:
 
-* **Programs at random places.** They are linked to run at any address, with the
-  short list of addresses of the linker (`RELR`). The kernel puts them right in
-  the file and not in the memory of the program. It does nothing else that a
-  loader of other systems does: no libraries, no names, and a file that asks for
-  that is refused. The kernel does not move itself.
+* **Programs at random places.** They are linked to run at any address, with
+  the short list of addresses of the linker (`RELR`). The kernel puts them
+  right in the file and not in the memory of the program. It does nothing else
+  that a loader of other systems does: it looks for no names and links nothing,
+  and a file that asks for that is refused. The kernel does not move itself.
 * **The programs of the firmware get at everything but what is ours.** They
   have the rights of the kernel, and nobody can tell a wrong one from a right
   one, so there is no list of what they may do. There is one of what they never
@@ -6409,6 +6456,29 @@ headsets on a cable:
   firmware reads FAT32 and nothing else, so the size of the screen was lost
   with the first volume of another kind. The registry keeps the word: the small
   file is a copy that is put right whenever the two differ.
+* **What is the same is found by what is in it, not by where it lies.** A file
+  can have the time and the length of another one, and a program can be made
+  that carries the code of another beside something of its own. If it were
+  given the pages of that one it could watch it work. So two programs share
+  their code only if the files are the same to the last byte.
+* **Shared code has no address in it, and no fixed place.** What had been
+  planned was a place for each library, the same in all programs. With code
+  that finds everything from where it runs that is not needed, and a program
+  learns nothing about where things are in another one.
+* **Nothing is kept for the next time.** The pages go with the last program
+  that has them. A store of code that might be wanted again would be the first
+  thing to throw away when memory runs out, and one thing more that can be
+  wrong then.
+* **The first library is what encrypts, and not the font.** It was measured
+  first. A library is worth a promise that holds for good where it is large,
+  the same in several programs, and can be asked with numbers and bytes alone.
+  The font is small, and the controls of a window cannot be asked that way.
+  What the library saves is the disk, and one place where a mistake in the
+  cryptography is put right for all.
+* **A program does without a library that is not there.** It is a file, and
+  files can be missing. So `curl` fetches what is not encrypted, and says of
+  the rest which file it lacks; to carry a copy for that case would be the
+  megabyte again.
 * **A printer on a cable is driven by a program.** It is spoken to for seconds,
   by something that reads the answers of a stranger, and only while somebody
   prints. None of that has to be in the kernel, and nothing stays in memory to
@@ -6461,14 +6531,16 @@ of `crates/gfx`, so the programs carry them too. They and the SDK have no other
 dependency outside this repository but `libm`, for the programs that ask for
 it, what archives, pictures, MP3 files and PDF documents take, for the programs
 that open them, what checks a signature, for those that have the feature
-`signatures` (the Installer and `update.app`), and what HTTPS takes, for those
-that have the feature `web` (`curl`, Print and `knock.app` so far): the stack
-and the cipher of the random numbers are in the kernel alone.
+`signatures` (the Installer and `update.app`), and what HTTPS takes, for the
+library `tls`: the stack and the cipher of the random numbers are in the kernel
+alone.
 
-**HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates
-in a program that has it, all of them Rust, and none that runs a C compiler.
-These are the ones it asks for by name; each is pinned to one version and
-comes without default features:
+**HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates in
+the library that has it, all of them Rust, and none that runs a C compiler. A
+program that fetches something (`curl`, Print and `knock.app` so far) has the
+half of the crate that calls the library, and none of them. Those the library
+asks for by name are in this table; each is pinned to one version and comes
+without default features:
 
 | Crate | Used for | Why not written here |
 |-------|----------|----------------------|
@@ -6748,13 +6820,14 @@ How far each part could be run:
 | The boot manager, and going back to the version before | run in QEMU with OVMF, on disks that the build tool made: the first start, a new version that works, one that panics, one that resets the computer before its first line, one that stands still, a damaged record, a disk that refuses the write, and another system beside. **No real firmware** has ever had an entry made by it or started one; some of them sort their entries anew or forget them. The other system was a small program that plays one, never Windows. Since then *Install DuffOS* makes the entry on the running system, in the same firmware |
 | Versions that bring their programs, and the way back with them | run in QEMU: an update that works, one that panics, one without its programs, one whose note the disk refuses, a reset right after the programs have changed places; the power cut at every write of the first start of an update, by hand; and on the build machine at every write on FAT32 and DuffFS, on a disk that writes in any order. The version that comes is always the present one with another number. **Never run**: two versions that really differ, a real disk that loses its power, a firmware that starts `BOOTX64.EFI` whatever its entries say, an EFI partition that is full (tested on the build machine only) |
 | The file of a new version, and taking it | run in QEMU with a key of the tests, on FAT32 and on DuffFS: an update that is taken, started and proves itself; one that is damaged, one whose signature is wrong, one that somebody else has signed, one that is older; no room, two at the same moment, the power cut three times on the way, and a build that knows no key. On the build machine the power was cut at every write. **Never run**: an update between two versions that were published, with a real key; giving up the version before because the EFI partition is too small; a real disk |
-| Memory that runs out | run in QEMU: a program that fills the memory in two threads while the kernel takes the rest, with one and with four processors; six programs ended one after the other; requests of the kernel that are refused from the hundredth on, or one in twenty, and by hand three in ten for ten minutes, while programs, files and windows are in use; and, with a kernel changed for it, every small request of two dozen other scenarios, the network and the hubs among them. **What nobody has seen** is a day of ordinary use on a computer with little memory. A megabyte of small requests at a moment in which nobody can wait is still a panic |
+| Memory that runs out | run in QEMU: a program that fills the memory in two threads while the kernel takes the rest, with one and with four processors; six programs ended one after the other; requests of the kernel that are refused from the hundredth on, or one in twenty, and by hand three in ten for ten minutes, while programs, files and windows are in use, also with the system on DuffFS; with several programs whose code would not come back with one of them; and, with a kernel changed for it, every small request of two dozen other scenarios, the network and the hubs among them. **What nobody has seen** is a day of ordinary use on a computer with little memory. A megabyte of small requests at a moment in which nobody can wait is still a panic |
 | Secure Boot | run in QEMU with OVMF: a kernel that nobody has signed is refused, one that is signed with the key the firmware knows starts, is installed and is updated, and one with another key or a damaged signature is refused; `sbverify` agrees with the signatures. The guide was gone through by hand in the setup of OVMF, both ways. **Never tried**: the firmware of a real board, whose setup has other words and may not read the file; a real Windows beside it, which may ask for its recovery key; the commands of the guide on Windows |
 | Random numbers of the firmware | run in QEMU, whose firmware passes on what a device of the machine gives. That a real firmware has a generator, often in the chip that holds its keys, was not seen |
 | What a power cut costs | tested with virtual machines that are switched off, and on the build machine with a disk made up for it, which writes in any order until it is told to empty its cache. A real disk that loses its power was **never** tried |
 | The choices of a start, and F8 | run in QEMU with a PS/2 and a USB keyboard, from a slow and from a fast disk, from a CD and a stick, and without a screen, on the terminal at the serial port. On a real board **never**: whether it has the keyboard ready that early (with *fast boot* some do not), and whether it keeps F8 for a list of its own. A firmware without a console, one that does not take the wish to show its settings and one that does not offer them were **never seen** |
 | Safe mode | run in QEMU. It leaves the network, the sound, the further processors and the look aside on every computer; that this helps on one that does not start otherwise was **never** seen |
 | Programs at another address each time | run in QEMU. Nothing in it depends on the computer but the random numbers; **never run** on a real one |
+| Code that several programs have in memory once, and the library `tls` | run in QEMU with one and with four processors: copies that end in four ways while the first one uses the same pages, two that start at the same moment, memory that runs out at every page in turn, a file that is replaced while programs have it, a library that is missing, older or something else. **Never run** on a real computer, nor with more than four processors |
 | Threads of programs | run in QEMU with one and with four processors: eight threads that do everything at once, programs that end in the middle of calls a hundred times, memory that is taken away under the kernel's hands. **Never run**: a real computer, where the base of the segment FS and the interrupts to other processors are what to look at first |
 | Several windows of one program | run in QEMU, with the mouse and the keys, and with as many as there can be on the smallest screen. **Never** in VMware, and never with a hand on the mouse |
 | Disks as such, for programs of the system | run in QEMU on SATA, NVMe and USB disks, also with sectors of 4096 bytes, one that is pulled out while it is written to, and a program that is ended while it writes. *Install DuffOS* writes with nothing else. **No real disk** was ever claimed |
@@ -6894,7 +6967,8 @@ In short:
   told, and how long it lasts; a player whose songs say in every number which
   they are, with jumps, lists that change and files that are hollow; versions
   of the system that change places, with the power cut at every write; which
-  program goes when there is no more memory; which question of the system comes
+  program goes when there is no more memory; a file system of our own that is
+  refused every piece of memory in turn; which question of the system comes
   first, and what comes of an answer to one that is gone; and that the careful
   way into the kernel goes nowhere by a register or by memory; a page that is
   read back from the PDF file it was printed into; an installation whose power
@@ -6914,7 +6988,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 56 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 617 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 623 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -7100,7 +7174,7 @@ In short:
   same moment, and a list of users that is damaged once and twice; printers
   that are asked what they can do, that get their pages in each of their
   languages, that have no paper, no time or no sense, and one that wants to be
-  spoken to in secret; and a program that drives a USB device. Eighty-nine more
+  spoken to in secret; and a program that drives a USB device. Ninety-five more
   came with the second part of the fifth wave: volumes with FAT32 and DuffFS
   beside that of the system, opened, checked, repaired, moved to and from,
   damaged, dead, and in the middle of a power cut; sticks that are plugged in
@@ -7115,11 +7189,14 @@ In short:
   with another one and with a signature that was changed, over an installation
   and an update; printers on a cable in three languages, and one that wants to
   be spoken to in none; headsets whose clock runs too fast or too slow,
-  listened to while they come and go; and the settings of a start on a disk
-  whose registry the firmware cannot read. Five hundred and thirteen of all run with a test build
-  that opens the two windows of the old start, so that they test what they
-  tested. Several machines run at once, each in a folder of its own, and each
-  can have several processors (`--smp 4`). How long all of them take is in
+  listened to while they come and go; the settings of a start on a disk whose
+  registry the firmware cannot read; programs that have their code in memory
+  once and end in every way, and the library that encrypts, also gone, older
+  and replaced while somebody has it; and DuffFS without memory in the middle
+  of its changes. Five hundred and nineteen of all run with a test build that
+  opens the two windows of the old start, so that they test what they tested.
+  Several machines run at once, each in a folder of its own, and each can have
+  several processors (`--smp 4`). How long all of them take is in
   [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at hand
   does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
@@ -7296,22 +7373,23 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   trusted does not belong on this system (see "Processors that guess" under
   [User space](#user-space)).
 * **Programs**: sixteen at once, twelve of them with a window, each with a
-  quarter of the machine's memory at most (127.5 MiB of 512). There are no
-  shared libraries: every program carries its own copy of the SDK, the font and
-  the controls, which is why the smallest one of the system is a file of 149
-  KiB, the File Explorer one of 809 KiB and Pictures one of a megabyte, and why
-  one that can fetch over HTTPS has 1.1 MB more. The PDF Viewer is the largest,
-  with 5.3 MB, two thirds of which are program code; the fourteen fonts it
-  brings are a quarter of a megabyte. There are two kinds of programs, those in
-  `/System/Apps` and all others, and no finer permissions yet: any program may
-  use the network, read what is on the volume but for the registry, the users
-  and what belongs to another one, and change everything in the home of whoever
-  is signed in; without users also the rest outside `/System` and `/Apps`. The
-  id a program names is its own word; nothing keeps two files from naming the
-  same one. The system calls are a stable interface from version 0.7 on (see
-  "The promise" under [User space](#user-space)); that covers a program that
-  was built, not the functions of the SDK, which may change for whoever builds
-  one again.
+  quarter of the machine's memory at most (127.5 MiB of 512). But for the one
+  that encrypts there are no shared libraries: every program carries its own
+  copy of the SDK, the font and the controls, which is why the smallest one of
+  the system is a file of 149 KiB, the File Explorer one of 809 KiB and
+  Pictures one of a megabyte. That copy is in memory once if the same program
+  runs twice, and twice if two different ones do. A package cannot bring a
+  library along. The PDF Viewer is the largest, with 5.3 MB, two thirds of
+  which are program code; the fourteen fonts it brings are a quarter of a
+  megabyte. There are two kinds of programs, those in `/System/Apps` and all
+  others, and no finer permissions yet: any program may use the network, read
+  what is on the volume but for the registry, the users and what belongs to
+  another one, and change everything in the home of whoever is signed in;
+  without users also the rest outside `/System` and `/Apps`. The id a program
+  names is its own word; nothing keeps two files from naming the same one. The
+  system calls are a stable interface from version 0.7 on (see "The promise"
+  under [User space](#user-space)); that covers a program that was built, not
+  the functions of the SDK, which may change for whoever builds one again.
 * **Installing**: a package is not compressed. It can be signed and need not
   be, and **DuffOS has no key yet**, so nothing says of any package that it is
   one of the project. A key that somebody else has got hold of cannot be called
@@ -7564,33 +7642,35 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   into its own list does not help.
 * **Settings**: a live system from the ISO image keeps its settings only until
   it is turned off, and always starts with the automatic size of the screen.
-* **Task Manager**: the memory of a program is the page frames of its
-  address space; what the kernel keeps for it, the pixels of its window
-  above all, is not counted. The tasks of the system cannot be ended.
-* **Memory**: there is no swap file. When the kernel has too little left it ends
-  a program without asking it, and what is not saved in it is lost (see [Memory
-  layout](#memory-layout)). Running out of memory is still a panic where a
-  megabyte of small things is wanted at once in places that cannot wait; the
-  driver of DuffFS, and the Menu with more than some 170 installed programs, ask
-  for larger pieces as if there were always enough. Under QEMU's firmware, at
-  1280x800, DuffOS needs 76 MiB of RAM for the icons of the desktop and two
-  programs at work (a File Explorer and a Command Prompt), and 73 MiB for the
-  icons and one program. That is 6 MiB more than 0.4 needed: the icons are drawn
-  by a program now, and the kernel keeps the picture of the background as it
-  keeps the picture of every window, which is 3.7 MiB at this size. (The one
-  program ran with 72 MiB up to 0.5; the network made the kernel a third of a
-  megabyte larger.) With 72 MiB the icons are there and a program that is opened
-  gives up for want of memory. With 64 MiB the desktop comes up plain: a notice
-  says that the icons cannot be shown, a program that is asked for gets the
-  notice that there is not enough memory, and *Shut down* in the Menu works.
-  With 53 MiB or less the start ends with a line that says what is missing. In
-  VMware it was run with 128 MB and 512 MB. (All these numbers are those of
-  0.6.0. The kernel is more than two megabytes larger since, and the programs
-  have grown, too. It was not measured again on the computer these numbers are
-  from; on another one five of the scenarios for it, with 51, 52, 53, 64 and 73
-  MiB, failed before phase 7 began and do now, because its QEMU brings another
-  firmware, which takes more for itself.) 128 MiB or more is recommended. Memory
-  used by the firmware's boot services is not reclaimed.
+* **Task Manager**: the memory of a program is the page frames of its address
+  space; what the kernel keeps for it, the pixels of its window above all, is
+  not counted. Of a program that runs twice the first one has the code in its
+  number, and the second one only what it has for itself. The tasks of the
+  system cannot be ended.
+* **Memory**: there is no swap file. When the kernel has too little left it
+  ends a program without asking it, and what is not saved in it is lost (see
+  [Memory layout](#memory-layout)). Running out of memory is still a panic
+  where a megabyte of small things is wanted at once in places that cannot
+  wait; and the Menu with more than some 170 installed programs asks for larger
+  pieces as if there were always enough. Under QEMU's firmware, at 1280x800,
+  DuffOS needs 76 MiB of RAM for the icons of the desktop and two programs at
+  work (a File Explorer and a Command Prompt), and 73 MiB for the icons and one
+  program. That is 6 MiB more than 0.4 needed: the icons are drawn by a program
+  now, and the kernel keeps the picture of the background as it keeps the
+  picture of every window, which is 3.7 MiB at this size. (The one program ran
+  with 72 MiB up to 0.5; the network made the kernel a third of a megabyte
+  larger.) With 72 MiB the icons are there and a program that is opened gives
+  up for want of memory. With 64 MiB the desktop comes up plain: a notice says
+  that the icons cannot be shown, a program that is asked for gets the notice
+  that there is not enough memory, and *Shut down* in the Menu works. With 53
+  MiB or less the start ends with a line that says what is missing. In VMware
+  it was run with 128 MB and 512 MB. (All these numbers are those of 0.6.0. The
+  kernel is more than two megabytes larger since, and the programs have grown,
+  too. It was not measured again on the computer these numbers are from; on
+  another one five of the scenarios for it, with 51, 52, 53, 64 and 73 MiB,
+  failed before phase 7 began and do now, because its QEMU brings another
+  firmware, which takes more for itself.) 128 MiB or more is recommended.
+  Memory used by the firmware's boot services is not reclaimed.
 * **Shell**: nothing runs in the background (no `&`, no `jobs`), and a program
   that is started at the prompt holds the prompt until it ends. The commands of
   a pipeline run one after the other. A program can write into a `|` or a file
