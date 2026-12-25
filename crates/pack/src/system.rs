@@ -14,9 +14,9 @@
 //!
 //! and its files are those a version has in its folder in `/System/Versions` (see
 //! [`crate::versions`]): `kernel.efi`, `bootmgr.efi`, `duffos.cer` if those two are signed
-//! for the firmware, and `Apps/`, `Languages/` and `Fonts/`, each with the `version.txt`
-//! that says whose it is. Any other file, and a folder of another version, is refused: an
-//! update can put nothing anywhere else.
+//! for the firmware, and `Apps/`, `Libraries/`, `Languages/` and `Fonts/`, each with the
+//! `version.txt` that says whose it is. Any other file, and a folder of another version, is
+//! refused: an update can put nothing anywhere else.
 //!
 //! **Who may update the system** ([`known`]). Only who makes it: the signature has to be one
 //! for updates ([`Kind::System`]) by a key that the system itself has brought along. A

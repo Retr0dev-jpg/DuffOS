@@ -302,6 +302,7 @@ impl Medium {
         add("/System/Apps/notepad.app", format!("the Notepad of {version}").into_bytes());
         add("/System/Apps/files.app", Rng::new(1).bytes(20_000));
         add("/System/Apps/version.txt", b"0.0.1\n".to_vec());
+        add("/System/Libraries/tls.dlib", b"the library that encrypts".to_vec());
         add("/System/Fonts/OFL.txt", b"the licence of the letters".to_vec());
         add("/System/Languages/it/common.txt", "\"Close\" = \"Chiudi\"\n".into());
         add("/System/Registry/system.txt", b"language = it\nkeyboard/layout = it\nmouse/speed = 7\nnetwork/time zone = Rome\n# End of the branch.\n".to_vec());

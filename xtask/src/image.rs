@@ -392,8 +392,8 @@ pub struct Added {
 
 impl Contents<'_> {
     /// What of all that belongs to the version, at the place where a volume keeps it for a
-    /// version that does not run: the files it is started with, the programs, the texts and
-    /// the fonts.
+    /// version that does not run: the files it is started with, the programs, the libraries,
+    /// the texts and the fonts.
     pub fn of_the_version(&self) -> Result<Vec<(String, Vec<u8>)>> {
         let boot_files = self.boot_files.ok_or("without boot files there is no version")?;
         let mut files = boot_files.files()?;

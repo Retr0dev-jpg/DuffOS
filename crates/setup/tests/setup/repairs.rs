@@ -166,7 +166,7 @@ fn it_is_the_version_that_is_used_that_is_repaired() {
     for other in ["0.7.1", "0.6.0"] {
         let mut disk = disk.clone();
         change(&mut disk, 5, |root| {
-            for folder in ["Apps", "Languages", "Fonts"] {
+            for folder in ["Apps", "Libraries", "Languages", "Fonts"] {
                 let (place, kept) = (format!("/System/{folder}"), format!("/System/Versions/{VERSION}/{folder}"));
                 root.rename(&place, &kept).unwrap();
                 root.create_dir(&place).unwrap();

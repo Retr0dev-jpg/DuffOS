@@ -54,7 +54,8 @@ fn an_update_is_signed_as_an_update() {
     let description =
         system::Description { version: "0.8.0".into(), from: "0.7.0".into(), date: "2027-01-15".into(), about: String::new() };
     let mut files = vec![("kernel.efi", &b"a kernel"[..]), ("bootmgr.efi", b"a boot manager")];
-    files.extend(["Apps/version.txt", "Languages/version.txt", "Fonts/version.txt"].map(|name| (name, &b"0.8.0\n"[..])));
+    let folders = ["Apps/version.txt", "Libraries/version.txt", "Languages/version.txt", "Fonts/version.txt"];
+    files.extend(folders.map(|name| (name, &b"0.8.0\n"[..])));
     let update = system::build(&description, &files).unwrap();
     fs::write(&file, &update).unwrap();
     let (secret, _) = open_key(&test_key()).unwrap();

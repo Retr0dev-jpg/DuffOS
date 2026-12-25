@@ -100,6 +100,7 @@ mod tests {
             "bootmgr.efi",
             "duffos.cer",
             "Apps/version.txt",
+            "Libraries/version.txt",
             "Languages/it/common.txt",
             "Fonts/OFL.txt",
             "Fonts/version.txt",
