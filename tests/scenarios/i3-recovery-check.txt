@@ -1,0 +1,25 @@
+# A check of a disk that is damaged, in Italian: a sector of its file allocation table is lost.
+# Every start sees that and repairs it, so what the check adds is the report: it says in the
+# language of the user what was wrong and what was done, and a click on the notification leads
+# to the folder it is in.
+option file-system fat32
+option features test-mirror,start-windows
+option zero-sector 83976
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option next-start check
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 120
+wait-serial "[ WARN ] Root file system — its file allocation table is damaged; the second copy was used and put in its place" 120
+wait-serial "[  OK  ] Checked root file system (" 20
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 120
+wait-idle
+shot i3-recovery-check-1
+line "cat /System/Logs/check.txt"
+wait-serial "shell? /> " 20
+wait-idle
+shot i3-recovery-check-2-report
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Logs/check.txt" ""

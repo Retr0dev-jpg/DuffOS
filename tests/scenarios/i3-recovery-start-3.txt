@@ -1,0 +1,19 @@
+# A version that makes trouble, and a start that is damaged, part 3 of 3: the computer starts
+# the version that is used again, and by itself.
+option media target
+option target-disk 600 setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n:new}" 60
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 30
+wait-serial "[ INFO ] DuffOS {n:old} (x86_64) is starting" 60
+wait-serial "shell? /> " 180
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:old}"

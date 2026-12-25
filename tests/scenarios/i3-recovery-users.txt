@@ -1,0 +1,114 @@
+# Who may do what in Recovery on a computer with accounts. That it does not start as it should
+# makes nobody an administrator: whoever sits there signs in first, and Bruno, who is none, is
+# asked for the password of one before anything is changed. Left with Escape, the question
+# changes nothing. With Anna's password a program that was installed is taken off, and so is
+# its icon. Then the last failure is looked at, which was a real one.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option boot-options recovery
+wait-serial "guard| sign in: Anna, field empty" 120
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 30
+wait-serial "recovery| lines: " 60
+wait-idle
+key end
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? It is not signed: nothing says who made it. [Install | Cancel]" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 30
+wait-serial "installer| says: " 10
+wait-idle
+key ret
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "crash"
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+monitor "system_reset"
+
+wait-serial "the report is /System/Logs/failure.txt" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "recovery| lines: (Go back to the version before: That is for a DuffOS that was installed on a disk.) | Check the disk | Put the settings back | Take a program off | (Repair the start: That is for a DuffOS that was installed on a disk.) | Look at the last failure | Command Prompt; keyboard on" 60
+wait-idle
+shot i3-recovery-users-1
+key down
+wait-serial "; keyboard on Check the disk" 10
+key ret
+wait-serial "guard| administrator: Recovery (Have the next start check the disk), Anna, field empty" 20
+wait-idle
+shot i3-recovery-users-2-asked
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-serial "recovery| no administrator has allowed it" 10
+key down
+wait-serial "; keyboard on Put the settings back" 10
+key ret
+wait-serial " The other users keep theirs. [Put back | Cancel]" 10
+wait-idle
+shot i3-recovery-users-3-settings
+key left
+key ret
+wait-serial "guard| administrator: Recovery (Put the settings back), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "recovery| no administrator has allowed it" 20
+key down
+wait-serial "; keyboard on Take a program off" 10
+key ret
+wait-serial "chooser| " 10
+wait-idle
+shot i3-recovery-users-4-which-program
+key ret
+wait-serial "guard| administrator: Recovery (Uninstall Clock 2.0.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Uninstalled Clock 2.0.0 (/Apps/Clock)" 30
+wait-serial "dialog| Take a program off: Clock was taken off the system. [OK]" 10
+wait-idle
+shot i3-recovery-users-5-taken-off
+key ret
+wait-serial " | (Take a program off: No program was installed from a package.) | " 10
+key down
+key down
+wait-serial "; keyboard on Look at the last failure" 10
+key ret
+wait-serial "notepad| opened /System/Logs/failure.txt" 20
+wait-idle
+shot i3-recovery-users-6-failure
+key alt-f4
+wait-serial "desktop| focus {n} Recovery" 10
+# Allowed once, it does not ask again until it is closed.
+key up
+key up
+key up
+wait-serial "; keyboard on Put the settings back" 10
+key ret
+wait-serial " The other users keep theirs. [Put back | Cancel]" 10
+wait-idle
+key left
+key ret
+wait-serial "[  OK  ] Put the settings back (" 20
+wait-serial "dialog| Put the settings back: " 10
+wait-idle
+shot i3-recovery-users-7-put-back
+key esc
+wait-serial "dialog| answer: Later" 10
+key tab
+key tab
+wait-serial "; keyboard on Shut down" 10
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+host-missing "/Apps/Clock"

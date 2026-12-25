@@ -1,0 +1,17 @@
+# A DuffOS on a disk whose volume cannot be used any more: its boot sector is lost, and so is
+# the copy of it. Whoever sees the prompt that the kernel carries is told that this is not the
+# medium's fault, and what to do: the medium the system was installed from can repair it.
+option media target
+option target-disk 600 setup
+option zero-sector 411648 target
+option zero-sector 411654 target
+option features test-mirror
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "[FAILED] Root file system (" 120
+wait-serial "shell? /> " 120
+wait-log "notice: The disk with DuffOS cannot be used" 20
+wait-idle
+shot i3-recovery-no-disk
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

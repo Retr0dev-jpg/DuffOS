@@ -1,0 +1,25 @@
+# Recovery in a DuffOS that runs from its installation medium, on the smallest screen, in
+# Italian and in the dark. There it can do little, and each grey line says why. In the smallest
+# window it can have, the list is scrolled. The pictures are there to be looked at: no text may
+# be cut off.
+option media iso
+option features test-mirror,start-windows,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "shell? /> " 180
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: " 30
+wait-idle
+shot i3-recovery-live-1
+key end
+wait-serial "; keyboard on Prompt dei comandi" 10
+wait-idle
+shot i3-recovery-live-2-end
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

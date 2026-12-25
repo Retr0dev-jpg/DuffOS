@@ -1,0 +1,27 @@
+# The check of a DuffFS volume, which no start makes by itself as long as nothing is wrong:
+# somebody asks for it at the prompt, and the next start reads everything, repairs nothing and
+# says so. The one after that is a start like any other.
+option file-system duff
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reboot check"
+wait-serial "[  OK  ] The next start was asked for a check of the volume (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 20
+wait-serial "[  OK  ] This start was asked for a check of the volume, and only this one (\\DUFFOS\\NEXT.TXT)" 60
+wait-serial "[ INFO ] Root file system — somebody has asked for a check of it" 60
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was checked, and is in order. The report is in the file /System/Logs/check.txt." 20
+line "cat /System/Logs/check.txt"
+wait-serial "shell| No errors were found (files: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot i3-recovery-check-duff
+line "reboot"
+wait-serial "[  OK  ] Started languages (" 180
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

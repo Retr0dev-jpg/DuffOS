@@ -1,0 +1,87 @@
+# Recovery on a computer where nothing is broken, by keyboard alone. The next start is asked
+# for it, and only that one. It is open in place of the icons of the desktop, and nothing else
+# is. What cannot be done now is grey and says why. It has the next start check the disk, and
+# that start says what it has found, in the log, in a notification and in a report. Closed, it
+# leaves a system in safe mode behind.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "[ INFO ] What the next start does: it can be asked for safe, recovery, choices, previous, firmware, check" 180
+wait-serial "shell? /> " 60
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reboot recovery"
+wait-serial "[  OK  ] The next start was asked for recovery (boot record on disk 0, partition 1)" 20
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "Starting DuffOS {n} (duffos manager safe recovery root=" 20
+wait-serial "[ INFO ] This start is one in safe mode: only what is needed to put something right" 60
+wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 60
+wait-serial "recovery| lines: (Go back to the version before: Whether there is one is known a few seconds after the start.) | Check the disk | Put the settings back | (Take a program off: No program was installed from a package.) | Repair the start | (Look at the last failure: There is no report of one.) | Command Prompt; keyboard on Go back to the version before" 60
+wait-idle
+shot i3-recovery-01
+# The system says that this start is good, and has said nothing of a version before.
+wait-serial "recovery| lines: (Go back to the version before: There is no version before this one.) | Check the disk" 60
+key ret
+wait-serial "dialog| Go back to the version before: There is no version before this one. [OK]" 10
+wait-idle
+shot i3-recovery-02-why-not
+key ret
+wait-serial "dialog| answer: OK" 10
+key down
+wait-serial "; keyboard on Check the disk" 10
+key ret
+wait-serial "[  OK  ] The next start was asked for a check of the volume (boot record on disk 0, partition 1)" 20
+wait-serial "dialog| Check the disk: The next start looks through the whole disk before anything uses it, and repairs what it can. A notification says what was found, and names the file with the report. [Restart now | Later]" 10
+wait-idle
+shot i3-recovery-03-check
+key esc
+wait-serial "dialog| answer: Later" 10
+wait-idle
+shot i3-recovery-04-asked
+key tab
+wait-serial "; keyboard on Restart" 10
+key ret
+wait-serial "DuffOS boot manager {n}" 90
+wait-serial "Starting DuffOS {n} (duffos manager check root=" 20
+wait-serial "[ INFO ] Root file system — somebody has asked for a check of it" 60
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
+wait-serial "shell? /> " 120
+wait-log "notice: The disk was checked, and is in order. The report is in the file /System/Logs/check.txt." 20
+wait-idle
+shot i3-recovery-05-in-order
+line "cat /System/Logs/check.txt"
+wait-serial "shell| No errors were found (files: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot i3-recovery-06-report
+# Once more, for what comes after it is closed.
+line "reboot recovery"
+wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 120
+wait-serial "recovery| lines: " 60
+wait-idle
+key end
+wait-serial "; keyboard on Command Prompt" 10
+key ret
+wait-serial "shell? /> " 60
+wait-idle
+shot i3-recovery-07-prompt
+line "echo from the prompt"
+wait-serial "shell| from the prompt" 20
+line "exit"
+wait-serial "desktop| focus {n} Recovery" 20
+key alt-f4
+wait-serial "recovery| closed" 10
+wait-serial "[ INFO ] Recovery was closed, and the system goes on in safe mode" 10
+wait-log "icons| /Home/Desktop: 7 icons" 20
+wait-idle
+shot i3-recovery-08-closed
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Logs/check.txt" "No errors were found (files: "

@@ -1,0 +1,31 @@
+# Recovery on a computer whose list of users cannot be read, in both of its copies. Nobody can
+# say any more who is an administrator here, so the start stays closed as every other one does:
+# recovery is no way around a password. The panel says what can be done.
+option features test-mirror,start-windows
+option users Anna:Quark-7-Zebra Bruno::standard
+option add-file tests/files/users-damaged.txt /System/Users/users.txt
+option add-file tests/files/users-damaged.txt /System/Users/users.old
+option next-start recovery
+wait-serial "[  OK  ] This start was asked for recovery, and only this one (\\DUFFOS\\NEXT.TXT)" 120
+wait-serial "[FAILED] Loading users — nobody knows who uses this computer, so nobody is let in" 120
+wait-log "guard| notice: " 60
+wait-idle
+shot i3-recovery-nobody
+sleep 1500
+key esc
+key alt-tab
+key ctrl-shift-esc
+key meta_l-e
+sleep 3000
+reject-serial "Signed in"
+reject-serial "guard| closed"
+reject-serial "Recovery is opened"
+reject-serial "recovery| "
+reject-serial "shell? "
+key tab
+wait-idle
+key tab
+wait-idle
+key ret
+wait-serial "requested; shutting down" 20
+quit

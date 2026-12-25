@@ -1,0 +1,64 @@
+# A version that makes trouble, and a start that is damaged, part 2 of 3. The kernel of the
+# version that is used is gone, so the computer starts the other one. Recovery repairs what it
+# starts with, and the power goes in the middle of that, while the kernel is written. (The tests of
+# crates/setup try it at every write.) The next start is there all the same, and a second
+# repair ends what was begun.
+option media target
+option target-disk 600 setup
+option keep-image
+option keep-firmware
+option boot-files no-kernel
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n:new}" 60
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 30
+wait-serial "shell? /> " 180
+line "reboot recovery"
+wait-serial "Starting DuffOS {n:new} (duffos manager safe recovery root=" 90
+wait-serial "recovery| lines: " 180
+wait-idle
+key down
+key down
+key down
+key down
+wait-serial "; keyboard on Repair the start" 10
+key ret
+wait-serial "dialog| Repair the start: What the computer starts DuffOS with is compared with what the system keeps: the kernels, the boot manager, the boot record, and the entry in the firmware. What is missing or damaged is written again. Nothing else on the disk is changed. [Repair | Cancel]" 10
+wait-idle
+shot i3-recovery-start-4-question
+# The kernel has some megabytes, and the disk takes half a megabyte in a second now.
+monitor "block_set_io_throttle target 0 0 500000 0 0 0"
+key ret
+wait-serial "[ INFO ] Repairing what the computer starts DuffOS with" 20
+sleep 6000
+reject-serial "Repaired the start"
+monitor "system_reset"
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-serial "DuffOS boot manager {n:new}" 60
+wait-serial "Starting DuffOS {n} (duffos manager" 30
+wait-serial "shell? /> " 180
+line "reboot recovery"
+wait-serial "recovery| lines: " 240
+wait-idle
+key down
+key down
+key down
+key down
+key ret
+wait-serial "dialog| Repair the start: What the computer starts" 10
+wait-idle
+key ret
+wait-serial "[ INFO ] Repairing what the computer starts DuffOS with" 20
+wait-serial "[  OK  ] Repaired the start. DuffOS {n} has its kernel again. The firmware of the computer has its entry for DuffOS." 120
+wait-serial "dialog| Repair the start: " 10
+wait-idle
+shot i3-recovery-start-5-repaired
+key ret
+wait-serial "dialog| answer: OK" 10
+key tab
+key tab
+wait-serial "; keyboard on Shut down" 10
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "Variables of the firmware — the last start ended"
+reject-serial "kernel panic"

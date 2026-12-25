@@ -1,0 +1,53 @@
+# A medium with a newer DuffOS, and a disk with an older one, part 2 of 3. Whoever chooses
+# Repair is told before he begins which version is on the disk, which one the medium has, and
+# which one will be there afterwards. The other way repairs as well, and puts the newer version
+# beside the older one: its first start is a trial, as after every update.
+option media iso
+option target-disk 700 setup
+option keep-image
+option features test-mirror,start-windows,next-version
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (700 MB): DuffOS " 60
+key ret
+wait-serial "setup| ways: " 20
+wait-serial " | Repair the DuffOS that is there" 10
+wait-serial " | Repair it and bring DuffOS " 10
+wait-idle
+shot i2-install-newer-01-ways
+key up
+wait-serial "setup| chosen: a repair of partition 2 that brings this version" 10
+key up
+wait-serial "setup| chosen: a repair of partition 2\n" 10
+key ret
+wait-serial "setup| plan: " 20
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-newer-02-plain-repair
+key backspace
+wait-idle
+key down
+wait-serial "setup| chosen: a repair of partition 2 that brings this version" 10
+wait-idle
+shot i2-install-newer-03-how
+key ret
+wait-serial "setup| plan: " 20
+wait-serial "setup| after: " 20
+wait-idle
+shot i2-install-newer-04-ready
+key tab
+key ret
+wait-serial "[  OK  ] Repaired DuffOS " 200
+wait-serial " is on disk 1 as well, and its next start tries it" 20
+wait-serial "setup| says: " 20
+wait-idle
+shot i2-install-newer-05-done
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

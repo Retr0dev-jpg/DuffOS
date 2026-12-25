@@ -1,0 +1,24 @@
+# A medium with a newer DuffOS, and a disk with an older one, part 3 of 3: the disk starts the
+# newer version, which proves itself. The files and the settings are the same as before.
+option media target
+option target-disk 700 setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 60
+line "cat /Home/Documents/mine.txt"
+wait-serial "shell| mine\n" 20
+wait-serial "shell? /> " 20
+line "reg system/desktop/colour"
+wait-serial "shell| system/desktop/colour = Slate" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"

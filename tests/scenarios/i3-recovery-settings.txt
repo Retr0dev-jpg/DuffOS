@@ -1,0 +1,82 @@
+# Settings that keep a computer from working as it should: part of the file cannot be read any
+# more, and what is left turns the sound off, hides the clock and wants a screen there is not.
+# Recovery puts them back. The power goes in the middle of that, once before the old file has
+# another name and once after: the first time the old settings are still there, the second time
+# the next start ends what was begun. Then it is done in one go. Nothing of the old ones is
+# deleted: each of them is in a folder of its own.
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/registry-damaged.txt /System/Registry/system.txt
+wait-serial "[  OK  ] Started registry (" 120
+wait-serial "shell? /> " 120
+line "crash users cut 1"
+wait-serial "shell? /> " 20
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: " 20
+wait-idle
+key down
+key down
+wait-serial "; keyboard on Put the settings back" 10
+key ret
+wait-serial "dialog| Put the settings back: How the desktop looks, the screen, the sound, the network, the printers and the programs are set as on a new computer. Your files, the programs, the language, the keyboard and the time zone stay. The old settings are kept in a folder. [Put back | Cancel]" 10
+wait-idle
+shot i3-recovery-settings-1-question
+key left
+key ret
+wait-serial "dialog| answer: Put back" 10
+wait-serial "[ WARN ] The power fails, for a test, right after this: wrote /System/Registry/system.new" 20
+wait-serial "[ WARN ] Registry — a change to /System/Registry/system.txt was cut short; what it left behind (/System/Registry/system.new) is removed, and the registry is as it was before the change" 120
+wait-serial "shell? /> " 120
+line "reg system/taskbar/clock"
+wait-serial "shell| system/taskbar/clock = no" 20
+wait-serial "shell? /> " 20
+line "crash users cut 2"
+wait-serial "shell? /> " 20
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: " 20
+wait-idle
+key down
+key down
+wait-serial "; keyboard on Put the settings back" 10
+key ret
+wait-serial "dialog| Put the settings back: " 10
+wait-idle
+key left
+key ret
+wait-serial "[ WARN ] The power fails, for a test, right after this: moved /System/Registry/system.txt" 20
+wait-serial "[ WARN ] Registry — a change to /System/Registry/system.txt was cut short after its text was written; the text is in its place now" 120
+wait-serial "shell? /> " 120
+wait-idle
+shot i3-recovery-settings-2-after-the-cut
+line "reg system/taskbar/clock"
+wait-serial "shell| reg: system/taskbar/clock: nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "reg set system/taskbar/date = no"
+wait-serial "shell? /> " 20
+line "reboot recovery"
+wait-serial "recovery| lines: " 240
+wait-idle
+key down
+key down
+key ret
+wait-serial "dialog| Put the settings back: " 10
+wait-idle
+key left
+key ret
+wait-serial "[  OK  ] Put the settings back (the files as they were are in /System/Registry/old 2)" 20
+wait-serial "dialog| Put the settings back: The settings are those of a new computer. The old ones are in /System/Registry/old 2. Some count from the next start on. [Restart now | Later]" 10
+wait-idle
+shot i3-recovery-settings-3-done
+key ret
+wait-serial "shell? /> " 240
+wait-idle
+line "reg system/taskbar/date"
+wait-serial "shell| reg: system/taskbar/date: nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Registry/old/system.txt" "taskbar/clock = no"
+host-file "/System/Registry/old/system.txt" "contrast high"
+host-file "/System/Registry/old 2/system.txt" "taskbar/date = no"
+host-missing "/System/Registry/system.new"

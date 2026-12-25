@@ -1,0 +1,57 @@
+# A boot record that says nothing any more, and Recovery chosen where the boot manager asks
+# what to start, on the smallest screen and in Italian. It makes the record anew and writes the
+# boot manager again. Everything is done with the mouse here. The pictures are there to be
+# looked at: no text may be cut off.
+option media target
+option target-disk 600 setup
+option boot-files damaged-record
+option start-settings "language = it" "screen size = 640x480"
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option features test-mirror,start-windows,small-screen
+wait-serial "The boot record cannot be used: " 60
+wait-serial "Showing the choices: the boot record does not say which version is used" 20
+wait-serial " > Avvia DuffOS" 20
+key down
+key down
+wait-serial " > Ripristino" 10
+sleep 1000
+shot i3-recovery-record-1-choices
+key ret
+wait-serial "Starting DuffOS {n} (duffos manager safe recovery" 30
+wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 120
+wait-serial "recovery| lines: " 60
+wait-idle
+shot i3-recovery-record-2
+mouse-to 300 155
+mouse-click
+wait-serial "dialog| Controlla il disco: " 20
+wait-idle
+shot i3-recovery-record-3-check
+key esc
+wait-serial "dialog| answer: " 10
+mouse-to 300 193
+mouse-click
+wait-serial "dialog| Ripristina le impostazioni: " 10
+wait-idle
+shot i3-recovery-record-4-settings
+key esc
+wait-serial "dialog| answer: Annulla" 10
+mouse-to 300 269
+mouse-click
+wait-serial "dialog| Ripara l'avvio: " 10
+wait-idle
+shot i3-recovery-record-5-start
+key ret
+wait-serial "[ INFO ] Repairing what the computer starts DuffOS with" 20
+wait-serial "[  OK  ] Repaired the start. " 120
+wait-serial "dialog| Ripara l'avvio: " 10
+wait-idle
+shot i3-recovery-record-6-repaired
+key ret
+wait-serial "dialog| answer: OK" 10
+mouse-to 573 397
+mouse-click
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

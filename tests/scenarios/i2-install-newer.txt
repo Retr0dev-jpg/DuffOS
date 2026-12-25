@@ -1,0 +1,17 @@
+# A medium with a newer DuffOS, and a disk with an older one, part 1 of 3: the disk as it is.
+# Somebody has written a file there and chosen a colour.
+option media target
+option target-disk 700 setup
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "echo mine > /Home/Documents/mine.txt"
+wait-serial "shell? /> " 20
+line "reg set system/desktop/colour = Slate"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

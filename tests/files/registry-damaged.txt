@@ -1,0 +1,13 @@
+# The settings of a computer that does not work as it should: a part of the file is lost, and
+# what is left of it is not good for much. A file for the scenarios of Recovery.
+display/screen size = 1920x1080
+display/scale = 1x0
+appearance/theme = Dark
+appearance/contrast high
+language = en
+network/address
+network/addr
+programs/peek = /samples/peek.app
+taskbar/clock = no
+taskbar/date = no
+sound/volume = 0
