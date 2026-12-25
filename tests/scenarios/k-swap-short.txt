@@ -1,0 +1,29 @@
+# The kernel itself takes the memory, more than programs can make room for: what they have not used for a while is on the
+# disk, a program has to go in the end, and there is less left than programs are to leave free. Those that
+# are still there go on, even if a few pages are all that stays with each: they bring back what they need, and answer.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app hold"
+wait-log " MiB and keeps them" 240
+wait-serial "shell? /> " 20
+line "crash memory end"
+wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 240
+wait-serial "shell? /> " 60
+wait-log "[ WARN ] Memory — {n} MiB are left; ending Faults (program {n}), which has {n} MiB" 5
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 30
+key alt-tab
+line "echo still here"
+wait-serial "shell| still here" 30
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "NOT ENDED A PROGRAM"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

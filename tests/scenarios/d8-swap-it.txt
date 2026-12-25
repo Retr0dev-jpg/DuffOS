@@ -1,0 +1,44 @@
+# What Settings, the Task Manager and the desktop say about memory that is moved to the disk, in Italian. The pictures
+# are there to be looked at: nothing may be cut off. With several processors the page of Settings is as full as it gets.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option qemu -smp 4
+option swap 256
+option disk-fault read swap+40000
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 20
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; processors 4, 4 in use, 4 after a restart, keyboard on Pages; swap on, on after a restart, keyboard on Pages" 30
+wait-idle
+shot d8-swap-it-1-page
+key tab
+key tab
+key ret
+wait-serial "chooser| Swap: DuffOS può spostare sul disco, cifrata, la memoria che per un po' nessuno usa, così i programmi ne hanno più di quanta ne ha il computer. Vale dal prossimo avvio. [Sposta memoria sul disco | Tieni tutto in memoria]" 10
+wait-idle
+shot d8-swap-it-2-choose
+key down
+key ret
+wait-serial "swap on, off after a restart, keyboard on Swap" 10
+wait-idle
+shot d8-swap-it-3-off
+key alt-f4
+wait-serial "desktop| focus 2" 20
+key ctrl-shift-esc
+wait-aside "[  OK  ] Started task manager (window {n})" 60
+wait-idle
+shot d8-swap-it-4-task-manager
+key alt-tab
+wait-serial "desktop| focus 2" 20
+line "crash detached /samples/faults.app pattern 76 8"
+wait-log "desktop| notice: Faults è stato chiuso dal sistema: una parte della sua memoria era stata spostata sul disco e non si può più leggere." 600
+wait-idle
+shot d8-swap-it-5-notice
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "kernel panic"

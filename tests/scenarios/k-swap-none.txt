@@ -1,0 +1,28 @@
+# The same as in k-swap on a disk that has no partition for it, as every installation before
+# this version: that is an ordinary line in the log, the second program is refused what
+# there is not, and the first one goes on. The Task Manager has nothing to show about it.
+option features test-mirror,crash-test,start-windows
+option memory 96
+wait-serial "[ INFO ] No swap: no disk has a partition for it" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 8 20"
+wait-aside "faults| has 8 MiB" 60
+wait-serial "shell? /> " 20
+line "/samples/faults.app pattern 76 2"
+wait-serial "faults| refused after {n} of 76 MiB (not enough memory)" 60
+wait-serial "shell? /> " 20
+key ctrl-shift-esc
+wait-aside "[  OK  ] Started task manager (window 3)" 60
+wait-log "faults| 20 rounds over 8 MiB, and every page was as I left it" 240
+wait-idle
+shot k-swap-none-task-manager
+reject-serial "taskmgr| swap:"
+key alt-f4
+wait-log "[  OK  ] Stopped task manager (window 3)" 20
+line "shutdown"
+wait-exit 60
+reject-serial "Stopped swap"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

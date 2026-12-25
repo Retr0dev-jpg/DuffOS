@@ -1,0 +1,32 @@
+# A place on the disk that memory cannot be written to. What was to go there is still in memory and
+# stays, nothing more is moved to a disk that does such things, and what is there comes back. So the
+# program that wants more than there is memory gets no more, or is ended if it has more already. The
+# other one goes on with all its pages, and so do those that were not used for a while and have theirs on the disk.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+option disk-fault write swap+80000
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 8 500"
+wait-aside "faults| has 8 MiB" 60
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app pattern 76 4"
+wait-log "[ WARN ] Swap — a part of the memory of a program could not be written: device reported an error; nothing more is moved there" 240
+wait-log "[  OK  ] Stopped Faults (program 11" 120
+mouse-to 325 194
+mouse-click
+wait-log "explorer| /Home: 3 items, selected Pictures" 60
+wait-log "faults| 500 rounds over 8 MiB, and every page was as I left it" 900
+key alt-tab
+line "/samples/hello.app"
+wait-serial "shell| Hello from outside the kernel!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "NOT WHAT I LEFT"
+reject-serial "a part of its memory was moved"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

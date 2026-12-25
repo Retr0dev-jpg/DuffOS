@@ -66,6 +66,7 @@ wait-serial "desktop| window 4 closed" 10
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "[ INFO ] Swap: not started (safe mode)"
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"

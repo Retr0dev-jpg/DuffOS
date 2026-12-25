@@ -1,0 +1,30 @@
+# A place on the disk that cannot be read any more, with a page of a program in it. That program ends,
+# and the user is told why. The other one, which has pages on the same disk, goes on and has them
+# all in the end.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+# Every place is used several times in so many rounds, so this one is as well.
+option disk-fault read swap+40000
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 76 8"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app pattern 75 8"
+wait-serial "shell? /> " 60
+wait-aside "Stopped Faults (program {n}, 3 threads; the system ended it; " 900
+wait-log "desktop| notice: Faults was closed by the system: a part of its memory was moved to the disk and cannot be read back." 20
+wait-idle
+shot k-swap-read-error
+# Which of the two that is, is a matter of whose page was moved there.
+wait-log " MiB, and every page was as I left it" 900
+line "/samples/hello.app"
+wait-serial "shell| Hello from outside the kernel!" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "NOT WHAT I LEFT"
+reject-serial "kernel panic"

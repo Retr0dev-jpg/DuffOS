@@ -1,0 +1,52 @@
+# Whether memory of programs is moved to the disk, chosen on the page "About" of Settings. It holds from
+# the next start on, and the page says so until then. Turned off, it can be turned on again.
+option qemu -smp 1
+option features test-mirror,start-windows
+option swap 64
+wait-serial "[  OK  ] Started swap (64.0 MiB, partition 3 of disk 0; a program may have up to {n} MiB from here on)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; swap on, on after a restart, keyboard on Pages" 20
+key tab
+wait-serial "swap on, on after a restart, keyboard on Swap" 10
+wait-idle
+shot d8-settings-swap-1-on
+key ret
+wait-serial "chooser| Swap: DuffOS can move memory that is not in use for a while to the disk, encrypted, so that programs can have more than the computer has. That holds from its next start on. [Move memory to the disk | Keep all of it in memory]" 10
+wait-idle
+shot d8-settings-swap-2-choose
+key down
+key ret
+wait-serial "swap on, off after a restart, keyboard on Swap" 10
+wait-log "[  OK  ] Changed registry (system/memory/swap = no; saved to /System/Registry/system.txt)" 10
+wait-idle
+shot d8-settings-swap-3-off
+key alt-f4
+wait-log "[  OK  ] Stopped settings (window 3)" 10
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-serial "[ INFO ] No swap: the registry says so (system/memory/swap = no)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS 0.6.0; screen 1280x800; swap off, off after a restart, keyboard on Pages" 20
+key tab
+key ret
+wait-serial "chooser| Swap: " 10
+key up
+key ret
+wait-serial "swap off, on after a restart, keyboard on Swap" 10
+wait-idle
+shot d8-settings-swap-4-on-again
+key alt-f4
+wait-log "[  OK  ] Changed registry (system/memory/swap = yes; saved to /System/Registry/system.txt)" 10
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "[  OK  ] Started swap (64.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

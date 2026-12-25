@@ -1,0 +1,37 @@
+# DuffOS is installed on a disk that is large enough for a partition for memory of programs, part 1 of 2. The plan says
+# what it is for, and the system that runs from the medium does not touch the disk itself.
+option media iso
+option target-disk 6144
+option features test-mirror,start-windows
+wait-serial "[ INFO ] No swap: the system does not run from a disk of this computer" 180
+wait-serial "shell? /> " 180
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (6.0 GB): empty" 60
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+key ret
+wait-serial "setup| plan: A new partition of {n} GB is made for DuffOS {n} and your files." 20
+wait-serial "setup| plan: A new partition of 512 MB is made for memory that is not in use for a while." 10
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} {n} GB | new room for memory 512 MB" 10
+wait-idle
+shot i2-install-swap-plan
+key tab
+key tab
+key spc
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (6.0 GB). This cannot be undone. [Erase | Cancel]" 10
+key left
+key ret
+wait-serial "setup| says: DuffOS is installed. " 300
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "3 partitions" "\"DuffOS swap\" (DuffOS swap partition, 512.0 MiB"
+host-swap target 0

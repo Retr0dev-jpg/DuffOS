@@ -1,0 +1,30 @@
+# A disk that takes its time: little more than two megabytes a second, for the system and for the memory
+# that is moved there. One program has more memory than there is and waits for its pages, and
+# nobody else does: the pointer, the windows and the shell answer meanwhile. In the end every page
+# is what it was.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; a program may have up to {n} MiB from here on)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+monitor "block_set_io_throttle disk0 2500000 0 0 0 0 0"
+line "crash detached /samples/faults.app pattern 76 1"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 60
+line "echo still here"
+wait-serial "shell! echo still here\nshell| still here\nshell? /> " 60
+mouse-to 325 194
+mouse-click
+wait-serial "explorer| /Home: 3 items, selected Pictures" 60
+wait-log "faults| 1 rounds over 76 MiB, and every page was as I left it" 900
+monitor "block_set_io_throttle disk0 0 0 0 0 0 0"
+key alt-tab
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "Stopped swap (0 KiB"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-swap image 1000

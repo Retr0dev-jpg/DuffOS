@@ -1,0 +1,22 @@
+# Installed with a partition for memory of programs, part 2 of 2: the system that starts from the disk uses it. The
+# computer has less memory now than two programs want.
+option media target
+option target-disk 6144
+option keep-image
+option keep-firmware
+option memory 96
+option features test-mirror,crash-test,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+wait-serial "[  OK  ] Started swap (512.0 MiB, partition 3 of disk 0; a program may have up to {n} MiB from here on)" 120
+wait-serial "shell? /> " 120
+line "/samples/faults.app pattern 100 1"
+wait-serial "faults| 1 rounds over 100 MiB, and every page was as I left it" 600
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "3 partitions"
+host-swap target 1000

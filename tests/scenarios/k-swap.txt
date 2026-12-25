@@ -1,0 +1,47 @@
+# Two programs together have twice the memory that there is: what they have not used for
+# a while goes to a partition of the disk, encrypted, and comes back when they want it. Each
+# fills its memory with numbers, looks at every page of it more than once, leaves others there, and
+# has the kernel write into some of them. In the end every page has to be what it was. And the
+# Task Manager shows what is on the disk.
+#
+# What is there after the end is noise for whoever has the disk.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; a program may have up to {n} MiB from here on)" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 20
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash detached /samples/faults.app pattern 76 2"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 20
+line "crash detached /samples/faults.app pattern 75 2"
+wait-aside "faults| has 75 MiB" 240
+wait-serial "shell? /> " 60
+# The largest program there is starts all the same: there has to be room for its file, its memory and its window.
+line "/System/Apps/pdf.app"
+wait-aside "[  OK  ] Started pdf viewer (window 3)" 120
+key ctrl-shift-esc
+wait-aside "[  OK  ] Started task manager (window 4)" 60
+wait-aside "taskmgr| swap: {n} of 255 MiB" 60
+sleep 3000
+shot k-swap-task-manager
+wait-log "faults| 2 rounds over 76 MiB, and every page was as I left it" 900
+wait-log "faults| 2 rounds over 75 MiB, and every page was as I left it" 900
+
+# At the shutdown the system looks itself whether all that the programs had there is free again.
+key alt-f4
+wait-log "[  OK  ] Stopped task manager (window 4)" 20
+key alt-f4
+wait-log "[  OK  ] Stopped pdf viewer (window 3)" 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-serial "Powering off: entering ACPI sleep state S5" 60
+wait-exit 60
+reject-serial "Stopped swap (0 KiB"
+reject-serial "NOT WHAT I LEFT"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-swap image 1000

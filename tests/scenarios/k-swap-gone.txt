@@ -1,0 +1,32 @@
+# The disk with the memory of programs stops answering for good. It is not the one the system is on, but one of
+# its own. A program that wants a page from there ends, and the user is told why. The one that has more than
+# there is memory cannot go on without the disk in any case. Everything else does: what is
+# started now needs nothing from there, and the computer can be switched off.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option target-disk 258 swap nvme
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 1 of disk 1; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 76 30"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 60
+sleep 5000
+# One sector takes a minute from here on.
+monitor "block_set_io_throttle target 8 0 0 0 0 0"
+wait-log "[ WARN ] Disk 1 — could not " 120
+# The File Explorer was not used for a while: what it had is on the disk, and it is wanted for this.
+mouse-to 325 194
+mouse-click
+wait-log " was closed by the system: a part of its memory was moved to the disk and cannot be read back." 120
+wait-log "Stopped Faults (program {n}, " 120
+key ctrl-shift-esc
+wait-log "[  OK  ] Started task manager (window {n})" 60
+wait-idle 60
+shot k-swap-gone
+monitor "system_powerdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 120
+wait-serial "Powering off: entering ACPI sleep state S5" 120
+wait-exit 60
+reject-serial "NOT WHAT I LEFT"
+reject-serial "kernel panic"

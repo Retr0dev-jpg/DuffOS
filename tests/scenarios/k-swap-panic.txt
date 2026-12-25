@@ -1,0 +1,31 @@
+# The kernel panics while memory of a program is on its way to the disk. The report goes to the same disk, where it
+# belongs, and nothing else does. The next start has another key: it does not even look at what is there, and moves
+# memory as before.
+option features test-mirror,crash-test,start-windows
+option memory 96
+option swap 256
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-log "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0)" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 76 40"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 60
+line "crash"
+wait-serial "*** DuffOS kernel panic ***" 60
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+monitor "system_reset"
+wait-serial " is starting" 60
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-log "[ WARN ] The last start ended with a fault of the system: crash requested at the command prompt; the report is /System/Logs/failure.txt" 10
+wait-serial "shell? /> " 120
+line "/samples/faults.app pattern 76 1"
+wait-serial "faults| 1 rounds over 76 MiB, and every page was as I left it" 600
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "while handling a panic"
+reject-serial "[FAILED]"
+host-swap image 1000
