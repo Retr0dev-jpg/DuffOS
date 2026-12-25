@@ -1,0 +1,31 @@
+# The disk works again. Nothing of the first try is in the way: the update is taken, starts,
+# and proves itself.
+option keep-image
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "keyboard on Later" 20
+key left
+key ret
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 90
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"
+host-missing "/System/Versions/{n:new}.new"

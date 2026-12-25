@@ -1,0 +1,87 @@
+# Programs and Updates in Italian and on the smallest screen, with everything it can say: the
+# versions, the question with its warning, the bar, that the version is ready, the question
+# before going back, and what is not taken. The pictures are there to be looked at: nothing
+# may be cut off. The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so
+# there is none to go back to there yet.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option boot-files before
+option boot-files little-room 1000
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option update-file eve /Home/eve.dsu test-mirror,start-windows
+option features test-mirror,start-windows,small-screen
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "| Editor del Registro | Programmi e aggiornamenti | Riavvia | Spegni" 10
+wait-idle
+shot i4-updates-it-01-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Programmi e aggiornamenti" 10
+wait-serial "update| versions: runs {n:old}, before 0.5.0, next {n:old}" 20
+wait-idle
+shot i4-updates-it-02-versions
+key tab
+wait-serial "keyboard on Go back..." 10
+key ret
+wait-serial "dialog| Tornare a DuffOS 0.5.0?: Dal prossimo avvio si usa DuffOS 0.5.0, con i suoi programmi. " 10
+wait-idle
+shot i4-updates-it-03-go-back
+key ret
+wait-serial "update| versions: runs {n:old}, before {n:old}, next 0.5.0" 20
+wait-idle
+shot i4-updates-it-04-goes-back
+key right
+key ret
+wait-serial "update| pressed Keep this version" 10
+wait-serial "update| versions: runs {n:old}, before 0.5.0, next {n:old}" 20
+
+key ctrl-o
+wait-serial "picker| " 10
+type "eve.dsu"
+key ret
+wait-serial "update| shows what went wrong: it was signed by somebody unknown (dbc2 9825 1c51 321b), and an update is only taken from the makers of DuffOS [From a file... | OK], keyboard on OK" 60
+wait-idle
+shot i4-updates-it-05-stranger
+key ctrl-o
+wait-serial "picker| " 10
+type "next.dsu"
+key ret
+wait-serial "update| shows reading /Home/next.dsu" 10
+shot i4-updates-it-06-reading
+wait-serial "update| shows the question about {n:new}, which costs 0.5.0 [Install | Cancel], keyboard on Cancel" 60
+wait-idle
+shot i4-updates-it-07-question
+# The disk writes three million bytes a second: a fast computer is not to be done with it
+# before the pictures are taken.
+monitor "block_set_io_throttle target 0 0 3000000 0 0 0"
+key left
+key ret
+wait-serial "update| writes Apps/explorer.app" 60
+shot i4-updates-it-08-writing
+key alt-f4
+wait-serial "dialog| DuffOS {n:new} si sta scrivendo sul disco: Se si interrompe non ne resta nulla, e DuffOS {n:old} rimane in uso come prima. [Interrompi | Continua]" 10
+sleep 700
+shot i4-updates-it-09-stop
+key esc
+wait-serial "dialog| answer: Continua" 10
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-idle
+shot i4-updates-it-10-ready
+key esc
+wait-serial "update| pressed Later" 10
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

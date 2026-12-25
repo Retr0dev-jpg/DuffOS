@@ -1,0 +1,43 @@
+# The EFI partition is full, and there is no version before that could make room for the new
+# kernel: the update is not taken, and the window says how much is missing. Nothing was
+# written, neither there nor on the volume of the system, and the next start is the same.
+option media target
+option target-disk 600 setup
+option boot-files little-room 1000
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| opens /Home/next.dsu" 20
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: the partition the computer starts from has not enough room: {n} KB are needed, and {n} KB can be made free" 60
+wait-serial "update| shows what went wrong: the partition the computer starts from has not enough room: {n} KB are needed, and {n} KB can be made free [From a file... | Try again | OK], keyboard on Try again" 10
+wait-idle
+shot i4-updates-no-room
+key esc
+wait-serial "update| pressed OK" 10
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Versions/{n:old}.1"
+host-missing "/System/Versions/{n:old}.1.new"

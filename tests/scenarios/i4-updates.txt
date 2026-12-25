@@ -1,0 +1,141 @@
+# Programs and Updates, the whole way with the keyboard and the mouse: the Menu has it, a new
+# version is taken from a file that is chosen in it, the computer is restarted from there, and
+# the version proves itself. Then the user goes back, thinks better of it, goes back all the
+# same, and the version before runs again with its programs: the two have changed places.
+# On DuffFS nobody can go back yet: no version before 0.7.0 is known to read it.
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key ctrl-esc
+wait-serial "| Registry Editor | Programs and Updates | Restart | Shut down" 10
+wait-idle
+shot i4-updates-01-menu
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Programs and Updates" 10
+wait-serial "Started programs and updates (window 3)" 10
+wait-serial "update| versions: runs {n:old}, before none, next {n:old}" 20
+wait-log "update| shows the versions [From a file...], keyboard on From a file..." 10
+wait-idle
+shot i4-updates-02-nothing
+
+# The file is chosen in the window. No is an answer, and then nothing has happened.
+key ctrl-o
+wait-serial "update| pressed From a file..." 10
+wait-serial "picker| Open in /Home: " 10
+type "next.dsu"
+key ret
+wait-serial "update| opens /Home/next.dsu" 10
+wait-serial "update| shows reading /Home/next.dsu [Cancel], keyboard on Cancel" 10
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+wait-idle
+shot i4-updates-03-question
+key esc
+wait-serial "update| pressed Cancel" 10
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+
+# Yes is one as well.
+key ret
+wait-serial "picker| Open in /Home: " 10
+type "next.dsu"
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "update| pressed Install" 10
+wait-serial "update| shows taking {n:new} [Cancel], keyboard on Cancel" 10
+wait-serial "update| writes Apps/explorer.app" 60
+shot i4-updates-04-writing
+wait-serial "update| reads Apps/explorer.app" 120
+shot i4-updates-05-reading
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 120
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on Later" 10
+wait-idle
+shot i4-updates-06-ready
+key left
+wait-serial "keyboard on Restart now" 10
+key ret
+wait-serial "update| pressed Restart now" 10
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 90
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+on-fat32 wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+on-duff wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 40
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+on-duff wait-serial "update| versions: runs {n:new}, before none, next {n:new}" 20
+on-duff wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+on-duff wait-idle
+on-duff shot i4-updates-07-none-before
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
+on-fat32 wait-serial "update| shows the versions [Go back... | From a file...], keyboard on From a file..." 10
+on-fat32 wait-idle
+on-fat32 shot i4-updates-07-before
+
+# Back, and not back.
+on-fat32 key tab
+on-fat32 wait-serial "keyboard on Go back..." 10
+on-fat32 key ret
+on-fat32 wait-serial "dialog| Go back to DuffOS {n:old}?: From the next start on DuffOS {n:old} is used, with the programs that came with it. " 10
+on-fat32 wait-idle
+on-fat32 shot i4-updates-08-go-back
+on-fat32 key ret
+on-fat32 wait-serial "dialog| answer: Go back" 10
+on-fat32 wait-serial "[  OK  ] DuffOS {n:old} is used again from the next start on; {n:new} stays for going back" 20
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:old}" 20
+on-fat32 wait-serial "update| shows the versions [Keep this version | From a file... | Restart now | Later], keyboard on Later" 10
+on-fat32 wait-idle
+on-fat32 shot i4-updates-09-goes-back
+on-fat32 key right
+on-fat32 wait-serial "keyboard on Keep this version" 10
+on-fat32 key ret
+on-fat32 wait-serial "[  OK  ] DuffOS {n:new} is used from the next start on as well" 20
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
+on-fat32 wait-serial "update| shows the versions [Go back... | From a file...], keyboard on From a file..." 10
+# Back in earnest.
+on-fat32 key tab
+on-fat32 key ret
+on-fat32 wait-serial "dialog| Go back to DuffOS {n:old}?" 10
+on-fat32 key ret
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:old}" 30
+on-fat32 wait-serial "keyboard on Later" 10
+on-fat32 key left
+on-fat32 key ret
+on-fat32 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 90
+on-fat32 wait-serial "[  OK  ] Changed the programs of the system to version {n:old} ({n:new} was put away)" 60
+on-fat32 wait-serial "shell? /> " 120
+on-fat32 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+on-fat32 key ctrl-esc
+on-fat32 wait-serial "desktop| menu at" 10
+on-fat32 key up
+on-fat32 key up
+on-fat32 key up
+on-fat32 key ret
+on-fat32 wait-serial "update| versions: runs {n:old}, before {n:new}, next {n:old}" 20
+on-fat32 wait-idle
+on-fat32 shot i4-updates-10-back
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "cat /System/Apps/version.txt"
+on-fat32 wait-serial "shell| {n:old}" 20
+on-duff wait-serial "shell| {n:new}" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+on-fat32 host-file "/System/Apps/version.txt" "{n:old}"
+on-fat32 host-file "/System/Versions/{n:new}/Apps/version.txt" "{n:new}"
+host-missing "/System/Versions/{n:new}.new"

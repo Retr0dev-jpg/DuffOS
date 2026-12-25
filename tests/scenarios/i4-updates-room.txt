@@ -1,0 +1,61 @@
+# An EFI partition that is nearly full, because it belongs to another system as well: the new
+# kernel only fits if that of the version before goes. The question says what that costs, and
+# the keyboard is on "Cancel" then. Whoever says yes gets the new version, which starts and
+# proves itself, and the one it came from is there to go back to. The volume is FAT32: no
+# version before 0.7.0 is known to read DuffFS, so there is none to give up there yet.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option boot-files before
+option boot-files little-room 1000
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+# In the Command Prompt nobody can be asked, so it is only said.
+line "/System/Apps/update.app /Home/next.dsu"
+wait-serial "shell| DuffOS 0.5.0 has to make room for it, and one cannot go back to it any more." 60
+wait-serial "shell| Nothing was changed. With -f it is taken all the same." 10
+wait-serial "shell? /> " 20
+# From the File Explorer: a file of this kind opens in Programs and Updates.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+wait-idle
+shot i4-updates-room-1-kind
+key ret
+wait-log "explorer| opened /Home/next.dsu with /System/Apps/update.app" 10
+wait-serial "update| opens /Home/next.dsu" 20
+wait-serial "update| versions: runs {n:old}, before 0.5.0, next {n:old}" 20
+wait-serial "update| shows the question about {n:new}, which costs 0.5.0 [Install | Cancel], keyboard on Cancel" 60
+wait-idle
+shot i4-updates-room-2-question
+key left
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "update| pressed Install" 10
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-idle
+shot i4-updates-room-3-ready
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"
+host-on target "EFI System"
+host-missing "/EFI/DUFFOS/kernel-0.5.0.efi"

@@ -16,6 +16,23 @@ line "/System/Apps/update.app /Home/next.dsu"
 wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this DuffOS knows no maker of updates yet" 60
 wait-idle
 shot i4-update-ordinary
+# The window says it with the same words, above what one can do about it.
+mouse-to 1215 130
+mouse-double-click
+wait-serial "Started file explorer (window 2, opening /Home)" 20
+wait-idle
+type "next"
+key ret
+wait-idle
+key ret
+wait-serial "Started programs and updates (window 3" 20
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this DuffOS knows no maker of updates yet" 60
+wait-idle
+shot i4-update-ordinary-window
+key alt-f4
+wait-idle
+key alt-f4
+wait-idle
 line "shutdown"
 wait-exit 60
 reject-serial "Prepared DuffOS"

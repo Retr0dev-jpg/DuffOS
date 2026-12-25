@@ -1,0 +1,48 @@
+# The volume of the system is full: the window says how much is missing. The user makes room
+# and tries again, and then the update is taken.
+option media target
+option target-disk 600 setup
+option boot-files nearly-full 9000
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| opens /Home/next.dsu" 20
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: it needs {n} KB on the volume, and 8{n} KB are free" 60
+wait-serial "update| shows what went wrong: it needs {n} KB on the volume, and 8{n} KB are free [From a file... | Try again | OK], keyboard on Try again" 10
+wait-idle
+shot i4-updates-full
+mouse-to 1100 600
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "rm /Home/full.bin"
+wait-serial "shell? /> " 60
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key ret
+wait-serial "update| pressed Try again" 10
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "keyboard on Later" 20
+key left
+key ret
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 90
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"

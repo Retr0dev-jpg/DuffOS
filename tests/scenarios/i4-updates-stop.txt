@@ -1,0 +1,96 @@
+# An update that is being written can be stopped as long as the version has no name: with
+# "Cancel", and by closing the window, which asks first. Nothing of it stays. While it is
+# written another file is left alone. When it is ready and the user is at work in another
+# window, a notice says so, until the window is looked at. With the mouse, in the dark theme,
+# and the file is dropped on the window.
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+# The disk writes three million bytes a second, so that a fast computer is not done with the
+# update before it is told to stop.
+monitor "block_set_io_throttle target 0 0 3000000 0 0 0"
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+# Without a file there is nothing to be read in the prompt: it shows itself in a window.
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-serial "update| versions: runs {n:old}, before none, next {n:old}" 20
+mouse-to 300 64
+mouse-drag-to 860 330
+wait-serial "desktop| window 3 frame 632 314 562 434" 10
+
+mouse-to 250 220
+mouse-drag-to 860 560
+wait-serial "update| opens /Home/next.dsu" 10
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+wait-idle
+shot i4-updates-stop-1-question
+mouse-to 1038 713
+mouse-click
+wait-serial "update| pressed Install" 10
+wait-serial "update| writes Apps/explorer.app" 60
+shot i4-updates-stop-2-writing
+mouse-to 1131 713
+mouse-click
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — /Home/next.dsu was not taken: it was stopped, and nothing was changed" 60
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+wait-idle
+shot i4-updates-stop-3-stopped
+
+# Another file while it is written, and then the window is closed.
+mouse-to 250 220
+mouse-drag-to 860 560
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+mouse-to 1038 713
+mouse-click
+wait-serial "update| writes kernel.efi" 60
+mouse-to 250 220
+mouse-double-click
+wait-serial "update| is at work, and leaves /Home/next.dsu alone" 20
+key alt-f4
+wait-serial "dialog| DuffOS {n:new} is being written: If you stop it, nothing of it stays, and DuffOS {n:old} is used as before. [Stop | Go on]" 10
+sleep 700
+shot i4-updates-stop-4-close
+key ret
+wait-serial "dialog| answer: Stop" 10
+wait-serial "[ INFO ] Update — /Home/next.dsu was not taken: it was stopped, and nothing was changed" 60
+wait-serial "desktop| window 3 closed" 20
+mouse-to 1100 700
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "ls /System/Versions"
+wait-serial "<DIR>  {n:old}" 20
+reject-serial "<DIR>  {n:new}"
+wait-serial "shell? /> " 20
+
+# Then it is taken after all, and the user goes on with something else meanwhile.
+mouse-to 250 220
+mouse-double-click
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "update| pressed Install" 10
+mouse-to 1100 700
+mouse-click
+wait-serial "desktop| focus 2" 10
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "desktop| notice from Programs and Updates: DuffOS {n:new} is ready" 10
+wait-idle
+shot i4-updates-stop-5-notice
+key alt-tab
+wait-serial "desktop| focus 4" 10
+wait-idle
+shot i4-updates-stop-6-seen
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Versions/{n:new}.new"

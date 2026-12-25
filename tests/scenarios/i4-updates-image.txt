@@ -1,0 +1,54 @@
+# A system that runs from an image, which has no boot manager: the window says that it cannot
+# be updated, and offers nothing that would not work. A file that is opened all the same is
+# refused with the same words. An update from somebody else is refused for that. The first
+# picture is in English, the others are in Italian.
+option update-file test-maker /Home/next.dsu
+option update-file eve /Home/eve.dsu
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-serial "update| shows the versions [], keyboard on nothing" 20
+wait-serial "update| versions: runs {n:old}, from an image" 20
+wait-idle
+shot i4-updates-image-1
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: this system runs from an image and is replaced as a whole; install it on a disk to be able to update it" 60
+wait-serial "update| shows what went wrong: this system runs from an image and is replaced as a whole; install it on a disk to be able to update it [OK], keyboard on OK" 10
+wait-idle
+shot i4-updates-image-2-file
+# A second file while the window is there: it is asked for by the one that is open.
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key esc
+wait-serial "search \"\", by Name up" 10
+type "eve"
+key ret
+wait-serial "explorer| kind of eve.dsu: Update, picture " 10
+key ret
+wait-serial "update| opens /Home/eve.dsu" 20
+wait-serial "update| shows what went wrong: it was signed by somebody unknown (dbc2 9825 1c51 321b), and an update is only taken from the makers of DuffOS [OK], keyboard on OK" 60
+wait-idle
+shot i4-updates-image-3-stranger
+key esc
+wait-serial "update| shows the versions [], keyboard on nothing" 10
+key alt-f4
+wait-serial "desktop| focus 1" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
