@@ -41,9 +41,9 @@ space of its own, and more of them can be installed from packages.
   the first is put in order. DuffOS can also run from a file system of its own,
   DuffFS, which keeps a journal; every image still has FAT32 unless whoever
   builds it asks for the other one. A stick that is plugged in while the
-  computer runs is opened by itself, and other disks when somebody wants it;
-  their files are in `/Volumes` (see **Sticks and other disks** in [Using
-  DuffOS](#using-duffos)).
+  computer runs is opened by itself, and another disk with a click on it; the
+  File Explorer shows them all, checks them, and says when one can be taken out
+  (see **Sticks and other disks** in [Using DuffOS](#using-duffos)).
 * Input: keyboard and mouse, USB or PS/2, and tablets and touch screens on
   USB. The keyboard has seven layouts (US, US International, UK, Italian,
   German, French, Spanish), and System+Space changes between two of them.
@@ -90,7 +90,9 @@ space of its own, and more of them can be installed from packages.
   `zip`.
 * Safe mode: whoever holds F8 down while the computer starts can choose a
   start with a basic screen, without the network and with the programs of the
-  system alone, to put something right.
+  system alone, to put something right. While the system runs, the page *Start*
+  of Settings and the command `reboot safe` ask for it, for the next start and
+  no other.
 * Registry: the settings of the system and of every program in one
   place, as text files on the volume.
 * Kinds of files: what a file is, its name says and its content says; the
@@ -1260,15 +1262,23 @@ before.
 
 The bin takes what is deleted on the desktop and in the File Explorer, and
 nothing else: `rm` at the prompt deletes for good, as it always did, and
-so does a program that removes a file by itself. Two things are deleted
+so does a program that removes a file by itself. Three things are deleted
 for good from the desktop and the File Explorer too, after the question,
-because the bin cannot take them. One is what lies under `/System` and
-`/Apps`: the system and the programs that were installed, the bin itself
-among them; the menu there says *Delete...*, with the dots of something
-that asks first. The other is anything at all on a volume that is full to
-the last piece, where the bin has no room for the two small things it
-writes for each thing it takes; then the question is "The volume is full:
-letter.txt cannot go to the Recycle Bin. Delete it for good?".
+because the bin cannot take them:
+
+* what lies under `/System` and `/Apps`, the system and the programs that were
+  installed, the bin itself among them;
+* what lies on another disk than that of the system, a stick for example, for
+  the bin is a folder of the system's: "Do you want to delete plan.txt? It
+  cannot be brought back. Things on STICK do not go to the Recycle Bin.";
+* anything at all on a volume that is full to the last piece, where the bin has
+  no room for the two small things it writes for each thing it takes; then the
+  question is "The volume is full: letter.txt cannot go to the Recycle Bin.
+  Delete it for good?".
+
+In the first two places the menu says *Delete...*, with the dots of something
+that asks first. What is dragged onto the bin from another disk is asked about
+in the same words.
 
 The bin is the folder `/System/Recycle`. Each thing in it has a number, a
 folder of that number in which it lies under its own name, and a record of
@@ -1299,18 +1309,35 @@ Nothing that was deleted is lost for want of a record.
 **Sticks and other disks.** A stick that is plugged in while the computer runs
 is opened by itself, and a notice says so: "STICK was opened. Click here to see
 what is on it." What was there when the computer started, another partition of
-the disk or a second one, stays closed until somebody opens it at the prompt.
-Whatever is open has its files in the folder `/Volumes/<name>`, for every
-program and for every command. In the File Explorer that folder is among those
-of the disk of the system while something is open.
+the disk or a second one, stays closed until somebody opens it.
 
-| To | Do this |
-|----|---------|
-| see what there is | `disks` at the prompt: the volumes with their names, formats, sizes and folders; with `-a` also what is for a system only, what is empty and what DuffOS does not know |
-| open one | `disks -o STICK` |
-| take a stick out | `eject STICK`, and wait for "STICK can be taken out now." |
-| see whether one is damaged | `check STICK`. `check --repair STICK` repairs one that has DuffFS; what cannot be saved is lost, so it does nothing without the word, and with users it takes an administrator |
-| have nothing opened by itself | *Settings*, *System*, the switch *Open disks that are plugged in*, or `system/storage/open removable disks = no` in the registry |
+*Computer* in the File Explorer has a card for each: first the disk DuffOS runs
+from, then the others that stay in the computer, and under *Removable disks*
+those that are plugged in. A disk with several partitions has a card for each
+that can hold files; what only a system wants to know of, such as the partition
+a computer starts from, is not shown. A card has the name of the disk, a bar
+and the room that is left on it, and the bar is red when less than a tenth is
+free. Where there is nothing to be opened yet it says why: *Not opened*,
+*Locked*, *Damaged: can only be read*, *Can only be read*, *Format NTFS, cannot
+be read*, *Unknown format, cannot be read*, *Not formatted*, or *Being checked:
+41%*.
+
+| To | With the mouse | At the prompt |
+|----|----------------|---------------|
+| see what there is | *Computer*, at the left of the File Explorer | `disks`: the volumes with their names, formats, sizes and folders; with `-a` also what is for a system only, what is empty and what DuffOS does not know |
+| open one | one click on its card | `disks -o STICK` |
+| take a stick out | the picture at the right edge of its card, or *Safely remove* in its menu; then wait for "STICK can be taken out now." | `eject STICK` |
+| see whether one is damaged | *Check...* in its menu. It says how far it is, and can be hidden meanwhile; nothing on the disk can be opened until it is done, and then what was found is said | `check STICK` |
+| repair one that has DuffFS | **Repair...**, which stands beside what the check has found | `check --repair STICK` |
+| know more about one | *Properties*, or Alt+Enter: the name, the format, where it is, how it stands, what it contains, its size and the room on it | `disks` |
+| have nothing opened by itself | *Settings*, *System*, the switch *Open disks that are plugged in* | `reg set system/storage/open removable disks = no` |
+
+With the keyboard the arrow keys go from card to card, Enter opens one,
+Backspace leads back to them, and Shift+F10 opens the menu. From one disk to
+another files are carried like everywhere else, and then they are **copied**;
+with Shift held they are moved (see **Dragging** and **Copy and paste** below).
+The panels in which a program opens or saves a file have *Computer* above the
+top of a disk as well.
 
 * **Nothing on a stick is ever started by itself**, and no program on it comes
   into the Menu.
@@ -1319,22 +1346,36 @@ of the disk of the system while something is open.
   alone, and a notice names the format. Nothing here can format one yet.
 * A volume has the name it was given, or that of its disk: "Disk 1", or "Disk 1
   partition 2". Where two are called the same, the second is "STICK 2".
+* Whatever is open has its files in the folder `/Volumes/<name>`, for every
+  program and for every command. That folder is for whoever types: the File
+  Explorer shows the disks instead, and the way to a file on a stick is
+  *Computer*, *STICK* and the folders below it.
+* ***Safely remove* closes every volume of that disk.** The stick is gone from
+  the list then, whether it is still plugged in or not; to have it back, pull
+  it out and plug it in again. If a program is still at work with something on
+  it, a message says so, and it stays open.
 * **A stick can be pulled out at any moment.** Whoever is copying to it is told
   that the device is no longer connected, and a notice says so if something may
   be missing. What was written in the last seconds may not be on it. When it
-  comes back it is checked first. `eject` avoids all of that.
+  comes back it is checked first. *Safely remove* avoids all of that.
+* A window that shows a stick goes back to the disks when the stick goes, and
+  the line at its bottom says "The disk STICK was taken out." Notepad keeps the
+  text, and saving says that the disk is not there and offers **Save as...**;
+  Pictures keeps the picture, and Archive its list. A shortcut to a file on the
+  stick says that the disk is not open, and works again when it is.
 * A volume with FAT32 that is damaged can be read and not written to: the check
   names what is wrong, and another system has to mend it. One with DuffFS keeps
-  a journal and puts itself in order after a power cut.
-* What is deleted on another volume does not go to the Recycle Bin, which is on
-  the disk of the system: the File Explorer says so, and Shift and Delete
-  delete it for good.
+  a journal and puts itself in order after a power cut. When it is repaired,
+  what cannot be saved is lost: so nothing is repaired without being asked for,
+  and with [users](#users) it takes an administrator. The disk of the system is
+  not checked while it is in use, but when the computer starts.
+* What is deleted on another disk does not go to the Recycle Bin (see above).
 * The partition that a computer was started from is never opened, and a live
   system leaves the disks of the computer alone until somebody opens one. So
   the files of a DuffOS that does not start any more can be copied to a stick
   from the ISO image.
-* *Computer* in the File Explorer shows the disk of the system only; a list of
-  all of them there comes later. **No stick from a shop has been in it yet**,
+* A volume that is encrypted with a password is *Locked*, and there is no way
+  yet to type the password. **No stick from a shop has been in DuffOS yet**,
   only those of an emulator.
 
 **The keyboard.** A layout says what the keys type. There are seven, and they
@@ -1375,6 +1416,8 @@ is pressed on:
 | a file or a folder | Open, Open with (a file), Cut, Copy, Shortcut on the desktop, Compress to ZIP, Rename, Delete, Properties; for an archive *Extract here* and *Extract to "name"* in place of *Compress to ZIP* |
 | several things in a folder | Open, Cut, Copy, Compress to ZIP, Delete, Properties, for all of them |
 | the empty part of a folder | New folder, New text file, Paste, Refresh, Properties |
+| a disk, under *Computer* | Open, Safely remove (one that can be taken out), Check, Properties |
+| the empty part beside the disks | Refresh |
 | a thing in the Recycle Bin | Restore, Delete for good, Properties |
 | the empty part of the list of the Recycle Bin | Empty the Recycle Bin, Refresh, Properties |
 | a heading of the file list | the order of the list |
@@ -1399,7 +1442,10 @@ puts it away again.
 **Copy and paste.** Ctrl+C, Ctrl+X and Ctrl+V work in every program and in
 every text field, and what is copied in one program can be pasted in
 another: a line from the Command Prompt into Notepad, a path from Notepad
-onto the command line, a file name into the search box.
+onto the command line, a file name into the search box. Files that were copied
+are copied where they are pasted, and files that were cut are moved there, on
+the same disk or on another one. Ctrl+Shift+V moves what was copied on another
+disk.
 
 **Dragging.** Files and folders are carried from one window to another
 with the mouse: out of the list of a File Explorer and off the desktop,
@@ -1418,10 +1464,11 @@ a copy, a crossed circle where nothing takes them.
 
 | Let go | And |
 |--------|-----|
-| in the list of a File Explorer, on a file there, or on a heading | the things are moved into the folder that is shown, and are what is selected there |
-| on a folder, or on a shortcut to one, in a list or on the desktop | they are moved into that folder |
+| in the list of a File Explorer, on a file there, or on a heading | the things are moved into the folder that is shown, and are what is selected there; if they come from another disk, they are copied |
+| on a folder, or on a shortcut to one, in a list or on the desktop | the same, into that folder |
+| on a disk, under *Computer* | they are put at the top of that disk, if it is open |
 | on a place at the left of the File Explorer | into that place |
-| on the Recycle Bin, at the left of the File Explorer or on the desktop | what Delete does: they go to the bin, with the record that brings them back |
+| on the Recycle Bin, at the left of the File Explorer or on the desktop | what Delete does: they go to the bin, with the record that brings them back; what comes from another disk is deleted for good, after a question |
 | on the desktop, where no icon is | into `/Home/Desktop`; the icon stands in the cell it was let go over, also after a restart |
 | on the icon of a program, or of a shortcut to one | the files are opened with that program; up to eight, and no folder |
 | on Notepad | the file is opened, after the question about changes that are not saved; one file, and no folder |
@@ -1432,13 +1479,17 @@ a copy, a crossed circle where nothing takes them.
 | on the Command Prompt | the path is written at the prompt, in quotes if it holds a blank or a sign that would mean something there: type `cat `, let a file go, press Enter |
 | on Settings, the Task Manager, the Calculator, a title bar, the taskbar | nothing: the crossed circle |
 
-With Ctrl held when the button is let go, the things are copied. Escape
-carries them no further, and so does letting go where nothing takes them:
-everything is as it was, and what was chosen is still chosen. Nothing is
-taken where the thing already is, and a folder goes neither into itself
-nor into a folder inside it. A name that is taken, or a volume that is
-full, is said with the words Paste has for it. The window the things went
-to comes to the front.
+**On one disk letting go moves, and to another disk it copies**, so that a
+stick that is taken along does not take the only copy with it. With Ctrl held
+when the button is let go the things are copied in any case, and with Shift
+held they are moved to another disk as well: they are taken away from the first
+only when they are safe on the second. The sign beside the pointer says which
+it is. Escape carries them no further, and so does letting go where nothing
+takes them: everything is as it was, and what was chosen is still chosen.
+Nothing is taken where the thing already is, and a folder goes neither into
+itself nor into a folder inside it. A name that is taken, or a volume that is
+full, is said with the words Paste has for it. The window the things went to
+comes to the front.
 
 A window that is covered, or was put away, is reached on the way: rest on
 its button on the taskbar, and it comes to the front. A button that stands
@@ -1462,6 +1513,10 @@ nothing about it, and a press before the desktop is there is forgotten: it can
 be the one that has switched the computer on. If no desktop comes, the button
 is still there to shut the computer down with. Whoever holds it down for some
 seconds switches the computer off without the system, and nothing is saved.
+
+What the computer does when it comes back can be said beforehand, for one
+start: with a word behind the command, `reboot safe` for example, or on the
+page *Start* of Settings (see [The next start](#the-next-start)).
 
 What the button does can be chosen on the page *Power* of Settings, and so can
 what closing the lid of a laptop does; the registry has both, in
@@ -1551,15 +1606,19 @@ Notepad opens plain text files of up to 1 MB. For anything else (a
 picture, a file that is too large) it says in a sentence why it cannot
 show the file, and leaves the file alone.
 
+If the disk goes that the file is on, the text stays in the window. Saving says
+"The disk STICK is not in the computer any more, or it was closed. Put it back,
+or save the text on another disk.", and offers **Save as...**.
+
 **File Explorer**
 
 ![The File Explorer showing the folder Documents](docs/file-explorer.png)
 
-* At the left, the places: **Home**, **Documents**, **Pictures**,
-  **Computer** (the disks: each with a bar that shows how full it is and
-  with the room that is left on it, to be opened like a folder) and
-  **Recycle Bin** (what was deleted, to be brought back or deleted for
-  good). The folder whose files are the icons of the desktop is *Desktop*
+* At the left, the places: **Home**, **Documents**, **Pictures**, **Computer**
+  (the disks: each with a bar that shows how full it is and with the room that
+  is left on it, to be opened with a click; see **Sticks and other disks**
+  above) and **Recycle Bin** (what was deleted, to be brought back or deleted
+  for good). The folder whose files are the icons of the desktop is *Desktop*
   in Home.
 * At the top: the arrow back to where you were before, the arrow up to the
   folder this one is in, the way to the folder that is shown (Computer,
@@ -1608,7 +1667,7 @@ The menu of the right mouse button, or the keyboard, does the rest:
 
 | Key | What it does |
 |-----|--------------|
-| Up, Down, Page Up, Page Down, Home, End | move the selection |
+| Up, Down, Page Up, Page Down, Home, End | move the selection; among the disks also Left and Right |
 | Enter | open |
 | Backspace, Alt+Up | the folder this one is in |
 | Alt+Left | back |
@@ -1616,6 +1675,7 @@ The menu of the right mouse button, or the keyboard, does the rest:
 | Delete | delete: to the Recycle Bin, without a question |
 | Shift+Delete | delete for good; it asks first, because what is deleted that way cannot be brought back |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste: *Copy* puts a copy where it is pasted, *Cut* moves the thing there |
+| Ctrl+Shift+V | paste, and move what was copied on another disk |
 | Ctrl+Shift+N | new folder |
 | Ctrl+F | the search box |
 | Alt+Enter | properties: kind, the program that opens it (for a program: its name and version), location, size, what a folder contains, date modified; for the disk, its size and the free space |
@@ -1894,7 +1954,7 @@ no text can be searched or marked.
 | `zip <archive> <path>...`, `unzip [-l] <archive> [-d <folder>]` | puts files and folders into a ZIP archive, and takes all of it out, into the current folder or another one; `-l` only lists it. The program Archive does it, without a window. A file that is there already stays as it is, and is named |
 | `/samples/hello.app [words]` | a first word that ends with `.app`, or that has a `/` in it, names a program: it is started in the folder of the prompt, with the words after it; what it writes appears here, or goes to the file after `>` |
 | `power [/brightness <0 to 100>]` | shows the battery, what it still holds and how long it lasts, the brightness and the temperature; sets the brightness of the screen |
-| `reboot` | shuts down and restarts the computer |
+| `reboot [safe\|choices\|previous\|firmware]` | shuts down and restarts the computer; a word says what the start after that does, and only that one: safe mode, the choices, the version before, or the settings of the computer (see [The next start](#the-next-start)) |
 | `shutdown` | shuts down and turns the computer off |
 
 `> file` after a command writes its output to a file, `>> file` appends it:
@@ -1972,11 +2032,13 @@ wrapped again at the new width.
 | Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Test**, a tone at the left and one at the right |
 | Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above). Those on a USB cable come and go by themselves |
 | System | whether disks that are plugged in are opened (see **Sticks and other disks** above) |
+| Start | what the system was started from, and what the next start does, just once: *As usual*, *Safe mode*, *Show the choices*, *The version before*, *The settings of the computer*, as far as this computer can do them; and **Restart now** (see [The next start](#the-next-start)) |
 | Users | who uses this computer: makes the first user and others, changes name, picture, password and rights, removes them; when the screen locks by itself; **Lock now** and **Sign out** (see [Users](#users)) |
 
 Everything takes effect at once and is kept for the next start, in the
-registry, with two exceptions. The number of processors holds from the next
-start on. The size of the screen can only be set while the computer starts: the
+registry, with three exceptions. What is chosen on the page *Start* is for one
+start and then gone. The number of processors holds from the next start on. The
+size of the screen can only be set while the computer starts: the
 page says what the size will be and offers **Restart now**. With *Automatic*,
 DuffOS takes the size the screen names as its own, if the firmware passes that
 on and it is not above 1920x1200; without that knowledge, the largest size
@@ -2339,7 +2401,7 @@ the program goes on where it was.
 
 | Who asks | When |
 |---|---|
-| Settings | the size of the screen, the processors, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened; and the users |
+| Settings | the size of the screen, the processors, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does; and the users |
 | the Installer | *Install* |
 | *Install DuffOS* | at its start, to look at the disks |
 | the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened |
@@ -2367,9 +2429,10 @@ the program goes on where it was.
 | | |
 |---|---|
 | each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, and the per cent beside the battery. What a user has not set is as the computer has it |
-| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*; the users themselves. A user can change his own name, picture and password without one |
+| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
 
-Everybody can switch the computer off and choose the brightness of the screen.
+Everybody can switch the computer off, restart it and choose the brightness of
+the screen.
 A program that is not of the system can read and change the files of the user
 who has started it and, as always, reach the network; it gets at nothing of
 another user, not by any name of a file.
@@ -2546,6 +2609,12 @@ The registry has the last word: if the file is missing, damaged or says
 something else, the start notices, says so in the log and writes it anew, and
 the next start is right. A live medium has none.
 
+Beside it there can be `\DUFFOS\NEXT.TXT`, on a disk or a stick that an image
+was written to: what the next start does, for once (see [The next
+start](#the-next-start)). The start takes it out before it does it. If this
+file is damaged, the start is one like any other, and the system puts it in
+order.
+
 One file is there only for moments: `/System/firmware.txt`, from just before
 the firmware is asked for one of its variables (what the computer starts) until
 two seconds after the last time. If it is there after a start, the computer did
@@ -2558,12 +2627,16 @@ system, and the Command Prompt of a test build.
 
 A start in safe mode runs only what is needed to put something right: when the
 desktop does not come, when nothing on the screen can be read, or when a
-program that was installed gets in the way. There are two ways to it:
+program that was installed gets in the way. There are three ways to it:
 
 * **Hold F8 down while the computer starts**, until a list appears. Pressing
   it again and again does the same; one short press does not, for the firmware
   throws away what was pressed before it looks for a system. The kernel looks
   for the key for an eighth of a second.
+* **Ask for it while the system runs**: `reboot safe` at the prompt, or the
+  page *Start* of Settings. Both hold for one start, and `reboot choices`
+  brings the list without a key held down (see [The next
+  start](#the-next-start)).
 * Write the word `safe` into the file `\DUFFOS\OPTIONS.TXT` on the first
   partition of the disk or the stick, on another computer: from then on every
   start is one in safe mode, until the word is taken out. This way does not
@@ -2599,7 +2672,8 @@ In safe mode this is different, and everything else is as always:
 
 The disks, their check and repair, the keyboards, mice and disks on the USB,
 the notifications and the log are what they always are; and on a computer with
-[users](#users) one signs in as always. The next start is a usual one.
+[users](#users) one signs in as always. The start after it is a usual one,
+unless the file says `safe`.
 
 This is the list of a start without the boot manager, from an image or a stick.
 The boot manager shows the same one with more in it.
@@ -2652,11 +2726,12 @@ does nothing any more.
   the choices with a sentence that says so, and with *Safe mode* marked.
 * **F8 or the space bar**, held or pressed during the first half second, brings
   the list up too. It is that of [safe mode](#safe-mode) with two rows more:
-  *Start the version before*, and *Another system* where the firmware has the
-  entry of one, Windows for example. DuffOS then asks the firmware to start it
-  next and restarts, so that the other system starts as if there were no DuffOS.
-  On a disk that has another system as well the list comes at every start, for
-  five seconds.
+  *Start the version before*, which `reboot previous` does without the list
+  (see [The next start](#the-next-start)), and *Another system* where the
+  firmware has the entry of one, Windows for example. DuffOS then asks the
+  firmware to start it next and restarts, so that the other system starts as if
+  there were no DuffOS. On a disk that has another system as well the list
+  comes at every start, for five seconds.
 * It speaks the language that is chosen in Settings, and takes a damaged boot
   record, or a disk that cannot be written, for no reason not to start.
 
@@ -2707,6 +2782,49 @@ What is not there: a window for this, anything that looks for new versions and
 fetches them, and a program for recovery. **No update between two versions that
 were published was ever taken**; what there was came from the build tool, in
 the scenarios.
+
+### The next start
+
+What a computer does when it starts can be said while DuffOS still runs,
+without a key that has to be held down at the right moment. It holds for **one
+start**: the one after it is like any other, also if the power goes in between.
+
+| At the prompt | On the page *Start* of Settings | What the next start does |
+|---|---|---|
+| `reboot` | *As usual* | what every start does. (`reboot` alone leaves standing what was asked for on the page) |
+| `reboot safe` | *Safe mode* | it starts in [safe mode](#safe-mode) |
+| `reboot choices` | *Show the choices* | it shows the list that F8 brings, and waits half a minute for a choice |
+| `reboot previous` | *The version before*, with its number | it starts the version of DuffOS before this one, once. The one that is used every day stays the same |
+| `reboot firmware` | *The settings of the computer* | the computer shows the setup of its firmware before it starts anything |
+
+`reboot` with a word restarts at once. On the page a click, or Enter, asks the
+system for it, and **Restart now** does the rest; whoever restarts or shuts
+down later gets it then. There is one wish at a time: another one takes its
+place, and *As usual* takes it back. If the restart is called off, because a
+program has work that is not saved, `reboot` takes the wish back too.
+
+**What can be asked for** depends on who starts the computer. The page lists
+what there is and says why the rest is not; the prompt says it in one sentence
+and restarts nothing.
+
+| Started from | Safe mode, the choices | The version before |
+|---|---|---|
+| a disk DuffOS was installed on, by the boot manager | yes | yes, if there is one: after an update that proved itself |
+| a disk or a stick that an image was written to | yes | no |
+| a live medium | no: it keeps nothing | no |
+
+The settings of the computer are there wherever its firmware offers them. With
+[users](#users) it takes an administrator to say what the next start does,
+because it concerns everybody who uses the computer; a plain restart is
+everybody's.
+
+**Nothing is done that cannot be taken out again.** Whoever starts the computer
+takes the wish out before he does it. If the disk does not let him, every start
+would be the same from then on, so this one is a usual one, and a notice says
+so: "This start is not the one you asked for". Only the list of the choices
+shows all the same, for there somebody chooses. When a new version waits for
+its first start, the wish goes first and the new version waits for the next
+usual start.
 
 ### DuffFS
 

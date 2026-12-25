@@ -112,8 +112,9 @@ Everything that starts now goes on starting.
 
 1. Put the stick with DuffOS, or one with `duffos.cer`, into the computer. Restart it and
    open the setup of the firmware (often Del, F2, F10 or F12 while it starts; in Windows:
-   *Settings, System, Recovery, Advanced startup*, then *UEFI Firmware Settings*). With a
-   DuffOS that is installed: hold F8 while it starts, then *Settings of the computer*.
+   *Settings, System, Recovery, Advanced startup*, then *UEFI Firmware Settings*). From a
+   DuffOS that runs: `reboot firmware` at the prompt; while an installed one starts: hold F8,
+   then *Settings of the computer*.
 2. Look for *Secure Boot*, often under *Security* or *Boot*. If its lists are closed, set
    *Secure Boot Mode* from *Standard* to *Custom* (also *OS Type: Other OS*, *Expert Key
    Management*). If it asks whether to delete all keys: **no**.
