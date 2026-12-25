@@ -136,7 +136,7 @@ impl<'a> Judge<'a> {
     /// is worth another try.
     pub fn makes_data_folder(&self, path: &str) -> Result<bool, FsError> {
         let standing = self.process.standing();
-        let id = Some(self.process.registry_id()).filter(|_| !standing.is_free() && standing.has_own_id());
+        let id = (!standing.is_free() && standing.has_own_id()).then_some(self.process.registry_id());
         let mut has_made_one = false;
         for folder in &id.map(|id| grants::folders_for_data(self.view, id, path)).unwrap_or_default() {
             match fs::create_dir(folder) {

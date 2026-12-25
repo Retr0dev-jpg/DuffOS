@@ -11,7 +11,7 @@
 //! no harm and are there to show that: the kernel uses the vector registers of
 //! the program that asks, and it keeps all processors busy with each other
 //! (`stress_test.rs`). One more asks the user what the system asks about passwords and
-//! permissions, which nothing else in the system does yet (`gui/desktop/guard/trial.rs`).
+//! permissions, for the pictures of it (`gui/desktop/guard/trial.rs`).
 
 use alloc::boxed::Box;
 use alloc::vec;
@@ -19,9 +19,9 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_abi::{Error, test};
 use duffos_fs::WriteMode;
+use duffos_guard::rules::Need;
 
 use super::access::{copy_out, path_in, text_in};
-use super::syscall::failed;
 use super::{Process, stress_test};
 use crate::arch::fpu;
 use crate::gui::desktop::guard::trial;
@@ -30,7 +30,7 @@ use crate::gui::timing;
 use crate::mm::{heap, large, phys, refusals};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
-use crate::{acpi, crash, firmware, fs, klog, power, task, users};
+use crate::{acpi, crash, firmware, fs, klog, power, rights, task, users};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -78,7 +78,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
         test::WRITE_TEST_PROGRAM => {
             let path = path_in(process, a, b)?;
             let file = super::test_program().ok_or(Error::NoMemory)?;
-            fs::write(&path, &file, WriteMode::Replace).map_err(|error| failed(process, error))?;
+            rights::with_files(process, |judge| fs::write(&judge.file(&path, Need::Write)?, &file, WriteMode::Replace))?;
             Ok(file.len() as u64)
         }
         test::MEMORY => {

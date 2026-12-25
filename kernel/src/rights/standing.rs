@@ -295,7 +295,7 @@ impl Standing {
             // One of the system: its files are where everybody may read.
             return Vec::new();
         }
-        let id = Some(process.registry_id()).filter(|_| self.has_own_id);
+        let id = self.has_own_id.then_some(process.registry_id());
         let language = settings::get().language;
         grants::of_program(view, id, &view.to_disk(process.file()), self.folder.as_deref(), language.tag())
     }
