@@ -15,6 +15,7 @@
 //! - [`touchpad`]: one of the precision kind, for five fingers;
 //! - [`echo`]: one for programs, which gives back what it gets;
 //! - [`printer`]: one of several printers;
+//! - [`headset`]: something that plays, and has a clock of its own;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -30,6 +31,7 @@
 
 mod descriptors;
 mod echo;
+mod headset;
 mod keyboard;
 mod liar;
 mod printer;
@@ -55,6 +57,11 @@ use protocol::{Reader, Reply, Request};
 trait Device: Send {
     /// What it says about itself.
     fn descriptors(&self) -> &Descriptors;
+
+    /// Whether it works at 480 Mbit/s, and not at 12.
+    fn is_fast(&self) -> bool {
+        false
+    }
 
     /// It is plugged in: it knows nothing any more of what it was told before,
     /// and nobody touches it. `words` are those behind `plug`.
@@ -82,6 +89,14 @@ trait Device: Send {
         Answer::Stall
     }
 
+    /// Takes a packet of a stream, over an isochronous endpoint.
+    fn hear(&mut self, _endpoint: u8, _packet: &[u8]) {}
+
+    /// Gives the next packet of a stream, if its time has come.
+    fn speak(&mut self, _endpoint: u8) -> Option<Vec<u8>> {
+        None
+    }
+
     /// The machine does not wait any more for these bytes to be taken, or for some to be given.
     /// Of the first QEMU tells it that they were taken, all of them. Whether that is worth a
     /// line in the lab's log.
@@ -95,7 +110,8 @@ trait Device: Send {
     /// Time has passed: for one that does something by itself.
     fn go_on(&mut self, _now: Instant, _said: &mut Vec<String>) {}
 
-    /// The documents that have come since the last time, for one that gets such.
+    /// The documents that have come since the last time, for one that gets such, or what it
+    /// has played.
     fn documents(&mut self) -> Vec<Vec<u8>> {
         Vec::new()
     }
@@ -121,6 +137,7 @@ const DEVICES: &[Kind] = &[
     (touchpad::NAME, || Box::new(touchpad::Touchpad::new())),
     (echo::NAME, || Box::new(echo::Echo::new())),
     (printer::NAME, || Box::new(printer::Printer::new())),
+    (headset::NAME, || Box::new(headset::Headset::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 
@@ -259,6 +276,8 @@ struct Port {
     settings: Vec<(u8, u8)>,
     /// Whether the machine wants to have the reports.
     asked: bool,
+    /// The isochronous endpoints over which the machine wants to have packets.
+    streams: Vec<u8>,
     /// What the device has not answered yet, in the order in which it came.
     waiting: Vec<Waiting>,
     /// What it gave last over each bulk endpoint, and in answer to which request.
@@ -280,6 +299,7 @@ impl Port {
             configuration: 0,
             settings: Vec::new(),
             asked: false,
+            streams: Vec::new(),
             waiting: Vec::new(),
             given: Vec::new(),
             said: Vec::new(),
@@ -321,6 +341,7 @@ impl Port {
     /// The device is as it is at the beginning, in this configuration.
     fn forget(&mut self, configuration: u8) {
         (self.configuration, self.asked) = (configuration, false);
+        self.streams.clear();
         for (interface, _) in self.settings.drain(..) {
             self.device.choose(interface, 0);
         }
@@ -342,7 +363,7 @@ impl Port {
         let first = self.device.descriptors().configurations.first();
         let tables = Tables::of(first.map_or(&[], Vec::as_slice), &[]);
         self.tell_of(&tables);
-        Reply::Connect(&self.device.descriptors().device).write(0, &mut self.out);
+        Reply::Connect(&self.device.descriptors().device, self.device.is_fast()).write(0, &mut self.out);
         self.say("plugged in");
     }
 
@@ -410,6 +431,17 @@ impl Port {
                 Reply::AskedForReports(endpoint).write(number, &mut self.out);
             }
             Request::AskNoMore(endpoint) => self.asked &= endpoint != REPORTS,
+            Request::StartStream(endpoint) | Request::StopStream(endpoint) => {
+                self.streams.retain(|other| *other != endpoint);
+                if matches!(request, Request::StartStream(_)) && endpoint & 0x80 != 0 {
+                    self.streams.push(endpoint);
+                }
+                Reply::Stream(endpoint).write(number, &mut self.out);
+            }
+            Request::Packet { endpoint, data } => {
+                self.device.hear(endpoint, &data);
+                self.speak();
+            }
             Request::Control(setup, data) => {
                 let mut said = Vec::new();
                 let answer = self.device.descriptors().answer(setup);
@@ -468,6 +500,15 @@ impl Port {
             _ => return,
         };
         self.say(&line);
+    }
+
+    /// Sends the packets of streams whose time has come.
+    fn speak(&mut self) {
+        for &endpoint in &self.streams {
+            while let Some(packet) = self.device.speak(endpoint) {
+                Reply::Packet(endpoint, &packet).write(0, &mut self.out);
+            }
+        }
     }
 
     /// Asks the device once more for what it has not answered yet.
@@ -529,7 +570,7 @@ impl Port {
 /// What the lab has said, a line each.
 struct Said {
     lines: Vec<String>,
-    /// The documents that a printer has got, in their order.
+    /// The documents that a printer has got, or what a headset has played, in their order.
     documents: Vec<Vec<u8>>,
     /// Where they are shown: with the lines of the scenario.
     output: Output,
@@ -619,7 +660,8 @@ impl Lab {
         }
     }
 
-    /// The document that came to the printer as the so-manyth, counted from 1.
+    /// The document that came to the printer as the so-manyth, counted from 1, or what the
+    /// headset played for the so-manyth time.
     pub fn document(&self, number: usize) -> Option<Vec<u8>> {
         locked(&self.said).documents.get(number.checked_sub(1)?).cloned()
     }

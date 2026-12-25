@@ -77,6 +77,10 @@
 //!                               further disk that is on USB, by its name without a
 //!                               port. `host-on` and the steps behind it look at what
 //!                               was on it
+//! usb-in-and-out <device> <times> "<text>" "<text>"
+//!                               plug it in and pull it out again so many times. Each
+//!                               time the log has to say the first text once more
+//!                               before it is pulled out, and then the second one
 //! ```
 
 use std::time::{Duration, Instant};
@@ -114,11 +118,14 @@ pub(super) const AREA: Area = Area {
         ("tablet-to", tablet_to),
         ("usb-plug", usb_plug),
         ("usb-unplug", usb_unplug),
+        ("usb-in-and-out", usb_in_and_out),
     ],
     check_options: |_| Ok(()),
     check_step,
 };
 
+/// So long the system has to say that a device is there, or gone.
+const SAID_AFTER: Duration = Duration::from_secs(20);
 const KEY_HOLD_MS: u64 = 30;
 /// Between the end of one `sendkey` and the next.
 const KEY_REST_MS: u64 = 15;
@@ -161,6 +168,10 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
         "usb-plug" => {
             let name = words.text(0)?;
             disk_named(&options.config.disks.targets, name).is_some() || usb::device(name).is_some()
+        }
+        "usb-in-and-out" => {
+            let _: (usize, &str, &str) = (words.number(1)?, words.text(2)?, words.text(3)?);
+            usb::device(words.text(0)?).is_some()
         }
         "usb-unplug" => {
             let name = words.text(0)?;
@@ -469,6 +480,25 @@ fn usb_unplug(runner: &mut Runner, words: &Words) -> Result<()> {
     runner.monitor_quietly(&format!("device_del {}", usb::device_id(words.text(0)?)))
 }
 
+fn usb_in_and_out(runner: &mut Runner, words: &Words) -> Result<()> {
+    let times: usize = words.number(1)?;
+    let (is_in, is_out) = (words.text(2)?, words.text(3)?);
+    for round in 1..=times {
+        for (step, text) in [(usb_plug as fn(&mut Runner, &Words) -> Result<()>, is_in), (usb_unplug, is_out)] {
+            let before = runner.log.count(text);
+            step(runner, words)?;
+            let deadline = Instant::now() + SAID_AFTER.saturating_mul(runner.patience);
+            while runner.log.count(text) == before {
+                if runner.vm.has_exited() || Instant::now() >= deadline {
+                    return Err(format!("{round} of {times}: the log does not say {text:?} once more").into());
+                }
+                pause(20);
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::parse;
@@ -536,6 +566,9 @@ mod tests {
             "usb-plug mouse@\n",
             "usb-unplug disk@1\n",
             "usb-plug joystick\n",
+            "usb-in-and-out joystick 2 \"here\" \"gone\"\n",
+            "usb-in-and-out mouse 2 \"here\"\n",
+            "usb-in-and-out mouse often \"here\" \"gone\"\n",
             "usb-plug disk\n",
             "usb-plug\n",
             "usb-unplug target\n",

@@ -196,10 +196,15 @@ impl Recording {
         if (short(20), short(22), rate, short(34)) != (1, 2, RATE, 16) {
             return Err(format!("it has another form than {RATE} frames a second, two channels and 16 bits").into());
         }
+        Ok(Self::of(sound))
+    }
+
+    /// What is in these bytes: 48,000 frames a second, of two channels with 16 bits each.
+    pub fn of(sound: &[u8]) -> Self {
         // A frame that was cut off at the end is left out.
         let (frames, _) = sound.as_chunks::<4>();
         let frame = |&[a, b, c, d]: &[u8; 4]| [i16::from_le_bytes([a, b]), i16::from_le_bytes([c, d])];
-        Ok(Self { frames: frames.iter().map(frame).collect() })
+        Self { frames: frames.iter().map(frame).collect() }
     }
 
     /// How many whole pieces there are.

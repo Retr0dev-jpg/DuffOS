@@ -120,7 +120,7 @@ const AREAS: &[&Area] = &[
 /// text that was in the log before it says nothing about that, and the
 /// runner remarks on it.
 const ACTIONS: &[&str] =
-    &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "usb-lab", "cable", "lab", "monitor"];
+    &["key", "key-down", "key-up", "type", "line", "usb-plug", "usb-unplug", "usb-in-and-out", "usb-lab", "cable", "lab", "monitor"];
 
 /// The words of one option or step.
 #[derive(Clone)]

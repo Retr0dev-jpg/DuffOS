@@ -91,15 +91,17 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     Ok(())
 }
 
-/// The tone a step looks for.
-fn wanted(words: &Words) -> Result<Wanted> {
-    let mut wanted = Wanted::parse(words.text(0)?, words.number(1)?)?;
-    for word in &words.words[2..] {
+/// The tone a step looks for. It is in the words from this one on.
+pub(super) fn wanted(words: &Words, from: usize) -> Result<Wanted> {
+    let mut wanted = Wanted::parse(words.text(from)?, words.number(from + 1)?)?;
+    for word in words.words.iter().skip(from + 2) {
         match word.as_str() {
             "alone" => wanted.alone = true,
             "left" => wanted.side = Some(Side::Left),
             "right" => wanted.side = Some(Side::Right),
-            other => return Err(format!("host-sound takes `alone`, `left` or `right` behind the time, not {other:?}").into()),
+            other => {
+                return Err(format!("{} takes `alone`, `left` or `right` behind the time, not {other:?}", words.name).into());
+            }
         }
     }
     Ok(wanted)
@@ -110,7 +112,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
         return Err(format!("{} needs a machine whose sound is written down (option sound)", words.name).into());
     }
     match words.name.as_str() {
-        "host-sound" => wanted(words).map(drop),
+        "host-sound" => wanted(words, 0).map(drop),
         "host-silence" => silent_for(words).map(drop),
         _ => words.number::<u32>(0).map(drop),
     }
@@ -137,7 +139,7 @@ fn recording(runner: &mut Runner) -> Result<Recording> {
 }
 
 fn host_sound(runner: &mut Runner, words: &Words) -> Result<()> {
-    let wanted = wanted(words)?;
+    let wanted = wanted(words, 0)?;
     let found = recording(runner)?.find(&wanted, runner.heard.from)?;
     runner.heard.from = found.pieces.end;
     runner.say(&format!("  {}", found.describe(&wanted)));

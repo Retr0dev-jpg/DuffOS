@@ -360,6 +360,11 @@ impl SerialLog {
         }
     }
 
+    /// How often the log says this by now.
+    pub(super) fn count(&self, text: &str) -> usize {
+        self.text().matches(text).count()
+    }
+
     /// Whether what ends at this byte of the log was there before the script
     /// last did something to the machine.
     fn is_old(&self, end: usize) -> bool {

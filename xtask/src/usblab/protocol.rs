@@ -12,9 +12,8 @@
 //! in all that follow, since both ends say that they can do that.
 //!
 //! This is the end with the device: it reads a [`Request`] and writes a
-//! [`Reply`]. There are no packets here for isochronous transfers, nor for what an
-//! interrupt endpoint takes. No device of the lab has such an endpoint yet, and QEMU does
-//! not ask for what it was not told of.
+//! [`Reply`]. There are no packets here for what an interrupt endpoint takes. No device of the
+//! lab has such an endpoint yet, and QEMU does not ask for what it was not told of.
 
 use crate::Result;
 
@@ -34,6 +33,9 @@ mod kind {
     pub const SET_SETTING: u32 = 9;
     pub const GET_SETTING: u32 = 10;
     pub const SETTING: u32 = 11;
+    pub const START_STREAM: u32 = 12;
+    pub const STOP_STREAM: u32 = 13;
+    pub const STREAM: u32 = 14;
     pub const ASK_FOR_REPORTS: u32 = 15;
     pub const ASK_NO_MORE: u32 = 16;
     pub const ASKED_FOR_REPORTS: u32 = 17;
@@ -42,6 +44,7 @@ mod kind {
     pub const GONE: u32 = 24;
     pub const CONTROL: u32 = 100;
     pub const BULK: u32 = 101;
+    pub const PACKET: u32 = 102;
     pub const INTERRUPT: u32 = 103;
 }
 
@@ -58,9 +61,10 @@ const NAME_BYTES: usize = 64;
 const SUCCESS: u8 = 0;
 const CALLED_OFF: u8 = 1;
 const STALL: u8 = 4;
-/// The speed of every device of the lab: 12 Mbit/s, which is the most that
-/// keyboards and touchpads usually do.
+/// The speeds of the devices: 12 Mbit/s, which is the most that keyboards and touchpads
+/// usually do, and 480.
 const FULL_SPEED: u8 = 1;
+const HIGH_SPEED: u8 = 2;
 /// The packet with the interfaces has room for this many.
 const MOST_INTERFACES: usize = 32;
 /// The kind, the length and the number of a packet, with four and with eight
@@ -95,6 +99,15 @@ pub enum Request {
         length: usize,
         data: Vec<u8>,
     },
+    /// Packets go over this isochronous endpoint from now on. In which portions QEMU wants to
+    /// have them is of no use here.
+    StartStream(u8),
+    StopStream(u8),
+    /// One of them, for the device.
+    Packet {
+        endpoint: u8,
+        data: Vec<u8>,
+    },
     /// The request with the number of this one is not waited for any longer.
     Cancel,
     /// QEMU does not take the device.
@@ -108,8 +121,9 @@ pub enum Request {
 #[derive(Debug)]
 pub enum Reply<'a> {
     Hello,
-    /// The device was plugged in. The bytes are its device descriptor.
-    Connect(&'a [u8]),
+    /// The device was plugged in. The bytes are its device descriptor; and whether it works at
+    /// 480 Mbit/s.
+    Connect(&'a [u8], bool),
     Disconnect,
     /// The interfaces of the configuration, and their endpoints.
     Interfaces(&'a Tables),
@@ -133,6 +147,10 @@ pub enum Reply<'a> {
     Bulk(u8, usize, &'a Answer),
     /// A report, from this endpoint.
     Report(u8, &'a [u8]),
+    /// Packets can go over this isochronous endpoint, or do no longer.
+    Stream(u8),
+    /// One of them, from the device.
+    Packet(u8, &'a [u8]),
 }
 
 /// Takes the packets of QEMU apart.
@@ -188,6 +206,9 @@ fn read(kind: u32, body: &[u8]) -> Result<Request> {
         (kind::GET_SETTING, &[interface]) => Request::GetSetting(interface),
         (kind::ASK_FOR_REPORTS, &[endpoint]) => Request::AskForReports(endpoint),
         (kind::ASK_NO_MORE, &[endpoint]) => Request::AskNoMore(endpoint),
+        (kind::START_STREAM, &[endpoint, ..]) => Request::StartStream(endpoint),
+        (kind::STOP_STREAM, &[endpoint]) => Request::StopStream(endpoint),
+        (kind::PACKET, &[endpoint, _, _, _, ref data @ ..]) => Request::Packet { endpoint, data: data.to_vec() },
         (kind::CANCEL, _) => Request::Cancel,
         (kind::REJECT, _) => Request::Reject,
         (kind::GONE, _) => Request::Gone,
@@ -240,9 +261,9 @@ impl Reply<'_> {
                 body.extend(ABILITIES.to_le_bytes());
                 (kind::HELLO, body)
             }
-            Reply::Connect(device) => {
+            Reply::Connect(device, is_fast) => {
                 // Class, subclass and protocol; then maker, product and version.
-                let mut body = vec![FULL_SPEED];
+                let mut body = vec![if is_fast { HIGH_SPEED } else { FULL_SPEED }];
                 body.extend(&device[4..7]);
                 body.extend(&device[8..14]);
                 (kind::CONNECT, body)
@@ -291,12 +312,13 @@ impl Reply<'_> {
                 body.extend(data);
                 (kind::BULK, body)
             }
-            Reply::Report(endpoint, report) => {
+            Reply::Report(endpoint, data) | Reply::Packet(endpoint, data) => {
                 let mut body = vec![endpoint, SUCCESS];
-                body.extend((report.len() as u16).to_le_bytes());
-                body.extend(report);
-                (kind::INTERRUPT, body)
+                body.extend((data.len() as u16).to_le_bytes());
+                body.extend(data);
+                (if matches!(self, Reply::Report(..)) { kind::INTERRUPT } else { kind::PACKET }, body)
             }
+            Reply::Stream(endpoint) => (kind::STREAM, vec![SUCCESS, endpoint]),
         }
     }
 }

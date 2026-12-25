@@ -96,3 +96,5 @@ duffos-tls = { path = "../crates/tls" }
 # system does. The lab itself does without it: two readings of the specification
 # are to meet there.
 duffos-hid = { path = "../crates/hid" }
+# The same for what they say about their sound, and what they are told.
+duffos-audio = { path = "../crates/audio" }

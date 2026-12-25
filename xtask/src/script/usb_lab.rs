@@ -3,13 +3,14 @@
 //!
 //! ```text
 //! option usb-lab <device>       give the machine a USB controller with a device that
-//!                               the runner plays, at full speed: nkro-keyboard, with a
+//!                               the runner plays, mostly at full speed: nkro-keyboard, with a
 //!                               bit for every key and keys for the volume, but
 //!                               without the boot protocol; touchpad, one for five
 //!                               fingers and 105 by 65 mm large; echo, which no driver
 //!                               of the system wants, and which gives a program back what
-//!                               it gets; printer, one of several printers; or liar,
-//!                               which is not as it should be. It is plugged in when the machine
+//!                               it gets; printer, one of several printers; headset,
+//!                               which plays by a clock of its own; or liar, which is not
+//!                               as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
 //!                               only there from the start with the name of its lie
@@ -32,6 +33,13 @@
 //!                               (`usblab/printer.rs`). One with the same words still has
 //!                               what it had of a document. The words can also stand
 //!                               behind its name in `option usb-lab`
+//! usb-lab plug [converter] [fast | slow] [cd] [nonsense | stalls | silent]
+//!                               the same for the headset (`usblab/headset.rs`). The words
+//!                               can also stand behind its name in `option usb-lab`
+//! usb-sound <number> <Hz> <ms> [alone]  fail unless the headset has played this tone when it
+//!                               played for the so-manyth time, as `host-sound` does it.
+//!                               What it plays is over when the machine ends the stream, or
+//!                               the headset is pulled out; it says so (`played for ...`)
 //! usb-lab paper out | in        take the paper out of the printer, or put it in again
 //! usb-lab say "<text>"          the printer says a line to whoever listens
 //! usb-pages <number> ["<text>" ...]  read the document that came as the so-manyth to the
@@ -76,24 +84,28 @@
 //! say as well; `setting <n> of interface <n>`; `refused: ...` for a request it does not
 //! know; `called off: ...` for one that the machine does not wait for any more; `lights: ...`
 //! for those of the keyboard; what the touchpad is told to be; and what the printer has got
-//! (`got <n> KiB: PCL, 3 pages`) and is told to forget (`forgets <n> KiB of a document`).
+//! (`got <n> KiB: PCL, 3 pages`) and is told to forget (`forgets <n> KiB of a document`). The
+//! headset says how loud and how fast it is to play, and how that went: `played for <n> ms with
+//! <n> frames a second; it ran dry: never; it had too much: never`.
 
 use std::time::Duration;
 
 use duffos_kcore::keyboard::layout::Layout;
 
+use crate::sound::Recording;
 use crate::usblab::{Lab, Wanted};
 use crate::{Output, Result, lab_printer};
 
 use super::disk::says_all;
 use super::expect::Expected;
-use super::{Area, Runner, ScriptOptions, Words, input};
+use super::{Area, Runner, ScriptOptions, Words, input, sound};
 
 pub(super) const AREA: Area = Area {
     options: &[("usb-lab", usb_lab)],
     steps: &[
         ("usb-lab", step),
         ("usb-pages", usb_pages),
+        ("usb-sound", usb_sound),
         ("wait-usb", wait_usb),
         ("expect-usb", expect_usb),
         ("reject-usb", reject_usb),
@@ -117,8 +129,10 @@ fn usb_lab(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     let wanted = options.usb_lab.as_ref().ok_or_else(|| format!("{} needs option usb-lab", words.name))?;
-    if words.name != "usb-lab" {
-        return Ok(());
+    match words.name.as_str() {
+        "usb-lab" => {}
+        "usb-sound" => return sound::wanted(words, 1).map(drop),
+        _ => return Ok(()),
     }
     match words.words.as_slice() {
         // Which characters there are depends on the layout, and that on the
@@ -171,6 +185,14 @@ fn usb_pages(runner: &mut Runner, words: &Words) -> Result<()> {
     let document = lab_of(runner)?.document(number).ok_or_else(|| format!("the printer has got no document {number}"))?;
     let said = lab_printer::read(&document).map_err(|error| format!("document {number}: {error}"))?;
     says_all(runner, "the document", &said, &words.words[1..])
+}
+
+fn usb_sound(runner: &mut Runner, words: &Words) -> Result<()> {
+    let (number, wanted) = (words.number(0)?, sound::wanted(words, 1)?);
+    let played = lab_of(runner)?.document(number).ok_or_else(|| format!("the headset has not played for the {number}. time"))?;
+    let found = Recording::of(&played).find(&wanted, 0)?;
+    runner.say(&format!("  {}", found.describe(&wanted)));
+    Ok(())
 }
 
 fn wait_usb(runner: &mut Runner, words: &Words) -> Result<()> {

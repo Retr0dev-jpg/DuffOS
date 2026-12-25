@@ -16,6 +16,9 @@ const REPORT: u8 = 0x22;
 
 /// The class of keyboards, mice and touchpads.
 pub const CLASS_HID: u8 = 3;
+/// What an endpoint is that moves something at every turn of the bus, and never again if it is
+/// lost.
+const ISOCHRONOUS: u8 = 1;
 /// What an endpoint is that moves much, whenever there is time for it.
 pub const BULK: u8 = 2;
 /// What an endpoint is that is asked for something new every few milliseconds.
@@ -229,10 +232,15 @@ impl Tables {
                     if let Some(interface) = current
                         && tables.endpoints[index].kind == NONE
                     {
+                        // QEMU takes no device with an interval of zero. That of an
+                        // isochronous endpoint says how often two is taken by itself.
+                        let interval = match attributes & 3 {
+                            ISOCHRONOUS => 1 << (interval.clamp(1, 8) - 1),
+                            _ => interval.max(1),
+                        };
                         tables.endpoints[index] = EndpointInfo {
                             kind: attributes & 3,
-                            // QEMU takes no device with an interval of zero.
-                            interval: interval.max(1),
+                            interval,
                             interface,
                             packet: u16::from_le_bytes([low, high]) & 0x07FF,
                         };
@@ -310,6 +318,10 @@ mod tests {
         }
         assert!(Tables::of(&[0; 40], &[]).interfaces.is_empty());
         assert_eq!(Tables::of(&[&whole[..34], &[0, 0], &whole[34..]].concat(), &[]).interfaces.len(), 1);
+        // One whose turn comes every eighth time.
+        let stream = [interface(0, 0, 0, 1), endpoint(0x83, 0x11, 4, 4)].concat();
+        let stream = Tables::of(&configuration(1, 1, &stream), &[]).endpoints[19];
+        assert_eq!((stream.kind, stream.interval), (ISOCHRONOUS, 8));
         // The second interface in its other setting.
         let tables = Tables::of(&whole, &[(1, 1)]);
         let there: Vec<usize> = (0..32).filter(|&index| tables.endpoints[index].kind != NONE).collect();
