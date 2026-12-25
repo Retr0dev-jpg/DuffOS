@@ -112,6 +112,22 @@ wait-serial "shell? /> " 30
 line "cat Home/mine.txt"
 wait-serial "shell| mine" 20
 wait-serial "shell? /> " 20
+# Nor does a program with a window, which goes on by itself: Notepad finds none of the files of the user.
+line "tmp/mine.app prompt 'notepad; notepad /Home/Documents/Welcome.txt'"
+wait-aside "[  OK  ] Started Notepad (program {n}, /System/Apps/notepad.app, a program of the system that is held to permissions; " 60
+wait-aside "Started notepad (window {n:notepad})" 60
+wait-serial "faults: the prompt says: notepad: /Home/Documents/Welcome.txt: not allowed (" 60
+wait-serial "shell? /> " 30
+wait-idle
+key ctrl-o
+wait-aside "[ INFO ] Refused Notepad (program {n}): " 20
+wait-idle
+shot s5-permissions-at-once-2-notepad
+key esc
+wait-idle
+key alt-f4
+wait-serial "desktop| window {n:notepad} closed" 20
+wait-aside "desktop| focus 2" 20
 line "reg set ${answer%% =*} = none"
 wait-serial "shell? /> " 20
 line "tmp/mine.app prompt 'echo I RAN'"
