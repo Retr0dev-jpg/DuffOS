@@ -71,6 +71,9 @@ pub enum Contents {
     WindowsAndSetup,
     /// Volumes with files, as on a stick that somebody brings along (see `stick.rs`).
     Volumes(Volumes),
+    /// The mark of a volume that is locked with a password, and nothing behind it: what
+    /// there is to see of one from outside.
+    Locked,
     /// Volumes that nobody should trust.
     Strange,
     /// The same with a table that cannot be.
@@ -92,6 +95,7 @@ impl Contents {
             "linux" => Some(Contents::Linux),
             "setup" => Some(Contents::Setup),
             "windows+setup" => Some(Contents::WindowsAndSetup),
+            "locked" => Some(Contents::Locked),
             "strange" => Some(Contents::Strange),
             "strange-table" => Some(Contents::StrangeTable),
             _ => Volumes::parse(name).map(Contents::Volumes),
@@ -169,6 +173,7 @@ pub fn make(
         Contents::Setup => setup::make(file, index, mib, made_for, false, sources),
         Contents::WindowsAndSetup => setup::make(file, index, mib, made_for, true, sources),
         Contents::Volumes(volumes) => stick::make(file, index, mib, sector_bytes, volumes),
+        Contents::Locked => Ok(new_file(file, mib)?.write_all(b"DUFFLOCK\x01")?),
         Contents::Strange => stick::make_strange(file, mib),
         Contents::StrangeTable => stick::make_strange_table(file, mib),
     }

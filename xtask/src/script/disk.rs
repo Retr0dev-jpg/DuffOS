@@ -115,11 +115,13 @@
 //!                               /Letters. mbr/ in front of that gives it the partition
 //!                               table of older computers, whole/ none: there one volume
 //!                               begins with the first sector. FAT32 needs 36 MiB for
-//!                               each, or 264 with sectors of 4096 bytes. One that
-//!                               nobody should trust (strange, 80 MiB at least) has a
-//!                               volume that leads in circles and one that is larger than
-//!                               any disk; strange-table is the same with partitions
-//!                               that do not fit the disk
+//!                               each, or 264 with sectors of 4096 bytes. locked is a
+//!                               disk that begins like a volume with a password, and
+//!                               cannot be opened. One that nobody should trust
+//!                               (strange, 80 MiB at least) has a volume that leads in
+//!                               circles and one that is larger than any disk;
+//!                               strange-table is the same with partitions that do not
+//!                               fit the disk
 //!                               <bus> is one of `option disk-bus`. <sectors> is 512
 //!                               (default) or 4096, as for `option sector-size`, or
 //!                               says two: 512-on-4096 is a disk with sectors of 4096
