@@ -10,7 +10,7 @@ use duffos_lang::{Say, Speaker, say, t};
 pub use duffos_pack::system::{ENDING, Refusal, Stage, has_signature};
 use duffos_pack::PackError;
 use duffos_pack::keys::Keyring;
-use duffos_pack::system::{self as pack, Head, Updater};
+use duffos_pack::system::{self as pack, Head, Known, Updater};
 use duffos_pack::versions::KERNEL_FILE;
 
 use super::{NotEntered, enter_on, on_the_esp};
@@ -65,6 +65,19 @@ impl From<NotEntered> for NotTaken {
     }
 }
 
+/// What the update in the file at `path` says about itself, if its makers are those of
+/// DuffOS and it is a later version. [`check_file`] begins with this and goes on to the
+/// disk, which on a computer with accounts needs an administrator. This does not, so whoever
+/// is asked for him can say which version it is about.
+pub fn known(path: &str) -> Result<Known, NotTaken> {
+    let found = fs::metadata(path).map_err(|error| Refusal::System(failed(t!("{path} cannot be read: {error}"), path, error)))?;
+    if found.is_folder {
+        return Err(Refusal::File(PackError::NotAPackage(t!("it is a folder"))).into());
+    }
+    let keys = Keyring::of_the_system(env::is_test());
+    Ok(pack::known(&keys, &system::version(), found.size, |offset, into| read_whole(path, offset, into))?)
+}
+
 /// Finds out whether the update in the file at `path` can be taken here: whether its
 /// makers are those of DuffOS and it is a later version, whether this system is one that
 /// can be updated, whether there is room for it on the volume and on the partition the
@@ -73,18 +86,14 @@ impl From<NotEntered> for NotTaken {
 /// bytes were before that. Changes nothing, but that what is left of an update that was
 /// broken off goes if its room is needed.
 pub fn check_file(path: &str, progress: impl FnMut(&str, u64)) -> Result<Update, NotTaken> {
-    let found = fs::metadata(path).map_err(|error| Refusal::System(failed(t!("{path} cannot be read: {error}"), path, error)))?;
-    if found.is_folder {
-        return Err(Refusal::File(PackError::NotAPackage(t!("it is a folder"))).into());
-    }
+    let known = known(path)?;
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
-    let runs = system::version();
-    let known = pack::known(&Keyring::of_the_system(env::is_test()), &runs, found.size, read)?;
     let checked = on_the_esp(|volume| -> Result<Update, NotTaken> {
         let update = Updater::new(&mut Here).check(known)?;
         let Head { description, files, .. } = &update.head;
         let kernel_bytes = files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
-        let plan = duffos_boot::update::prepare(volume, &runs, &description.version, kernel_bytes).map_err(NotEntered::from)?;
+        let plan =
+            duffos_boot::update::prepare(volume, &system::version(), &description.version, kernel_bytes).map_err(NotEntered::from)?;
         Ok(Update { update, gives_up: plan.gives_up })
     })?;
     pack::check_files(&checked.update.head, read, progress)?;

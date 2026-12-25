@@ -32,7 +32,7 @@ use duffos_pack::{SUMS_FILE, Sha256, Sums, is_version};
 #[cfg(feature = "signatures")]
 mod file;
 #[cfg(feature = "signatures")]
-pub use file::{ENDING, NotTaken, Refusal, Stage, Update, check_file, has_signature, take_file};
+pub use file::{ENDING, NotTaken, Refusal, Stage, Update, check_file, has_signature, known, take_file};
 
 use crate::disk::{self, OpenDisk};
 use crate::{boot, files, system};

@@ -395,17 +395,18 @@ Users
 
   What belongs to everybody is not changed by one user alone: the size
   of the screen, the network and the clock, the printers, what the power
-  button does, the programs that are installed, the disks as such, the
-  folders outside of "Home", the files of the others. Settings, the
-  Installer, "Install DuffOS", the File Explorer, the Registry Editor
-  and the Command Prompt ("admin", see shell.txt) ask for an
-  administrator there, in a panel of the system that says what it is
-  for. A yes is for that one window: it holds until it is closed, and a
-  program that is opened from there asks for itself. Only a change to
-  the users is allowed one by one, unless it is an administrator who is
-  signed in. No program sees the password. Cancel changes nothing. No
-  other program can ask, and Notepad does not: to change a file of the
-  system, copy it, and bring the copy there with the File Explorer.
+  button does, the programs that are installed, the version of the
+  system, the disks as such, the folders outside of "Home", the files of
+  the others. Settings, the Installer, "Install DuffOS", the File
+  Explorer, the Registry Editor and the Command Prompt ("admin", see
+  shell.txt) ask for an administrator there, in a panel of the system
+  that says what it is for. A yes is for that one window: it holds until
+  it is closed, and a program that is opened from there asks for itself.
+  Only a change to the users is allowed one by one, unless it is an
+  administrator who is signed in. No program sees the password. Cancel
+  changes nothing. No other program can ask, and Notepad does not: to
+  change a file of the system, copy it, and bring the copy there with
+  the File Explorer.
 
   A stick, and a printer on a USB cable, can be used by whoever plugs it
   in, and nobody is asked.

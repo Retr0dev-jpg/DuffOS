@@ -19,6 +19,9 @@ In the Command Prompt
   the one that runs and reads it once more. You can go on working
   meanwhile, and if the power fails nothing has happened: do it again.
 
+  The system belongs to everybody: on a computer with users an
+  administrator is asked, once for the whole update.
+
   Only the makers of DuffOS can sign an update. An update that nobody has
   signed, or somebody else, is not taken, whatever you say. As long as they
   have no key for that, the answer is
