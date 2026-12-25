@@ -17,6 +17,7 @@ use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::bytes::u32_at;
 use crate::memory::zeros;
+use crate::progress::Progress;
 
 /// Entry value of a free cluster.
 const ENTRY_FREE: u32 = 0;
@@ -295,7 +296,7 @@ impl FatTable {
     ///
     /// Which of them count stays as it is: the copies are not on the medium
     /// yet. [`Self::count_all`] is for afterwards.
-    pub fn mirror<D: BlockDevice>(&mut self, device: &mut D) -> Result<u64, FsError> {
+    pub fn mirror<D: BlockDevice>(&mut self, device: &mut D, progress: &mut Progress<'_>) -> Result<u64, FsError> {
         self.flush(device)?;
         let base = self.read_base();
         let others: Vec<u64> =
@@ -317,6 +318,7 @@ impl FatTable {
                 }
             }
             sector += count;
+            progress.at(sector, self.sectors);
         }
         Ok(rewritten)
     }
@@ -427,19 +429,19 @@ mod tests {
             let read = active.unwrap_or(0) as usize;
             // What is still in the cache is in all of them as well.
             fat.mark_end(&mut disk, 5).unwrap();
-            assert_eq!(fat.mirror(&mut disk), Ok(2 * geometry.fat_sectors), "{active:?}");
+            assert_eq!(fat.mirror(&mut disk, &mut Progress::new(&mut |_| {})), Ok(2 * geometry.fat_sectors), "{active:?}");
             let reference = copy(&disk, read);
             assert_eq!(reference[length - 1], read as u8 + 1);
             assert_eq!(reference[20..24], (0x0FFF_FFFF | (((read as u32 + 1) << 24) & 0xF000_0000)).to_le_bytes());
             assert!((0..3).all(|number| copy(&disk, number) == reference));
-            assert_eq!(fat.mirror(&mut disk), Ok(0));
+            assert_eq!(fat.mirror(&mut disk, &mut Progress::new(&mut |_| {})), Ok(0));
 
             // Until it is said that all count, one of them is written.
             let writes = disk.writes;
             fat.mark_free(&mut disk, 5).unwrap();
             fat.flush(&mut disk).unwrap();
             assert_eq!(disk.writes - writes, if active.is_some() { 1 } else { 3 });
-            fat.mirror(&mut disk).unwrap();
+            fat.mirror(&mut disk, &mut Progress::new(&mut |_| {})).unwrap();
             fat.count_all();
             let writes = disk.writes;
             fat.mark_end(&mut disk, 9).unwrap();

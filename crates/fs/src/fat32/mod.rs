@@ -1345,8 +1345,8 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
 
     /// What it does for a volume that was not unmounted it always does. There is nothing
     /// that repairs damage.
-    fn inspect(&mut self, _repair: bool, _say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
-        let report = self.check()?;
+    fn inspect(&mut self, _repair: bool, say: &mut dyn FnMut(u32)) -> Result<Findings, FsError> {
+        let report = self.check_and_say(say)?;
         if report.damage.is_some() {
             // It may have been in order as far as anybody knew. With the mark whoever opens it
             // next looks as well; a disk that does not take it changes nothing about the news.

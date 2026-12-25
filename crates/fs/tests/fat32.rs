@@ -1238,6 +1238,27 @@ fn the_dirty_flag_follows_the_session() {
 }
 
 #[test]
+fn a_check_says_how_far_it_is() {
+    let mut volume = mount(format_small(4096));
+    for folder in 0..4 {
+        volume.create_dir(&format!("/folder {folder}")).unwrap();
+        for file in 0..10 {
+            volume.write(&format!("/folder {folder}/{file}.txt"), &[1u8; 5000], WriteMode::Replace).unwrap();
+        }
+    }
+    let mut said = Vec::new();
+    assert!(!volume.inspect(false, &mut |now| said.push(now)).unwrap().is_damaged());
+    assert!(said.is_sorted(), "{said:?}");
+    assert_eq!(said.last(), Some(&1000));
+    // Not only when a part of it is over.
+    assert!(said.iter().filter(|&&now| now < 500).count() > 20, "{said:?}");
+    // The next one begins at the beginning, whatever the volume knows by now.
+    let mut again = Vec::new();
+    volume.inspect(false, &mut |now| again.push(now)).unwrap();
+    assert_eq!(again, said);
+}
+
+#[test]
 fn a_settled_volume_can_be_switched_off() {
     let mut volume = mount(format_small(4096));
     volume.write("/a.txt", &[1u8; 5000], WriteMode::Replace).unwrap();

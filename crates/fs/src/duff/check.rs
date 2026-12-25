@@ -44,6 +44,7 @@ use crate::FsError;
 use crate::block::BlockDevice;
 use crate::memory;
 use crate::path::{self, SEPARATOR};
+use crate::progress::Progress;
 use survey::Survey;
 
 /// How many paths of one kind a report has.
@@ -84,36 +85,6 @@ impl Paths {
     fn push(&mut self, path: Option<String>) {
         self.count += 1;
         self.first.extend(path.filter(|_| self.first.len() < MOST_PATHS));
-    }
-}
-
-/// Says how far it is.
-struct Progress<'a> {
-    say: &'a mut dyn FnMut(u32),
-    /// What was said last.
-    said: u32,
-    /// What the part that is under way begins and ends with.
-    from: u32,
-    to: u32,
-}
-
-impl Progress<'_> {
-    /// Another part begins, which ends at `to` per mille of the whole.
-    fn part(&mut self, to: u32) {
-        (self.from, self.to) = (self.said, to);
-    }
-
-    fn at(&mut self, done: u32, of: u32) {
-        let now = self.from + ((self.to - self.from) as u64 * done as u64 / of.max(1) as u64) as u32;
-        if now > self.said {
-            self.said = now;
-            (self.say)(now);
-        }
-    }
-
-    fn end(&mut self) {
-        self.to = 1000;
-        self.at(1, 1);
     }
 }
 
@@ -160,7 +131,7 @@ impl<D: BlockDevice> Duff<D> {
             known.get_or_insert("superblock");
         }
 
-        let mut progress = Progress { say, said: 0, from: 0, to: 0 };
+        let mut progress = Progress::new(say);
         let end = if repair { 800 } else { 1000 };
         let all = known.is_some() || self.needs_check();
         // If something is wrong all of it is gone through once more, and that is
@@ -287,7 +258,7 @@ impl<D: BlockDevice> Duff<D> {
         progress: &mut Progress<'_>,
     ) -> Result<Survey, FsError> {
         let mut survey = Survey { damage: known, ..Survey::default() };
-        progress.part(progress.said + (end - progress.said) * 7 / 10);
+        progress.part(progress.said() + (end - progress.said()) * 7 / 10);
         self.take_stock(&mut survey, all, progress)?;
         self.divide(&mut survey)?;
         let result = self.settle_parents(&mut survey).and_then(|()| {

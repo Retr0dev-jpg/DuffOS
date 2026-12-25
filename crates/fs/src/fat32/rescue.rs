@@ -44,6 +44,7 @@ use super::{Clock, Fat32};
 use crate::FsError;
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::probe;
+use crate::progress::Progress;
 
 /// What was damaged on a volume, and was taken from the copy there is of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -160,7 +161,7 @@ impl<D: BlockDevice> Fat32<D> {
             // There may be one FAT only, or it is the second one that is
             // damaged. Then the folders have to show that everything is where
             // the copy says it is.
-            let walk = volume.walk()?;
+            let walk = volume.walk(&mut Progress::new(&mut |_| {}))?;
             if volume.device.failed || walk.report.entries() == 0 || !walk.is_beyond_doubt() {
                 return Ok(Err(volume.into_device()));
             }
@@ -205,7 +206,7 @@ impl<D: BlockDevice> Fat32<D> {
         for copy in 1..self.geometry.fat_count {
             self.read_table(Some(copy));
             // On a disk that fails nothing is put right, from another copy either.
-            let Ok(walk) = self.walk() else {
+            let Ok(walk) = self.walk(&mut Progress::new(&mut |_| {})) else {
                 break;
             };
             if walk.report.entries() < wanted || !walk.is_beyond_doubt() {
@@ -241,21 +242,21 @@ impl<D: BlockDevice> Fat32<D> {
         // The disk does not know yet which one counts. Should it not take that
         // now, it is told before the first change.
         self.flag_unsure = true;
-        self.mirror_tables().map(drop)
+        self.mirror_tables(&mut Progress::new(&mut |_| {})).map(drop)
     }
 
     /// Makes all FATs equal to the one that is read, and if that one alone
     /// counted, makes all of them count again. Returns how many sectors had to
     /// be written for it.
-    pub(super) fn mirror_tables(&mut self) -> Result<u64, FsError> {
+    pub(super) fn mirror_tables(&mut self, progress: &mut Progress<'_>) -> Result<u64, FsError> {
         if self.geometry.active_fat.is_none() {
-            return self.fat.mirror(&mut self.device);
+            return self.fat.mirror(&mut self.device, progress);
         }
         // Before anything is written to the others it has to be on the medium
         // that they do not count. An earlier attempt at it may have failed.
         self.write_state()?;
         self.device.flush()?;
-        let rewritten = self.fat.mirror(&mut self.device)?;
+        let rewritten = self.fat.mirror(&mut self.device, progress)?;
         self.device.flush()?;
         // From here on every change goes to all of them, whether the disk
         // says so yet or not: then it does not matter which is read.

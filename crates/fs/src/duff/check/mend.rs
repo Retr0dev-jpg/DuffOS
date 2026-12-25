@@ -87,14 +87,14 @@ impl<D: BlockDevice> Duff<D> {
         survey.to_extents = to_extents;
         let count = survey.things.len();
         for index in 0..count {
-            progress.at(index as u32 / 2, count as u32);
+            progress.at(index as u64 / 2, count as u64);
             let thing = survey.things[index];
             if !thing.is_folder && !survey.to_extents.contains(&thing.number) {
                 self.mend_file(survey, &mut work, thing.number)?;
             }
         }
         for index in 0..count {
-            progress.at((count + index) as u32 / 2, count as u32);
+            progress.at((count + index) as u64 / 2, count as u64);
             if survey.things[index].is_folder {
                 self.mend_folder(survey, &mut work, survey.things[index])?;
             }

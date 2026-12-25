@@ -28,6 +28,7 @@ use super::rescue::Rescue;
 use super::table::Link;
 use super::Fat32;
 use crate::FsError;
+use crate::progress::Progress;
 use crate::block::{BlockDevice, SECTOR_SIZE};
 use crate::memory::{self, push, zeros};
 
@@ -172,7 +173,22 @@ impl<D: BlockDevice> Fat32<D> {
     /// [`unmount`](crate::FileSystem::unmount) will mark it clean. Disk
     /// errors are returned as errors; damage is reported in the result.
     pub fn check(&mut self) -> Result<CheckReport, FsError> {
-        let mut walk = self.walk()?;
+        self.check_and_say(&mut |_| {})
+    }
+
+    /// Does what [`Self::check`] does, and tells `say` how far it is, in
+    /// thousandths. The folders are most of it, or the FAT is: which of them
+    /// nobody knows before it is over.
+    pub(super) fn check_and_say(&mut self, say: &mut dyn FnMut(u32)) -> Result<CheckReport, FsError> {
+        let mut progress = Progress::new(say);
+        let report = self.check_all(&mut progress)?;
+        progress.end();
+        Ok(report)
+    }
+
+    fn check_all(&mut self, progress: &mut Progress<'_>) -> Result<CheckReport, FsError> {
+        progress.part(500);
+        let mut walk = self.walk(progress)?;
         match walk.wants().map(|entries| self.use_other_table(entries)) {
             Some(Ok((other, rescue))) => {
                 walk = other;
@@ -240,7 +256,8 @@ impl<D: BlockDevice> Fat32<D> {
         // way: that is what such a volume is for. Only if it is news that the
         // others are damaged, the mark stays too, and the next check tries once
         // more.
-        report.mirrored_sectors = match self.mirror_tables() {
+        progress.part(1000);
+        report.mirrored_sectors = match self.mirror_tables(progress) {
             Err(_) if self.geometry.active_fat.is_some() => 0,
             result => result?,
         };
@@ -262,7 +279,7 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Walks through all folders, and then through the FAT. Damage is a part of
     /// the result.
-    pub(super) fn walk(&mut self) -> Result<Walk, FsError> {
+    pub(super) fn walk(&mut self, progress: &mut Progress<'_>) -> Result<Walk, FsError> {
         let mut walk = Walk {
             report: CheckReport::default(),
             owned: ClusterSet::new(self.geometry.cluster_limit())?,
@@ -272,7 +289,7 @@ impl<D: BlockDevice> Fat32<D> {
             nonsense: 0,
             lacks_something: false,
         };
-        match self.claim_tree(&mut walk.owned, &mut walk.leftovers, &mut walk.report) {
+        match self.claim_tree(&mut walk.owned, &mut walk.leftovers, &mut walk.report, progress) {
             Ok(()) => {}
             Err(FsError::Corrupt(what)) => {
                 walk.report.damage = Some(what);
@@ -280,7 +297,12 @@ impl<D: BlockDevice> Fat32<D> {
             }
             Err(error) => return Err(error),
         }
+        progress.part(750);
+        let limit = u64::from(self.geometry.cluster_limit());
         self.fat.scan(&mut self.device, |cluster, link| {
+            if cluster % 1024 == 0 {
+                progress.at(cluster.into(), limit);
+            }
             match link {
                 Link::Free => walk.free += 1,
                 Link::Next(_) | Link::End => walk.lost += u32::from(!walk.owned.contains(cluster)),
@@ -353,6 +375,7 @@ impl<D: BlockDevice> Fat32<D> {
         owned: &mut ClusterSet,
         leftovers: &mut Leftovers,
         report: &mut CheckReport,
+        progress: &mut Progress<'_>,
     ) -> Result<(), FsError> {
         let cluster_bytes = self.geometry.cluster_bytes() as u64;
         let root = self.geometry.root_cluster;
@@ -361,6 +384,7 @@ impl<D: BlockDevice> Fat32<D> {
         let mut pending = vec![root];
         // What has been found so far, by its first cluster.
         let mut seen: BTreeMap<u32, Seen> = BTreeMap::new();
+        let mut done = 0;
         while let Some(folder) = pending.pop() {
             let directory = self.load_dir(folder)?;
             memory::check_room(directory.entries.len() * MOST_KEPT_BYTES)?;
@@ -371,7 +395,11 @@ impl<D: BlockDevice> Fat32<D> {
                 leftovers.open_ends.try_reserve(1)?;
                 leftovers.open_ends.extend(directory.clusters.last());
             }
-            for entry in directory.entries.iter().filter(|entry| !entry.is_dot()) {
+            let entries = directory.entries.len() as u64;
+            for (number, entry) in directory.entries.iter().enumerate().filter(|(_, entry)| !entry.is_dot()) {
+                // By the folders that are known, each of them for as much as
+                // the others. There may be more in those to come.
+                progress.at(done * entries + number as u64, (done + 1 + pending.len() as u64) * entries);
                 let place = Place {
                     folder,
                     first_slot: entry.first_slot,
@@ -444,6 +472,7 @@ impl<D: BlockDevice> Fat32<D> {
                     push(&mut leftovers.overlong_chains, (chain[needed as usize - 1], chain[needed as usize]))?;
                 }
             }
+            done += 1;
         }
         Ok(())
     }

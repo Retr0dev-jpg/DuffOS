@@ -41,6 +41,7 @@ pub mod name;
 pub mod parts;
 pub mod path;
 pub mod probe;
+mod progress;
 pub mod report;
 pub mod upkeep;
 pub mod words;

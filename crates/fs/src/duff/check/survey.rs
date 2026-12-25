@@ -283,7 +283,7 @@ impl<D: BlockDevice> Duff<D> {
                 let blocks = (layout.data - block).min(NOTED_TOGETHER);
                 memory::check_room((blocks * NODES_IN_BLOCK) as usize * MOST_NOTED_BYTES)?;
             }
-            progress.at(block - layout.node_table, layout.node_blocks().len() as u32);
+            progress.at(u64::from(block - layout.node_table), layout.node_blocks().len() as u64);
             let nodes = layout.nodes_in(block);
             let first = nodes.start;
             // The eight of one block share a byte of the map.
