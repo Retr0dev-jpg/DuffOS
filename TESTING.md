@@ -42,38 +42,38 @@ more than half a gibibyte of memory. The one of `duffos-shell` compares
 | Crate | What its tests cover |
 |-------|----------------------|
 | `duffos-kcore` | ACPI table parsing (including damaged tables), ATA identify data, keyboard scan codes, mouse packets, PCI class names, the heap allocator (against a model, with random operations), the log ring buffer, the arithmetic of a disk that is kept in pieces; the size a screen names in its EDID (also damaged, cut-off and interlaced ones) and which of the sizes on offer is taken; the settings text read and written, with lines that say nothing; for USB: requests and descriptors (including damaged and cut-off ones), the registers, rings and structures of an xHCI controller, the reports of keyboards and mice and the repeating of held keys, the SCSI commands and the wrappers of the bulk-only transport; the rules of a drag from one window to another: nothing happens while nothing is carried, and one drag at a time; the pointer over a window and off it again; an answer that counts only while the pointer is over its window; the button let go with an answer and without; the window the drag began in, which is given the drop whatever it said; Ctrl pressed and let go on the way; Escape; the window it began in closing, and the window under the pointer closing; who may read what was let go; and the taskbar: a button that brings its window after the pointer has rested on it, a pointer that only passes, a button of several windows that shows them and a picture that brings one, a window that closes meanwhile, and the button let go on the taskbar; for the network adapters of the e1000 family: the models by their numbers, the link as the status register tells it, the address in its registers and in the EEPROM, the two ways an EEPROM is read, and the descriptors of both rings; for those of the igb family and for Realtek's the same, no model in two tables, and only those marked as tried that somebody has run; the steps of the Realtek driver against a made-up chip in 19 versions, whatever state it was left in, with no wait that has no end; an event of the USB controller and a descriptor of the network adapter that are written while the driver looks at them, read whole all the same; and a wait with an end, over when its time has passed and not before, also with a counter that is a little behind or starts again from zero, or with a computer that stood still meanwhile; which vector a device gets, by message or on a line it shares, and when a line that nobody claims is given up; what the programs in the tables of the firmware may get at, for every kind of memory, port and configuration (`acpi_reach.rs`); the capabilities of a PCI device, also a damaged list of them, and what is put into it to have it interrupt; the order of locks: two that are taken from both sides, and a circle over several; whose turn it is to show the lines of the log, and that nobody is kept busy with the lines of others; a reader of the log that goes on where it was, or was overtaken; which registers for vectors a processor has, how they are saved, and an emulator that says it has a way and does not let it be switched on; the commands, queues and answers of an NVMe disk; what a disk calls itself, made fit to be shown; hubs: what they say about themselves and their ports, and what is done about each change, with a port that never gets ready and one that reports a change for ever; what a device with several parts says, whole, wrong and cut off, and the way to a device behind hubs; which processors the tables name, and which are empty places; who holds a mutex, who waits and who is next, also with six threads at once; how far the counters of two processors are apart; how many ticks of the clock were lost; when the log goes to the disk, and how much of it; the places of a window, by the pointer and by the keys, and the keys the system key belongs to; what each kind of processor needs because it guesses, which way into the kernel that means, and what the log says about it; the scheduler (`sched/`): who runs next and on which of several processors, for tasks of five levels; who is woken and goes before the one that runs; a mutex whose holder is lent the level of whoever waits, over several of them; a turn for whoever has waited too long; and small worlds of 8 to 40 tasks in which everything happens by the throw of dice, with a look after every step whether a wake-up is lost, a level that was lent is left over, somebody stands in line for too long or a processor does nothing while somebody waits; the seven layouts of the keyboard: every character of ASCII can be typed on each, each character with a picture in the font, accents that wait for their letter, Caps Lock and AltGr, and that a keyboard on PS/2 and one on USB follow the one in use; the transfers of xHCI cut into pieces of up to 1 MiB, the packets of a stream on their way, one that comes too late and one that fails among them; the registers of the real-time clock in all their kinds, a date that is written and read back, and a clock that keeps nothing; the events of ACPI: which there are, one that is seen while the last one is still dealt with, and when one comes too often or its method never ends; the embedded controller of a laptop, against one that is made up: one that is slow, that answers now and then, that never does; how sure a measurement of the clock is; frames of memory that come in pairs; and, for the threads of programs, every order in which they begin, end, are waited for and let go of, and who has the last word about how the program ends; 63 stacks at their places, and whose is full; who waits at which address and is woken; how many rows the pictures of the windows need, for all numbers up to 36 on five sizes of the screen; free addresses for the large pieces of the memory of the kernel, by chance against a model, with a piece that comes back before its end and one that finds no place; when a program has to go because there is no more memory, and which; the keys that are for the whole computer and not for a program, one that never says that it was let go among them |
-| `duffos-audio` | (for sound in the kernel and in the SDK) what is heard of a program that writes little at a time, stops, goes on, throws away what waits, ends or is always a little too slow, and that nothing of it clicks, also with whatever a program can do by the throw of dice; how far a device is that goes around in its buffer, looked at late, by a wrong clock and on a computer that stands still again and again, and one that says what cannot be; where a sound goes when something is plugged in; the sum of up to 32 streams against the one in floating point, levels that change without a click, every sample in five kinds of numbers, how far each pair of rates is from the exact result, tones; the tables in the source, which are made again with a sine and a logarithm; the way of a sound through a codec of Intel HD Audio, on dumps of codecs (`tests/dumps`): a small model of a codec does what it is told, and is asked what is heard where, and how loud. Six of the dumps are those of QEMU, taken from its program file. Seven are made up, and say so in their first line; none is that of a real codec. Then 21,000 of these dumps with wrong bits in them, and codecs made up by chance; a device that is chosen, and found again by the name that was kept of it |
+| `duffos-audio` | (for sound in the kernel and in the SDK) what is heard of a program that writes little at a time, stops, goes on, throws away what waits, ends or is always a little too slow, and that nothing of it clicks, also with whatever a program can do by the throw of dice; how far a device is that goes around in its buffer, looked at late, by a wrong clock and on a computer that stands still again and again, and one that says what cannot be; where a sound goes when something is plugged in; the sum of up to 32 streams against the one in floating point, levels that change without a click, every sample in five kinds of numbers, how far each pair of rates is from the exact result, tones; the tables in the source, which are made again with a sine and a logarithm; the way of a sound through a codec of Intel HD Audio, on dumps of codecs (`tests/dumps`): a small model of a codec does what it is told, and is asked what is heard where, and how loud. Six of the dumps are those of QEMU, taken from its program file. Seven are made up, and say so in their first line; none is that of a real codec. Then 21,000 of these dumps with wrong bits in them, and codecs made up by chance; a device that is chosen, and found again by the name that was kept of it; what a USB device says of its sound, that of QEMU and three made-up ones, by either version of the specification, damaged and in circles too, and its volumes in decibels; packets cut for a device that goes by the bus and for one with a clock of its own, an hour long, with whatever it says about its speed, and that what was in them is what was to be heard |
 | `duffos-media` | (for Player) WAV, FLAC, MP3 and Ogg Vorbis are heard as `ffmpeg` hears them, with jumps, in 40 files of each sort that are made anew in every run (1000 with `--ignored`); files and streams made by chance with everything the formats allow; what a file says about its title and its length; damaged files: cut off at every length, with wrong bytes, with checksums that are right again; frames of noise: nothing ends the program, and nothing goes on without an end |
 | `duffos-player` | what Player does behind its window, with songs whose numbers say which they are, and a sound that writes down what it hears: one song after the other without a frame too many or too few, another place at once, a file with another rate, one that breaks off and one that goes on for ages; the list from its beginning to its end and round again, one song again and again, what cannot be played passed over, once and not for ever, the same file twice, another list while a song is heard; and that what was called off is no mistake |
-| `duffos-guard` | the panel in which the system asks and what waits for it: one question after the other, a lock before all of them, an answer that is taken once and judged, a shutdown in the middle, who has gone meanwhile, and that a wait after wrong passwords goes on when the question comes back; and what the kernel asks for users: the verdict about 74 paths for seven programs, with accounts, without and with nobody signed in; other spellings of a protected file on a real FAT32 volume (short names, `..`, upper and lower case); 6000 paths by chance against the rules that held before there were users; the list of users cut and damaged at every byte; users who come and go, with the power cut after every step and every sector; the panel that asks, in every size and both palettes, by keys and by mouse, with events by chance: nothing is answered that was not asked. `DUFFOS_PICTURES=<folder> cargo test -p duffos-guard --test panel` writes every question as a picture |
+| `duffos-guard` | the panel in which the system asks and what waits for it: one question after the other, a lock before all of them, an answer that is taken once and judged, a shutdown in the middle, who has gone meanwhile, and that a wait after wrong passwords goes on when the question comes back; and what the kernel asks for users: the verdict about 74 paths for seven programs, with accounts, without and with nobody signed in; other spellings of a protected file on a real FAT32 volume (short names, `..`, upper and lower case); 6000 paths by chance against the rules that held before there were users; the list of users cut and damaged at every byte; users who come and go, with the power cut after every step and every sector; the panel that asks, in every size and both palettes, by keys and by mouse, with events by chance: nothing is answered that was not asked. `DUFFOS_PICTURES=<folder> cargo test -p duffos-guard --test panel` writes every question as a picture; what a program may do in the name of an administrator, and until when |
 | `duffos-aml` | the programs that a firmware brings in its ACPI tables: every kind of statement and value, what Windows forgives and therefore every table relies on, the questions about devices, the way of an interrupt line, a battery and a lid; the tables of QEMU and those of a laptop that was made up (`tests/acpi`), damaged at every byte: an answer or an error, soon, and never a loop without an end; and 733 questions with the answers of ACPICA, the interpreter other systems use (`tests/oracle.rs`). What the kernel keeps the tables from is with `duffos-kcore`; and when a battery is believed, warned about and the end: two readings that agree, one that says that it is not being emptied without the plug, one that gives nothing of use |
 | `duffos-power` | what the kernel says of the batteries, the plug, the temperatures and the brightness, as the bytes that cross the border and back, whatever they are; the words for it that the taskbar, Settings and the prompt share: how full, how long, how much of what it held when it was new; and how long a battery lasts, which is not said in the first minute after a change |
 | `duffos-hid` | (for the drivers of USB, for the devices of the USB lab, and for Bluetooth to come) what a keyboard, a mouse, a tablet, a pen, a touch screen and a touchpad say about their reports, and what is made of the reports: keys that go down and up again, in a list or with a bit for each, the largest numbers a list can hold, buttons and movements of every width, fingers that come and go, a hand that rests on the screen; every descriptor cut off at every length, 100,000 damaged ones and 100,000 devices that make no sense, each with reports by chance: nothing stays pressed when everything is let go, and nothing is read outside of a report; the keys for the brightness and for the volume |
-| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes; the same with sectors of 512 to 4096 bytes; a power cut at every moment of a long session (`tests/cut/`), against a model of what must be there: on a disk that does what it is told in that order, and on one that carries its writes out in any order until it is told to empty its cache, where the volume then says that it was being changed. Two of these tests are about the tests: a flush that is forgotten and a write that comes too late, both made on purpose, have to be noticed. When a volume is written out and marked as clean, and when it is nearly full; partition tables written, with the bytes `sgdisk` writes, on disks that are divided already, that have grown, and cut off half way; FAT32 file systems made in many sizes (`tests/format.rs`), used by both implementations, and cut off half way; the old partition tables (MBR); the marks by which volumes of other systems are known; which sectors of a disk belong to somebody; volumes and partition tables of which a first copy is damaged (`tests/cut/rescue.rs`): eighteen kinds of damage and thousands of volumes damaged at random, all of which come back as they were; the power cut at every moment of the repair, a disk that fails meanwhile, on which nothing is written; and those that have to be refused; every reason the file system can give, marked for its translation; the layer between the units of 512 bytes the system counts in and a disk with larger sectors: requests of every length at every place, a piece of a sector that is changed and leaves the rest alone, tables that were made for the other size; the report of a panic: the file made in one piece, written past the file system, read at the next start, the last two kept; whole or not at all with the power cut at every moment, and nothing written where a sector does not say that it belongs to it. **DuffFS** (`src/duff/tests*`, `tests/duff*`): the examples of its description, whose numbers come from a program that is not the driver; random operations beside a model, with every single request failing once, full volumes, 12,000 files in a folder; the power cut after every write and every flush of a session, with what was not flushed kept, lost or in part, on the same volume again and again; each rule of the journal left out on purpose, which a test has to notice; damage of every kind of block and of all pairs of them, blocks that two files have, circles, names that are there twice, at random too: a repair makes a volume of it that a second reader finds in order, and everything that was not hit is there unchanged; a repair that is cut off comes to the same end the second time; a check without a repair writes not one byte. The second reader is a crate of its own (`tests/duff_reader`), made from [docs/DUFFFS.md](docs/DUFFFS.md) by somebody who had not seen the driver. It looks at every volume of these tests and of its own (`tests/duff_second`): long sessions, what a power cut leaves, and 10,000 damaged volumes, about which the two have to say the same. A thing with another name, which neither disk may lose, and which takes the place of another one whole; and memory that is not there, which is an error and no end |
-| `duffos-shell` | the language: `tests/language.txt`, 322 scripts with what they write and the number they end with, held against `dash` where that is installed; 40,000 random texts; things that stand 10,000 deep in one another, and the stack of a program as the limit; loops without an end, ended after so many looks at the keyboard; 31 scripts that want all the memory, held against what is really in use; a disk that is full. The commands for files and text: `tests/tools.txt`, 517 scripts, held against the programs of GNU where they are installed; calls thrown with dice, whose files afterwards have to be those of GNU too; a copy that runs out of room or is stopped at every write, which leaves the old file whole; files of 6 MB with 8 MiB for the program, which the commands either get along with or refuse, and never fail in the middle of; the script of the scenario `a9-shell-commands`. The table of the commands (no name twice, each found by its name and by no other), the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input; the five commands of the network that the prompt has itself against a made-up network (`tests/network.rs`): every state the network can be in, `ipconfig` with an address from DHCP and by hand, renewing and giving back, `ping` with its count, its sums, Ctrl+C and a network that goes away under it, `nslookup`, `arp`, `netstat`; and all of it in Italian, with the file of the language as it is in the repository (`tests/italian.rs`): the same commands in the list of `help`, no line of it wider than the smallest window, a mistake of every kind, the answers that are a yes, and what a script reads, which stays as it was. The command `power`, on computers with a battery, with two, and with none |
+| `duffos-fs` | GPT parsing, FAT32 name handling, the FAT cache; the driver against an independent implementation (`fatfs`) and an independent consistency checker: random operations (renaming and moving among them), a full volume, power loss after every single write, also of a rename, a disk request failing at every single point, 4000 damaged volumes; the same with sectors of 512 to 4096 bytes; a power cut at every moment of a long session (`tests/cut/`), against a model of what must be there: on a disk that does what it is told in that order, and on one that carries its writes out in any order until it is told to empty its cache, where the volume then says that it was being changed. Two of these tests are about the tests: a flush that is forgotten and a write that comes too late, both made on purpose, have to be noticed. When a volume is written out and marked as clean, and when it is nearly full; partition tables written, with the bytes `sgdisk` writes, on disks that are divided already, that have grown, and cut off half way; FAT32 file systems made in many sizes (`tests/format.rs`), used by both implementations, and cut off half way; the old partition tables (MBR); the marks by which volumes of other systems are known; which sectors of a disk belong to somebody; volumes and partition tables of which a first copy is damaged (`tests/cut/rescue.rs`): eighteen kinds of damage and thousands of volumes damaged at random, all of which come back as they were; the power cut at every moment of the repair, a disk that fails meanwhile, on which nothing is written; and those that have to be refused; every reason the file system can give, marked for its translation; the layer between the units of 512 bytes the system counts in and a disk with larger sectors: requests of every length at every place, a piece of a sector that is changed and leaves the rest alone, tables that were made for the other size; the report of a panic: the file made in one piece, written past the file system, read at the next start, the last two kept; whole or not at all with the power cut at every moment, and nothing written where a sector does not say that it belongs to it. **DuffFS** (`src/duff/tests*`, `tests/duff*`): the examples of its description, whose numbers come from a program that is not the driver; random operations beside a model, with every single request failing once, full volumes, 12,000 files in a folder; the power cut after every write and every flush of a session, with what was not flushed kept, lost or in part, on the same volume again and again; each rule of the journal left out on purpose, which a test has to notice; damage of every kind of block and of all pairs of them, blocks that two files have, circles, names that are there twice, at random too: a repair makes a volume of it that a second reader finds in order, and everything that was not hit is there unchanged; a repair that is cut off comes to the same end the second time; a check without a repair writes not one byte. The second reader is a crate of its own (`tests/duff_reader`), made from [docs/DUFFFS.md](docs/DUFFFS.md) by somebody who had not seen the driver. It looks at every volume of these tests and of its own (`tests/duff_second`): long sessions, what a power cut leaves, and 10,000 damaged volumes, about which the two have to say the same. A thing with another name, which neither disk may lose, and which takes the place of another one whole; and memory that is not there, which is an error and no end; what is on a disk whatever its table is, or without one, with partitions that lie over each other or behind its end and a volume that says it is larger than any disk; the names the volumes get, of which no two are the same and none leads out of its folder; and every request for memory that a disk decides about refused in turn (`tests/duff_refused.rs`), for 27 operations, for mounting, formatting and repairing: what had no memory has not happened, and the volume is in order; which volume a path is on; and that a check says how far it is, on FAT32 as on DuffFS |
+| `duffos-shell` | the language: `tests/language.txt`, 322 scripts with what they write and the number they end with, held against `dash` where that is installed; 40,000 random texts; things that stand 10,000 deep in one another, and the stack of a program as the limit; loops without an end, ended after so many looks at the keyboard; 31 scripts that want all the memory, held against what is really in use; a disk that is full. The commands for files and text: `tests/tools.txt`, 517 scripts, held against the programs of GNU where they are installed; calls thrown with dice, whose files afterwards have to be those of GNU too; a copy that runs out of room or is stopped at every write, which leaves the old file whole; files of 6 MB with 8 MiB for the program, which the commands either get along with or refuse, and never fail in the middle of; the script of the scenario `a9-shell-commands`. The table of the commands (no name twice, each found by its name and by no other), the line editor, the scroll-back buffer with its selection and with a window that changes its size, every command on a real FAT32 volume in memory, odd input; the five commands of the network that the prompt has itself against a made-up network (`tests/network.rs`): every state the network can be in, `ipconfig` with an address from DHCP and by hand, renewing and giving back, `ping` with its count, its sums, Ctrl+C and a network that goes away under it, `nslookup`, `arp`, `netstat`; and all of it in Italian, with the file of the language as it is in the repository (`tests/italian.rs`): the same commands in the list of `help`, no line of it wider than the smallest window, a mistake of every kind, the answers that are a yes, and what a script reads, which stays as it was. The command `power`, on computers with a battery, with two, and with none; the commands that open, close, check and list volumes, and those that move things from one to the other; taking a program off that another one needs; what `reboot` asks of the next start, each word of it, and that nothing is restarted where that is refused |
 | `duffos-bootui` | the list of the choices of a start on a console made of letters: what the keys do, the first of which ends the countdown; the thirty seconds; 80 columns, where the explanations stand below the list, and more; English and Italian, with every language that has such a file built in; F8 among other keys, also when it comes late; the rows and the sentences that the boot manager has besides |
 | `duffos-text` | the document behind Notepad and every text field: typing, deleting, the caret by characters, words, lines and pages, selecting, cutting and pasting, undo and redo, finding, tabs, both kinds of line ends |
-| `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again; several things chosen at once, as the list and the desktop both do it: one alone, one more or one less, a run from the last one, the mark moved without choosing, all and none, what stays chosen when the things change, and the words for it; the words for several things: how they are named in a question, what was deleted, copied and pasted, with one, two and many; the Recycle Bin as a place with a name of its own, the name of a thing that comes back beside a namesake, and the words about the bin; what is said of a shortcut that was put on the desktop, under its own name or under another, and of one that could not be made; what letting go of given paths over a given folder would do, a move, a copy or nothing, held against what pasting makes of the same paths, and the words for what was let go; which files are archives, the name of the folder an archive is unpacked into, and the name of a new one; the next file of a kind in a folder, for Pictures |
+| `duffos-explorer` | on a real FAT32 volume in memory: what a window shows of a folder, the three orders, searching, the selection and the way back while folders change or vanish; sizes, dates and kinds in words; names that can and cannot be used, names for new things and for copies; copying, moving and removing whole folders, a folder that cannot go into itself, a copy that is called off half way and taken away again; several things chosen at once, as the list and the desktop both do it: one alone, one more or one less, a run from the last one, the mark moved without choosing, all and none, what stays chosen when the things change, and the words for it; the words for several things: how they are named in a question, what was deleted, copied and pasted, with one, two and many; the Recycle Bin as a place with a name of its own, the name of a thing that comes back beside a namesake, and the words about the bin; what is said of a shortcut that was put on the desktop, under its own name or under another, and of one that could not be made; what letting go of given paths over a given folder would do, a move, a copy or nothing, held against what pasting makes of the same paths, and the words for what was let go; which files are archives, the name of the folder an archive is unpacked into, and the name of a new one; the next file of a kind in a folder, for Pictures; moving and copying between two volumes, cut off, called off and with the second one full, where everything is still in its place; what is dragged to another volume, without a key, with Ctrl and with Shift; a list that brings its own order, as that of the disks does; and where the cards of the disks stand (`src/cards.rs`): in two groups with their headings, in one column where there is little room, which one is under a point, how the arrow keys reach every one of them, and how far they are scrolled |
 | `duffos-archive` | 23 archives that other programs have made (`tests/samples`), three of which mean harm, cut at every place and with every bit turned round: an error or the right bytes; trees of files packed by `zip`, `tar`, `jar` and Python and unpacked here, and the other way round; names that lead elsewhere, lengths that lie, an archive that would unpack to far more than it says; whatever the names are, every file lands in the folder on a FAT32 volume and none on another. What the program Archive does with one on a volume (`src/volume`, `tests/volume.rs`): unpacking all of it or some, with each answer to a name that is taken; making one and adding to one; no room, a disk that is gone, *Cancel* at every step: the archive that was there is whole, and nothing half done is left; names of 255 characters, `/System` under its short name |
 | `duffos-picture` | 77 small pictures of every kind the four formats have (`tests/samples`), compared pixel by pixel; each cut at every place and with 2000 wrong bits; pictures by chance against Pillow, ImageMagick and ffmpeg; that reading takes no more memory and stack than it promises, and a computer that has less and less of it; a size that lies; reading in pieces, for a window that wants to be looked after meanwhile; when each picture of a GIF is to be seen, and that making them leaves half of a processor free |
 | `duffos-calc` | each operation to the last of its fifty digits against Python, angles against `bc`, whole terms by chance against Python, also in the four bases of whole numbers; the same 319 terms with their results in a file (`tests/results.txt`) for a computer without the two; any text at all, which gives a result or an error; and what each key of the Calculator does, in every mode, with the memory, the terms before and what one mode takes over from another (`src/pad`) |
-| `duffos-desk` | what the desktop is made of: the text of a shortcut read, written and read back, with lines that end either way and words of a later version passed over, and every text that is none refused with what is wrong with it; the cells of the grid for the sizes of screen there are, a point to its cell and back, the first and the nearest free cell, a step with an arrow key; where several icons that are dragged or stepped together come to stand, the ones that are in the way and the edge of the screen included; which icon keeps which cell: places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell; the seven icons of a new desktop; on a real FAT32 volume in memory, a shortcut put into a folder under its name or, where that is taken, under the next free one, the shortcuts of a folder read with the texts that are none passed over, the shortcuts to one program taken out of a folder and the others left, and which of the seven a desktop lacks, by where its shortcuts lead and not by their names, with those put back and the folder made if it is gone; the Recycle Bin, on such a volume too: a record written and read back, and every text that is none; what never goes to the bin; a file and a folder put in, two things of one name, a number that is not given twice; a thing brought back to where it was, to a folder that is gone, and beside a namesake; removed for good; the bin emptied, and emptied half; the three rules of tidying; a delete, a bringing back and a removing cut off after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room; notifications: which are on the screen and for how long, which one makes room, what a problem does that nobody has answered, how many are missed, the last fifty, five at once from one program and no more |
+| `duffos-desk` | what the desktop is made of: the text of a shortcut read, written and read back, with lines that end either way and words of a later version passed over, and every text that is none refused with what is wrong with it; the cells of the grid for the sizes of screen there are, a point to its cell and back, the first and the nearest free cell, a step with an arrow key; where several icons that are dragged or stepped together come to stand, the ones that are in the way and the edge of the screen included; which icon keeps which cell: places kept, a place whose icon is gone, a smaller screen that forgets none, more icons than cells, never two icons in one cell; the seven icons of a new desktop; on a real FAT32 volume in memory, a shortcut put into a folder under its name or, where that is taken, under the next free one, the shortcuts of a folder read with the texts that are none passed over, the shortcuts to one program taken out of a folder and the others left, and which of the seven a desktop lacks, by where its shortcuts lead and not by their names, with those put back and the folder made if it is gone; the Recycle Bin, on such a volume too: a record written and read back, and every text that is none; what never goes to the bin, and nothing from another volume; a file and a folder put in, two things of one name, a number that is not given twice; a thing brought back to where it was, to a folder that is gone, and beside a namesake; removed for good; the bin emptied, and emptied half; the three rules of tidying; a delete, a bringing back and a removing cut off after every single write, each leaving the thing in one place, listed or gone; two programs that delete at one moment; a bin that is tidied under a delete; a volume without room; notifications: which are on the screen and for how long, which one makes room, what a problem does that nobody has answered, how many are missed, the last fifty, five at once from one program and no more |
 | `duffos-net` | addresses read as people write them and written back, masks and networks, the names of computers, an address by hand that has to make sense with its mask and its gateway; dates: every day of four centuries to seconds and back, dates there are not, zones in writing and the zone a clock stands for; the SNTP packet: the question, an answer read, the count that begins again in 2036, and what is no answer; HTTP as far as `curl` goes: addresses taken apart, the request, the head of an answer also in pieces, a body with a length, until the connection closes and in chunks, and chunks that cannot be read; amounts, spans of time and counts in words; how the network stands as the numbers that cross the border, and the line of the sign on the taskbar, also for an adapter for Wi-Fi |
 | `duffos-fetch` | fetching from the web against a made-up network: a thing that comes whole however it is cut up; a server that sends on to another address, in a ring, and from an encrypted one to one that is not; an answer that is cut anywhere, damaged, without an end or longer than allowed; a server that is given up when it falls silent; a file that has its name only when it is whole, one that is gone on with, one that has changed on the server or in the folder since; a connection to a slow machine, which gets everything in its order, or is told that nobody waits any more (for printers); the command `curl` with every word it knows |
-| `duffos-tls` | connections between the client of DuffOS and a server with the cryptography of others (`rustls-rustcrypto`), in memory: every cipher, every curve and every kind of key in TLS 1.3 and 1.2; a line that is cut anywhere, noise on it, a message without an end; 20 kinds of certificates (`tests/certificates`, made by `make.sh` there), each good one believed and each bad one refused in words that say what is wrong; a server that has signed for itself, believed once it was added, and for nobody but itself; a clock that cannot be right; what the ready-made piece between the two projects lets through and ours does not; that a connection fits into the stack of a program. By hand, against OpenSSL: every cipher, curve and key, old versions refused, new keys on the way |
+| `duffos-tls` | connections between the client of DuffOS and a server with the cryptography of others (`rustls-rustcrypto`), in memory: every cipher, every curve and every kind of key in TLS 1.3 and 1.2; a line that is cut anywhere, noise on it, a message without an end; 20 kinds of certificates (`tests/certificates`, made by `make.sh` there), each good one believed and each bad one refused in words that say what is wrong; a server that has signed for itself, believed once it was added, and for nobody but itself; a clock that cannot be right; what the ready-made piece between the two projects lets through and ours does not; that a connection fits into the stack of a program. By hand, against OpenSSL: every cipher, curve and key, old versions refused, new keys on the way; and what is said when the library is missing. All of them go over the table of functions that the library `tls` has for the programs |
 | `duffos-random` | the cipher against the published values of ChaCha20 (RFC 8439); no answer and no key that comes twice; when enough was collected and what each source is worth, a generator that says the same again among them; the moments of events, which tell nothing if they repeat or follow a pattern; numbers below a limit, each as likely as the others |
 | `duffos-lang` | the files of a language read line by line, where a wrong line costs only itself; a text found among many; values in the places the translation gives them, and one that is not read as a text; one word with two meanings; dates, days and numbers as English and as Italian writes them; the texts a source marks, found with their lines, and what only looks like a mark; what a new language has to fill in; which files a language is read from; a text looked up in a file that is built in |
 | `duffos-abi` | the numbers of the system calls and the error codes, each with its own number and words; the layout of every structure that crosses the border between a program and the kernel, and each of them as bytes; the promise that a program goes on running (`tests/frozen.rs`): everything the contract holds against the text file of each version, `tests/contract-<version>.txt`, which is never edited; no number with two meanings; nothing defined that is in no table; and, read in the source of the kernel, every released call answered in the file of its group |
-| `duffos-boot` | what decides about a start: the way a firmware describes the disk it started from, for SATA, NVMe and USB, behind hubs too, and descriptions that are damaged; which of several volumes is the root, for every way they can be told apart or not; the options, in both places they can stand; Secure Boot; the list of systems of the firmware, which of its variables a program may use and what it may write into them; what of the memory of a firmware is code and what is data, by the tables it hands over, also by those that fit nowhere; and, for the boot manager: the record of the last starts, which version is started next and when somebody is asked, when a start counts as good, what it does with a disk that cannot be written and a kernel that is gone, and the life of an installed system on a real EFI partition: updated, broken in turn, with the power cut at every moment (`tests/life.rs`); what a person can want of a start, read without a heap from the options and from the file, whatever program has written it; the disk a start came from found among the disks, also on larger sectors and on a stick that has the image of a CD; an update entered into the record and called off, the room it needs, what of it goes when; a version that no older one can follow, because it has the volume; which version has failed, kept until another one is tried; and a boot manager that is renewed, and the copy that every firmware falls back to, which waits for it |
-| `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file; programs of every version of the contract the system keeps, and one of a later version told as that, whatever it is made of; the programs of 0.6.0 in `tests/frozen`; where a program goes, its stack and its memory, never over each other and never across what one table of pages reaches; the addresses in its data put right, and every list of them refused that would have something written outside |
-| `duffos-print` | (for the programs that print, and for the one that sends to a printer) a text laid out on pages: nothing of it is lost, a long line goes on below, a page that is drawn in strips is the one that is drawn whole, and the name above leaves room for the number; a page in each of the languages of printers (PWG, URF, PostScript, PCL) and as PDF, read back dot by dot, by the tests themselves and by CUPS, poppler, PDFium, pypdf and ImageMagick; the messages for a printer on the network, with those printed in RFC 8010; printers that forget, that count from nothing, that name things their way; damaged answers at every length and every place; the address of a printer as people type it; and sending to one, against a printer that is played: one without paper, one that is busy, one that hangs up, one that answers before it has everything, copies and both sides for one that cannot do them, the back of a sheet turned, and a document that is given up, of which no job is left |
+| `duffos-boot` | what decides about a start: the way a firmware describes the disk it started from, for SATA, NVMe and USB, behind hubs too, and descriptions that are damaged; which of several volumes is the root, for every way they can be told apart or not; the options, in both places they can stand; Secure Boot; the list of systems of the firmware, which of its variables a program may use and what it may write into them; what of the memory of a firmware is code and what is data, by the tables it hands over, also by those that fit nowhere; and, for the boot manager: the record of the last starts, which version is started next and when somebody is asked, when a start counts as good, what it does with a disk that cannot be written and a kernel that is gone, and the life of an installed system on a real EFI partition: updated, broken in turn, with the power cut at every moment (`tests/life.rs`); what a person can want of a start, read without a heap from the options and from the file, whatever program has written it; the disk a start came from found among the disks, also on larger sectors and on a stick that has the image of a CD; an update entered into the record and called off, the room it needs, what of it goes when; a version that no older one can follow, because it has the volume; which version has failed, kept until another one is tried; and a boot manager that is renewed, and the copy that every firmware falls back to, which waits for it; the signature of a program of the firmware, whose it is, and a certificate, damaged at every place; the settings a start has to know, in the file and in the registry; an update beside what is there, on a partition with little room, its boot manager with it or, if the firmware would refuse that, without; and what a system asks of its next start (`src/next.rs`): who would do it and who cannot, with a reason for each; the file for it, blank without a wish, damaged, and with words nobody knows; the one bit of the firmware's variable that is ours, and that no other is changed; a wish that cannot be taken out of the record, which is not done, and one beside a new version, which it goes before |
+| `duffos-exe` | a well-formed executable; every way a header or a part can be wrong (parts that overlap, lie outside the memory of a program, are writable and executable at once); a file cut at every length; the note that makes a file a DuffOS program, laid out the way the loader reads it, and read by parts without loading the file; programs of every version of the contract the system keeps, and one of a later version told as that, whatever it is made of; the programs of 0.6.0 in `tests/frozen`; where a program goes, its stack and its memory, never over each other and never across what one table of pages reaches; the addresses in its data put right, and every list of them refused that would have something written outside; which parts are the same in every run of a program, and that two files count as the same only if every byte is; what makes a file a library, with its table where nobody can write |
+| `duffos-print` | (for the programs that print, and for the one that sends to a printer) a text laid out on pages: nothing of it is lost, a long line goes on below, a page that is drawn in strips is the one that is drawn whole, and the name above leaves room for the number; a page in each of the languages of printers (PWG, URF, PostScript, PCL) and as PDF, read back dot by dot, by the tests themselves and by CUPS, poppler, PDFium, pypdf and ImageMagick; the messages for a printer on the network, with those printed in RFC 8010; printers that forget, that count from nothing, that name things their way; damaged answers at every length and every place; the address of a printer as people type it; and sending to one, against a printer that is played: one without paper, one that is busy, one that hangs up, one that answers before it has everything, copies and both sides for one that cannot do them, the back of a sheet turned, and a document that is given up, of which no job is left; a printer behind a USB cable: the ways into it, what it says of itself, one that is slow, has no paper, never answers or always complains, one whose document is cut off and has to be forgotten, and IPP over the cable, on one line and on two |
 | `duffos-gfx` | what a window and its program tell each other: every event to the six numbers that cross the border and back, the items of a menu to bytes and back, and what is cut short or stands for nothing refused; the pictures: every one has a name and shows something at every size; a drawing read from its description, and one that is none refused with the place of the trouble; the grid of characters of a window; events, keys, icons, menus and pointers with the numbers they had in 0.6.0 (`tests/frozen.rs`); the two themes: the light one with the 29 colours there always were, whatever is written on something with the contrast it needs to be read, in both themes and with each accent, and everything that is drawn following the palette and coming back (`tests/palette.rs`); the characters that are built in, those drawn by hand, a font file read, asked for once, and refused where it is not whole; the parts windows are built from: buttons, the handle of a scroll bar, a ring to choose one of several things by, a field, and one that shows a dot for each character, out of which nothing can be copied and whose letters are wiped; what waits in a window (`inbox.rs`): what a full queue loses and what it never does, the room for the values that threads put there, Ctrl+C, and the order over several windows; a picture made larger and smaller, held against one that is worked out slowly, and how it lies in its part of a window; a slider, by the mouse, by the keys, for much and for nothing |
-| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system, the look, the language, the places of windows, the notifications, the processors, the mouse, the layouts of the keyboard, what the power button and the lid do and how loud everything is among them, read from their keys, group by group: each key by its name, what a value does, the value written back, and what the log says about a wrong one; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; what each user has for himself, and that it goes before what the computer says; the printers, of which half a one is none; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back; how many processors are to be used, found in the text of the file before there is a disk |
-| `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program, a program made for a newer DuffOS); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program; that a program was linked to go anywhere; the list of the sums of the boot files; the programs, texts and fonts of a version that change places with those of another, there and back, on a volume in memory, with every single step that fails, and a folder of which nobody can say whose it is, which stays |
-| `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it; what a processor can do, by its own answers and by what the system has switched on; the functions for memory that a program with floating-point numbers brings itself, held against others; a notification as the bytes that cross the border; how far a sound is, and the list of what plays; the locks, the conditions, the values that are made once and the channels between threads, on the threads of the build machine |
-| `duffos-secrets` | (the passwords of the users; the key area and the recovery key wait for the encrypted disk) the examples of the standards for Argon2id and XChaCha20-Poly1305; a key area that another program has made by the description of it; every bit of such an area turned round, its writing cut off 5000 times, each time with a copy left that opens the disk; every wrong sign and every swap of neighbours in a recovery key; that the memory a password was worked through is empty afterwards. The computer that builds has instructions for ciphers and its tests use them, so these are run a second time with the forms the kernel gets, and compiled for the kernel and for programs (`tests/targets.rs`) |
-| `duffos-setup` | (for *Install DuffOS* and for the build tool) installing, on disks that are divided the way Windows, Linux and an earlier DuffOS divide them, with sectors of 512 and 4096 bytes: what is seen of a disk, what would be done in words, and that exactly that is done and nothing else is written; the power cut, or the disk failing, after every single write: the other systems start as before, and DuffOS is there as a whole or not at all; replacing an older version and putting back boot files that are gone; tables with something odd about them, which are left alone; the ways there are for each disk, and the sentence for each there is not; the choices, their limits, and the picture of the disk before and after; versions whose programs change places on real volumes of both file systems, with the power cut at every write, on a disk that writes in any order, and on a volume that is full |
-| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, with every option and step there once and described at the top of its file; a volume in a file made, filled, read, checked and repaired, with both file systems; what QEMU wrote down of all that a disk was told, and the volume at every cut of it, with a flush that was left out on purpose, which has to be noticed; a disk that is set up the way an installation does it; `{n}`, `{n:<name>}` and `{more}` in the texts that are looked for; listening to what a machine has played (`sound.rs`): a tone where it is, one that is a little too high, two at once, noise, a gap, one side alone, silence; looking for a text in the memory of a machine, also in the keys that typed it; a PDF file that DuffOS has printed, said page by page; the machine of a scenario as QEMU is told, with its processors, its disks and its network; what a scenario needs of QEMU; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, the lines of a scenario kept until it ends, and the scenarios a chosen one brings along; the source of the kernel read for assembly that lets the compiler move accesses to memory across it (`tests/barriers.rs`); the font files, with every character of the font, and what is drawn from one of them; every text of the system and of the programs with its translation in each language there is, and every character of a translation in the font; the released programs in `tests/frozen` against their sums; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the users that `option users` puts on a volume; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute; the options and steps a file of `script/` offers, held against its description; when a machine rests; a wait that found an old text; a disk divided as Windows divides it; and, in the source of the kernel, that it waits at each of the places where a program has named an address and a processor could guess on, and that its careful way into the kernel goes nowhere by a register or by memory; a disk with sectors of 4096 bytes and one that was made for the other size; the devices of the USB lab (`usblab/`), whose keyboard and touchpad are read with `duffos-hid` as the system reads them, and each lie there once and described; the encrypted server of the lab, which a guest talks to; the ACPI tables of the tests, whole and with an answer to every question; the keys of a layout that a text is typed with; and the languages, each with a layout there is; the copy of the Command Prompt for the kernel, which has lost the names of its functions and nothing else |
+| `duffos-registry` | keys brought into one form; values of every kind written and read back; the text of a branch read and written back, with lines that say nothing counted and passed over, damaged texts, and a text that says whether it was written to its end; who may write where; changes counted for those who wait; the search the firmware uses, with the text coming in pieces and cut at every place; the settings of the system, the look, the language, the places of windows, the notifications, the processors, the mouse, the layouts of the keyboard, what the power button and the lid do and how loud everything is among them, read from their keys, group by group: each key by its name, what a value does, the value written back, and what the log says about a wrong one; the programs of the system and the ones a key adds; the kinds of files, with and without what the registry says about them; what each user has for himself, and that it goes before what the computer says; the printers, of which half a one is none; the settings of the network: what holds when nothing is set, every key read, an address by hand that needs nothing but itself, what cannot be used named, and what is written read back; how many processors are to be used, found in the text of the file before there is a disk; whether disks that are plugged in are opened |
+| `duffos-pack` | SHA-256 against the published examples and in pieces of every length; a package built and read back; every way a package can be wrong (a sum, a name that leads out of the folder, a head that is cut, a description that disagrees with the program, a program made for a newer DuffOS); installing, updating, uninstalling and undoing on a volume and a registry in memory, with the installation cut off after every single step and the undoing cut off as well; the room a package needs; packing a program from its file and its folder `files`; the option that has the compiler leave the place of the sources out of a program; that a program was linked to go anywhere; the list of the sums of the boot files; the programs, libraries, texts and fonts of a version that change places with those of another, there and back, on a volume in memory, with every single step that fails, and a folder of which nobody can say whose it is, which stays; signatures, with the examples of the standard and with keys that would vouch for anything; a bit changed, cut off, something behind the end, one made for something else, several makers; what a file with a key may say and be called; what a package needs, with rings, too old ones and who is told; an update of the system in one file: who may make one, a later version only, a byte changed anywhere, the power gone at every step, a volume that is full at any moment, a disk that gives back something else |
+| `duffos-sdk` | the parts of the SDK that are not system calls: the arguments of a program taken apart, a listing of the registry and of a folder read from the bytes the kernel hands over, the note `program!` builds; what is carried with the mouse as the bytes that cross the border and back, the numbers of the four answers to a drop, a label cut at a whole character, and the six pixels a pointer goes before a thing goes with it; what a processor can do, by its own answers and by what the system has switched on; the functions for memory that a program with floating-point numbers brings itself, held against others; a notification as the bytes that cross the border; how far a sound is, and the list of what plays; the locks, the conditions, the values that are made once and the channels between threads, on the threads of the build machine; and what people see of a volume: which ones, in which order, on which disk, and why one cannot be opened; and what is closed, one after the other, before its disk is taken out |
+| `duffos-secrets` | (the passwords of the users; the key area and the recovery key wait for the encrypted disk) the examples of the standards for Argon2id and XChaCha20-Poly1305; a key area that another program has made by the description of it; every bit of such an area turned round, its writing cut off 5000 times, each time with a copy left that opens the disk; every wrong sign and every swap of neighbours in a recovery key; that the memory a password was worked through is empty afterwards. The computer that builds has instructions for ciphers and its tests use them, so these are run a second time with the forms the kernel gets, and compiled for the kernel and for programs (`tests/targets.rs`); the secret key of a maker in its file, held against what another program makes by the description of it |
+| `duffos-setup` | (for *Install DuffOS* and for the build tool) installing, on disks that are divided the way Windows, Linux and an earlier DuffOS divide them, with sectors of 512 and 4096 bytes: what is seen of a disk, what would be done in words, and that exactly that is done and nothing else is written; the power cut, or the disk failing, after every single write: the other systems start as before, and DuffOS is there as a whole or not at all; replacing an older version and putting back boot files that are gone; tables with something odd about them, which are left alone; the ways there are for each disk, and the sentence for each there is not; the choices, their limits, and the picture of the disk before and after; versions whose programs change places on real volumes of both file systems, with the power cut at every write, on a disk that writes in any order, and on a volume that is full; the same with signed boot files on a computer with Secure Boot; an update brought onto a volume of either file system, with the power gone at every write and room for just that |
+| `xtask` | where each program goes on the volume, the note of a program of the system held against the system's list, a package made for a path that ends with `.duff`; the scenario parser, with every option and step there once and described at the top of its file; a volume in a file made, filled, read, checked and repaired, with both file systems; what QEMU wrote down of all that a disk was told, and the volume at every cut of it, with a flush that was left out on purpose, which has to be noticed; a disk that is set up the way an installation does it; `{n}`, `{n:<name>}` and `{more}` in the texts that are looked for; listening to what a machine has played (`sound.rs`): a tone where it is, one that is a little too high, two at once, noise, a gap, one side alone, silence; looking for a text in the memory of a machine, also in the keys that typed it; a PDF file that DuffOS has printed, said page by page; the machine of a scenario as QEMU is told, with its processors, its disks and its network; what a scenario needs of QEMU; every scenario of the repository read and divided into six parts, each in one part and those of `option keep-image` with the one before them; `--part` and `--jobs` as they are written, the number of machines for a number of processors, their folders, the name of a kernel for a set of features, the lines of a scenario kept until it ends, and the scenarios a chosen one brings along; the source of the kernel read for assembly that lets the compiler move accesses to memory across it (`tests/barriers.rs`); the font files, with every character of the font, and what is drawn from one of them; every text of the system and of the programs with its translation in each language there is, and every character of a translation in the font; the released programs in `tests/frozen` against their sums; the disk image layout, the correction of the folders `fatfs` writes, every structure of the ISO image that a firmware or another system reads, the texts of the release packages; the users that `option users` puts on a volume; the network of the scenarios (`lab.rs`): its steps read, frames taken apart at their lengths, the name server and the web server by their answers, and a guest made of `smoltcp` on a clock of its own that gets an address, has its lease renewed, loses it and gives it back, asks for names, the time and files, is connected to, and gets no answer at all from a lab that is mute; the options and steps a file of `script/` offers, held against its description; when a machine rests; a wait that found an old text; a disk divided as Windows divides it; and, in the source of the kernel, that it waits at each of the places where a program has named an address and a processor could guess on, and that its careful way into the kernel goes nowhere by a register or by memory; a disk with sectors of 4096 bytes and one that was made for the other size; the devices of the USB lab (`usblab/`), whose keyboard and touchpad are read with `duffos-hid` as the system reads them, and each lie there once and described; the encrypted server of the lab, which a guest talks to; the ACPI tables of the tests, whole and with an answer to every question; the keys of a layout that a text is typed with; and the languages, each with a layout there is; the copy of the Command Prompt for the kernel, which has lost the names of its functions and nothing else; signing the boot files, held against `sbsign`, and the forms a key and a certificate come in; making a key, which is refused inside of a repository, and signing with it; a disk that refuses the first requests only |
 
 The four crates that are written ahead. Neither the kernel nor a program uses
 them yet, so no scenario runs any of them, and none of them has met real
@@ -83,7 +83,7 @@ hardware:
 |-------|----------------------|
 | `duffos-crypt` | the examples of IEEE 1619, what OpenSSL and another implementation make of the same data; every request of every length at every place beside a plain disk; a power cut, which leaves what it leaves of a plain disk; the wrong key; and a whole volume with its key area, of which neither a name nor a text can be found in the image |
 | `duffos-backup` | everything comes back as it was, on FAT32 and in memory; the next backup reads and writes only what is new; the same contents are there once; a backup cut off at every write, again and again, with the finished ones whole; files that change, shrink or go while they are read; damaged pieces and lists, which cost the files that need them and no others; a list that somebody made up leads nowhere |
-| `duffos-catalogue` | the list of programs read, and every line that is wrong named; only what its maker has signed is believed; what a program needs, in the right order or not at all, also in a ring and with two that want different versions; an older list that hides nothing |
+| `duffos-catalogue` | the list of programs read, and every line that is wrong named; only what its maker has signed is believed, by the same signatures as those of the packages; what a program needs, in the right order or not at all, also in a ring and with two that want different versions; an older list that hides nothing |
 | `duffos-bluetooth` | an adapter and devices that are played: starting the adapter, searching, pairing in each of the ways there are, a number typed on a keyboard, a device that comes back by itself, two at once; who is not let in: without a key, with one that has changed, with one that everybody knows, without encryption; everything broken off at every step, answers that come too late or twice, devices that garble what they say. The words themselves were written down from memory and compared with a second writing of them, which is not the same as an adapter that understands them |
 
 Those that ask another program what is right (Python, `bc`, `unzip`,
@@ -91,6 +91,18 @@ ImageMagick and so on) pass over the ones the computer does not have. For
 the answers of ACPICA nobody needs it: they are in the repository, and
 `cargo xtask acpi-tables` makes the tables and the answers anew when a table
 or a question has changed (with `--check` it only says what would differ).
+
+**The keys of the tests are everybody's.** `tests/keys` has the secret key of a
+maker of packages and updates, `test-maker.key`, and `tests/secure-boot` two
+pairs of a key and a certificate for the firmware, `test` and `another`. They
+lie open in the repository, so a signature made with them says nothing. The
+kernel and the programs of a build with test features believe the first one, so
+that something signed can be tried at all; an ordinary build knows none of
+them, which `an_ordinary_build_knows_nobody_yet`,
+`an_ordinary_build_takes_no_update_yet` and the scenarios `s5-signed-ordinary`
+and `i4-update-ordinary` hold. What an ordinary build is to believe is in the
+README, under "Keys of whoever publishes DuffOS". `tests/keys/lies` has three
+files with keys that say what they may not.
 
 ## 2. Scenarios in QEMU
 
@@ -123,11 +135,12 @@ of the files in `xtask/src/script/`, one file for each area:
 | File | What it has |
 |------|-------------|
 | `options.rs` | the processor, the memory, the clock of the machine, the features of the kernel, what the scenario needs of QEMU |
-| `firmware.rs` | what the firmware remembers from the scenario before, Secure Boot, the options of a start |
-| `disk.rs` | what the machine starts from, its disks and their file system, files and users put on the volume beforehand, other systems, an installed DuffOS, sectors that cannot be read or written; looking at the disks after the machine is off, and at every moment in which its power could have gone |
+| `firmware.rs` | what the firmware remembers from the scenario before; Secure Boot, and who has signed the boot files; the options of a start, and the settings it finds beside them |
+| `disk.rs` | what the machine starts from, its disks and their file system, files and users put on the volume beforehand, other systems, disks that somebody brings along, an installed DuffOS, sectors that cannot be read or written; looking at the disks after the machine is off, and at every moment in which its power could have gone |
+| `packages.rs` | packages that somebody has signed, or that need others, and an update of the system in one file, made for the scenario |
 | `archives.rs` | looking at an archive on the volume with `unzip`, `tar` or `gzip` |
-| `input.rs` | the USB ports, with hubs; the keyboard, the mouse, plugging in and pulling out |
-| `usb_lab.rs` | a USB device that the runner plays, and what somebody does with it |
+| `input.rs` | the USB ports, with hubs; the keyboard, the mouse, plugging in and pulling out, once or a hundred times |
+| `usb_lab.rs` | a USB device that the runner plays, a printer and a headset among them, what somebody does with it, and what it has printed or played |
 | `network.rs` | the network adapter and its cable; the lab, with its printers |
 | `sound.rs` | what the machine plays on, and listening to what it has played |
 | `memory.rs` | looking for a text in the memory of the machine |
@@ -148,7 +161,7 @@ has a folder of its own, `build/machines/<number>/`, with its disk image, its
 ISO image, the variables of its firmware and its serial log; when only one
 machine runs, that folder is `build/` itself, as before, so that what a
 scenario left on `build/duffos.img` can be looked at afterwards (section 3).
-The 58 scenarios that go on with the disks of the one before them (`option
+The 70 scenarios that go on with the disks of the one before them (`option
 keep-image`: most of the `-2` ones, `m4-power-loss-3` and `i1-panic-7` among
 them) run right after it, on the same machine. With several machines the lines
 of a scenario are printed together when it has ended, the lab's among them;
@@ -173,7 +186,7 @@ a normal build:
 
 | Feature | What it adds |
 |---------|--------------|
-| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, every notification, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop\| timing: ...`). And it watches the order in which the locks of the kernel are taken: two that are taken in one order here and in the other there stop it, although it may take a year until two processors hang on them; at the shutdown it says how many there were. When a volume is marked as clean it says that, too (`fs\| / is marked as clean`) |
+| `test-mirror` | copies to the serial port what the desktop and the programs do: which window is in front, where a window is after it was moved or resized, every menu with its items and what was chosen, every question a window asks and the answer, every notification, what the Command Prompt prints, what a File Explorer shows, where the caret of a Notepad is, what goes to the clipboard, what the Installer found in a package and who has signed it. It also knows the maker of the tests (`tests/keys`), whom no other build does. The programs are built once, without features: a test kernel tells a program at its start that it is one, and answers a call (`TEST_LINE`) that every other kernel refuses. It also measures how quickly windows react (`desktop\| timing: ...`). And it watches the order in which the locks of the kernel are taken: two that are taken in one order here and in the other there stop it, although it may take a year until two processors hang on them; at the shutdown it says how many there were. When a volume is marked as clean it says that, too (`fs\| / is marked as clean`) |
 | `crash-test` | the shell command `crash`. The prompt is a program and can do none of this itself: it asks the kernel (`TEST_KERNEL`), which only this build does. `crash` brings the kernel down in several ways, makes the shutdown code skip its first methods, makes a Command Prompt stop answering (`crash stall`), makes it do what a program may not do or give up (`crash program`, `crash program panic`), takes a lock of the kernel twice or two in both orders (`crash lock`, `crash mutex`, `crash lock order`), panics in the middle of a line of the log (`crash log`), has the kernel use the registers for vectors in the middle of a call (`crash registers`), writes the kernel's test program to a file (`crash test-program <path>`), counts page frames around fifty runs of a program (`crash programs`), and has all processors get in each other's way for some time, halting and starting them again meanwhile (`crash stress <seconds> <restarts>`). For the report of a panic: `crash disk` panics in the middle of a request to the disk, `crash writing` while another task writes a file, and `crash report damaged` and `crash report misplaced` spoil what the kernel has noted about the place for it. `crash keys` has the desktop say how long it took from a key, a click and a movement of the mouse to the screen since the last time; `crash shares` and `crash shares work` say how the processors were shared out among the programs for three seconds, in which the prompt sleeps or computes. `crash firmware` lists what the firmware can start; `crash firmware next <number>` has the next start take another entry, `install`, `remove` and `wrong` make one (of DuffOS, or under another name), take it away and ask for what no program may have; `spoil`, `hang`, `write` and `run` make the firmware crash or stand still, write to its code, and run it where it must not run. `crash scheduler` panics while a processor has the scheduler to itself: another one than the one that panics, if there are several. |
 | `small-screen` | uses at most 640x480 pixels of the screen |
 | `force-x2apic` | switches the local APIC to x2APIC mode before setting it up, as some firmware does and that of QEMU and VMware does not |
@@ -183,12 +196,12 @@ a normal build:
 | `force-pch` | takes the 82574L of QEMU for the adapter in a chipset with an I219, which no emulator has, to run what the driver does for those alone |
 | `force-i210` | takes the 82576 of QEMU for an I210, for the same reason |
 | `fixed-places` | loads every program at the address that all of them had up to 0.6, for the scenarios that say at which address something is |
-| `next-version`, `fails-at-start` | make an update: the first says that it is `<version>.1`, and the boot manager is built with it as well; the second does not get to the desktop, in the way that `fails=` in `\DUFFOS\OPTIONS.TXT` names (`die`, `stall`, `early`, `panic`, `hang`), or gets there and cannot write it down (`note`). Such a version comes onto the disk with `option boot-files update`, with its programs, beside the one the scenario starts from |
+| `next-version`, `fails-at-start` | make an update: the first says that it is `<version>.1`, and the boot manager is built with it as well; the second does not get to the desktop, in the way that `fails=` in `\DUFFOS\OPTIONS.TXT` names (`die`, `stall`, `early`, `panic`, `hang`), or gets there and cannot write it down (`note`). Such a version comes onto the disk with `option boot-files update`, with its programs, beside the one the scenario starts from, or in one file with `option update-file`, for the program that takes it |
 | `sleeping-adapter` | sends the network adapter to sleep (D3) before its driver gets it, as a firmware or a system that ran before may leave it |
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk will; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (443 of the 528); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (543 of the 650); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -200,12 +213,14 @@ and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
 | `crash disks refused <disk>` | asks for everything that is not given, and says how many of the refusals were right. Nothing is written |
 | `crash disks write <disk> <first> <sectors>` | claims these sectors, fills them and reads them again. **What was there is gone** |
 | `crash disks hold ...`, `crash disks busy ...` | claims them and keeps them; claims them and writes without an end, until the program or the disk is gone |
+| `crash disks exchanged <disk> <folder>` | reads the disk until it is gone, and again by the same number when another one is there: a program that had the first does not get the second in its place |
 | `crash programs <n> <path> [argument]` | starts a program so many times, one run after the other, and says what memory is free before and after |
 | `crash memory back` | writes a file of 8 MiB in one go and reads it again, for which the kernel needs a piece of memory as large, and says what of it has not come back |
 | `crash memory end` | the kernel takes one megabyte after the other and keeps them, until the system has ended a program to have enough again |
 | `crash memory refuse <per mille> [<first>]` | from now on, or from the request after the next `first` on, so many of a thousand requests that the kernel makes for memory find none, while the system goes on; `0` ends that. Says how many it were |
-| `crash memory trial <rounds>` | does in each round what a user and programs do, and says how much of it was done and how much was refused, which is no mistake while requests are |
-| `crash update <version>` | has the next start try a version that lies in `/System/Versions`, as the program that fetches one will. `option boot-files version` puts one there |
+| `crash memory trial <rounds>` | does in each round what a user and programs do, and says how much of it was done and how much was refused, which is no mistake while requests are. A program that does not end within ten minutes is one |
+| `crash free` | nothing at all: says how many page frames are free and how much of its heap the kernel uses, for a scenario that does something else between two of these |
+| `crash update <version>` | has the next start try a version that lies in `/System/Versions`, as the program that takes one from a file does. `option boot-files version` puts one there |
 | `crash picture`, `crash menu` | hands the system pictures for the window that lie where the program has no memory, and one whose memory a second thread takes away; asks for a menu on no screen |
 | `crash event` | waits for a key nearly for ever, with a limit so large that it once stopped the kernel |
 | `crash event <n> [<times>] [in <seconds>]` | is something else: the firmware reports its event `n`, so many times one after the other, at once or after so many seconds |
@@ -215,16 +230,19 @@ and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
 | `crash guard <question>`, `crash guard in <seconds> <question>` | has the system ask one of the eleven questions of its panel (`sign in`, `lock`, `allow`, `allow others`, `permission`, `change password`, `new password`, `disk password`, `disk`, `recovery key`, `damaged`), at once or after a while, in which the prompt goes on |
 | `crash detached <path> [<argument>]...` | starts a program and lets go of it at once |
 | `crash users` | the users there are |
-| `crash users create <standard \| administrator> <name>` | makes one, as Settings will. Without users the first is an administrator, and gets the files that are there. The panel asks for the new password, and with users before that for one of an administrator |
+| `crash users create <standard \| administrator> <name>` | makes one, as Settings does. Without users the first is an administrator, and gets the files that are there. The panel asks for the new password, and with users before that for one of an administrator |
 | `crash users password <number>`, `rename <number> <name>`, `picture <number> <picture>`, `allow <number> <standard \| administrator>` | changes one |
 | `crash users remove <number> <keep \| delete>` | removes one, and keeps the files or deletes them |
 | `crash users lock`, `crash users sign out` | what System+L and the Menu do |
 | `crash users cut <changes>`, `crash users hold <changes> <seconds>` | when one of these has changed the disk so many times, the computer restarts as if the power had failed, or nothing goes on for so long: what others do in the middle of it can be tried then |
 | `crash usb` | the interfaces of USB devices that a program can take, and who has them |
 | `crash usb echo <device> <bytes>`, `bell`, `refused`, `many`, `hold`, `wait <device> [<milliseconds>]`, `send <device> <bytes> <milliseconds>`, `threads`, `again <device> <times>` | uses one as a program does that drives a device itself: the device `echo` of the USB lab (the head of `prompt/src/usb.rs` says what each does) |
+| `crash usb memory` | notes what memory is free, and says the next time whether it is less: for devices that are plugged in and pulled out many times |
+| `crash volumes` | lists every part of every disk, with all that the system says of it and the name its volume has, or would get |
+| `crash volumes refused <name>`, `crash volumes <n> <name>` | asks for everything about volumes that nobody gets, and says how many of the refusals were right; opens this volume so many times, writes to it and closes it again, and says what memory has not come back |
 | `crash acpi <name>`, `crash acpi on <name>`, `crash acpi off <name>` | has the kernel write to its log what a device of the tables of the firmware uses (lines, addresses, supplies), or switch it on or off; `00:1f.2` is a PCI device. `crash acpi-off` is something else: it takes the ways to switch the computer off away from the kernel |
 
-`faults.app` has 45 modes; without a word it lists them. The new ones ask for
+`faults.app` has 50 modes; without a word it lists them. The new ones ask for
 what threads, windows and disks do not give: `threads`, `taken-away`,
 `reads-on`, `leave`, `vector-threads`, `edges`, `long-data`, `windows`,
 `windows-leave`, `many-windows` and `disks`. `edges` goes by the list of the
@@ -237,13 +255,20 @@ which opens a window and closes it again all the time; and `windows-behind`,
 which wants a menu and the front when it has lost the keyboard, and says what
 it learns. `read-kernel <address>` reads at a place that somebody else knows.
 `hold` takes all the memory it gets and uses it in two threads, one of which
-has the kernel write there, until the system ends it to have memory again;
-`memory-kept` takes all of it, to the last page, and keeps it; `usb` asks for
-devices on the USB, and for what a program does with one that is not of the
-system. `reach <file>` is no mode of its own: it tries fifteen ways to a file
-or a folder that is not for this program, from looking at it and writing behind
-its end to putting a file of its own in its place and starting it, and says
-which of them the system has not refused. `beep.app` shows what the system does
+has the kernel write there, until the system ends it to have memory again
+(`hold <n>` keeps that many KiB and does nothing with them); `memory-kept`
+takes all of it, to the last page, and keeps it; `usb` asks for devices on the
+USB, and for what a program does with one that is not of the system. `reach
+<file>` is no mode of its own: it tries fifteen ways to a file or a folder that
+is not for this program, from looking at it and writing behind its end to
+putting a file of its own in its place and starting it, and says which of them
+the system has not refused. `volumes` looks for a way to the files of the
+system over the names of another volume. `shared` runs together with copies of
+itself, which come and go in every way while they have its code; `shared-full`
+starts them while there is no memory left but for a page, two, and so on;
+`libraries` and `libraries-full` do both with the library `tls`; and `library
+older <file>` writes one whose table is of an older version, for whoever wants
+to put it in the place of the right one. `beep.app` shows what the system does
 with a program that is wrong about its sound; the head of `beep/src/main.rs`
 has all of its words.
 
@@ -282,7 +307,7 @@ with the number of the area behind the letter:
 | `i1-panic-scheduler`, `-smp` | a panic in the middle of the work of the scheduler: with one processor, which has the scheduler in its own hands, the report is saved and cannot name the task; with four, where another processor was stopped with it, the report names the task |
 | `i1-panic-usb`, `-live`, `-hanging-disk`, `-bad-sector` | where nothing can be saved, and the start or the screen of the panic says so: a USB disk, a disk in memory, a disk that does not answer any more, a sector that cannot be written |
 | `i1-firmware`, `-2`, `-3` | the variables of the firmware while the system runs: its list, an entry for this system, another system for one start, an entry whose file is not there, and what no program may do; in the end the computer turned off by the firmware |
-| `i1-firmware-crash`, `-crash-2`, `-hangs`, `-hangs-2` | a firmware that crashes or stands still while it writes a variable: the next start says so and leaves the variables alone until the file about it is deleted |
+| `i1-firmware-crash`, `-crash-2`, `-hangs`, `-hangs-2` | a firmware that crashes or stands still while it writes a variable: the next start says so and leaves the variables alone until the file about it is deleted; `reboot firmware` says the same |
 | `i1-firmware-code`, `i1-firmware-outside` | the code of the firmware can neither be written to nor run with the page tables of the kernel |
 | `i1-firmware-busy-disk` | the file about the firmware goes away although the disk is busy when it is due |
 | `i1-disks`, `-4k`, `-removed`, `-live` | disks as such, by the command `crash disks` of the prompt: the list; reading any sector; claiming a part, writing there and reading it again; everything that is refused, on SATA, USB and NVMe, with sectors of 512 and 4096 bytes, and one disk that was only asked for what is refused is compared byte by byte afterwards; two programs that want the same sectors; one that is ended while it writes and one that ends by itself, after which the part is free; a program that is not of the system (`faults.app disks`); a USB disk that is pulled out while it is written to; the live system, whose volume in memory cannot be claimed |
@@ -291,11 +316,20 @@ with the number of the area behind the letter:
 | `i3-safe`, `i3-safe-2` | a volume on which a large screen, a scale, the dark theme, Italian, two processors and a program of somebody else are chosen (`tests/files/registry-chosen.txt`), on a computer with a cable: a start in safe mode leaves all of it out but the language, the log names each, and the commands of the network say why there is none; the start after it has everything again |
 | `i3-manager`, `-2`, `-3` | a disk DuffOS was installed on (`option target-disk ... setup`) and the boot manager on it: the firmware does not know the disk yet, and has an entry of it afterwards; the start by that entry, with F8, the list and safe mode; two starts that do not get to the desktop, after which the list comes by itself and says why |
 | `i3-manager-damaged`, `i3-manager-unwritable`, `-2` | a boot record that says nothing any more: the list, in Italian, and a new record; a record whose sector cannot be written: the computer starts, but not the update that is waiting |
+| `i3-manager-settings` | the list of the boot manager in the language of the copy of the settings, which somebody has changed: the registry has the word, and the start that finds the two different puts the copy right, once |
 | `i3-trial`, `-2`, `-3` | an update that works: tried once, with its own programs, used from then on, and the user is told so; its boot manager, which takes the place of the older one, and one start later that of the copy every firmware falls back to; the version before started for once with F8, with the programs it had; and the kernel that is used gone from the disk: the version before is offered and starts |
 | `i3-trial-dies`, `-early`, `-hangs`, `-panics` | an update that does not work: it makes the processor give up before its first line, panics before it has a clock and a disk, goes no further before the desktop (which takes the three minutes it is given), or panics later, with a report that the user finds. Each time the version before is used again, and nobody has touched a key; after the last one the programs are those of the version before again, and what the update had brought is gone |
 | `i3-trial-cut`, `i3-trial-no-programs`, `i3-trial-note` | an update whose first start is cut off right after the programs have changed places, on a computer whose clock has gone back by many years: the version before takes its own ones back; one that has lost its programs on the way, which goes back before it has changed anything; and one that works on a disk that refuses to write so into the boot record: the user is told that the next start leaves it again, and it does |
-| `i3-update`, `i3-update-fails` | the running system enters a version that lies on its volume (`crash update`), as the program will that fetches one: what cannot be used is refused in words; the update proves itself, in Italian; what an update that was cut off has left, and a version nobody can go back to, are put out of the way. And one that does not get to the desktop: what the user is told, and what the page *About* says |
+| `i3-update`, `i3-update-fails` | the running system enters a version that lies on its volume (`crash update`), as the program does that takes one from a file: what cannot be used is refused in words; the update proves itself, in Italian; what an update that was cut off has left, and a version nobody can go back to, are put out of the way. And one that does not get to the desktop: what the user is told, and what the page *About* says |
 | `i3-beside`, `-2`, `-3` | beside another system (its program is `tests/stand-in`): the list for five seconds at every start; the other system chosen there, which the firmware then starts as if DuffOS were not there; and the start after that, which is one of DuffOS again |
+| `i3-next`, `-2`, `-3` | what the next start does, on a disk with the boot manager. Each word of `reboot`, and those that cannot be done, which restart nothing; the power goes in the start in safe mode, and the one after it is like any other; a wish made on the page *Start* and kept over a shutdown. Then a disk that refuses the boot record once, just when the wish is to be taken out: it is not done, a notice says so, and the system takes it out. And one that refuses it always: no wish is done, none is taken, the page keeps its mark, and the settings of the computer can be asked for all the same |
+| `i3-next-image`, `i3-next-stuck`, `i3-next-damaged`, `i3-next-live` | the same without the boot manager, where the kernel finds the wish in `\DUFFOS\NEXT.TXT`: safe mode and the choices, no version before, and a restart that is called off, which takes the wish back; a file the firmware cannot write to, so that nothing of it is done; one with a wrong checksum, which the system puts in order; and the live medium, which offers the settings of the computer alone, in Italian |
+| `i3-next-firmware`, `i3-next-trial` | the settings of the computer, asked for in place of another wish and shown once; and a wish beside a new version that waits for its first start: safe mode goes first, the version is tried after that, and then the one before it is on the page with its number and is started once |
+| `i3-next-page`, `i3-next-page-it-640x480`, `i3-next-standard` | the page *Start* of Settings with the mouse; with the keys, in Italian and dark, on the smallest screen and in safe mode, where no text may be cut off; and a standard user, who is refused at the prompt and for whom the page has an administrator asked: left, it changes nothing, and with the password the start is asked for; at the prompt `admin && reboot safe` does it. A plain restart is his |
+| `i4-update`, `i4-update-duff` | a new version of the system in one file on the volume: `update.app` checks who has made it, writes it beside the version that runs, and the next start tries it, with its own kernel, boot manager and programs; it is confirmed, and the version before stays for going back, on DuffFS only if that one can read it. Taken once more it is what runs already |
+| `i4-update-wrong`, `i4-update-ordinary`, `i4-update-image` | updates that are not taken: a wrong signature, somebody who does not make DuffOS, any at all in an ordinary build, as long as DuffOS has no keys, and on a system that runs from an image. Each is refused in words, English and Italian, and nothing is written |
+| `i4-update-two` | two programs take an update at the same time: the second is told that somebody is at work, and the first goes on as if nothing had been |
+| `i4-update-cut`, `-2`, `-3` | the power goes while the update is written, and in the next start while it is read again: the version that ran starts, with its own programs, what was left is removed, and the third try is taken for good |
 | `i2-install-disk`, `-2`, `-3` | *Install DuffOS* from the live system onto an empty disk, with the icon on its desktop and with the mouse alone: the box, the question on which "Cancel" stands out, and what to do afterwards; then the disk alone in the computer, started by the entry that was made in the firmware; a file that is still there one start later |
 | `i2-install-beside`, `-2`, `-3` | beside Windows, on a computer whose firmware has an entry for it: the size chosen with the mouse, the plan read; afterwards every sector but those of the new partition, and every file that was on the EFI partition, is what it was (`host-same-outside`, `host-same-files`). DuffOS starts by itself after five seconds, with the clock as Windows keeps it; and Windows, when somebody chooses it |
 | `i2-install-linux`, `-2` | beside Linux, with the keyboard: free room in two places, the smaller one taken and not all of it; a disk of Windows beside it, which is not touched; both systems start |
@@ -303,11 +337,17 @@ with the number of the area behind the letter:
 | `i2-install-repair`, `-2` | a DuffOS beside Windows whose kernel is gone: the medium puts it in order, and says before that files and settings stay |
 | `i2-install-cancel`, `i2-install-regret` | somebody changes his mind: while files are copied, where the installation waits as long as it asks; when he closes the window; and in the moment after he has agreed to erase the wrong disk, before the first write. The disk is what it was, byte for byte |
 | `i2-install-busy`, `i2-install-unplugged` | another program has the sectors that are wanted, which the page with the plan says; two quick clicks on "Next", which go one page further and not two; and a USB disk that is pulled out while it is installed on, after which the list is empty and shows by itself a disk that comes |
+| `i2-install-stick` | sticks that were plugged in while the system runs, which has opened what is on them by then: with the plan the volumes are closed and the stick stays; whoever goes back has lost nothing and opens them again; and DuffOS is installed on one that had two |
 | `i2-install-cut`, `-2` to `-4`; `i2-install-cut-erased`, `-2`, `-3` | the power fails beside Windows: while files are copied, and once more while the boot files are written; the third try goes to its end, and Windows has lost nothing. And while a disk is erased: the computer does not start from it, and the medium installs it again |
 | `i2-install-refused` | what is left alone, each with its sentence: the stick the computer was started from, a dynamic disk, BitLocker, a damaged partition table, no room beside Windows, a disk that is too small |
 | `i2-install-it-640x480`, `-2` | every page in Italian, dark, on the smallest screen, with the keyboard; what was installed begins in Italian. The pictures are to be looked at |
 | `i6-firmware` | the variables where only code in system management mode can write them, as on real computers |
-| `i6-secure-boot-unsigned`, `i6-secure-boot-setup`, `i6-setup-mode` | a firmware with Secure Boot: with keys it refuses the kernel, which is not signed, and nothing of DuffOS runs; without keys it starts what is not signed, the stand-in and DuffOS, whose log says how that stands. Skipped where such a firmware is not installed |
+| `i6-secure-boot-unsigned`, `i6-secure-boot-setup`, `i6-setup-mode` | a firmware with Secure Boot: with keys it refuses a kernel that nobody has signed, and nothing of DuffOS runs; without keys it starts what is not signed, the stand-in and DuffOS, whose log says how that stands. All that begin with `i6-s` are skipped where such a firmware is not installed |
+| `i6-secure-boot`, `-another`, `-damaged` | a firmware with Secure Boot that knows the certificate of whoever has signed the kernel: DuffOS starts and says so. Signed with a key the firmware has never heard of, or with one bit of the kernel changed since, it does not start |
+| `i6-secure-boot-disk`, `-2`, `-3` | an installed DuffOS with Secure Boot on: the boot manager, and by it the kernel, are taken; the page "About" says how Secure Boot stands and whose key it is. An update that somebody else has signed is refused by the firmware, and the computer goes back to the version before by itself; the same one with the right key is confirmed, and its boot manager takes the place of the older one |
+| `i6-secure-boot-file` | an update from a file with Secure Boot on: the kernel and the boot manager come out of it as they were signed, and the certificate with them; the firmware starts the new version, and its boot manager after that |
+| `i6-secure-boot-install`, `-2` | from the signed live system beside Windows, on a computer whose Secure Boot is on: the plan says what that means for what is installed, and it starts |
+| `i6-signed-update`, `-2` | an installed DuffOS that nobody has signed gets an update that somebody has signed: the certificate is on the disk then, where the setup of the firmware can read it |
 | `m4-first-look`, `m4-shell`, `m4-input` | the shell commands there were before scripts, the question of `rm -r` among them, line editing, history, Ctrl+C, scrolling, the window dragged by its title bar |
 | `m4-shutdown`, `m4-reboot`, `m4-power-loss-1..3` | data survives shutdown and reboot; a power cut is noticed and repaired at the next boot |
 | `m4-whpx` | the same system under hardware virtualization; skipped, with the reason, where QEMU cannot use the Windows hypervisor (on other systems, and on Windows where it is switched off or not passed on to a virtual machine) |
@@ -323,7 +363,9 @@ with the number of the area behind the letter:
 | `p3-task-manager` | the Task Manager: opened with Ctrl+Shift+Esc and from the menu of the taskbar, with one window only; the list of the programs and of the system's tasks; Enter, the button "Switch to" and the menu of a row; a Command Prompt that has stopped reacting is shown as not responding after three seconds and is ended at once, without being asked, with the Delete key; a Notepad with unsaved text is ended only after a question, which can be called off; a second Command Prompt that has stopped reacting is ended with the mouse |
 | `p3-taskbar-groups` | one button for all windows of a program: the number on the button; the panel with the small pictures by a click and by resting the pointer on the button; a picture clicked; the cross that closes a window; the panel going away when the pointer leaves; the menu of the button (New window, Close all windows); the keyboard in the panel; one button per window switched on and off in Settings while windows are open |
 | `p3-settings` | Settings with the mouse: the first pages of the list, a switch, the colour, the shortcuts beside the items of a menu switched off and on again (the menu of the desktop is narrower without them), the wheel in the list of sizes, a size chosen and "Restart now"; the system comes back at 1024x768 and the pointer is where it should be there; "Automatic" chosen by keyboard and the restart back to 1280x800; the settings file on the disk afterwards |
-| `p3-screen-sizes` | the size of the screen from a settings file written by hand, with a restart each time: 1920x1080 and 800x600, where the desktop lays itself out anew; a size the firmware does not offer (a warning, the automatic size, and Settings says so); a line that says nothing |
+| `p3-screen-sizes` | the size of the screen from the registry, by way of the copy of it that a start can read, with a restart each time: 1920x1080 and 800x600, where the desktop lays itself out anew; a size the firmware does not offer (a warning, the automatic size, and Settings says so); a line that says nothing |
+| `s2-start-settings`, `-2` | on DuffFS, which no firmware can read: the size of the screen, the processors, the language and the layout of the keyboard in `\DUFFOS\SETTINGS.TXT` on the partition the computer starts from, written when one of them is changed; the copy damaged: the usual values, a line that says so, and the copy written anew, once |
+| `s2-start-settings-newer`, `-unwritable`, `-live`, `-lost` | a copy that a version to come has written, which is not taken for something known; one that cannot be written, of which the user hears once; the live medium, on which nothing is written; and a computer whose volume of the system is gone, where the layout of the keyboard is known all the same |
 | `m6-shutdown`, `m6-reboot`, `m6-hung-program` | the shutdown log, step by step; a program that does not end |
 | `m6-fallback-*` | every way of powering off and restarting, including a machine that cannot be turned off |
 | `m6-panic`, `m6-page-fault`, `m6-stack-overflow`, `m7-out-of-memory` | the panic screen and its serial copy |
@@ -334,7 +376,7 @@ with the number of the area behind the letter:
 | `m7-no-display`, `m7-no-keyboard-controller` | machines without a screen or without PS/2 ports |
 | `m7-memory-51m`, `-52m`, `-53m`, `-64m`, `-73m`, `-80m`, `-6g` | too little memory for the kernel (51.625 MiB: the amounts at which its heap cannot grow lie half a megabyte apart, and move with the size of the kernel); for the first task (52.19 MiB, between two amounts a quarter of a megabyte apart); for any program and for the desktop; enough for the desktop and for no program, the one that draws the icons included, so that the desktop is plain and a notice says why; enough for the icons and one program at work, and not for a second; enough for the icons and two programs at work; and more than 4 GiB. Each stops, or goes on, with a line that says what is missing |
 | `m7-cpu-qemu64`, `m7-cpu-nehalem`, `m7-cpus-4` | old processor models; four processors, which are started, tested and halted before the restart |
-| `k-smp-registry`, `k-smp-empty-places`, `k-smp-unlike`, `k-smp-two-old` | how many processors are used: as many as `system/processors/use` says, read before there is a disk; a computer whose tables have places for four and hold two; a second processor with fewer registers for programs than the first, which is left alone; two old ones in a socket each, which cannot save registers but in the oldest way |
+| `k-smp-registry`, `k-smp-empty-places`, `k-smp-unlike`, `k-smp-two-old` | how many processors are used: as many as `system/processors/use` says, read from the copy for the start before there is a disk; a computer whose tables have places for four and hold two; a second processor with fewer registers for programs than the first, which is left alone; two old ones in a socket each, which cannot save registers but in the oldest way |
 | `k-smp-stress`, `k-smp-panic` | four processors that get in each other's way for half a minute as much as they can (tasks, pages, memory, two locks), three of them halted and started again three times: nothing is lost (it goes on, too, if the whole machine is stopped for eleven seconds meanwhile, which was done by hand); a panic on whichever runs the prompt: the others stop, and there is one report, which says on which processor it was |
 | `k-threads-checks` | a program with threads (`threads.app`): their names, values, levels and stacks, locks, channels, as many of them as there can be, one more, and a place that is free again; an end by each of the ways there are, whichever thread is the reason; 200 such programs, after which no page of memory is missing; and threads that end without the program (`threads.app alone`): one that takes all the memory it gets, one that panics, one that comes to its end. Worth a run with `--smp 1` and with `--smp 4` |
 | `k-threads-load` | half a minute in which eight threads lock, send, take memory, start others and wait for each other while two more programs compute, on four processors, and look all the time whether it adds up |
@@ -385,11 +427,31 @@ with the number of the area behind the letter:
 | `s2-synced` | on FAT32: of what the disk was told after its last flush nothing counts (`option host-synced`), and what somebody was told to be on the disk is there |
 | `s2-idle`, `s2-idle-duff` | nobody does anything for a minute, and the disk is left alone: no write and no flush, on either file system |
 | `s2-usb-attention` | a USB disk that refuses the next command because it has something to say, twelve times while a file of 8 MiB is removed: what reaches the disk is what was to be written, so the check of the next start finds both file allocation tables alike |
-| `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which is named and not used |
+| `s2-vol-stick`, `s2-vol-names`, `s2-vol-4k` | volumes beside the one of the system: none is opened before somebody asks for it; its files are in `/Volumes/<name>`, and every command works with them; no way leads over them to the files of the system (`faults.app volumes`); what is moved from one to the other is copied, safe on its disk, and only then removed. Volumes with the same name, without one, without a partition table, with the old one, on disks with sectors of 4096 bytes; what is for a system, or in a format DuffOS cannot read, stays closed, and nothing is written to a disk nobody has asked for |
+| `s2-vol-strange` | volumes that lead in circles or say they are larger than any disk, partitions that lie over each other and behind the end: every command comes to an end and says what is wrong, and what is in order can be read |
+| `s2-vol-check`, `s2-vol-again`, `s2-vol-busy` | a DuffFS volume damaged at two places: the superblock is put right when it is opened, the folder is missed when somebody looks into it, and from then on nothing is changed until somebody has it repaired. One that is damaged again while it is open; and a check that takes minutes, which says how far it is, and for which nobody waits who does not have to, nor does the shutdown |
+| `s2-vol-cut`, `-2`, `-3` | the power goes with a FAT32 and a DuffFS volume open: what `sync` has waited for is there, and `host-cuts` finds the second in order wherever it went; the next one who opens them has them put in order, also after a panic and in safe mode |
+| `s2-vol-dead`, `s2-vol-error`, `s2-vol-full`, `s2-vol-removed` | a disk that stops answering, a sector that fails in the middle of a move, a volume without room, a stick that is pulled out while somebody copies to it: whoever wants something of it is told why, nothing is lost, and the rest of the system goes on and shuts down |
+| `s2-vol-explorer`, `s2-vol-desktop` | cut on one volume and pasted on another in the File Explorer; the Recycle Bin, which takes nothing from another volume, so that deleting there asks first; a program that lies on a slow stick, for which the desktop does not stand still |
+| `s2-vol-live`, `s2-vol-no-root` | a computer that does not start any more: its files read from the live medium and saved to a stick; and the prompt that the kernel carries, with the volume of the system beyond use, which copies from one other volume to another |
+| `s2-vol-memory`, `s2-vol-race` | everything about volumes that nobody gets, and the memory after a hundred times opening one; two programs that open, check, close and change the same two volumes a hundred times over |
+| `s2-vol-it` | the commands about volumes in Italian |
+| `s2-stick`, `s2-stick-kinds`, `s2-stick-setting` | a stick plugged in while the system runs: a notice says that it was opened, a click on it shows the files; ejected, pulled out, and at another port it is the same again, under its name and its number. Sticks with an old table, with none, with the name of another, with another system, and an empty one, of each of which the user is told; and the switch in Settings for those who do not want it |
+| `s2-stick-pulled`, `s2-stick-move`, `s2-stick-window`, `s2-stick-eject`, `s2-stick-hub` | a stick pulled out while its table is read, while something is copied or moved to it, while a window shows it, which goes back to the disks, while it is checked, while it is being ejected, and with the whole hub: what was under way ends in words, no file that was moved is lost, nobody hears that it can be taken out who should not, and when it is back it is put in order |
+| `s2-stick-silent`, `s2-stick-shutdown`, `s2-stick-locked` | one that does not get on, for the user and for a shutdown, which waits for one answer and no longer; one whose switch for write protection is on |
+| `s2-stick-system` | DuffOS runs from a stick and a second one comes and goes: the one of the system cannot be ejected, and when it is pulled out the computer can still be switched off |
+| `s2-stick-many` | two hundred times in and out, a hundred of them each at another moment: as much memory as before, the same number every time, and no other stick for a program that had the first |
+| `s2-stick-it` | what the system says about sticks in Italian, in the dark theme, and the page of Settings with the switch |
+| `s2-disks`, `s2-disks-check` | *Computer* in the File Explorer, with six disks: a card for each, with its bar or with the reason why it is not open; the keys, the menu, the properties, a click that opens one, the way back, and the picture that closes one, with its hint and a double click on it; dark, too. A check of a damaged DuffFS volume with its bar, what it has found and the repair; and one of a slow disk, whose panel is hidden: the card says how far it is, and the findings come by themselves. All of that with the keys |
+| `s2-disks-move`, `s2-disks-desktop` | files from disk to disk: dragged, where they are copied, and moved with Shift; within one disk; pasted, and moved with Ctrl+Shift+V; let go on the card of a disk; deleted on the stick and let go on the Recycle Bin, with the question. The same between a stick and the desktop. The build machine looks at both disks afterwards |
+| `s2-disks-picker`, `s2-disks-gone` | the panels for opening and saving a file: up to the disks, one that cannot be opened, one that takes its time, one that is gone the next time. A stick that is pulled out while the File Explorer, Notepad, Pictures, Archive and Peek show something of it, and that comes back; and a shortcut to it, which is not taken for a broken one |
+| `s2-disks-two`, `s2-disks-break` | a stick with two volumes, and two programs that have to do with it: *Safely remove* closes all of it, also from the card of a volume that is closed; a check that was begun at the prompt shows at the card and in a folder of that stick, which cannot be taken out meanwhile. And what is broken off: Escape ends a copy, of which nothing is left, and a move, of which the next Paste does the rest; and a stick that is gone behind the question for a name is what the answer says, and not that the name is taken |
+| `s2-disks-it`, `s2-disks-it-640x480` | the disks in Italian, light and dark: every kind of card, the menu, the questions, what was found, the hint; and on the smallest screen, with the keys and the wheel. The pictures are to be looked at: no text may be cut off |
+| `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which holds the same system: what is on it is opened as `DUFFOS 2`, and the files of the one that runs stay where they are |
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
 | `p4-hello`, `p4-prompt-runs-programs` | a program built against the SDK prints from ring 3, reads the file named as its argument and ends with its code; the prompt starts a program by the path of its file, shows what it writes, sends it to a file, says how it ended, ends it with Ctrl+C; the Task Manager lists a program without a window and ends it; a program that still runs at shutdown is ended |
 | `p4-twins` | two copies of one program run at once and keep different numbers at the same address; a program starts another one, reads what it writes and waits for it; fifty starts leave no page frame behind |
-| `p4-faults` | the modes of `faults.app` (all but `registry`, which is in `p4-registry-programs`, `replace` in `s2-sync`, `notify` in `d8-notify`, `tables` in `k-guards`, `registers` in `k-way`, `level` and `loop-low` in `k-levels-menu` and `k-levels`, `disks` in `i1-disks`, `places` in `k-places`, `hold` in `k-memory-end`, `memory-kept` in `s5-lock-no-memory`, `usb` in `b-usb-program`, `sound` in `a9-sound-none`, those about threads in `k-threads-faults`, those about windows in `k-windows-faults`, `k-windows-640x480`, `k-windows-level`, `s5-guard-busy` and `s5-guard-desktop`, and `sse`, which needs a real processor and is in none): the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a calculation of the x87 unit it had asked to be stopped for, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, the clock of the computer set by a program that is not of the system, a loop that never ends. Each ends that program with its line in the log, but for what a system call only refuses, and the prompt answers afterwards. The vector registers are every program's to use: two programs keep numbers in them at the same time, and each finds its own |
+| `p4-faults` | the modes of `faults.app` (all but `registry`, which is in `p4-registry-programs`, `replace` in `s2-sync`, `notify` in `d8-notify`, `tables` in `k-guards`, `registers` in `k-way`, `level` and `loop-low` in `k-levels-menu` and `k-levels`, `disks` in `i1-disks`, `places` in `k-places`, `hold` in `k-memory-end` and `k-shared-keeper`, `memory-kept` in `s5-lock-no-memory`, `shared` in `k-shared`, `shared-full` in `k-shared-memory`, `libraries` and `libraries-full` in `k-library`, `volumes` in `s2-vol-stick`, `usb` in `b-usb-program`, `sound` in `a9-sound-none`, those about threads in `k-threads-faults`, those about windows in `k-windows-faults`, `k-windows-640x480`, `k-windows-level`, `s5-guard-busy` and `s5-guard-desktop`, and `sse`, which needs a real processor and is in none): the memory of the kernel read, written and run, a null pointer, its own code written to, its own data run, a division by zero, a privileged instruction, a port, a calculation of the x87 unit it had asked to be stopped for, a stack that runs out, a panic, more memory than a program may have, memory that it has given back, bad pointers and unknown numbers handed to system calls, the clock of the computer set by a program that is not of the system, a loop that never ends. Each ends that program with its line in the log, but for what a system call only refuses, and the prompt answers afterwards. The vector registers are every program's to use: two programs keep numbers in them at the same time, and each finds its own |
 | `a9-shell-language` | the language of the Command Prompt in the running system: several commands in a line, variables, patterns, decisions, loops over several lines, functions, what a program writes as a value, and Ctrl+C, which gets out of all of it |
 | `a9-shell-script` | scripts: one the volume has from the start (`tests/scripts/check.sh`), which checks 21 things on the system itself; some that are written at the prompt; `/Home/.profile`; one in a window of its own; what is said when something is wrong with one; and a window that is closed while a script waits for a line |
 | `a9-shell-commands` | every command for files and text once, by `tests/scripts/commands.sh`, which compares what each writes; then, at the prompt, what asks and what waits: the question of `rm -r` with each answer, `tail -f` and `sleep` ended with Ctrl+C; and `zip` and `unzip`, which start Archive |
@@ -418,12 +480,18 @@ with the number of the area behind the letter:
 | `i3-printer-trouble`, `i3-printer-listener` | printers that want a password, have no room, hang up, say nothing, or give an answer that is none or has no end: what the window says of each, and that nothing waits for ever; and one that prints what comes to its port and answers nothing, also without paper |
 | `i3-printer-ipps` | a printer that is spoken to in secret: refused when it has signed its certificate itself, with the address that is left; used when this computer trusts the certificate, also when it has no paper for a while |
 | `i3-printer-it-640x480` | the page, the panel and the window of `print.app` in Italian, dark, on the smallest screen. The pictures are to be looked at: no text may be cut off |
+| `i3-printer-usb`, `i3-printer-usb-notepad`, `i3-printer-usb-ipp` | a printer on a USB cable, played by the runner: it is in the list while it is plugged in, by the name it gives itself, and is known again by its serial number, or by its port if it has none. Notepad prints on it, without paper for a while, given up, and cut off by the cable, after which the printer is told to forget the half it has. One that speaks IPP says which page it prints |
+| `i3-printer-usb-bad` | one that knows only a language of its maker, one that makes no sense, one that only listens, one that always complains; two documents at once |
+| `i3-printer-usb-it-640x480` | printers on a cable in Italian, dark, on the smallest screen |
 | `p4-damaged`, `p4-not-a-program` | program files that are cut in half, would load code into the memory of the kernel, ask for memory that is writable and executable, or have no note, want an address written into their code, or need a library; one that was built for a newer DuffOS, which is told apart from the damaged ones; a text with the ending of a program. None is started, and the prompt and the log say why |
 | `a9-sound-hda`, `-ich9`, `-polled` | sound that is heard, on two controllers for Intel HD Audio and on one that has only a line to interrupt with, in a start with `acpi=off`. The first of the three has one program and two at once, one that ends before its sound does and one that is ended in the middle, other rates, the volume of everything, and a shutdown while something plays; the second a controller beside it that nothing is connected to |
-| `a9-sound-none`, `a9-sound-safe` | a computer with nothing to play on, and safe mode, which leaves the drivers for sound out: programs play all the same, it takes as long as it would be heard, and they are told that nobody hears it. A program that is late, crashes, is ended, or asks for what cannot be; and eight sounds and no more |
+| `a9-sound-none`, `a9-sound-safe` | a computer with nothing to play on, and safe mode, which leaves the drivers for sound out, that for loudspeakers on USB among them: programs play all the same, it takes as long as it would be heard, and they are told that nobody hears it. A program that is late, crashes, is ended, or asks for what cannot be; and eight sounds and no more |
 | `a9-sound-gone`, `a9-sound-panic` | two controllers that break in the middle of a sound, one after the other, after which nothing is heard and everything goes on; and a panic in the middle of one, which has to stop the controller |
 | `a9-sound-panel` | the sign of the sound in the taskbar and its panel, on a computer with two outputs: louder and softer with the wheel, the slider and the keys; the keys that keyboards have for the volume, which show it for a moment and take nothing from whoever types; silence; the other output; all of it there after a restart |
 | `a9-sound-settings`, `a9-sound-it-640x480` | the page *Sound* of Settings in both themes: the output, the slider, silence, and the test, which is heard at the left and then at the right; panel and page in Italian, dark, on the smallest screen |
+| `b-usb-sound`, `b-usb-sound-alone`, `b-usb-sound-chosen` | a loudspeaker on a USB port beside a controller for Intel HD Audio: it plays when it is plugged in, the tone goes on at the line output when it is pulled out in the middle, and comes back with it; on a computer that has nothing else to play on, behind a hub; and what the user has chosen, which plays whenever it is there |
+| `b-usb-sound-again`, `b-usb-sound-panic` | a hundred times in and out while something plays, and no memory is gone; a panic while it plays: silence after some hundredths of a second |
+| `b-usb-lab-headset` | headsets with a clock of their own, by both versions of the specification, a little too fast and a little too slow: none runs dry or gets too much, and the tone has the right pitch. And some that lie about their clock, refuse everything or do not answer |
 | `a9-player` | Player, listened to: from the File Explorer into the window, four short songs of its four kinds one after the other, stopped, gone on, back and forth in the list and in a long one, with the keys, the mouse and the keys for music; the list played again, one song played again, softer than the rest |
 | `a9-player-broken`, `a9-player-odd` | what cannot be played, each with its sentence and a sign in the list, and passed over among others: a letter that is called like a song, files without sound in them, one that is not there; what is cut off, damaged or lies about its length is played as far as it goes. And what nobody expects: an Ogg that says it lasts a million years, a wave slower than anything that can be played, a disk that takes seconds, the same file twice, a folder that changes |
 | `a9-player-busy` | an MP3, an Ogg and a FLAC beside a program that computes without a rest: no gaps, and the window answers |
@@ -433,14 +501,25 @@ with the number of the area behind the letter:
 | `k-memory-back` | large pieces of the memory of the kernel come back: files of 8 MiB written in one go, and windows that come and go fifty times, on a computer with 128 MB |
 | `k-memory-end` | the memory runs out: a program has taken all it gets and uses it in two threads, and the kernel goes on taking. The system ends that program, says so, and there is room for the next one |
 | `k-memory-refused` | the kernel is told that there is no memory, from the hundredth request on, large or small, and then one time in twenty, while programs with windows and threads come and go and files are written and read: some of it works, some is refused in words, and nothing ends in a panic |
+| `k-memory-refused-duff` | the same with the system on a DuffFS volume, whose driver asks for memory in the middle of its changes: a file is there whole or not at all, the volume is never said to be damaged, and the build machine finds on it in the end what was written |
+| `k-shared` | what never changes in a program is in memory once: copies of Faults that end by themselves, by a mistake and by force while the first one uses the same pages; two that start at the same moment; three programs one after the other in the same file; one that shares nothing; what a copy takes, and how long it takes to start; two Notepads, and what the Task Manager says of them |
+| `k-shared-memory` | the memory runs out at every page in turn that the start of a copy needs, on a computer with 96 MB, and nothing is lost |
+| `k-shared-keeper` | the memory runs out with two Pictures open and Faults, which has less than the first of them: Faults goes, because the code of the two Pictures would stay; once one of those has been closed, the other one goes before a Faults that is as large as the first one was |
+| `k-library` | the library `tls`: names that lead nowhere, four threads at once, a file read over its code and over its table, what it takes in a second program, two programs that end by a mistake inside it, hardly any memory left; its file replaced while a program has it, and a file there that is no library |
+| `k-library-https` | the library is opened with the first encrypted address and not before; the second program finds its code in memory; without the file, with an older one and with something else in its place, what is not encrypted is fetched all the same, and the words for the rest say why, also in Italian |
 | `p4-registry-prompt`, `p4-registry-programs` | `reg` stores, lists and removes values; every change is in the file of its branch at once and there again after a restart; a branch that holds nothing has no file. A program keeps values under `apps/<its id>`, waits for a part of the registry to change, and can change nothing that is not its own |
 | `p4-registry-desktop`, `p4-registry-takeover`, `p4-registry-damaged` | what the prompt changes in the registry the taskbar and the desktop follow at once, and Settings shows it; the settings file of 0.3 is taken over at the first start, once; a registry written badly by hand, values the system cannot use, and what a change that was cut short left behind |
 | `p4-window-fault` | a program with a window that does what a program may not do, or gives up, takes only its own window with it: the notice on the desktop, the line in the log, and everything else going on |
 | `p4-file-kinds`, `p4-program-files` | a text file opens in the program the registry names; "Open with" and the box that makes the choice the usual one; an unknown ending and a name without one get the chooser; a program in `/Home` starts by double click and shows the picture it draws; a text named `.app` and a program named `.txt` are refused with the message |
 | `p4-menu-registry`, `-2` | one key puts a program into the Menu and takes it out again; keys that name no program are said once and left out; after a restart from the same disk the program is in the Menu from the start |
-| `p4-install` | a double click on a package starts the Installer, which says what is in it, that packages are not signed, and asks; the program is in `/Apps/Clock` and in the Menu, starts from there and keeps a value in the registry; the newer version is installed over it after a question, and finds that value; Settings lists it with its version and its size and takes it off, and neither a file nor a key of it is left |
-| `p4-install-refused` | packages with a byte of the program changed, with a file named `../../Home/planted.txt`, cut in half, that are a text, that say another name than their program, or that do not exist; a package named `.txt` and a text named `.duff` in the File Explorer; a good package on a volume with less room than it needs. Each is refused with its reason, and no folder and no key is written; with the room back, the same package installs |
+| `p4-install` | a double click on a package starts the Installer, which says what is in it, that nobody has signed it, and asks; the program is in `/Apps/Clock` and in the Menu, starts from there and keeps a value in the registry; the newer version is installed over it after a question, and finds that value; Settings lists it with its version and its size and takes it off, and neither a file nor a key of it is left |
+| `p4-install-refused` | packages with a byte of the program changed, with a file named `../../Home/planted.txt`, cut in half, that are a text, that say another name than their program, or that do not exist; a package named `.txt` and a text named `.duff` in the File Explorer; a good package on a volume with less room than it needs; and a copy of the Installer, which is not the Installer. Each is refused with its reason, and no folder and no key is written; with the room back, the same package installs |
 | `p4-install-cut`, `-2` | the machine is switched off while the Installer copies a file of 8 MiB; the next start undoes the installation with a line in the log, nothing of it is left, and the program installs afterwards |
+| `s5-signed`, `s5-signed-trust`, `s5-signed-wrong` | packages that somebody has signed: the Installer says who, and from then on only the same maker replaces the program. "Trust this maker from now on", with a name of the user's choice that cannot be one of the system's. Signatures that are wrong, one of two, one made for something else, and files in `/System/Keys` that say what they may not |
+| `s5-signed-ordinary` | an ordinary build knows nobody, the maker of the tests neither |
+| `s5-signed-users` | Bruno, who is no administrator, trusts a maker with the program he installs: the system asks once for both, and says so. Left, it has changed nothing; allowed, the next package of that maker is known, and the log says who has installed it |
+| `s5-signed-it`, `s5-signed-640x480` | the four faces of the Installer in Italian, light and dark, and on the smallest screen with the longest name a maker can have |
+| `i4-needs`, `i4-needs-it-640x480` | a program that needs another one, or a later system: refused as long as that is missing or too old; the other one replaced by an older version, or taken off in Settings and with `uninstall`, where whoever does it is told who needs it, and a script needs `-f` |
 | `p5-empty-start` | the start of a released system: no window, and the lines of the log that say so; a Command Prompt from the Menu by keys takes a command; Notepad by a double click on its icon; shutdown from the Menu with a program running, and, after a second start, with none |
 | `p5-desktop-icons` | the icons of the desktop, drawn by the program Desktop from the folder `/Home/Desktop`: the seven of a new desktop; marked by a click and by the arrow keys; opened by a double click, by Enter and from the menu of the right button; a file made at the prompt in the folder appears and goes when it is removed, and the others keep their cells; hidden and shown from the menu of the desktop and in Settings; another colour; a click on the background and Ctrl+Alt+D take the keyboard from a window, and the windows come back; the places as the registry keeps them |
 | `p5-shortcuts` | shortcuts written at the prompt: to a program, to a folder, to a text, to a file that is not there, one that says nothing, a text that is called a shortcut and a shortcut that is called a text. Each opened on the desktop and in the File Explorer, with its picture, its properties and, where it cannot be opened, the message that says why; the one that leads nowhere offers to be deleted, and is kept; the file that was missing is made, and the shortcut to it is a good one in both programs at once |
@@ -484,7 +563,7 @@ with the number of the area behind the letter:
 | `p6-clock` | Clock 2.1.0 installed and started from the Menu: the page Clock with the seconds, H, the dial switched on; an alarm made with the keyboard (a minute later than offered, a name, Snooze 10 min), opened again and left with Escape; a timer set from 5 minutes to 3 seconds with the arrow keys, which rings and is answered with OK; the stopwatch with three laps, stopped and set back; every window put away, and the alarm rings: the window of Clock comes to the front by itself ("focus 3 Clock"); Snooze; the alarm that rang once is off; the registry keeps `hours`, `dial` and the alarm |
 | `p6-registry-editor` | the Registry Editor with the keyboard: in the Menu below the Task Manager; with nothing stored, the settings of the system show with their defaults, the language first and then the look; the date of the taskbar switched off and saved (the log says so), then deleted after a question, and its default shows again; words looked for in the whole registry, and the time zone found that way changed; in the branch `apps`, a line without "=" refused, a number made, a number that is no number refused, Escape, a right one saved, and the value deleted with its folder; what `reg set` and `reg rm` at the Command Prompt change shows in the window by itself |
 | `p6-net-task-manager` | the box of the network in the Task Manager: connected; counting while `curl` fetches 2.5 MB; "no cable" with the cable out and "connected" again; the task `network` in the list; the file compared byte for byte on the disk after the shutdown |
-| `s2-sync`, `-2`, `-3` | what outlasts a power cut: a file that a program puts in the place of another one and waits for (`faults.app replace`), and is refused where the files are the system's; `sync` at the prompt; a value of the registry; the machine switched off right after the last of them. Then a start that checks the volume, finds nothing to put right and changes nothing, switched off again; then one that has nothing to check |
+| `s2-sync`, `-2`, `-3` | what outlasts a power cut: a file that a program puts in the place of another one and waits for (`faults.app replace`), and is refused where the files are the system's; `sync` at the prompt, for everything and for one volume; a value of the registry; the machine switched off right after the last of them. Then a start that checks the volume, finds nothing to put right and changes nothing, switched off again; then one that has nothing to check |
 | `s2-settle`, `-2` | half a minute after the last change the volume is marked as clean, and the machine switched off without a shutdown: the next start checks nothing. A change right before a shutdown is marked as clean by that |
 | `s2-usb-disk-removed-busy` | the USB disk with the root file system pulled out in the middle of a request that hangs: it ends at once and with the right reason, whatever wants the disk afterwards fails without waiting, and the system can still be shut down |
 | `b-irq-msi`, `b-irq-msi-x` | the 82574L interrupts by message, once in each of the two ways: asked for one interrupt at the start, looked at no more after that; an address, a ping; at the end the interrupt is given back, and the log says how many came |
@@ -523,10 +602,17 @@ with the number of the area behind the letter:
 | `s5-first-user`, `s5-first-user-cut` | a computer without users gets its first one: the files are hers, a program that has one of them open notices nothing, and after the next start no program runs before the password. The power cut at four places on the way there, and at two when the last user goes: each time the next start goes on, and every file is there once |
 | `s5-sign-in` | two users and nothing but the keyboard: wrong passwords, which cost time after the third, also after a restart; one who has no password; and the computer switched off by nobody in particular |
 | `s5-lock`, `s5-lock-no-memory` | the lock by System+L, by the Menu and by time: no window shows, no key gets anywhere, and all goes on as it was; what a password takes in memory comes back. And on a computer with 128 MiB, all of which programs have taken |
-| `s5-two-homes` | two users who find nothing of each other: files, colours, clipboard, windows; no way leads a program of the one to the files of the other (`faults.app reach`), and only an administrator changes what is everybody's. In the end both are gone, and the computer is one without users again, with all their files in it |
+| `s5-two-homes` | two users who find nothing of each other: files, colours, clipboard, windows; no way leads a program of the one to the files of the other (`faults.app reach`), and only an administrator changes what is everybody's. Where a program of the one is refused, it asks for an administrator. In the end both are gone, and the computer is one without users again, with all their files in it |
 | `s5-users-moving`, `s5-users-at-once` | what others do in the half minute in which the files are on their way to the first user and back: a program that wants one of them, somebody who signs out or locks the screen; and two programs that change the users at the same moment |
 | `s5-users-copy`, `s5-users-damaged` | one copy of the list of users damaged, which is put right from the other; and both, which is never taken for a computer without users: the panel says what can be done, and no key leads past it |
 | `s5-users-safe`, `s5-users-it` | safe mode, which opens nothing that is closed otherwise; and users in Italian, dark, on the smallest screen. The pictures are to be looked at |
+| `s5-users-page`, `s5-users-page-it` | the page "Users" of Settings, from a computer without accounts to one with two users and back; every password is typed into the panel of the system. In Italian, dark, in the smallest window on the smallest screen |
+| `s5-admin`, `s5-admin-computer`, `s5-admin-two` | what is everybody's needs an administrator, and Bruno is none: Settings, the Registry Editor, the File Explorer, the Installer, the prompt, "Install DuffOS", the power button, the disks, the printers and a repair ask for one and say what it is for. Escape changes nothing; a password allows it for this one program, until it ends. What is his own affair: a stick he has plugged in, and what he prints. And two administrators, one of whom allows that she is taken out |
+| `s5-admin-prompt` | Bruno takes a program off with `uninstall`, and a new version of the system with `update.app`: each asks for an administrator by itself, without the command `admin`, and changes nothing if nobody allows it. A file that is no update of DuffOS is refused without a question, and the log does not say what the file of a user is called. The next start is that of the new version, with the same users and their files |
+| `s5-admin-install` | Bruno installs DuffOS on another disk with the password of Anna: his files go along, and nothing of hers |
+| `s5-admin-it` | the same questions in Italian, dark, on the smallest screen |
+| `s5-admin-printer-it` | a printer on a cable where Bruno sits: it is in the list and prints for him without a question, and the log does not say what; another standard, another paper, the disks that are opened, the power button and *Install DuffOS* ask for Anna, in Italian, dark, on the smallest screen |
+| `s5-two-lives`, `-2` | two people, one after the other: everything that Anna has is called Quince, and Bruno looks for it in the files, the registry, the log, the bin, the clipboard, the notices and the Task Manager, and after a panic in the report. He finds nothing, and she nothing of his |
 | `u-protected-folders` | the folders of the system by their short names of FAT32: `/APPS~1` is as closed to a program as `/Apps`, also by a roundabout path; a folder that is nobody's is open by both names |
 | `n-net-igb`, `n-net-rtl8139` | an Intel 82576 and a Realtek RTL8139C+: found, with an address; 2.5 MB over HTTP, compared on the disk afterwards, so that both rings are gone round many times; the cable pulled and put back; a restart with the cable out, which is noticed when it is in |
 | `n-net-chipset`, `n-net-igb-i210` | what the drivers do for the adapter of a chipset and for an I210 alone, on the adapter of QEMU that comes closest (`force-pch`, `force-i210`): none of it is in the way of one that works, and the log says that this one was never tried on a real machine |
@@ -549,7 +635,7 @@ with the number of the area behind the letter:
 | `d8-menu-stays` | the Menu is open while something changes: it stays, with its mark, when it would show the same, and goes when a program is added or the language changes |
 | `d8-layout-it`, `d8-layout-it-usb` | the Italian layout on a PS/2 keyboard and on a USB one: set at the prompt, counting from the next key on, there again after a restart, and for a keyboard that is plugged in later; every character a command needs, those with AltGr too, and a file with an accented letter in its name |
 | `d8-layout-change` | two layouts and the change from one to the other in the middle of a line, with System+Space and with the sign in the taskbar; US International, whose accents wait for their letter |
-| `d8-settings-pages`, `d8-settings-scroll`, `d8-settings-640x480` | the pages of Settings in both themes, fourteen by now: the theme, the accent, the switches and the layouts chosen, and what is changed elsewhere showing here; the list of the pages in the smallest window, scrolled with the wheel, the bar and the keys; the later pages on the smallest screen, in Italian. The pictures are to be looked at |
+| `d8-settings-pages`, `d8-settings-scroll`, `d8-settings-640x480` | the pages of Settings in both themes, seventeen by now: the theme, the accent, the switches and the layouts chosen, and what is changed elsewhere showing here; the list of the pages in the smallest window, scrolled with the wheel, the bar and the keys; every page on the smallest screen, in Italian. The pictures are to be looked at |
 | `d8-settings-clock` | the page "Date and time": a zone from the list, on the clock of the taskbar at once; without the time from the network a date there is not, refused in words, and one that is written into the clock of the computer and there after a restart |
 | `d8-settings-processors` | how many processors are used, chosen on the page "About": it holds from the next start on, and the page says so until then |
 | `d8-settings-it` | Settings in Italian: the language chosen on its page, the question whether the keyboard is to go with it, every page in both themes, and English again |
@@ -594,32 +680,68 @@ system, divided the way Windows does it (`windows`), with BitLocker on it
 damaged (`damaged`), or the way Linux does it (`linux`), with free room in two
 places; on SATA, USB, NVMe or virtio. With `setup` DuffOS is on it as *Install
 DuffOS* puts it there, with the boot manager, and with `windows+setup` beside
-the other system. **Such a volume is FAT32, whatever `--file-system` says**:
-the installation makes no others yet. They are called `target`, `target2` and
-so on. With `option media target` the machine starts from the first of them and
-has no disk image, and with `option keep-image` a scenario finds the disks as
-the one before it left them. After the machine is off, the steps that look at
-files from the host (`host-file`, `host-ls`, `host-missing` ...) look at the
-volume `DuffOS` of the disk image; `host-on <disk> [<partition>]` sends them to
-another disk (`image` is the first one) or to another partition, such as `"EFI
-System"`. `host-table` checks both copies of a partition table, and `host-same`
-that a disk, or a partition, is byte for byte what it was. `host-same-outside
-"<partition>" ...` wants that of everything but these partitions, the free room
-among it; only the partition table may have more in it. `host-same-files
-"<partition>"` wants every file that was there with what it held, and more
-files may be there. For all three the runner keeps a copy of a disk with
-another system beside it, as `<file>.made`. `option add-file <host> <guest>`
-puts a file of the build machine on the volume before the start. `option
-disk-fault <kind> free+<n>` makes a sector fail that is counted from the free
-room of the volume, where the files go that the scenario writes: which sector
-that is changes with every program that grows. `option disk-fault write record`
-means the sector of the boot record. `option boot-files <change>` does
-something to a disk with the boot manager before the start: `update` leaves a
-whole later version there, as an update does, with its programs on the volume
-and its kernel, which has the test features one names, on the EFI partition, to
-be tried at the next start; `update-without-programs` leaves the programs out;
-`version` only puts it on the volume, for a program that takes it from there.
-`damaged-record`, `no-record` and `no-kernel` are what they are called.
+the other system; its volume is DuffFS if the scenario or `--file-system` says
+so. They are called `target`, `target2` and so on. With `option media target`
+the machine starts from the first of them and has no disk image, and with
+`option keep-image` a scenario finds the disks as the one before it left them.
+After the machine is off, the steps that look at files from the host
+(`host-file`, `host-ls`, `host-missing` ...) look at the volume `DuffOS` of the
+disk image; `host-on <disk> [<partition>]` sends them to another disk (`image`
+is the first one) or to another partition, such as `"EFI System"`. `host-table`
+checks both copies of a partition table, and `host-same` that a disk, or a
+partition, is byte for byte what it was. `host-same-outside "<partition>" ...`
+wants that of everything but these partitions, the free room among it; only the
+partition table may have more in it. `host-same-files "<partition>"` wants
+every file that was there with what it held, and more files may be there. For
+all three the runner keeps a copy of a disk with another system beside it, as
+`<file>.made`. `option add-file <host> <guest>` puts a file of the build
+machine on the volume before the start. `option disk-fault <kind> free+<n>`
+makes a sector fail that is counted from the free room of the volume, where the
+files go that the scenario writes: which sector that is changes with every
+program that grows. `option disk-fault write record` means the sector of the
+boot record. `write:<n>` and `read:<n>` in place of `write` and `read` have the
+first n requests fail and none after that: a disk that is all right again a
+moment later. `option boot-files <change>` does something to a disk with the
+boot manager before the start: `update` leaves a whole later version there, as
+an update does, with its programs on the volume and its kernel, which has the
+test features one names, on the EFI partition, to be tried at the next start;
+`update-without-programs` leaves the programs out; `version` only puts it on
+the volume, for a program that takes it from there. `damaged-record`,
+`no-record` and `no-kernel` are what they are called.
+
+**Disks that somebody brings along.** `option target-disk 80
+fat32:STICK+duff:Data usb` is a stick with two volumes, each with its name, a
+text `hello.txt` and a folder `Letters`. With `mbr/` in front of that it has
+the partition table of older computers, as a stick from a shop has, and with
+`whole/` none: there the volume begins with the first sector. `strange` and
+`strange-table` are disks that nobody should trust, and `locked` is one that
+begins like a volume with a password. With `later` behind it a
+disk on USB is not there when the machine starts: `usb-plug target` plugs it
+in, also at a port one names (`target@3`, `target@1.2` behind a hub), and
+`usb-unplug target` pulls it out. What was written to it is there when it comes
+again, and `host-on target` looks at it from the host. How slow such a stick
+is, so that something can be pulled out in the middle of it, is said to QEMU
+while the machine runs: `monitor "block_set_io_throttle target 0 0 65536 0 0
+0"` has it write 64 KiB in a second.
+
+**Many times.** What stands between `repeat <times>` and `end` is done so many
+times. A `sleep` in there can say a second number, `sleep 100 7`: that many
+milliseconds more at each round, so that something else is interrupted each
+time. `s2-stick-many` pulls a stick out two hundred times that way.
+`usb-in-and-out <device> <times> "<text>" "<text>"` plugs a device of QEMU in
+and pulls it out again, and waits for a text in the log each time.
+
+**Packages and updates that are signed.** `option signed-package <sample>
+<makers> <guest>` puts a package of `/samples` on the volume once more, signed
+by `test-maker`, whom a test build knows, or by `anna` or `eve`, whom nobody
+knows, or by two of them (`test-maker+eve`); a word behind it says what is
+wrong with it. `option package-that-needs <program> <guest> <needs>` writes a
+line of what it needs into a package. `option update-file <makers> <guest>`
+makes an update of the system in one file, as `cargo xtask update-file` does: a
+version that is one later, with a kernel of its own, which can have the test
+features one names. Such a file has 21 MB, and three of them do not fit the
+volume of a disk image. Who has signed the kernel and the boot manager, for the
+firmware, is another matter: that is `option signature`, below.
 
 **Users.** `option users <name>[:<password>][:standard] ...` puts users on the
 volume before the start, as in `option users Anna:Quark-7-Zebra
@@ -687,12 +809,24 @@ such disk on SATA. `cargo xtask test --disk-bus nvme --sector-size 4096` runs
 every scenario on one that does not say itself how its disk is attached; those
 that name places, sizes or SATA fail there, and rightly.
 
-**The firmware.** Each scenario has a firmware that remembers nothing, as on
-a new computer; `option keep-firmware` goes on with the one of the scenario
-before. `option secure-boot` gives a firmware with Secure Boot and test
-keys, and with `setup` one that waits for keys; where QEMU has none, the
-scenario is skipped. `option boot-options <words>` writes the file with the
-options of a start.
+**The firmware.** Each scenario has a firmware that remembers nothing, as on a
+new computer; `option keep-firmware` goes on with the one of the scenario
+before. `option secure-boot` gives a firmware with Secure Boot, which has the
+certificate of the scenarios (`tests/secure-boot`) and starts nothing that is
+not signed with the key to it, and with `setup` one that waits for keys; where
+QEMU has none, the scenario is skipped. What a scenario puts on a disk is
+signed for such a firmware, by the build tool itself; `option signature none`,
+`another` or `damaged` says who has signed it instead, and `test` has it signed
+also where the firmware does not ask. `option boot-options <words>` writes the
+file with the options of a start. `option start-settings` writes the copy of
+the settings that a start has to know, `\DUFFOS\SETTINGS.TXT`: with lines of
+it, `damaged` or `newer`; `option disk-fault write start-settings` has every
+write to it fail. `option next-start <word>` writes what the start before has
+asked this one for, `\DUFFOS\NEXT.TXT`: `safe`, `choices`, `recovery` or
+`check`, or `damaged`, with a checksum that is wrong; `option disk-fault write
+next-start` keeps anybody from taking it out again. On a disk with the boot
+manager the wish is in the boot record, and a scenario has to ask for it
+itself.
 
 **Hubs.** A device of `option usb`, `usb-plug` or `option disk-bus` can have
 its port behind its name: `hub@1`, `keyboard@1.2`, `usb@1.3`. The numbers
@@ -707,26 +841,52 @@ characters on an American keyboard, or on the one the step `keyboard <layout>`
 has named before; what the system makes of the keys is another matter, and is
 set there. `line` is for the Command Prompt: before it types it waits until the
 prompt has the keyboard, which takes a moment after its start, after Alt+Tab or
-Alt+F4, and when a program with a window has just ended. `mouse-side-click back|forward` presses a button at the side of the
-mouse, which only one on USB has. `tablet-to <x> <y>` puts the pointer of the
-tablet (`option usb tablet`) on a point of the screen.
+Alt+F4, and when a program with a window has just ended. `mouse-side-click
+back|forward` presses a button at the side of the mouse, which only one on USB
+has. `tablet-to <x> <y>` puts the pointer of the tablet (`option usb tablet`)
+on a point of the screen.
 
 **The USB lab.** `option usb-lab <device>` gives the machine a USB device that
 no emulator has and the runner plays: `nkro-keyboard`, a keyboard with a bit
 for every key and without the boot protocol; `touchpad`, one for five fingers;
 `echo`, which no driver of the system wants and which gives back what it gets,
-for what programs do with a device; or `liar`, a device that is wrong in one of
-25 ways (the table is at the top of `xtask/src/usblab/liar.rs`). QEMU has a
-device `usb-redir` for that, which hands every request over a connection to
-somebody else; where a QEMU was built without it, the scenario is skipped.
-`usb-lab key`, `type`, `touch` and `tap` do with the device what a hand does
-(`key` also with the keys for the volume, for music and for the brightness:
-`volumeup`, `audioplay`, `brightnessdown`), `usb-lab unplug` and `plug` pull it
-out and put it back (for `echo` with a word that says how it behaves: `silent`,
-`stalls`, `full`, `many`, `with-keyboard`), `usb-lab ring` rings its bell, and
-`wait-usb`, `expect-usb` and `reject-usb` read what the lab says it was told.
-That shows that the drivers go with **our own reading** of the specifications;
-a real device can differ from both.
+for what programs do with a device; `printer` and `headset`, which are
+described below; or `liar`, a device that is wrong in one of 25 ways (the table
+is at the top of `xtask/src/usblab/liar.rs`). QEMU has a device `usb-redir` for
+that, which hands every request over a connection to somebody else; where a
+QEMU was built without it, the scenario is skipped. `usb-lab key`, `type`,
+`touch` and `tap` do with the device what a hand does (`key` also with the keys
+for the volume, for music and for the brightness: `volumeup`, `audioplay`,
+`brightnessdown`), `usb-lab unplug` and `plug` pull it out and put it back (for
+`echo` with a word that says how it behaves: `silent`, `stalls`, `full`,
+`many`, `with-keyboard`), `usb-lab ring` rings its bell, and `wait-usb`,
+`expect-usb` and `reject-usb` read what the lab says it was told. That shows
+that the drivers go with **our own reading** of the specifications; a real
+device can differ from both.
+
+The `printer` of the lab is what stands behind it in the option: an ordinary
+one, which reads PCL and PostScript; `postscript`, which reads nothing else;
+`ipp`, which speaks IPP over its cable; `old`, which has nothing to say;
+`secret`, which knows a language of its maker alone; `rubbish`, whose every
+word makes no sense; or `moody`, which always says that something is wrong and
+prints all the same. `slow` has it take its time, `no-serial` leaves out the
+number by which it is known again, and `another` is one of the same make with
+another number. Pulled out and plugged in again with the same words it is the
+same printer, and still has the half of a document that it had. `usb-lab paper
+out` and `paper in` do what they say, `usb-lab say "<text>"` has it say a line
+of its language, and `usb-pages <number> ["<text>" ...]` reads the document
+that came as the so-manyth, as `lab-pages` does it for one of the network.
+
+The `headset` has a clock of its own, which QEMU's loudspeaker has not, and
+says how fast that is. With `fast` or `slow` the clock is wrong by two
+thousandths, much more than that of a real one; with `nonsense` what it says of
+it cannot be. `stalls` refuses whatever it is asked or told about its sound,
+and `silent` does not answer that at all. With `converter` it is a box with a
+socket, by version 2 of the specification and at 480 Mbit/s, and with `cd` one
+for 44,100 frames a second and no other rate. It counts how often it ran dry
+and how often it got more than it can keep, and writes down what it has played:
+`usb-sound <number> <Hz> <ms> [alone]` looks for a tone in what it played when
+it played for the so-manyth time.
 
 **Sound.** `option sound <device>...` gives the machine something to play on
 and has QEMU write down what it plays, in `sound.wav` in the folder of the
@@ -735,21 +895,22 @@ machine: `hda` (a controller for Intel HD Audio), `hda-line`, `hda-ich9`,
 `xtask/src/script/sound.rs`. After the machine is off, `host-sound <Hz> <ms>`
 fails unless a tone of that height was heard for so long, on both sides, or,
 with `left` or `right` behind it, on that side and not on the other; `440+1000`
-are two at once, and `alone` allows nothing else beside them. Each
-step looks behind the place that the one before it has found, so several of
-them also say in which order something was heard. `host-silence` wants nothing
-or so many milliseconds of silence, and `host-played-at-most <ms>` is for a
-device that should have stopped. `beep.app` plays the tones. An emulated
-machine on a busy computer does not play without a gap, so one of ten pieces of
-50 ms may be without the tone: that a real one plays without gaps is not tested
-by any of this. With four processors QEMU has a thread for each, and where the
-computer has none left for one of them there are gaps enough for a scenario to
-fail (the log then says how often the sound ran dry). If it passes with
-`option qemu -accel tcg,thread=single`, which lets the four take turns in one
-thread, it was the computer and not the system. To hear something oneself there is section 5. The songs for
-Player are in `tests/files/sounds`, each a tone of its own, so that one can hear
-which one is played; `make.py` beside them makes them with `ffmpeg` and Pillow,
-and they are in the repository so that nobody else needs the two.
+are two at once, and `alone` allows nothing else beside them. Each step looks
+behind the place that the one before it has found, so several of them also say
+in which order something was heard. `host-silence` wants nothing or so many
+milliseconds of silence, and `host-played-at-most <ms>` is for a device that
+should have stopped. `beep.app` plays the tones. An emulated machine on a busy
+computer does not play without a gap, so one of ten pieces of 50 ms may be
+without the tone: that a real one plays without gaps is not tested by any of
+this. With four processors QEMU has a thread for each, and where the computer
+has none left for one of them there are gaps enough for a scenario to fail (the
+log then says how often the sound ran dry). If it passes with `option qemu
+-accel tcg,thread=single`, which lets the four take turns in one thread, it was
+the computer and not the system. To hear something oneself there is section 5.
+The songs for Player are in `tests/files/sounds`, each a tone of its own, so
+that one can hear which one is played; `make.py` beside them makes them with
+`ffmpeg` and Pillow, and they are in the repository so that nobody else needs
+the two.
 
 **The memory of the machine.** `reject-memory "<text>"` looks through all of
 the machine's memory and fails if the text lies there somewhere, as bytes, as
@@ -913,8 +1074,8 @@ processor and with four. What the 311 of the first part of the third wave did
 is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
-of the second and the 76 of the first part of the fifth, with which there are
-528, are there too.
+of the second, and the 76 of the first and the 122 of the second part of the
+fifth, with which there are 650, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -1219,7 +1380,7 @@ Command prompt
 - [ ] `for i in 1 2 3; do`, Enter: the prompt is `> `. `echo $i; done`, Enter:
       1, 2 and 3. Ctrl+C gets out of a line that is not finished.
 - [ ] `notepad /tmp/hello.sh`, with the line `echo "Hello $1"`, saved; then
-      `/tmp/hello.sh Ada` answers. `/System/Apps/prompt.app /tmp/hello.sh Ada`
+      `/tmp/hello.sh Anna` answers. `/System/Apps/prompt.app /tmp/hello.sh Anna`
       does it in a window of its own, which stays until Enter.
 - [ ] `help sort` says more about one command.
 - [ ] `calc '2 * (3 + 4)'` says 14. `cd /tmp`, `zip docs.zip /docs` and `unzip
@@ -1475,7 +1636,11 @@ Settings
       the menus of Notepad and of the File Explorer, the menu of a text
       field. The menus are narrower, and the keys do what they did.
       With the switch on again the keys are named again.
-- [ ] "About": on a computer with several processors, "Processors..." has
+- [ ] "Start": what this computer can do at its next start, and why not the
+      rest. *Safe mode* and "Restart now"; the start after that is like any
+      other, and the page says *As usual* again.
+- [ ] "System": the switch for disks that are plugged in (see "Sticks" below).
+      "About": on a computer with several processors, "Processors..." has
       DuffOS use one of them after the next restart, and says so until then.
 - [ ] "Appearance": light and dark, and the seven accents, everywhere at once.
 - [ ] "Notifications": with "Do not disturb" on, nothing comes up.
@@ -1525,15 +1690,14 @@ Programs
 
 Installing
 
-- [ ] In the File Explorer, `/samples/clock-2.0.0.duff` has the picture
-      of a package. Opening it starts the Installer, which names Clock
-      2.0.0, `/Apps/Clock` and the room it takes, and says that packages
-      are not signed. It asks in its own window: nothing covers those
-      facts. At the lower left is a box with a tick, "Put a shortcut on
-      the desktop", at the lower right the buttons "Install" and
-      "Cancel". "Install" ends with "Clock 2.0.0 is installed" and "It
-      is in the Menu and on the desktop now.", in the same window, with
-      the button "Close".
+- [ ] In the File Explorer, `/samples/clock-2.0.0.duff` has the picture of a
+      package. Opening it starts the Installer, which names Clock 2.0.0,
+      `/Apps/Clock` and the room it takes, and says that it is not signed:
+      nothing says who made it. It asks in its own window: nothing covers those
+      facts. At the lower left is a box with a tick, "Put a shortcut on the
+      desktop", at the lower right the buttons "Install" and "Cancel".
+      "Install" ends with "Clock 2.0.0 is installed" and "It is in the Menu and
+      on the desktop now.", in the same window, with the button "Close".
 - [ ] Clock is in the Menu, between Player and Settings, and starts. H changes
       between 24 and 12 hours. Its icon is on the desktop, below the last one,
       with the face of a clock for a picture; a double click starts the program.
@@ -1577,6 +1741,9 @@ Task Manager
       the memory runs out, Faults is ended, a notice names it, and nothing is
       lost in Notepad. `crash memory end` once more takes the next program, and
       so on; the Desktop and the taskbar stay.
+- [ ] Two Notepads are open: the memory of the second one is about 420 KiB
+      less than that of the first, which has the code of both in its number.
+      When the first one is closed, the number of the other one grows by that.
 - [ ] With a `crash-test` build: `crash program` at a Command Prompt
       closes that window and nothing else; a notice says that the system
       closed it and why, and the log has the `[ WARN ] Ended Command
@@ -1714,34 +1881,85 @@ disk of 1 GB or more; see "Installing DuffOS" in the README)
 - [ ] "Cancel" while the files are copied: the installation waits while it
       asks. In the other system nothing is missing.
 
-Users (needs `cargo xtask vmware --features crash-test`, since the page of
-Settings that makes them is not there yet)
+A package that somebody has signed
 
-- [ ] `crash users create administrator Anna` at the Command Prompt: the panel
-      asks for a password twice. Everything goes on as before, with the same
-      files in `/Home`, and the Menu has "Lock" and "Sign out".
+- [ ] A key made with `cargo xtask keygen`, a package of `target/packages` in
+      the folder of the programs signed with it (`cargo xtask sign`), and
+      brought to the machine, by `curl -o` or on a stick: the Installer says
+      "somebody unknown" with the fingerprint that `keygen` had named, and
+      offers "Trust this maker from now on". With a name given, the next
+      package of the same maker comes with that name.
+- [ ] The same package without its signature, over the installed one: refused.
+      Settings takes the program off, and then it can be installed.
+- [ ] One byte of a signed package changed: refused, whoever made it.
+
+Sticks (a machine with a USB controller, as `cargo xtask vmware --usb` writes
+it, and a stick of the host handed to it, or a second disk on USB)
+
+- [ ] Plugged in: a notice says that it was opened, a click on it shows its
+      files, and `disks` at the prompt has it with its size.
+- [ ] A folder copied to it, `eject` with its name, "can be taken out now", and
+      pulled out: no other notice comes. Another computer reads the folder.
+- [ ] Pulled out while a large file is copied to it: whoever copies says why it
+      stopped, and a notice says that something may be missing. Plugged in
+      again, it is checked, and what was there before is there.
+- [ ] Files cut on the stick and pasted into Documents: they are here and no
+      longer there. One of the stick deleted: the File Explorer asks first, and
+      says that it does not go to the Recycle Bin.
+- [ ] "Computer" in the File Explorer: a card for each disk, with its bar and
+      the room that is left, and with the reason where one is not open. A click
+      on such a card opens it, or says why not.
+- [ ] A folder dragged from Documents to the stick has a plus beside the
+      pointer and is copied; with Shift held there is no plus, and it is moved.
+      Let go on the card of the stick it is on its top.
+- [ ] The picture at the right edge of the card: its hint, and "STICK can be
+      taken out now.". The card is gone, and there again when the stick was
+      pulled out and plugged in.
+- [ ] "Check..." in the menu of the card, "Hide", and the card shows how far it
+      is. What was found is said by itself.
+- [ ] The stick pulled out while a window shows a folder of it, while Notepad
+      has a changed text of it, and while a panel for saving shows it: the
+      window goes back to the disks, and saving the text says why not and
+      offers another place.
+- [ ] The switch in Settings, "System", off: a stick is found and not opened,
+      until `disks -o` with its name.
+
+Users
+
+- [ ] Settings, "Users", "Create a user...", Anna: the panel of the system, not
+      the window of Settings, asks for a password twice. Everything goes on as
+      before, with the same files in `/Home`, and the Menu has "Lock" and "Sign
+      out".
 - [ ] The Windows key with L: the lock, with nothing of the windows to be seen.
       No key gets anywhere but to the panel: Alt+Tab, Alt+F4, the Windows key.
       A wrong password is refused in words, and after three of them each one
       takes longer. The right one brings everything back as it was. (A virtual
-      machine may leave that key to the host; the Menu has the same.)
+      machine may leave that key to the host; the Menu has the same.) With
+      "Lock after..." and five minutes of doing nothing the lock comes by
+      itself.
 - [ ] After a restart: the panel comes before the desktop, and with the right
       password the desktop is there with its icons. "Restart" and "Shut down"
       on the panel work without one.
-- [ ] `crash users create standard Bruno`: it asks for Anna's password first.
-      "Sign out" with something in a Notepad that is not saved asks about it.
-      Bruno signs in: an empty home, the colours that the computer had before it
-      had users, no window of Anna's and nothing to paste. `ls /Users/anna` is
-      refused.
+- [ ] "Create..." and Bruno, who is no administrator: it asks for Anna's
+      password first. "Sign out" with something in a Notepad that is not saved
+      asks about it. Bruno signs in: an empty home, the colours that the
+      computer had before it had users, no window of Anna's and nothing to
+      paste. `ls /Users/anna` is refused.
 - [ ] What Bruno changes in "Appearance" is not to be seen when Anna signs in
       again.
-- [ ] `crash users remove 2 keep`, then `crash users remove 1 keep` as Anna:
-      the computer asks nobody any more, and all files are in `/Home`.
+- [ ] As Bruno, a size of the screen in Settings, a package in the Installer, a
+      file put into `/docs` with the File Explorer, `admin` at the prompt: each
+      asks for an administrator in the panel, with the reason in words. Escape:
+      nothing has changed. Anna's password: it is done, and this one program
+      does not ask again until it is closed.
+- [ ] "Remove..." for Bruno, his files kept; then for Anna, the last one: the
+      computer asks nobody any more, and all files are in `/Home`, those of
+      Bruno in a folder below Documents.
 
 An installed system
 
 *Install DuffOS* makes such a disk (see above), and the first items are for
-that. One with an update on it, which nothing fetches yet, comes from the
+that. One with an update on it that waits for its first start comes from the
 tests: `cargo xtask script` with a file of two lines, `option media target` and
 `option target-disk 600 setup`, makes `build/target.img`, starts a machine
 without a window from it and ends it at once. Put that file into a folder as
@@ -1755,6 +1973,10 @@ has gone it.)
       else tells it from a start of the image.
 - [ ] F8 or the space bar while it starts: the list. *Safe mode* from it works,
       and the start after that is the usual one.
+- [ ] `reboot safe`, `reboot choices` and `reboot firmware` at the prompt: each
+      does what it says, without a key held down, and the start after it is the
+      usual one. The machine switched off in the middle of the start in safe
+      mode: the next one is not in safe mode.
 - [ ] The machine switched off twice before the desktop is there: the third
       start shows the list by itself and says why.
 - [ ] With a third line in that file, `option boot-files update test-mirror`,
@@ -1763,13 +1985,30 @@ has gone it.)
       notice says that it is used from now on, and "About" in Settings names
       both versions.
 - [ ] F8 then, and the version before: it starts, with its own programs, and the
-      start after that is one of the newer version again.
+      start after that is one of the newer version again. The same with `reboot
+      previous`, and with *The version before* on the page "Start".
 - [ ] The same with `option boot-files update fails-at-start,test-mirror` and
       `option boot-options fails=panic`: the computer restarts by itself, the
       version before is there, and a notice says what happened.
 - [ ] The machine switched off in the middle of the first start of an update, at
       as many different moments as one likes: the start after that works, and
       `cat /System/Apps/version.txt` names the version that "About" names.
+
+A new version from a file (needs a build that knows whoever has signed the
+file: see "Keys of whoever publishes DuffOS" in the README; with a build for
+tests that is the key of the tests)
+
+- [ ] `cargo xtask update-file` of a later version, signed, on the volume or on
+      a stick: `/System/Apps/update.app` with its path at the Command Prompt
+      says what it is and whose, writes it, and says that the next start tries
+      it.
+- [ ] After the restart it is the new version, a notice says so after ten
+      seconds, and "About" names both. The boot manager can start the one
+      before.
+- [ ] The machine switched off while the file is written: the version that ran
+      starts, and the same file is taken afterwards.
+- [ ] The same file in an ordinary build without keys, and one that nobody has
+      signed: refused, each in a sentence.
 
 DuffFS (`cargo xtask vmware --file-system duff`; `cargo xtask run` would make
 the disk anew for every start)
@@ -2031,14 +2270,15 @@ controllers that VMware's settings dialog adds was started once as well;
 its log is described in the README.
 
 The parts "Archives", "Pictures", "PDF documents", "Player", "Calculator",
-"Sound", "Printers", "Installing DuffOS", "Users", "An installed system" and
+"Sound", "Printers", "Installing DuffOS", "A package that somebody has signed",
+"Sticks", "Users", "An installed system", "A new version from a file" and
 "DuffFS" are new since then, and so is what "Italian" says about the Command
 Prompt and the Task Manager, what "Notepad" says about printing, what
-"Settings" says about the sound and the power, what "Task Manager" says about
-memory that runs out and what "Shutdown" says about the power button. Nobody
-has gone through them, in VMware or anywhere else. What they ask for ran in
-scenarios, but for documents, photographs and music from elsewhere, for paper,
-and for another system that is not one of the tests.
+"Settings" says about the sound, the power and the system, what "Task Manager"
+says about memory that runs out and what "Shutdown" says about the power
+button. Nobody has gone through them, in VMware or anywhere else. What they ask
+for ran in scenarios, but for documents, photographs and music from elsewhere,
+for paper, and for another system that is not one of the tests.
 
 ## 6. A first try on a PC
 
@@ -2052,8 +2292,8 @@ Before
 - [ ] The stick holds `build/duffos.img`, written as a raw image. For the
       first try it, the keyboard and the mouse are in sockets of the
       computer itself, not in a hub.
-- [ ] Firmware: Secure Boot off; the stick chosen in the boot menu, in its
-      "UEFI" entry.
+- [ ] Firmware: Secure Boot off, for the first try (how to have it on is
+      further below); the stick chosen in the boot menu, in its "UEFI" entry.
 
 Boot
 
@@ -2115,6 +2355,15 @@ Boot
       draws its own letters. If the list does not come, the file
       `\DUFFOS\OPTIONS.TXT` with the word `choices` shows it.
 - [ ] *Safe mode* from the list: the desktop comes, in 1024x768 or smaller.
+- [ ] `reboot safe` at the prompt: safe mode comes without a key, and the start
+      after that is the usual one. If it is not safe mode, a notice and the log
+      say why (`This start was asked for safe mode — the firmware cannot take
+      that out of \DUFFOS\NEXT.TXT`): both lines, please.
+- [ ] `reboot firmware`: does the computer show its own settings? And does it
+      so **once**, or at every start from then on? If it does not stop, *The
+      settings of the computer* and then *As usual* on the page "Start" of
+      Settings ends it. If the prompt says that the computer does not offer it,
+      the line `What the next start does` of the log is worth a note.
 - [ ] `Started USB keyboard driver` and `Started USB mouse driver` (or the
       PS/2 lines, on a laptop), then the desktop. The words in brackets say
       how the device is used: `report protocol` is by its own description. A
@@ -2298,6 +2547,83 @@ model is worth a note)
       `Print` in `/System/Logs/log.txt`, and the model. It may want a job made
       before the document comes, which DuffOS does not do yet.
 
+A stick beside the one DuffOS runs from (no real one was ever plugged in while
+it ran). Each item with the lines of the log from `Detected USB device` on
+
+- [ ] One as it comes from a shop, with FAT32: the notice, its files, and
+      `disks`, which has to name its size rightly. One of 64 GB or more, which
+      has exFAT: a notice says that DuffOS cannot read exFAT, and nothing is
+      written to it.
+- [ ] A folder of some hundred megabytes copied to it, `sync`, `eject`, pulled
+      out: does another computer read all of it, without a remark that the
+      stick was not taken out properly? How long the copy took is worth a
+      number.
+- [ ] **Pulled out while a file is copied to it**, several times: what is said,
+      and whether the stick is in order afterwards for the other computer too.
+      Only with a stick that holds nothing.
+- [ ] All of it with the mouse as well: opened with a click on its card under
+      "Computer", a folder dragged to it, *Safely remove*. How long does the
+      card take to come and to go? Does anything of the window stand still
+      meanwhile?
+- [ ] *Check...* on a large one: how long it takes, and whether the bar moves
+      evenly.
+- [ ] On a hub, on the front of the computer, on a card reader with and without
+      a card in it, two at once, one with its switch for write protection on.
+- [ ] A disk in a case with a supply of its own; an old disk drive that starts
+      slowly: is it there when it has come up to speed?
+
+Printers on a USB cable (none was ever plugged in. In this order, and `dmesg >
+/Home/Documents/log.txt` keeps the lines with `Print` and `USB`, which are
+wanted in any case)
+
+- [ ] Switched on and plugged in, with the page "Printers" of Settings open:
+      within some seconds it is in the list by its name. The log says which
+      languages it reads: **that line is worth a note for every model**, also
+      of one that is refused.
+- [ ] Pulled out it is gone from the list; at another port it is back, and
+      still the standard if it was.
+- [ ] A test page; three pages from Notepad, two copies of them, both sides; a
+      PDF with a picture. "Printed" or "Sent": the first says that the printer
+      has confirmed it.
+- [ ] No paper: the window says so within ten seconds, and it goes on by
+      itself, no page missing and none twice.
+- [ ] Ten pages, *Cancel* at the second, and a test page right after that: it
+      is whole, and nothing of the other document comes with it. **Rubbish on
+      the paper would be the most useful thing to hear of.**
+- [ ] Ten pages, and the cable pulled out in the middle; plugged in, *Try
+      again*: all ten, whole. The same with the printer switched off and on,
+      and with its cover opened.
+- [ ] Two programs that print at once: the second waits.
+- [ ] A printer that is refused on its cable: does it print by its address on
+      the network?
+
+Headsets and loudspeakers on USB (none was ever heard). For each the lines
+`Started USB sound` and `Sound goes to`
+
+- [ ] `/samples/beep.app 440 10000`, and then the headset plugged in: the tone
+      goes over to it within a second, and back when it is pulled out.
+- [ ] Player for ten minutes. **A click every few seconds** says that the clock
+      of the device is not followed; a song that is too high or too low, that
+      its rate is wrong.
+- [ ] Behind a hub, in a dock, in the socket of a screen: a device of 12 Mbit/s
+      behind a hub of 480 is what no emulator here has.
+- [ ] The volume from 0 to 100 % in even steps; the buttons on its cable.
+- [ ] One that is not used at all: the line `USB device on port`, and what
+      `lsusb -v` says of it under Linux.
+
+Secure Boot (last of all, and only with a key of one's own:
+`docs/SECURE-BOOT.md` has every step, and what has to be saved before. Its
+commands were gone through with OVMF; the setup of no real computer was ever
+seen)
+
+- [ ] The setup of the computer: can a certificate be added beside those that
+      are there (*db*, *Custom*)? Its model is worth a note either way.
+- [ ] A stick signed by oneself, Secure Boot on: it starts, and "About" in
+      Settings says that Secure Boot is on and whose key it is. The same after
+      an installation, and Windows beside it.
+- [ ] An image that nobody has signed: refused by the firmware, before anything
+      of DuffOS runs.
+
 Installing on a disk of the computer (**with a disk that may be lost.** Nothing
 of it was ever done on a real one; what the program does and what it leaves
 alone is in the README under "Installing DuffOS". In this order, because the
@@ -2332,6 +2658,8 @@ first two cost nothing)
 - [ ] In any case `/System/Logs/log.txt` of the new system and, from the
       medium, `dmesg` before the restart: the lines about disk, volume, files
       and firmware.
+- [ ] Users on the new system: how long a password takes on this computer, and
+      the lock after a while.
 
 Shutdown
 
@@ -2391,14 +2719,22 @@ it gets, and then go on without it.
   still there and its driver starts, but whether VMware goes on sending the
   pointer to it was not tried. In VMware nothing was plugged in or pulled out
   either, no device of the host was handed to the machine, and its two hubs
-  were not met again since DuffOS uses hubs.
+  were not met again since DuffOS uses hubs, and no stick was plugged in there.
+- A stick as it is made: every one of the scenarios is a file of the build
+  machine that QEMU shows as a disk on USB 3. A stick from a shop, a card
+  reader, a disk drive that has to come up to speed, a stick that breaks off
+  for a moment and is there again, and one that says that everything is written
+  when it is not, were never seen. Disks on SATA and NVMe that come and go
+  while the system runs are not used at all.
+- Repairing a FAT32 volume beside the root: DuffOS does not do that, it says
+  what is wrong and only reads.
 - USB with anything but emulated devices. The parts of the USB code that no
-  emulator at hand reaches are listed in the README ("Code that has only met
-  an emulator, or nothing at all"): among them low-speed devices, real hubs,
-  a slow device behind a fast one, devices with several parts, controllers
+  emulator at hand reaches are listed in the README ("Code that has only met an
+  emulator, or nothing at all"): among them low-speed devices, real hubs, a
+  slow device behind a fast one, real devices with several parts, controllers
   with 64-byte contexts or with scratchpad buffers, and taking a controller
-  away from firmware that still uses it. Writing an image to a physical
-  stick was not tried either.
+  away from firmware that still uses it. Writing an image to a physical stick
+  was not tried either.
 - The whole set of scenarios on Linux in the CI: it runs eight of them
   there, and all on Windows. By hand all of them ran on Linux (see the end
   of section 2). Nothing at all was tried on macOS.
@@ -2483,8 +2819,8 @@ it gets, and then go on without it.
 - The boot manager with any firmware but OVMF: others may sort their entries
   anew, forget them, be slow to write one, or start `BOOTX64.EFI` whatever
   their entries say. The other system it was tried beside is a small program,
-  not Windows. An update that somebody has fetched: nothing does that yet, so
-  the build tool puts it on the disk.
+  not Windows. An update that was fetched: there is no server and no list of
+  versions yet, so whoever has the file names it to `update.app` at the prompt.
 - Installing beside a real Windows or a real Linux. Those of the scenarios have
   the partitions, the identifiers and the files such a system has, known bytes
   in place of its volume, and a program that plays it at the start. What
@@ -2492,14 +2828,17 @@ it gets, and then go on without it.
   in front again, and a Windows that was only put to sleep are known from what
   is written about it. BitLocker and a dynamic disk are made of the marks by
   which they are told.
+- Secure Boot with any firmware but OVMF, with the keys of Microsoft beside
+  one's own, or beside a real Windows, which may ask for its recovery key when
+  the keys change; restoring the keys of the maker; and the commands of
+  `docs/SECURE-BOOT.md` under Windows. The scenarios sign with a key that the
+  firmware was given before the start.
 - A disk that fails while *Install DuffOS* writes, but for one that is pulled
   out: the host tests of `duffos-setup` let every write fail and cut the power
   after each; the scenarios cut it at three moments.
-- Users in a normal build, which cannot make one yet; so also what the programs
-  of the system say to somebody who may not change what is everybody's: that
-  the calls refuse it was looked at, the sentence of each program was not.
-  Sixteen users on the panel, a disk that fails while the first one is made
-  (the host tests have that), and how long a password takes on a real computer.
+- Sixteen users on the panel and on the page "Users", a disk that fails while
+  the first one is made (the host tests have that), and how long a password
+  takes on a real computer.
 - An update from one version of DuffOS to another that differs from it: the one
   of the scenarios is built from the same sources and has another number. The
   power was cut at every write of its first start once, by hand; the host tests
@@ -2508,7 +2847,21 @@ it gets, and then go on without it.
   free block while the programs change places, and a volume that was brought to
   the kernel of another version by hand are in the host tests alone, and the
   notice about the last one was never seen.
+- Real keys. Whoever makes DuffOS has none yet (`OF_DUFFOS` in
+  `crates/pack/src/keys.rs` is empty), so an ordinary build takes no update at
+  all, and everything about signatures was tried with the keys of the tests,
+  which are in the repository. The passphrase that is asked for in the
+  PowerShell of Windows was never typed.
+- What a program needs, with programs of others: in the scenarios Curves needs
+  Clock, and nothing else needs anything; and there is no list to fetch what is
+  missing from.
 - That programs are where nobody can guess, against somebody who tries.
+- What one program can find out about another one that has its code in the same
+  pages, by measuring how long it takes to read there. The way out of that,
+  `share: "no"`, is tested as such; the measuring was not tried. Nor were these
+  pages ever used by processors that are not emulated, or by more than four.
+- A library `tls` of a version to come under a program of today. That one of
+  the version before is refused is in `k-library-https`.
 - The Calculator, Archive, Pictures, the PDF Viewer and Player with the files of
   real people: every archive, every picture, every document and every song of
   the tests was made for them. A picture of a camera with 100 million pixels, an
@@ -2517,15 +2870,23 @@ it gets, and then go on without it.
   has no hardware virtualization and other work to do.
 - Paper. What is printed into a file the build machine reads back, and what a
   printer gets is read by the lab, which plays the printers after our own
-  reading of IPP. **No real printer was ever spoken to.** Which way the back of
-  a sheet is turned, how wide a margin is, what a printer does with a job that
-  has no name it likes, and one that wants a job made before the document
-  comes, only a real one can say.
+  reading of IPP. **No real printer was ever spoken to**, on a network or on a
+  cable. Which way the back of a sheet is turned, how wide a margin is, what a
+  printer does with a job that has no name it likes, and one that wants a job
+  made before the document comes, only a real one can say.
 - That a page of a printed file has the right things on it: how much is drawn is
   held for one page with one line on it, the rest is seen in the pictures alone.
 - Printing into a file whose name has more than 250 bytes, in letters that
   take two each: that the file beside it, with the ending `.part`, gets a name
   that is not too long was corrected after reading the source, and not run.
+- What the next start does on the firmware of a real computer: whether it lets
+  the kernel write over a file before anything runs, whether it shows its
+  settings when it says that it does, and one that does not take that wish out
+  itself. A `\DUFFOS\NEXT.TXT` that the firmware cannot read cannot be played
+  with QEMU, whose firmware reads that sector in one piece with the folders and
+  does not find the kernel then.
+- A volume that is really encrypted: the scenarios have one that begins like
+  it, and there is no way yet to open one.
 - The choices of a start on the firmware of a real computer, and safe mode
   where something is really wrong: a screen that cannot be read, a driver of
   the network that brings the system down. The scenarios choose what safe mode
@@ -2550,11 +2911,15 @@ it gets, and then go on without it.
 - The variables of the firmware on a real board. Some firmwares fail in them,
   and that DuffOS notices was only shown with one that was made to fail.
 - USB devices as their makers build them. The keyboard, the touchpad, the
-  device that lies and the one that programs drive are played by the runner
-  after our own reading of the specifications, all of them at 12 Mbit/s. The
-  touchpad set up as one: DuffOS does not do that yet.
-- Streams over USB at the speed of USB 3, on a real controller, and on one
-  that has no room for them: QEMU never refuses and never comes too late.
+  printer, the headset, the device that lies and the one that programs drive
+  are played by the runner after our own reading of the specifications, all of
+  them but one box for sound at 12 Mbit/s. The touchpad set up as one: DuffOS
+  does not do that yet.
+- Streams over USB at the speed of USB 3, on a real controller, for a device of
+  12 Mbit/s behind a hub of 480, which nearly every dock is, and on a bus that
+  has no room for them: QEMU never refuses and never comes too late. A headset
+  that wants the computer to find out how fast its clock goes from what it
+  records clicks now and then: that is known and not done.
 - Four of the seven layouts of the keyboard on a machine, those of the United
   Kingdom, Germany, France and Spain: their keys were typed on the build
   machine only.
@@ -2579,10 +2944,11 @@ it gets, and then go on without it.
   and what a maker has wired behind it is known from the specification and from
   lists that were made up. Whether it plays for hours without a gap cannot be
   told on an emulated machine, which has gaps of its own.
-- Headphones that are plugged in while something plays: no codec of QEMU reports
-  that, so where the sound goes then, and the volume that headphones have of
-  their own, are in the host tests only. And a codec that cannot change its
-  loudness itself, for which the system does it: all of QEMU's can.
+- Headphones that are plugged into the computer itself while something plays:
+  no codec of QEMU reports that, so where the sound goes then, and the volume
+  that headphones have of their own, are in the host tests only. And a codec
+  that cannot change its loudness itself, for which the system does it: all of
+  QEMU's can.
 - The power button, the lid, the embedded controller, the battery, the plug, the
   temperatures, the fans and the brightness of a real computer. A press is what
   QEMU's monitor makes of one; all the rest are tables that were written for the
@@ -2591,8 +2957,13 @@ it gets, and then go on without it.
   does not lie but where it is meant to. That a laptop still has the strength to
   shut down in order at 1 % is a hope.
 - The keys for the volume, for music and for the brightness as laptops have
-  them, behind the key Fn. What was pressed are those that a keyboard on PS/2 or
-  on USB sends, and events that a table of the tests reports.
+  them, behind the key Fn. What was pressed are those that a keyboard on PS/2
+  or on USB sends, and events that a table of the tests reports.
+- An attack on the rights of the users. That Bruno is refused what is Anna's,
+  and asked for an administrator where something is everybody's, was looked at
+  call by call and program by program; that somebody who has the disk in
+  another computer reads everything on it is known, because nothing on it is
+  encrypted.
 - What the panel for passwords is for, beyond the users: the password of a disk
   and what a program may do are asked by the command `crash guard` alone, with
   a password that is always the same. The registers of a processor are not
@@ -2628,7 +2999,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 384 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its 506 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are

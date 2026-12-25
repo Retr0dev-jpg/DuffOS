@@ -67,10 +67,10 @@ the disk without it:
 openssl pkey -in secure-boot.key | cargo xtask iso --sign-key - --sign-cert secure-boot.crt
 ```
 
-This works with `build`, `image`, `iso`, `run`, `vmware` and `dist`. A key without a
-passphrase can be named directly (`--sign-key secure-boot.key`), and the environment
-variables `DUFFOS_SECURE_BOOT_KEY` and `DUFFOS_SECURE_BOOT_CERT` take the place of the two
-options. The build says whose key it has used and the SHA-256 of the certificate:
+This works with `build`, `image`, `iso`, `run`, `vmware`, `update-file` and `dist`. A key
+without a passphrase can be named directly (`--sign-key secure-boot.key`), and the
+environment variables `DUFFOS_SECURE_BOOT_KEY` and `DUFFOS_SECURE_BOOT_CERT` take the place
+of the two options. The build says whose key it has used and the SHA-256 of the certificate:
 
 ```
 Signed the kernel and the boot manager with the key of "Anna's key for Secure Boot"
@@ -112,8 +112,9 @@ Everything that starts now goes on starting.
 
 1. Put the stick with DuffOS, or one with `duffos.cer`, into the computer. Restart it and
    open the setup of the firmware (often Del, F2, F10 or F12 while it starts; in Windows:
-   *Settings, System, Recovery, Advanced startup*, then *UEFI Firmware Settings*). With a
-   DuffOS that is installed: hold F8 while it starts, then *Settings of the computer*.
+   *Settings, System, Recovery, Advanced startup*, then *UEFI Firmware Settings*). From a
+   DuffOS that runs: `reboot firmware` at the prompt; while an installed one starts: hold F8,
+   then *Settings of the computer*.
 2. Look for *Secure Boot*, often under *Security* or *Boot*. If its lists are closed, set
    *Secure Boot Mode* from *Standard* to *Custom* (also *OS Type: Other OS*, *Expert Key
    Management*). If it asks whether to delete all keys: **no**.
@@ -190,6 +191,13 @@ The certificate comes with the boot manager: after the first good start of an up
 make a new key, add its certificate to db before you update, from the medium you have built
 or as section 2 says, and take the old one out when no version on the disk needs it any
 more.
+
+So a DuffOS that starts with your key takes its updates from you: the files of a release are
+signed with another key or, today, with none, and their kernel would be refused. An update
+of your own is `cargo xtask update-file` with the two options above. It also needs the other
+kind of signature, by which DuffOS itself knows who may update it and which has nothing to
+do with the firmware: "Keys of whoever publishes DuffOS" in the README says how that key is
+made and where the source has to name it.
 
 ## Getting back
 
