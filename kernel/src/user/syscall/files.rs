@@ -3,7 +3,8 @@
 //! A program names a file as it is shown ([`Named`]). Where that is on the disk, and whether the
 //! program may do with it what it wants, is found out in one place ([`path_for`], and
 //! [`rights::with_files`] for two files at once), and the file system is asked for the path that was
-//! judged. Every call that takes a path goes this way, those in other groups as well.
+//! judged, as whoever is signed in ([`Files`]). Every call that takes a path goes this way, those in
+//! other groups as well.
 
 use alloc::string::String;
 use alloc::sync::Arc;

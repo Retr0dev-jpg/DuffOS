@@ -59,6 +59,9 @@ For files and text:
                        give them another name, or another place
   touch <file>...      make empty files; one that is there gets the time
                        of now
+  rights [-r] [-o <rights>] [-a <rights>] [-u <user>] <path>...
+                       show whose files are and who may do what with them,
+                       or change it (see below)
   find [path]... [question]...
                        find files and folders by their name, their size,
                        their age, and do something with them
@@ -409,6 +412,37 @@ The next start:
   Where there are users a word behind "reboot" takes an administrator
   ("admin"), because whoever starts the computer next gets what was asked
   for. "reboot" alone is for everybody.
+
+Whose files are:
+
+  Every file and folder belongs to somebody, and says what its owner and
+  what all others can do with it. "rights" prints that:
+
+  > rights plan.txt
+  rw r-  Anna              plan.txt
+
+  "r" is reading and "w" is changing, first for the owner and then for all
+  others. Here Anna can do both, and the others can only read it.
+
+  rights -o r plan.txt        the owner can only read it from now on: a
+                              file that is not to be changed by mistake
+  rights -a - plan.txt        the others can do nothing with it
+  rights -r -a r Letters      the others can read the folder and everything
+                              in it
+  admin; rights -u Bruno plan.txt
+                              it belongs to Bruno
+
+  What is made in a folder has the same rights as the folder, and belongs
+  to whoever makes it. To delete a file or to give it another name takes
+  the right to change its folder, not the file. What is in a home folder
+  is its user's, whoever made it, and what others can do counts only where
+  they get at all: not in his home folder. An administrator ("admin") can
+  use the files of the others. What belongs to the system, in /System and
+  /Apps, keeps its rights.
+
+  This is so on the volume that DuffOS runs from, if it has DuffFS. FAT32
+  has no place for it. On a stick or a second disk whoever uses it can do
+  everything: a user there may be somebody else on every computer.
 
 The registry:
 

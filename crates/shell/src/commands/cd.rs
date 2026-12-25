@@ -37,7 +37,14 @@ fn cd(shell: &mut Shell, arguments: &[String], output: &mut Output<'_>) -> Outco
             return Outcome::Continue;
         }
     };
-    match shell.resolve(target).and_then(|path| stored_path(output.env(), &path)) {
+    let mut found = shell.resolve(target).and_then(|path| stored_path(output.env(), &path));
+    if let Ok((stored, true)) = &found {
+        // Nobody stands in a folder that is closed to him.
+        if let Err(error) = output.env().list(stored) {
+            found = Err(error);
+        }
+    }
+    match found {
         Ok((stored, true)) => {
             shell.cwd = stored;
             // `$PWD` is this folder again, whatever was stored in it.

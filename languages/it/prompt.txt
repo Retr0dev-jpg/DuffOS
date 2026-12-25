@@ -274,6 +274,16 @@
 "a copy of it cannot have the same name" = "una sua copia non può avere lo stesso nome"
 "is there already" = "c'è già"
 
+# rights
+"[-r] [-o <rights>] [-a <rights>] [-u <user>] <path>..." = "[-r] [-o <permessi>] [-a <permessi>] [-u <utente>] <percorso>..."
+"show and change whose files are and who may use them" = "mostra e cambia di chi sono i file e chi può usarli"
+"A line for each path: what the owner can do, what all others can, whose it is, and the path. \"r\" is reading and \"w\" changing. Everything in a home folder belongs to its user, and an administrator can use the files of the others." = "Una riga per ogni percorso: che cosa può fare il proprietario, che cosa possono fare tutti gli altri, di chi è, e il percorso. \"r\" è leggere e \"w\" modificare. Tutto quello che sta in una cartella personale è del suo utente, e un amministratore può usare i file degli altri."
+"from now on the owner can do this: rw, r, w, or - for nothing" = "da adesso il proprietario può fare questo: rw, r, w, oppure - per nulla"
+"the same for all others" = "lo stesso per tutti gli altri"
+"give it to the user with this name; for administrators" = "lo dà all'utente con questo nome; per gli amministratori"
+"also everything in the folders" = "anche tutto quello che è nelle cartelle"
+"rights are rw, r, w, or - for nothing" = "i permessi sono rw, r, w, oppure - per nulla"
+
 # touch, tee, uniq
 "make no files" = "non crea file"
 "add it to the end of the files" = "lo aggiunge alla fine dei file"

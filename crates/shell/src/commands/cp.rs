@@ -14,7 +14,7 @@ use core::cell::RefCell;
 
 use duffos_explorer::ops::{self, Halt, UNFINISHED};
 use duffos_explorer::Files;
-use duffos_fs::{FsError, Metadata, WriteMode, path};
+use duffos_fs::{Access, FsError, Metadata, WriteMode, path};
 use duffos_lang::{Plain, Word, said, t, tf};
 
 use super::rm::has_no_name;
@@ -250,6 +250,14 @@ impl Files for Through<'_, '_, '_> {
 
     fn replace(&mut self, from: &str, to: &str) -> Result<(), FsError> {
         self.0.borrow_mut().env().replace(from, to)
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        self.0.borrow_mut().env().access(path)
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        self.0.borrow_mut().env().set_access(path, owner, mode)
     }
 }
 

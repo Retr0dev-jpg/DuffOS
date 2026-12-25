@@ -140,6 +140,7 @@ TOOLS {
     cp: CP;
     mv: MV;
     touch: TOUCH;
+    rights: RIGHTS;
     find: FIND;
     grep: GREP;
     head: HEAD;

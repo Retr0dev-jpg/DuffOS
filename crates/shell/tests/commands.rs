@@ -7,6 +7,8 @@ mod common;
 mod counting;
 #[path = "commands/files.rs"]
 mod files;
+#[path = "commands/rights.rs"]
+mod rights;
 #[path = "commands/tools.rs"]
 mod tools;
 #[path = "commands/uninstall.rs"]
@@ -41,7 +43,7 @@ fn help_lists_every_command() {
         "dmesg", "reg", "admin", "ipconfig",
         "ping", "nslookup", "arp", "netstat", "curl", "reboot", "shutdown", "test", "[", "true", "false", ":", "read",
         "set", "shift", "export", "unset", "break", "continue", "return", "exit", ".", "source", "eval", "trap", "cp",
-        "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
+        "mv", "touch", "rights", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
         "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "uninstall",
     ] {
         assert!(
@@ -74,7 +76,7 @@ fn help_says_more_about_a_command() {
     assert!(sort.starts_with("sort [-nrufb] [-k <word>] [file]...\nprint the lines"), "{sort}");
     // What every one of the new ones knows, no matter what else is there.
     for name in [
-        "cp", "mv", "touch", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
+        "cp", "mv", "touch", "rights", "find", "grep", "head", "tail", "sort", "uniq", "wc", "tee", "basename", "dirname", "printf",
         "seq", "calc", "date", "sleep", "which", "type", "zip", "unzip", "rm",
     ] {
         let help = env.run(&mut shell, &format!("help {name}"));

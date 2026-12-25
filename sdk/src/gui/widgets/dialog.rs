@@ -31,9 +31,14 @@ const BAR_MS: u64 = 200;
 /// Lines the text moves by for one notch of the mouse wheel.
 const WHEEL_LINES: isize = 3;
 
+/// How the line for the tests shows a box.
+fn mark(ticked: bool) -> char {
+    if ticked { 'x' } else { ' ' }
+}
+
 /// A panel that tells or asks the user something, with one to three
-/// buttons to answer with, a text field if the answer is a text, and a
-/// box to tick if there is something to say yes or no to besides. A text
+/// buttons to answer with, a text field if the answer is a text, and
+/// boxes to tick if there is something to say yes or no to besides. A text
 /// that is longer than the window is high is scrolled.
 pub struct Dialog {
     title: String,
@@ -41,11 +46,10 @@ pub struct Dialog {
     icon: Icon,
     buttons: Vec<&'static str>,
     field: Option<TextField>,
-    /// What the box says; no box without words.
-    tick: Option<String>,
-    ticked: bool,
-    /// The pointer is over the box.
-    tick_hovered: bool,
+    /// The boxes to tick: what each says, and whether it is ticked.
+    ticks: Vec<(String, bool)>,
+    /// The box that the pointer is over.
+    tick_hovered: Option<usize>,
     /// What the dialog lists instead of a text: names and what they stand
     /// for.
     facts: Vec<(String, String)>,
@@ -62,8 +66,8 @@ pub struct Dialog {
     /// How far something is, in thousandths: see [`Self::run_while`].
     bar: Option<u32>,
     /// Where the keyboard is: the number of a button, or the number behind
-    /// the last button for the text field, and the one behind that for the
-    /// box.
+    /// the last button for the text field, and those behind that for the
+    /// boxes.
     focus: usize,
     hovered: Option<usize>,
     pressed: Option<usize>,
@@ -78,9 +82,8 @@ impl Dialog {
             icon: Icon::Info,
             buttons: buttons.to_vec(),
             field: None,
-            tick: None,
-            ticked: false,
-            tick_hovered: false,
+            ticks: Vec::new(),
+            tick_hovered: None,
             facts: Vec::new(),
             stays: false,
             main: 0,
@@ -171,18 +174,29 @@ impl Dialog {
         self
     }
 
-    /// Adds a box to tick below the text, with these words next to it,
-    /// ticked or not to begin with. [`Self::ticked`] says how the user
-    /// left it.
+    /// Adds another button, which goes on from here: it is the first one, and what was
+    /// the only one before stays what Enter and Escape choose.
+    pub fn leading_to(mut self, button: &'static str) -> Self {
+        self.buttons.insert(0, button);
+        self.careful()
+    }
+
+    /// Adds a box to tick below the text, or below the last box, with these
+    /// words next to it, ticked or not to begin with. [`Self::ticked`] says
+    /// how the user left it, and [`Self::ticks`] where there are several.
     pub fn tick(mut self, words: &str, ticked: bool) -> Self {
-        self.tick = Some(String::from(words));
-        self.ticked = ticked;
+        self.ticks.push((String::from(words), ticked));
         self
     }
 
-    /// Whether the box is ticked.
+    /// Whether the first box is ticked.
     pub fn ticked(&self) -> bool {
-        self.tick.is_some() && self.ticked
+        self.ticks.first().is_some_and(|(_, ticked)| *ticked)
+    }
+
+    /// Which of the boxes are ticked.
+    pub fn ticks(&self) -> impl Iterator<Item = bool> {
+        self.ticks.iter().map(|(_, ticked)| *ticked)
     }
 
     /// Shows the dialog in the window until the user has answered. Returns
@@ -220,24 +234,20 @@ impl Dialog {
 
     /// Tells the test scenarios what is asked.
     fn announce(&self) {
-        let mark = if self.ticked { 'x' } else { ' ' };
+        let boxes: String = self.ticks.iter().map(|(words, ticked)| alloc::format!(" ({}) {words}", mark(*ticked))).collect();
         test_line!(
             "dialog",
-            "{}: {} [{}]{}",
+            "{}: {} [{}]{boxes}",
             self.title,
             self.text.replace('\n', " "),
-            self.buttons.join(" | "),
-            self.tick.as_deref().map(|words| alloc::format!(" ({mark}) {words}")).unwrap_or_default()
+            self.buttons.join(" | ")
         );
     }
 
     /// Tells them what was answered.
     fn tell_the_answer(&self) {
-        let mark = if self.ticked { 'x' } else { ' ' };
-        match &self.tick {
-            Some(_) => test_line!("dialog", "answer: {}, box ({mark})", self.buttons[self.chosen]),
-            None => test_line!("dialog", "answer: {}", self.buttons[self.chosen]),
-        }
+        let boxes: String = self.ticks().map(|ticked| alloc::format!(", box ({})", mark(ticked))).collect();
+        test_line!("dialog", "answer: {}{boxes}", self.buttons[self.chosen]);
     }
 
     /// What the text field of a prompt holds.
@@ -281,7 +291,7 @@ impl Dialog {
 
     /// Moves the keyboard to the next thing, or to the one before.
     fn step_focus(&mut self, forward: bool) {
-        let count = self.buttons.len() + usize::from(self.field.is_some()) + usize::from(self.tick.is_some());
+        let count = self.first_tick() + self.ticks.len();
         let focus = if forward { (self.focus + 1) % count } else { (self.focus + count - 1) % count };
         self.set_focus(focus);
     }
@@ -290,34 +300,35 @@ impl Dialog {
         self.field.is_some() && self.focus == self.buttons.len()
     }
 
-    /// The number the box has for the keyboard: the last one.
-    fn tick_stop(&self) -> usize {
+    /// The number the first box has for the keyboard.
+    fn first_tick(&self) -> usize {
         self.buttons.len() + usize::from(self.field.is_some())
     }
 
-    fn on_tick(&self) -> bool {
-        self.tick.is_some() && self.focus == self.tick_stop()
+    /// The box that the keyboard is on.
+    fn focused_tick(&self) -> Option<usize> {
+        self.focus.checked_sub(self.first_tick()).filter(|&index| index < self.ticks.len())
     }
 
-    /// Where the box and its words are: below the text, and below the text
+    /// Where a box and its words are: below the text, and below the text
     /// field if there is one.
-    fn tick_rect(&self) -> Rect {
-        let words = self.tick.as_deref().map_or(0, font::text_width);
-        let width = (TICK_BOX + 8 + words).min(self.rect.w - 2 * PANEL_INSET);
+    fn tick_rect(&self, index: usize) -> Rect {
+        let width = (TICK_BOX + 8 + font::text_width(&self.ticks[index].0)).min(self.rect.w - 2 * PANEL_INSET);
         let mut top = self.text_top() + self.shown as i32 * DIALOG_LINE + 8;
         if self.field.is_some() {
             top += theme::CONTROL_HEIGHT + 8;
         }
-        Rect::new(self.rect.x + PANEL_INSET, top, width, TICK_LINE)
+        Rect::new(self.rect.x + PANEL_INSET, top + index as i32 * TICK_LINE, width, TICK_LINE)
     }
 
-    fn over_tick(&self, x: i32, y: i32) -> bool {
-        self.tick.is_some() && self.tick_rect().contains(x, y)
+    fn tick_at(&self, x: i32, y: i32) -> Option<usize> {
+        (0..self.ticks.len()).find(|&index| self.tick_rect(index).contains(x, y))
     }
 
-    fn flip_tick(&mut self) {
-        self.ticked = !self.ticked;
-        test_line!("dialog", "box ({})", if self.ticked { 'x' } else { ' ' });
+    fn flip_tick(&mut self, index: usize) {
+        let ticked = &mut self.ticks[index].1;
+        *ticked = !*ticked;
+        test_line!("dialog", "box ({})", mark(*ticked));
     }
 
     /// Where the bar is: right below the text.
@@ -364,14 +375,21 @@ impl Dialog {
                 return Handled::Done;
             }
             Key::Enter => {
-                // On the text field and on the box, Enter is the first
+                // On the text field and on a box, Enter is the first
                 // button.
-                self.chosen = if self.on_field() || self.on_tick() { 0 } else { self.focus };
+                self.chosen = if self.focus >= self.buttons.len() { 0 } else { self.focus };
                 return Handled::Done;
             }
             Key::Tab => self.step_focus(!key.modifiers.shift),
-            Key::Character(' ') if self.on_tick() => self.flip_tick(),
-            _ if self.on_tick() => return Handled::Ignored,
+            Key::Up | Key::Down if self.focused_tick().is_some() && self.ticks.len() > 1 => {
+                self.step_focus(key.key == Key::Down);
+            }
+            Key::Character(' ') if self.focused_tick().is_some() => {
+                if let Some(index) = self.focused_tick() {
+                    self.flip_tick(index);
+                }
+            }
+            _ if self.focused_tick().is_some() => return Handled::Ignored,
             Key::Left | Key::Up if !self.on_field() => self.set_focus(self.focus.saturating_sub(1)),
             Key::Right | Key::Down if !self.on_field() => self.set_focus((self.focus + 1).min(self.buttons.len() - 1)),
             Key::Character(' ') if !self.on_field() => {
@@ -401,8 +419,8 @@ impl Panel for Dialog {
         if self.field.is_some() {
             height += 8 + theme::CONTROL_HEIGHT;
         }
-        if self.tick.is_some() {
-            height += 8 + TICK_LINE;
+        if !self.ticks.is_empty() {
+            height += 8 + self.ticks.len() as i32 * TICK_LINE;
         }
         height += 18 + theme::CONTROL_HEIGHT + PANEL_INSET - 2;
         // The text has the room that is left, with a scroll bar beside it if
@@ -475,9 +493,10 @@ impl Panel for Dialog {
         if let Some(field) = &self.field {
             field.paint(painter);
         }
-        if let Some(words) = &self.tick {
+        for (index, (words, ticked)) in self.ticks.iter().enumerate() {
             let right = self.rect.right() - PANEL_INSET;
-            tick_box(painter, self.tick_rect(), right, words, self.ticked, self.tick_hovered, self.on_tick());
+            let (hovered, focused) = (self.tick_hovered == Some(index), self.focused_tick() == Some(index));
+            tick_box(painter, self.tick_rect(index), right, words, *ticked, hovered, focused);
         }
         for (index, label) in self.buttons.iter().enumerate() {
             let look = if index == self.main { Look::Primary } else { Look::Plain };
@@ -504,7 +523,7 @@ impl Panel for Dialog {
                     return Handled::Changed;
                 }
                 let hovered = self.button_at(x, y);
-                let over_tick = self.over_tick(x, y);
+                let over_tick = self.tick_at(x, y);
                 if hovered == self.hovered && over_tick == self.tick_hovered {
                     return Handled::Ignored;
                 }
@@ -513,7 +532,7 @@ impl Panel for Dialog {
             }
             WindowEvent::MouseLeave => {
                 let over_button = self.hovered.take().is_some();
-                let over_tick = core::mem::take(&mut self.tick_hovered);
+                let over_tick = self.tick_hovered.take().is_some();
                 if !over_button && !over_tick {
                     return Handled::Ignored;
                 }
@@ -537,9 +556,9 @@ impl Panel for Dialog {
                     }
                 } else if button == MouseButton::Left && self.scrollbar.contains(x, y) {
                     return self.scrollbar.press(x, y).map_or(Handled::Ignored, |top| self.scroll_to(top));
-                } else if button == MouseButton::Left && self.over_tick(x, y) {
-                    self.set_focus(self.tick_stop());
-                    self.flip_tick();
+                } else if let Some(index) = self.tick_at(x, y).filter(|_| button == MouseButton::Left) {
+                    self.set_focus(self.first_tick() + index);
+                    self.flip_tick(index);
                 } else if button == MouseButton::Left {
                     match self.button_at(x, y) {
                         Some(index) => {

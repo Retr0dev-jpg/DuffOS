@@ -128,6 +128,23 @@ Doing things
   Delete sends a thing to the Recycle Bin, without a question. Shift and
   Delete delete it for good: they ask first.
 
+Rights
+
+  Properties say whose a file or folder is, and what the owner and the
+  others can do with it. "Rights..." there changes that:
+
+  You can change it            without the tick nothing you do changes the
+                               file by mistake, until you put it back
+  Others can read it           on a computer with several users
+  Others can change it
+  The same for everything in it
+                               on a folder
+
+  Nobody gets at what is in your home folder but an administrator, so what
+  others can do counts for files elsewhere. A stick or a disk with FAT32
+  has no rights, and there Properties do not speak of them. "rights" does
+  the same in the Command Prompt; see shell.txt.
+
 Several at once
 
   click                 select one entry alone

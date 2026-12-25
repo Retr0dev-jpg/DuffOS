@@ -1,0 +1,221 @@
+# Phase 7, step 2.20: whose a file is and what the others may do with it. Bruno puts things into
+# a folder that is there for everybody: one that the others can read, one that they cannot, and
+# a folder that is closed to them. He protects a letter of his own from himself, in the File
+# Explorer and at the prompt. Then Anna signs in, and gets no further than he has said: neither
+# with the commands of the system nor with a program that tries every way there is. As
+# administrator she does, and takes a file over. In the end the computer that made the disk
+# looks at what is written there.
+option features test-mirror,crash-test
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "[  OK  ] Started rights of files on / (each has an owner, and says what the others may do)" 120
+wait-serial "guard| sign in: Anna, field empty" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# What he makes is his, wherever it is, and has the rights of the folder it is made in.
+line "mkdir /tmp/shared /tmp/shared/closed && cd /tmp/shared && echo for all > open.txt && echo for me > mine.txt"
+wait-serial "shell? /tmp/shared> " 20
+line "echo a secret > closed/letter.txt && cp /samples/knock.app tool.app && cd /"
+wait-serial "shell? /> " 20
+line "rights /tmp/shared /tmp/shared/open.txt /docs/shell.txt /System/Apps/notepad.app"
+wait-serial "shell| rw rw  Bruno             /tmp/shared" 20
+wait-serial "shell| rw rw  Bruno             /tmp/shared/open.txt" 10
+wait-serial "shell| rw rw  Anna              /docs/shell.txt" 10
+wait-serial "shell| rw r-  DuffOS            /System/Apps/notepad.app" 10
+wait-serial "shell? /> " 20
+line "rights -a r /tmp/shared /tmp/shared/open.txt; rights -a - /tmp/shared/mine.txt /tmp/shared/closed /tmp/shared/tool.app"
+wait-serial "shell? /> " 20
+line "rights -r /tmp/shared"
+wait-serial "shell| rw r-  Bruno             /tmp/shared" 20
+wait-serial "shell| rw --  Bruno             /tmp/shared/closed" 10
+wait-serial "shell| rw rw  Bruno             /tmp/shared/closed/letter.txt" 10
+wait-serial "shell| rw --  Bruno             /tmp/shared/mine.txt" 10
+wait-serial "shell| rw r-  Bruno             /tmp/shared/open.txt" 10
+wait-serial "shell| rw --  Bruno             /tmp/shared/tool.app" 10
+wait-serial "shell? /> " 20
+
+# What is not his, he does not change, and he gives nothing away.
+line "rights -a - /docs/shell.txt"
+wait-serial "shell| rights: /docs/shell.txt: not allowed (only an administrator may do this)" 20
+line "rights -u Anna /tmp/shared/open.txt"
+wait-serial "shell| rights: /tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
+line "rights -a rw /System/Registry"
+wait-serial "shell| rights: /System/Registry: not allowed (" 20
+line "rights -u Eve /tmp/shared/open.txt"
+wait-serial "shell| rights: Eve: there is no such user" 20
+line "rights -o x /tmp/shared/open.txt"
+wait-serial "shell| rights: x: rights are rw, r, w, or - for nothing" 20
+wait-serial "shell? /> " 20
+
+# A letter that nobody changes by mistake, not even he.
+line "echo the plan > /Home/Documents/plan.txt; rights -o r /Home/Documents/plan.txt; echo more >> /Home/Documents/plan.txt"
+wait-serial "/Home/Documents/plan.txt: not allowed (it is protected, or its folder is: the rights can be changed in Properties)" 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/explorer.app /Home/Documents"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /Home/Documents: " 20
+type "plan"
+wait-serial "search \"plan\"" 10
+key down
+wait-serial "selected plan.txt" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: plan.txt Kind: Text file " 20
+wait-serial " Owner: Bruno Owner can: only read Others can: read and change [Rights... | OK]" 10
+wait-idle
+shot s2-rights-users-01-properties
+key shift-tab
+key ret
+wait-serial "dialog| Rights: plan.txt belongs to you. [OK | Cancel] ( ) You can change it (x) Others can read it (x) Others can change it" 10
+wait-idle
+key tab
+key tab
+key spc
+wait-serial "dialog| box (x)" 10
+key down
+key down
+key spc
+wait-serial "dialog| box ( )" 10
+wait-idle
+shot s2-rights-users-02-boxes
+key ret
+wait-serial "dialog| answer: OK, box (x), box (x), box ( )" 10
+wait-serial "explorer| rights of /Home/Documents/plan.txt: rw r-, 1 changed" 10
+wait-idle
+shot s2-rights-users-03-changed
+key alt-f4
+wait-idle
+line "echo more >> /Home/Documents/plan.txt; rights /Home/Documents/plan.txt"
+wait-serial "shell| rw r-  Bruno             /Home/Documents/plan.txt" 20
+wait-serial "shell? /> " 20
+line "exit"
+wait-idle
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 20
+wait-idle
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# She reads what he lets her read, and changes nothing of it.
+line "cat /tmp/shared/open.txt"
+wait-serial "shell| for all" 20
+line "echo hers > /tmp/shared/open.txt"
+wait-serial "/tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
+line "cat /tmp/shared/mine.txt"
+wait-serial "/tmp/shared/mine.txt: not allowed (only an administrator may do this)" 20
+line "rm /tmp/shared/open.txt"
+wait-serial "/tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
+line "mv /tmp/shared/open.txt /Home/taken.txt"
+wait-serial "not allowed (only an administrator may do this)" 20
+line "echo hers > /tmp/shared/hers.txt"
+wait-serial "/tmp/shared/hers.txt: not allowed (only an administrator may do this)" 20
+line "ls /tmp/shared/closed"
+wait-serial "/tmp/shared/closed: not allowed (only an administrator may do this)" 20
+line "cd /tmp/shared/closed"
+wait-serial "/tmp/shared/closed: not allowed (only an administrator may do this)" 20
+line "/tmp/shared/tool.app"
+wait-serial "shell| /tmp/shared/tool.app: only an administrator may do this" 20
+line "rights -a rw /tmp/shared/open.txt"
+wait-serial "shell| rights: /tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
+wait-serial "shell? /> " 20
+# A program of somebody else tries what there is.
+line "samples/faults.app reach /tmp/shared/closed/letter.txt"
+wait-serial "faults: /tmp/shared/closed/letter.txt is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+reject-serial "I COULD"
+# In the window she is asked, and what he has closed stays shut.
+line "crash detached /System/Apps/explorer.app /tmp/shared"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /tmp/shared: 4 items" 20
+type "mine"
+wait-serial "search \"mine\"" 10
+key down
+wait-serial "selected mine.txt" 10
+key alt-ret
+wait-serial " Owner: Bruno Owner can: read and change Others can: nothing [Rights... | OK]" 20
+wait-idle
+shot s2-rights-users-04-of-bruno
+key shift-tab
+key ret
+wait-serial "dialog| Rights: mine.txt belongs to Bruno. [OK | Cancel] (x) Bruno can change it ( ) Others can read it ( ) Others can change it" 10
+wait-idle
+key tab
+key tab
+key tab
+key spc
+wait-serial "dialog| box (x)" 10
+wait-idle
+shot s2-rights-users-05-boxes-of-bruno
+key ret
+wait-serial "guard| administrator: File Explorer (Change the rights of mine.txt), Anna" 20
+wait-idle
+shot s2-rights-users-06-asks
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key alt-f4
+wait-idle
+
+# As administrator she can.
+line "admin"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "shell? /> " 20
+line "cat /tmp/shared/mine.txt /tmp/shared/closed/letter.txt"
+wait-serial "shell| for me" 20
+wait-serial "shell| a secret" 10
+line "rights -u Anna -o r /tmp/shared/mine.txt; echo a > /tmp/shared/made.txt; rights /tmp/shared/mine.txt /tmp/shared/made.txt"
+wait-serial "shell| r- --  Anna              /tmp/shared/mine.txt" 20
+wait-serial "shell| rw r-  Bruno             /tmp/shared/made.txt" 10
+wait-serial "shell? /> " 20
+line "rights -a - /System/Apps/notepad.app"
+wait-serial "shell| rights: /System/Apps/notepad.app: not allowed (the system looks after the rights of its own files)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-rights "/System" "rw r- 0"
+host-rights "/Users/anna" "rw rw 1"
+host-rights "/Users/bruno" "rw rw 2"
+host-rights "/Users/bruno/Documents/plan.txt" "rw r- 2"
+host-rights "/tmp/shared/open.txt" "rw r- 2"
+host-rights "/tmp/shared/mine.txt" "r- -- 1"
+host-rights "/tmp/shared/closed" "rw -- 2"
+host-file "/tmp/shared/open.txt" "for all"

@@ -58,7 +58,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use duffos_boot::next::NextStart;
-use duffos_fs::{FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_fs::{Access, FsError, Metadata, Timestamp, WriteMode, path};
 use duffos_lang::{shown, tr};
 use duffos_net::peers::{Neighbour, Pong, SocketInfo};
 use duffos_net::{Ipv4, Status};
@@ -120,6 +120,24 @@ pub trait Env {
     /// Waits until every change made so far on the volume that `path` is on is on the disk
     /// for good.
     fn sync(&mut self, path: &str) -> Result<(), FsError>;
+
+    // Whose files are. An environment that says nothing about it does not keep it, and has
+    // no users.
+
+    /// Whose a file or folder is and who may do what with it.
+    fn access(&mut self, _path: &str) -> Result<Access, FsError> {
+        Err(FsError::Unsupported("its file system does not do this"))
+    }
+
+    /// Changes the owner, the mode or both.
+    fn set_access(&mut self, _path: &str, _owner: Option<u32>, _mode: Option<u16>) -> Result<(), FsError> {
+        Err(FsError::Unsupported("its file system does not do this"))
+    }
+
+    /// The numbers and the names of the users of the computer: none without accounts.
+    fn users(&mut self) -> Vec<(u32, String)> {
+        Vec::new()
+    }
 
     // The volumes. An environment that says nothing about them has none but the one its
     // files are on.

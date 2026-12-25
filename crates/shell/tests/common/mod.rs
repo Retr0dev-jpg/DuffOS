@@ -2,13 +2,14 @@
 //! programs that are made up.
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::sync::OnceLock;
 
 use duffos_boot::next::NextStart;
 use duffos_fs::block::{BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::Fat32;
-use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode};
 use duffos_net::time::Date;
 use duffos_pack::install::Installed;
 use duffos_registry::{Registry, Value};
@@ -102,6 +103,10 @@ pub struct TestEnv {
     pub next_starts: Vec<NextStart>,
     /// Why it cannot be asked for anything, if it cannot.
     pub no_next_start: Option<String>,
+    /// Whose files are, for those that are not as every new one is. `None`: the volume
+    /// does not keep it.
+    pub rights: Option<BTreeMap<String, Access>>,
+    pub users: Vec<(u32, String)>,
 }
 
 /// The seconds from 1970 to this time.
@@ -164,6 +169,8 @@ impl TestEnv {
             later: Vec::new(),
             next_starts: Vec::new(),
             no_next_start: None,
+            rights: None,
+            users: Vec::new(),
         }
     }
 
@@ -305,6 +312,26 @@ impl Env for TestEnv {
             Some(0) => Err(FsError::Disk(BlockError::DeviceError)),
             _ => self.volume.sync(),
         }
+    }
+
+    fn access(&mut self, path: &str) -> Result<Access, FsError> {
+        self.volume.metadata(path)?;
+        let rights = self.rights.as_ref().ok_or(FsError::Unsupported("FAT32 has no place for the rights of a file"))?;
+        Ok(rights.get(path).copied().unwrap_or(Access { owner: 1, mode: 15 }))
+    }
+
+    fn set_access(&mut self, path: &str, owner: Option<u32>, mode: Option<u16>) -> Result<(), FsError> {
+        let before = self.access(path)?;
+        if before.owner == 0 {
+            return Err(FsError::NotAllowed("only an administrator may do this"));
+        }
+        let after = Access { owner: owner.unwrap_or(before.owner), mode: mode.unwrap_or(before.mode) };
+        self.rights.as_mut().unwrap().insert(path.into(), after);
+        Ok(())
+    }
+
+    fn users(&mut self) -> Vec<(u32, String)> {
+        self.users.clone()
     }
 
     fn start_program(&mut self, path: &str, arguments: &[String], folder: &str) -> Result<(), String> {

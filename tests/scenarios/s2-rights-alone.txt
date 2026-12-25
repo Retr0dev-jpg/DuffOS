@@ -1,0 +1,111 @@
+# Phase 7, step 2.20: on a computer without accounts there are no others. A file can be protected
+# from being changed by mistake, and a folder with everything in it; Notepad cannot write to it,
+# and says why. All of it in Italian. A stick with DuffFS comes from another computer, where a
+# user with the number 7 has closed his letter: here that is nobody, and it opens.
+option features test-mirror,start-windows
+option file-system duff
+option disk-bus sata
+option target-disk 48 duff:STICK usb later
+wait-serial "[  OK  ] Started rights of files on / (each has an owner, and says what the others may do)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "mkdir /Home/Work && echo one > /Home/Work/one.txt && echo two > /Home/Work/two.txt"
+wait-serial "shell? /> " 20
+line "rights -r /Home/Work"
+wait-serial "shell| rw rw  whoever uses the computer  /Home/Work" 20
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-log "explorer| title: Home - Esplora file" 10
+wait-serial "shell? /> " 20
+
+line "/System/Apps/explorer.app /Home"
+wait-serial "explorer| /Home: 4 items" 20
+type "work"
+wait-serial "search \"work\"" 10
+key down
+wait-serial "selected Work" 10
+key alt-ret
+wait-serial "dialog| Proprietà: Nome: Work Tipo: Cartella " 20
+wait-serial " Puoi: leggere e modificare [Permessi... | OK]" 10
+wait-idle
+shot s2-rights-alone-1-properties
+key shift-tab
+key ret
+wait-serial "dialog| Permessi: Work è tuo. [OK | Annulla] (x) Puoi modificarlo ( ) Lo stesso per tutto quello che contiene" 10
+key tab
+key tab
+key spc
+wait-serial "dialog| box ( )" 10
+key tab
+key spc
+wait-serial "dialog| box (x)" 10
+wait-idle
+shot s2-rights-alone-2-boxes
+key ret
+wait-serial "explorer| rights of /Home/Work: r- rw, 3 changed" 10
+wait-idle
+shot s2-rights-alone-3-changed
+# Nothing can be made in it, and what is in it stays.
+key ret
+wait-serial "explorer| /Home/Work: 2 items" 10
+key ctrl-shift-n
+wait-serial "dialog| " 10
+type "Nuova"
+key ret
+wait-serial "dialog| Non ha funzionato: Nuova non si è potuto creare. È protetto, o lo è la sua cartella. I permessi si cambiano nelle Proprietà. [OK]" 10
+wait-idle
+shot s2-rights-alone-4-refused
+key ret
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "rm /Home/Work/one.txt"
+wait-serial "è protetto, o lo è la sua cartella: i permessi si cambiano nelle Proprietà" 20
+wait-serial "shell? /> " 20
+
+line "notepad /Home/Work/two.txt"
+wait-serial "shell? /> " 20
+wait-idle
+type "tre"
+key ctrl-s
+wait-serial "È protetto, o lo è la sua cartella. I permessi si cambiano nelle Proprietà." 20
+wait-idle
+shot s2-rights-alone-5-notepad
+key ret
+wait-idle
+key alt-f4
+wait-serial "dialog| " 10
+wait-idle
+key tab
+key ret
+wait-idle
+
+# From somewhere else. A copy of it is a thing of this computer.
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"STICK\" as /Volumes/STICK (" 30
+wait-idle
+line "cat /Volumes/STICK/hello.txt; echo mio >> /Volumes/STICK/hello.txt; ls /Volumes/STICK/Letters"
+wait-serial "shell| Hello from STICK." 20
+wait-serial "anna.txt" 10
+wait-serial "shell? /> " 20
+line "rights /Volumes/STICK/hello.txt"
+wait-serial "(i permessi dei file valgono solo sul disco da cui è partito DuffOS)" 20
+wait-serial "shell? /> " 20
+line "cp /Volumes/STICK/hello.txt /Home/hello.txt; rights /Home/hello.txt; eject STICK"
+wait-serial "shell| rw rw  chi usa il computer  /Home/hello.txt" 20
+wait-log "shell| Ora si può togliere STICK." 20
+wait-serial "shell? /> " 20
+line "rights -r -o rw /Home/Work; rm /Home/Work/one.txt; ls /Home/Work"
+wait-serial "two.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-rights "/Home/Work/two.txt" "rw rw 1"
+host-rights "/Home/hello.txt" "rw rw 1"
+host-missing "/Home/Work/one.txt"
+host-on target
+host-rights "/hello.txt" "-- -- 7"
+host-file "/hello.txt" "mio"

@@ -1,0 +1,56 @@
+# Phase 7, step 2.20: FAT32 has no place for the rights of a file. The system says so once in the
+# log, the prompt to whoever asks, and Properties do not speak of them. What is closed there goes
+# by the folder, as it did before: the home of one user is not the other's.
+option features test-mirror,crash-test
+option file-system fat32
+option users Bruno Anna:Quark-7-Zebra
+wait-serial "[ INFO ] Rights of files are not kept on /: FAT32 has no place for them, so what is closed goes by the folder alone" 120
+wait-serial "guard| sign in: Bruno" 60
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Bruno (" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo mine > /Home/mine.txt; rights /Home/mine.txt; rights -o r /Home/mine.txt; echo ended with $?"
+wait-serial "shell| rights: /Home/mine.txt: " 20
+wait-serial "(FAT32 has no place for the rights of a file)" 10
+wait-serial "shell| rights: /Home/mine.txt: " 10
+wait-serial "shell| ended with 1" 10
+wait-serial "shell? /> " 20
+line "rights /Users/anna"
+wait-serial "shell| rights: /Users/anna: not allowed (only an administrator may do this)" 20
+wait-serial "shell? /> " 20
+line "samples/faults.app reach /Users/anna"
+wait-serial "faults: /Users/anna is closed to me in {n} ways" 30
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/explorer.app /Home"
+wait-aside "shell? /> " 20
+wait-serial "explorer| /Home: " 20
+type "mine"
+wait-serial "search \"mine\"" 10
+key down
+wait-serial "selected mine.txt" 10
+key alt-ret
+wait-serial "dialog| Properties: Name: mine.txt Kind: Text file " 20
+expect-serial " [OK]"
+reject-serial "Rights..."
+wait-idle
+shot s2-rights-fat32-1-properties
+key ret
+wait-idle
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "I COULD"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Users/bruno/mine.txt" "mine"
