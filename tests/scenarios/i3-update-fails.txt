@@ -33,6 +33,8 @@ wait-serial "settings| About: DuffOS {n:old}; " 20
 wait-idle
 shot i3-update-fails-about
 key alt-f4
+# Until the window is closed the letters go there.
+wait-serial "desktop| focus 2 " 10
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
