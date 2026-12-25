@@ -541,7 +541,8 @@ pub fn first_free_sector(image: &Path, partition: &str) -> Result<u64> {
     Ok(place.first_lba + place.sectors() - free / SECTOR_SIZE as u64)
 }
 
-/// The sector of a disk with which the pages begin that are moved to it, behind the header of the partition for that.
+/// The sector of a disk with which the pages begin that are moved to it, behind the header of the
+/// partition for that.
 pub fn first_sector_of_swap(image: &Path) -> Result<u64> {
     let place = partition_named(image, swap::PARTITION_NAME)?;
     Ok(place.first_lba + swap::PAGE_SECTORS)
@@ -550,8 +551,8 @@ pub fn first_sector_of_swap(image: &Path) -> Result<u64> {
 /// How many pages of programs were moved to the partition of a disk for that. An error if one of them
 /// is there so that it can be read.
 ///
-/// What is encrypted looks like chance: that sixteen bytes are there twice in a page does not happen. In a page of a
-/// program it does, if only because something in it is zero.
+/// What is encrypted looks like chance: that sixteen bytes are there twice in a page does not happen.
+/// In a page of a program it does, if only because something in it is zero.
 pub fn encrypted_pages(image: &Path) -> Result<usize> {
     const BLOCK: usize = 16;
     let pages = load_partition(image, swap::PARTITION_NAME)?;

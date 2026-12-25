@@ -3,8 +3,8 @@
 use super::Setting;
 use crate::Value;
 
-/// Whether memory that programs do not use for a while is moved to the disk, where the installation has made a
-/// partition for it. From the next start on.
+/// Whether memory that programs do not use for a while is moved to the disk, where the installation has
+/// made a partition for it. From the next start on.
 pub const SWAP: &str = "system/memory/swap";
 
 pub(super) const SETTINGS: &[Setting] = &[Setting {

@@ -26,9 +26,9 @@ use core::sync::atomic::Ordering;
 
 use duffos_desk::notices::Kind;
 use duffos_kcore::memory::{self, Candidate};
-use duffos_lang::{tf, tr};
+use duffos_lang::{shown, tf, tr};
 
-use super::{BY_TASK, MAX_PROGRAMS, Process, ending, level};
+use super::{BY_TASK, Ended, Fault, MAX_PROGRAMS, Process, ending, level};
 use crate::gui::desktop::{self, Notification};
 use crate::mm::memmap::PAGE_SIZE;
 
@@ -122,10 +122,13 @@ impl Program {
     }
 }
 
-/// Tells the user, if the program with the title `title` was ended for its memory: it has not
-/// closed itself, nor has it done anything wrong. For the kernel's own task, once it is over.
+/// Tells the user, if the program with the title `title` was ended for its memory, or because a part of
+/// that did not come back from the disk: it has not closed itself, nor has it done anything wrong. For
+/// the kernel's own task, once it is over.
 pub fn tell(process: &Process, title: &str) {
-    if process.for_memory.load(Ordering::Acquire) {
+    if let Some(Ended::Faulted(fault @ Fault::LostMemory)) = process.ended() {
+        desktop::notice(&tf!("{name} was closed by the system: {reason}.", name = title, reason = shown(&fault)));
+    } else if process.for_memory.load(Ordering::Acquire) {
         desktop::notify_as(Kind::Warning, Notification {
             title: &tf!("{name} was ended because the memory of the computer ran out", name = title),
             text: tr("Close programs you do not need."),

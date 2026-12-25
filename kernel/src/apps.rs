@@ -915,11 +915,9 @@ pub fn reap() {
         // say so: the desktop does.
         if let Runner::Process(process) = &program.runner {
             match process.ended() {
-                Some(Ended::Faulted(fault @ Fault::LostMemory)) => desktop::notice(&tf!(
-                    "{name} was closed by the system: {reason}.",
-                    name = program.identity.shown_title(),
-                    reason = shown(&fault)
-                )),
+                Some(Ended::Killed | Ended::Faulted(Fault::LostMemory)) => {
+                    shortage::tell(process, program.identity.shown_title());
+                }
                 Some(Ended::Faulted(fault)) => desktop::notice(&tf!(
                     "{name} was closed by the system, because it did something a program may not do: {reason}.",
                     name = program.identity.shown_title(),
@@ -934,7 +932,6 @@ pub fn reap() {
                     ),
                     text: tr("That happens when memory runs out, or when the program has a mistake."),
                 }),
-                Some(Ended::Killed) => shortage::tell(process, program.identity.shown_title()),
                 _ => {}
             }
         }

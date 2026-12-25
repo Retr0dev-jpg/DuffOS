@@ -545,10 +545,10 @@ fn data_volume(contents: &Contents<'_>, sectors: u64, made_for: MadeFor, is_live
     Ok(volume)
 }
 
-/// Writes a GPT disk: both copies of the partition table, and each partition with
-/// its contents, of which zeros at the end can be left out. What `out` holds already has to be zeros, as in a new file: those
-/// of the partitions are not written, so that a large volume takes no more room on
-/// this computer than what is on it.
+/// Writes a GPT disk: both copies of the partition table, and each partition with its contents, of
+/// which zeros at the end can be left out. What `out` holds already has to be zeros, as in a new file:
+/// those of the partitions are not written, so that a large volume takes no more room on this computer
+/// than what is on it.
 fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition, &[u8])]) -> Result<()> {
     /// The pieces that are looked at, and left out if they are zeros.
     const PIECE: usize = 64 * 1024;

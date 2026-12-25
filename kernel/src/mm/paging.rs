@@ -222,8 +222,9 @@ pub(super) unsafe fn write_entry(entry: *mut u64, value: u64) {
     unsafe { (*entry.cast::<AtomicU64>()).store(value, Ordering::Release) };
 }
 
-/// Writes an entry of a page table like [`write_entry`], and returns what was there until then. A processor that
-/// notes in the entry that the page was used does so before or after it, and not in between.
+/// Writes an entry of a page table like [`write_entry`], and returns what was there until then. A
+/// processor that notes in the entry that the page was used does so before or after it, and not in
+/// between.
 ///
 /// # Safety
 ///
@@ -233,8 +234,8 @@ pub(super) unsafe fn exchange_entry(entry: *mut u64, value: u64) -> u64 {
     unsafe { (*entry.cast::<AtomicU64>()).swap(value, Ordering::AcqRel) }
 }
 
-/// Takes `bits` out of an entry of a page table and leaves the others as they are, whatever a processor notes there
-/// meanwhile.
+/// Takes `bits` out of an entry of a page table and leaves the others as they are, whatever a processor
+/// notes there meanwhile.
 ///
 /// # Safety
 ///

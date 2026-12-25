@@ -1,8 +1,8 @@
 //! The start of swap: which partition is used for it, if one is.
 //!
-//! Only one that belongs to this computer, and only if the system does as well. A disk that somebody can take out
-//! takes the memory of the programs along. And a system that runs from a stick, or from memory, is a guest: it
-//! writes nothing to the disks it finds.
+//! Only one that belongs to this computer, and only if the system does as well. A disk that somebody
+//! can take out takes the memory of the programs along. And a system that runs from a stick, or from
+//! memory, is a guest: it writes nothing to the disks it finds.
 
 use duffos_fs::block::Partition;
 use duffos_fs::disk::Place;
@@ -18,8 +18,8 @@ use crate::mm::swap;
 use crate::util::Mib;
 use crate::{settings, user};
 
-/// Starts swap, if there is a partition for it. That is after the registry, which may say no, and before the first
-/// program of the user, who may have more memory with it.
+/// Starts swap, if there is a partition for it. That is after the registry, which may say no, and
+/// before the first program of the user, who may have more memory with it.
 pub fn start_swap() {
     if boot::safe_mode() {
         log_info!("Swap: not started (safe mode)");

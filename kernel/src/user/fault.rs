@@ -76,8 +76,8 @@ impl fmt::Display for At {
     }
 }
 
-/// Whether a frame that came from a program says that it wanted something of a page that is not there. That page
-/// may be on the disk.
+/// Whether a frame that came from a program says that it wanted something of a page that is not there.
+/// That page may be on the disk.
 pub fn is_missing_page(frame: &InterruptFrame) -> bool {
     // Bit 0 of the error code: the page is there, and the program may not do that with it.
     frame.vector == vector::PAGE_FAULT && frame.error_code & 1 == 0

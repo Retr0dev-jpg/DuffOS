@@ -148,7 +148,8 @@ fn window_draw(process: &Process, window: u64, pixels: u64, [stride, x, y, width
     // straight into the window: where the program may not read, the call
     // ends, and nothing but the picture in its own window has suffered.
     let taken = process.with_memory(|memory| {
-        // What of them is on the disk comes back before the window is locked, for which the desktop is waiting.
+        // What of them is on the disk comes back before the window is locked, for which the desktop is
+        // waiting.
         memory.space.bring_all_back(pixels.saturating_add((y * stride + x) * 4), height * stride * 4);
         Ok(window.take_over(rect, |row, column, bytes| {
             read_pixels(memory, pixels, row as u64 * stride + column as u64, bytes)

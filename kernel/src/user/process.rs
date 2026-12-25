@@ -346,12 +346,13 @@ impl Process {
         self.id
     }
 
-    /// The memory the program has, in bytes: what it was loaded into and
-    /// what it has asked for since, also what of it is on the disk. What it has together with others is counted for one
-    /// of them only. Zero once it has been given back.
+    /// The memory the program has, in bytes: what it was loaded into and what it has asked for since,
+    /// also what of it is on the disk. What it has together with others is counted for one of them
+    /// only. Zero once it has been given back.
     ///
-    /// Whoever asks may have the list of the programs in his hands, for which the desktop is waiting. So nobody
-    /// waits here for the disk that a page of the program comes from: then it is what it was a moment ago.
+    /// Whoever asks may have the list of the programs in his hands, for which the desktop is waiting.
+    /// So nobody waits here for the disk that a page of the program comes from: then it is what it was
+    /// a moment ago.
     pub fn memory_bytes(&self) -> u64 {
         if let Some(memory) = self.memory.try_lock() {
             match memory.as_ref() {

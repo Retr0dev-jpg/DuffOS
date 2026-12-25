@@ -39,8 +39,8 @@ pub(super) fn check(process: &Process, address: u64, length: usize, write: bool)
     })
 }
 
-/// How much is copied before the memory of the program is let go of for a moment. All of it may have to come from the disk,
-/// and the other threads of the program want something of it too.
+/// How much is copied before the memory of the program is let go of for a moment. All of it may have to
+/// come from the disk, and the other threads of the program want something of it too.
 const PIECE_BYTES: usize = 256 * 1024;
 
 /// Copies memory of the program into `buffer`.

@@ -1,4 +1,5 @@
-//! The way of a page to the disk and back ([`crate::mm::swap`]), as far as the tables of a program are concerned.
+//! The way of a page to the disk and back ([`crate::mm::swap`]), as far as the tables of a program are
+//! concerned.
 //!
 //! All of this happens with the lock of the memory of the program held, the requests to the disk too. A
 //! thread that touches a page on its way has a page fault, waits for the lock, and looks at the
@@ -6,17 +7,17 @@
 //!
 //! # Out
 //!
-//! The entries of the pages that go are exchanged first, then all processors forget them. From
-//! then on nobody writes to the frames: no thread can, and what the kernel does with the memory of a program it does with
-//! the lock held. So what is written to the disk is what the program has left there. When it is on the disk, the frames
-//! are free. If it does not get there, the entries come back.
+//! The entries of the pages that go are exchanged first, then all processors forget them. From then on
+//! nobody writes to the frames: no thread can, and what the kernel does with the memory of a program it
+//! does with the lock held. So what is written to the disk is what the program has left there. When it
+//! is on the disk, the frames are free. If it does not get there, the entries come back.
 //!
 //! # Back
 //!
 //! The kernel wants a page as well as the program: a system call reads and writes what the program has
-//! named. It finds the page by its entry ([`AddressSpace::physical`]) and brings it in on the spot. A page that has
-//! come back may go again before the call is over, but not before the lock was let go of, unless the call itself
-//! wants memory for the next one. So everything goes piece by piece.
+//! named. It finds the page by its entry ([`AddressSpace::physical`]) and brings it in on the spot. A
+//! page that has come back may go again before the call is over, but not before the lock was let go of,
+//! unless the call itself wants memory for the next one. So everything goes piece by piece.
 
 use core::ops::Range;
 
@@ -63,8 +64,8 @@ struct Going {
 }
 
 impl AddressSpace {
-    /// Moves up to [`MOST_AT_ONCE`] pages to the disk that nobody has used for a while. The search goes on where it was
-    /// the last time, and looks at `looks` pages at the most.
+    /// Moves up to [`MOST_AT_ONCE`] pages to the disk that nobody has used for a while. The search goes
+    /// on where it was the last time, and looks at `looks` pages at the most.
     pub fn move_out(&mut self, looks: usize) -> Swept {
         self.sweep(looks, Wish::Room)
     }
@@ -120,8 +121,8 @@ impl AddressSpace {
         }
     }
 
-    /// Lets the hand go on over `looks` pages at the most, until `pages` is full. Returns how many pages it has found that go,
-    /// and whether it has come to the end and begins anew.
+    /// Lets the hand go on over `looks` pages at the most, until `pages` is full. Returns how many
+    /// pages it has found that go, and whether it has come to the end and begins anew.
     fn find_old_pages(&mut self, mut looks: usize, pages: &mut [Going]) -> (usize, bool) {
         let mut found = 0;
         while let Some((table, start)) = self.next_table(self.hand) {
@@ -154,8 +155,8 @@ impl AddressSpace {
         (found, true)
     }
 
-    /// The table of the lowest level that maps `address`, or the next one that there is, and the first address from
-    /// `address` on that it maps.
+    /// The table of the lowest level that maps `address`, or the next one that there is, and the first
+    /// address from `address` on that it maps.
     fn next_table(&self, mut address: u64) -> Option<(u64, u64)> {
         while address < USER_END {
             let mut table = self.low;
@@ -196,14 +197,15 @@ impl AddressSpace {
         false
     }
 
-    /// A frame for a new page or a table of the program. If there is none, some of its own pages go to the disk for it, or
-    /// it waits for those of others. That is no reason to use the places that are kept for pages that come back.
+    /// A frame for a new page or a table of the program. If there is none, some of its own pages go to
+    /// the disk for it, or it waits for those of others. That is no reason to use the places that are
+    /// kept for pages that come back.
     pub(super) fn new_frame(&mut self) -> Option<u64> {
         self.frame(Wish::Room)
     }
 
     fn frame(&mut self, wish: Wish) -> Option<u64> {
-        let mut waiting = Waiting::new();
+        let mut waiting = Waiting::new(1);
         loop {
             if let Some(frame) = alloc_user_frame() {
                 return Some(frame);
@@ -214,9 +216,9 @@ impl AddressSpace {
         }
     }
 
-    /// A frame for a page that is on the disk. The program was given that page once, so this goes further than
-    /// for a new one: it takes from what is kept back for the kernel, and when that comes to the mark at which a program has to
-    /// go, it waits until one has.
+    /// A frame for a page that is on the disk. The program was given that page once, so this goes
+    /// further than for a new one: it takes from what is kept back for the kernel, and when that comes
+    /// to the mark at which a program has to go, it waits until one has.
     fn frame_for_return(&mut self) -> Option<u64> {
         if let Some(frame) = self.frame(Wish::Exchange) {
             return Some(frame);
@@ -234,8 +236,9 @@ impl AddressSpace {
         }
     }
 
-    /// Brings the page at `address` back into `frame`, whose entry is `entry` and says `away`, and those behind it that went
-    /// together with it, as far as there is memory for them. Returns the entry that the page has now.
+    /// Brings the page at `address` back into `frame`, whose entry is `entry` and says `away`, and
+    /// those behind it that went together with it, as far as there is memory for them. Returns the
+    /// entry that the page has now.
     fn bring_in(&mut self, address: u64, entry: *mut u64, away: Away, frame: u64) -> Result<u64, Lost> {
         let mut frames = [frame; BACK_AT_ONCE];
         let mut entries = [entry; BACK_AT_ONCE];
@@ -272,6 +275,9 @@ impl AddressSpace {
                 phys::free_frames(frame, 1);
                 // SAFETY: as above.
                 unsafe { write_entry(entry, encode(LOST, false, read_entry(entry))) };
+                if away.slot != LOST {
+                    swap::give_up_slot();
+                }
                 return Err(Lost::Unreadable);
             }
         }
@@ -291,8 +297,8 @@ impl AddressSpace {
         Ok(unsafe { read_entry(entry) })
     }
 
-    /// The entry of a page that is on the disk, for the kernel, which is about to use it: brings it back. If that
-    /// cannot be, [`Self::take_lost`] says why.
+    /// The entry of a page that is on the disk, for the kernel, which is about to use it: brings it
+    /// back. If that cannot be, [`Self::take_lost`] says why.
     pub(super) fn entry_after_return(&mut self, address: u64) -> Option<u64> {
         let page = address & !(PAGE_SIZE - 1);
         let entry = self.leaf(page, false).ok()??;
@@ -308,21 +314,21 @@ impl AddressSpace {
         back.map_err(|lost| self.lost = Some(lost)).ok()
     }
 
-    /// A thread of the program has found no page at `address`. Returns whether there is one now: it was on the disk, or
-    /// another thread was here first.
+    /// A thread of the program has found no page at `address`. Returns whether there is one now: it was
+    /// on the disk, or another thread was here first.
     pub fn bring_back(&mut self, address: u64) -> bool {
         (USER_BASE..USER_END).contains(&address) && self.entry_after_return(address).is_some()
     }
 
-    /// Why a page of the program did not come back, if one was wanted since the last time this was asked. The program
-    /// cannot go on then.
+    /// Why a page of the program did not come back, if one was wanted since the last time this was
+    /// asked. The program cannot go on then.
     pub fn take_lost(&mut self) -> Option<Lost> {
         self.lost.take()
     }
 
-    /// Brings all back that is on the disk of `[address, address + length)`, for somebody who is about to read it with something
-    /// in his hands that others are waiting for. What does not fit into memory at once stays where it is, and comes back
-    /// when it is read.
+    /// Brings all back that is on the disk of `[address, address + length)`, for somebody who is about
+    /// to read it with something in his hands that others are waiting for. What does not fit into
+    /// memory at once stays where it is, and comes back when it is read.
     pub fn bring_all_back(&mut self, address: u64, length: u64) {
         if self.away == 0 {
             return;

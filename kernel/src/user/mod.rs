@@ -191,8 +191,8 @@ pub fn init() -> Result<UserSpace, InitError> {
     })
 }
 
-/// From now on there is room for `room` pages of programs on the disk ([`crate::mm::swap`]): programs that are started from here
-/// on may have more. Returns how much, in bytes.
+/// From now on there is room for `room` pages of programs on the disk ([`crate::mm::swap`]): programs
+/// that are started from here on may have more. Returns how much, in bytes.
 pub fn allow_more(room: u64) -> u64 {
     let (_, tracked) = phys::frame_counts();
     let pages = (tracked as u64).saturating_add(room) / 4;

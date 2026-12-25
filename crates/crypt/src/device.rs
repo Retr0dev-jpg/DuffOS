@@ -72,8 +72,8 @@ impl<D: BlockDevice> Encrypted<D> {
 /// For whoever has each unit in another place, as the memory of programs is: they are put together
 /// where they are encrypted, and not copied once more on the way.
 impl<D: BlockDevice> Encrypted<D> {
-    /// Writes `count` units from number `first` on in one request, [`UNITS_AT_ONCE`] at the most. `put` puts each of
-    /// them into the memory it is given.
+    /// Writes `count` units from number `first` on in one request, [`UNITS_AT_ONCE`] at the most. `put`
+    /// puts each of them into the memory it is given.
     pub fn write_units(
         &mut self,
         first: u64,

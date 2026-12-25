@@ -27,9 +27,9 @@
 //! the address space maps the same frames ([`super::shared`]). Their entries are marked,
 //! nobody can write there, and whoever takes pages away leaves the frames of these alone.
 //!
-//! A page that the program has for itself can be on the disk ([`moving`]). Its entry says so, and nothing else tells it from
-//! one that is there: it counts, whoever may use it may, and it is brought in for that. That is why the kernel
-//! needs the address space to itself also where it only reads.
+//! A page that the program has for itself can be on the disk ([`moving`]). Its entry says so, and
+//! nothing else tells it from one that is there: it counts, whoever may use it may, and it is brought
+//! in for that. That is why the kernel needs the address space to itself also where it only reads.
 //!
 //! Used is not the same as loaded. A processor goes on with the address space
 //! of a program while tasks of the kernel run, which need none of their own,
@@ -107,36 +107,38 @@ pub(super) fn reserved_frames() -> usize {
     RESERVED_FRAMES.load(Ordering::Acquire).saturating_add(PASSWORD_FRAMES.load(Ordering::Acquire))
 }
 
-/// Whether what is kept back for the kernel stays whole if it takes `frames` frames for
-/// something that a program has asked for.
+/// Whether what is kept back for the kernel stays whole if it takes `frames` frames for something that
+/// a program has asked for. If not, this waits until memory of programs is on the disk, if there is
+/// swap.
 pub fn leaves_enough(frames: usize) -> bool {
-    let (free, _) = phys::frame_counts();
-    free.saturating_sub(frames) >= reserved_frames()
+    let is_enough = || phys::frame_counts().0.saturating_sub(frames) >= reserved_frames();
+    or_wait(frames, || is_enough().then_some(())).is_some()
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
-/// kept back for the kernel.
+/// kept back for the kernel, or for somebody who waits for more than one.
 fn alloc_user_frame() -> Option<u64> {
-    phys::alloc_zeroed_frame_beyond(reserved_frames())
+    phys::alloc_zeroed_frame_beyond(reserved_frames().saturating_add(swap::booked()))
 }
 
-/// The same for whoever has no pages of a program at hand that could make room for it: waits until memory of others is on
-/// the disk, if there is swap.
+/// The same for whoever has no pages of a program at hand that could make room for it: waits until
+/// memory of others is on the disk, if there is swap.
 pub(super) fn wait_for_user_frame() -> Option<u64> {
-    or_wait(alloc_user_frame)
+    or_wait(1, alloc_user_frame)
 }
 
 /// The same for a table at the top of an address space, with a second one behind it if `split`
 /// says so.
 fn alloc_top_table(split: bool) -> Option<u64> {
-    or_wait(|| phys::alloc_zeroed_even_beyond(reserved_frames(), split))
+    or_wait(2, || phys::alloc_zeroed_even_beyond(reserved_frames(), split))
 }
 
-fn or_wait(alloc: impl Fn() -> Option<u64>) -> Option<u64> {
-    let mut waiting = Waiting::new();
+/// Tries `alloc`, which wants `frames` frames at once, until it finds them or waiting for them is in vain.
+fn or_wait<T>(frames: usize, alloc: impl Fn() -> Option<T>) -> Option<T> {
+    let mut waiting = Waiting::new(frames);
     loop {
-        if let Some(frame) = alloc() {
-            return Some(frame);
+        if let Some(found) = alloc() {
+            return Some(found);
         }
         if !waiting.wait_for_room() {
             return None;
@@ -310,8 +312,8 @@ impl AddressSpace {
         self.pages - self.shared_pages - self.away + self.table_frames
     }
 
-    /// The pages that are counted for this one: its own, also those on the disk, and what it shares with others if
-    /// that is not counted for one of them.
+    /// The pages that are counted for this one: its own, also those on the disk, and what it shares
+    /// with others if that is not counted for one of them.
     pub fn counted_pages(&self) -> usize {
         let shared = self.shared.iter().filter(|shared| shared.counts_for(self.id.serial()));
         self.own_frames() + self.away + shared.map(|shared| shared.pages()).sum::<usize>()
@@ -386,8 +388,9 @@ impl AddressSpace {
         self.enter(address, access, None)
     }
 
-    /// Maps a page at `address`, where none may be yet: the one in the frame `shared`, which others have as well, or a
-    /// new one. The frame for that is asked for last, when nothing else can go wrong any more.
+    /// Maps a page at `address`, where none may be yet: the one in the frame `shared`, which others
+    /// have as well, or a new one. The frame for that is asked for last, when nothing else can go wrong
+    /// any more.
     fn enter(&mut self, address: u64, access: Access, shared: Option<u64>) -> Result<(), UserMapError> {
         if !Self::is_user_page(address) {
             return Err(UserMapError::BadAddress);
@@ -564,8 +567,8 @@ impl AddressSpace {
         })
     }
 
-    /// The physical address behind `address`, if the kernel may do that with it. If the page is on the disk, it
-    /// comes back for that.
+    /// The physical address behind `address`, if the kernel may do that with it. If the page is on the
+    /// disk, it comes back for that.
     fn physical(&mut self, address: u64, purpose: Use) -> Option<u64> {
         let mut entry = self.allowed(address, purpose)?;
         if entry & ENTRY_PRESENT == 0 {

@@ -1,9 +1,9 @@
 //! Memory of programs that is moved to the disk (swap), so that more of them run than fit into memory.
 //!
 //! What can go is data that a program has for itself and has not used for a while. It goes to a
-//! partition of its own (`duffos_fs::swap`), and comes back when the program wants it. What is done to the tables of a
-//! program on the way is in `user/moving.rs`; here is the partition, which places on it are free, and the
-//! task that moves pages out before anybody has to wait for that.
+//! partition of its own (`duffos_fs::swap`), and comes back when the program wants it. What is done to
+//! the tables of a program on the way is in `user/moving.rs`; here is the partition, which places on it
+//! are free, and the task that moves pages out before anybody has to wait for that.
 //!
 //! # Encrypted, always
 //!
@@ -16,13 +16,17 @@
 //!
 //! * The task `swap`: when less than a half more is free than programs have to leave free, it goes round over
 //!   the programs until twice as much is ([`Marks`]). The timer looks ten times a second.
+//!   The program in which the user works is only asked when the others have nothing that could go.
 //! * Whoever wants memory for a program and finds none: pages of that program itself, whose lock
 //!   it has. If there are none that could go, it waits for the task, as long as that gets anywhere
 //!   ([`Waiting`]).
+//! * Whoever wants many frames at once, for a window or for the file of a program, waits for the task
+//!   as well. The others leave free so many meanwhile ([`booked`]), and make do with exchanging pages
+//!   of their own.
 //! * Whoever wants a page that is on the disk brings it back, with those that were moved together with
 //!   it. It needs a frame for that. If there is no free place on the disk to exchange it for one of the
-//!   program's pages, nothing could go on. So some places are only given to those who are about to make others
-//!   free ([`Wish::Exchange`]).
+//!   program's pages, nothing could go on. So some places are only given to those who are about to make
+//!   others free ([`Wish::Exchange`]).
 //!
 //! # Who waits for whom
 //!
@@ -31,16 +35,17 @@
 //! memory of a program. Which places are free has a lock of its own that is held for a
 //! moment (`swap-slots`), so whoever gives memory back does not wait for a disk.
 //!
-//! The task waits for no program: where somebody works on the memory of one, it goes to the next. And
-//! the kernel never waits for the task, nor does the memory keeper ([`super::keeper`]): a disk
-//! that takes long, or does not answer any more, must not be what the last bit of memory depends on.
+//! The task waits for the memory of a program for a moment only, and then goes to the next: somebody
+//! may have it who waits for the task. And the kernel never waits for the task, nor does the memory
+//! keeper ([`super::keeper`]): a disk that takes long, or does not answer any more, must not be what
+//! the last bit of memory depends on.
 //!
 //! # If the disk fails
 //!
-//! What could not be written is still in memory, and stays there. Nothing more is moved out then, since a
-//! disk that has lost one page will lose others. What is out there comes back as long as it can be
-//! read. If it cannot, the program that it belongs to ends, and nobody else, and the place on the disk is used
-//! by nobody any more.
+//! What could not be written is still in memory, and stays there. Nothing more is moved out then, since
+//! a disk that has lost one page will lose others. What is out there comes back as long as it can be
+//! read. If it cannot, the program that it belongs to ends, and nobody else, and the place on the disk
+//! is used by nobody any more.
 
 use alloc::vec::Vec;
 use core::fmt;
@@ -73,7 +78,7 @@ const LOOK_MS: u64 = 100;
 const REST_MS: u64 = 1_000;
 /// How long somebody who wants memory waits for the task without a single page going out.
 const PATIENCE_MS: u64 = 1_000;
-/// How many rounds over all programs may go by without a page that could go. In the first the marks of
+/// How many rounds over the programs may go by without a page that could go. In the first the marks of
 /// the pages that were used are taken away.
 const ROUNDS: usize = 2;
 
@@ -95,6 +100,10 @@ static IS_OFF: AtomicBool = AtomicBool::new(false);
 /// How many pages went out and came back since the start.
 static MOVED_OUT: AtomicU64 = AtomicU64::new(0);
 static MOVED_IN: AtomicU64 = AtomicU64::new(0);
+/// How many places the disk does not give back what was there from. Nobody gets them any more.
+static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
+/// How many frames those want together who wait for more than one ([`Waiting`]).
+static BOOKED: AtomicUsize = AtomicUsize::new(0);
 /// How often the task has found no page that could go.
 static FRUITLESS: AtomicU64 = AtomicU64::new(0);
 
@@ -212,16 +221,20 @@ pub struct State {
     /// What went out and came back since the start.
     pub moved_out: u64,
     pub moved_in: u64,
+    /// How many pages of programs are there.
+    pub pages: u64,
 }
 
 pub fn state() -> State {
     let bytes = |pages: u64| pages * PAGE_SIZE;
+    let (all, free) = SLOTS.lock().as_ref().map_or((0, 0), |slots| (slots.slots(), slots.free_slots()));
     State {
         is_off: IS_OFF.load(Ordering::Relaxed),
         bytes: bytes(ROOM.load(Ordering::Acquire)),
-        free: SLOTS.lock().as_ref().map_or(0, |slots| bytes(slots.free_slots())),
+        free: bytes(free),
         moved_out: bytes(MOVED_OUT.load(Ordering::Relaxed)),
         moved_in: bytes(MOVED_IN.load(Ordering::Relaxed)),
+        pages: (all - free).saturating_sub(GIVEN_UP.load(Ordering::Relaxed)),
     }
 }
 
@@ -252,7 +265,8 @@ pub(super) fn has_slots(wish: Wish) -> bool {
     is_on() && SLOTS.lock().as_ref().is_some_and(|slots| slots_for(wish, slots) != 0)
 }
 
-/// Takes places for `wanted` pages that lie next to each other: the number of the first, and how many there are.
+/// Takes places for `wanted` pages that lie next to each other: the number of the first, and how many
+/// there are.
 pub(super) fn take_slots(wanted: usize, wish: Wish) -> Option<(u64, usize)> {
     let mut slots = SLOTS.lock();
     let slots = slots.as_mut()?;
@@ -260,13 +274,19 @@ pub(super) fn take_slots(wanted: usize, wish: Wish) -> Option<(u64, usize)> {
     slots.take_run(wanted.min(most))
 }
 
-/// Gives a place back. What is there is worth nothing any more. If it is [`LOST`], there is none to give back.
+/// Gives a place back. What is there is worth nothing any more. If it is [`LOST`], there is none to
+/// give back.
 pub(super) fn free_slot(slot: u64) {
     if slot == LOST {
         return;
     }
     let is_free = SLOTS.lock().as_mut().is_some_and(|slots| slots.free(slot));
     debug_assert!(is_free, "slot {slot} was free already");
+}
+
+/// The disk does not give back what is in a place. It is not used again: the next page would be lost as well.
+pub(super) fn give_up_slot() {
+    GIVEN_UP.fetch_add(1, Ordering::Relaxed);
 }
 
 /// Writes the pages in `frames` to the places from `slot` on. Returns whether they had nothing but zeros:
@@ -336,6 +356,17 @@ fn marks() -> Marks {
     Marks::new(programs::reserved_frames(), programs::kept_back())
 }
 
+/// Until how many frames are free the task goes on.
+fn enough() -> usize {
+    marks().high.saturating_add(booked())
+}
+
+/// How many frames programs leave free for somebody who waits for many at once. Without that he would
+/// wait in vain: whoever wants one would always be faster.
+pub(super) fn booked() -> usize {
+    BOOKED.load(Ordering::Acquire)
+}
+
 /// Called by the timer of the first processor, with the number of ticks since the start.
 pub fn on_tick(now: u64) {
     if now < NEXT_LOOK.load(Ordering::Relaxed) || !is_on() {
@@ -354,7 +385,7 @@ fn run() {
     // The number of the program whose turn it is.
     let mut turn = 0;
     while !STOP.load(Ordering::Acquire) {
-        if is_on() && phys::frame_counts().0 < marks().high && !move_out(&mut turn) {
+        if is_on() && phys::frame_counts().0 < enough() && !move_out(&mut turn) {
             FRUITLESS.fetch_add(1, Ordering::AcqRel);
             NEXT_LOOK.store(time::ticks() + REST_MS.div_ceil(time::MS_PER_TICK), Ordering::Relaxed);
         }
@@ -362,16 +393,16 @@ fn run() {
     }
 }
 
-/// Goes round over the programs, beginning with the one with the number `turn` or the next one, until enough
-/// memory is free. Returns `false` if there was nothing that could go. That is not said of a program whose memory
-/// somebody was working on.
+/// Goes round over the programs, beginning with the one with the number `turn` or the next one, until
+/// enough memory is free. Returns `false` if there was nothing that could go. That is not said of a
+/// program whose memory somebody has not let go of.
 fn move_out(turn: &mut u32) -> bool {
-    let high = marks().high;
     let mut may_go_on = false;
     let mut rounds = 0;
     let mut has_moved = false;
-    while rounds < ROUNDS && has_slots(Wish::Room) {
-        let Some(program) = swapping::from(*turn) else {
+    while rounds < 2 * ROUNDS && has_slots(Wish::Room) {
+        // The program in which the user works is the last one that has to give something.
+        let Some(program) = swapping::from(*turn, rounds >= ROUNDS) else {
             // Behind the last one, or there is none.
             *turn = 0;
             rounds = if has_moved { 0 } else { rounds + 1 };
@@ -387,7 +418,7 @@ fn move_out(turn: &mut u32) -> bool {
             };
             has_moved |= swept.moved != 0;
             may_go_on |= swept.moved != 0;
-            if STOP.load(Ordering::Acquire) || !is_on() || phys::frame_counts().0 >= high {
+            if STOP.load(Ordering::Acquire) || !is_on() || phys::frame_counts().0 >= enough() {
                 return may_go_on;
             }
             if swept.is_round {
@@ -401,23 +432,27 @@ fn move_out(turn: &mut u32) -> bool {
 
 /// Somebody who wants memory for a program, and waits for the task to make room.
 pub(super) struct Waiting {
+    /// How many frames it wants at once.
+    frames: usize,
+    /// Whether they are booked: from the first time that it waits, if it is more than one.
+    is_booked: bool,
     /// How many pages had gone, and how often there was none that could, when it looked the last time.
     seen: Option<(u64, u64)>,
     until: u64,
 }
 
 impl Waiting {
-    pub(super) fn new() -> Self {
-        Self { seen: None, until: 0 }
+    pub(super) fn new(frames: usize) -> Self {
+        Self { frames, is_booked: false, seen: None, until: 0 }
     }
 
-    /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone for a while,
-    /// or if the caller cannot wait.
+    /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone
+    /// for a while, if the caller cannot wait, or if his program is to end.
     pub(super) fn wait_for_room(&mut self) -> bool {
         let Some(id) = swapper().filter(|&id| is_on() && id != task::current()) else {
             return false;
         };
-        if !keeper::can_wait() {
+        if !keeper::can_wait() || swapping::is_ending_here() {
             return false;
         }
         let now = time::ticks();
@@ -426,7 +461,7 @@ impl Waiting {
             Some((before, _)) if before == moved => {
                 // A round that was under way already may have gone past what can go by now.
                 let is_in_vain = self.seen.is_some_and(|(_, before)| fruitless > before + 1);
-                if now >= self.until || is_in_vain || swapping::is_ending_here() {
+                if now >= self.until || is_in_vain {
                     return false;
                 }
             }
@@ -435,10 +470,22 @@ impl Waiting {
                 self.until = now + PATIENCE_MS.div_ceil(time::MS_PER_TICK);
             }
         }
+        if !self.is_booked && self.frames > 1 {
+            BOOKED.fetch_add(self.frames, Ordering::AcqRel);
+            self.is_booked = true;
+        }
         task::wake(id);
         // The caller may be about to wait for something else, and the wake-up for that may come
         // just now. It is not used up here.
         task::hold(now + 1);
         true
+    }
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if self.is_booked {
+            BOOKED.fetch_sub(self.frames, Ordering::AcqRel);
+        }
     }
 }

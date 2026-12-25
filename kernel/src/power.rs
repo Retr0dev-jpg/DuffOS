@@ -506,6 +506,9 @@ fn prepare_firmware() -> Option<SleepType> {
 fn stop_swap() {
     match swap::stop(BUSY_TIMEOUT_MS) {
         swap::Stopped::None => {}
+        swap::Stopped::Over(swap::State { pages, .. }) if pages != 0 && user::address_spaces() == 0 => {
+            log_fail!("Stopping swap — every program has ended, but {pages} of their pages are still on the disk");
+        }
         swap::Stopped::Over(swap::State { moved_out, moved_in, .. }) => {
             log_ok!("Stopped swap ({} KiB were moved out and {} KiB back)", moved_out / 1024, moved_in / 1024);
         }

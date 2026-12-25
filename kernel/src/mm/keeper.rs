@@ -13,8 +13,8 @@
 //! The timer looks ten times a second whether there is something to do. And whoever wants
 //! memory and finds none wakes the keeper and waits for it, if it can ([`Request`]).
 //!
-//! Before it comes to that, memory of programs is moved to the disk where there is a partition for it ([`super::swap`]).
-//! Another task does that, because a disk may take long.
+//! Before it comes to that, memory of programs is moved to the disk where there is a partition for it
+//! ([`super::swap`]). Another task does that, because a disk may take long.
 //!
 //! # Nobody is waited for who may be waiting for the keeper
 //!
@@ -73,7 +73,8 @@ pub fn is_running_here() -> bool {
     keeper() == Some(task::current())
 }
 
-/// A program is ended for that without the keeper: a page of it is on the disk, and there is no memory for it.
+/// A program is ended for that without the keeper: a page of it is on the disk, and there is no memory
+/// for it.
 pub fn note_ended() {
     ENDED.fetch_add(1, Ordering::Relaxed);
 }
@@ -203,8 +204,8 @@ fn wait_while(more: impl Fn() -> bool) {
     }
 }
 
-/// Whether the caller can wait for somebody who makes room. An interrupt handler cannot, nor whoever holds a spin
-/// lock, nor the keeper.
+/// Whether the caller can wait for somebody who makes room. An interrupt handler cannot, nor whoever
+/// holds a spin lock, nor the keeper.
 pub(super) fn can_wait() -> bool {
     if !cpu::interrupts_enabled() || !task::can_wait() || is_running_here() {
         return false;
@@ -216,8 +217,9 @@ pub(super) fn can_wait() -> bool {
 /// A request for memory that could not be met at once.
 pub(super) struct Request {
     is_small: bool,
-    /// It is for a page that a program was given once ([`super::swap`]). Whoever wants it holds the memory of the program, and
-    /// that may be the one that has to go: then nobody needs the page any more.
+    /// It is for a page that a program was given once ([`super::swap`]). Whoever wants it holds the
+    /// memory of the program, and that may be the one that has to go: then nobody needs the page any
+    /// more.
     is_for_a_program: bool,
     /// The tick at which the hope is over; none before the first wait.
     until: Option<u64>,

@@ -44,8 +44,8 @@ const NUMBER_BITS: u32 = 40;
 const NUMBERS: u64 = (1 << NUMBER_BITS) - 1;
 /// How many slots there can be.
 pub const MOST_SLOTS: u64 = 1 << (NUMBER_BITS - 1);
-/// Where a page is that the disk does not give back. It is no slot, so the one that it was in is given to nobody any
-/// more: the disk would lose the next page as well.
+/// Where a page is that the disk does not give back. It is no slot, so the one that it was in is given
+/// to nobody any more: the disk would lose the next page as well.
 pub const LOST: u64 = MOST_SLOTS;
 
 /// A page that is on the disk.
@@ -58,8 +58,8 @@ pub struct Away {
     pub rights: u64,
 }
 
-/// The entry for a page that is moved to `slot`, which is below [`MOST_SLOTS`], or [`LOST`]. `entry` is the one it has had:
-/// the program may do the same with it when it comes back.
+/// The entry for a page that is moved to `slot`, which is below [`MOST_SLOTS`], or [`LOST`]. `entry` is
+/// the one it has had: the program may do the same with it when it comes back.
 pub fn encode(slot: u64, is_empty: bool, entry: u64) -> u64 {
     let empty = if is_empty { EMPTY } else { 0 };
     entry & RIGHTS | AWAY | empty | (!slot & NUMBERS) << NUMBER_SHIFT
@@ -103,8 +103,8 @@ pub fn goes_along(wanted: Away, distance: u64, entry: u64) -> bool {
     decode(entry).is_some_and(|other| !wanted.is_empty && !other.is_empty && other.slot == wanted.slot + distance)
 }
 
-/// When memory is moved out although nobody waits for it, in pages: programs are refused memory when less than
-/// `refused` is free, and `kept` is what is kept back for the kernel altogether.
+/// When memory is moved out although nobody waits for it, in pages: programs are refused memory when
+/// less than `refused` is free, and `kept` is what is kept back for the kernel altogether.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marks {
     /// It begins when less than this is free.

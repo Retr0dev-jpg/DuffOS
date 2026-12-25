@@ -150,8 +150,8 @@ pub fn at_border() {
     }
 }
 
-/// A page of the program is on the disk and does not come back. The program cannot go on without it, and ends as
-/// soon as its threads come to the border of the kernel.
+/// A page of the program is on the disk and does not come back. The program cannot go on without it,
+/// and ends as soon as its threads come to the border of the kernel.
 pub(super) fn lose(process: &Process, lost: Lost) {
     if process.is_killed() {
         return;
@@ -175,9 +175,9 @@ pub(super) fn lose(process: &Process, lost: Lost) {
     process.kill();
 }
 
-/// Called for a CPU exception that was raised in ring 3. If the program wanted a page that is on the disk, it
-/// is brought back, and when this returns, the program does the same once more and finds it. Anything else ends the program
-/// that raised it, and nothing else.
+/// Called for a CPU exception that was raised in ring 3. If the program wanted a page that is on the
+/// disk, it is brought back, and when this returns, the program does the same once more and finds it.
+/// Anything else ends the program that raised it, and nothing else.
 pub fn fault(frame: &InterruptFrame) {
     // The address a page fault was about; read before anything can fault
     // again.
@@ -194,7 +194,8 @@ pub fn fault(frame: &InterruptFrame) {
     let process = &thread.process;
     if fault::is_missing_page(frame) && process.with_memory(|memory| Ok(memory.space.bring_back(address))) == Ok(true) {
         drop(thread);
-        // The way back to ring 3 is not to be interrupted half way, and it goes over the border like any other.
+        // The way back to ring 3 is not to be interrupted half way, and it goes over the border like
+        // any other.
         cpu::disable_interrupts();
         at_border();
         return;
