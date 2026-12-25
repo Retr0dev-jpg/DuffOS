@@ -281,6 +281,7 @@ wait-serial "installer| installed clock 2.1.0 in /Apps/Clock" 60
 wait-log "[  OK  ] Installed Clock 2.1.0 in /Apps/Clock (by Bruno)" 20
 wait-serial "installer| says: Clock 2.1.0 is installed. It is in the Menu and on the desktop now. [Close]" 20
 key ret
+wait-serial "desktop| focus 1 Command Prompt" 20
 wait-idle
 line "crash detached /System/Apps/settings.app apps"
 wait-aside "shell? /> " 20

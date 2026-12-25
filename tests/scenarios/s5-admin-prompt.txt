@@ -122,11 +122,10 @@ line "reboot"
 wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
 wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
 wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
-wait-serial "guard| sign in: Anna, field empty" 60
+# Whoever was there last comes first.
+wait-serial "guard| sign in: Bruno" 60
 wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 60
 sleep 1500
-key down
-wait-serial "guard| sign in: Bruno" 10
 key ret
 wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
 wait-serial "icons| /Home/Desktop: 7 icons" 30
