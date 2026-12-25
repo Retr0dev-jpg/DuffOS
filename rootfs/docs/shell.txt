@@ -405,6 +405,10 @@ The next start:
   installed on, after an update. A system that was started from a live
   medium keeps nothing for the next start.
 
+  Where there are users a word behind "reboot" takes an administrator
+  ("admin"), because whoever starts the computer next gets what was asked
+  for. "reboot" alone is for everybody.
+
 The registry:
 
   The settings of the system and of the programs are kept in one place.
