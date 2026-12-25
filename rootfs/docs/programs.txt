@@ -74,7 +74,8 @@ Uninstalling
   each with its version and with the room its files take.
   "Uninstall" (or the Delete key) asks first. Then the folder of the
   program goes, with everything in it, and so do its line in the Menu,
-  its shortcuts on the desktop and what it kept in the registry. A
+  its shortcuts on the desktop, what it kept in the registry and what
+  you have allowed it. The files it has in AppData stay. A
   window of the program that is still open stays until you close it. A
   shortcut to it in another folder stays too; opened, it says that the
   program is not there.
@@ -88,12 +89,71 @@ Uninstalling
   "Put on the desktop", beside "Uninstall", makes a shortcut to the
   program that is marked.
 
+What a program may do
+
+  The programs of the system may do what you may do. Any other program,
+  installed or simply started from its file, has this without asking:
+
+    its window, sound that it plays, the time, notices
+    what it keeps for itself: its branch of the registry and the folder
+      AppData/<its name> in your home folder, which is made when it is
+      first needed
+    its own file and its own folder
+    /docs and /samples to read, /tmp to read and to change
+
+  For more it has to say in its file what it needs, and you have to allow
+  it. There are these permissions:
+
+    files            read and change all your files
+    files-read       read all your files
+    documents        read and change what is in Documents
+    pictures         read and change what is in Pictures
+    network          use the network
+    network-listen   accept connections from the network
+    programs         start other programs
+    printer          use a printer on the USB directly. To have the
+                     system print something takes no permission
+    camera, usb      use a camera, or another device on the USB
+    microphone       hear what is said in the room
+
+  The first time the program does something of that kind, the screen goes
+  dark and the system asks: "<program> wants to", with all the program
+  asks for, the file it was started from and the maker, if it was signed.
+  Meanwhile the program waits.
+
+  Allow                     it may, now and whenever it is started
+  Refuse (or Esc)           it may not. The program is told so, and goes
+                            on or ends as its maker has thought of it
+
+  You are asked once for each program. The answer is remembered, a no as
+  well as a yes: no program can ask until you give in. It holds for that
+  very program. If its file changes it is another one, and you are asked
+  again; only the next version of a signed program keeps what you have
+  allowed, as long as it comes from the same maker. The samples come with
+  the system and are not asked about.
+
+  No permission leads to the folders of the system, to the home folder of
+  somebody else, or to the settings of other programs. A program that is
+  started by another one has no more permissions than that one. And where
+  nobody can answer, in safe mode for instance, nothing is allowed and
+  nothing is remembered.
+
+  To take an answer back, remove it from the registry: "reg
+  user/permissions" lists the answers with the names of the programs. The
+  line that ends with "/may" is what you have said, and "reg rm" with the
+  key in front of it takes that away; see shell.txt. A program that runs
+  loses the permission at once. When it needs it again, you are asked.
+
+  The log ("dmesg") has a line for each answer, and one when a program is
+  refused something. It names the program, and not your files.
+
 Where it is written down
 
   system/installed/<name>/...   the name, the version and the folder of
                                 each program that was installed
   system/programs/<name>        the file the Menu starts
   apps/<name>/...               what the program keeps for itself
+  user/permissions/...          what you have allowed to programs
 
   "reg system/installed" in the Command Prompt shows the first; see
   shell.txt. Every installation and every removal is a line in the log
