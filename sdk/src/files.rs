@@ -140,6 +140,22 @@ pub fn create_dir(path: &str) -> Result<(), FsError> {
     fs::create_dir(path).map_err(error)
 }
 
+/// Makes a folder together with those it is in, as far as they are not there yet.
+pub fn create_dirs(path: &str) -> Result<(), FsError> {
+    let mut folder = String::from(path::ROOT);
+    for name in path::components(path) {
+        folder = path::join(&folder, name);
+        if metadata(&folder) == Err(FsError::NotFound) {
+            match create_dir(&folder) {
+                // Somebody else may have been quicker.
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Removes a file or an empty folder.
 pub fn remove(path: &str) -> Result<(), FsError> {
     fs::remove(path).map_err(error)

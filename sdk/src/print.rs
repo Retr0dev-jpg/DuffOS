@@ -52,7 +52,7 @@ use crate::files::{self as fs, FsError, WriteMode, path};
 use crate::gui::window::{Poster, Window};
 use crate::sync::Mutex;
 use crate::process::{self, Child};
-use crate::{registry, test_line, time, usb};
+use crate::{registry, test_line, time, usb, users};
 
 /// What is written is handed to the disk in pieces of about this size.
 const PIECE_BYTES: usize = 256 * 1024;
@@ -61,8 +61,14 @@ const PIECE_BYTES: usize = 256 * 1024;
 pub const SENDER: &str = "/System/Apps/print.app";
 /// What it is told to have a look at the printers that are plugged in.
 pub const LOOK_AT_PLUGGED: &str = "--plugged";
-/// Where the pages for a printer are until that program has sent them.
-pub const JOBS: &str = "/tmp/print";
+/// What that program notes about a printer, for whoever prints next. Everybody can read it.
+pub const NOTES: &str = "/tmp/print";
+
+/// Where the pages for a printer are until that program has sent them. Everybody can read
+/// what is in `/tmp`, so with accounts it is a folder of the user's own.
+pub fn jobs() -> &'static str {
+    if users::has_accounts() { "/Home/AppData/print" } else { NOTES }
+}
 
 /// Somewhere pages can go.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -482,14 +488,9 @@ fn beside(target: &str) -> Result<String, Unfinished> {
 
 /// Where the pages for a printer go for a while: a path where nothing is.
 fn place_for_a_job(order: &Order) -> Result<String, Unfinished> {
-    for folder in [path::parent(JOBS), JOBS] {
-        // Somebody else may have been quicker.
-        match fs::create_dir(folder) {
-            Ok(()) | Err(FsError::AlreadyExists) => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    beside(&path::join(JOBS, path::file_name(&order.document).unwrap_or("print")))
+    let folder = jobs();
+    fs::create_dirs(folder)?;
+    beside(&path::join(folder, path::file_name(&order.document).unwrap_or("print")))
 }
 
 /// Prints what was ordered, in this thread. `each` is called for every page that is
