@@ -793,10 +793,11 @@ else.
 2. For each of the two it prints a piece of source with the public half. Both
    pieces go into `OF_DUFFOS` in `crates/pack/src/keys.rs`.
 3. Two tests say today that there is no key,
-   `an_ordinary_build_knows_nobody_yet` in `crates/pack/src/keys.rs` and
-   `an_ordinary_build_takes_no_update_yet` in `crates/pack/src/system.rs`: take
-   them out. The scenario `i4-update-ordinary` waits for the sentence that
-   there is no maker of updates; it is another one from then on.
+   `an_ordinary_build_knows_nobody_yet` in `crates/pack/src/keys/tests.rs` and
+   `an_ordinary_build_takes_no_update_yet` in
+   `crates/pack/src/system/tests.rs`: take them out. The scenario
+   `i4-update-ordinary` waits for the sentence that there is no maker of
+   updates; it is another one from then on.
 4. Commit the change of the source, and nothing else. Publish a version with it
    in the usual way. **This first one has to be installed from its image**: the
    DuffOS that people have knows no key, so it takes no update. The version
@@ -6459,9 +6460,10 @@ of the kernel and of the boot manager. The font and `zeroize` are dependencies
 of `crates/gfx`, so the programs carry them too. They and the SDK have no other
 dependency outside this repository but `libm`, for the programs that ask for
 it, what archives, pictures, MP3 files and PDF documents take, for the programs
-that open them, and what HTTPS takes, for those that have the feature `web`
-(`curl`, Print and `knock.app` so far): the stack and the cipher of the random
-numbers are in the kernel alone.
+that open them, what checks a signature, for those that have the feature
+`signatures` (the Installer and `update.app`), and what HTTPS takes, for those
+that have the feature `web` (`curl`, Print and `knock.app` so far): the stack
+and the cipher of the random numbers are in the kernel alone.
 
 **HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates
 in a program that has it, all of them Rust, and none that runs a C compiler.
