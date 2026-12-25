@@ -122,6 +122,13 @@ wait-serial "desktop| focus 2" 10
 mouse-to 900 500
 mouse-click
 line "/old/notepad.app /Home/Documents/Welcome.txt"
+# It is from before there were permissions, and names none: the user is asked.
+wait-serial "guard| permission: Notepad (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Notepad (program {n}): " 20
 wait-serial "notepad| opened /Home/Documents/Welcome.txt" 20
 wait-log "desktop| focus 4" 10
 expect-serial "window| 4 has a light ground: its program knows of no themes"

@@ -101,7 +101,15 @@ wait-log "Stopped notepad (window 4)" 10
 key alt-tab
 wait-serial "desktop| focus 3" 10
 type "Still here."
+# It is from before there were permissions, and names none: the user is asked
+# once whether it may use his files.
 key ctrl-s
+wait-serial "guard| permission: Notepad (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Notepad (program {n}): " 20
 wait-serial "picker| Save as in " 10
 type "/Home/old"
 key ret
@@ -113,7 +121,8 @@ key alt-tab
 wait-serial "desktop| focus 2" 10
 line "reboot"
 wait-serial "is starting" 90
-wait-serial "[  OK  ] Started registry (/System/Registry: 1 branch, 6 values)" 60
+# Six values were chosen, and four are what was said of the old program.
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 10 values)" 60
 wait-aside "[  OK  ] Started desktop (1280x800, 2 windows)" 120
 wait-serial "shell? /> " 120
 line "/samples/hello.app --look"
