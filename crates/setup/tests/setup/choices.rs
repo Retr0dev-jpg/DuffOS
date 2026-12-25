@@ -1,22 +1,22 @@
 //! What a person can choose for a disk, and what is chosen before they have said
 //! anything.
 
-use duffos_fs::VolumeKind;
 use duffos_fs::gpt::Guid;
-use duffos_setup::{Closed, Load, MIB, NoLoad, NoSource, Obstacle, Reason, Way, Ways, What, Wish, survey, version_on};
+use duffos_setup::{Closed, Load, MIB, NoLoad, NoSource, Obstacle, Reason, Way, Ways, What, survey, version_on};
 
 use super::disk::Contents;
 use super::systems::{
-    Firmware, GIB, Medium, VERSION, beside, divide, english, fat, installed, linux, look_at, mark, old_table, older_duffos, partition,
-    windows, wish,
+    Firmware, GIB, Medium, VERSION, beside, divide, english, installed, linux, look_at, mark, old_table, older_duffos, ours,
+    partition, windows, wish,
 };
+use super::ways::OnlyFat32;
 
 fn load() -> Load {
     Medium::new(VERSION).load(false)
 }
 
 fn ways(disk: &Contents) -> Ways {
-    Ways::of(&look_at(disk), &wish(Way::Erase), Ok(&load()), &fat())
+    Ways::of(&look_at(disk), &wish(Way::Erase), Ok(&load()), &ours())
 }
 
 /// The choices that can be made.
@@ -154,7 +154,7 @@ fn a_duffos_that_is_there_can_be_repaired() {
     let gone = survey(&mut NoSource, VERSION, false).unwrap_err();
     assert!(matches!(gone, NoLoad::Boot(_)));
     let view = look_at(&after);
-    let without = Ways::of(&view, &wish(Way::Erase), Err(&gone), &fat());
+    let without = Ways::of(&view, &wish(Way::Erase), Err(&gone), &ours());
     assert_eq!((possible(&without), without.rooms()), (vec![What::Repair(5)], 0));
     assert_eq!(without.choices()[0].refused, Some(Reason::NoLoad(gone.clone())));
     assert!(english(&Reason::NoLoad(gone)).starts_with("This system cannot be copied. /System/Versions/0.7.0/kernel.efi cannot be read: "));
@@ -167,9 +167,8 @@ fn a_duffos_that_is_there_can_be_repaired() {
 fn the_plan_follows_the_wish_of_the_choice() {
     let view = look_at(&linux(16));
     let load = load();
-    let wish = Wish { kind: VolumeKind::Duff, ..wish(Way::Erase) };
     // FAT32 is all there is here, so every choice that makes a volume is refused.
-    let ways = Ways::of(&view, &wish, Ok(&load), &fat());
+    let ways = Ways::of(&view, &wish(Way::Erase), Ok(&load), &OnlyFat32(ours()));
     let no_such = Some(Reason::Obstacle(Obstacle::NoSuchVolume));
     assert_eq!((&ways.choices()[0].refused, &ways.choices()[1].refused), (&no_such, &no_such));
     assert_eq!(ways.way(), None);

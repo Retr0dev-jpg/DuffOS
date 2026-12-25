@@ -13,18 +13,23 @@
 //! `duffos.cer`: the firmware of a computer reads it from the first partition when its
 //! owner adds it to what it accepts (see `secure_boot.rs`).
 //!
-//! The first one is FAT32, because the firmware reads it. The second one is FAT32
-//! as well, unless DuffFS is asked for ([`MadeFor::file_system`]).
+//! The first one is FAT32, because the firmware reads it. The second one is DuffFS,
+//! unless FAT32 is asked for ([`MadeFor::file_system`]), and only for that one the
+//! table has the type that other systems show as a drive.
 //!
 //! FAT32 is formatted with the `fatfs` crate, an independent FAT
 //! implementation, so the kernel's own FAT32 driver is always exercised
 //! against volumes it did not create itself. What that crate gets wrong at
-//! the start of a folder is put right afterwards (see `fatfix.rs`).
+//! the start of a folder is put right afterwards (see `fatfix.rs`). DuffFS is
+//! written by its driver, and read by somebody else in the tests and by
+//! `scripts/check-images.sh`.
 //!
 //! A live medium (the ISO, see `iso.rs`) is put together from the same
 //! parts: its boot volume holds the kernel and, as `\DUFFOS\LIVE.IMG`, a
-//! smaller GPT disk with the data partition alone. The kernel has the
-//! firmware read that file into memory and uses it as a disk.
+//! smaller GPT disk with the data partition alone, which is always FAT32: the
+//! files are in memory and gone at the next start, and a journal would protect
+//! them from nothing. The kernel has the firmware read that file into memory and
+//! uses it as a disk.
 //!
 //! A scenario can ask for an image for a disk with sectors of 4096 bytes. Its
 //! partition table and its volumes count in those, and both volumes are larger
@@ -73,6 +78,12 @@ pub struct MadeFor {
 impl MadeFor {
     /// What every image is made for of which nothing else is said.
     pub const USUAL: Self = Self {
+        sector_bytes: USUAL_SECTOR_BYTES,
+        file_system: VolumeKind::Duff,
+    };
+
+    /// A live medium. Its files are in memory: there is nothing that DuffFS could save.
+    const LIVE: Self = Self {
         sector_bytes: USUAL_SECTOR_BYTES,
         file_system: VolumeKind::Fat32,
     };
@@ -579,7 +590,7 @@ pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor
 /// the disk image. That is FAT32: the image is made for memory, where no power cut
 /// leaves anything behind, and another computer can read what is on the medium.
 pub fn build_live_image(contents: &Contents<'_>) -> Result<Vec<u8>> {
-    let data = data_volume(contents, LIVE_DATA_SECTORS, MadeFor::USUAL, true)?;
+    let data = data_volume(contents, LIVE_DATA_SECTORS, MadeFor::LIVE, true)?;
     let partitions = [(
         Partition {
             type_guid: TYPE_BASIC_DATA,
@@ -707,7 +718,7 @@ mod tests {
         let rootfs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rootfs");
         let contents = Contents { rootfs: &rootfs, programs: &[], languages: &[], boot_files: None, added: &Added::default() };
         for is_live in [true, false] {
-            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor::USUAL, is_live).unwrap();
+            let volume = data_volume(&contents, LIVE_DATA_SECTORS, MadeFor::LIVE, is_live).unwrap();
             let icons = files::look_at(volume, |volume| volume.list(standard::FOLDER)).unwrap();
             assert_eq!(icons.iter().any(|(name, ..)| *name == standard::INSTALL.file_name()), is_live);
         }

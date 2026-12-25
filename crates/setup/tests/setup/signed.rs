@@ -32,7 +32,7 @@ fn signed() -> Medium {
 
 /// What the plan says about Secure Boot.
 fn told(disk: &Contents, way: Way, load: Option<&Load>, secure_boot: SecureBoot) -> Vec<String> {
-    let plan = plan(&look_at(disk), &Wish { secure_boot, ..wish(way) }, load, &fat()).unwrap();
+    let plan = plan(&look_at(disk), &Wish { secure_boot, ..wish(way) }, load, &ours()).unwrap();
     plan.in_words().iter().map(|said| said.to_string()).filter(|words| words.contains("Secure Boot")).collect()
 }
 
@@ -63,7 +63,7 @@ fn the_plan_says_what_secure_boot_means_for_what_is_installed() {
 
     // Files that come from the disk itself are looked at when they are written.
     let mut medium = signed();
-    let installing = plan(&look_at(&disk), &wish(Way::Erase), Some(&by_somebody), &fat()).unwrap();
+    let installing = plan(&look_at(&disk), &wish(Way::Erase), Some(&by_somebody), &ours()).unwrap();
     let mut disk = installed(&disk, &installing, &mut medium, &mut Firmware::default());
     change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
     let alone = "Secure Boot is on: the computer starts this DuffOS only if it is signed with a key that the firmware knows.";
@@ -93,7 +93,7 @@ fn both_programs_have_to_be_signed_with_one_key() {
 
 /// The certificate on the EFI partition of a disk.
 fn certificate(disk: &Contents) -> Option<Vec<u8>> {
-    files_by_fatfs(disk, 1).remove("/efi/duffos/duffos.cer")
+    files_on(disk, 1).remove("/efi/duffos/duffos.cer")
 }
 
 /// The certificate goes where the setup of a firmware can read it, and does not stay
@@ -103,7 +103,7 @@ fn the_certificate_goes_along_with_what_it_belongs_to() {
     let empty = Contents::new(GIB, 512);
     let mut medium = signed();
     let load = medium.load(false);
-    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&load), &fat()).unwrap();
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&load), &ours()).unwrap();
     let mut firmware = Firmware::default();
     let disk = installed(&empty, &first, &mut medium, &mut firmware);
     assert_eq!(certificate(&disk).as_deref(), Some(CERTIFICATE));
@@ -111,7 +111,7 @@ fn the_certificate_goes_along_with_what_it_belongs_to() {
     assert!(signature::CERTIFICATE.eq_ignore_ascii_case("/EFI/DUFFOS/duffos.cer"));
 
     let mut plain = Medium::new(VERSION);
-    let again = plan(&look_at(&disk), &wish(Way::Repair(2)), Some(&plain.load(false)), &fat()).unwrap();
+    let again = plan(&look_at(&disk), &wish(Way::Repair(2)), Some(&plain.load(false)), &ours()).unwrap();
     let disk = installed(&disk, &again, &mut plain, &mut firmware);
     assert_eq!(certificate(&disk), None);
     assert_eq!(start(&disk, Some(&firmware)), Ok(VERSION.into()));
@@ -126,18 +126,18 @@ fn a_power_cut_while_signed_files_take_the_place_of_others() {
     let mut firmware = Firmware::default();
     let (mut plain, mut signed) = (Medium::new(VERSION), signed());
     let empty = Contents::new(GIB, 512);
-    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&plain.load(false)), &fat()).unwrap();
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&plain.load(false)), &ours()).unwrap();
     let mut disk = installed(&empty, &first, &mut plain, &mut firmware);
     for medium in [&mut signed, &mut plain] {
         let load = medium.load(false);
         let wanted = [MANAGER_FILE, CERTIFICATE_FILE].map(|name| medium.files.get(&version_file(VERSION, name)).cloned());
-        let before = files_by_fatfs(&disk, 1).remove(IN_PLACE[0]);
+        let before = files_on(&disk, 1).remove(IN_PLACE[0]);
         assert_ne!(before, wanted[0]);
         let mut recorder = Recorder::new(disk.clone());
         install_on(&mut recorder, &repair(&disk, 2, Some(&load)).unwrap(), medium, &mut firmware).unwrap();
         let mut cuts = [0, 0];
         each_cut(&disk, &recorder.events, &[Lost::Nothing, Lost::Everything, Lost::Last], |event, lost, cut| {
-            let files = files_by_fatfs(&cut, 1);
+            let files = files_on(&cut, 1);
             let found = IN_PLACE.map(|path| files.get(path).cloned());
             let is_new = found[0] == wanted[0];
             assert!(is_new || found[0] == before, "{event} {lost:?}");

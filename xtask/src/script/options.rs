@@ -172,7 +172,10 @@ impl ForAll {
         {
             options.config.disks.sector_bytes = bytes;
         }
-        options.disk.file_system = options.disk.file_system.or(self.file_system);
+        // What the program of the system has installed is what was chosen there.
+        if options.config.disks.media != Media::Target || options.disk.is_first_one_made_with_it() {
+            options.disk.file_system = options.disk.file_system.or(self.file_system);
+        }
     }
 }
 
@@ -311,18 +314,26 @@ mod tests {
 
     #[test]
     fn a_live_medium_has_its_own_file_system() {
-        let root = |script: &str| {
+        let root = |script: &str, file_system: Option<VolumeKind>| {
             let (mut options, _) = parse(script).unwrap();
-            ForAll { file_system: Some(VolumeKind::Duff), ..ForAll::default() }.apply_to(&mut options);
+            ForAll { file_system, ..ForAll::default() }.apply_to(&mut options);
             options.root_is_on()
         };
-        assert_eq!(root("sleep 5\n"), VolumeKind::Duff);
-        assert_eq!(root("option file-system fat32\n"), VolumeKind::Fat32);
-        assert_eq!(root("option media target\noption target-disk 160 installed\n"), VolumeKind::Duff);
-        assert_eq!(root("option media target\noption target-disk 520 setup\n"), VolumeKind::Duff);
-        for media in ["iso", "iso+disk", "iso-as-disk"] {
-            assert_eq!(root(&format!("option media {media}\n")), VolumeKind::Fat32, "{media}");
+        let (duff, fat32) = (Some(VolumeKind::Duff), Some(VolumeKind::Fat32));
+        for (asked_for, there) in [(None, VolumeKind::Duff), (duff, VolumeKind::Duff), (fat32, VolumeKind::Fat32)] {
+            assert_eq!(root("sleep 5\n", asked_for), there);
+            for contents in ["160 installed", "520 setup"] {
+                assert_eq!(root(&format!("option media target\noption target-disk {contents}\n"), asked_for), there);
+            }
+            // The program of the system has installed it there, and somebody chose FAT32.
+            let installed = "option media target\noption target-disk 600\n";
+            assert_eq!(root(installed, asked_for), VolumeKind::Duff);
+            assert_eq!(root(&format!("{installed}option file-system fat32\n"), asked_for), VolumeKind::Fat32);
+            for media in ["iso", "iso+disk", "iso-as-disk"] {
+                assert_eq!(root(&format!("option media {media}\n"), asked_for), VolumeKind::Fat32, "{media}");
+            }
         }
+        assert_eq!(root("option file-system fat32\n", duff), VolumeKind::Fat32);
     }
 
     #[test]

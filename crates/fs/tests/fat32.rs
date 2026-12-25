@@ -1278,14 +1278,14 @@ fn a_check_says_how_far_it_is() {
         }
     }
     let mut said = Vec::new();
-    assert!(!volume.inspect(false, &mut |now| said.push(now)).unwrap().is_damaged());
+    assert!(!volume.inspect(None, &mut |now| said.push(now)).unwrap().is_damaged());
     assert!(said.is_sorted(), "{said:?}");
     assert_eq!(said.last(), Some(&1000));
     // Not only when a part of it is over.
     assert!(said.iter().filter(|&&now| now < 500).count() > 20, "{said:?}");
     // The next one begins at the beginning, whatever the volume knows by now.
     let mut again = Vec::new();
-    volume.inspect(false, &mut |now| again.push(now)).unwrap();
+    volume.inspect(None, &mut |now| again.push(now)).unwrap();
     assert_eq!(again, said);
 }
 

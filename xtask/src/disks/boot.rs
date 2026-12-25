@@ -8,7 +8,7 @@
 use std::ops::Range;
 use std::path::Path;
 
-use duffos_boot::record::Choice;
+use duffos_boot::record::{Choice, Record};
 use duffos_boot::{update, volume};
 use duffos_fs::block::MemoryDisk;
 use duffos_fs::duff::Duff;
@@ -40,13 +40,17 @@ pub enum BootChange {
     /// once more, under the number [`OLDER`], and of its programs the file that says whose
     /// they are. It is there to be gone back to and to make room, not to be started.
     Before,
+    /// The version that is used has taken the place of one from before DuffFS, whose kernel
+    /// is still there to go back to.
+    OlderBefore,
     /// So many bytes are free on the EFI partition: the rest is a file of somebody else.
     LittleRoom(u64),
     /// So many bytes are free on the volume of the system: the rest is a file of the user.
     NearlyFull(u64),
 }
 
-/// The version that [`BootChange::Before`] puts there.
+/// The version that [`BootChange::Before`] and [`BootChange::OlderBefore`] put there. It
+/// knows nothing of DuffFS.
 const OLDER: &str = "0.5.0";
 /// The files that take the room on the EFI partition and on the volume of the system.
 const OF_SOMEBODY_ELSE: &str = "/EFI/OTHER/BACKUP.BIN";
@@ -164,6 +168,7 @@ impl BootChange {
             | BootChange::NoRecord
             | BootChange::NoKernel
             | BootChange::Before
+            | BootChange::OlderBefore
             | BootChange::LittleRoom(_)
             | BootChange::NearlyFull(_) => None,
         }
@@ -209,11 +214,35 @@ impl BootChange {
                     Ok(volume.remove(&volume::kernel_path(version)).map_err(|e| e.to_string())?)
                 }
                 BootChange::Before => add_version_before(volume),
+                BootChange::OlderBefore => put_older_before(volume),
                 BootChange::LittleRoom(left) => fill(volume, OF_SOMEBODY_ELSE, *left),
             })
         })?);
         Ok(changed)
     }
+}
+
+/// Makes the record one that an update from [`OLDER`] has left. What the installation has
+/// said there of the volume of the system stays. Nobody starts that kernel, so it is a copy
+/// of the one there is.
+fn put_older_before(volume: &mut dyn FileSystem) -> Result<()> {
+    let installed = volume::read_record(volume).map_err(|e| e.to_string())?;
+    let (Some(version), Some(root)) = (installed.current(), installed.root()) else {
+        return Err("the boot record names no version or no volume".into());
+    };
+    let mut kernel = vec![0; volume.metadata(&volume::kernel_path(version)).map_err(|e| e.to_string())?.size as usize];
+    volume.read_at(&volume::kernel_path(version), 0, &mut kernel).map_err(|e| e.to_string())?;
+    volume::write_kernel(volume, OLDER, &kernel).map_err(|e| e.to_string())?;
+
+    let mut record = Record::new(OLDER, root).ok_or("that is no version")?;
+    record.try_version(version);
+    record.next(false, &volume::kernels(volume).map_err(|e| e.to_string())?);
+    record.started_well(version, false, Some(OLDER));
+    let text = installed.bytes();
+    if let Some(oldest) = String::from_utf8_lossy(&text).lines().find_map(|line| line.strip_prefix("oldest = ")) {
+        record.root_needs(oldest);
+    }
+    Ok(volume::write_record(volume, &record).map_err(|e| e.to_string())?)
 }
 
 /// The first sector of a disk that a file on its EFI partition is in: the boot record, or
@@ -264,16 +293,17 @@ mod tests {
             Ok(Update { version, kernel: b"MZ new".into(), files: files.into() })
         };
         for (mib, sector_bytes, file_system, contents, partition) in [
-            (520, 512, VolumeKind::Fat32, Contents::Setup, "EFI System"),
-            (580, 4096, VolumeKind::Fat32, Contents::Setup, "EFI System"),
             (520, 512, VolumeKind::Duff, Contents::Setup, "EFI System"),
-            (700, 512, VolumeKind::Fat32, Contents::WindowsAndSetup, windows::EFI_NAME),
+            (580, 4096, VolumeKind::Duff, Contents::Setup, "EFI System"),
+            (520, 512, VolumeKind::Fat32, Contents::Setup, "EFI System"),
+            (700, 512, VolumeKind::Duff, Contents::WindowsAndSetup, windows::EFI_NAME),
         ] {
             let disk = Temporary::new("setup");
             let image = &disk.0;
             make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system }, &Small).unwrap();
             let table = describe(image).unwrap();
-            let kind = if file_system == VolumeKind::Duff { "DuffOS data" } else { "basic data" };
+            let is_on_duff = file_system == VolumeKind::Duff;
+            let kind = if is_on_duff { "DuffOS data" } else { "basic data" };
             assert!(table.contains(&format!("\"DuffOS\" ({kind} partition")), "{table}");
             let (record, kernels) = boot_files(image);
             let record = record.unwrap();
@@ -306,7 +336,9 @@ mod tests {
             BootChange::Before.apply(image, nothing).unwrap();
             let (with_before, kernels) = boot_files(image);
             let with_before = with_before.unwrap();
-            assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), Some(OLDER)));
+            // One that cannot read the volume is not offered.
+            let offered = (!is_on_duff).then_some(OLDER);
+            assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), offered));
             assert_eq!((with_before.root(), with_before.is_entry_wanted()), (record.root(), true));
             assert_eq!(read_guest_file(image, SYSTEM_PARTITION, "/System/Versions/0.5.0/Apps/version.txt").unwrap(), b"0.5.0\n");
             BootChange::LittleRoom(200_000).apply(image, nothing).unwrap();
@@ -321,8 +353,15 @@ mod tests {
                 })
                 .unwrap();
             }
+            BootChange::OlderBefore.apply(image, nothing).unwrap();
+            let (record, kernels) = boot_files(image);
+            let record = record.unwrap();
+            assert_eq!((record.current(), record.previous()), (Some("0.0.1"), Some(OLDER)));
+            assert!(kernels.contains(&OLDER.into()));
+            // What the volume needs is said there still.
+            assert_eq!(String::from_utf8_lossy(&record.bytes()).contains("\noldest = 0.0.1\n"), is_on_duff);
             BootChange::NoKernel.apply(image, nothing).unwrap();
-            assert_eq!(boot_files(image).1.len(), 2);
+            assert_eq!((boot_files(image).1.contains(&"0.0.1".into()), boot_files(image).1.len()), (false, 2));
             BootChange::DamagedRecord.apply(image, nothing).unwrap();
             assert_eq!(boot_files(image).0, Err(NoRecord::Contents(RecordError::Checksum)));
             BootChange::NoRecord.apply(image, nothing).unwrap();

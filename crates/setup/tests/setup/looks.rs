@@ -123,7 +123,7 @@ fn a_table_with_something_odd_about_it_is_left_alone() {
     assert!(view.parts.is_empty());
     // Nobody can say what is lost, and that is not nothing.
     let load = Medium::new(VERSION).load(false);
-    let words = all_english(&plan(&view, &wish(Way::Erase), Some(&load), &fat()).unwrap().in_words());
+    let words = all_english(&plan(&view, &wish(Way::Erase), Some(&load), &ours()).unwrap().in_words());
     assert!(words.starts_with("Everything on this disk is erased: partitions whose table is damaged.\n"), "{words}");
 
     // A disk that was divided behind an adapter with sectors of 4096 bytes.
@@ -276,6 +276,11 @@ fn an_efi_partition_with_the_least_thing_wrong_is_not_used() {
 /// Damages one of the two copies of the FAT of a volume, where the last file that
 /// was written to it begins.
 pub fn lose_a_file(disk: &mut Contents, number: u32, copy: u64) {
+    lose_clusters(disk, number, copy, 0);
+}
+
+/// The same where a cluster has its place that comes so many before the last one.
+pub fn lose_clusters(disk: &mut Contents, number: u32, copy: u64, before: usize) {
     let first = partition(disk, number).first_lba;
     let boot = disk.sector(first);
     let reserved = u16::from_le_bytes([boot[14], boot[15]]) as u64;
@@ -283,7 +288,7 @@ pub fn lose_a_file(disk: &mut Contents, number: u32, copy: u64) {
     let at = first + reserved + copy * sectors;
     let mut fat = disk.sector(at);
     let last = fat.as_chunks::<4>().0.iter().rposition(|entry| *entry != [0; 4]).unwrap();
-    fat[last * 4..][..4].copy_from_slice(&0x0FFF_FF01u32.to_le_bytes());
+    fat[(last - before) * 4..][..4].copy_from_slice(&0x0FFF_FF01u32.to_le_bytes());
     disk.put_sector(at, &fat);
 }
 
@@ -307,7 +312,7 @@ fn looking_writes_nothing_and_notices_every_change() {
     }
     let disks = [windows(16, 8, 512), linux(8), older_duffos(4), old_table(true)];
     for disk in disks {
-        let view = duffos_setup::look(&mut Glass(disk.clone()), &mut fat()).unwrap();
+        let view = duffos_setup::look(&mut Glass(disk.clone()), &mut ours()).unwrap();
         assert_eq!(view, look_at(&disk));
 
         let mut table = disk.clone();
@@ -349,8 +354,8 @@ fn a_part_that_cannot_be_read_closes_the_disk() {
     }
     let disk = windows(16, 8, 512);
     let volume = partition(&mut disk.clone(), 3).first_lba;
-    let view = duffos_setup::look(&mut Scratched(disk.clone(), volume..volume + 1), &mut fat()).unwrap();
+    let view = duffos_setup::look(&mut Scratched(disk.clone(), volume..volume + 1), &mut ours()).unwrap();
     assert_eq!(view.closed, Some(Closed::Unreadable(duffos_fs::block::BlockError::DeviceError)));
     // Without the table there is nothing to say.
-    assert!(duffos_setup::look(&mut Scratched(disk, 1..2), &mut fat()).is_err());
+    assert!(duffos_setup::look(&mut Scratched(disk, 1..2), &mut ours()).is_err());
 }

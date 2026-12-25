@@ -90,10 +90,9 @@ fn known_volume(sectors: u64, name: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use duffos_fs::Timestamp;
-    use duffos_setup::{FatVolumes, System, look};
+    use duffos_setup::{System, look};
 
-    use super::super::{ImageFile, describe, read_guest_file, tests::Temporary};
+    use super::super::{ImageFile, describe, read_guest_file, setup, tests::Temporary};
     use super::*;
 
     #[test]
@@ -109,8 +108,7 @@ mod tests {
         for path in BOOT_PROGRAM {
             assert_eq!(read_guest_file(&disk.0, "EFI System Partition", path).unwrap(), b"plays Linux", "{path}");
         }
-        let mut volumes = FatVolumes { clock: || Timestamp::EPOCH };
-        let view = look(&mut ImageFile::open(&disk.0).unwrap(), &mut volumes).unwrap();
+        let view = look(&mut ImageFile::open(&disk.0).unwrap(), &mut setup::volumes()).unwrap();
         assert_eq!((view.closed, view.systems()), (None, [System::Linux].into()));
         assert_eq!(view.free.iter().map(|run| run.bytes() >> 20).collect::<Vec<_>>(), [300, 200]);
     }

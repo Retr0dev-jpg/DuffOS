@@ -3,15 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use duffos_fs::FileSystem;
 use duffos_fs::block::{Partition, SECTOR_SIZE};
 use duffos_fs::crc::crc32;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, Guid};
+use duffos_fs::{FileSystem, VolumeKind};
 use duffos_setup::{DiskView, Kind, NoSource, Run, Unusable, Way, Wish, WithoutEntry, plan};
 
 use super::disk::{Contents, Recorder, Rng};
-use super::repairs::both;
+use super::repairs::{both, both_on};
 use super::systems::*;
 
 /// Changes some bytes of a sector to others.
@@ -106,9 +106,10 @@ fn everything_said(view: &DiskView, plan: Option<&duffos_setup::Plan>) {
 fn some_odd_disks(from: u64, to: u64) {
     let (both, mut medium, _) = both();
     let empty = Contents::new(8 * GIB, 512);
-    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &ours()).unwrap();
     let alone = installed(&empty, &erase, &mut medium, &mut Firmware::default());
-    let whole = [windows(16, 14, 512), both, linux(8), older_duffos(8), old_table(true), alone];
+    let (on_fat32, ..) = both_on(VolumeKind::Fat32);
+    let whole = [windows(16, 14, 512), both, linux(8), older_duffos(8), old_table(true), alone, on_fat32];
     let others = [look_at(&whole[1])];
     let (mut all_done, mut plans) = (0, 0);
     for seed in from..to {
@@ -129,16 +130,21 @@ fn some_odd_disks(from: u64, to: u64) {
                 }
                 _ if !parts.is_empty() => {
                     // The beginning of a volume: its first sectors, its FAT and
-                    // its first folders.
+                    // its first folders, or what DuffFS has there.
                     let part = &parts[[0, parts.len() - 1, 1][(rng.next() % 3) as usize]];
                     let first = part.first_lba;
                     let boot = disk.sector(first);
-                    let reserved = u16::from_le_bytes([boot[14], boot[15]]) as u64;
-                    let fat = u32::from_le_bytes([boot[36], boot[37], boot[38], boot[39]]) as u64;
-                    let near = match rng.next() % 4 {
-                        0 => rng.next() % 8,
-                        1 => reserved + rng.next() % 2,
-                        _ => reserved + 2 * fat + rng.next() % 40,
+                    let number = |at: usize| u32::from_le_bytes(boot[at..at + 4].try_into().unwrap()) as u64;
+                    let near = if kind_on(part) == VolumeKind::Duff {
+                        let (nodes, contents) = (number(52) * 8, number(60) * 8);
+                        [rng.next() % 32, nodes + rng.next() % 64, contents + rng.next() % 64][(rng.next() % 3) as usize]
+                    } else {
+                        let (reserved, fat) = (number(14) & 0xFFFF, number(36));
+                        match rng.next() % 4 {
+                            0 => rng.next() % 8,
+                            1 => reserved + rng.next() % 2,
+                            _ => reserved + 2 * fat + rng.next() % 40,
+                        }
                     };
                     first + near % part.sectors()
                 }
@@ -149,7 +155,7 @@ fn some_odd_disks(from: u64, to: u64) {
 
         let result = std::panic::catch_unwind(|| {
             let mut disk = disk.clone();
-            let Ok(view) = duffos_setup::look(&mut disk, &mut fat()) else { return (0, 0) };
+            let Ok(view) = duffos_setup::look(&mut disk, &mut ours()) else { return (0, 0) };
             everything_said(&view, None);
             let load = medium.clone().load(false);
             let mut ways = vec![Way::Erase];
@@ -159,7 +165,7 @@ fn some_odd_disks(from: u64, to: u64) {
             for way in ways {
                 for load in [Some(&load), None] {
                     let wish = Wish { way, others: if seed % 2 == 0 { &others } else { &[] }, swap: Some(1 << 30), ..wish(way) };
-                    let Ok(plan) = plan(&view, &wish, load, &fat()) else { continue };
+                    let Ok(plan) = plan(&view, &wish, load, &ours()) else { continue };
                     everything_said(&view, Some(&plan));
                     plans += 1;
                     if way == Way::Erase || (seed + plans) % 4 != 0 {

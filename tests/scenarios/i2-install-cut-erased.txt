@@ -14,6 +14,7 @@ wait-serial "setup| plan: Everything on this disk is erased: " 20
 wait-serial "setup| after: " 20
 key tab
 key tab
+key tab
 key spc
 key tab
 key ret

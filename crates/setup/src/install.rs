@@ -14,14 +14,14 @@ use duffos_boot::update::oldest_reader;
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, TableError};
-use duffos_fs::{FileSystem, FsError, WriteMode, path};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
 use duffos_registry::network::TIME_ZONE;
 use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
 use duffos_registry::{Registry, Value};
 
-use crate::device::{Guarded, InOrder, MIB, Run};
+use crate::device::{Guarded, InOrder, MIB, Run, Untouched};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
@@ -416,7 +416,8 @@ impl Work<'_, '_> {
             return BootFiles::read(self.source, version).map_err(Why::NoBootFiles);
         }
         let run = self.plan.root.run();
-        let partition = Partition::new(&mut *disk, run.first, run.sectors)?;
+        // The plan says that nothing is written to this volume, and opening one can do that.
+        let partition = Untouched::new(Partition::new(&mut *disk, run.first, run.sectors)?);
         let mut root = self.open(partition, false)?;
         BootFiles::read(&mut Volume(&mut *root), version).map_err(Why::NoBootFiles)
     }
@@ -581,7 +582,7 @@ impl Work<'_, '_> {
         let boot = |error| Why::Boot(BootError::File(error));
         let clock = self.tools.volumes.clock();
         let id = (self.tools.random)();
-        let new = NewVolume { kind: duffos_fs::VolumeKind::Fat32, id, first_sector: run.first };
+        let new = NewVolume { kind: VolumeKind::Fat32, id, first_sector: run.first };
         let mut partition = Partition::new(&mut *disk, run.first, run.sectors)?;
         make_fat32(&mut partition, "EFI", &new, clock, &mut |_, _| {}).map_err(boot)?;
         let mut volume = open_fat32(partition, clock, false).map_err(boot)?;

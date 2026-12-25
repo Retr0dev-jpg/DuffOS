@@ -81,6 +81,7 @@
 "That partition is not marked as closed. If another system on this disk is only asleep, start it and shut it down before you go on." = "Quella partizione non risulta chiusa. Se un altro sistema su questo disco è solo sospeso, avvialo e spegnilo prima di continuare."
 "What is left there of a DuffOS that is not on this computer any more is replaced." = "Quello che lì è rimasto di un DuffOS che non è più su questo computer viene sostituito."
 "A new partition of {size} is made for DuffOS {version} and your files." = "Viene creata una nuova partizione di {size} per DuffOS {version} e i tuoi file."
+"It gets the file system FAT32, which other systems can read. If the power goes while files are written, more can be lost than with the one DuffOS has of its own." = "Avrà il file system FAT32, che altri sistemi possono leggere. Se manca la corrente mentre si scrivono file, si può perdere di più che con quello proprio di DuffOS."
 "A new partition of {size} is made for memory that is not in use for a while." = "Viene creata una nuova partizione di {size} per la memoria che per un po' non viene usata."
 "{size} stay unused, because the volume cannot be larger than {most}." = "{size} restano inutilizzati, perché il volume non può essere più grande di {most}."
 "Your files, your programs and your settings are taken along." = "I tuoi file, i tuoi programmi e le tue impostazioni vengono copiati."

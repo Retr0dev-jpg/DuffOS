@@ -1,11 +1,20 @@
 //! The file systems an installation can make and open.
 
 use alloc::boxed::Box;
+use alloc::string::String;
 
 use duffos_fs::block::BlockDevice;
-use duffos_fs::fat32::{self, Clock, Fat32, FormatError};
+use duffos_fs::duff::{self, Duff};
+use duffos_fs::fat32::{self, Clock, Fat32, Repair};
+use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
 use duffos_fs::{FileSystem, FsError, VolumeKind};
+
+/// What the volume of a system is called.
+const LABEL: &str = "DUFFOS";
+/// The user that the first folder of a new volume belongs to: the first one there is.
+/// Nothing asks for it yet; what is whose goes by the path.
+const FIRST_USER: u32 = 1;
 
 /// What a new volume of the system is to be like.
 #[derive(Debug, Clone, Copy)]
@@ -37,7 +46,8 @@ pub trait Volumes {
 
     /// Opens a volume. With `mend` it is checked, whether or not it says that it
     /// needs that: what a power cut has left in disorder is put right first, and
-    /// a volume that is damaged is refused. Without it nothing is written.
+    /// so is what is damaged, as at a start of the system. Where that cannot be
+    /// done the volume is refused. Without `mend` it is opened as it is.
     fn open<'a>(
         &mut self,
         disk: Box<dyn BlockDevice + 'a>,
@@ -46,23 +56,32 @@ pub trait Volumes {
     ) -> Result<Box<dyn FileSystem + 'a>, FsError>;
 }
 
-/// FAT32 and nothing else.
-pub struct FatVolumes {
+/// The file systems that this version of the system has for its volume.
+pub struct SystemVolumes {
     pub clock: Clock,
+    /// Makes the text of the report that a repair of a FAT32 volume leaves there for
+    /// whoever has lost something ([`fat32::report_text`]).
+    pub report: fn(&Repair) -> String,
 }
 
-impl Volumes for FatVolumes {
+impl Volumes for SystemVolumes {
     fn clock(&self) -> Clock {
         self.clock
     }
 
     fn partition_type(&self, kind: VolumeKind) -> Option<Guid> {
-        (kind == VolumeKind::Fat32).then_some(Guid::BASIC_DATA)
+        Some(match kind {
+            VolumeKind::Fat32 => Guid::BASIC_DATA,
+            // No other system knows it, so none offers to format the partition.
+            VolumeKind::Duff => Guid::DUFFOS_DATA,
+        })
     }
 
     fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError> {
-        only_fat32(new.kind)?;
-        make_fat32(disk, "DUFFOS", new, self.clock, say)
+        match new.kind {
+            VolumeKind::Fat32 => make_fat32(disk, LABEL, new, self.clock, say),
+            VolumeKind::Duff => make_duff(disk, new, self.clock, say),
+        }
     }
 
     fn open<'a>(
@@ -71,14 +90,37 @@ impl Volumes for FatVolumes {
         kind: VolumeKind,
         mend: bool,
     ) -> Result<Box<dyn FileSystem + 'a>, FsError> {
-        only_fat32(kind)?;
-        Ok(Box::new(open_fat32(disk, self.clock, mend)?))
+        let mut volume: Box<dyn FileSystem + 'a> = match kind {
+            VolumeKind::Fat32 => Box::new(Fat32::open(disk, self.clock)?.0),
+            VolumeKind::Duff => Box::new(Duff::mount(disk, self.clock)?),
+        };
+        if mend {
+            match volume.inspect(Some(&self.report), &mut |_| {})? {
+                Findings::DamagedFat32 { repair: Err(error), .. } => return Err(error),
+                found if found.is_damaged() => return Err(FsError::Corrupt("the volume needs a check")),
+                _ => {}
+            }
+        }
+        Ok(volume)
     }
 }
 
-fn only_fat32(kind: VolumeKind) -> Result<(), FsError> {
-    if kind == VolumeKind::Fat32 { Ok(()) } else { Err(FsError::Unsupported("not a FAT32 volume")) }
+fn make_duff(
+    mut disk: &mut dyn BlockDevice,
+    new: &NewVolume,
+    clock: Clock,
+    say: &mut dyn FnMut(u64, u64),
+) -> Result<(), FsError> {
+    let format = duff::Format { label: LABEL, id: new.id, made: clock(), owner: FIRST_USER };
+    duff::format(&mut disk, &format, say).map_err(|error| match error {
+        duff::FormatError::Disk(error) => FsError::Disk(error),
+        duff::FormatError::TooSmall => FsError::NoSpace,
+        _ => NOT_DONE,
+    })
 }
+
+/// A volume that cannot be as somebody wishes.
+const NOT_DONE: FsError = FsError::Unsupported("its file system does not do this");
 
 pub(crate) fn make_fat32(
     mut disk: &mut dyn BlockDevice,
@@ -96,15 +138,14 @@ pub(crate) fn make_fat32(
         made: clock(),
     };
     fat32::format(&mut disk, &format, say).map_err(|error| match error {
-        FormatError::Disk(error) => FsError::Disk(error),
-        FormatError::TooSmall => FsError::NoSpace,
-        FormatError::TooLarge | FormatError::BadLabel | FormatError::BadClusterSize => {
-            FsError::Unsupported("its file system does not do this")
-        }
+        fat32::FormatError::Disk(error) => FsError::Disk(error),
+        fat32::FormatError::TooSmall => FsError::NoSpace,
+        fat32::FormatError::TooLarge | fat32::FormatError::BadLabel | fat32::FormatError::BadClusterSize => NOT_DONE,
     })
 }
 
-/// Opens a volume with FAT32; see [`Volumes::open`].
+/// Opens an EFI partition. With `mend` it is checked first, and one that is damaged is
+/// refused: it may belong to another system as well, and one of its own is made then.
 pub(crate) fn open_fat32<D: BlockDevice>(disk: D, clock: Clock, mend: bool) -> Result<Fat32<D>, FsError> {
     let (mut volume, _) = Fat32::open(disk, clock)?;
     // A volume that was closed can have a damaged table as well. The check goes

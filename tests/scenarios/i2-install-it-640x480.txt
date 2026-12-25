@@ -70,6 +70,7 @@ wait-idle
 shot i2-install-it-09-loss
 key tab
 key tab
+key tab
 key spc
 wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
 key tab
@@ -101,6 +102,7 @@ wait-serial "setup| after: " 10
 monitor "block_set_io_throttle target 0 0 1000000 0 0 0"
 key tab
 key tab
+key tab
 key ret
 wait-serial "setup| step: Copying the files" 60
 sleep 500
@@ -124,6 +126,7 @@ wait-serial "setup| after: " 10
 key tab
 key spc
 wait-serial "setup| plan: Il nuovo DuffOS comincia senza i tuoi file e le tue impostazioni. Lingua, tastiera e fuso orario sono quelli di questo." 10
+key tab
 key tab
 key ret
 wait-serial "setup| says: DuffOS è installato. D'ora in poi il computer avvia DuffOS da questo disco. Togli il supporto da cui hai avviato il computer, e riavvia. [Riavvia ora | Più tardi]" 200

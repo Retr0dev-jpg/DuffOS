@@ -13,6 +13,7 @@ key ret
 wait-serial "setup| after: " 20
 key tab
 key tab
+key tab
 key ret
 wait-serial "setup| step: Copying the files" 60
 sleep 700

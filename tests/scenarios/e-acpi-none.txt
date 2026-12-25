@@ -5,7 +5,8 @@
 option features test-mirror,start-windows
 option qemu -machine acpi=off
 wait-serial "[ WARN ] ACPI namespace — there is no DSDT; what only the firmware knows about the board stays unknown" 120
-wait-serial "[  OK  ] Mounted FAT32 volume" 60
+on-fat32 wait-serial "[  OK  ] Mounted FAT32 volume" 60
+on-duff wait-serial "[  OK  ] Mounted DuffFS volume" 60
 wait-log "explorer| /Home: 3 items" 120
 expect-serial "[ WARN ] ACPI FADT — table not found; power-off and reboot will go through UEFI"
 expect-serial "[  OK  ] Started desktop ("

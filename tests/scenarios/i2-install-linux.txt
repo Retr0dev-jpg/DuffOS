@@ -1,6 +1,7 @@
 # DuffOS goes beside Linux, part 1 of 2: the disk has free room in two places, and the person
 # takes the smaller one, with the keyboard, and not all of it. The other piece and everything
-# of Linux stay as they are. The disk of Windows beside it is not touched at all.
+# of Linux stay as they are. The disk of Windows beside it is not touched at all. Linux is
+# to read what DuffOS keeps, so the person takes FAT32 for the volume.
 option media iso
 option target-disk 1800 linux
 option target-disk 200 windows
@@ -41,6 +42,12 @@ wait-idle
 shot i2-install-linux-04-ready
 key tab
 key tab
+key spc
+wait-serial "setup| box (x) Use FAT32, so that other systems can read the files" 10
+wait-serial "setup| plan: It gets the file system FAT32, which other systems can read. " 10
+wait-idle
+shot i2-install-linux-05-fat32
+key tab
 key ret
 wait-serial "setup| says: DuffOS is installed. " 200
 key right
@@ -52,7 +59,7 @@ wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
-host-table target "4 partitions"
+host-table target "4 partitions" "\"DuffOS\" (basic data partition"
 host-same-outside "EFI System Partition" "DuffOS"
 host-same-files "EFI System Partition"
 host-on target2

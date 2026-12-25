@@ -1,0 +1,30 @@
+# A system that was installed before there was DuffFS, part 1 of 2: its volume has FAT32,
+# and an update waits. The new version takes its programs from that volume and is used from
+# then on, and the volume stays what it was: nobody converts anything. The power goes when
+# somebody has worked with it.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option boot-files update test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; {n:old} stays for going back" 40
+wait-serial "[  OK  ] Put the boot manager of version {n:new} in its place (disk 0, partition 1)" 20
+line "mkdir \"/Home/before the storm\""
+wait-serial "shell? /> " 20
+line "echo written before the power failed > \"/Home/before the storm/note.txt\""
+wait-serial "shell? /> " 20
+# The registry waits until the disk has its file, and all that came before it.
+line "reg set apps/notes/title = kept"
+wait-serial "shell? /> " 10
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+quit
+host-on target
+host-table target "2 partitions" "2 \"DuffOS\" (basic data partition"
+host-file "/System/Apps/version.txt" "{n:new}"
+host-file "/Home/before the storm/note.txt" "written before the power failed"

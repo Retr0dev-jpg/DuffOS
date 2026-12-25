@@ -20,6 +20,7 @@ wait-idle
 shot i6-secure-boot-install-plan
 key tab
 key tab
+key tab
 key ret
 wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (beside what is there, {n} GB)" 20
 wait-serial "[  OK  ] Wrote the partition table of disk 1" 300

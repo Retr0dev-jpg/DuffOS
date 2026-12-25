@@ -142,11 +142,10 @@ fn ntfs_boot_sector(partition: &GptPartition) -> [u8; SECTOR_SIZE] {
 #[cfg(test)]
 mod tests {
     use duffos_fs::block::MemoryDisk;
-    use duffos_fs::Timestamp;
     use duffos_fs::probe::{self, Content};
-    use duffos_setup::{Closed, FatVolumes};
+    use duffos_setup::Closed;
 
-    use super::super::{ImageFile, describe, partition_named, read_guest_file, tests::Temporary};
+    use super::super::{ImageFile, describe, partition_named, read_guest_file, setup, tests::Temporary};
     use super::*;
 
     #[test]
@@ -179,8 +178,7 @@ mod tests {
             (State::Damaged, Some(Closed::Damaged), false),
         ] {
             make_with(state, &disk.0, 0, 200, &[]).unwrap();
-            let mut volumes = FatVolumes { clock: || Timestamp::EPOCH };
-            let view = duffos_setup::look(&mut ImageFile::open(&disk.0).unwrap(), &mut volumes).unwrap();
+            let view = duffos_setup::look(&mut ImageFile::open(&disk.0).unwrap(), &mut setup::volumes()).unwrap();
             assert_eq!((view.closed, view.has_bitlocker()), (closed, has_bitlocker), "{state:?}");
         }
     }

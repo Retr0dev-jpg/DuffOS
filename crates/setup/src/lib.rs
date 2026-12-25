@@ -54,5 +54,5 @@ pub use look::{Closed, DiskView, Division, Kind, Part, RootView, System, look};
 pub use picture::{Owner, Room, Stripe, widths};
 pub use plan::{Obstacle, Plan, Way, Wish, least_beside, plan};
 pub use source::{CERTIFICATE_FILE, KERNEL_FILE, LIVE_ICON, Load, MANAGER_FILE, NoLoad, NoSource, Source, survey, version_file};
-pub use volumes::{FatVolumes, NewVolume, Volumes};
+pub use volumes::{NewVolume, SystemVolumes, Volumes};
 pub use ways::{Choice, Reason, Ways, What, planned, version_on};

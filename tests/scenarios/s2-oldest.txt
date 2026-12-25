@@ -1,0 +1,43 @@
+# A version from before DuffFS lies beside the one that is used, as an update leaves it.
+# It could not read the volume of the system, which the boot record says, so neither the
+# boot manager offers it nor the page about the system: the choices are the usual start,
+# safe mode and what the computer has by itself. s2-oldest-fat32 is the same with a volume
+# that it could read.
+option file-system duff
+option media target
+option target-disk 600 setup
+option boot-files older-before
+option features test-mirror,start-windows
+wait-serial "DuffOS boot manager {n}" 60
+key f8
+sleep 100
+key f8
+sleep 100
+key f8
+wait-serial "Showing the choices: a key was pressed" 20
+wait-serial " > Start DuffOS" 20
+wait-serial "Enter starts." 10
+expect-serial "   Safe mode"
+expect-serial "   Settings of the computer"
+sleep 1000
+shot s2-oldest
+key ret
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (" 40
+line "/System/Apps/settings.app about"
+wait-serial "settings| About: DuffOS {n:new}; " 20
+wait-idle
+key alt-f4
+line "shutdown"
+wait-exit 60
+reject-serial "Start the version before"
+reject-serial "version before: "
+reject-serial "0.5.0"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-file "/EFI/DUFFOS/start.txt" "previous = 0.5.0"
+host-file "/EFI/DUFFOS/start.txt" "oldest = {n}"

@@ -26,11 +26,13 @@
 //!                               <bytes>` says it for every scenario that does not say
 //!                               itself how its disk is attached
 //! option file-system <name>     what the volume of the system is, on the disk image and
-//!                               on the further disks that hold the system: fat32
-//!                               (default) or duff, DuffFS. The volume of the ISO image
-//!                               is always FAT32. `cargo xtask test --file-system
-//!                               <name>` says it for every scenario that does not say it
-//!                               itself; one that is about one of the two says it
+//!                               on the further disks that hold the system: duff,
+//!                               DuffFS (default), or fat32. The volume of the ISO image
+//!                               is always FAT32. Where the program of the system has
+//!                               installed it, this says what was chosen there. `cargo
+//!                               xtask test --file-system <name>` says it for every
+//!                               scenario that does not say it itself; one that is about
+//!                               one of the two says it
 //! option newer-volume <what>    make the volume of the system on the disk image one that
 //!                               a version of DuffOS to come has made: only-to-read, or
 //!                               unreadable for the version of today. Needs `option
@@ -161,18 +163,21 @@
 //!                               removes the kernel of the version that is used; before
 //!                               has a version 0.5.0 there that was used before, whose
 //!                               kernel is the same one under another name, to be given
-//!                               up and not to be started; little-room <KB> fills the EFI
-//!                               partition with a file of somebody else until only that
-//!                               much is free, and nearly-full <KB> the volume of the
-//!                               system with /Home/full.bin
+//!                               up and not to be started; older-before leaves the kernel
+//!                               of a version from before DuffFS there (0.5.0), as the one
+//!                               the version that is used has taken the place of;
+//!                               little-room <KB> fills the EFI partition with a file of
+//!                               somebody else until only that much is free, and
+//!                               nearly-full <KB> the volume of the system with
+//!                               /Home/full.bin
 //! option keep-image             start from the disk image, and with the further disks,
 //!                               that the scenario before this one left, instead of new
 //!                               ones; `cargo xtask test` runs the two one after the
 //!                               other on one machine
 //!
-//! After every scenario the runner itself looks at the volume that the system was on, on
-//! the disk image or if it is DuffFS: it has to be in order, also when the machine did not end by itself. (Not
-//! after `option zero-sector`, `disk-fault` and `newer-volume`.)
+//! After every scenario the runner itself looks at the volume that the system was on, if
+//! that is DuffFS or on the disk image: it has to be in order, also when the machine did
+//! not end by itself. (Not after `option zero-sector`, `disk-fault` and `newer-volume`.)
 //!
 //! host-on <disk> [<partition>]  which disk and which of its partitions the steps below
 //!                               look at from here on: image (the disk image) or the
@@ -333,6 +338,12 @@ impl DiskOptions {
     /// Whether one of the further disks holds the system.
     pub fn has_further_system(&self) -> bool {
         self.targets.iter().any(|further| further.contents.is_duffos())
+    }
+
+    /// Whether the first of them holds the system from the start, and was not only
+    /// installed on by the program that the system has for that.
+    pub fn is_first_one_made_with_it(&self) -> bool {
+        self.targets.first().is_some_and(|further| further.contents.is_duffos())
     }
 
     /// Whether one of them needs the program that plays another system.
@@ -522,6 +533,7 @@ fn boot_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "no-record" => BootChange::NoRecord,
         "no-kernel" => BootChange::NoKernel,
         "before" => BootChange::Before,
+        "older-before" => BootChange::OlderBefore,
         "little-room" => BootChange::LittleRoom(u64::from(words.number::<u32>(1)?) * 1024),
         "nearly-full" => BootChange::NearlyFull(u64::from(words.number::<u32>(1)?) * 1024),
         other => return Err(format!("unknown change of the boot files {other:?}").into()),
@@ -564,8 +576,8 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
     if !disk.damages.is_empty() && !(media.has_disk_image() && disk.file_system == Some(VolumeKind::Fat32)) {
         return Err("damage is about a disk image with option file-system fat32".into());
     }
-    if disk.file_system.is_some() && !media.has_disk_image() && !disk.has_further_system() {
-        return Err("file-system is about the disk image or a further disk that holds the system".into());
+    if disk.file_system.is_some() && media.has_iso() && !media.has_disk_image() && !disk.has_further_system() {
+        return Err("file-system is about the disk image or a further disk with the system, not about a live medium".into());
     }
     let is_large = |further: &Further| further.sector_bytes != USUAL_SECTOR_BYTES;
     if disk.targets.iter().any(|further| further.contents.has_other_system() && is_large(further)) {
@@ -899,8 +911,14 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
     let kind = options.root_is_on();
     // With FAT32 there is a system on other disks that is not the one that has run, or
     // that is not complete: one on a live medium, one that is just being installed.
-    let is_that_of_the_machine = kind == VolumeKind::Duff || options.config.disks.media == Media::Disk;
+    let media = options.config.disks.media;
+    let is_that_of_the_machine = kind == VolumeKind::Duff || media == Media::Disk;
+    // The stand-in for another system may be all that runs.
+    let is_another_system = media == Media::Target
+        && !options.disk.keep_image
+        && options.disk.targets.first().is_some_and(|target| !target.contents.is_duffos());
     if is_that_of_the_machine
+        && !is_another_system
         && !is_damaged
         && let Some((name, file)) = runner.disks.disks.first()
     {

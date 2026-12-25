@@ -214,8 +214,8 @@ OPTIONS for test and script:
                          attached. QEMU has such disks on nvme, usb and virtio only
 
 OPTIONS for image, run, vmware, test and script:
-    --file-system <name> What the volume of the system is on the disk image: fat32
-                         (default) or duff, DuffFS. A scenario that says it itself
+    --file-system <name> What the volume of the system is on the disk image: duff,
+                         DuffFS (default), or fat32. A scenario that says it itself
                          (`option file-system ...`) stays with that. The ISO image has
                          FAT32
 

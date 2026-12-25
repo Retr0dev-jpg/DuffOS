@@ -721,6 +721,7 @@ name = "duffos-setup"
 version = "0.6.0"
 dependencies = [
  "duffos-boot",
+ "duffos-duff-reader",
  "duffos-fs",
  "duffos-lang",
  "duffos-pack",

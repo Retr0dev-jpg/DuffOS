@@ -1,6 +1,6 @@
 # The system runs from a DuffFS volume, part 1 of 3: files, folders and a value
 # of the registry are written, and then the machine is switched off. What is done
-# with files here is what the tests of milestone 4 do on FAT32.
+# with files here is what the tests of milestone 4 do, whichever kind they have.
 option file-system duff
 option features test-mirror,start-windows
 wait-serial "[ INFO ] Disk 0 partition 2: DuffOS data partition \"DuffOS\", 86.0 MiB, first sector 83968" 120

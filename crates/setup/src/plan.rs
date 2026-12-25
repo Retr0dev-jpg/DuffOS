@@ -590,6 +590,11 @@ impl Plan {
                 size = Size::of(run),
                 version = Plain(&self.version)
             ));
+            if self.kind == VolumeKind::Fat32 {
+                words.push(said!(
+                    "It gets the file system FAT32, which other systems can read. If the power goes while files are written, more can be lost than with the one DuffOS has of its own."
+                ));
+            }
         }
         if let Some(run) = self.swap {
             words.push(said!(

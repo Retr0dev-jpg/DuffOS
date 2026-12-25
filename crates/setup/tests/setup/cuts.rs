@@ -10,6 +10,7 @@
 //! throws of the dice, and with an installation or repair after each cut, is
 //! in the tests that are not run by themselves.
 
+use duffos_fs::VolumeKind;
 use duffos_fs::block::BlockDevice;
 use duffos_fs::gpt::{self, Guid};
 use duffos_fs::probe::Content;
@@ -21,6 +22,9 @@ use super::systems::*;
 use super::ways::others_are_untouched;
 
 const FEW: [Lost; 5] = [Lost::Nothing, Lost::Everything, Lost::One(0), Lost::Last, Lost::Some(1)];
+
+/// What the volume of the system can have.
+const KINDS: [VolumeKind; 2] = [VolumeKind::Fat32, VolumeKind::Duff];
 
 /// How much a run looks at.
 #[derive(Clone, Copy)]
@@ -133,7 +137,12 @@ fn beside_others(session: &Session, pace: Pace) {
 }
 
 fn windows_session() -> Session {
-    session(windows(16, 14, 512), Firmware::with_windows(), |disk, load| beside(&look_at(disk), load))
+    windows_session_on(VolumeKind::Duff)
+}
+
+/// The same, with one of the two file systems for DuffOS.
+fn windows_session_on(kind: VolumeKind) -> Session {
+    session(windows(16, 14, 512), Firmware::with_windows(), |disk, load| beside_on(&look_at(disk), load, kind))
 }
 
 /// FAT32 has no journal. It comes through a power cut as well as it can only if
@@ -156,19 +165,23 @@ fn second_efi_session(mut before: Contents) -> Session {
         let view = look_at(disk);
         let run = view.largest_free().unwrap();
         let wish = Wish { swap: Some(1 << 30), ..wish(Way::Beside(run)) };
-        plan(&view, &wish, Some(load), &fat()).unwrap()
+        plan(&view, &wish, Some(load), &ours()).unwrap()
     })
 }
 
 #[test]
 fn a_power_cut_beside_windows() {
-    beside_others(&windows_session(), QUICK);
+    for kind in KINDS {
+        beside_others(&windows_session_on(kind), QUICK);
+    }
 }
 
 #[test]
 #[ignore = "minutes; run it after a change to the order of the writes"]
 fn many_power_cuts_beside_windows() {
-    beside_others(&windows_session(), SLOW);
+    for kind in KINDS {
+        beside_others(&windows_session_on(kind), SLOW);
+    }
     let linux = session(linux(5), Firmware::default(), |disk, load| beside(&look_at(disk), load));
     beside_others(&linux, SLOW);
 }
@@ -207,7 +220,7 @@ fn many_power_cuts_with_an_efi_partition_of_its_own() {
 /// written, then nothing is, then DuffOS is there and starts.
 fn erased(before: Contents, pace: Pace) {
     let session = session(before, Firmware::default(), |disk, load| {
-        plan(&look_at(disk), &Wish { swap: Some(1 << 30), ..wish(Way::Erase) }, Some(load), &fat()).unwrap()
+        plan(&look_at(disk), &Wish { swap: Some(1 << 30), ..wish(Way::Erase) }, Some(load), &ours()).unwrap()
     });
     let was = look_at(&session.before).parts;
     let (mut whole, mut is_safe) = (0, false);
@@ -237,7 +250,7 @@ fn erased(before: Contents, pace: Pace) {
         cuts += 1;
         if cuts % pace.again == 0 {
             let wish = Wish { swap: Some(1 << 30), ..wish(Way::Erase) };
-            let plan = plan(&view, &wish, Some(&session.load), &fat()).unwrap();
+            let plan = plan(&view, &wish, Some(&session.load), &ours()).unwrap();
             let after = installed(&medium, &plan, &mut session.medium.clone(), &mut Firmware::default());
             assert_eq!(start(&after, None), Ok(VERSION.into()));
             assert!(after.all_differences(&session.after, 0, MIB).len() < 40);
@@ -265,7 +278,7 @@ fn many_power_cuts_while_disks_are_erased() {
 #[test]
 fn a_single_write_that_is_missing_at_the_end() {
     let erase = session(Contents::new(16 * GIB, 512), Firmware::default(), |disk, load| {
-        plan(&look_at(disk), &Wish { swap: Some(1 << 30), ..wish(Way::Erase) }, Some(load), &fat()).unwrap()
+        plan(&look_at(disk), &Wish { swap: Some(1 << 30), ..wish(Way::Erase) }, Some(load), &ours()).unwrap()
     });
     for session in [erase, second_efi_session(windows(64, 40, 512))] {
         // From some flush on, all before it is on the medium.
@@ -359,7 +372,7 @@ fn a_disk_that_fails_beside_windows_at_every_write() {
 }
 
 fn failures_while_erasing(step: usize) {
-    let erase = |disk: &Contents, load: &Load| plan(&look_at(disk), &wish(Way::Erase), Some(load), &fat()).unwrap();
+    let erase = |disk: &Contents, load: &Load| plan(&look_at(disk), &wish(Way::Erase), Some(load), &ours()).unwrap();
     let left = every_failure(&linux(8), &Firmware::default(), erase, step, |disk, _| {
         let mut medium = Medium::new(VERSION);
         let plan = erase(disk, &medium.load(false));
@@ -382,14 +395,14 @@ fn a_disk_that_fails_while_it_is_erased_at_every_write() {
 
 /// An older DuffOS that becomes this one: whatever happens, what people have
 /// on it stays, and the repair can be done again.
-fn cut_repair(pace: Pace) {
-    let session = session(older_duffos(8), Firmware::default(), |disk, load| repair(disk, 2, Some(load)).unwrap());
+fn cut_repair(kind: VolumeKind, pace: Pace) {
+    let session = session(older_duffos_on(8, kind), Firmware::default(), |disk, load| repair(disk, 2, Some(load)).unwrap());
     let kept = ["/home/documents/letter.txt", "/apps/draughts/draughts.app", "/system/registry/system.txt", "/docs/shell.txt"];
-    let old = files_by_fatfs(&session.before, 2);
-    let new = files_by_fatfs(&session.after, 2);
+    let old = files_on(&session.before, 2);
+    let new = files_on(&session.after, 2);
     let mut cuts = 0;
     each_cut(&session.before, &session.events, &pace.ways(), |event, lost, medium| {
-        let files = files_by_fatfs(&medium, 2);
+        let files = files_on(&medium, 2);
         for path in kept {
             assert_eq!(files.get(path), old.get(path), "{event} {lost:?} {path}");
         }
@@ -407,7 +420,7 @@ fn cut_repair(pace: Pace) {
             }
         }
         // There is always something the firmware can start.
-        assert!(files_by_fatfs(&medium, 1).contains_key("/efi/boot/bootx64.efi"), "{event} {lost:?}");
+        assert!(files_on(&medium, 1).contains_key("/efi/boot/bootx64.efi"), "{event} {lost:?}");
         cuts += 1;
         if cuts % pace.again == 0 {
             let plan = repair(&medium, 2, Some(&session.load)).unwrap_or_else(|why| panic!("{event} {lost:?}: {}", english(&why)));
@@ -420,13 +433,17 @@ fn cut_repair(pace: Pace) {
 
 #[test]
 fn a_power_cut_while_an_older_duffos_is_replaced() {
-    cut_repair(QUICK);
+    for kind in KINDS {
+        cut_repair(kind, QUICK);
+    }
 }
 
 #[test]
 #[ignore = "minutes; run it after a change to the order of the writes"]
 fn many_power_cuts_while_an_older_duffos_is_replaced() {
-    cut_repair(SLOW);
+    for kind in KINDS {
+        cut_repair(kind, SLOW);
+    }
 }
 
 #[test]
@@ -457,7 +474,7 @@ fn a_power_cut_while_boot_files_are_put_back() {
 #[test]
 fn a_power_cut_while_an_efi_partition_is_made_anew() {
     let mut medium = Medium::new(VERSION);
-    let erase = plan(&look_at(&Contents::new(8 * GIB, 512)), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let erase = plan(&look_at(&Contents::new(8 * GIB, 512)), &wish(Way::Erase), Some(&medium.load(false)), &ours()).unwrap();
     let mut firmware = Firmware::default();
     let mut disk = installed(&Contents::new(8 * GIB, 512), &erase, &mut medium, &mut firmware);
     let efi = look_at(&disk).part(1).unwrap().run;
@@ -520,7 +537,7 @@ fn a_test_that_finds_nothing_wrong_would_find_something() {
         }
     }
     let gpt = gpt::read(&mut early.clone()).unwrap();
-    assert!(gpt.partitions.iter().any(|part| part.type_guid == Guid::BASIC_DATA && part.name == "DuffOS"));
+    assert!(gpt.partitions.iter().any(|part| part.type_guid == Guid::DUFFOS_DATA && part.name == "DuffOS"));
     assert!(start(&early, Some(&session.firmware)).is_err());
     assert!(!look_at(&early).can_start(5));
     // A sector of the volume of Windows that is another one.

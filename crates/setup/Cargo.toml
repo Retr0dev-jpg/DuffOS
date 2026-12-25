@@ -24,3 +24,6 @@ duffos-pack = { path = "../pack", features = ["sign"] }
 # Independent FAT implementation: it makes the EFI partitions of the other
 # systems in the tests, and reads them again afterwards.
 fatfs = "0.3"
+# The same for the volume of the system: it was made from the document of DuffFS and
+# shares nothing with the driver.
+duffos-duff-reader = { path = "../fs/tests/duff_reader" }

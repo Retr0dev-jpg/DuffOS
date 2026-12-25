@@ -35,6 +35,7 @@ key spc
 wait-serial "setup| box (x) Take my files and settings along" 10
 wait-serial "setup| plan: Your files, your programs and your settings are taken along." 10
 key tab
+key tab
 key spc
 wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
 key tab

@@ -1,36 +1,44 @@
 //! Repairing a DuffOS that does not start any more, or that is an older one.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use duffos_boot::volume;
-use duffos_fs::block::{BlockDevice, Partition};
+use duffos_fs::block::{Partition, SECTOR_SIZE};
+use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, Guid};
-use duffos_fs::{FileSystem, WriteMode};
+use duffos_fs::{FileSystem, VolumeKind, WriteMode};
 use duffos_setup::{Closed, Division, Kind, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
 
-use super::disk::{Contents, Recorder};
-use super::looks::{lose_a_file, renew_sums_at};
+use super::disk::{Contents, Recorder, Slice};
+use super::looks::{lose_a_file, lose_clusters, renew_sums_at};
 use super::systems::*;
 use super::ways::others_are_untouched;
 
 /// Changes something on a volume, with the driver of the system.
 pub fn change(disk: &mut Contents, number: u32, change: impl FnOnce(&mut dyn FileSystem)) {
     let part = partition(disk, number);
-    let device: &mut dyn BlockDevice = disk;
-    let mut volume = Fat32::mount(Partition::new(device, part.first_lba, part.sectors()).unwrap(), clock).unwrap();
-    change(&mut volume);
+    let mut volume = mounted(disk, &part).unwrap();
+    change(&mut *volume);
     volume.unmount().unwrap();
 }
 
 pub fn repair(disk: &Contents, number: u32, load: Option<&Load>) -> Result<Plan, Obstacle> {
-    plan(&look_at(disk), &wish(Way::Repair(number)), load, &fat())
+    plan(&look_at(disk), &wish(Way::Repair(number)), load, &ours())
 }
 
 /// A computer with Windows and DuffOS.
 pub fn both() -> (Contents, Medium, Firmware) {
+    both_on(VolumeKind::Duff)
+}
+
+/// The same, with one of the two file systems for DuffOS.
+pub fn both_on(kind: VolumeKind) -> (Contents, Medium, Firmware) {
     let before = windows(16, 14, 512);
     let mut medium = Medium::new(VERSION);
     let mut firmware = Firmware::with_windows();
-    let plan = beside(&look_at(&before), &medium.load(true));
+    let plan = beside_on(&look_at(&before), &medium.load(true), kind);
     (installed(&before, &plan, &mut medium, &mut firmware), medium, firmware)
 }
 
@@ -78,7 +86,7 @@ fn boot_files_that_are_gone_come_back_from_the_volume() {
     // entry is there.
     let before = disk.clone();
     let after = repaired_alone(&before, &mut firmware.clone());
-    assert_eq!(files_by_fatfs(&before, 1), files_by_fatfs(&after, 1));
+    assert_eq!(files_on(&before, 1), files_on(&after, 1));
 }
 
 /// What the tests want to know of the boot record.
@@ -116,7 +124,7 @@ fn a_record_that_knows_more_is_kept() {
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
     let view = look_at(&after);
     assert_eq!((view.efi_record().trying(), view.efi_record().wait()), (Some("0.7.1"), 12));
-    assert!(files_by_fatfs(&after, 1).contains_key("/efi/duffos/kernel-0.7.1.efi"));
+    assert!(files_on(&after, 1).contains_key("/efi/duffos/kernel-0.7.1.efi"));
 }
 
 #[test]
@@ -141,12 +149,12 @@ fn damaged_files_of_the_system_are_replaced_by_those_of_the_medium() {
          At every start you have 5 seconds to choose another system (Windows).\n\
          Windows must not be asleep now. If you have turned the computer off in Windows, start it once more and choose Restart there.\n"
     );
-    let before = files_by_fatfs(&disk, 5);
+    let before = files_on(&disk, 5);
     let mut recorder = Recorder::new(disk.clone());
     let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware).unwrap();
     let after = recorder.contents;
     assert_eq!(done.files, 3);
-    let files = files_by_fatfs(&after, 5);
+    let files = files_on(&after, 5);
     assert_eq!(files["/system/apps/files.app"], medium.files["/System/Apps/files.app"]);
     assert_eq!(files["/system/fonts/ofl.txt"], medium.files["/System/Fonts/OFL.txt"]);
     assert!(!files.contains_key("/system/apps/stray.app"));
@@ -162,9 +170,9 @@ fn damaged_files_of_the_system_are_replaced_by_those_of_the_medium() {
 /// The programs in their place are those of that one then.
 #[test]
 fn it_is_the_version_that_is_used_that_is_repaired() {
-    let (disk, mut medium, firmware) = both();
-    for other in ["0.7.1", "0.6.0"] {
-        let mut disk = disk.clone();
+    // The older one cannot read DuffFS.
+    for (kind, other) in [(VolumeKind::Duff, "0.7.1"), (VolumeKind::Fat32, "0.7.1"), (VolumeKind::Fat32, "0.6.0")] {
+        let (mut disk, mut medium, firmware) = both_on(kind);
         change(&mut disk, 5, |root| {
             for folder in ["Apps", "Libraries", "Languages", "Fonts"] {
                 let (place, kept) = (format!("/System/{folder}"), format!("/System/Versions/{VERSION}/{folder}"));
@@ -203,7 +211,7 @@ fn it_is_the_version_that_is_used_that_is_repaired() {
         let mut recorder = Recorder::new(disk.clone());
         let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware.clone()).unwrap();
         assert_eq!(done.files, 2);
-        let files = files_by_fatfs(&recorder.contents, 5);
+        let files = files_on(&recorder.contents, 5);
         assert_eq!(files["/system/versions/0.7.0/apps/files.app"], medium.files["/System/Apps/files.app"]);
         assert_eq!(files["/system/versions/0.7.0/fonts/ofl.txt"], medium.files["/System/Fonts/OFL.txt"]);
         assert_eq!(files["/system/versions/0.7.0/apps/version.txt"], b"0.7.0\n");
@@ -238,22 +246,64 @@ fn others_are_untouched_but(before: &Contents, after: &Contents, number: u32) {
 /// or not it was closed. A write before that would spoil the other copy too.
 #[test]
 fn a_volume_with_half_of_its_table_loses_nothing() {
-    let (disk, mut medium, firmware) = both();
+    let (disk, mut medium, firmware) = both_on(VolumeKind::Fat32);
     for number in [1, 5] {
         let mut disk = disk.clone();
         change(&mut disk, number, |volume| volume.write("/mine.txt", b"Dear Bruno,", WriteMode::Replace).unwrap());
         change(&mut disk, 5, |root| root.remove("/System/Fonts/OFL.txt").unwrap());
         change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
-        let before = files_by_fatfs(&disk, number);
+        let before = files_on(&disk, number);
         lose_a_file(&mut disk, number, 0);
         let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap_or_else(|why| panic!("{number}: {}", english(&why)));
         let mut firmware = firmware.clone();
         let after = installed(&disk, &plan, &mut medium, &mut firmware);
-        let files = files_by_fatfs(&after, number);
+        let files = files_on(&after, number);
         for (path, contents) in &before {
             assert_eq!(files.get(path), Some(contents), "{number}: {path}");
         }
         assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{number}");
+    }
+}
+
+/// Takes the place on the volume away where DuffFS says what a file is.
+fn lose_a_node(disk: &mut Contents, number: u32, path: &str) {
+    let part = partition(disk, number);
+    let slice = Slice::new(Rc::new(RefCell::new(disk.clone())), part.first_lba, part.sectors());
+    let mut volume = duffos_duff_reader::Part::new(slice, 0, part.sectors() * SECTOR_SIZE as u64);
+    let volume = duffos_duff_reader::read(&mut volume).unwrap();
+    // A node is as large as a sector, and a block has eight of them.
+    let table = u64::from(volume.superblock.node_table) * 8;
+    let node = u64::from(volume.find(path).unwrap().number);
+    disk.put_sector(part.first_lba + table + node, &[0xEE; 512]);
+}
+
+/// The system repairs its volume at a start. A repair from a medium does the same, for a
+/// system that does not start any more.
+#[test]
+fn a_volume_that_is_damaged_is_put_in_order_as_far_as_that_goes() {
+    for kind in [VolumeKind::Fat32, VolumeKind::Duff] {
+        let (mut disk, mut medium, mut firmware) = both_on(kind);
+        change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+        // Three clusters of FAT32, and all but the first of them are lost there.
+        let mine = b"Dear Bruno,".repeat(1000);
+        change(&mut disk, 5, |root| root.write("/mine.txt", &mine, WriteMode::Replace).unwrap());
+        let before = files_on(&disk, 5);
+        match kind {
+            VolumeKind::Fat32 => (0..2).for_each(|copy| lose_clusters(&mut disk, 5, copy, 2)),
+            VolumeKind::Duff => lose_a_node(&mut disk, 5, "/mine.txt"),
+        }
+        let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap();
+        let after = installed(&disk, &plan, &mut medium, &mut firmware);
+        let mut files = files_on(&after, 5);
+        let left = files.remove("/mine.txt");
+        assert_eq!(left.as_deref(), (kind == VolumeKind::Fat32).then_some(&mine[..4096]), "{kind:?}");
+        for (path, contents) in before.iter().filter(|(path, _)| *path != "/mine.txt") {
+            assert_eq!(files.get(path), Some(contents), "{kind:?}: {path}");
+        }
+        // On FAT32 it is written down what has lost something.
+        let report = files.get("/recovered/report.txt").map(|text| String::from_utf8_lossy(text).contains("    /mine.txt\n"));
+        assert_eq!(report, (kind == VolumeKind::Fat32).then_some(true));
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{kind:?}");
     }
 }
 
@@ -276,8 +326,8 @@ fn a_volume_that_is_too_full_for_another_version_stays_as_it_is() {
     let mut recorder = Recorder::new(disk.clone());
     let failed = install_on(&mut recorder, &plan, &mut medium, &mut Firmware::default()).unwrap_err();
     assert!(failed.to_string().starts_with("The volume of DuffOS cannot be written: no space left."), "{failed}");
-    assert_eq!(files_by_fatfs(&disk, 2), files_by_fatfs(&recorder.contents, 2));
-    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&recorder.contents, 1));
+    assert_eq!(files_on(&disk, 2), files_on(&recorder.contents, 2));
+    assert_eq!(files_on(&disk, 1), files_on(&recorder.contents, 1));
     // With a little more it goes, and a second time as well.
     change(&mut disk, 2, |root| root.write("/Home/film.mkv", &vec![7; all as usize - 80 * 1024], WriteMode::Replace).unwrap());
     let plan = plan_it(&disk, &mut medium);
@@ -335,7 +385,12 @@ fn an_efi_partition_that_has_become_full_is_still_the_one_it_starts_from() {
 
 #[test]
 fn an_older_duffos_becomes_this_one_and_keeps_what_people_have_on_it() {
-    let disk = older_duffos(8);
+    for kind in [VolumeKind::Fat32, VolumeKind::Duff] {
+        becomes_this_one(older_duffos_on(8, kind));
+    }
+}
+
+fn becomes_this_one(disk: Contents) {
     let mut medium = Medium::new(VERSION);
     let view = look_at(&disk);
     assert!(view.can_start(2));
@@ -345,10 +400,10 @@ fn an_older_duffos_becomes_this_one_and_keeps_what_people_have_on_it() {
     assert!(words.starts_with("The files of the DuffOS that is there are replaced by those of version 0.7.0.\n"), "{words}");
     assert!(!words.contains("not on this computer any more"), "{words}");
 
-    let before = files_by_fatfs(&disk, 2);
+    let before = files_on(&disk, 2);
     let mut firmware = Firmware::default();
     let after = installed(&disk, &plan, &mut medium, &mut firmware);
-    let files = files_by_fatfs(&after, 2);
+    let files = files_on(&after, 2);
     for path in ["/home/documents/letter.txt", "/apps/draughts/draughts.app", "/system/registry/system.txt", "/docs/shell.txt"] {
         assert_eq!(files[path], before[path], "{path}");
     }
@@ -364,23 +419,33 @@ fn an_older_duffos_becomes_this_one_and_keeps_what_people_have_on_it() {
 
 #[test]
 fn a_volume_the_power_was_taken_from_is_put_in_order_first() {
-    let (mut disk, mut medium, mut firmware) = both();
-    let part = partition(&mut disk, 5);
-    {
-        // A file is written and the volume never closed.
-        let device: &mut dyn BlockDevice = &mut disk;
-        let mut root = Fat32::mount(Partition::new(device, part.first_lba, part.sectors()).unwrap(), clock).unwrap();
-        root.write("/Home/new.txt", b"just written", WriteMode::Replace).unwrap();
-        root.sync().unwrap();
+    for kind in [VolumeKind::Fat32, VolumeKind::Duff] {
+        let (mut disk, mut medium, mut firmware) = both_on(kind);
+        let part = partition(&mut disk, 5);
+        {
+            // A file is written and the volume never closed.
+            let mut root = mounted(&mut disk, &part).unwrap();
+            root.write("/Home/new.txt", b"just written", WriteMode::Replace).unwrap();
+            root.sync().unwrap();
+        }
+        change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+        let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap();
+        let after = installed(&disk, &plan, &mut medium, &mut firmware);
+        assert_eq!(files_on(&after, 5)["/home/new.txt"], b"just written");
+        assert!(is_closed(&after, 5), "{kind:?}");
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
     }
-    change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
-    let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap();
-    let after = installed(&disk, &plan, &mut medium, &mut firmware);
-    let mut whole = after.clone();
-    let mut root = Fat32::mount(Partition::new(&mut whole, part.first_lba, part.sectors()).unwrap(), clock).unwrap();
-    assert!(!root.was_dirty());
-    assert_eq!(contents(&mut root, "/Home/new.txt").unwrap(), b"just written");
-    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+}
+
+/// Whether nothing is left to be done on a volume at the next start.
+fn is_closed(disk: &Contents, number: u32) -> bool {
+    let mut disk = disk.clone();
+    let part = partition(&mut disk, number);
+    let run = Partition::new(&mut disk, part.first_lba, part.sectors()).unwrap();
+    match kind_on(&part) {
+        VolumeKind::Fat32 => !Fat32::mount(run, clock).unwrap().was_dirty(),
+        VolumeKind::Duff => Duff::mount(run, clock).unwrap().replayed() == 0,
+    }
 }
 
 #[test]
@@ -392,7 +457,7 @@ fn a_new_efi_partition_for_a_duffos_that_has_lost_its_own() {
     let free = look_at(&before).largest_free().unwrap();
     let load = medium.load(false);
     let run = Run { first: free.first, sectors: 700 * MIB };
-    let plan = plan(&look_at(&before), &wish(Way::Beside(run)), Some(&load), &fat()).unwrap();
+    let plan = plan(&look_at(&before), &wish(Way::Beside(run)), Some(&load), &ours()).unwrap();
     let mut disk = installed(&before, &plan, &mut medium, &mut firmware);
     let efi = partition(&mut disk, 1).first_lba;
     for lba in 0..200 {
@@ -428,7 +493,7 @@ fn the_efi_partition_of_a_duffos_that_is_alone_is_made_anew() {
     let mut firmware = Firmware::default();
     let load = medium.load(true);
     let memory = Wish { swap: Some(1 << 30), ..wish(Way::Erase) };
-    let new = plan(&look_at(&Contents::new(16 * GIB, 512)), &memory, Some(&load), &fat()).unwrap();
+    let new = plan(&look_at(&Contents::new(16 * GIB, 512)), &memory, Some(&load), &ours()).unwrap();
     let whole = installed(&Contents::new(16 * GIB, 512), &new, &mut medium, &mut firmware);
     let efi = look_at(&whole).part(1).unwrap().run;
     let boot = whole.sector(efi.first);
@@ -457,7 +522,7 @@ fn the_efi_partition_of_a_duffos_that_is_alone_is_made_anew() {
             let after = installed(&disk, &plan, &mut medium, &mut firmware);
             assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
             assert_eq!(start(&after, None), Ok(VERSION.into()));
-            assert_eq!(files_by_fatfs(&disk, 2), files_by_fatfs(&after, 2));
+            assert_eq!(files_on(&disk, 2), files_on(&after, 2));
             let rest = Run::between(partition(&mut disk, 3).first_lba, disk.sectors);
             assert_eq!(disk.differences(&after, rest.first, rest.sectors), [0u64; 0]);
         }
@@ -467,11 +532,11 @@ fn the_efi_partition_of_a_duffos_that_is_alone_is_made_anew() {
         divide(&mut linux, &[(LINUX, 7 * GIB, "root")]);
         let others = [look_at(&linux)];
         let wish = Wish { others: &others, ..wish(Way::Repair(2)) };
-        assert_eq!(plan(&look_at(&disk), &wish, None, &fat()), Err(Obstacle::NoEfi));
+        assert_eq!(plan(&look_at(&disk), &wish, None, &ours()), Err(Obstacle::NoEfi));
         let others = [look_at(&windows(16, 14, 512))];
-        assert!(plan(&look_at(&disk), &Wish { others: &others, ..wish }, None, &fat()).is_ok());
+        assert!(plan(&look_at(&disk), &Wish { others: &others, ..wish }, None, &ours()).is_ok());
         let in_use = [efi];
-        assert_eq!(plan(&look_at(&disk), &Wish { others: &[], in_use: &in_use, ..wish }, None, &fat()), Err(Obstacle::NoEfi));
+        assert_eq!(plan(&look_at(&disk), &Wish { others: &[], in_use: &in_use, ..wish }, None, &ours()), Err(Obstacle::NoEfi));
         let mut table = gpt::Table::read(&mut disk).unwrap();
         let mut swap = partition(&mut disk, 3);
         table.remove(3).unwrap();
@@ -488,7 +553,7 @@ fn the_efi_partition_of_a_duffos_that_is_alone_is_made_anew() {
 fn a_partition_over_the_partition_table_is_not_written_to() {
     let empty = Contents::new(8 * GIB, 512);
     let mut medium = Medium::new(VERSION);
-    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let erase = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &ours()).unwrap();
     let mut disk = installed(&empty, &erase, &mut medium, &mut Firmware::default());
     let last = disk.sectors - 1;
     for header in [last, 1] {
@@ -571,7 +636,7 @@ fn why_something_cannot_be_repaired() {
         assert_eq!(repair(&disk, number, Some(&load)), Err(Obstacle::NoDuffOs), "{number}");
     }
     let used = [look_at(&disk).part(5).unwrap().run];
-    let in_use = plan(&look_at(&disk), &Wish { in_use: &used, ..wish(Way::Repair(5)) }, Some(&load), &fat());
+    let in_use = plan(&look_at(&disk), &Wish { in_use: &used, ..wish(Way::Repair(5)) }, Some(&load), &ours());
     assert_eq!(in_use, Err(Obstacle::InUse));
 
     // Without its own boot files it needs a medium, and not an older one.
@@ -586,15 +651,18 @@ fn why_something_cannot_be_repaired() {
     assert!(repair(&bare, 5, Some(&Medium::new("0.7.1").load(false))).is_ok());
     assert!(repair(&bare, 5, Some(&load)).is_ok());
 
-    // The volume is encrypted, and it is damaged.
+    // The volume is encrypted, or it has lost its beginning. One with DuffFS has a second one.
     let first = partition(&mut disk.clone(), 5).first_lba;
     let mut encrypted = disk.clone();
     encrypted.put_sector(first, &[&b"DUFFLOCK"[..], &[7; 504]].concat());
     assert_eq!(repair(&encrypted, 5, Some(&load)), Err(Obstacle::Encrypted));
-    let mut damaged = disk.clone();
-    for lba in 0..64 {
-        damaged.put_sector(first + lba, &[0xEE; 512]);
-    }
+    let without_beginning = |mut disk: Contents| {
+        let first = partition(&mut disk, 5).first_lba;
+        (0..64).for_each(|lba| disk.put_sector(first + lba, &[0xEE; 512]));
+        disk
+    };
+    assert!(repair(&without_beginning(disk), 5, Some(&load)).is_ok());
+    let damaged = without_beginning(both_on(VolumeKind::Fat32).0);
     let why = repair(&damaged, 5, Some(&load)).unwrap_err();
     assert!(matches!(why, Obstacle::Damaged(_)));
     assert!(english(&why).starts_with("The volume of this DuffOS cannot be opened: "), "{}", english(&why));

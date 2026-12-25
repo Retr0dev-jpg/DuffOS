@@ -10,10 +10,11 @@ use duffos_boot::entry::{self, LoadOption, Variables};
 use duffos_boot::secure::SecureBoot;
 use duffos_boot::volume;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE, Whole};
-use duffos_fs::fat32::{self, Fat32};
+use duffos_fs::duff::{self, Duff};
+use duffos_fs::fat32::{self, Fat32, report_text};
 use duffos_fs::gpt::{self, GptPartition, Guid, Table};
-use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind};
-use duffos_setup::{DiskView, Done, FatVolumes, Load, MIB, Plan, Source, Tools, Way, Wish, look, plan, survey};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode};
+use duffos_setup::{DiskView, Done, Load, MIB, Plan, Source, SystemVolumes, Tools, Way, Wish, look, plan, survey};
 
 use super::disk::{Contents, Recorder, Rng, Slice};
 
@@ -27,8 +28,14 @@ pub fn clock() -> Timestamp {
     NOW
 }
 
-pub fn fat() -> FatVolumes {
-    FatVolumes { clock }
+/// The file systems of the system that installs.
+pub fn ours() -> SystemVolumes {
+    SystemVolumes { clock, report: |repair| report_text(repair, "23 December 2026, 17:30", &|text| text) }
+}
+
+/// Which one a volume of the system has, by the type of its partition.
+pub fn kind_on(part: &GptPartition) -> VolumeKind {
+    if part.type_guid == Guid::DUFFOS_DATA { VolumeKind::Duff } else { VolumeKind::Fat32 }
 }
 
 /// A GUID that is easy to tell from others.
@@ -135,9 +142,19 @@ fn tidy_folders(disk: &mut Contents, part: &GptPartition) {
     volume.unmount().unwrap();
 }
 
-/// Everything on a volume with FAT32, read by the independent implementation:
+/// Everything on a volume, read by an implementation that is not the one of the system:
 /// the paths in small letters, and what is in the files.
-pub fn files_by_fatfs(disk: &Contents, number: u32) -> BTreeMap<String, Vec<u8>> {
+pub fn files_on(disk: &Contents, number: u32) -> BTreeMap<String, Vec<u8>> {
+    let mut disk = disk.clone();
+    let part = partition(&mut disk, number);
+    let slice = Slice::new(Rc::new(RefCell::new(disk)), part.first_lba, part.sectors());
+    match kind_on(&part) {
+        VolumeKind::Fat32 => files_by_fatfs(slice),
+        VolumeKind::Duff => files_by_the_second_reader(slice, part.sectors() * SECTOR_SIZE as u64),
+    }
+}
+
+fn files_by_fatfs(slice: Slice) -> BTreeMap<String, Vec<u8>> {
     fn walk(dir: &fatfs::Dir<'_, Slice>, path: &str, found: &mut BTreeMap<String, Vec<u8>>) {
         for entry in dir.iter() {
             let entry = entry.unwrap();
@@ -155,13 +172,20 @@ pub fn files_by_fatfs(disk: &Contents, number: u32) -> BTreeMap<String, Vec<u8>>
             }
         }
     }
-    let mut disk = disk.clone();
-    let part = partition(&mut disk, number);
-    let slice = Slice::new(Rc::new(RefCell::new(disk)), part.first_lba, part.sectors());
     let volume = fatfs::FileSystem::new(slice, fatfs::FsOptions::new().update_accessed_date(false)).unwrap();
     let mut found = BTreeMap::new();
     walk(&volume.root_dir(), "", &mut found);
     found
+}
+
+/// This one checks the whole volume as well.
+fn files_by_the_second_reader(slice: Slice, bytes: u64) -> BTreeMap<String, Vec<u8>> {
+    let mut part = duffos_duff_reader::Part::new(slice, 0, bytes);
+    let volume = duffos_duff_reader::read(&mut part).unwrap();
+    assert!(volume.faults.is_empty(), "{}", volume.faults);
+    let tree = volume.tree();
+    let files = tree.iter().filter(|item| item.node.kind == duffos_duff_reader::Kind::File);
+    files.map(|item| (item.path.to_lowercase(), volume.contents(&mut part, item.node).unwrap())).collect()
 }
 
 pub fn partition(disk: &mut Contents, number: u32) -> GptPartition {
@@ -240,23 +264,53 @@ pub fn linux(gib: u64) -> Contents {
 /// What the image of a DuffOS before 0.8.0 is on a larger disk: the kernel is
 /// where the firmware looks by itself, and nothing says which version it is.
 pub fn older_duffos(gib: u64) -> Contents {
+    older_duffos_on(gib, VolumeKind::Fat32)
+}
+
+/// The same with one of the two file systems, as an image is made with either.
+pub fn older_duffos_on(gib: u64, kind: VolumeKind) -> Contents {
+    const FILES: [(&str, &[u8]); 7] = [
+        ("System/Apps/notepad.app", b"the Notepad of 0.6.0"),
+        ("System/Apps/gone.app", b"a program that 0.7.0 does not have"),
+        ("System/Fonts/OFL.txt", b"the licence of the letters"),
+        ("System/Registry/system.txt", b"language = it\n# End of the branch.\n"),
+        ("Home/Documents/letter.txt", b"Dear Bruno,"),
+        ("Apps/draughts/draughts.app", b"a program somebody has installed"),
+        ("docs/shell.txt", b"what somebody has written over"),
+    ];
     let mut disk = Contents::new(gib * GIB, 512);
-    divide(&mut disk, &[(Guid::EFI_SYSTEM, 40 * MIB, "EFI System"), (Guid::BASIC_DATA, 87 * MIB, "DuffOS")]);
-    let disk = fat_volume(disk, 1, b"EFI        ", &[("EFI/BOOT/BOOTX64.EFI", b"MZ plays the kernel of DuffOS 0.6.0")]);
-    fat_volume(
-        disk,
-        2,
-        b"DUFFOS     ",
-        &[
-            ("System/Apps/notepad.app", b"the Notepad of 0.6.0"),
-            ("System/Apps/gone.app", b"a program that 0.7.0 does not have"),
-            ("System/Fonts/OFL.txt", b"the licence of the letters"),
-            ("System/Registry/system.txt", b"language = it\n# End of the branch.\n"),
-            ("Home/Documents/letter.txt", b"Dear Bruno,"),
-            ("Apps/draughts/draughts.app", b"a program somebody has installed"),
-            ("docs/shell.txt", b"what somebody has written over"),
-        ],
-    )
+    let type_guid = match kind {
+        VolumeKind::Fat32 => Guid::BASIC_DATA,
+        VolumeKind::Duff => Guid::DUFFOS_DATA,
+    };
+    divide(&mut disk, &[(Guid::EFI_SYSTEM, 40 * MIB, "EFI System"), (type_guid, 87 * MIB, "DuffOS")]);
+    let mut disk = fat_volume(disk, 1, b"EFI        ", &[("EFI/BOOT/BOOTX64.EFI", b"MZ plays the kernel of DuffOS 0.6.0")]);
+    if kind == VolumeKind::Fat32 {
+        return fat_volume(disk, 2, b"DUFFOS     ", &FILES);
+    }
+    let part = partition(&mut disk, 2);
+    let mut root = Partition::new(&mut disk, part.first_lba, part.sectors()).unwrap();
+    let format = duff::Format { label: "DUFFOS", id: [6; 16], made: NOW, owner: 1 };
+    duff::format(&mut root, &format, &mut |_, _| {}).unwrap();
+    let mut root = Duff::mount(root, clock).unwrap();
+    let files = FILES.map(|(path, contents)| (format!("/{path}"), contents.to_vec()));
+    write_all(&mut root, &files.into());
+    root.unmount().unwrap();
+    drop(root);
+    disk
+}
+
+/// Writes files to a volume, with the folders on the way to them.
+fn write_all(volume: &mut dyn FileSystem, files: &BTreeMap<String, Vec<u8>>) {
+    for (path, contents) in files {
+        for (at, _) in path.match_indices('/').skip(1) {
+            match volume.create_dir(&path[..at]) {
+                Ok(()) | Err(FsError::AlreadyExists) => {}
+                Err(error) => panic!("{path}: {error}"),
+            }
+        }
+        volume.write(path, contents, WriteMode::Replace).unwrap();
+    }
 }
 
 /// A disk with a table of the older kind, and Windows on it.
@@ -472,17 +526,23 @@ impl Variables for Firmware {
 // --- Installing ---------------------------------------------------------------
 
 pub fn look_at(disk: &Contents) -> DiskView {
-    look(&mut disk.clone(), &mut fat()).unwrap()
+    look(&mut disk.clone(), &mut ours()).unwrap()
 }
 
+/// What a new installation is asked for: the volume of the system gets DuffFS.
 pub fn wish(way: Way) -> Wish<'static> {
-    Wish { way, kind: VolumeKind::Fat32, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered }
+    Wish { way, kind: VolumeKind::Duff, swap: None, others: &[], in_use: &[], secure_boot: SecureBoot::NotOffered }
 }
 
 /// The plan that puts DuffOS into the largest free piece.
 pub fn beside(view: &DiskView, load: &Load) -> Plan {
+    beside_on(view, load, VolumeKind::Duff)
+}
+
+/// The same, with one of the two file systems.
+pub fn beside_on(view: &DiskView, load: &Load, kind: VolumeKind) -> Plan {
     let run = view.largest_free().unwrap();
-    plan(view, &wish(Way::Beside(run)), Some(load), &fat()).unwrap_or_else(|why| panic!("{}", english(&why)))
+    plan(view, &Wish { kind, ..wish(Way::Beside(run)) }, Some(load), &ours()).unwrap_or_else(|why| panic!("{}", english(&why)))
 }
 
 pub fn english(what: &dyn duffos_lang::Say) -> String {
@@ -513,7 +573,7 @@ pub fn install_until(
 ) -> Result<Done, duffos_setup::Failed> {
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut volumes = fat();
+    let mut volumes = ours();
     let mut tools = Tools {
         volumes: &mut volumes,
         random: &mut random,
@@ -555,23 +615,23 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
     };
     let mut whole = Whole::new(&mut disk).unwrap();
     let mut volume = mounted(&mut whole, efi)?;
-    let started = contents(&mut volume, &path).map_err(|error| format!("{path}: {error}"))?;
-    let record = volume::read_record(&mut volume).map_err(|error| format!("the boot record: {error}"))?;
+    let started = contents(&mut *volume, &path).map_err(|error| format!("{path}: {error}"))?;
+    let record = volume::read_record(&mut *volume).map_err(|error| format!("the boot record: {error}"))?;
     let version = record.current().ok_or("the record names no version")?.to_string();
-    let kernel = contents(&mut volume, &volume::kernel_path(&version)).map_err(|error| format!("the kernel: {error}"))?;
+    let kernel = contents(&mut *volume, &volume::kernel_path(&version)).map_err(|error| format!("the kernel: {error}"))?;
     drop(volume);
 
     let id = record.root().ok_or("the record names no volume")?;
     let root = gpt.partitions.iter().find(|part| part.unique_guid == id).ok_or("the volume is not there")?;
-    if root.name != "DuffOS" || root.type_guid != Guid::BASIC_DATA {
+    if root.name != "DuffOS" || ![Guid::BASIC_DATA, Guid::DUFFOS_DATA].contains(&root.type_guid) {
         return Err("the kernel would not know the volume".into());
     }
     let mut root = mounted(&mut whole, root)?;
     // The kernel takes its programs from where they are kept if another version ran last.
-    let kept = contents(&mut root, &format!("/System/Versions/{version}/Apps/version.txt"));
-    let apps = kept.or_else(|_| contents(&mut root, "/System/Apps/version.txt")).map_err(|error| format!("version.txt: {error}"))?;
+    let kept = contents(&mut *root, &format!("/System/Versions/{version}/Apps/version.txt"));
+    let apps = kept.or_else(|_| contents(&mut *root, "/System/Apps/version.txt")).map_err(|error| format!("version.txt: {error}"))?;
     for (file, found) in [("kernel", &kernel), ("bootmgr", &started)] {
-        let kept = contents(&mut root, &format!("/System/Versions/{version}/{file}.efi")).map_err(|error| error.to_string())?;
+        let kept = contents(&mut *root, &format!("/System/Versions/{version}/{file}.efi")).map_err(|error| error.to_string())?;
         if kept != *found {
             return Err(format!("the {file} is not the one of {version}"));
         }
@@ -583,14 +643,14 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
 }
 
 /// Mounts a volume the way a start does, and checks it.
-pub fn mounted<'a>(disk: &'a mut dyn BlockDevice, part: &GptPartition) -> Result<Fat32<Partition<&'a mut dyn BlockDevice>>, String> {
+pub fn mounted<'a>(disk: &'a mut dyn BlockDevice, part: &GptPartition) -> Result<Box<dyn FileSystem + 'a>, String> {
     let partition = Partition::new(disk, part.first_lba, part.sectors()).unwrap();
-    let mut volume = Fat32::mount(partition, clock).map_err(|error| error.to_string())?;
-    let report = volume.check().map_err(|error| error.to_string())?;
-    match report.damage {
-        Some(damage) => Err(format!("damaged: {damage}")),
-        None => Ok(volume),
-    }
+    let mut volume: Box<dyn FileSystem + 'a> = match kind_on(part) {
+        VolumeKind::Fat32 => Box::new(Fat32::mount(partition, clock).map_err(|error| error.to_string())?),
+        VolumeKind::Duff => Box::new(Duff::mount(partition, clock).map_err(|error| error.to_string())?),
+    };
+    let found = volume.inspect(None, &mut |_| {}).map_err(|error| error.to_string())?;
+    if found.is_damaged() { Err(format!("damaged: {found:?}")) } else { Ok(volume) }
 }
 
 pub fn contents(volume: &mut dyn FileSystem, path: &str) -> Result<Vec<u8>, FsError> {
@@ -606,15 +666,7 @@ pub fn volume_of(medium: &Medium, sectors: u64) -> Fat32<Contents> {
     let format = fat32::Format { label: "LIVE", serial: 1, hidden_sectors: 0, cluster_bytes: None, made: NOW };
     fat32::format(&mut disk, &format, &mut |_, _| {}).unwrap();
     let mut volume = Fat32::mount(disk, clock).unwrap();
-    for (path, contents) in &medium.files {
-        for (at, _) in path.match_indices('/').skip(1) {
-            match volume.create_dir(&path[..at]) {
-                Ok(()) | Err(FsError::AlreadyExists) => {}
-                Err(error) => panic!("{path}: {error}"),
-            }
-        }
-        volume.write(path, contents, duffos_fs::WriteMode::Replace).unwrap();
-    }
+    write_all(&mut volume, &medium.files);
     for path in &medium.empty {
         volume.create_dir(path).unwrap();
     }

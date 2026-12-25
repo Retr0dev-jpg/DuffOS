@@ -537,9 +537,10 @@ pub(crate) mod tests {
     use duffos_fs::{Timestamp, VolumeKind};
     use std::path::PathBuf;
 
-    /// Nothing special, and a disk with large sectors.
+    /// Nothing special, the other file system, and that one on a disk with large sectors.
     const USUAL: MadeFor = MadeFor::USUAL;
-    const LARGE: MadeFor = MadeFor { sector_bytes: 4096, ..USUAL };
+    const ON_FAT32: MadeFor = MadeFor { file_system: VolumeKind::Fat32, ..USUAL };
+    const LARGE: MadeFor = MadeFor { sector_bytes: 4096, ..ON_FAT32 };
 
     /// A file in the folder for temporary files that goes when the test
     /// ends, and the one of the copy that can belong to it.
@@ -755,8 +756,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_system_can_be_on_a_duff_volume() {
-        let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
-        for (made_for, mib, data) in [(duff, 160, "86.0"), (MadeFor { sector_bytes: 4096, ..duff }, 560, "264.0")] {
+        for (made_for, mib, data) in [(USUAL, 160, "86.0"), (MadeFor { sector_bytes: 4096, ..USUAL }, 560, "264.0")] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
             make(image, 0, mib, &Contents::Installed, made_for, &Small).unwrap();
@@ -784,7 +784,7 @@ pub(crate) mod tests {
     fn a_duff_volume_can_say_that_a_repair_of_it_was_cut_off() {
         let disk = Temporary::new("cut-off");
         let image = &disk.0;
-        make(image, 0, 160, &Contents::Installed, MadeFor { file_system: VolumeKind::Duff, ..USUAL }, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, USUAL, &Small).unwrap();
         assert_eq!(cut_repair_off(image).unwrap().len(), 2);
         let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
         let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
@@ -793,7 +793,7 @@ pub(crate) mod tests {
         assert_eq!(volume.check(true, &mut |_| {}).unwrap().damage, None);
         assert!(!volume.is_in_repair() && volume.wants_repair().is_none());
         // FAT32 has nothing that could say so.
-        make(image, 0, 160, &Contents::Installed, USUAL, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, ON_FAT32, &Small).unwrap();
         assert!(cut_repair_off(image).is_err());
     }
 
@@ -801,7 +801,7 @@ pub(crate) mod tests {
     fn a_duff_volume_that_a_machine_leaves_has_to_be_in_order() {
         let disk = Temporary::new("in-order");
         let image = &disk.0;
-        make(image, 0, 160, &Contents::Installed, MadeFor { file_system: VolumeKind::Duff, ..USUAL }, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, USUAL, &Small).unwrap();
         cuts::is_in_order(image, SYSTEM_PARTITION, VolumeKind::Duff).unwrap();
         assert!(cuts::is_in_order(image, "Data", VolumeKind::Duff).is_err());
         // The map of the blocks: it has a sum, and nothing needs it to read a file.
@@ -814,8 +814,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_free_room_of_a_duff_volume_is_empty() {
-        let duff = MadeFor { file_system: VolumeKind::Duff, ..USUAL };
-        for (made_for, mib) in [(duff, 161), (MadeFor { sector_bytes: 4096, ..duff }, 561)] {
+        for (made_for, mib) in [(USUAL, 161), (MadeFor { sector_bytes: 4096, ..USUAL }, 561)] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
             make(image, 0, mib, &Contents::Installed, made_for, &Small).unwrap();

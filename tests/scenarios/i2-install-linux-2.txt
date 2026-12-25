@@ -1,4 +1,6 @@
-# Beside Linux, part 2 of 2: DuffOS starts without the medium, and after it Linux.
+# Beside Linux, part 2 of 2: DuffOS starts without the medium, from a volume with FAT32,
+# and after it Linux.
+option file-system fat32
 option media target
 option target-disk 1800 linux
 option target-disk 200 windows
@@ -9,6 +11,7 @@ wait-serial "Showing the choices: they are shown at every start" 60
 wait-serial " > Start DuffOS" 10
 key ret
 wait-serial "Starting DuffOS {n} (duffos manager root=" 20
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk {n}, partition 1)" 40
 line "reboot"

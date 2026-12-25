@@ -1,0 +1,28 @@
+# A system that was installed before there was DuffFS, part 2 of 2: the start after the
+# power went. The volume is looked through, as FAT32 needs it, all of it is there, and at
+# the end it is marked clean.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option keep-image
+option keep-firmware
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "[ WARN ] Root file system — it was not unmounted cleanly; checking it" 60
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; " 60
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; " 20
+wait-serial "[  OK  ] Started registry (/System/Registry: 2 branches, 2 values)" 60
+wait-serial "shell? /> " 120
+line "cat \"/Home/before the storm/note.txt\""
+wait-serial "shell| written before the power failed" 10
+wait-serial "shell? /> " 10
+line "reg"
+wait-serial "shell| apps/notes/title = kept" 10
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Apps/version.txt" "{n:new}"

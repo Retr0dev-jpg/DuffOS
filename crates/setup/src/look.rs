@@ -10,7 +10,7 @@ use duffos_fs::block::{BlockDevice, BlockError, LARGEST_SECTOR, Partition, SECTO
 use duffos_fs::gpt::{self, Gpt, GptError, GptPartition, Guid, Table};
 use duffos_fs::mbr::{self, MbrError, PartitionKind};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{FileSystem, FsError, VolumeKind};
+use duffos_fs::{FileSystem, FsError, VolumeKind, words};
 use duffos_lang::{Say, Speaker, say};
 use duffos_pack::{Sha256, Sum, versions};
 
@@ -522,7 +522,7 @@ fn look_at_root(partition: Partition<&mut dyn BlockDevice>, content: Content, vo
         Content::Duff => VolumeKind::Duff,
         Content::Encrypted => return view,
         _ => {
-            view.trouble = Some(FsError::Unsupported("not a FAT32 volume"));
+            view.trouble = Some(FsError::Unsupported(words::FORMAT_NOT_READ));
             return view;
         }
     };
