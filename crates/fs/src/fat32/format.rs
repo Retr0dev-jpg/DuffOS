@@ -237,6 +237,16 @@ fn usual_cluster_bytes(volume_bytes: u64) -> u32 {
     }
 }
 
+/// Whether [`format`] can make a volume of so many sectors, in units of 512 bytes, on a
+/// disk with sectors of `sector_bytes` bytes, and give it this name. Nobody needs to begin
+/// to find that out.
+pub fn can_format(sectors: u64, sector_bytes: u32, label: &str) -> Result<(), FormatError> {
+    if !label.is_empty() && name::volume_label(label).is_none() {
+        return Err(FormatError::BadLabel);
+    }
+    Layout::new(sector_bytes, sectors, None).map(|_| ())
+}
+
 /// Makes an empty FAT32 volume that takes the whole of `device`. What was on
 /// it is gone, although only the beginning of it is written over.
 ///
@@ -309,6 +319,18 @@ mod tests {
 
     fn layout(bytes: u64, sector_bytes: u32) -> Result<Layout, FormatError> {
         Layout::new(sector_bytes, bytes / 512, None)
+    }
+
+    #[test]
+    fn it_is_known_beforehand_what_can_be_made() {
+        let can = |mib: u64, sector_bytes, label| can_format(mib * 2048, sector_bytes, label);
+        assert_eq!(can(34, 512, "STICK"), Ok(()));
+        assert_eq!(can(32, 512, ""), Err(FormatError::TooSmall));
+        assert_eq!(can(258, 4096, "my stick"), Ok(()));
+        assert_eq!(can(256, 4096, ""), Err(FormatError::TooSmall));
+        assert_eq!(can(4 * 1024 * 1024, 512, ""), Err(FormatError::TooLarge));
+        assert_eq!(can(64, 512, "twelve chars"), Err(FormatError::BadLabel));
+        assert_eq!(can(64, 512, "citt\u{e0}"), Err(FormatError::BadLabel));
     }
 
     #[test]

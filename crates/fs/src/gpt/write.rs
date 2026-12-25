@@ -246,7 +246,32 @@ impl Table {
         if others.iter().any(|other| first <= other.last_lba && other.first_lba < end) {
             return Err(TableError::Overlap);
         }
-        let taken = others.iter().any(|other| other.unique_guid == partition.unique_guid);
+        // The numbers are in order, so the first one that is missing is the
+        // first that is free.
+        let index = (1..).zip(others).take_while(|&(number, other)| other.number == number).count();
+        self.put(index, partition)?;
+        let number = index as u32 + 1;
+        self.copy.partitions.insert(index, GptPartition { number, ..partition.clone() });
+        Ok(number)
+    }
+
+    /// Gives a partition another type, another identifier and another name: it has a new
+    /// volume. Its number and its place stay, and what others have noted about it in its
+    /// entry goes with the old volume.
+    pub fn renew(&mut self, number: u32, type_guid: Guid, unique_guid: Guid, name: &str) -> Result<(), TableError> {
+        let place = self.copy.partitions.iter().position(|partition| partition.number == number);
+        let place = place.ok_or(TableError::NoSuchPartition)?;
+        let renewed = GptPartition { type_guid, unique_guid, name: name.into(), ..self.copy.partitions[place].clone() };
+        self.put(number as usize - 1, &renewed)?;
+        self.copy.partitions[place] = renewed;
+        Ok(())
+    }
+
+    /// Writes the entry with this place in the table, if what is in it can be there.
+    fn put(&mut self, index: usize, partition: &GptPartition) -> Result<(), TableError> {
+        let units = units_in(self.copy.sector_bytes);
+        let mut others = self.copy.partitions.iter().filter(|other| other.number as usize != index + 1);
+        let taken = others.any(|other| other.unique_guid == partition.unique_guid);
         if partition.type_guid == Guid::UNUSED || partition.unique_guid == Guid::UNUSED || taken {
             return Err(TableError::BadGuid);
         }
@@ -255,21 +280,15 @@ impl Table {
             let place = name.get_mut(index * 2..index * 2 + 2).ok_or(TableError::NameTooLong)?;
             place.copy_from_slice(&unit.to_le_bytes());
         }
-
-        // The numbers are in order, so the first one that is missing is the
-        // first that is free.
-        let index = (1..).zip(others).take_while(|&(number, other)| other.number == number).count();
         let entry_size = self.entry_size();
         let entry = self.copy.entries.chunks_exact_mut(entry_size).nth(index).ok_or(TableError::Full)?;
         entry.fill(0);
         entry[field::TYPE_GUID..][..16].copy_from_slice(&partition.type_guid.0);
         entry[field::UNIQUE_GUID..][..16].copy_from_slice(&partition.unique_guid.0);
-        put_u64(entry, field::FIRST, first / units);
-        put_u64(entry, field::LAST, end / units - 1);
+        put_u64(entry, field::FIRST, partition.first_lba / units);
+        put_u64(entry, field::LAST, (partition.last_lba + 1) / units - 1);
         entry[field::NAME].copy_from_slice(&name);
-        let number = index as u32 + 1;
-        self.copy.partitions.insert(index, GptPartition { number, ..partition.clone() });
-        Ok(number)
+        Ok(())
     }
 
     /// Takes a partition out of the table. The others keep their numbers.
@@ -320,15 +339,8 @@ impl Table {
         if device.sector_count() / units != self.disk_sectors {
             return Err(BlockError::OutOfRange);
         }
-        let mut entries = self.copy.entries.clone();
-        entries.resize(entries.len().next_multiple_of(self.copy.header.len()), 0);
-        let last = self.disk_sectors - 1;
-        // Where the entries of a copy go, and where its header and the other
-        // one are.
-        let primary = (self.primary_entries, PRIMARY_HEADER, last);
-        let backup = (last - array_sectors(&self.copy), last, PRIMARY_HEADER);
-        let order = if self.backup_first { [backup, primary] } else { [primary, backup] };
-        for (entries_lba, this, other) in order {
+        let entries = self.whole_entries();
+        for (entries_lba, this, other) in self.copies() {
             device.write(entries_lba * units, &entries)?;
             device.write(this * units, &self.header(entries_lba, this, other))?;
             device.flush()?;
@@ -338,6 +350,39 @@ impl Table {
             device.flush()?;
         }
         Ok(())
+    }
+
+    /// Whether both copies are on the disk just as [`Self::write`] has written them. A disk
+    /// that has less room than it says takes everything and gives back something else.
+    pub fn is_on<D: BlockDevice>(&self, device: &mut D) -> Result<bool, BlockError> {
+        let units = units_in(self.copy.sector_bytes);
+        let mut has = |lba: u64, wanted: &[u8]| {
+            let mut found = vec![0; wanted.len()];
+            device.read(lba * units, &mut found).map(|()| found == wanted)
+        };
+        let entries = self.whole_entries();
+        for (entries_lba, this, other) in self.copies() {
+            if !has(entries_lba, &entries)? || !has(this, &self.header(entries_lba, this, other))? {
+                return Ok(false);
+            }
+        }
+        if self.new { has(0, &self.protective_sector()) } else { Ok(true) }
+    }
+
+    /// The entries as they are written: in whole sectors.
+    fn whole_entries(&self) -> Vec<u8> {
+        let mut entries = self.copy.entries.clone();
+        entries.resize(entries.len().next_multiple_of(self.copy.header.len()), 0);
+        entries
+    }
+
+    /// The two copies in the order they are written in: where the entries of each go, and
+    /// where its header and the other one are.
+    fn copies(&self) -> [(u64, u64, u64); 2] {
+        let last = self.disk_sectors - 1;
+        let primary = (self.primary_entries, PRIMARY_HEADER, last);
+        let backup = (last - array_sectors(&self.copy), last, PRIMARY_HEADER);
+        if self.backup_first { [backup, primary] } else { [primary, backup] }
     }
 
     fn entry_size(&self) -> usize {
@@ -491,6 +536,63 @@ mod tests {
             assert_eq!(backup.partitions, gpt.partitions);
             let older = crate::mbr::read(&mut Whole::new(disk).unwrap()).unwrap();
             assert_eq!(older[0].kind, PartitionKind::PROTECTIVE);
+        }
+    }
+
+    #[test]
+    fn a_table_that_is_not_on_the_disk_as_written_is_noticed() {
+        let mut disk = disk(16, 512);
+        let mut table = Table::new(&disk, DISK).unwrap();
+        table.add(&part(1, 2048, 4096)).unwrap();
+        assert_eq!(table.is_on(&mut disk), Ok(false));
+        table.write(&mut disk).unwrap();
+        assert_eq!(table.is_on(&mut disk), Ok(true));
+        let last = disk.sector_count() - 1;
+        // The first sector, the header and the entries of the first copy, those of the second.
+        for sector in [0, 1, 2, last, last - 32] {
+            let mut data = vec![0; 512];
+            disk.read(sector, &mut data).unwrap();
+            data[440] ^= 1;
+            disk.write(sector, &data).unwrap();
+            assert_eq!(table.is_on(&mut disk), Ok(false), "{sector}");
+            data[440] ^= 1;
+            disk.write(sector, &data).unwrap();
+        }
+        assert_eq!(table.is_on(&mut disk), Ok(true));
+    }
+
+    #[test]
+    fn a_partition_is_renewed_where_it_is() {
+        for sector_bytes in [512, 4096] {
+            let mut disk = disk(16, sector_bytes);
+            let mut table = Table::new(&disk, DISK).unwrap();
+            for partition in [part(1, 2048, 4096), part(2, 4096, 6144), part(3, 8192, 10240)] {
+                table.add(&partition).unwrap();
+            }
+            table.remove(1).unwrap();
+            table.write(&mut disk).unwrap();
+            // An attribute that somebody has set belongs to the volume that was there.
+            let mut table = Table::read(&mut disk).unwrap();
+            table.copy.entries[2 * MIN_ENTRY_SIZE + 48] = 4;
+            table.renew(3, Guid::DUFFOS_DATA, Guid([9; 16]), "Photos \u{e8}").unwrap();
+            table.write(&mut disk).unwrap();
+            let gpt = gpt::read(&mut disk).unwrap();
+            assert_eq!(names(&gpt), [(2, "Partition 2"), (3, "Photos \u{e8}")]);
+            let renewed = &gpt.partitions[1];
+            assert_eq!((renewed.first_lba, renewed.last_lba), (8192, 10239));
+            assert_eq!((renewed.type_guid, renewed.unique_guid), (Guid::DUFFOS_DATA, Guid([9; 16])));
+            assert_eq!(gpt.partitions, table.partitions());
+            assert_eq!(Table::read(&mut disk).unwrap().copy.entries[2 * MIN_ENTRY_SIZE + 48], 0);
+
+            // It can keep its own identifier, but not take that of another one.
+            let mut table = Table::read(&mut disk).unwrap();
+            let before = table.partitions().to_vec();
+            assert_eq!(table.renew(3, Guid::BASIC_DATA, Guid([2; 16]), "x"), Err(TableError::BadGuid));
+            assert_eq!(table.renew(3, Guid::BASIC_DATA, Guid::UNUSED, "x"), Err(TableError::BadGuid));
+            assert_eq!(table.renew(3, Guid::BASIC_DATA, Guid([7; 16]), &"x".repeat(37)), Err(TableError::NameTooLong));
+            assert_eq!(table.renew(1, Guid::BASIC_DATA, Guid([7; 16]), "x"), Err(TableError::NoSuchPartition));
+            assert_eq!(table.partitions(), before);
+            assert_eq!(table.renew(3, Guid::BASIC_DATA, Guid([9; 16]), &"x".repeat(36)), Ok(()));
         }
     }
 

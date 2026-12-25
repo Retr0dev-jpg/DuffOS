@@ -82,6 +82,24 @@ pub fn sectors_for(things: u64) -> u64 {
     blocks.max(LEAST_BLOCKS as u64).saturating_mul(BLOCK_SECTORS)
 }
 
+/// Whether [`format`] can make a volume of so many sectors, in units of 512 bytes, and give
+/// it this name. Nobody needs to begin to find that out.
+pub fn can_format(sectors: u64, label: &str) -> Result<(), FormatError> {
+    blocks_for(sectors, label).map(|_| ())
+}
+
+/// How many blocks a volume of so many sectors has, if there can be one with this name.
+fn blocks_for(sectors: u64, label: &str) -> Result<u32, FormatError> {
+    if !label.is_empty() && (validate(label).is_err() || label.len() > MAX_LABEL_BYTES) {
+        return Err(FormatError::BadLabel);
+    }
+    let blocks = sectors / BLOCK_SECTORS;
+    if blocks < LEAST_BLOCKS as u64 {
+        return Err(FormatError::TooSmall);
+    }
+    u32::try_from(blocks).map_err(|_| FormatError::TooLarge)
+}
+
 /// Makes an empty DuffFS volume that takes the whole of `device`, which has to
 /// begin at a multiple of 4096 bytes on its disk. What was on it is gone,
 /// although only a part of it is written over.
@@ -93,14 +111,7 @@ pub fn format<D: BlockDevice>(
     format: &Format<'_>,
     say: &mut dyn FnMut(u64, u64),
 ) -> Result<(), FormatError> {
-    if !format.label.is_empty() && (validate(format.label).is_err() || format.label.len() > MAX_LABEL_BYTES) {
-        return Err(FormatError::BadLabel);
-    }
-    let blocks = device.sector_count() / BLOCK_SECTORS;
-    if blocks < LEAST_BLOCKS as u64 {
-        return Err(FormatError::TooSmall);
-    }
-    let layout = Layout::new(u32::try_from(blocks).map_err(|_| FormatError::TooLarge)?);
+    let layout = Layout::new(blocks_for(device.sector_count(), format.label)?);
     let id = VolumeId(format.id);
     let made = seconds(format.made);
     let last = layout.blocks - 1;

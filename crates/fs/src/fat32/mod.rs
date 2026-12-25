@@ -66,7 +66,7 @@ mod table;
 
 pub use check::CheckReport;
 pub use dir::fit_in_a_folder;
-pub use format::{Format, FormatError, efi_partition_bytes, format};
+pub use format::{Format, FormatError, can_format, efi_partition_bytes, format};
 pub use repair::{Repair, WriteReport};
 pub use rescue::Rescue;
 pub use report::report_text;

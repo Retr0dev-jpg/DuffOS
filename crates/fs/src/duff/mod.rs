@@ -41,7 +41,7 @@ mod store;
 mod tests;
 
 pub use check::{DuffReport, Paths};
-pub use format::{Format, FormatError, format, sectors_for};
+pub use format::{Format, FormatError, can_format, format, sectors_for};
 pub use node::MAX_NAME_BYTES;
 
 use alloc::boxed::Box;

@@ -9,6 +9,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use duffos_lang::{Plain, Said, said};
+
 use crate::{FsError, VolumeKind};
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, is_sector_size, units_in};
 use crate::bytes::u16_at;
@@ -51,6 +53,16 @@ impl Content {
             self,
             Content::Fat16 | Content::ExFat | Content::Ntfs | Content::BitLocker | Content::Ext | Content::Luks
         )
+    }
+
+    /// What people call the format of such a volume, for a list with a heading that says so.
+    pub fn format_in_words(self) -> Said {
+        match self {
+            Content::Encrypted => said!("{format}, with a password", format = Plain(Content::Duff)),
+            Content::Unknown => said!("Unknown"),
+            Content::Empty => said!("None"),
+            known => Said::of(&Plain(known)),
+        }
     }
 }
 
