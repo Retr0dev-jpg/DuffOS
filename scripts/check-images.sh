@@ -1,13 +1,18 @@
 #!/bin/sh
 # Checks the images in build/ with readers that share no code with DuffOS or
 # with its build tool: the partition table, ISO 9660 and FAT code of Linux,
-# and "fsck.vfat".
+# "fsck.vfat", and for DuffFS, which Linux does not know, the program
+# "duff-read", whose author had read docs/DUFFFS.md and not the driver
+# (crates/fs/tests/duff_reader). The build tool leaves it in target/debug
+# when it makes an image or runs scenarios.
 #
 # Without an argument, the images as the build tool made them:
 #
 #     cargo xtask image && cargo xtask iso && sudo scripts/check-images.sh
 #
-# Their root file system has to hold what is in rootfs/ and the programs,
+# The root file system is DuffFS on the disk image, or FAT32 if it was made with
+# "--file-system fat32", and always FAT32 on the ISO image; the type of its
+# partition says which. It has to hold what is in rootfs/ and the programs,
 # each at the place the list of the programs names and byte for byte as it
 # was built, and what the build tool adds: for a new desktop the folder
 # /Home/Desktop with its seven shortcuts and the empty folder of the
@@ -25,8 +30,8 @@
 #
 # Needs Linux and root: the images are attached as loop devices and mounted,
 # read-only. Nothing is written to them. Without "fsck.vfat" (it is part of
-# the dosfstools) the images as the build tool made them are only mounted
-# and compared; a volume DuffOS wrote to cannot be checked at all.
+# the dosfstools) the FAT volumes as the build tool made them are only mounted
+# and compared; one that DuffOS wrote to cannot be checked at all.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -42,6 +47,11 @@ manager=target/x86_64-unknown-uefi/release/duffos-bootmgr.efi
 version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
 image=build/duffos.img
 iso=build/duffos.iso
+# What reads a DuffFS volume, and the types of the partitions for the two kinds
+# of a root file system.
+reader=target/debug/duff-read
+duff_type=D0FF0500-5C21-4D1F-8021-445546464F53
+fat_type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7
 # The folder of the programs, and where Cargo leaves what it builds there.
 apps=${DUFFOS_APPS:-../DuffOS Apps}
 built="$apps/target/x86_64-unknown-none/release"
@@ -51,6 +61,8 @@ built_float="$apps/target/x86_64-unknown-linux-musl/release"
 work=$(mktemp -d)
 # What a root file system has to hold; see "expected_volume".
 expected=$(mktemp -d)
+# Copies of what is on volumes that Linux cannot mount.
+copies=$(mktemp -d)
 # What has to be undone at the end, the last thing first: "mount:<folder>"
 # and "loop:<device>". (One image lies inside another, so the order counts.)
 undo=""
@@ -67,7 +79,7 @@ cleanup() {
     rm -f "$work"/*.expected "$work"/*.found 2>/dev/null || true
     rmdir "$work" 2>/dev/null || true
     # Copies only: nothing is ever mounted in there.
-    rm -rf "$expected"
+    rm -rf "$expected" "$copies"
 }
 trap cleanup EXIT
 
@@ -105,6 +117,26 @@ mount_as() {
     undo="mount:$work/$3 $undo"
 }
 
+# Leaves in "root" the folder with the files of the root file system called $4,
+# which has the partition type $3 and is the $2 sectors from sector $1 on of the
+# disk image: mounted by Linux, or copied by the reader of DuffFS. Either
+# checks it first.
+root_files() {
+    case "$3" in
+        "$duff_type")
+            [ -x "$reader" ] || fail "$reader is missing: \"cargo xtask image\" builds it"
+            root=$copies/$4
+            "$reader" "$image" "$1" "$2" "$root" || fail "duff-read found something wrong with $4"
+            ;;
+        "$fat_type")
+            attach "$image" "$1" "$2"
+            mount_as "$device" vfat "$4"
+            root=$work/$4
+            ;;
+        *) fail "partition 2 of $image is not one of DuffOS ($3)" ;;
+    esac
+}
+
 # Writes the shortcut called $1 into the folder of the desktop below
 # "$expected": the line that says what the file is, and the lines given
 # after the name.
@@ -131,7 +163,7 @@ expected_desktop() {
 }
 
 # Puts the files of the font into the folder "$expected", as they are on the
-# root file system that is mounted at $1. The build tool makes them from a
+# root file system whose files are in the folder $1. The build tool makes them from a
 # crate and leaves no copy anywhere, so there is nothing to hold them against
 # byte for byte. What is asked instead is that each is there, begins like a
 # font file of its height, and is as long as one with 318 characters in two
@@ -245,16 +277,19 @@ same_files() {
 
 if [ "$written" = yes ]; then
     [ -f "$image" ] || fail "$image is missing"
-    command -v fsck.vfat >/dev/null 2>&1 || fail "fsck.vfat is not installed, and it is the one that checks the volume"
     echo "== $image: root file system, as DuffOS left it"
     set -- $(partition "$image" 2)
     [ "$#" = 3 ] || fail "$image has no second partition"
-    attach "$image" "$1" "$2"
-    mount_as "$device" vfat written-root
-    # Linux reads every folder and every file to its end.
-    ls -lR "$work/written-root"
-    find "$work/written-root" -type f -exec cksum {} + > /dev/null
-    echo "check-images: fsck.vfat and Linux find nothing wrong with the volume DuffOS wrote to"
+    checker="duff-read"
+    if [ "$3" = "$fat_type" ]; then
+        command -v fsck.vfat >/dev/null 2>&1 || fail "fsck.vfat is not installed, and it is the one that checks the volume"
+        checker="fsck.vfat and Linux"
+    fi
+    root_files "$1" "$2" "$3" written-root
+    # Every folder and every file is read to its end.
+    ls -lR "$root"
+    find "$root" -type f -exec cksum {} + > /dev/null
+    echo "check-images: $checker found nothing wrong with the volume DuffOS wrote to"
     exit 0
 fi
 
@@ -271,19 +306,17 @@ attach "$image" "$1" "$2"
 esp=$device
 set -- $(partition "$image" 2)
 [ "$#" = 3 ] || fail "$image has no second partition"
-[ "$3" = EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 ] || fail "partition 2 of $image is not a basic data partition ($3)"
-attach "$image" "$1" "$2"
-data=$device
+data="$1 $2 $3"
 
 echo "== $image: boot volume"
 mount_as "$esp" vfat image-boot
 cmp "$kernel" "$work/image-boot/EFI/BOOT/BOOTX64.EFI" || fail "the kernel on the boot volume of $image is not $kernel"
 
 echo "== $image: root file system"
-mount_as "$data" vfat image-root
+root_files $data image-root
 expected_volume
-expected_fonts "$work/image-root"
-same_files "$expected" "$work/image-root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
+expected_fonts "$root"
+same_files "$expected" "$root" "rootfs/ with the programs, the font, the languages, the boot files and the new desktop"
 
 echo "== $iso: partition table"
 sfdisk -l "$iso"
@@ -315,7 +348,7 @@ echo "== $iso: live image"
 sfdisk -l "$live"
 set -- $(partition "$live" 1)
 [ "$#" = 3 ] || fail "the live image has no partition"
-[ "$3" = EBD0A0A2-B9E5-4433-87C0-68B6B72699C7 ] || fail "the partition of the live image is not a basic data partition ($3)"
+[ "$3" = "$fat_type" ] || fail "the partition of the live image is not a basic data partition ($3)"
 sfdisk -d "$live" | grep -q 'name="DuffOS"' || fail "the partition of the live image is not named DuffOS"
 attach "$live" "$1" "$2"
 mount_as "$device" vfat iso-root

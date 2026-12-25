@@ -346,6 +346,17 @@ pub fn build_stand_in(paths: &Paths) -> Result<PathBuf> {
     build_efi_program(paths, "duffos-stand-in", None)
 }
 
+/// Builds the program that reads DuffFS volumes and shares nothing with the driver (see
+/// `crates/fs/tests/duff_reader`). `scripts/check-images.sh` holds the images against what
+/// it says, and runs as root, where there may be no Cargo that could build it.
+pub fn build_duff_reader(paths: &Paths) -> Result<()> {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = Command::new(cargo);
+    command.current_dir(&paths.root);
+    command.args(["build", "--package", "duffos-duff-reader"]);
+    if command.status()?.success() { Ok(()) } else { Err("the build of the reader of DuffFS failed".into()) }
+}
+
 /// Builds the boot manager, which starts the kernel on a disk that DuffOS is
 /// installed on (see `bootmgr/`): the one of the same version as a kernel with these
 /// features.
@@ -402,6 +413,7 @@ pub fn make_image(paths: &Paths, features: Option<&str>, file_system: VolumeKind
         added: &image::Added::default(),
     };
     image::build_image(&boot_files.kernel, &contents, MadeFor { file_system, ..MadeFor::USUAL }, &image)?;
+    build_duff_reader(paths)?;
     println!("Disk image: {}", image.display());
     Ok(image)
 }

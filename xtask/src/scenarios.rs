@@ -82,6 +82,8 @@ impl Built {
             Ok(copy)
         };
         let boot_manager = build_boot_manager(None, "bootmgr.efi")?;
+        // Nothing here needs it, but whoever looks at a volume that a machine has left.
+        crate::build_duff_reader(paths)?;
         let mut next_boot_manager = None;
         let mut kernels: Vec<(String, PathBuf)> = Vec::new();
         let mut stand_in = None;
