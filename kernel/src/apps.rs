@@ -615,6 +615,15 @@ fn open_window_of(program: &Identity) -> Option<Arc<Window>> {
         .map(|running| running.window.clone())
 }
 
+/// Tells the program with the window `id`, which has one at most and was started once more
+/// by another program, what it was to open this time.
+pub fn ask_again(id: u32, argument: &str) {
+    let window = PROGRAMS.lock().iter().map(|running| &running.window).find(|window| window.id() == id).cloned();
+    if let Some(window) = window {
+        window.ask_again(argument);
+    }
+}
+
 /// What the program is to open is told as long as there are no accounts: it can be the name of a
 /// file, or a sentence with one in it, and everybody can read the log.
 fn log_started(name: &str, id: u32, argument: Option<&str>) {

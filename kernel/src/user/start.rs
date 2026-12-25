@@ -260,10 +260,14 @@ pub(super) fn start_image(
             Some(apps::open_backdrop(apps::Identity::new(path, &loaded.about)).map_err(StartError::Window)?)
         }
         Some(spec) if spec.only_unread && options.capture => None,
-        Some(spec) => Some(
-            apps::open_window(apps::Identity::new(path, &loaded.about), spec.size, spec.min_size, options.place)
-                .map_err(StartError::Window)?,
-        ),
+        Some(spec) => {
+            let program = apps::Identity::new(path, &loaded.about);
+            let window = apps::open_window(program, spec.size, spec.min_size, options.place);
+            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments)) {
+                apps::ask_again(*id, argument);
+            }
+            Some(window.map_err(StartError::Window)?)
+        }
         None => None,
     };
     let started = start_loaded(loaded, id, path, folder, options, window.clone());
