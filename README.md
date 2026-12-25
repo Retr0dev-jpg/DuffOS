@@ -6246,7 +6246,7 @@ How far each part could be run:
 See [TESTING.md](TESTING.md) for the test layers and the manual checklist.
 In short:
 
-* `cargo test`: 2422 tests of the hardware-independent crates, of the SDK and
+* `cargo test`: 3052 tests of the hardware-independent crates, of the SDK and
   of the build tool on the build machine (and 9 of the tool in `DuffOS Apps`),
   among them the FAT32 driver against an independent implementation, with power
   loss and disk failures at every single write (renaming included); the text
@@ -6329,13 +6329,13 @@ In short:
   of the system that change places, with the power cut at every write; which
   program goes when there is no more memory; which question of the system comes
   first, and what comes of an answer to one that is gone; and that the careful
-  way into the kernel goes nowhere by a register or by memory; and a page that
-  is read back from the PDF file it was printed into. The crates that were
-  written ahead, four of which still wait, have 709 tests more: the examples of
-  the standards for the ciphers, an installation whose power is cut at every
-  write beside other systems, and all of them fed with damaged data. (`cargo
-  test` counts 3164, because 33 of them, for the ciphers, run once more in the
-  form that the kernel would use.) Another 54 take long, or need a program that
+  way into the kernel goes nowhere by a register or by memory; a page that is
+  read back from the PDF file it was printed into; and an installation whose
+  power is cut at every write, beside other systems. The four crates that were
+  written ahead and still wait have 253 tests more: the examples of the
+  standards for the ciphers of a disk, and all of them fed with damaged data. (`cargo
+  test` counts 3338, because 33 of them, for the ciphers, run once more in the
+  form that the kernel would use.) Another 56 take long, or need a program that
   not everybody has, and are run by hand.
 * `cargo xtask test`: 528 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
