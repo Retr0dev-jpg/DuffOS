@@ -1,5 +1,6 @@
-# What the next start does concerns everybody who uses the computer, so a standard user is
-# refused in words, at the prompt and on the page of Settings. A plain restart is for
+# What the next start does concerns everybody who uses the computer. A standard user is refused in
+# words at the prompt, and the page of Settings has an administrator asked: with no nothing
+# changes, with yes it is so. At the prompt the way is "admin". A plain restart is for
 # everybody, as always.
 option features test-mirror,start-windows
 option users Anna:Quark-7-Zebra Bruno::standard
@@ -28,17 +29,52 @@ key tab
 key down
 wait-serial "; next usual, on safe, keyboard on Next" 10
 key ret
-wait-serial "dialog| Start: The next start cannot be asked for that: not allowed (" 20
+wait-serial "guard| administrator: Settings (Say what the next start of the computer does), Anna, field empty" 20
 wait-idle
 shot i3-next-standard
+sleep 1500
+key esc
+wait-serial "settings| no administrator has allowed it" 20
+wait-idle
+shot i3-next-standard-as-it-was
 key ret
-wait-serial "dialog| answer: OK" 10
+wait-serial "guard| administrator: Settings (Say what the next start of the computer does), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Say what the next start of the computer does)" 30
+wait-serial "[  OK  ] The next start was asked for safe mode (" 20
+wait-serial "; next safe, on safe, keyboard on Next" 10
+# The yes is for this window, so nobody is asked again.
+key up
+key ret
+wait-serial "[  OK  ] The next start is one like any other again (" 20
+wait-serial "; next usual, on usual, keyboard on Next" 10
 key alt-f4
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "guard| sign in: Bruno" 120
+reject-serial "This start is one in safe mode"
+wait-idle
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "admin && reboot safe"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] The next start was asked for safe mode (" 30
+wait-serial "[ INFO ] This start is one in safe mode" 120
+wait-serial "guard| sign in: Bruno" 120
 quit
-reject-serial "The next start was asked for"
 reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
