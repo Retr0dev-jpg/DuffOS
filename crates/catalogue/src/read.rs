@@ -373,6 +373,12 @@ impl Catalogue {
         self.programs.values()
     }
 
+    /// Leaves out the programs that this system has itself, as `is_own` says of an id: a
+    /// catalogue is for older systems too, which may have to fetch one of them.
+    pub fn leave_out(&mut self, is_own: impl Fn(&str) -> bool) {
+        self.programs.retain(|id, _| !is_own(id));
+    }
+
     /// The newest DuffOS, if it is newer than `version`, the one that runs.
     pub fn newer_system(&self, version: &str) -> Option<&SystemVersion> {
         self.system

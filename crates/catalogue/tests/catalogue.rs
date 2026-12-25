@@ -223,6 +223,19 @@ fn the_newest_system_is_only_new_to_an_older_one() {
     assert!(catalogue.newer_system("0.10.0").is_none());
 }
 
+#[test]
+fn a_system_leaves_out_what_it_has_itself() {
+    let mut catalogue = read(&example()).unwrap();
+    let before: Vec<String> = catalogue.programs().map(|program| program.id.clone()).collect();
+    assert!(before.len() > 1 && before.contains(&"words".into()), "{before:?}");
+    catalogue.leave_out(|id| id == "words");
+    assert!(catalogue.get("words").is_none());
+    assert_eq!(catalogue.programs().len(), before.len() - 1);
+    // The version of the system has it, and that is good enough for whoever needs it.
+    let installed = [("words".into(), "9.0.0".into())];
+    assert!(catalogue.updates(&installed).is_empty());
+}
+
 /// Each with the line that is wrong, and why.
 #[test]
 fn what_is_wrong_is_named_with_its_line() {

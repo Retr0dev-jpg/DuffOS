@@ -46,6 +46,8 @@ extern crate alloc;
 pub mod appearance;
 #[cfg(feature = "gui")]
 pub mod boot;
+#[cfg(feature = "catalogue")]
+pub mod catalogue;
 #[cfg(feature = "gui")]
 pub mod clipboard;
 pub mod cpu;

@@ -688,6 +688,7 @@ dependencies = [
  "duffos-abi",
  "duffos-audio",
  "duffos-boot",
+ "duffos-catalogue",
  "duffos-exe",
  "duffos-fetch",
  "duffos-fs",

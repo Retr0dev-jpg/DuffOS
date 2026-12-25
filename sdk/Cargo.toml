@@ -18,6 +18,9 @@ float = ["dep:libm"]
 web = ["dep:duffos-fetch", "dep:duffos-tls"]
 # For a program that installs others: checking who has signed a package.
 signatures = ["duffos-pack/signatures"]
+# For a program that fetches programs and versions of the system from the network: the
+# signed list of what there is.
+catalogue = ["web", "signatures", "dep:duffos-catalogue"]
 
 [dependencies]
 duffos-abi = { path = "../crates/abi" }
@@ -43,6 +46,8 @@ duffos-fetch = { path = "../crates/fetch", optional = true }
 # HTTPS: the way to the library `tls`, which has the encryption, and what goes over
 # it. The encryption itself is in the feature `engine`, which only the library has.
 duffos-tls = { path = "../crates/tls", default-features = false, optional = true }
+# What there is for DuffOS on the network, and what a program needs of it.
+duffos-catalogue = { path = "../crates/catalogue", optional = true }
 # What a value of the registry is and how it is written as text, the
 # programs the system knows and the kinds of files.
 duffos-registry = { path = "../crates/registry" }

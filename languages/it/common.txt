@@ -1048,3 +1048,44 @@
 "FAT32 has no place for the rights of a file" = "FAT32 non ha posto per i permessi di un file"
 "the rights of files count only on the disk DuffOS runs from" = "i permessi dei file valgono solo sul disco da cui è partito DuffOS"
 "the system looks after the rights of its own files" = "ai permessi dei propri file pensa il sistema"
+
+# --- What there is on the network: the catalogue of new versions and programs --------
+# Whole sentences.
+
+"There is no address yet from which new versions and programs can be fetched." = "Non c'è ancora un indirizzo da cui scaricare nuove versioni e programmi."
+"This DuffOS knows no maker of a catalogue yet, so it uses none." = "Questo DuffOS non conosce ancora nessun autore di un catalogo, quindi non ne usa."
+"The catalogue could not be fetched: {why}." = "Il catalogo non si è potuto scaricare: {why}."
+"{server} answered with something that is no catalogue. In a hotel, on a train or at school the network may want you to sign in first." = "{server} ha risposto con qualcosa che non è un catalogo. In albergo, in treno o a scuola la rete può chiedere prima di accedere."
+"The catalogue is too large and is not used." = "Il catalogo è troppo grande e non viene usato."
+"The catalogue is not from the maker of DuffOS and is not used." = "Il catalogo non è firmato dagli autori di DuffOS e non viene usato."
+"The catalogue is of {date}, and there was one of {seen} already. It is not used." = "Il catalogo è del {date}, e ce n'è già stato uno del {seen}. Non viene usato."
+"The catalogue is made for a later version of DuffOS." = "Il catalogo è fatto per una versione successiva di DuffOS."
+"The catalogue cannot be used. Line {line}: {why}." = "Il catalogo non si può usare. Riga {line}: {why}."
+
+# What is wrong with a line of it, behind a colon.
+"it does not begin like a catalogue" = "non comincia come un catalogo"
+"it has no date" = "non ha una data"
+"this is not a date like 2027-01-15 or 2027-01-15 14:30" = "questa non è una data come 2027-01-15 o 2027-01-15 14:30"
+"the system is not written as version, path, length, SHA-256" = "il sistema non è scritto come versione, percorso, lunghezza, SHA-256"
+"a file is not written as path, length, SHA-256" = "un file non è scritto come percorso, lunghezza, SHA-256"
+"the path of the file is too long, or empty" = "il percorso del file è troppo lungo, o vuoto"
+"the path of the file has a character that is not allowed there" = "il percorso del file ha un carattere che lì non è ammesso"
+"the path of the file is not one inside the folder of the catalogue" = "il percorso del file non resta dentro la cartella del catalogo"
+"the file does not end as it has to" = "il nome del file non finisce come deve"
+"the length of the file is not one a file can have" = "la lunghezza del file non è una che un file può avere"
+"the sum of the file is not a SHA-256 of 64 digits" = "la somma del file non è uno SHA-256 di 64 cifre"
+"the program has no name" = "il programma non ha un nome"
+"the program has no version" = "il programma non ha una versione"
+"the program has no file" = "il programma non ha un file"
+"two programs have the same id" = "due programmi hanno lo stesso id"
+"two programs have the same name" = "due programmi hanno lo stesso nome"
+"there are too many programs" = "ci sono troppi programmi"
+
+# Why a program in it cannot be installed: whole sentences.
+"{program} is not in the catalogue." = "{program} non è nel catalogo."
+"{program} needs at least version {version} of \"{needed}\". Version {installed} is installed, and the catalogue does not have that program." = "A {program} serve almeno la versione {version} di \"{needed}\". È installata la versione {installed}, e il catalogo non ha quel programma."
+"{program} needs \"{needed}\", which is not installed and not in the catalogue." = "A {program} serve \"{needed}\", che non è installato e non è nel catalogo."
+"{program} needs at least version {version} of \"{needed}\", and the catalogue only has version {has}." = "A {program} serve almeno la versione {version} di \"{needed}\", e il catalogo ha solo la versione {has}."
+"These programs need one another, so that none of them can be installed: {names}." = "Questi programmi hanno bisogno l'uno dell'altro, quindi nessuno si può installare: {names}."
+"{program} needs at least DuffOS {needs}, and this is DuffOS {runs}. Update DuffOS first." = "A {program} serve almeno DuffOS {needs}, e questo è DuffOS {runs}. Prima aggiorna DuffOS."
+"{program} needs at least DuffOS {needs}, which is not there yet. This is DuffOS {runs}." = "A {program} serve almeno DuffOS {needs}, che non c'è ancora. Questo è DuffOS {runs}."
