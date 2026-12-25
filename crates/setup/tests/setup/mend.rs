@@ -1,0 +1,318 @@
+//! Putting the start of a system in order from within: what is missing comes back from the
+//! system's own volume, what is there stays, and no power cut on the way costs a start that
+//! there was before.
+
+use duffos_boot::volume;
+use duffos_fs::block::Partition;
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode};
+use duffos_setup::{Entry, Mended, NoBootFiles, NotMended, Running, Way, mend_start, plan};
+
+use super::disk::{Contents, Lost, Recorder, each_cut};
+use super::repairs::{both, change, repair};
+use super::systems::*;
+use super::ways::others_are_untouched;
+
+/// The version before the one that is used.
+const BEFORE: &str = "0.6.0";
+const WAYS: [Lost; 6] = [Lost::Nothing, Lost::Everything, Lost::One(0), Lost::Last, Lost::Some(1), Lost::Some(2)];
+
+/// The volume of a system that keeps two versions.
+fn kept() -> Medium {
+    let mut medium = Medium::new(VERSION);
+    let mut add = |name: &str, contents: Vec<u8>| medium.files.insert(format!("/System/Versions/{BEFORE}/{name}"), contents);
+    add("kernel.efi", kernel(BEFORE));
+    add("bootmgr.efi", manager(BEFORE));
+    medium
+}
+
+/// Puts the start in order as Recovery does, on a disk that writes down what it is told.
+/// `root` is the number of the partition with the system.
+fn mend(disk: &mut Recorder, root: u32, medium: &mut Medium, firmware: &mut Firmware, signed_only: bool) -> Result<Mended, NotMended> {
+    let (efi, root) = (partition(&mut disk.contents, 1), partition(&mut disk.contents, root));
+    let running = Running { version: VERSION, root: root.unique_guid, kind: VolumeKind::Fat32, signed_only };
+    let device = Partition::new(disk, efi.first_lba, efi.sectors()).unwrap();
+    mend_start(device, &efi, 512, clock, medium, &running, Some(firmware))
+}
+
+fn mended(disk: &Contents, root: u32, firmware: &mut Firmware) -> (Contents, Mended) {
+    let mut disk = Recorder::new(disk.clone());
+    let done = mend(&mut disk, root, &mut kept(), firmware, false).unwrap_or_else(|why| panic!("{}", english(&why)));
+    (disk.contents, done)
+}
+
+/// A disk with nothing else on it, on which an update was there once: two versions can be
+/// started, and the boot manager lies in both of its places.
+fn alone() -> (Contents, Firmware) {
+    let empty = Contents::new(8 * GIB, 512);
+    let mut medium = Medium::new(VERSION);
+    let plan = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let mut firmware = Firmware::default();
+    let mut disk = installed(&empty, &plan, &mut medium, &mut firmware);
+    change(&mut disk, 1, |efi| {
+        volume::write_kernel(efi, BEFORE, &kernel(BEFORE)).unwrap();
+        // The record of an update from the one to the other.
+        let mut record = duffos_boot::record::Record::new(BEFORE, volume::read_record(efi).unwrap().root().unwrap()).unwrap();
+        assert!(record.try_version(VERSION));
+        record.next(false, &volume::kernels(efi).unwrap());
+        assert!(record.started_well(VERSION, false, Some(BEFORE)));
+        assert_eq!((record.current(), record.previous()), (Some(VERSION), Some(BEFORE)));
+        record.entry_made();
+        volume::write_record(efi, &record).unwrap();
+    });
+    (disk, firmware)
+}
+
+fn overwrite(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) {
+    volume.write(path, contents, WriteMode::Replace).unwrap();
+}
+
+#[test]
+fn whatever_is_missing_comes_back() {
+    let (disk, _, firmware) = both();
+    let own = volume::kernel_path(VERSION);
+    type Damage<'a> = (&'a str, Box<dyn Fn(&mut dyn FileSystem) + 'a>);
+    let damages: [Damage<'_>; 6] = [
+        ("DuffOS 0.7.0 has its kernel again.", Box::new(|efi| efi.remove(&own).unwrap())),
+        ("DuffOS 0.7.0 has its kernel again.", Box::new(|efi| overwrite(efi, &own, b"MZ something else"))),
+        ("The program that starts DuffOS was written again.", Box::new(|efi| efi.remove(volume::BOOT_MANAGER).unwrap())),
+        ("The program that starts DuffOS was written again.", Box::new(|efi| overwrite(efi, volume::BOOT_MANAGER, b"MZ?"))),
+        ("The boot record was made anew. DuffOS 0.7.0 is the version that is used from now on.", Box::new(|efi| overwrite(efi, volume::RECORD, &[b'?'; 512]))),
+        ("The boot record was made anew. DuffOS 0.7.0 is the version that is used from now on.", Box::new(|efi| {
+            for file in [own.as_str(), volume::BOOT_MANAGER, volume::RECORD, "/EFI/DUFFOS"] {
+                efi.remove(file).unwrap();
+            }
+        })),
+    ];
+    for (index, (words, damage)) in damages.iter().enumerate() {
+        let mut damaged = disk.clone();
+        change(&mut damaged, 1, damage);
+        // The firmware may have forgotten its entry as well.
+        let mut firmware = if index % 2 == 0 { firmware.clone() } else { Firmware::with_windows() };
+        let (after, done) = mended(&damaged, 5, &mut firmware);
+        assert!(!done.was_in_order() && all_english(&done.in_words()).contains(words), "{index}: {}", all_english(&done.in_words()));
+        assert!(matches!(done.entry, Entry::Made(_)), "{index}");
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{index}");
+        others_are_untouched(&damaged, &after, true);
+        // Windows still starts first if it is chosen, and there is one entry for each.
+        assert_eq!(firmware.entries().len(), 2);
+        // Nothing is left to do the next time.
+        let (_, again) = mended(&after, 5, &mut firmware);
+        assert!(again.was_in_order(), "{index}: {again:?}");
+        assert!(all_english(&again.in_words()).starts_with("The files that start DuffOS were in order.\n"));
+    }
+}
+
+#[test]
+fn what_is_in_order_stays_as_it_is() {
+    let (disk, mut firmware) = alone();
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert!(done.was_in_order() && done.beyond.is_empty());
+    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&after, 1));
+
+    // A boot manager that is that of the version before is as good as the newer one, and may
+    // be the only one that has started this computer yet.
+    let mut disk = disk;
+    change(&mut disk, 1, |efi| overwrite(efi, volume::WITHOUT_ENTRY, &manager(BEFORE)));
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert!(done.was_in_order());
+    assert_eq!(files_by_fatfs(&after, 1)["/efi/boot/bootx64.efi"], manager(BEFORE));
+    // One that nobody knows is damaged.
+    change(&mut disk, 1, |efi| overwrite(efi, volume::WITHOUT_ENTRY, &manager("0.0.9")));
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert!(done.manager);
+    assert_eq!(start(&after, None), Ok(VERSION.into()));
+}
+
+#[test]
+fn the_version_before_can_be_started_again_as_well() {
+    let (mut disk, mut firmware) = alone();
+    change(&mut disk, 1, |efi| {
+        efi.remove(&volume::kernel_path(BEFORE)).unwrap();
+        let mut record = volume::read_record(efi).unwrap();
+        record.set_wait(12);
+        volume::write_record(efi, &record).unwrap();
+    });
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert_eq!((done.kernels.as_slice(), done.record, done.manager), ([BEFORE.to_string()].as_slice(), false, false));
+    let files = files_by_fatfs(&after, 1);
+    assert_eq!(files["/efi/duffos/kernel-0.6.0.efi"], kernel(BEFORE));
+    change(&mut after.clone(), 1, |efi| {
+        let record = volume::read_record(efi).unwrap();
+        // What the record knows besides is as it was.
+        assert_eq!((record.current(), record.previous(), record.wait()), (Some(VERSION), Some(BEFORE), 12));
+    });
+
+    // Without its files it stays out of reach, and that is said. The one that is used does
+    // not suffer for it.
+    let mut medium = kept();
+    medium.files.remove("/System/Versions/0.6.0/kernel.efi");
+    let mut recorder = Recorder::new(disk);
+    let done = mend(&mut recorder, 2, &mut medium, &mut firmware, false).unwrap();
+    assert_eq!(done.beyond, [(BEFORE.into(), NoBootFiles::File("/System/Versions/0.6.0/kernel.efi".into(), FsError::NotFound))]);
+    assert!(all_english(&done.in_words()).contains("DuffOS 0.6.0 stays as it is, because its files are not whole on this disk: "));
+    assert_eq!(start(&recorder.contents, Some(&firmware)), Ok(VERSION.into()));
+}
+
+#[test]
+fn a_record_that_is_lost_knows_both_versions_again() {
+    let (mut disk, mut firmware) = alone();
+    change(&mut disk, 1, |efi| efi.remove(volume::RECORD).unwrap());
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert!(done.record);
+    change(&mut after.clone(), 1, |efi| {
+        let record = volume::read_record(efi).unwrap();
+        assert_eq!((record.current(), record.previous()), (Some(VERSION), Some(BEFORE)));
+        assert!(!record.is_entry_wanted());
+    });
+    assert_eq!(start(&after, None), Ok(VERSION.into()));
+}
+
+/// Where it cannot be done nothing is written, and somebody is told what to do.
+#[test]
+fn what_is_not_touched() {
+    let (disk, firmware) = alone();
+    let refused = |disk: &Contents, medium: &mut Medium, signed_only: bool| {
+        let mut recorder = Recorder::new(disk.clone());
+        let mut its_firmware = firmware.clone();
+        let why = mend(&mut recorder, 2, medium, &mut its_firmware, signed_only).unwrap_err();
+        assert_eq!(files_by_fatfs(disk, 1), files_by_fatfs(&recorder.contents, 1), "{why:?}");
+        assert_eq!(its_firmware.variables, firmware.variables, "{why:?}");
+        why
+    };
+    // A later version has made the record, and may have reasons this one knows nothing of.
+    let mut later = disk.clone();
+    change(&mut later, 1, |efi| {
+        let text = String::from_utf8(contents(efi, volume::RECORD).unwrap()).unwrap();
+        overwrite(efi, volume::RECORD, text.replacen("boot record 1", "boot record 2", 1).as_bytes());
+    });
+    assert_eq!(refused(&later, &mut kept(), false), NotMended::LaterRecord);
+
+    // The files of the version that is used are not on the volume, or not whole.
+    let mut damaged = disk.clone();
+    change(&mut damaged, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+    let mut medium = kept();
+    let path = format!("/System/Versions/{VERSION}/kernel.efi");
+    medium.files.insert(path.clone(), b"nothing that could start".to_vec());
+    let why = refused(&damaged, &mut medium, false);
+    assert_eq!(why, NotMended::NoFiles(NoBootFiles::NoProgram(path)));
+    assert!(english(&why).ends_with("Start the computer from the medium DuffOS was installed from, and choose Repair in Install DuffOS."));
+
+    // Nobody has signed them, and the firmware would refuse to start them.
+    assert_eq!(refused(&damaged, &mut kept(), true), NotMended::Signature(VERSION.into()));
+
+    // The partition itself cannot be read any more.
+    let first = partition(&mut damaged, 1).first_lba;
+    for lba in 0..64 {
+        damaged.put_sector(first + lba, &[0xEE; 512]);
+    }
+    let mut recorder = Recorder::new(damaged);
+    let why = mend(&mut recorder, 2, &mut kept(), &mut firmware.clone(), false).unwrap_err();
+    assert!(matches!(why, NotMended::Partition(_)), "{why:?}");
+    assert_eq!(recorder.writes(), 0);
+}
+
+/// The record is that of a system that was on this disk before, on a partition that is gone.
+#[test]
+fn a_record_for_another_volume_is_replaced() {
+    let (mut disk, mut firmware) = alone();
+    change(&mut disk, 1, |efi| {
+        let record = duffos_boot::record::Record::new("0.5.0", guid(0x77)).unwrap();
+        volume::write_record(efi, &record).unwrap();
+    });
+    let (after, done) = mended(&disk, 2, &mut firmware);
+    assert!(done.record);
+    assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+}
+
+#[test]
+fn the_power_goes_during_a_repair_of_the_start() {
+    let (disk, firmware) = alone();
+    let kernel_path = volume::kernel_path(VERSION);
+    type Damage<'a> = (bool, Box<dyn Fn(&mut dyn FileSystem) + 'a>);
+    let damages: [Damage<'_>; 3] = [
+        // What starts every day is whole, so it has to be so after every cut as well.
+        (true, Box::new(|efi| {
+            efi.remove(&volume::kernel_path(BEFORE)).unwrap();
+            // It still says whose it is. One that does not may be that of another system.
+            overwrite(efi, volume::WITHOUT_ENTRY, &manager("0.0.9"));
+        })),
+        (false, Box::new(|efi| {
+            overwrite(efi, volume::RECORD, &[b'?'; 512]);
+            efi.remove(volume::BOOT_MANAGER).unwrap();
+        })),
+        (false, Box::new(|efi| {
+            for file in [kernel_path.as_str(), &volume::kernel_path(BEFORE), volume::BOOT_MANAGER, volume::RECORD] {
+                efi.remove(file).unwrap();
+            }
+        })),
+    ];
+    for (index, (starts, damage)) in damages.iter().enumerate() {
+        let mut before = disk.clone();
+        change(&mut before, 1, damage);
+        let mut recorder = Recorder::new(before.clone());
+        mend(&mut recorder, 2, &mut kept(), &mut firmware.clone(), false).unwrap();
+        let (mut cuts, mut whole) = (0, 0);
+        each_cut(&before, &recorder.events, &WAYS, |event, lost, medium| {
+            let root = partition(&mut medium.clone(), 2);
+            assert_eq!(before.differences(&medium, root.first_lba, root.sectors()), [0u64; 0], "{index} {event} {lost:?}");
+            // The firmware still has its entry. What it leads to is whole or not there.
+            let started = start(&medium, Some(&firmware));
+            whole += usize::from(started.is_ok());
+            assert!(started.is_ok() || !starts, "{index} {event} {lost:?}: {started:?}");
+            // Whoever starts in some way does it once more, and then everything is there.
+            let mut firmware = firmware.clone();
+            let (after, _) = mended(&medium, 2, &mut firmware);
+            assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{index} {event} {lost:?}");
+            assert_eq!(start(&after, None), Ok(VERSION.into()), "{index} {event} {lost:?}");
+            // Without the record and without its kernel nobody knows of the version before.
+            let kept = files_by_fatfs(&after, 1).remove("/efi/duffos/kernel-0.6.0.efi");
+            assert_eq!(kept, (index < 2).then(|| kernel(BEFORE)), "{index} {event} {lost:?}");
+            cuts += 1;
+        });
+        assert!(cuts > 60 && whole > 0, "{index}: {whole} of {cuts}");
+    }
+}
+
+/// The repair on the partition that Windows starts from as well.
+#[test]
+fn the_power_goes_during_a_repair_beside_windows() {
+    let (mut disk, _, firmware) = both();
+    change(&mut disk, 1, |efi| {
+        efi.remove(volume::BOOT_MANAGER).unwrap();
+        efi.remove(volume::RECORD).unwrap();
+    });
+    let mut recorder = Recorder::new(disk.clone());
+    mend(&mut recorder, 5, &mut kept(), &mut firmware.clone(), false).unwrap();
+    each_cut(&disk, &recorder.events, &WAYS, |_, _, medium| {
+        others_are_untouched(&disk, &medium, true);
+        let mut firmware = firmware.clone();
+        let (after, _) = mended(&medium, 5, &mut firmware);
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
+    });
+}
+
+#[test]
+fn a_disk_that_does_not_do_what_it_is_told() {
+    let (mut disk, mut firmware) = alone();
+    change(&mut disk, 1, |efi| efi.remove(&volume::kernel_path(VERSION)).unwrap());
+    let mut recorder = Recorder::new(disk.clone());
+    mend(&mut recorder, 2, &mut kept(), &mut firmware.clone(), false).unwrap();
+    for write in 0..recorder.writes() {
+        let mut failing = Recorder::failing(disk.clone(), super::disk::Fails::FromThen(write));
+        assert!(mend(&mut failing, 2, &mut kept(), &mut firmware.clone(), false).is_err(), "{write}");
+        let (after, _) = mended(&failing.contents, 2, &mut firmware);
+        assert_eq!(start(&after, None), Ok(VERSION.into()), "{write}");
+    }
+}
+
+/// A repair from a medium finds nothing left to do after one from within.
+#[test]
+fn a_medium_finds_nothing_left_to_do() {
+    let (mut disk, _, mut firmware) = both();
+    change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+    let (after, _) = mended(&disk, 5, &mut firmware);
+    let plan = repair(&after, 5, None).unwrap();
+    let mut recorder = Recorder::new(after.clone());
+    install_on(&mut recorder, &plan, &mut duffos_setup::NoSource, &mut firmware).unwrap();
+    assert_eq!(files_by_fatfs(&after, 1), files_by_fatfs(&recorder.contents, 1));
+}

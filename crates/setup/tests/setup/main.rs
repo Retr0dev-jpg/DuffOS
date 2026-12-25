@@ -10,6 +10,8 @@ mod choices;
 mod cuts;
 mod disk;
 mod looks;
+mod mend;
+mod newer;
 mod odd;
 mod repairs;
 mod signed;

@@ -10,9 +10,10 @@ use core::fmt;
 use duffos_boot::entry::{self, EntryError, LoadOption, Variables};
 use duffos_boot::origin::HardDrive;
 use duffos_boot::record::Record;
-use duffos_boot::update::oldest_reader;
+use duffos_boot::update::{self, NoUpdate, oldest_reader};
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
+use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, TableError};
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, swap};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
@@ -79,6 +80,8 @@ pub struct Done {
     pub files: u64,
     /// What has become of the volume, if it was damaged.
     pub repaired: Option<Box<Repaired>>,
+    /// The newer version that the next start tries, if the repair has brought one.
+    pub brought: Option<String>,
     pub entry: Entry,
 }
 
@@ -168,6 +171,8 @@ pub enum Why {
     NoBootFiles(NoBootFiles),
     /// The boot files could not be written.
     Boot(BootError),
+    /// The newer version is on the disk, and the next start cannot be told to try it.
+    NotEntered(NoUpdate),
     /// There are no random numbers to make identifiers of.
     NoRandom,
     /// The person has stopped it ([`Tools::stop`]).
@@ -188,6 +193,9 @@ pub enum Left {
     /// The repair is not finished. Files of the system may be missing, but none
     /// of anybody else.
     HalfRepaired,
+    /// The system that was there is in order. Only the newer version is not there, or
+    /// nobody tries it.
+    NothingNewer,
 }
 
 impl Say for Why {
@@ -212,6 +220,7 @@ impl Say for Why {
             }
             Why::NoBootFiles(error) => say!(to, "The files that start DuffOS are missing: {error}.", error = error),
             Why::Boot(error) => say!(to, "The files that start DuffOS cannot be written: {error}.", error = error),
+            Why::NotEntered(why) => say!(to, "The next start cannot be told to try the newer version: {why}.", why = why),
             Why::NoRandom => say!(to, "The system gave no random numbers, which the new partitions need."),
             Why::Stopped => say!(to, "The installation was stopped."),
         }
@@ -230,6 +239,9 @@ impl Say for Left {
             }
             Left::HalfRepaired => {
                 say!(to, "The repair is not finished. Your files are still there. Start the repair again.")
+            }
+            Left::NothingNewer => {
+                say!(to, "The DuffOS that was on the disk is repaired and starts again. The newer version is not used.")
             }
         }
     }
@@ -347,6 +359,10 @@ impl Work<'_, '_> {
     fn run(&mut self, disk: &mut Disk<'_>) -> Result<Done, Why> {
         // Everything that can go wrong without a word on the disk comes first.
         let files = self.boot_files(disk)?;
+        let newer = match &self.plan.brings {
+            Some(version) => Some(BootFiles::read(self.source, version).map_err(Why::NoBootFiles)?),
+            None => None,
+        };
         let partitions = self.partitions(disk)?;
         let mut record = Record::new(&self.plan.version, partitions.root).ok_or(Why::Changed)?;
         record.set_wait(self.plan.wait());
@@ -381,8 +397,14 @@ impl Work<'_, '_> {
         // all there.
         disk.flush()?;
         self.write_table(disk, &partitions)?;
+        // The system that was there starts from here on, whatever becomes of the newer one.
+        let brought = newer.map(|newer| self.bring(disk, &newer).map(|()| newer.version().into())).transpose();
+        if let Ok(Some(_)) = &brought {
+            // The record says now what the next start tries.
+            record = self.record(disk)?;
+        }
         let entry = self.make_entry(disk, &partitions, record);
-        Ok(Done { files: copied, repaired: self.repaired.take(), entry })
+        Ok(Done { files: copied, repaired: self.repaired.take(), brought: brought?, entry })
     }
 
     fn say(&mut self, step: Step, done: u64, all: u64) {
@@ -575,6 +597,40 @@ impl Work<'_, '_> {
         Ok(files)
     }
 
+    /// Brings the newer version to the volume, as an update does, and has the next start
+    /// try it. Until that start was a good one, the version that is there is the one that
+    /// is used, and the computer goes back to it by itself.
+    fn bring(&mut self, disk: &mut Disk<'_>, newer: &BootFiles) -> Result<(), Why> {
+        self.left = Left::NothingNewer;
+        let run = self.plan.root.run();
+        let mut root = self.open(InOrder(Partition::new(&mut *disk, run.first, run.sectors)?), true)?;
+        let result = source::bring(self.source, newer.version(), &mut *root, self.tools.say);
+        let closed = root.unmount().map_err(|error| Why::To("/".into(), error));
+        drop(root);
+        result?;
+        closed?;
+
+        self.say(Step::Boot, 0, 0);
+        let mut volume = self.open_efi(disk)?;
+        let entered = update::enter(&mut volume, &self.plan.version, newer.version(), &newer.kernel);
+        let closed = volume.unmount().map_err(|error| Why::Boot(BootError::File(error)));
+        entered.map_err(Why::NotEntered)?;
+        closed
+    }
+
+    /// The EFI partition, which has the files of DuffOS by now.
+    fn open_efi<'d, 'b>(&mut self, disk: &'d mut Disk<'b>) -> Result<Fat32<InOrder<Partition<&'d mut Disk<'b>>>>, Why> {
+        let run = self.plan.efi.run();
+        let partition = InOrder(Partition::new(disk, run.first, run.sectors)?);
+        open_fat32(partition, self.tools.volumes.clock(), false).map_err(|error| Why::Boot(BootError::File(error)))
+    }
+
+    /// The boot record that is there.
+    fn record(&mut self, disk: &mut Disk<'_>) -> Result<Record, Why> {
+        let record = volume::read_record(&mut self.open_efi(disk)?);
+        record.map_err(|why| Why::NotEntered(NoUpdate::Record(why)))
+    }
+
     /// Makes a new EFI partition and fills it, before the partition table knows
     /// it, or one anew that nobody can use as it is.
     fn make_efi(&mut self, disk: &mut Disk<'_>, run: Run, files: &BootFiles, record: &Record) -> Result<(), Why> {
@@ -652,10 +708,7 @@ impl Work<'_, '_> {
         // If the record goes on asking for an entry, the boot manager finds this
         // one and is content.
         record.entry_made();
-        let run = self.plan.efi.run();
-        if let Ok(partition) = Partition::new(&mut *disk, run.first, run.sectors)
-            && let Ok(mut volume) = open_fat32(InOrder(partition), self.tools.volumes.clock(), false)
-        {
+        if let Ok(mut volume) = self.open_efi(disk) {
             let _ = volume::write_record(&mut volume, &record);
             let _ = volume.unmount();
         }
@@ -664,7 +717,7 @@ impl Work<'_, '_> {
 }
 
 /// So that whoever has the variables behind a pointer can use them.
-struct Firmware<'a>(&'a mut dyn Variables);
+pub(crate) struct Firmware<'a>(pub &'a mut dyn Variables);
 
 impl Variables for Firmware<'_> {
     fn read(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {

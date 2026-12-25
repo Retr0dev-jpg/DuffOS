@@ -6,6 +6,7 @@
 //! * [`plan`](plan()): what would be done, in words, and why something cannot be.
 //!   Nothing is written.
 //! * [`install`](install()): does exactly that, if the disk is still as it was.
+//! * [`mend_start`]: puts the files in order that start the system that runs.
 //!
 //! There is no window here and no system call. A disk is a
 //! [`BlockDevice`](duffos_fs::block::BlockDevice), the firmware a
@@ -40,6 +41,7 @@ mod efi;
 mod ids;
 mod install;
 mod look;
+mod mend;
 mod picture;
 mod plan;
 mod refused;
@@ -55,6 +57,7 @@ pub use efi::{BootError, BootFiles, EfiView, NoBootFiles, OwnFiles, Unusable, Wi
 pub use ids::new_guid;
 pub use install::{Done, Entry, Failed, Left, Step, Tools, Why, install};
 pub use look::{Closed, DiskView, Division, Kind, Part, ROOT_NAME, RootView, System, look};
+pub use mend::{Mended, NotMended, Running, mend_start};
 pub use picture::{Owner, Room, Stripe, widths, with_gaps};
 pub use plan::{Obstacle, Plan, Way, Wish, least_beside, plan};
 pub use refused::Refused;

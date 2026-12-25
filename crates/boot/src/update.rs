@@ -54,6 +54,8 @@ pub enum NoUpdate {
     Room { needs: u64, free: u64 },
     /// The kernel could not be written.
     Kernel(ProgramError),
+    /// There is no version before that could be started, or not the one that was meant.
+    NoneBefore,
     /// The firmware asks for signatures, and this program does not have that of whoever
     /// has signed the kernel that runs.
     Signature,

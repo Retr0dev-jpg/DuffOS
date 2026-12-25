@@ -149,6 +149,21 @@ fn a_duffos_that_is_there_can_be_repaired() {
     assert_eq!(version_on(&look_at(&after), 5).as_deref(), Some(VERSION));
     assert_eq!((version_on(&look_at(&after), 1), version_on(&look_at(&after), 9)), (None, None));
 
+    // A newer system can come to it, and that is said behind the plain repair and not
+    // chosen for anybody.
+    let of = |version: &str| Ways::of(&look_at(&after), &wish(Way::Erase), Ok(&Medium::new(version).load(false)), &fat());
+    let mut newer = of("0.8.0");
+    assert_eq!(possible(&newer), [What::Erase, What::Repair(5), What::Bring(5)]);
+    let versions: Vec<_> = newer.choices().iter().map(|choice| choice.version.as_deref()).collect();
+    assert_eq!(versions, [Some("0.8.0"), None, Some(VERSION), Some("0.8.0")]);
+    assert_eq!((newer.way(), newer.repairs()), (None, 1));
+    assert!(newer.step(false));
+    assert_eq!(newer.way(), Some(Way::Bring(5)));
+    assert!(newer.step(false));
+    assert_eq!(newer.way(), Some(Way::Repair(5)));
+    // An older one has nothing to bring.
+    assert_eq!(possible(&of("0.6.0")), [What::Erase, What::Repair(5)]);
+
     // Without a system to copy a disk that has all it takes can be repaired, and
     // nothing else can be done.
     let gone = survey(&mut NoSource, VERSION, false).unwrap_err();

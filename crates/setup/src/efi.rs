@@ -202,11 +202,11 @@ pub(crate) fn is_file(volume: &mut dyn FileSystem, path: &str) -> Result<bool, F
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BootFiles {
     version: String,
-    kernel: Vec<u8>,
-    manager: Vec<u8>,
+    pub(crate) kernel: Vec<u8>,
+    pub(crate) manager: Vec<u8>,
     /// The certificate of whoever has signed them for Secure Boot. It goes beside them for
     /// the setup of the firmware, which nothing else here can show it to.
-    certificate: Option<Vec<u8>>,
+    pub(crate) certificate: Option<Vec<u8>>,
 }
 
 /// Why the boot files of a version were not read. All have the path of the file.

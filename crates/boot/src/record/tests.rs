@@ -616,9 +616,23 @@ fn asked_for_before() {
     record.ask_once(Some(Once::Previous));
     assert_eq!(record.next(false, &kernels), asked);
     // Safe mode of a version that cannot be started.
+    for once in [Once::Safe, Once::Recovery] {
+        let mut record = daily();
+        record.ask_once(Some(once));
+        assert_eq!(record.next(false, &kernels[..0]), asked);
+    }
+}
+
+/// Recovery is there for a version that cannot be started, so it comes with another one.
+#[test]
+fn recovery_does_not_need_the_version_that_is_used() {
     let mut record = daily();
-    record.ask_once(Some(Once::Safe));
-    assert_eq!(record.next(false, &kernels[..0]), asked);
+    record.ask_once(Some(Once::Recovery));
+    let start = started(record.next(false, &kernels(&["0.6.0", "0.8.0"])));
+    assert_eq!(start, Start { version: "0.6.0".into(), options: Options { safe: true, recovery: true, ..plain() } });
+    // Only that start: the record says what it has said, and the next one asks again.
+    assert_eq!(record, daily());
+    assert!(matches!(record.next(false, &kernels(&["0.6.0"])), Next::Ask { why: AskWhy::CannotStart(_), .. }));
 }
 
 #[test]
@@ -750,6 +764,22 @@ fn a_lost_record_is_made_again() {
     assert!(matches!(record.next(false, &[]), Next::Ask { why: AskWhy::NoRecord, .. }));
     assert_eq!(record.choose(&Choice::Normal, &[]), None);
     assert_eq!(record, Record::lost());
+}
+
+#[test]
+fn a_record_made_anew_by_the_system_that_runs() {
+    // It is that system that is used, and not the latest one: this one works.
+    let all = kernels(&["0.6.0", "0.10.0", "0.9.0"]);
+    let record = Record::made_anew("0.9.0", ROOT, &all).unwrap();
+    assert_eq!((record.current(), record.version_before(&all)), (Some("0.9.0"), Some("0.10.0")));
+    assert_eq!((record.root(), record.wait(), record.once()), (Some(ROOT), WAIT_BESIDE_OTHERS, None));
+    // Alone it has none before it, and one without its own kernel counts all the same: the
+    // kernel is written as well.
+    assert_eq!(Record::made_anew("0.9.0", ROOT, &kernels(&["0.9.0"])).unwrap().version_before(&all), None);
+    assert_eq!(Record::made_anew("0.9.0", ROOT, &[]).unwrap().current(), Some("0.9.0"));
+    assert_eq!(Record::made_anew("../x", ROOT, &all), None);
+    // It is one that can be read again.
+    assert_eq!(Record::parse(&record.bytes()), Ok(record));
 }
 
 #[test]

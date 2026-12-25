@@ -37,8 +37,18 @@ pub enum Way {
     /// It gets this piece of the free room. Every partition stays.
     Beside(Run),
     /// The DuffOS on the partition with this number is put in order. What
-    /// people have on it stays.
+    /// people have on it stays, and it stays the version that it is.
     Repair(u32),
+    /// The same, and after that the next start tries the newer version of the system
+    /// that this one is installed from, like any other update.
+    Bring(u32),
+}
+
+impl Way {
+    /// Whether this is about a DuffOS that is there already.
+    pub fn is_repair(self) -> bool {
+        matches!(self, Way::Repair(_) | Way::Bring(_))
+    }
 }
 
 /// What a person wants, and what the plan has to know of the computer.
@@ -109,6 +119,8 @@ pub enum Obstacle {
     Later { there: String, here: String },
     /// There is no EFI partition for the boot files and no room for one.
     NoEfi,
+    /// The version that could be brought is not a later one, or a plain repair brings it.
+    NothingNewer,
 }
 
 impl Say for Obstacle {
@@ -191,6 +203,7 @@ impl Say for Obstacle {
             Obstacle::NoEfi => {
                 say!(to, "There is no EFI partition that the boot files can go to, and no room for a new one.")
             }
+            Obstacle::NothingNewer => say!(to, "This medium has no newer version of DuffOS."),
         }
     }
 }
@@ -248,6 +261,12 @@ pub struct Plan {
     pub(crate) root: Place,
     pub(crate) swap: Option<Run>,
     pub(crate) mend: Option<Mend>,
+    /// The newer version that the next start tries, once the one that is there is in order.
+    pub(crate) brings: Option<String>,
+    /// The version of the system this one is repaired with, if it is another one.
+    offered: Option<String>,
+    /// The version that is there, if it is replaced by another one.
+    replaced: Option<String>,
     /// Sectors at the end that the file system of the volume cannot use.
     unused: u64,
     /// Why the EFI partition that is there is not used, or not as it is.
@@ -349,7 +368,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
     if view.closed == Some(Closed::Spread) {
         return Err(Obstacle::Closed(Closed::Spread));
     }
-    if let Way::Repair(number) = wish.way {
+    if let Way::Repair(number) | Way::Bring(number) = wish.way {
         return repair(view, wish, number, load, volumes, &is_in_use);
     }
     let load = load.ok_or(Obstacle::NothingToInstall)?;
@@ -386,6 +405,9 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         root: Place::New(Run { first: 0, sectors: 0 }),
         swap: None,
         mend: None,
+        brings: None,
+        offered: None,
+        replaced: None,
         unused: 0,
         new_efi: None,
         opens_efi: false,
@@ -557,7 +579,7 @@ impl Plan {
         if self.adds_partitions() || self.restores_table() {
             writes.extend(self.view.table_writes());
         }
-        if self.mend != Some(Mend::BootOnly) {
+        if self.mend != Some(Mend::BootOnly) || self.brings.is_some() {
             writes.push(self.root.run());
         }
         writes.extend(self.swap);
@@ -574,15 +596,25 @@ impl Plan {
         self.view.can_restore && self.mend.is_some()
     }
 
-    /// Whether the volume is known to be damaged, and is repaired.
+    /// Whether the volume is known to be damaged, and is repaired. To bring a newer version it
+    /// is opened in any case.
     fn mends_damage(&self) -> bool {
-        self.mend.is_some_and(|mend| mend != Mend::BootOnly)
-            && self.view.roots().any(|(number, _, root)| self.way == Way::Repair(number) && root.is_damaged)
+        let opened = match self.way {
+            Way::Bring(number) => Some(number),
+            Way::Repair(number) if self.mend != Some(Mend::BootOnly) => Some(number),
+            _ => None,
+        };
+        self.view.roots().any(|(number, _, root)| opened == Some(number) && root.is_damaged)
     }
 
     /// The version that is on the disk afterwards.
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The newer version that is there as well then, and that the next start tries.
+    pub fn brings(&self) -> Option<&str> {
+        self.brings.as_deref()
     }
 
     pub fn way(&self) -> Way {
@@ -609,23 +641,13 @@ impl Plan {
                 words.push(said!("DuffOS goes into the free room of {size}.", size = Size::of(run)));
                 words.push(said!("Every partition that is on the disk stays as it is, with all its files."));
             }
-            Way::Repair(_) => words.push(match self.mend {
-                Some(Mend::Compare) => said!(
-                    "The files of DuffOS {version} are compared with those of this system, and the ones that are damaged are replaced.",
-                    version = Plain(&self.version)
-                ),
-                Some(Mend::Replace) => said!(
-                    "The files of the DuffOS that is there are replaced by those of version {version}.",
-                    version = Plain(&self.version)
-                ),
-                _ => said!("DuffOS {version} gets the files again that start it.", version = Plain(&self.version)),
-            }),
+            Way::Repair(_) | Way::Bring(_) => self.say_repair(&mut words),
         }
         if self.mends_damage() {
             words.push(said!(
                 "The volume of this DuffOS is damaged, and it is repaired first. Your files, your programs and your settings stay as far as the damage has left them."
             ));
-        } else if matches!(self.way, Way::Repair(_)) {
+        } else if self.way.is_repair() {
             words.push(said!("Your files, your programs and your settings stay."));
         }
         if self.restores_table() {
@@ -657,7 +679,7 @@ impl Plan {
                 most = Size(most_sectors(self.kind) * 512)
             ));
         }
-        if !matches!(self.way, Way::Repair(_)) {
+        if !self.way.is_repair() {
             words.push(if self.along {
                 said!("Your files, your programs and your settings are taken along.")
             } else {
@@ -690,6 +712,48 @@ impl Plan {
             ));
         }
         words
+    }
+
+    /// Which version is there, which one this system has, and what the repair does about
+    /// it: somebody who has started from a newer medium expects to have that version
+    /// afterwards.
+    fn say_repair(&self, words: &mut Vec<Said>) {
+        let version = Plain(&self.version);
+        words.push(match (self.mend, &self.replaced) {
+            (Some(Mend::Compare), _) => said!(
+                "The files of DuffOS {version} are compared with those of this system, and the ones that are damaged are replaced.",
+                version = version
+            ),
+            (Some(Mend::Replace), Some(there)) => said!(
+                "DuffOS {there} is on the disk and lacks files. They are replaced by those of version {version}, which this medium has.",
+                there = Plain(there),
+                version = version
+            ),
+            (Some(Mend::Replace), None) => said!(
+                "The files of the DuffOS that is there are replaced by those of version {version}.",
+                version = version
+            ),
+            _ => said!("DuffOS {version} gets the files again that start it.", version = version),
+        });
+        match (&self.brings, &self.offered) {
+            (Some(newer), _) => {
+                words.push(said!(
+                    "After that DuffOS {version} comes to the disk as well, and the next start tries it. If it does not get to the desktop, the computer goes back to the one that is there by itself.",
+                    version = Plain(newer)
+                ));
+            }
+            (None, Some(offered)) if compare_versions(offered, &self.version).is_gt() => words.push(said!(
+                "It stays version {version}. This medium has {newer}: to have that one, go back and choose the repair that brings it.",
+                version = version,
+                newer = Plain(offered)
+            )),
+            (None, Some(offered)) => words.push(said!(
+                "It stays version {version}. This medium has {older}, which is older.",
+                version = version,
+                older = Plain(offered)
+            )),
+            (None, None) => {}
+        }
     }
 
     /// What Secure Boot means for the system that is installed. Nothing where the
@@ -791,11 +855,17 @@ fn repair(
     let kind = root.kind.ok_or(Obstacle::Encrypted)?;
     let root_type = volumes.partition_type(kind).ok_or(Obstacle::NoSuchVolume)?;
     let (mend, version) = how_to_mend(root, load)?;
+    let brings = match (wish.way, load) {
+        (Way::Bring(_), Some(load)) if mend == Mend::BootOnly && compare_versions(&load.version, &version).is_gt() => {
+            Some(load.version.clone())
+        }
+        (Way::Bring(_), _) => return Err(Obstacle::NothingNewer),
+        _ => None,
+    };
 
     let mut plan = Plan {
         view: view.clone(),
         way: wish.way,
-        version,
         along: false,
         kind,
         root_type,
@@ -803,6 +873,10 @@ fn repair(
         root: Place::Part(number, part.run),
         swap: None,
         mend: Some(mend),
+        brings,
+        offered: load.map(|load| load.version.clone()).filter(|offered| !offered.eq_ignore_ascii_case(&version)),
+        replaced: root.version.clone().filter(|_| mend == Mend::Replace),
+        version,
         unused: 0,
         new_efi: None,
         opens_efi: false,

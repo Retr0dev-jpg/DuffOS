@@ -222,6 +222,16 @@ impl Record {
         }
     }
 
+    /// A record made by the system that runs, where there was none that could be used:
+    /// this version is used, and the latest of the others whose kernel is there, among
+    /// `kernels`, is the one before. It is what somebody would choose from the list that
+    /// is shown without a record ([`Self::lost`]). `None` if `version` is not one.
+    pub fn made_anew(version: &str, root: Guid, kernels: &[String]) -> Option<Self> {
+        let mut record = Self { wait: WAIT_BESIDE_OTHERS, ..Self::new(version, root)? };
+        record.previous = record.startable(kernels).into_iter().find(|other| !is_same(other, version)).map(String::from);
+        Some(record)
+    }
+
     // --- What it says ------------------------------------------------------
 
     /// The version that is used.
@@ -359,7 +369,9 @@ impl Record {
         let current_starts = self.current.as_deref().is_some_and(|current| self.can_start(current, kernels));
         match self.once? {
             Once::Safe if current_starts => Some(Choice::Safe),
-            Once::Recovery if current_starts => Some(Choice::Recovery),
+            // The version that is used may be the very thing that is broken. Any other one
+            // can put it in order.
+            Once::Recovery if self.current.is_some() && self.usual(kernels).is_some() => Some(Choice::Recovery),
             // The check goes with any start, see `choose`.
             Once::Check if current_starts => Some(Choice::Normal),
             Once::Previous => self.version_before(kernels).map(|before| match self.normal(kernels) {
@@ -591,6 +603,11 @@ impl Record {
     /// [`LONGEST_WAIT`]; with 0 they are shown only when somebody asks.
     pub fn set_wait(&mut self, seconds: u8) {
         self.wait = seconds.min(LONGEST_WAIT);
+    }
+
+    /// The system is on another partition than the record says.
+    pub fn set_root(&mut self, root: Guid) {
+        self.root = Some(root);
     }
 
     /// The entry in the firmware has been made.

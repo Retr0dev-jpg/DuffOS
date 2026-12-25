@@ -44,7 +44,9 @@ pub enum What {
     Beside,
     /// The DuffOS on the partition with this number.
     Repair(u32),
-    /// The same on a disk that has none.
+    /// The same, and the newer version of the system that runs is brought to it.
+    Bring(u32),
+    /// A repair on a disk that has no DuffOS.
     RepairNothing,
 }
 
@@ -53,6 +55,8 @@ pub struct Choice {
     pub what: What,
     /// Why it cannot be made. `None` if it can.
     pub refused: Option<Reason>,
+    /// The version of DuffOS that is on the disk afterwards, or that the next start tries.
+    pub version: Option<String>,
 }
 
 /// The choices there are for one disk, and what is chosen among them.
@@ -76,7 +80,7 @@ pub fn planned(
     let load = match (load, wish.way) {
         (Ok(load), _) => Some(load),
         // A repair can do without, if the disk has all it takes.
-        (Err(_), Way::Repair(_)) => None,
+        (Err(_), Way::Repair(_) | Way::Bring(_)) => None,
         (Err(why), _) => return Err(Reason::NoLoad(why.clone())),
     };
     plan(view, wish, load, volumes).map_err(Reason::Obstacle)
@@ -89,10 +93,13 @@ impl Ways {
     /// What takes nothing from anybody is chosen already. Whoever wants a disk erased
     /// with something on it says so.
     pub fn of(view: &DiskView, wish: &Wish<'_>, load: Result<&Load, &NoLoad>, volumes: &dyn Volumes) -> Self {
-        let refused = |way| match planned(view, &Wish { way, ..*wish }, load, volumes).err()? {
+        let choice = |what, way| match planned(view, &Wish { way, ..*wish }, load, volumes) {
+            Ok(plan) => Choice { what, refused: None, version: Some(plan.brings().unwrap_or(plan.version()).into()) },
             // That it has to be erased for this sounds as if there were something on it.
-            Reason::Obstacle(Obstacle::Closed(Closed::Undivided)) if view.losses().is_none() => Some(Reason::Empty),
-            why => Some(why),
+            Err(Reason::Obstacle(Obstacle::Closed(Closed::Undivided))) if view.losses().is_none() => {
+                Choice { what, refused: Some(Reason::Empty), version: None }
+            }
+            Err(why) => Choice { what, refused: Some(why), version: None },
         };
         let mut rooms = Vec::new();
         if let Ok(load) = load {
@@ -103,26 +110,28 @@ impl Ways {
         // Where there is no such piece, the plan for any other says why.
         let beside = rooms.first().map_or(Run { first: MIB, sectors: 0 }, |room| room.run());
 
-        let (erase, beside) = (refused(Way::Erase), refused(Way::Beside(beside)));
-        let chosen = if beside.is_none() {
+        let (erase, beside) = (choice(What::Erase, Way::Erase), choice(What::Beside, Way::Beside(beside)));
+        let chosen = if beside.refused.is_none() {
             Some(1)
-        } else if erase.is_none() && view.losses().is_none() {
+        } else if erase.refused.is_none() && view.losses().is_none() {
             Some(0)
         } else {
             None
         };
-        let mut choices =
-            Vec::from([Choice { what: What::Erase, refused: erase }, Choice { what: What::Beside, refused: beside }]);
+        let mut choices = Vec::from([erase, beside]);
         for part in view.parts.iter().filter(|part| matches!(part.kind, Kind::DuffOs(_))) {
-            choices.push(Choice { what: What::Repair(part.number), refused: refused(Way::Repair(part.number)) });
+            choices.push(choice(What::Repair(part.number), Way::Repair(part.number)));
+            // Where there is nothing newer, or it cannot be brought, nobody has to read why.
+            choices.extend(Some(choice(What::Bring(part.number), Way::Bring(part.number))).filter(|bring| bring.refused.is_none()));
         }
         if choices.len() == 2 {
-            choices.push(Choice { what: What::RepairNothing, refused: Some(Reason::NoDuffOs) });
+            choices.push(Choice { what: What::RepairNothing, refused: Some(Reason::NoDuffOs), version: None });
         }
         Self { choices, chosen, rooms, room: 0 }
     }
 
-    /// Erasing, going beside what is there, and repairs, in this order.
+    /// Erasing, going beside what is there, and repairs, in this order. Behind the repair
+    /// of a system that can get a newer version stands the one that brings it.
     pub fn choices(&self) -> &[Choice] {
         &self.choices
     }
@@ -143,6 +152,7 @@ impl Ways {
             What::Erase => Way::Erase,
             What::Beside => Way::Beside(self.rooms.get(self.room)?.run()),
             What::Repair(number) => Way::Repair(number),
+            What::Bring(number) => Way::Bring(number),
             What::RepairNothing => return None,
         })
     }

@@ -10,7 +10,7 @@ use duffos_fs::access::on_a_new_system;
 use duffos_fs::block::SECTOR_SIZE;
 use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode, duff, fat32, name, path};
 use duffos_lang::{Plain, Say, Speaker, say};
-use duffos_pack::versions::{self, VERSION_FILE, VERSIONS};
+use duffos_pack::versions::{self, UNFINISHED, VERSION_FILE, VERSIONS};
 use duffos_pack::{Sha256, Sum};
 
 use crate::efi;
@@ -639,4 +639,142 @@ pub(crate) fn renew(
     }
     target.sync().map_err(|error| CopyError::To("/".into(), error))?;
     Ok(renewed)
+}
+
+/// The files of the version that `source` runs, as an update brings them, each with its
+/// place in the folder of the version: what starts it, and the folders that belong to it.
+fn version_items(source: &mut dyn Source, version: &str) -> Result<Vec<(Item, String)>, CopyError> {
+    let start = path::join(VERSIONS, version);
+    let mut found = Vec::new();
+    for item in system_items(source, version)? {
+        let own = versions::FOLDERS.iter().find_map(|folder| {
+            let place = versions::place(folder);
+            is_in(&item.path, &place).then(|| [folder, &item.path[place.len()..]].concat())
+        });
+        // Only the files: a folder there is one of the programs of a version that does
+        // not run.
+        let of_start = item.path.get(start.len() + 1..).filter(|name| is_in(&item.path, &start) && !name.contains('/'));
+        match (own, of_start) {
+            (Some(place), _) => found.push((item, place)),
+            (None, Some(name)) if !item.is_dir => {
+                let name = name.into();
+                found.push((item, name));
+            }
+            _ => {}
+        }
+    }
+    Ok(found)
+}
+
+/// Brings the version that `source` runs to a volume that keeps another one, without
+/// touching anything of that: into the folder of the version, where the first start with
+/// its kernel finds it. The folder gets its name when everything in it was read back.
+pub(crate) fn bring(
+    source: &mut dyn Source,
+    version: &str,
+    target: &mut dyn FileSystem,
+    say: &mut dyn FnMut(Step, u64, u64),
+) -> Result<(), CopyError> {
+    let new = [&path::join(VERSIONS, version), UNFINISHED].concat();
+    let brought = bring_as(&new, source, version, target, say);
+    if brought.is_err() {
+        // It is of no use. What cannot be removed now is removed by the next start.
+        let _ = remove_all(target, &new).and_then(|()| target.sync());
+    }
+    brought
+}
+
+/// The same, with the name that the folder has until it is whole.
+fn bring_as(
+    new: &str,
+    source: &mut dyn Source,
+    version: &str,
+    target: &mut dyn FileSystem,
+    say: &mut dyn FnMut(Step, u64, u64),
+) -> Result<(), CopyError> {
+    /// Clusters that the folders take, and that somebody can go on working with.
+    const TO_SPARE: u64 = 256;
+    let to = |path: &str, error| CopyError::To(path.into(), error);
+    let place = path::join(VERSIONS, version);
+    // What a cut has left the last time. The next start of the system would remove it.
+    remove_all(target, new).map_err(|error| to(new, error))?;
+
+    let items = version_items(source, version)?;
+    let total = items.iter().map(|(item, _)| item.bytes).sum();
+    let volume = target.info().map_err(|error| to("/", error))?;
+    let cluster = u64::from(volume.cluster_bytes.max(1));
+    let needs: u64 = items.iter().map(|(item, _)| item.bytes.next_multiple_of(cluster) + cluster).sum();
+    if needs + TO_SPARE * cluster > volume.free_bytes {
+        return Err(to("/", FsError::NoSpace));
+    }
+
+    for folder in [VERSIONS, new] {
+        match target.create_dir(folder) {
+            Ok(()) | Err(FsError::AlreadyExists) => {}
+            Err(error) => return Err(to(folder, error)),
+        }
+    }
+    let mut piece = vec![0; PIECE];
+    let mut sums = Vec::new();
+    let mut done = 0;
+    say(Step::Copy, 0, total);
+    for (item, name) in &items {
+        let path = path::join(new, name);
+        if item.is_dir {
+            target.create_dir(&path).map_err(|error| to(&path, error))?;
+            hand_over(source, &item.path, target, &path).map_err(|error| to(&path, error))?;
+            continue;
+        }
+        let sum = copy_file(source, item, target, &path, &mut piece, &mut |at| {
+            say(Step::Copy, done + at.min(item.bytes), total);
+            Ok(())
+        })?;
+        done += item.bytes;
+        sums.push((path, item.bytes, sum));
+    }
+    for folder in versions::FOLDERS {
+        if items.iter().any(|(item, name)| item.is_dir && name.as_str() == folder) {
+            let path = path::join(&path::join(new, folder), VERSION_FILE);
+            let text = versions::version_text(version);
+            target.write(&path, text.as_bytes(), WriteMode::Replace).map_err(|error| to(&path, error))?;
+            sums.push((path, text.len() as u64, Sha256::of(text.as_bytes())));
+        }
+    }
+    target.sync().map_err(|error| to("/", error))?;
+
+    say(Step::Compare, 0, total);
+    let mut done = 0;
+    for (path, bytes, sum) in &sums {
+        let found = sum_of(&mut piece, |at, into| target.read_at(path, at, into)).map_err(|error| to(path, error))?;
+        if found != *sum {
+            return Err(CopyError::Differs(path.clone()));
+        }
+        done += bytes;
+        say(Step::Compare, done.min(total), total);
+    }
+
+    // One of the same version that is there already, from an update that was left again,
+    // goes out of the way under a name that the next start removes.
+    let aside = [&place, ".old", UNFINISHED].concat();
+    if efi::exists(target, &place).map_err(|error| to(&place, error))? {
+        remove_all(target, &aside).map_err(|error| to(&aside, error))?;
+        target.rename(&place, &aside).map_err(|error| to(&place, error))?;
+        target.sync().map_err(|error| to("/", error))?;
+    }
+    target.rename(new, &place).map_err(|error| to(&place, error))?;
+    target.sync().map_err(|error| to("/", error))?;
+    remove_all(target, &aside).map_err(|error| to(&aside, error))
+}
+
+/// Removes a folder with everything in it. That there is none is fine.
+fn remove_all(volume: &mut dyn FileSystem, folder: &str) -> Result<(), FsError> {
+    let entries = match volume.list(folder) {
+        Err(FsError::NotFound) => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let path = path::join(folder, &entry.name);
+        if entry.is_dir { remove_all(volume, &path)? } else { volume.remove(&path)? }
+    }
+    volume.remove(folder)
 }
