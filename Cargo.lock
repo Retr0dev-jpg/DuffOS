@@ -398,6 +398,7 @@ dependencies = [
 name = "duffos-audio"
 version = "0.6.0"
 dependencies = [
+ "duffos-kcore",
  "duffos-lang",
 ]
 

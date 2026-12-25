@@ -25,6 +25,12 @@
 //! * [`lap`] counts how much of its buffer a device has played, and sees when what
 //!   it says cannot be true.
 //!
+//! For headsets and loudspeakers on a USB cable it is:
+//!
+//! * [`uac`] reads what such a device says about itself, and knows what to tell it.
+//! * [`pace`] cuts the sound into packets, as many frames in each as the device plays
+//!   meanwhile.
+//!
 //! The mixer runs in the kernel, which does not touch the registers for
 //! floating point. So all of this is made with integers, for the programs as
 //! well. A factor is a number of 32768ths ([`mix::Gain`]). What has to be
@@ -44,9 +50,11 @@ pub mod lap;
 pub mod level;
 pub mod mix;
 pub mod mixer;
+pub mod pace;
 pub mod resample;
 pub mod stream;
 pub mod tone;
+pub mod uac;
 
 /// What is heard at one moment: left and right.
 pub type Frame = [i16; 2];

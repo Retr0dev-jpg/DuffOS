@@ -186,6 +186,17 @@ impl Setup {
         }
     }
 
+    /// The same of the class for the endpoint with the given address.
+    pub const fn class_endpoint(to_host: bool, request: u8, value: u16, endpoint_address: u8, length: u16) -> Self {
+        Self {
+            request_type: if to_host { DIRECTION_IN } else { 0 } | TYPE_CLASS | RECIPIENT_ENDPOINT,
+            request,
+            value,
+            index: endpoint_address as u16,
+            length,
+        }
+    }
+
     /// Whether the data stage, if there is one, goes from the device to the
     /// host.
     pub const fn is_in(&self) -> bool {
