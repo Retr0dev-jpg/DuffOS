@@ -29,8 +29,8 @@ wait-serial "shell| Command Prompt" 20
 wait-serial "shell? /> " 20
 line "check LARGE; check Data; check All"
 wait-serial "shell| No errors were found (files: 2, folders: 1)." 60
-wait-serial "shell| No errors were found (files: 13, folders: 2)." 60
-wait-serial "shell| No errors were found (files: 13, folders: 2)." 60
+wait-serial "shell| No errors were found (files: 14, folders: 2)." 60
+wait-serial "shell| No errors were found (files: 14, folders: 2)." 60
 wait-serial "shell? /> " 20
 # The shutdown closes what is open, before the root.
 line "shutdown"

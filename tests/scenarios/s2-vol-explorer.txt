@@ -24,7 +24,7 @@ wait-idle
 shot s2-vol-explorer-1
 key ctrl-a
 key delete
-wait-serial "dialog| Delete these 11 things?: " 20
+wait-serial "dialog| Delete these 14 things?: " 20
 wait-idle
 shot s2-vol-explorer-2
 key esc
