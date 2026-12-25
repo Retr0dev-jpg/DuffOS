@@ -58,7 +58,11 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
     volume.is_busy.store(true, Ordering::Release);
     let own = volume.clone();
     match task::spawn("check", move || look_for_damage(&own, repair)) {
-        Ok(task) => *checker = Some(task),
+        Ok(task) => {
+            *checker = Some(task);
+            // Whoever shows the volume is to show that, and nothing of what is on it.
+            fs::note_change();
+        }
         Err(_) => {
             volume.is_busy.store(false, Ordering::Release);
             return Err(FsError::NoMemory);

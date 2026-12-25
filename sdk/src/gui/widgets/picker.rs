@@ -109,9 +109,11 @@ impl FilePicker {
             list: Rect::new(0, 0, 0, 0),
         };
         picker.enter(folder);
-        // The program was at work on a disk that is not there any more.
+        // The program was at work on a disk that is not there any more. If it is the
+        // folder that cannot be shown, the panel says why, and there is a way up.
         if picker.problem.is_some()
             && let Some(disk) = path::volume_of(&picker.folder).map(String::from)
+            && volumes::of(&picker.folder).is_err()
         {
             picker.show_disks(None);
             picker.remark = tf!("The disk {disk} is not there any more.", disk = disk);
@@ -319,7 +321,10 @@ impl FilePicker {
             let name = self.entries[index].name.clone();
             self.name.set_text(&name);
         }
-        self.remark.clear();
+        // What it waits for it goes on waiting for.
+        if self.waiting.is_none() {
+            self.remark.clear();
+        }
         self.show_selected();
     }
 

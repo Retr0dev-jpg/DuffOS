@@ -110,6 +110,9 @@ Doing things
 
   Copy puts a copy where you paste it; Cut moves the thing there. With
   Shift held (Ctrl+Shift+V), what was copied on another disk is moved.
+  Escape breaks off what takes long: copying, moving, deleting. What was
+  done until then stays, and of the thing that was under way no half is
+  left at its new place.
   "Shortcut on the desktop" puts an icon there that leads to the thing,
   which stays where it is. For a program the shortcut names the program
   and is called as the program is; see desktop.txt.

@@ -301,6 +301,27 @@ pub fn close(id: u32) -> Result<(), Error> {
     control(abi::CONTROL_CLOSE, id)
 }
 
+/// Gets the disk that a volume is on ready to be taken out: closes everything on it that is
+/// open, this volume or another one. The system tells the user when that is done.
+pub fn take_out(id: u32) -> Result<(), Error> {
+    to_be_closed(&list()?, id).into_iter().try_for_each(eject)
+}
+
+/// What has to be closed, one after the other, before the disk can be taken out that the
+/// volume `id` is on. That one is the last, for the user is told of the last one, if it is
+/// open or nothing else is: with the last one that is open the disk is stopped, and none of
+/// its volumes is there any more that could be closed then.
+fn to_be_closed(volumes: &[Volume], id: u32) -> Vec<u32> {
+    let asked = volumes.iter().find(|volume| volume.id == id);
+    let beside = volumes.iter().filter(|other| other.id != id && other.path.is_some() && asked.is_some_and(|asked| asked.disk == other.disk));
+    let mut ids: Vec<u32> = beside.map(|other| other.id).collect();
+    // The system knows what has become of one that is not in the list.
+    if ids.is_empty() || asked.is_some_and(|asked| asked.path.is_some()) {
+        ids.push(id);
+    }
+    ids
+}
+
 /// Begins to look for damage on a volume that is open. How far it is says
 /// [`Volume::progress`], and [`report`] what was found. Nobody can use its files meanwhile.
 pub fn check(id: u32) -> Result<(), Error> {
@@ -414,6 +435,25 @@ mod tests {
         let shown = for_people(volumes.to_vec());
         let names: Vec<(&str, bool)> = shown.iter().map(|volume| (volume.name.as_str(), volume.can_be_taken_out())).collect();
         assert_eq!(names, [("DUFFOS", false), ("DATA", false), ("MUSIC", false), ("STICK", true), ("CARD", true)]);
+    }
+
+    #[test]
+    fn what_is_closed_before_a_disk_is_taken_out() {
+        let on = |id: u32, disk: u32, flags: u32| {
+            let mut volume = volume("x", abi::FAT32, flags | abi::REMOVABLE);
+            (volume.id, volume.disk) = (id, disk);
+            volume
+        };
+        let volumes = [on(1, 1, abi::OPEN), on(2, 1, 0), on(3, 1, abi::OPEN), on(4, 2, 0), on(5, 2, 0), on(6, 3, abi::OPEN)];
+        // The one that was asked for is the last one, and nothing on another disk is closed.
+        assert_eq!(to_be_closed(&volumes, 1), [3, 1]);
+        assert_eq!(to_be_closed(&volumes, 3), [1, 3]);
+        assert_eq!(to_be_closed(&volumes, 6), [6]);
+        // One that is closed is gone with the disk as soon as the others are closed.
+        assert_eq!(to_be_closed(&volumes, 2), [1, 3]);
+        // Without any that is open the disk is stopped for the one that was asked for.
+        assert_eq!(to_be_closed(&volumes, 4), [4]);
+        assert_eq!(to_be_closed(&volumes, 7), [7]);
     }
 
     #[test]
