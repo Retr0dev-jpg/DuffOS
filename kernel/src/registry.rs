@@ -662,28 +662,26 @@ pub fn put_back() -> Result<Vec<String>, FsError> {
     let mut olds = Vec::new();
     let result = {
         let whose = WRITING.lock();
-        let own = whose.folder_of(key::USER).map(String::from);
-        let mut put_back = |folder: &str, branches: &[String]| -> Result<(), FsError> {
-            let mut old = None;
-            for branch in branches {
-                put_branch_back(folder, branch, &mut old)?;
-            }
-            olds.extend(old);
-            Ok(())
-        };
-        put_back(FOLDER, &[String::from(key::SYSTEM)]).and_then(|()| {
-            let Some(own) = own else {
+        let mut old = None;
+        let result = put_branch_back(FOLDER, key::SYSTEM, &mut old).and_then(|()| {
+            let Some(own) = whose.folder_of(key::USER) else {
                 return Ok(());
             };
+            // Without accounts these files are beside that of the system, and what they were
+            // goes into the same folder.
+            if own != FOLDER {
+                olds.extend(old.take());
+            }
             let mut branches = Vec::from([key::TYPES, key::USER].map(String::from));
             for entry in fs::list(&format!("{own}/{}", key::APPS)).unwrap_or_default() {
                 let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
                 branches.extend(branch.filter(|_| !entry.is_dir));
             }
-            put_back(&own, &branches)
-        })
+            branches.iter().try_for_each(|branch| put_branch_back(own, branch, &mut old))
+        });
+        olds.extend(old);
+        result
     };
-    olds.dedup();
     CHANGES.fetch_add(1, Ordering::Relaxed);
     match &result {
         Ok(()) if olds.is_empty() => log_ok!("Put the settings back (none were stored)"),

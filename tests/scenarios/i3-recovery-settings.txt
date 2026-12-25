@@ -50,7 +50,11 @@ shot i3-recovery-settings-2-after-the-cut
 line "reg system/taskbar/clock"
 wait-serial "shell| reg: system/taskbar/clock: nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
+# What is the user's own is beside that of the computer where there are no accounts, and what
+# it was goes into the same folder.
 line "reg set system/taskbar/date = no"
+wait-serial "shell? /> " 20
+line "reg set user/of a test = yes"
 wait-serial "shell? /> " 20
 line "reboot recovery"
 wait-serial "recovery| lines: " 240
@@ -72,6 +76,9 @@ wait-idle
 line "reg system/taskbar/date"
 wait-serial "shell| reg: system/taskbar/date: nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
+line "reg user/of a test"
+wait-serial "shell| reg: user/of a test: nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
@@ -79,4 +86,5 @@ reject-serial "kernel panic"
 host-file "/System/Registry/old/system.txt" "taskbar/clock = no"
 host-file "/System/Registry/old/system.txt" "contrast high"
 host-file "/System/Registry/old 2/system.txt" "taskbar/date = no"
+host-file "/System/Registry/old 2/user.txt" "of a test = yes"
 host-missing "/System/Registry/system.new"
