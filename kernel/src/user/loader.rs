@@ -36,7 +36,7 @@ use duffos_fs::path;
 
 use super::{StartError, current_thread, shared};
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::user::{Access, AddressSpace, UserMapError, leaves_enough};
+use crate::mm::user::{Access, AddressSpace, UserMapError, set_aside};
 use crate::rights::standing::{Standing, Starting};
 use crate::room::{self, NoMemory};
 use crate::task::UserEntry;
@@ -174,8 +174,10 @@ pub fn read(path: &str) -> Result<Vec<u8>, StartError> {
     // The whole file has to be in memory for a moment, beside the parts of the program that are made of
     // it. Where swap can make room for that, this waits until it has. If it cannot, the request below
     // may still be granted.
-    leaves_enough(found.size.div_ceil(PAGE_SIZE) as usize);
-    let mut file = room::zeros(found.size as usize).map_err(no_memory)?;
+    let mut file = {
+        let _room = set_aside(found.size.div_ceil(PAGE_SIZE) as usize);
+        room::zeros(found.size as usize).map_err(no_memory)?
+    };
     let mut done = 0;
     while done < file.len() {
         let piece = users::on_disk(path, |path| fs::read_at(path, done as u64, &mut file[done..]));

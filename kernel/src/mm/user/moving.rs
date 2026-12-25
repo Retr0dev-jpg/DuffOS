@@ -209,22 +209,29 @@ impl AddressSpace {
     }
 
     fn frame(&mut self, wish: Wish) -> Option<u64> {
-        let mut waiting = Waiting::new(1);
+        let mut waiting = Waiting::new();
         loop {
             if let Some(frame) = alloc_user_frame() {
                 return Some(frame);
             }
-            if !self.move_own_out(wish) && !waiting.wait_for_room() {
+            if self.move_own_out(wish) {
+                continue;
+            }
+            // A page that does not come back now does so later.
+            if wish == Wish::Exchange && swap::is_resting() || !waiting.wait_for_room() {
                 return None;
             }
         }
     }
 
     /// A frame for a page that is on the disk. The program was given that page once, so this goes
-    /// further than for a new one: if the program has nothing to exchange for it, it takes from what is
-    /// kept back for the kernel. That is not much, since no program with more than what stays with it
-    /// comes to that, and the task fills it up again. Only close to the mark at which a program has to go
-    /// it waits for the task, and in the end until one has gone.
+    /// further than for a new one. If the program has nothing to exchange for it, it takes from what is
+    /// kept back for the kernel: a little of that at once, which the task fills up again, and more
+    /// if the task has nothing any more to fill it up with. At the mark at which a program has to go it
+    /// waits until one has.
+    ///
+    /// Only a program with no more than what stays with it comes to that, if there is a place
+    /// left on the disk. So all of them together do not take much.
     fn frame_for_return(&mut self) -> Option<u64> {
         loop {
             if let Some(frame) = alloc_user_frame() {
@@ -234,13 +241,18 @@ impl AddressSpace {
                 break;
             }
         }
-        let (mut waiting, mut request) = (Waiting::new(1), Request::for_a_program());
-        let take = |far: usize| if keeper::is_short_after(far) { None } else { phys::alloc_zeroed_frame() };
+        // As long as `more` frames could be taken before a program has to go.
+        let take = |more: usize| {
+            if keeper::is_short_after(more + swap::booked()) { None } else { phys::alloc_zeroed_frame() }
+        };
+        // That mark is at one half of what is kept back. This is one eighth of it.
+        let little = kept_back() * 3 / 8;
+        let (mut waiting, mut request) = (Waiting::new(), Request::for_a_program());
         loop {
-            if let Some(frame) = take(kept_back() / 8) {
+            if let Some(frame) = take(little) {
                 return Some(frame);
             }
-            if waiting.wait_for_room() {
+            if !swap::is_resting() && waiting.wait_for_room() {
                 continue;
             }
             if let Some(frame) = take(0) {

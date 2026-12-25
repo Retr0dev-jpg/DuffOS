@@ -21,8 +21,8 @@
 //!   it has. If there are none that could go, it waits for the task, as long as that gets anywhere
 //!   ([`Waiting`]).
 //! * Whoever wants many frames at once, for a window or for the file of a program, waits for the task
-//!   as well. The others leave free so many meanwhile ([`booked`]), and make do with exchanging pages
-//!   of their own.
+//!   as well. The others leave them free until he has them ([`Booked`]), and make do with exchanging
+//!   pages of their own.
 //! * Whoever wants a page that is on the disk brings it back, with those that were moved together with
 //!   it. It needs a frame for that. If there is no free place on the disk to exchange it for one of the
 //!   program's pages, nothing could go on. So some places are only given to those who are about to make
@@ -102,7 +102,7 @@ static MOVED_OUT: AtomicU64 = AtomicU64::new(0);
 static MOVED_IN: AtomicU64 = AtomicU64::new(0);
 /// How many places the disk does not give back what was there from. Nobody gets them any more.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
-/// How many frames those want together who wait for more than one ([`Waiting`]).
+/// How many frames are set aside ([`Booked`]).
 static BOOKED: AtomicUsize = AtomicUsize::new(0);
 /// How often the task has found no page that could go.
 static FRUITLESS: AtomicU64 = AtomicU64::new(0);
@@ -112,6 +112,8 @@ static TASK: AtomicUsize = AtomicUsize::new(0);
 static STOP: AtomicBool = AtomicBool::new(false);
 /// The tick from which on the timer looks again.
 static NEXT_LOOK: AtomicU64 = AtomicU64::new(0);
+/// The task has found nothing that could go, and rests until this tick.
+static RESTS_UNTIL: AtomicU64 = AtomicU64::new(0);
 
 /// Why there is no swap although there is a partition for it.
 #[derive(Clone, Copy, Debug)]
@@ -361,10 +363,30 @@ fn enough() -> usize {
     marks().high.saturating_add(booked())
 }
 
-/// How many frames programs leave free for somebody who waits for many at once. Without that he would
-/// wait in vain: whoever wants one would always be faster.
+/// How many frames are set aside: programs leave so many more free.
 pub(super) fn booked() -> usize {
     BOOKED.load(Ordering::Acquire)
+}
+
+/// Frames that programs leave free as long as this is there, for somebody who takes many at once.
+/// Without that he would wait for them in vain, since whoever wants one is always faster. And if he had
+/// found them, they would be gone before he takes them, and he would take what is kept back for the kernel.
+///
+/// Without swap there is nobody to wait for, and none are set aside.
+pub struct Booked(usize);
+
+impl Booked {
+    pub(super) fn new(frames: usize) -> Self {
+        let frames = if is_on() { frames } else { 0 };
+        BOOKED.fetch_add(frames, Ordering::AcqRel);
+        Self(frames)
+    }
+}
+
+impl Drop for Booked {
+    fn drop(&mut self) {
+        BOOKED.fetch_sub(self.0, Ordering::AcqRel);
+    }
 }
 
 /// Called by the timer of the first processor, with the number of ticks since the start.
@@ -385,12 +407,24 @@ fn run() {
     // The number of the program whose turn it is.
     let mut turn = 0;
     while !STOP.load(Ordering::Acquire) {
-        if is_on() && phys::frame_counts().0 < enough() && !move_out(&mut turn) {
-            FRUITLESS.fetch_add(1, Ordering::AcqRel);
-            NEXT_LOOK.store(time::ticks() + REST_MS.div_ceil(time::MS_PER_TICK), Ordering::Relaxed);
+        if is_on() && phys::frame_counts().0 < enough() {
+            let until = if move_out(&mut turn) {
+                0
+            } else {
+                FRUITLESS.fetch_add(1, Ordering::AcqRel);
+                time::ticks() + REST_MS.div_ceil(time::MS_PER_TICK)
+            };
+            RESTS_UNTIL.store(until, Ordering::Release);
+            NEXT_LOOK.fetch_max(until, Ordering::Relaxed);
         }
         task::wait();
     }
+}
+
+/// Whether the task has found nothing a moment ago that could go: whoever has another way out does not
+/// wait for it.
+pub(super) fn is_resting() -> bool {
+    time::ticks() < RESTS_UNTIL.load(Ordering::Acquire)
 }
 
 /// Goes round over the programs, beginning with the one with the number `turn` or the next one, until
@@ -432,18 +466,14 @@ fn move_out(turn: &mut u32) -> bool {
 
 /// Somebody who wants memory for a program, and waits for the task to make room.
 pub(super) struct Waiting {
-    /// How many frames it wants at once.
-    frames: usize,
-    /// Whether they are booked: from the first time that it waits, if it is more than one.
-    is_booked: bool,
     /// How many pages had gone, and how often there was none that could, when it looked the last time.
     seen: Option<(u64, u64)>,
     until: u64,
 }
 
 impl Waiting {
-    pub(super) fn new(frames: usize) -> Self {
-        Self { frames, is_booked: false, seen: None, until: 0 }
+    pub(super) fn new() -> Self {
+        Self { seen: None, until: 0 }
     }
 
     /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone
@@ -470,23 +500,11 @@ impl Waiting {
                 self.until = now + PATIENCE_MS.div_ceil(time::MS_PER_TICK);
             }
         }
-        if !self.is_booked && self.frames > 1 {
-            BOOKED.fetch_add(self.frames, Ordering::AcqRel);
-            self.is_booked = true;
-        }
         let _passed_by = PassedBy::if_mine();
         task::wake(id);
         // The caller may be about to wait for something else, and the wake-up for that may come
         // just now. It is not used up here.
         task::hold(now + 1);
         true
-    }
-}
-
-impl Drop for Waiting {
-    fn drop(&mut self) {
-        if self.is_booked {
-            BOOKED.fetch_sub(self.frames, Ordering::AcqRel);
-        }
     }
 }

@@ -57,7 +57,7 @@ use super::paging::{
 use super::phys;
 use super::shared::Shared;
 use super::split;
-use super::swap::{self, Waiting};
+use super::swap::{self, Booked, Waiting};
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu;
 use crate::task;
@@ -107,16 +107,20 @@ pub(super) fn reserved_frames() -> usize {
     RESERVED_FRAMES.load(Ordering::Acquire).saturating_add(PASSWORD_FRAMES.load(Ordering::Acquire))
 }
 
-/// Whether what is kept back for the kernel stays whole if it takes `frames` frames for something that
-/// a program has asked for. If not, this waits until memory of programs is on the disk, if there is
-/// swap.
-pub fn leaves_enough(frames: usize) -> bool {
-    let is_enough = || phys::frame_counts().0.saturating_sub(frames) >= reserved_frames();
-    or_wait(frames, || is_enough().then_some(())).is_some()
+/// Sets `frames` frames aside that the kernel is about to take for something that a program has asked
+/// for: programs leave them free as long as what this returns is there. If what is kept back for the
+/// kernel would not stay whole, this waits until memory of programs is on the disk, if there is swap.
+/// `None` if there is not enough.
+pub fn set_aside(frames: usize) -> Option<Booked> {
+    let booked = Booked::new(frames);
+    // Others may have booked some as well.
+    let is_enough = || phys::frame_counts().0.saturating_sub(swap::booked().max(frames)) >= reserved_frames();
+    or_wait(|| is_enough().then_some(()))?;
+    Some(booked)
 }
 
 /// A frame for a program, filled with zeros, unless that would eat into what is
-/// kept back for the kernel, or for somebody who waits for more than one.
+/// kept back for the kernel, or is set aside for somebody ([`set_aside`]).
 fn alloc_user_frame() -> Option<u64> {
     phys::alloc_zeroed_frame_beyond(reserved_frames().saturating_add(swap::booked()))
 }
@@ -124,18 +128,19 @@ fn alloc_user_frame() -> Option<u64> {
 /// The same for whoever has no pages of a program at hand that could make room for it: waits until
 /// memory of others is on the disk, if there is swap.
 pub(super) fn wait_for_user_frame() -> Option<u64> {
-    or_wait(1, alloc_user_frame)
+    or_wait(alloc_user_frame)
 }
 
 /// The same for a table at the top of an address space, with a second one behind it if `split`
 /// says so.
 fn alloc_top_table(split: bool) -> Option<u64> {
-    or_wait(2, || phys::alloc_zeroed_even_beyond(reserved_frames(), split))
+    let _booked = Booked::new(2);
+    or_wait(|| phys::alloc_zeroed_even_beyond(reserved_frames(), split))
 }
 
-/// Tries `alloc`, which wants `frames` frames at once, until it finds them or waiting for them is in vain.
-fn or_wait<T>(frames: usize, alloc: impl Fn() -> Option<T>) -> Option<T> {
-    let mut waiting = Waiting::new(frames);
+/// Tries `alloc` until it finds something or waiting for it is in vain.
+fn or_wait<T>(alloc: impl Fn() -> Option<T>) -> Option<T> {
+    let mut waiting = Waiting::new();
     loop {
         if let Some(found) = alloc() {
             return Some(found);

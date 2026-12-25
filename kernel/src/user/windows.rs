@@ -32,7 +32,7 @@ use crate::gui::theme;
 use crate::gui::window::{BACKDROP_ID, Further, Window};
 use crate::klog::log_info;
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::user::leaves_enough;
+use crate::mm::user::set_aside;
 use crate::sync::SpinLock;
 
 /// The longest title a window can be given, in characters.
@@ -195,9 +195,7 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
     }
     // Its pixels do not count as memory of the program. They are not to come out of what is
     // kept back for everybody.
-    if !leaves_enough((size.0 * size.1 * size_of::<u32>()).div_ceil(PAGE_SIZE as usize)) {
-        return Err(Error::NoMemory);
-    }
+    let room = set_aside((size.0 * size.1 * size_of::<u32>()).div_ceil(PAGE_SIZE as usize)).ok_or(Error::NoMemory)?;
     let window = match &main {
         None => apps::open_window(Identity::of(process), size, min_size, Default::default())
             .map_err(|error| StartError::Window(error).to_abi())?,
@@ -206,6 +204,7 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
             main.another(place, process.name(), size, min_size, theme::SURFACE, is_tool).ok_or(Error::NoMemory)?
         }
     };
+    drop(room);
     if !title.is_empty() {
         window.set_title(&title);
     }

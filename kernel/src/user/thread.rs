@@ -179,9 +179,7 @@ pub(super) fn start(thread: &Thread, spec: u64, spec_len: u64) -> Result<u64, Er
     let name = if name.is_empty() { &process.name } else { &name };
     // What the kernel needs for it does not count as memory of the program. It is not to
     // come out of what is kept back for everybody.
-    if !crate::mm::user::leaves_enough(KERNEL_FRAMES) {
-        return Err(Error::NoMemory);
-    }
+    let _room = crate::mm::user::set_aside(KERNEL_FRAMES).ok_or(Error::NoMemory)?;
     let number = add(process, own_level)?;
     let begun = process
         .with_memory(|memory| Ok((memory.space.id(), memory.map_stack(number, stack_bytes)?)))
