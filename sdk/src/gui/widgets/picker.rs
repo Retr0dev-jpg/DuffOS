@@ -52,6 +52,8 @@ enum Waiting {
 /// name to save under.
 struct FilePicker {
     save: bool,
+    /// What the disk of the system is called.
+    system: String,
     folder: String,
     entries: Vec<Metadata>,
     /// The disks of the computer, while those are what the list shows, in the
@@ -88,6 +90,7 @@ impl FilePicker {
         field.set_focused(save);
         let mut picker = Self {
             save,
+            system: volumes::title_of_root(),
             folder: String::new(),
             entries: Vec::new(),
             disks: None,
@@ -258,6 +261,16 @@ impl FilePicker {
 
     fn at_the_top(&self) -> bool {
         self.disks.is_some()
+    }
+
+    /// The way to what the list shows. Here as in the File Explorer the disk of
+    /// the system is on it by its name, since there are others next to it.
+    fn way(&self) -> String {
+        let mut way = way_to(&self.folder);
+        if !self.at_the_top() && path::volume_of(&self.folder).is_none() {
+            way.insert(1, &self.system);
+        }
+        way.join(" > ")
     }
 
     fn go_up(&mut self) {
@@ -478,8 +491,7 @@ impl Panel for FilePicker {
         let picture = if self.at_the_top() { Icon::Computer } else { Icon::Folder };
         painter.icon(picture, icons::SMALL, up.right() + 8, up.y + (up.h - icons::SMALL as i32) / 2, theme::TEXT);
         let x = up.right() + 8 + icons::SMALL as i32 + 6;
-        let way = way_to(&self.folder).join(" > ");
-        painter.text_fitted(x, text_y(up), &way, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+        painter.text_fitted(x, text_y(up), &self.way(), self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
 
         // The list.
         painter.panel(self.list, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);

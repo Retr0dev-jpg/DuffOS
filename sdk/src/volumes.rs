@@ -23,7 +23,7 @@ pub use duffos_fs::probe::Content;
 use duffos_lang::{Plain, Said, said, tf, tr};
 
 use crate::sync::{Receiver, channel};
-use crate::{sys, thread};
+use crate::{fs, sys, thread};
 
 /// A volume, or a part of a disk that could be one.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -81,10 +81,7 @@ impl Volume {
     /// What it is called where people read it: as it calls itself. One that was given no name
     /// is called after its disk, but for the one the system runs from.
     pub fn title(&self) -> &str {
-        match self.name.trim() {
-            "" => tr("Local Disk"),
-            name => name,
-        }
+        title_of(&self.name)
     }
 
     /// Whether its disk is one that people take out. The one the system runs from is not,
@@ -126,6 +123,19 @@ impl Volume {
             partition => tf!("Disk {disk}, partition {partition}", disk = self.disk, partition = partition),
         }
     }
+}
+
+fn title_of(name: &str) -> &str {
+    match name.trim() {
+        "" => tr("Local Disk"),
+        name => name,
+    }
+}
+
+/// What the volume that the system runs from is called where people read it
+/// ([`Volume::title`]), without asking any other disk.
+pub fn title_of_root() -> String {
+    title_of(&fs::volume().map(|volume| volume.label).unwrap_or_default()).into()
 }
 
 /// The volumes for somebody who looks at the disks of the computer
