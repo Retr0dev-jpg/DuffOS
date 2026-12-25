@@ -68,6 +68,7 @@
 "Disk {disk}" = "Disco {disk}"
 "Disk {disk}, partition {partition}" = "Disco {disk}, partizione {partition}"
 # Why it is not open, or what else has to be known of it. In place of the bar.
+# "Locked" is the computer as well, where somebody unlocks it with a password.
 "Not opened" = "Non aperto"
 "Locked" = "Bloccato"
 "Damaged: can only be read" = "Danneggiato: si può solo leggere"

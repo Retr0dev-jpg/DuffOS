@@ -194,7 +194,6 @@
 
 "Sign in" = "Accedi"
 "Unlock" = "Sblocca"
-"Locked" = "Bloccato"
 "Change user" = "Cambia utente"
 "Allow" = "Consenti"
 "Refuse" = "Rifiuta"
