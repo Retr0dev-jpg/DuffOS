@@ -229,8 +229,12 @@ pub fn oldest_reader(kind: VolumeKind, running: &str) -> Option<&str> {
     const DUFFFS: &str = "0.7.0";
     match kind {
         VolumeKind::Fat32 => None,
-        // One that is only on its way there has the number of the one before.
-        VolumeKind::Duff if compare_versions(running, DUFFFS).is_lt() => Some(running),
+        // One that is only on its way there has the number of the one before. A test build
+        // that is to be its next version has a fourth part behind that number, and must not
+        // say that the one it has come from cannot.
+        VolumeKind::Duff if compare_versions(running, DUFFFS).is_lt() => {
+            Some(running.match_indices('.').nth(2).map_or(running, |(end, _)| &running[..end]))
+        }
         VolumeKind::Duff => Some(DUFFFS),
     }
 }
