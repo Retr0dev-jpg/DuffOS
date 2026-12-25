@@ -52,7 +52,7 @@ use crate::files::{self as fs, FsError, WriteMode, path};
 use crate::gui::window::{Poster, Window};
 use crate::sync::Mutex;
 use crate::process::{self, Child};
-use crate::{registry, test_line, time, usb, users};
+use crate::{env, lang, registry, test_line, time, usb, users};
 
 /// What is written is handed to the disk in pieces of about this size.
 const PIECE_BYTES: usize = 256 * 1024;
@@ -64,10 +64,22 @@ pub const LOOK_AT_PLUGGED: &str = "--plugged";
 /// What that program notes about a printer, for whoever prints next. Everybody can read it.
 pub const NOTES: &str = "/tmp/print";
 
-/// Where the pages for a printer are until that program has sent them. Everybody can read
-/// what is in `/tmp`, so with accounts it is a folder of the user's own.
+/// The folder with the data of the programs, and the folder in that of one of them where its pages for
+/// a printer are.
+const DATA: &str = "/Home/AppData";
+const PAGES: &str = "print";
+
+/// Where the pages for a printer are until that program has sent them, for a program of the system.
+/// Everybody can read what is in `/tmp`, so with accounts it is a folder of the user's own.
 pub fn jobs() -> &'static str {
     if users::has_accounts() { "/Home/AppData/print" } else { NOTES }
+}
+
+/// Whether the pages for a printer may be in this folder: in [`jobs`], in `/tmp`, or among the data of the
+/// program that prints.
+pub fn is_for_jobs(folder: &str) -> bool {
+    let of_a_program = || path::file_name(folder) == Some(PAGES) && path::parent(path::parent(folder)) == DATA;
+    folder == jobs() || folder == NOTES || of_a_program()
 }
 
 /// Somewhere pages can go.
@@ -488,9 +500,17 @@ fn beside(target: &str) -> Result<String, Unfinished> {
 
 /// Where the pages for a printer go for a while: a path where nothing is.
 fn place_for_a_job(order: &Order) -> Result<String, Unfinished> {
-    let folder = jobs();
-    fs::create_dirs(folder)?;
-    beside(&path::join(folder, path::file_name(&order.document).unwrap_or("print")))
+    // One that is not of the system may put nothing into the folder of that. It has one of its own, unless
+    // another program has its id as well.
+    let own = lang::program().filter(|_| !env::is_system()).map(|id| path::join(&path::join(DATA, id), PAGES));
+    let folder = match own {
+        Some(own) if fs::create_dirs(&own).is_ok() => own,
+        _ => {
+            fs::create_dirs(jobs())?;
+            String::from(jobs())
+        }
+    };
+    beside(&path::join(&folder, path::file_name(&order.document).unwrap_or("print")))
 }
 
 /// Prints what was ordered, in this thread. `each` is called for every page that is

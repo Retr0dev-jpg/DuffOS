@@ -29,8 +29,22 @@ fn u32_at(bytes: &[u8], at: usize) -> u32 {
 fn the_note_says_what_the_program_is() {
     let text = NOTE.text();
     // The version the program is built against comes first.
-    assert_eq!(text, format!("abi = {ABI_VERSION}\nid = hello\nname = Hello\nversion = 0.4.0\n"));
+    assert_eq!(text, format!("abi = {ABI_VERSION}\nid = hello\nname = Hello\nversion = 0.4.0\nasks = nothing\n"));
     assert_eq!(text.len(), text_len(ENTRIES));
+}
+
+/// A program whose maker has not thought of permissions does not count as one from before there were any.
+#[test]
+fn the_note_always_says_what_the_program_asks_for() {
+    const WITH: &[(&str, &str)] = &[("id", "knock"), ("asks", "network, files"), ("name", "Knock")];
+    const NEARLY: &[(&str, &str)] = &[("id", "knock"), ("ask", "network"), ("asks2", "files")];
+    static NOTE_WITH: Note<{ padded_len(WITH) }> = Note::new(WITH);
+    static NOTE_NEARLY: Note<{ padded_len(NEARLY) }> = Note::new(NEARLY);
+    let asks = |text: &str| duffos_exe::Manifest::new(text).get("asks").map(String::from);
+    assert_eq!(asks(NOTE_WITH.text()).as_deref(), Some("network, files"));
+    assert_eq!(NOTE_WITH.text().matches("asks").count(), 1);
+    assert_eq!(asks(NOTE_NEARLY.text()).as_deref(), Some("nothing"));
+    assert_eq!(asks(NOTE.text()).as_deref(), Some("nothing"));
 }
 
 #[test]
@@ -70,10 +84,10 @@ fn notes_of_every_length_are_filled_up_to_four_bytes() {
     static NOTE_B: Note<{ padded_len(B) }> = Note::new(B);
     static NOTE_C: Note<{ padded_len(C) }> = Note::new(C);
     static NOTE_D: Note<{ padded_len(D) }> = Note::new(D);
-    assert_eq!(NOTE_A.text(), format!("abi = {ABI_VERSION}\nid = a\n"));
-    assert_eq!(NOTE_B.text(), format!("abi = {ABI_VERSION}\nid = ab\n"));
-    assert_eq!(NOTE_C.text(), format!("abi = {ABI_VERSION}\nid = abc\n"));
-    assert_eq!(NOTE_D.text(), format!("abi = {ABI_VERSION}\nid = abcd\nopens = txt, log\n"));
+    assert_eq!(NOTE_A.text(), format!("abi = {ABI_VERSION}\nid = a\nasks = nothing\n"));
+    assert_eq!(NOTE_B.text(), format!("abi = {ABI_VERSION}\nid = ab\nasks = nothing\n"));
+    assert_eq!(NOTE_C.text(), format!("abi = {ABI_VERSION}\nid = abc\nasks = nothing\n"));
+    assert_eq!(NOTE_D.text(), format!("abi = {ABI_VERSION}\nid = abcd\nopens = txt, log\nasks = nothing\n"));
     for bytes in [NOTE_A.as_bytes(), NOTE_B.as_bytes(), NOTE_C.as_bytes(), NOTE_D.as_bytes()] {
         assert_eq!(bytes.len() % 4, 0);
     }

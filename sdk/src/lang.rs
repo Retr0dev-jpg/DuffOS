@@ -47,7 +47,8 @@ pub fn begin(program: &'static &'static str) {
     appearance::refresh();
 }
 
-fn program() -> Option<&'static str> {
+/// The id of this program, once it has started.
+pub(crate) fn program() -> Option<&'static str> {
     // SAFETY: only `begin` stores something here: a reference that is good for
     // as long as the program runs, to something that never changes.
     unsafe { PROGRAM.load(Ordering::Acquire).as_ref() }.copied()

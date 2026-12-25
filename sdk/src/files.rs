@@ -142,18 +142,23 @@ pub fn create_dir(path: &str) -> Result<(), FsError> {
 
 /// Makes a folder together with those it is in, as far as they are not there yet.
 pub fn create_dirs(path: &str) -> Result<(), FsError> {
-    let mut folder = String::from(path::ROOT);
-    for name in path::components(path) {
-        folder = path::join(&folder, name);
-        if metadata(&folder) == Err(FsError::NotFound) {
-            match create_dir(&folder) {
-                // Somebody else may have been quicker.
-                Ok(()) | Err(FsError::AlreadyExists) => {}
-                Err(error) => return Err(error),
-            }
+    let make = |folder: &str| match create_dir(folder) {
+        // It is there, or somebody else was quicker.
+        Err(FsError::AlreadyExists) => Ok(()),
+        result => result,
+    };
+    // From below: a program that may use a folder need not be allowed to look at those it is in.
+    let mut missing = Vec::new();
+    let mut folder = path;
+    loop {
+        match make(folder) {
+            Err(FsError::NotFound) if folder != path::ROOT => missing.push(folder),
+            Ok(()) => break,
+            Err(error) => return Err(error),
         }
+        folder = path::parent(folder);
     }
-    Ok(())
+    missing.into_iter().rev().try_for_each(make)
 }
 
 /// Removes a file or an empty folder.

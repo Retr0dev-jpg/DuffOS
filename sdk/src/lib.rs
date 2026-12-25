@@ -134,6 +134,21 @@ impl Termination for i32 {
 /// copy of it can find out, by measuring how fast its own code is there, which part of it
 /// another one has just used.
 ///
+/// One of them is `asks`: the permissions the program needs, with commas between them, as in
+/// `asks: "network, documents"`. There are
+///
+/// * `files`, `files-read`: to read and change, or only to read, all files of the user;
+/// * `documents`, `pictures`: to read and change what is in that folder of his;
+/// * `network`: to connect to others, `network-listen`: to have others connect;
+/// * `programs`: to start other programs;
+/// * `printer`, `camera`, `usb`: to use such a device on the USB directly, and `microphone`.
+///
+/// The user is asked once whether he allows it, and a call that needs one which he has not allowed answers
+/// [`Error::NotAllowed`]. A program that names none needs none for its window, for playing sound, for its own
+/// settings, its own folder and the one for its data (`/Home/AppData/` and its `id`), for `/tmp`, and for
+/// having the system print or show something. A program of the system may do everything, unless it
+/// names something here: then it may do just that.
+///
 /// The function takes nothing and returns nothing or an `i32`, the code
 /// the program ends with.
 #[macro_export]

@@ -16,6 +16,12 @@ pub const SECTION: &str = ".note.duffos";
 /// Bytes the name of the note takes, filled up to a multiple of four.
 const NAME_BYTES: usize = NAME.len().next_multiple_of(4);
 
+/// The key of the permissions a program asks for, and what stands there if it names none. A note
+/// without the line would be that of a program from before there were permissions, and the
+/// user would be asked about all that programs could do then.
+const ASKS: &str = "asks";
+const NOTHING: &str = "nothing";
+
 /// The longest text an `id` may be.
 pub const MAX_ID_BYTES: usize = 32;
 
@@ -102,9 +108,34 @@ pub const fn is_id(id: &str) -> bool {
     true
 }
 
+/// Whether two texts are the same, while the program is compiled.
+const fn is_same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut index = 0;
+    while index < a.len() && index < b.len() && a[index] == b[index] {
+        index += 1;
+    }
+    index == a.len() && index == b.len()
+}
+
+/// Whether the program says itself what it asks for.
+const fn has_asks(entries: &[(&str, &str)]) -> bool {
+    let mut index = 0;
+    while index < entries.len() {
+        if is_same(entries[index].0, ASKS) {
+            return true;
+        }
+        index += 1;
+    }
+    false
+}
+
 /// Length of the text of a note with these entries.
 pub const fn text_len(entries: &[(&str, &str)]) -> usize {
     let mut total = line_len("abi".len(), digits(ABI_VERSION).1);
+    if !has_asks(entries) {
+        total += line_len(ASKS.len(), NOTHING.len());
+    }
     let mut index = 0;
     while index < entries.len() {
         total += line_len(entries[index].0.len(), entries[index].1.len());
@@ -129,9 +160,18 @@ const fn put(out: &mut [u8], at: usize, bytes: &[u8]) -> usize {
     at + bytes.len()
 }
 
+/// Writes the line `key = value` to `out` from `at` on and returns where it ends.
+const fn put_line(out: &mut [u8], at: usize, key: &str, value: &[u8]) -> usize {
+    let at = put(out, at, key.as_bytes());
+    let at = put(out, at, b" = ");
+    let at = put(out, at, value);
+    put(out, at, b"\n")
+}
+
 impl<const N: usize> Note<N> {
     /// Builds the note of a program from what it says about itself. The
-    /// first entry must be its `id`.
+    /// first entry must be its `id`. If none of them is `asks`, the note says that
+    /// the program asks for no permission.
     ///
     /// # Panics
     ///
@@ -152,19 +192,17 @@ impl<const N: usize> Note<N> {
         );
         let mut contents = [0u8; N];
         let (version, version_len) = digits(ABI_VERSION);
-        let mut at = put(&mut contents, 0, b"abi = ");
-        at = put(&mut contents, at, version.split_at(version_len).0);
-        at = put(&mut contents, at, b"\n");
+        let mut at = put_line(&mut contents, 0, "abi", version.split_at(version_len).0);
         let mut index = 0;
         while index < entries.len() {
             let (key, value) = entries[index];
             assert!(is_key(key), "a key of the note is made of letters, digits, '-' and '_'");
             assert!(is_value(value), "a value of the note is one line of text");
-            at = put(&mut contents, at, key.as_bytes());
-            at = put(&mut contents, at, b" = ");
-            at = put(&mut contents, at, value.as_bytes());
-            at = put(&mut contents, at, b"\n");
+            at = put_line(&mut contents, at, key, value.as_bytes());
             index += 1;
+        }
+        if !has_asks(entries) {
+            at = put_line(&mut contents, at, ASKS, NOTHING.as_bytes());
         }
         assert!(at == length);
         let mut name = [0u8; NAME_BYTES];
