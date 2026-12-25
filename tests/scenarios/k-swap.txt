@@ -27,6 +27,20 @@ wait-aside "[  OK  ] Started task manager (window 4)" 60
 wait-aside "taskmgr| swap: {n} of 255 MiB" 60
 sleep 3000
 shot k-swap-task-manager
+# A window that fills the screen wants four megabytes at once, and the desktop does not wait for them.
+key meta_l-up
+wait-serial " maximized" 30
+key meta_l-down
+wait-serial "desktop| window 4 frame {n} {n} {n} {n}" 30
+# Nor does it wait when somebody starts a program from the menu.
+key meta_l
+wait-log "desktop| menu at" 30
+key down
+key ret
+wait-aside "[  OK  ] Started notepad (window 5" 120
+wait-log "notepad| title: Untitled - Notepad" 60
+key alt-f4
+wait-log "[  OK  ] Stopped notepad (window 5)" 60
 wait-log "faults| 2 rounds over 76 MiB, and every page was as I left it" 900
 wait-log "faults| 2 rounds over 75 MiB, and every page was as I left it" 900
 
