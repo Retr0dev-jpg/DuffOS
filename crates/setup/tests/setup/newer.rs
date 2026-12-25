@@ -82,7 +82,7 @@ fn both_versions_are_named_before_anything_happens() {
     assert!(
         words.starts_with(
             "DuffOS 0.7.0 gets the files again that start it.\n\
-             After that DuffOS 0.8.0 comes to the disk as well, and the next start tries it. If it does not get to the desktop, the computer goes back to the one that is there by itself.\n"
+             After that DuffOS 0.8.0 comes to the disk as well, and the next start tries it. If it does not get to the desktop, the computer goes back by itself to the one that is there now.\n"
         ),
         "{words}"
     );

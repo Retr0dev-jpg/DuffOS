@@ -738,7 +738,7 @@ impl Plan {
         match (&self.brings, &self.offered) {
             (Some(newer), _) => {
                 words.push(said!(
-                    "After that DuffOS {version} comes to the disk as well, and the next start tries it. If it does not get to the desktop, the computer goes back to the one that is there by itself.",
+                    "After that DuffOS {version} comes to the disk as well, and the next start tries it. If it does not get to the desktop, the computer goes back by itself to the one that is there now.",
                     version = Plain(newer)
                 ));
             }
