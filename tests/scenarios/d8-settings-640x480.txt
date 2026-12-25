@@ -1,4 +1,4 @@
-# The new pages of Settings on the smallest screen there is, in Italian: the
+# The pages of Settings on the smallest screen there is, in Italian: the
 # texts of that language are the longer ones. No text may be cut off that is
 # whole on a larger screen.
 option features test-mirror,start-windows,small-screen
@@ -17,6 +17,8 @@ key end
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 key up
 wait-serial "settings| System: open disks yes" 10
+wait-idle
+shot d8-settings-640-8-system
 key up
 wait-serial "settings| Printers: Salva come PDF; standard Salva come PDF" 10
 wait-idle
@@ -50,6 +52,28 @@ key down
 wait-serial "settings| Keyboard: shortcuts in menus yes" 10
 wait-idle
 shot d8-settings-640-6-keyboard
+key up
+wait-serial "settings| Taskbar: group windows yes" 10
+wait-idle
+shot d8-settings-640-9-taskbar
+key up
+wait-serial "settings| Desktop: " 10
+wait-idle
+shot d8-settings-640-10-desktop
+key down
+key down
+key down
+wait-serial "settings| Network: " 10
+wait-idle
+shot d8-settings-640-11-network
+key down
+wait-serial "settings| Apps: " 10
+wait-idle
+shot d8-settings-640-12-apps
+key down
+wait-serial "settings| About: " 10
+wait-idle
+shot d8-settings-640-13-about
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

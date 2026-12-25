@@ -1,0 +1,128 @@
+# A printer on a cable where Bruno sits, who is no administrator. It is in the list as soon as it
+# is plugged in, and he prints on it, without a question to anybody; another standard and another
+# paper take an administrator. What the panel of the system says for the settings of the computer
+# is to be looked at in Italian and dark, on the smallest screen there is: no text may be cut off.
+option features test-mirror,crash-test,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option users Anna:Quark-7-Zebra Bruno::standard
+option usb-lab printer
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (640x480, no window is open)" 60
+usb-lab unplug
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+mouse-to 620 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg set user/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/settings.app printers"
+wait-aside "shell? /> " 20
+wait-serial "; Non c'è ancora nessuna stampante." 20
+usb-lab plug
+wait-serial "settings| Printers: Salva come PDF | Lab Laser 500; standard Lab Laser 500, " 30
+wait-idle
+reject-serial "guard| administrator"
+
+# The file as the standard, and another paper.
+key tab
+key home
+wait-serial "marked Salva come PDF, paper A4, keyboard on Printers" 10
+key tab
+key tab
+wait-serial "keyboard on Standard" 10
+key ret
+wait-serial "guard| administrator: Impostazioni (Cambiare la stampante predefinita), Anna, field empty" 20
+wait-idle
+shot s5-admin-printer-it-1-standard
+sleep 1500
+key esc
+wait-serial "settings| no administrator has allowed it" 20
+wait-idle
+key tab
+wait-serial "keyboard on Paper" 10
+key ret
+wait-serial "chooser| Carta: " 10
+key down
+key ret
+wait-serial "guard| administrator: Impostazioni (Cambiare la carta delle stampanti), Anna, field empty" 20
+wait-idle
+shot s5-admin-printer-it-2-paper
+sleep 1500
+key esc
+wait-serial "settings| no administrator has allowed it" 20
+wait-idle
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "standard Lab Laser 500, marked Salva come PDF, paper A4, keyboard on Pages" 10
+
+# The disks that are plugged in, and the power button.
+key down
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+key tab
+key spc
+wait-serial "guard| administrator: Impostazioni (Cambiare se i dischi si aprono quando vengono collegati), Anna, field empty" 20
+wait-idle
+shot s5-admin-printer-it-3-disks
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key shift-tab
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+key up
+key up
+key up
+wait-serial "settings| Power: button shut down" 10
+key tab
+key right
+wait-serial "guard| administrator: Impostazioni (Cambiare che cosa fa il pulsante di accensione), Anna, field empty" 20
+wait-idle
+shot s5-admin-printer-it-4-power
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key alt-f4
+wait-serial "desktop| focus {n} Prompt dei comandi" 10
+
+# He prints on it, and the log does not say what.
+line "echo per Eve > /Home/Documents/Sorpresa.txt; notepad /Home/Documents/Sorpresa.txt"
+wait-serial "notepad| opened /Home/Documents/Sorpresa.txt" 20
+wait-idle
+key ctrl-p
+wait-serial "with Lab Laser 500" 20
+key ret
+wait-log "Print — a document of a user, 1 page, sent to Lab Laser 500 (" 60
+wait-serial "desktop| focus {n} Sorpresa.txt - " 30
+key alt-f4
+wait-serial "desktop| focus {n} Prompt dei comandi" 10
+
+line "crash detached /System/Apps/setup.app"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: Installa DuffOS (Leggere i dischi e installare DuffOS su uno di essi), Anna, field empty" 30
+wait-idle
+shot s5-admin-printer-it-5-install
+sleep 1500
+key esc
+wait-serial "setup| no administrator has allowed it" 20
+wait-serial "setup| closed" 20
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "Print — \"Sorpresa"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
