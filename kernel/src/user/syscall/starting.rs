@@ -6,7 +6,6 @@ use duffos_abi::{BootInfo, Error, boot, call};
 use duffos_boot::next::NextStart;
 use duffos_boot::secure::SecureBoot;
 use duffos_boot::variables;
-use duffos_fs::FsError;
 use duffos_fs::block::BlockDevice;
 use duffos_fs::disk::Place;
 use duffos_lang::shown;
@@ -127,11 +126,18 @@ fn failed(process: &Process, failure: &Failure) -> Error {
     }
 }
 
+/// The error for a variable that is not one of those programs have to do with. It says it all, and
+/// the words of an earlier error must not be taken for the reason.
+fn none_of_its_business(process: &Process) -> Error {
+    process.set_detail(format_args!(""));
+    Error::NotAllowed
+}
+
 fn read(process: &Process, [name, name_len, buffer, buffer_len, ..]: [u64; 6]) -> Result<u64, Error> {
     let name = text_in(process, name, name_len)?;
     rights::administrator(process)?;
     if !variables::may_read(&name) {
-        return Err(super::failed(process, FsError::NotAllowed("")));
+        return Err(none_of_its_business(process));
     }
     let value = firmware::read(&name).map_err(|failure| failed(process, &failure))?.ok_or(Error::NotFound)?;
     if !value.is_empty() && value.len() as u64 <= buffer_len {
@@ -144,7 +150,7 @@ fn write(process: &Process, [name, name_len, data, data_len, ..]: [u64; 6]) -> R
     let name = text_in(process, name, name_len)?;
     rights::administrator(process)?;
     if !variables::may_write(&name) {
-        return Err(super::failed(process, FsError::NotAllowed("")));
+        return Err(none_of_its_business(process));
     }
     let data = bytes_in(process, data, data_len, variables::MAX_BYTES)?;
     if !variables::fits(&name, &data) {
