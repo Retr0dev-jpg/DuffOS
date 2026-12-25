@@ -17,7 +17,7 @@ wait-serial "shell? /> " 20
 usb-plug target2
 monitor "block_set_io_throttle target2 1024 0 0 0 0 0"
 wait-serial "[  OK  ] Detected USB disk on port {n} as disk 2 (" 20
-wait-serial "[ WARN ] Disk 2 — nobody can tell which volumes it has: device did not respond" 120
+wait-serial "[ WARN ] Disk 2 — nobody can tell which volumes it has: disk error (device did not respond)" 120
 wait-serial "desktop| notice: QEMU QEMU HARDDISK cannot be opened: disk error (device did not respond)." 10
 usb-unplug target2
 wait-serial "[ WARN ] Disk 2 — its USB device was removed; what was not written to it yet is lost" 20

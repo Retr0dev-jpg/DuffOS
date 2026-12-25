@@ -15,7 +15,7 @@ mouse-click
 wait-serial "desktop| notice 1: answered; /Volumes/STICK is shown" 10
 wait-serial "explorer| /Volumes/STICK: 2 items" 20
 key alt-tab
-wait-log "desktop| focus 2" 10
+wait-serial "desktop| focus 2" 10
 line "cp /samples/curves.app /Volumes/STICK; sync /Volumes/STICK"
 wait-aside "explorer| /Volumes/STICK: 3 items" 60
 wait-serial "shell? /> " 60

@@ -42,7 +42,7 @@ mouse-drag-to 619 150
 wait-serial "per cent beside the sign yes, 40 degrees, keyboard on BatteryPercentage" 10
 
 key alt-f4
-wait-serial "[  OK  ] Stopped settings (window 3)" 10
+wait-aside "[  OK  ] Stopped settings (window 3)" 10
 wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20
@@ -53,7 +53,7 @@ shot e-power-settings-it-3-dark
 
 # In English, dark and light.
 key alt-f4
-wait-serial "[  OK  ] Stopped settings (window {n})" 10
+wait-aside "[  OK  ] Stopped settings (window {n})" 10
 wait-serial "shell? /> " 20
 line "reg set system/language = en"
 wait-log "[  OK  ] Changed the language of the desktop (English)" 10
@@ -63,7 +63,7 @@ wait-serial "40 degrees, keyboard on Pages" 20
 wait-idle
 shot e-power-settings-it-4-english-dark
 key alt-f4
-wait-serial "[  OK  ] Stopped settings (window {n})" 10
+wait-aside "[  OK  ] Stopped settings (window {n})" 10
 wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = light"
 wait-serial "shell? /> " 20
