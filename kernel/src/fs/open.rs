@@ -59,16 +59,19 @@ pub struct Opened {
     pub is_sound: bool,
     /// and whether the disk has done what it was told.
     pub disk_works: bool,
+    /// What a check of a FAT32 volume has found, if opening it was a reason for one. Not of
+    /// one that is damaged and that nobody wants to be repaired.
+    pub checked: Option<Result<Findings, FsError>>,
 }
 
-/// Opens a FAT32 volume, and checks it if it was not unmounted, or if `look` comes across
-/// damage in what it reads. If the check finds any, `mend` says whether it has put the
-/// volume in order again.
+/// Opens a FAT32 volume, and checks it if it was not unmounted, if `look` comes across
+/// damage in what it reads, or if that says that somebody wants a check in any case. If the
+/// check finds damage, `mend` says what came of a repair, or that there was none.
 pub fn open_fat32(
     device: Device,
     called: Called<'_>,
-    look: impl FnOnce(&mut Fat32<Device>),
-    mend: impl FnOnce(&mut Fat32<Device>, &'static str) -> bool,
+    look: impl FnOnce(&mut Fat32<Device>) -> bool,
+    mend: impl FnOnce(&mut Fat32<Device>, &'static str) -> Option<Result<Repair, FsError>>,
 ) -> Result<Opened, FsError> {
     let (mut volume, rescue) = Fat32::open(device, super::clock)?;
     // Whether the disk has done what it was told, and whether nothing is damaged
@@ -76,14 +79,15 @@ pub fn open_fat32(
     let mut disk_works = rescue.as_ref().is_none_or(|rescue| report_rescue(rescue, called));
     let mut was_damaged = rescue.is_some();
     let mut sound = true;
-    if !volume.was_dirty() {
-        look(&mut volume);
-    }
-    if volume.was_dirty() || volume.has_seen_damage() {
-        if !volume.was_dirty() {
-            log_warn!("{} — something on it is damaged; checking it", called.first);
-        } else if volume.is_in_repair() {
+    let mut checked = None;
+    let is_wanted = !volume.was_dirty() && look(&mut volume);
+    if volume.was_dirty() || volume.has_seen_damage() || is_wanted {
+        if volume.is_in_repair() {
             log_warn!("{} — a repair of it was begun and not finished; checking it", called.first);
+        } else if !volume.was_dirty() && volume.has_seen_damage() {
+            log_warn!("{} — something on it is damaged; checking it", called.first);
+        } else if is_wanted {
+            log_info!("{} — somebody has asked for a check of it", called.first);
         } else if rescue.is_none() {
             log_warn!("{} — it was not unmounted cleanly; checking it", called.first);
         }
@@ -93,18 +97,25 @@ pub fn open_fat32(
                     was_damaged = true;
                     disk_works &= report_rescue(rescue, called);
                 }
+                let report = CheckReport { rescue: report.rescue.or(rescue), ..report };
                 match report.damage {
-                    None => log_fat32_check(&report, called),
+                    None => {
+                        log_fat32_check(&report, called);
+                        checked = Some(Ok(Findings::Fat32(report)));
+                    }
                     Some(damage) => {
-                        sound = mend(&mut volume, damage);
+                        let repair = mend(&mut volume, damage);
+                        sound = matches!(repair, Some(Ok(_)));
                         was_damaged |= sound;
                         disk_works &= sound;
+                        checked = repair.map(|repair| Ok(Findings::DamagedFat32 { damage, report, repair, is_repaired: sound }));
                     }
                 }
             }
             Err(error) => {
                 disk_works = false;
                 log_fail!("{} check — {error}", called.first);
+                checked = Some(Err(error));
             }
         }
     }
@@ -115,6 +126,7 @@ pub fn open_fat32(
         was_damaged,
         is_sound: sound,
         disk_works,
+        checked,
     })
 }
 

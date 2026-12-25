@@ -12,9 +12,10 @@ use core::sync::atomic::Ordering;
 
 use duffos_abi::volume::MAX_REPORT_BYTES;
 use duffos_fs::duff::Paths;
-use duffos_fs::fat32::{CheckReport, Repair, report_text};
+use duffos_fs::fat32::{CheckReport, Repair, Rescue, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::FsError;
+use duffos_guard::view::is_of_a_user;
 use duffos_lang::{Word, locale, shown, tf, tr};
 
 use super::{PULLED_OUT, Volume, by_id};
@@ -132,17 +133,34 @@ pub fn report(id: u32) -> Result<String, FsError> {
     let volume = by_id(id)?;
     let report = volume.report.lock();
     let report = report.as_ref().ok_or(FsError::NotFound)?;
-    let mut lines = Lines { text: String::new(), left_out: 0 };
-    match &report.result {
+    let mut lines = Lines::new();
+    tell(&mut lines, &report.result);
+    if let Some(left) = &report.left {
+        lines.add(&tf!("A report of the repair is in the file {path}.", path = format!("{}{left}", volume.path())));
+    }
+    Ok(lines.finish())
+}
+
+/// The same for the volume of the system, which was checked and repaired when the system
+/// started. This goes into a file that everybody can read, and what the files of a user are
+/// called is his own affair.
+pub fn in_words(result: &Result<Findings, FsError>) -> String {
+    let mut lines = Lines { hides_users: true, ..Lines::new() };
+    tell(&mut lines, result);
+    lines.finish()
+}
+
+fn tell(lines: &mut Lines, result: &Result<Findings, FsError>) {
+    match result {
         Err(error) => lines.add(&tf!("The check was broken off: {error}.", error = shown(error))),
-        Ok(Findings::Fat32(found)) => tell_what_was_cleaned_up(&mut lines, found),
+        Ok(Findings::Fat32(found)) => tell_what_was_cleaned_up(lines, found),
         Ok(Findings::DamagedFat32 { damage, repair: Err(error), .. }) => {
-            tell_that_it_is_damaged(&mut lines, damage);
+            tell_that_it_is_damaged(lines, damage);
             lines.add(&tf!("It cannot be repaired: {error}.", error = shown(error)));
             lines.add(tr("Copy the files that can still be read to another disk."));
         }
         Ok(Findings::DamagedFat32 { damage, repair: Ok(repair), is_repaired, .. }) => {
-            tell_what_is_done(&mut lines, damage, *is_repaired, &Changes {
+            tell_what_is_done(lines, damage, *is_repaired, &Changes {
                 shortened: &repair.shortened,
                 lost: &repair.lost,
                 copied: &repair.copied,
@@ -152,8 +170,8 @@ pub fn report(id: u32) -> Result<String, FsError> {
             });
         }
         Ok(Findings::Duff { report: found, is_repaired }) => match found.damage {
-            None => tell_that_it_is_sound(&mut lines, found.files, found.folders),
-            Some(damage) => tell_what_is_done(&mut lines, damage, *is_repaired, &Changes {
+            None => tell_that_it_is_sound(lines, found.files, found.folders),
+            Some(damage) => tell_what_is_done(lines, damage, *is_repaired, &Changes {
                 shortened: &found.shortened,
                 lost: &found.lost,
                 copied: &Paths::default(),
@@ -163,19 +181,21 @@ pub fn report(id: u32) -> Result<String, FsError> {
             }),
         },
     }
-    if let Some(left) = &report.left {
-        lines.add(&tf!("A report of the repair is in the file {path}.", path = format!("{}{left}", volume.path())));
-    }
-    Ok(lines.finish())
 }
 
 /// The text of a report, which has an end.
 struct Lines {
     text: String,
     left_out: u32,
+    /// The files of users are not named.
+    hides_users: bool,
 }
 
 impl Lines {
+    fn new() -> Self {
+        Self { text: String::new(), left_out: 0, hides_users: false }
+    }
+
     fn add(&mut self, line: &str) {
         if self.left_out > 0 || self.text.len() + line.len() + 1 > MAX_REPORT_BYTES - ROOM_FOR_MORE {
             self.left_out += 1;
@@ -188,6 +208,7 @@ impl Lines {
     /// Adds a line for each path, and one for how many more there are.
     fn add_paths(&mut self, paths: &Paths, line: fn(&str) -> String, more: impl Fn(u32) -> String) {
         for path in &paths.first {
+            let path = if self.hides_users && is_of_a_user(path) { tr("a file of a user") } else { path };
             self.add(&line(path));
         }
         match paths.count - paths.first.len() as u32 {
@@ -214,9 +235,26 @@ fn tell_that_it_is_damaged(lines: &mut Lines, damage: &'static str) {
     lines.add(&tf!("The volume is damaged ({what}).", what = shown(&Word(damage))));
 }
 
-/// What was done on a FAT32 volume that is in order.
+/// What was done on a FAT32 volume that is in order now.
 fn tell_what_was_cleaned_up(lines: &mut Lines, found: &CheckReport) {
-    tell_that_it_is_sound(lines, found.files, found.folders);
+    match found.rescue {
+        None => tell_that_it_is_sound(lines, found.files, found.folders),
+        Some(Rescue { boot_sector, not_put_back, .. }) => {
+            if let Some(error) = not_put_back {
+                let text = tf!(
+                    "The volume is damaged. The copy of what is damaged is used, but it could not be put in its place: {error}.",
+                    error = shown(&error)
+                );
+                lines.add(&text);
+            } else {
+                lines.add(tr("The volume was damaged and has been repaired."));
+            }
+            if boot_sector {
+                lines.add(tr("Its first sector was lost. There is a copy of it."));
+            }
+            lines.add(tr("No file is concerned."));
+        }
+    }
     if found.reclaimed_clusters > 0 {
         lines.add(&tf!("Room that belonged to no file is free again (clusters: {count}).", count = found.reclaimed_clusters));
     }
@@ -224,7 +262,7 @@ fn tell_what_was_cleaned_up(lines: &mut Lines, found: &CheckReport) {
     if leftovers > 0 {
         lines.add(&tf!("Names that led to nothing, or to a file with another name, are gone ({count}).", count = leftovers));
     }
-    if found.mirrored_sectors > 0 || found.rescue.is_some() {
+    if found.mirrored_sectors > 0 || found.rescue.is_some_and(|rescue| rescue.fat) {
         lines.add(tr("The copies of the file allocation table were not the same, and are now."));
     }
 }

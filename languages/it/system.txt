@@ -46,6 +46,17 @@
 "{name} is damaged" = "{name} è danneggiato"
 "Nothing can be saved until DuffOS has repaired it. Restart the computer." = "Non si può salvare niente finché DuffOS non lo ha riparato. Riavvia il computer."
 "Your files can be read, but nothing can be saved on it." = "I tuoi file si possono leggere, ma sul disco non si può salvare niente."
+# There is no volume to start from.
+"The disk with DuffOS cannot be used" = "Il disco con DuffOS non si può usare"
+"Start the computer from the medium you installed it from, and choose Repair in Install DuffOS." = "Avvia il computer dal supporto da cui lo hai installato e scegli Ripara in Installa DuffOS."
+"The volume with DuffOS cannot be used" = "Il volume con DuffOS non si può usare"
+"No program can be started without it. If that stays so, write the medium anew." = "Senza non si può avviare nessun programma. Se succede ancora, riscrivi il supporto da capo."
+# The check of the disk that somebody has asked for, and its report.
+"The disk was checked, and is in order" = "Il disco è stato controllato ed è a posto"
+"The check of the disk has found errors" = "Il controllo del disco ha trovato errori"
+"The report is in the file {path}." = "Il rapporto è nel file {path}."
+"The report could not be written: {error}. The log says what was found." = "Il rapporto non si è potuto scrivere: {error}. Che cosa è stato trovato sta scritto nel registro."
+"a file of a user" = "un file di un utente"
 # A disk that is plugged in, and one that is taken out.
 "{name} was opened" = "{name} è stato aperto"
 "Click here to see what is on it." = "Fai clic qui per vedere che cosa contiene."
@@ -173,6 +184,8 @@
 "Names that led to nothing, or to a file with another name, are gone ({count})." = "Eliminati i nomi che non portavano a niente, o a un file con un altro nome ({count})."
 "The copies of the file allocation table were not the same, and are now." = "Le copie della tabella di allocazione dei file erano diverse; ora sono uguali."
 "The volume was damaged and has been repaired." = "Il volume era danneggiato ed è stato riparato."
+"The volume is damaged. The copy of what is damaged is used, but it could not be put in its place: {error}." = "Il volume è danneggiato. Si usa la copia di ciò che è danneggiato, ma non è stato possibile metterla al suo posto: {error}."
+"Its first sector was lost. There is a copy of it." = "Il suo primo settore era andato perso. Ne esiste una copia."
 "Nothing can be saved on it until it was repaired. A repair would do this:" = "Finché non viene riparato non ci si può salvare niente. Ecco che cosa farebbe la riparazione:"
 "{path}: the end is lost." = "{path}: la fine è persa."
 "The end is also lost of files without a name here: {count}." = "Altri file di cui è persa la fine: {count}."

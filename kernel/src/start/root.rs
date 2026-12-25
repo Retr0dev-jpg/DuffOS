@@ -8,6 +8,10 @@
 //! completes what was under way, and that is all there is to do after a power cut. It is
 //! only checked, and repaired, if damage was found, now or by an earlier start.
 //!
+//! Somebody can have asked for a check at this start (`duffos_boot::options`). Then the
+//! whole volume is looked at also if it says of itself that it is in order, and what was
+//! found goes into a file in the words of the user ([`REPORT`]).
+//!
 //! A volume that cannot be repaired can only be read: what is written to it could take the
 //! place of something that is still to be found.
 //!
@@ -22,19 +26,21 @@ use core::sync::atomic::{AtomicU8, Ordering};
 use duffos_desk::notices::Kind;
 use duffos_desk::standard;
 use duffos_fs::duff::Duff;
-use duffos_fs::fat32::{Fat32, report_text};
+use duffos_fs::fat32::{Fat32, Repair, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, path, probe};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, probe};
 use duffos_guard::view::{HOMES, KEPT, KEPT_REGISTRY};
 use duffos_kcore::settings::Language;
-use duffos_lang::{ENGLISH, Loaded, tf, tr};
+use duffos_lang::{ENGLISH, Loaded, locale, shown, tf, tr};
 
+use crate::boot::origin;
 use crate::fs::open::{self, Device, Opened};
 use crate::gui::desktop::{self, Notification};
-use crate::klog::{log_fail, log_ok, log_warn};
-use crate::lang;
-use crate::sync::Mutex;
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::sync::{InitCell, Mutex};
+use crate::volumes::check;
+use crate::{fs, lang};
 
 /// What the user is to hear about the volume of the system: these, added up.
 static NEWS: AtomicU8 = AtomicU8::new(0);
@@ -61,6 +67,13 @@ const RENAMED: u8 = 128;
 static RECOVERED_IN: Mutex<Option<(String, Option<String>)>> = Mutex::new("report of a repair", None);
 /// Where a repair of DuffFS says what it has done, or one that had no room for a report.
 const LOG: &str = "/System/Logs/log.txt";
+
+/// What the check has found that somebody has asked for.
+static FOUND: InitCell<Result<Findings, FsError>> = InitCell::new();
+/// Where the user reads about it.
+pub const REPORT: &str = "/System/Logs/check.txt";
+/// The folder of that file.
+const REPORT_FOLDER: &str = "/System/Logs";
 
 /// A block of DuffFS, in sectors.
 const BLOCK_SECTORS: u64 = 8;
@@ -120,6 +133,7 @@ pub fn was_repaired() {
 /// chosen stands on that very disk: so this is said once it is known, and not
 /// where the repair is made.
 pub fn tell_the_user() {
+    tell_of_the_check();
     let news = NEWS.swap(0, Ordering::Relaxed);
     let has = |what: u8| news & what != 0;
     let read_only = tr("Your files can be read, but nothing can be saved on it.");
@@ -149,10 +163,58 @@ pub fn tell_the_user() {
             text += tr("Your files are still there. If this happens again, copy them to another disk.");
         }
         (tr("The disk was damaged and has been repaired"), text)
+    } else if !fs::is_mounted() {
+        // The window with the prompt is all there is, and nothing in it says why. The boot
+        // manager is only where DuffOS was installed.
+        if origin::start().is_some_and(|start| start.options.manager) {
+            let text = tr("Start the computer from the medium you installed it from, and choose Repair in Install DuffOS.");
+            (tr("The disk with DuffOS cannot be used"), String::from(text))
+        } else {
+            let text = tr("No program can be started without it. If that stays so, write the medium anew.");
+            (tr("The volume with DuffOS cannot be used"), String::from(text))
+        }
     } else {
         return;
     };
     desktop::notify_as(Kind::Warning, Notification { title, text: &text });
+}
+
+/// Writes down what the check has found that somebody has asked for, and tells the user where
+/// it is.
+fn tell_of_the_check() {
+    let Some(result) = FOUND.get() else {
+        return;
+    };
+    let is_bad = result.as_ref().map_or(true, |findings| findings.was_damaged());
+    let title = if is_bad { tr("The check of the disk has found errors") } else { tr("The disk was checked, and is in order") };
+    let report = format!("{title}.\n{}\n\n{}", lang::date_and_time(locale()), check::in_words(result));
+    let text = match fs::create_dir(REPORT_FOLDER) {
+        Ok(()) | Err(FsError::AlreadyExists) => fs::write(REPORT, report.as_bytes(), WriteMode::Replace),
+        Err(error) => Err(error),
+    };
+    let text = match text {
+        Ok(()) => {
+            log_ok!("Wrote the report of the check ({REPORT})");
+            tf!("The report is in the file {path}.", path = REPORT)
+        }
+        Err(error) => {
+            log_warn!("{REPORT} — {error}");
+            tf!("The report could not be written: {error}. The log says what was found.", error = shown(&error))
+        }
+    };
+    let kind = if is_bad { Kind::Warning } else { Kind::Info };
+    desktop::notify_with_folder(kind, Notification { title, text: &text }, String::from(REPORT_FOLDER));
+}
+
+/// Whether somebody has asked for a check at this start.
+fn is_check_wanted() -> bool {
+    origin::start().is_some_and(|start| start.options.check)
+}
+
+/// Keeps what the check has found that somebody has asked for.
+fn note(result: Result<Findings, FsError>) {
+    // The volume is opened once.
+    let _ = FOUND.set(result);
 }
 
 /// Opens the volume on `device`, which begins at the sector `first` of its disk, in
@@ -161,8 +223,17 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
     let declared = if declared == Guid::DUFFOS_DATA { VolumeKind::Duff } else { VolumeKind::Fat32 };
     match probe::kind_to_open(&mut device, declared) {
         VolumeKind::Fat32 => {
-            let mend = |volume: &mut _, damage| repair_fat32(volume, damage, language);
-            let opened = open::open_fat32(device, open::ROOT, look_around, mend)?;
+            let look = |volume: &mut _| {
+                look_around(volume);
+                is_check_wanted()
+            };
+            let mend = |volume: &mut _, damage| Some(repair_fat32(volume, damage, language));
+            let mut opened = open::open_fat32(device, open::ROOT, look, mend)?;
+            if is_check_wanted()
+                && let Some(result) = opened.checked.take()
+            {
+                note(result);
+            }
             if opened.volume.health().read_only.is_some() {
                 log_warn!("Root file system — nothing can be changed on it; the next start tries again to put it in order");
                 hear(DAMAGED);
@@ -180,9 +251,9 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
     }
 }
 
-/// Repairs a volume on which a check has found `damage`, and leaves a report on it. The
-/// result is whether it is in order again; if not, nothing can be changed on it.
-fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Language) -> bool {
+/// Repairs a volume on which a check has found `damage`, and leaves a report on it. After an
+/// error nothing can be changed on it.
+fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Language) -> Result<Repair, FsError> {
     let was_cut_off = volume.is_in_repair();
     log_warn!("Root file system check — {damage}; repairing it");
     let loaded = lang::read_from(volume, language);
@@ -193,7 +264,7 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
         Ok(repair) => repair,
         Err(error) => {
             log_fail!("Root file system check — {error}; it was not repaired");
-            return false;
+            return Err(error);
         }
     };
     if was_cut_off {
@@ -213,8 +284,8 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     if let Some(report) = &report {
         log_ok!("Wrote a report of the repair ({report})");
     }
-    *RECOVERED_IN.lock() = repair.folder.map(|folder| (folder, report));
-    true
+    *RECOVERED_IN.lock() = repair.folder.clone().map(|folder| (folder, report));
+    Ok(repair)
 }
 
 fn open_duff(device: Device) -> Result<Opened, FsError> {
@@ -227,7 +298,9 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
         hear(NEWER);
     }
     look_around(&mut volume);
-    let was_damaged = volume.wants_repair().is_some_and(|why| repair(&mut volume, why)) | volume.superblock_restored();
+    let why = volume.wants_repair();
+    let is_to_be_looked_at = why.is_some() || is_check_wanted();
+    let was_damaged = (is_to_be_looked_at && repair(&mut volume, why)) | volume.superblock_restored();
     if volume.superblock_restored() {
         open::log_superblock(open::ROOT);
     }
@@ -245,22 +318,28 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
         was_damaged,
         is_sound: trouble.is_none(),
         disk_works: trouble.is_none(),
+        checked: None,
     })
 }
 
-/// Repairs a volume that says it is damaged. The result is whether something was
-/// wrong and is in order again.
-fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
+/// Repairs a volume that says it is damaged, and why, or that somebody wants to be looked
+/// at. The result is whether something was wrong and is in order again.
+fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
     let was_cut_off = volume.is_in_repair();
-    if was_cut_off {
-        log_warn!("Root file system check — a repair of it was begun and not finished; what that has found is not named here once more");
-    } else {
-        log_warn!("Root file system — it is damaged ({why}); repairing it");
+    match why {
+        _ if was_cut_off => log_warn!(
+            "Root file system check — a repair of it was begun and not finished; what that has found is not named here once more"
+        ),
+        Some(why) => log_warn!("Root file system — it is damaged ({why}); repairing it"),
+        None => log_info!("Root file system — somebody has asked for a check of it"),
     }
     let report = match volume.check(true, &mut |_| {}) {
         Ok(report) => report,
         Err(error) => {
             log_fail!("Root file system check — {error}; it was not repaired");
+            if is_check_wanted() {
+                note(Err(error));
+            }
             return false;
         }
     };
@@ -269,7 +348,11 @@ fn repair(volume: &mut Duff<Device>, why: &str) -> bool {
     }
     let (lost, recovered) = (report.shortened.count + report.lost.count, report.recovered.count);
     let found_nothing = report.damage.is_none();
-    open::log_findings(&Findings::Duff { report, is_repaired: true }, open::ROOT);
+    let findings = Findings::Duff { report, is_repaired: true };
+    open::log_findings(&findings, open::ROOT);
+    if is_check_wanted() {
+        note(Ok(findings));
+    }
     if found_nothing {
         // The repair that was cut off may have come to its end but for saying so.
         return was_cut_off;

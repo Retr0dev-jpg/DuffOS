@@ -51,7 +51,7 @@
 //! What such a volume needs then it gets the next time it is opened: FAT32 a check, DuffFS
 //! what is left in its journal.
 
-mod check;
+pub mod check;
 mod volume;
 
 use alloc::boxed::Box;

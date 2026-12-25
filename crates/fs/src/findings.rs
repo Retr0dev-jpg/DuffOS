@@ -29,6 +29,15 @@ pub enum Findings {
 }
 
 impl Findings {
+    /// Whether something was wrong with the volume, also if it is in order again.
+    pub fn was_damaged(&self) -> bool {
+        match self {
+            Findings::Fat32(report) => report.rescue.is_some(),
+            Findings::DamagedFat32 { .. } => true,
+            Findings::Duff { report, .. } => report.damage.is_some(),
+        }
+    }
+
     /// Whether something is wrong with the volume now.
     pub fn is_damaged(&self) -> bool {
         match self {
