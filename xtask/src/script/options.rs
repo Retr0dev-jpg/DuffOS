@@ -38,6 +38,7 @@ use crate::qemu::disk::{Bus, Media};
 use crate::qemu::firmware::{self, SecureBoot};
 use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
+use crate::scenarios;
 use crate::usblab::Wanted;
 
 use super::disk::DiskOptions;
@@ -111,6 +112,11 @@ impl ScriptOptions {
     pub fn signature(&self) -> Signature {
         let is_asked_for = self.config.firmware.secure_boot == Some(SecureBoot::TestKeys);
         self.signature.unwrap_or(if is_asked_for { Signature::Test } else { Signature::Nobody })
+    }
+
+    /// The system the machine starts with.
+    pub fn wanted(&self) -> scenarios::Wanted<'_> {
+        scenarios::Wanted { features: self.features.as_deref(), signature: self.signature() }
     }
 
     /// What [`qemu::obstacle`] has to be asked before the scenario can run:

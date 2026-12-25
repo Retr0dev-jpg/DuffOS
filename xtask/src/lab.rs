@@ -22,7 +22,9 @@
 //!   scenario sets another;
 //! - a web server on port 80 for the files a scenario gives it. It sends the
 //!   rest of a file to whoever has the beginning of it, and as a scenario
-//!   wishes it sends on to another address, or cuts a file off;
+//!   wishes it sends on to another address, cuts a file off, stops in the middle
+//!   of it, never comes to its end, or has another byte in it. Of the packages in a
+//!   folder it makes a catalogue (`catalogue.rs`);
 //! - the same web server with encryption (HTTPS) on port 443, once a scenario
 //!   has said which certificate it shows (`lab_tls.rs`);
 //! - echo on port 7, over TCP and over UDP; and it answers a ping;
@@ -45,6 +47,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use duffos_net::time::Date;
 use duffos_net::{Mac, sntp, words};
 use duffos_pack::Sha256;
+use duffos_registry::updates::{CATALOGUE, SIGNATURES};
 use rustls::ServerConfig;
 use rustls::version::{TLS12, TLS13};
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
@@ -58,7 +61,7 @@ use smoltcp::wire::{
 
 use crate::lab_printer::{self, Printers, Stock};
 use crate::lab_tls::{self, Shown};
-use crate::{Output, Result};
+use crate::{Output, Result, catalogue, signing};
 
 /// The address of the lab's machine: the gateway and every server.
 pub const GATEWAY: Ipv4Addr = Ipv4Addr::new(10, 77, 0, 1);
@@ -105,9 +108,27 @@ enum Page {
         /// Every answer ends after that many bytes of the body, whatever its
         /// head says.
         cut: Option<usize>,
+        /// It stops there, and the connection stays.
+        stalls: bool,
     },
     /// It is at another address, which is sent as it stands here.
     Elsewhere(String),
+    /// It goes on for ever, and does not say so.
+    Endless,
+}
+
+/// The catalogue that is made of what is in a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    /// The path of the folder, without a `/` at its end.
+    pub folder: String,
+    pub date: Date,
+    /// The secret keys it is signed with. With none it has no signature.
+    pub secrets: Vec<[u8; 32]>,
+    /// A bit of the signature is another one.
+    pub is_wrong: bool,
+    /// Files that are not in it, by the ends of their paths.
+    pub without: Vec<String>,
 }
 
 /// What a scenario tells the lab.
@@ -130,6 +151,14 @@ pub enum Order {
     /// The connection ends after so many bytes of the file, each time that it
     /// is asked for.
     Cut(String, usize),
+    /// Nothing more comes after so many bytes of the file, and the connection stays.
+    Stall(String, usize),
+    /// What is at the path has no end.
+    Endless(String),
+    /// A byte in the middle of the file is another one.
+    Spoil(String),
+    /// The catalogue of the packages in a folder is made, and put there.
+    Catalogue(Offer),
     /// The web server encrypts on a port of its own, and shows this; `None`: it
     /// does not any more.
     Https(Option<Encrypts>),
@@ -206,7 +235,12 @@ impl Order {
             "page" => match word(2)? {
                 "redirect" => Order::Redirect(path(1)?, word(3)?.to_string()),
                 "cut" => Order::Cut(path(1)?, word(3)?.parse()?),
-                other => return Err(format!("lab: a page can redirect or cut, not {other:?}").into()),
+                "stall" => Order::Stall(path(1)?, word(3)?.parse()?),
+                "endless" => Order::Endless(path(1)?),
+                "spoil" => Order::Spoil(path(1)?),
+                other => {
+                    return Err(format!("lab: a page can redirect, cut, stall, endless or spoil, not {other:?}").into());
+                }
             },
             "https" => match word(1)? {
                 "off" => Order::Https(None),
@@ -318,12 +352,13 @@ impl Shared {
         }
     }
 
-    fn take(&mut self, order: Order) {
+    /// Does what the scenario wants. Only a catalogue can fail, and a file that is not there.
+    fn take(&mut self, order: Order) -> Result<()> {
         let page = |pages: &mut Vec<(String, Page)>, path: String, page: Page| {
             pages.retain(|(known, _)| *known != path);
             pages.push((path, page));
         };
-        let file = |body: Vec<u8>, chunked: bool| Page::File { body, chunked, cut: None };
+        let file = |body: Vec<u8>, chunked: bool| Page::File { body, chunked, cut: None, stalls: false };
         match order {
             Order::Dhcp(on) => self.dhcp = on,
             Order::Lease(seconds) => self.lease = seconds,
@@ -335,16 +370,69 @@ impl Shared {
             Order::Bytes(path, count) => page(&mut self.pages, path, file(known_bytes(count), false)),
             Order::Chunks(path, body) => page(&mut self.pages, path, file(body, true)),
             Order::Redirect(path, to) => page(&mut self.pages, path, Page::Elsewhere(to)),
-            Order::Cut(path, after) => match self.pages.iter_mut().find(|(known, _)| *known == path) {
-                Some((_, Page::File { cut, .. })) => *cut = Some(after),
-                _ => self.say(format!("web: there is no file {path} to cut off")),
+            Order::Cut(path, after) => match self.file_at(&path) {
+                Ok((_, cut, stalls)) => (*cut, *stalls) = (Some(after), false),
+                Err(_) => self.say(format!("web: there is no file {path} to cut off")),
             },
+            Order::Stall(path, after) => {
+                let (_, cut, stalls) = self.file_at(&path)?;
+                (*cut, *stalls) = (Some(after), true);
+            }
+            Order::Endless(path) => page(&mut self.pages, path, Page::Endless),
+            Order::Spoil(path) => {
+                let (body, ..) = self.file_at(&path)?;
+                let middle = body.len() / 2;
+                *body.get_mut(middle).ok_or("lab: an empty file has no byte to spoil")? ^= 1;
+            }
+            Order::Catalogue(offer) => {
+                for (name, body) in self.catalogue(&offer)? {
+                    page(&mut self.pages, format!("{}/{name}", offer.folder), file(body, false));
+                }
+            }
             Order::Https(encrypts) => self.https = encrypts.map(Encrypts::config),
             Order::Time(seconds) => self.clock = Some((seconds * 1000, Instant::now())),
             Order::TimeServer(on) => self.time_server = on,
             Order::Paper(is_in) => self.print.paper(is_in),
             Order::Connect(port, text) => self.calls.push_back((port, text)),
         }
+        Ok(())
+    }
+
+    /// The file at a path of the web server: what is in it, where it ends too early, and
+    /// whether it stops there.
+    fn file_at(&mut self, path: &str) -> Result<(&mut Vec<u8>, &mut Option<usize>, &mut bool)> {
+        self.pages
+            .iter_mut()
+            .find_map(|(known, page)| match page {
+                Page::File { body, cut, stalls, .. } if known == path => Some((body, cut, stalls)),
+                _ => None,
+            })
+            .ok_or_else(|| format!("lab: the web server has no file {path}").into())
+    }
+
+    /// Makes the catalogue of a folder, and its signature unless nobody has signed it.
+    fn catalogue(&mut self, offer: &Offer) -> Result<Vec<(&'static str, Vec<u8>)>> {
+        let inside = format!("{}/", offer.folder);
+        let mut files: Vec<catalogue::Offered> = Vec::new();
+        for (path, page) in &self.pages {
+            if let (Some(path), Page::File { body, .. }) = (path.strip_prefix(&inside), page)
+                && !offer.without.iter().any(|name| path.ends_with(name.as_str()))
+            {
+                files.push((path.into(), body.clone()));
+            }
+        }
+        let text = catalogue::text_of(&files, &offer.date).map_err(|why| format!("lab: no catalogue of {inside}: {why}"))?;
+        let mut signatures = Vec::new();
+        for secret in &offer.secrets {
+            signatures = signing::sign_catalogue(text.as_bytes(), &signatures, secret).map_err(|why| why.to_string())?;
+        }
+        if offer.is_wrong && let Some(last) = signatures.last_mut() {
+            *last ^= 1;
+        }
+        // One that is there from before would be the signature of another text.
+        self.pages.retain(|(path, _)| *path != format!("{inside}{SIGNATURES}"));
+        let signed = (!signatures.is_empty()).then_some((SIGNATURES, signatures));
+        Ok([(CATALOGUE, text.into_bytes())].into_iter().chain(signed).collect())
     }
 
     /// The time the time server says it is, in milliseconds since 1970.
@@ -491,6 +579,8 @@ struct Talk {
     request: Vec<u8>,
     /// The request was answered, or there is no going on.
     is_over: bool,
+    /// What comes when all that is outgoing has gone.
+    end: End,
     /// What goes to the other side, and how much of it the connection has
     /// taken.
     outgoing: Vec<u8>,
@@ -1016,9 +1106,25 @@ fn header<'a>(request: &'a str, name: &str) -> Option<&'a str> {
 /// An answer of the web server.
 struct Answer {
     bytes: Vec<u8>,
-    /// It ends too early, as if somebody had cut the cable.
-    is_cut: bool,
+    end: End,
 }
+
+/// What comes behind the bytes of an answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum End {
+    /// The connection ends, for that was all.
+    #[default]
+    Whole,
+    /// It ends too early, as if somebody had cut the cable.
+    Cut,
+    /// Nothing, and the connection stays until the other side has enough of it.
+    Silence,
+    /// The same bytes over and over, until the other side has enough of them.
+    More,
+}
+
+/// So many bytes at a time are sent of what has no end.
+const ENDLESS_BYTES: usize = 64 * 1024;
 
 /// Who is at the other end of a connection.
 fn name_of(end: Option<IpEndpoint>) -> String {
@@ -1047,7 +1153,7 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
         if only_head {
             bytes.truncate(head_length(&bytes));
         }
-        Answer { bytes, is_cut: false }
+        Answer { bytes, end: End::Whole }
     };
     if !(method == "GET" || only_head) || !path.starts_with('/') {
         say(shared, format!("web: {from} sent what is no request for a file: {}", shown(first.as_bytes())));
@@ -1055,7 +1161,7 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
     }
     let page = locked(shared).pages.iter().find(|(known, _)| known == path).map(|(_, page)| page.clone());
     let asked = format!("web: {from} asked for {}{path}", if only_head { "the head of " } else { "" });
-    let (body, chunked, cut) = match page {
+    let (body, chunked, cut, stalls) = match page {
         None => {
             say(shared, format!("{asked}: 404"));
             return all(whole("404 Not Found", "", b"The lab has no such file.\n"));
@@ -1064,7 +1170,11 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
             say(shared, format!("{asked}: 302, it is at {to}"));
             return all(whole("302 Found", &format!("Location: {to}\r\n"), b"It is somewhere else.\n"));
         }
-        Some(Page::File { body, chunked, cut }) => (body, chunked, cut),
+        Some(Page::Endless) => {
+            say(shared, format!("{asked}: 200, and there is no end of it"));
+            return Answer { bytes: head("200 OK", ""), end: if only_head { End::Whole } else { End::More } };
+        }
+        Some(Page::File { body, chunked, cut, stalls }) => (body, chunked, cut, stalls),
     };
     let (mut answer, words) = if chunked {
         let mut answer = head("200 OK", "Transfer-Encoding: chunked\r\n");
@@ -1098,8 +1208,9 @@ fn page_answer(shared: &Mutex<Shared>, request: &[u8], from: Option<IpEndpoint>)
     match cut {
         Some((after, end)) if end < answer.len() => {
             answer.truncate(end);
-            say(shared, format!("{asked}: {words}, cut off after {after}"));
-            Answer { bytes: answer, is_cut: true }
+            let (how, end) = if stalls { ("and silence", End::Silence) } else { ("cut off", End::Cut) };
+            say(shared, format!("{asked}: {words}, {how} after {after}"));
+            Answer { bytes: answer, end }
         }
         _ => {
             say(shared, format!("{asked}: {words}"));
@@ -1139,19 +1250,26 @@ impl Talk {
         if !self.is_over && (asked || self.request.len() > 16 * 1024) {
             self.is_over = true;
             let answer = page_answer(shared, &self.request, from);
-            match &mut self.tls {
-                None => self.outgoing.extend(answer.bytes),
-                Some(tls) => {
-                    let said = tls.send(&answer.bytes).and_then(|()| if answer.is_cut { Ok(()) } else { tls.end() });
-                    if let Err(why) = said {
-                        say(shared, format!("https: the lab cannot answer: {why}"));
-                    }
-                }
-            }
+            self.end = answer.end;
+            self.say(shared, &answer.bytes, answer.end == End::Whole);
         }
         if let Some(tls) = &mut self.tls {
             self.outgoing.append(&mut tls.outgoing);
         }
+    }
+
+    /// Puts bytes into `outgoing`, encrypted if the connection is. With `is_all` that is said
+    /// to the other side.
+    fn say(&mut self, shared: &Mutex<Shared>, bytes: &[u8], is_all: bool) {
+        let Some(tls) = &mut self.tls else {
+            self.outgoing.extend_from_slice(bytes);
+            return;
+        };
+        let said = tls.send(bytes).and_then(|()| if is_all { tls.end() } else { Ok(()) });
+        if let Err(why) = said {
+            say(shared, format!("https: the lab cannot answer: {why}"));
+        }
+        self.outgoing.append(&mut tls.outgoing);
     }
 }
 
@@ -1214,6 +1332,11 @@ fn serve_page(sockets: &mut SocketSet<'static>, shared: &Mutex<Shared>, server: 
             // Gone without having asked.
             socket.close();
         }
+    } else if socket.state() != tcp::State::CloseWait && talk.end == End::Silence {
+        // The other side waits, as long as it wants to.
+    } else if socket.state() != tcp::State::CloseWait && talk.end == End::More {
+        (talk.outgoing, talk.sent) = (Vec::new(), 0);
+        talk.say(shared, &known_bytes(ENDLESS_BYTES), false);
     } else if socket.send_queue() == 0 {
         // All of it is with the other side, which closes now if it has
         // counted; the server closes after a moment if it has not.
@@ -1244,7 +1367,7 @@ impl Lab {
         let mut shared = Shared::new(mute);
         shared.output = output;
         for order in orders {
-            shared.take(order);
+            shared.take(order)?;
         }
         let shared = Arc::new(Mutex::new(shared));
         // Any free port of this computer, and nobody else's business.
@@ -1275,8 +1398,8 @@ impl Lab {
     }
 
     /// Tells the lab something while it runs.
-    pub fn order(&self, order: Order) {
-        locked(&self.shared).take(order);
+    pub fn order(&self, order: Order) -> Result<()> {
+        locked(&self.shared).take(order)
     }
 
     /// A document that its printers have got, counted from 1.
@@ -1529,8 +1652,8 @@ mod tests {
     #[test]
     fn the_web_server_answers_with_its_files() {
         let shared = Mutex::new(Shared::new(false));
-        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec()));
-        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec()));
+        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec())).unwrap();
+        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec())).unwrap();
         let text = |request: &str| String::from_utf8(page_answer(&shared, request.as_bytes(), None).bytes).unwrap();
         assert_eq!(
             text("GET /hello.txt HTTP/1.1\r\nHost: files.lab\r\n\r\n"),
@@ -1556,7 +1679,7 @@ mod tests {
     #[test]
     fn the_web_server_sends_the_rest_sends_on_and_cuts_off() {
         let shared = Mutex::new(Shared::new(false));
-        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap());
+        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap()).unwrap();
         // The first line, the body, and what was said.
         let ask = |path: &str, more: &str| {
             let request = format!("GET {path} HTTP/1.1\r\nHost: files.lab\r\n{more}\r\n");
@@ -1564,7 +1687,7 @@ mod tests {
             let text = String::from_utf8(answer.bytes).unwrap();
             let (head, body) = text.split_once("\r\n\r\n").unwrap();
             let said = locked(&shared).said.pop().unwrap();
-            assert_eq!(answer.is_cut, said.contains("cut off"));
+            assert_eq!(answer.end == End::Cut, said.contains("cut off"));
             (head.to_string(), body.to_string(), said.split_once(" asked for ").unwrap().1.to_string())
         };
         take(&["file", "/a", "0123456789"]);
@@ -1601,6 +1724,88 @@ mod tests {
         let (head, _, said) = ask("/old", "");
         assert!(head.starts_with("HTTP/1.1 302 Found\r\n") && head.contains("\r\nLocation: http://files.lab/a\r\n"), "{head}");
         assert_eq!(said, "/old: 302, it is at http://files.lab/a");
+    }
+
+    #[test]
+    fn a_file_stops_in_the_middle_never_ends_or_has_a_wrong_byte() {
+        let shared = Mutex::new(Shared::new(false));
+        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap());
+        let ask = |path: &str| {
+            let answer = page_answer(&shared, format!("GET {path} HTTP/1.1\r\n\r\n").as_bytes(), None);
+            (answer.bytes[head_length(&answer.bytes)..].to_vec(), answer.end)
+        };
+        take(&["file", "/a", "0123456789"]).unwrap();
+        take(&["page", "/a", "stall", "3"]).unwrap();
+        assert_eq!(ask("/a"), (b"012".to_vec(), End::Silence));
+        // It can be cut off after that, and given anew.
+        take(&["page", "/a", "cut", "4"]).unwrap();
+        assert_eq!(ask("/a"), (b"0123".to_vec(), End::Cut));
+        take(&["file", "/a", "0123456789"]).unwrap();
+        take(&["page", "/a", "spoil"]).unwrap();
+        assert_eq!(ask("/a"), (b"0123446789".to_vec(), End::Whole));
+        take(&["page", "/a", "endless"]).unwrap();
+        assert_eq!(ask("/a"), (Vec::new(), End::More));
+        for wrong in [&["page", "/none", "stall", "3"][..], &["page", "/none", "spoil"], &["page", "/a", "spoil"]] {
+            assert!(take(wrong).is_err(), "{wrong:?}");
+        }
+    }
+
+    #[test]
+    fn a_folder_gets_a_catalogue() {
+        use duffos_catalogue::{Refused, Signed, read_date};
+        use duffos_pack::keys::Keyring;
+        use duffos_pack::{Description, build};
+
+        let shared = Mutex::new(Shared::new(false));
+        let package = |id: &str| {
+            let description = Description {
+                id: id.into(),
+                name: id.to_uppercase(),
+                version: "1.0.0".into(),
+                program: "a.app".into(),
+                ..Description::default()
+            };
+            build(&description, &[("a.app", id.as_bytes())]).unwrap()
+        };
+        for id in ["words", "clock"] {
+            locked(&shared).take(Order::File(format!("/duffos/{id}.duff"), package(id))).unwrap();
+        }
+        locked(&shared).take(Order::File("/other/eve.duff".into(), package("eve"))).unwrap();
+        let key = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/keys/test-maker.key");
+        let test_maker = *signing::open_key(&key).unwrap().0;
+        let usual = Offer {
+            folder: "/duffos".into(),
+            date: read_date("2027-01-15").unwrap(),
+            secrets: vec![test_maker],
+            is_wrong: false,
+            without: Vec::new(),
+        };
+        let offer = |offer: Offer| locked(&shared).take(Order::Catalogue(offer)).unwrap();
+        let ask = |path: &str| {
+            let answer = page_answer(&shared, format!("GET {path} HTTP/1.1\r\n\r\n").as_bytes(), None).bytes;
+            (answer.starts_with(b"HTTP/1.1 200")).then(|| answer[head_length(&answer)..].to_vec())
+        };
+        let read = || {
+            let (text, signatures) = (ask("/duffos/catalogue.txt").unwrap(), ask("/duffos/catalogue.sig"));
+            let signed = Signed::check(&text, &signatures.unwrap_or_default(), &Keyring::of_the_system(true))?;
+            let catalogue = duffos_catalogue::Catalogue::read(&signed, None)?;
+            Ok::<Vec<String>, Refused>(catalogue.programs().map(|program| program.file.path.clone()).collect())
+        };
+        // What is in another folder is not in it.
+        offer(usual.clone());
+        assert_eq!(read().unwrap(), ["clock.duff", "words.duff"]);
+        offer(Offer { without: vec!["words.duff".into()], ..usual.clone() });
+        assert_eq!(read().unwrap(), ["clock.duff"]);
+        // Signed by somebody else, wrongly, and not at all.
+        for wrong in [
+            Offer { secrets: vec![[9; 32]], ..usual.clone() },
+            Offer { is_wrong: true, ..usual.clone() },
+            Offer { secrets: Vec::new(), ..usual.clone() },
+        ] {
+            offer(wrong);
+            assert_eq!(read(), Err(Refused::NotSigned));
+        }
+        assert!(ask("/duffos/catalogue.sig").is_none());
     }
 
     /// A guest for the lab's machine: another `smoltcp`, joined to it frame
@@ -1803,7 +2008,7 @@ mod tests {
     #[test]
     fn a_guest_fetches_over_https_and_does_not_believe_everybody() {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
-        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap());
+        let take = |words: &[&str]| locked(&shared).take(Order::parse(&strings(words)).unwrap()).unwrap();
         take(&["bytes", "/big.bin", "200000"]);
         let mut guest = Guest::new(&shared);
         let client = guest.sockets.add(client());
@@ -1849,10 +2054,10 @@ mod tests {
     #[test]
     fn a_guest_gets_an_address_names_the_time_and_files() {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
-        locked(&shared).take(Order::Time(1_796_906_096));
-        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec()));
-        locked(&shared).take(Order::Bytes("/big.bin".into(), 300_000));
-        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec()));
+        locked(&shared).take(Order::Time(1_796_906_096)).unwrap();
+        locked(&shared).take(Order::File("/hello.txt".into(), b"Hello from the lab.\n".to_vec())).unwrap();
+        locked(&shared).take(Order::Bytes("/big.bin".into(), 300_000)).unwrap();
+        locked(&shared).take(Order::Chunks("/pieces".into(), b"piece by piece".to_vec())).unwrap();
         let mut guest = Guest::new(&shared);
 
         // An address, with the name of the computer sent along.
@@ -1895,7 +2100,7 @@ mod tests {
         let time = sntp::read_answer(&answer, 42).unwrap();
         assert_eq!(time.date().unwrap().to_string(), "2026-12-10 12:34:56");
         assert_eq!(exchange(&mut guest, ECHO_PORT, b"hello over UDP\n").as_deref(), Some(&b"hello over UDP\n"[..]));
-        locked(&shared).take(Order::TimeServer(false));
+        locked(&shared).take(Order::TimeServer(false)).unwrap();
         assert_eq!(exchange(&mut guest, sntp::PORT, &sntp::request(43)), None);
 
         // Files.
@@ -1962,7 +2167,7 @@ mod tests {
     #[test]
     fn a_lease_is_renewed_lost_and_given_back() {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
-        locked(&shared).take(Order::Lease(20));
+        locked(&shared).take(Order::Lease(20)).unwrap();
         let mut guest = Guest::new(&shared);
         let client = guest.sockets.add(client());
         assert_eq!(guest.address(client, 5), Some((Ipv4Addr::new(10, 77, 0, 50), 20)));
@@ -1973,13 +2178,13 @@ mod tests {
         assert!(said(&shared).ends_with(&format!("DHCP: renewed 10.77.0.50 for {mac} (20 s; no computer name)")), "{}", said(&shared));
 
         // A silent server: the lease runs out, and the client begins anew.
-        locked(&shared).take(Order::Dhcp(false));
+        locked(&shared).take(Order::Dhcp(false)).unwrap();
         let lost = guest.until(25, |guest| {
             matches!(guest.sockets.get_mut::<dhcpv4::Socket>(client).poll(), Some(dhcpv4::Event::Deconfigured)).then_some(())
         });
         assert_eq!(lost, Some(()));
         assert!(said(&shared).contains(&format!("DHCP: did not answer {mac} (switched off)")));
-        locked(&shared).take(Order::Dhcp(true));
+        locked(&shared).take(Order::Dhcp(true)).unwrap();
         assert_eq!(guest.address(client, 15), Some((Ipv4Addr::new(10, 77, 0, 50), 20)));
 
         // A second machine gets the next address.
@@ -2024,7 +2229,7 @@ mod tests {
         let shared = Arc::new(Mutex::new(Shared::new(false)));
         let mut guest = Guest::new(&shared);
         // Before the guest has an address there is nowhere to connect to.
-        locked(&shared).take(Order::Connect(5000, "too early".into()));
+        locked(&shared).take(Order::Connect(5000, "too early".into())).unwrap();
         guest.step();
         assert_eq!(said(&shared), "connect 5000: the guest has no address from here");
         let client = guest.sockets.add(client());
@@ -2034,7 +2239,7 @@ mod tests {
         let mut socket = tcp_socket();
         socket.listen(5000).unwrap();
         let listening = guest.sockets.add(socket);
-        locked(&shared).take(Order::Connect(5000, "hello guest".into()));
+        locked(&shared).take(Order::Connect(5000, "hello guest".into())).unwrap();
         let mut heard = Vec::new();
         guest
             .until(5, |guest| {
@@ -2053,7 +2258,7 @@ mod tests {
         assert!(said(&shared).ends_with("connect 5000: the guest answered \"knock heard: hello guest\""));
 
         // A port nobody listens on.
-        locked(&shared).take(Order::Connect(5001, "anybody?".into()));
+        locked(&shared).take(Order::Connect(5001, "anybody?".into())).unwrap();
         guest.until(5, |_| said(&shared).ends_with("connect 5001: refused").then_some(())).expect("refused");
     }
 

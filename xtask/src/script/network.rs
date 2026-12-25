@@ -29,6 +29,18 @@
 //!                               each time that it is asked for, until the file is
 //!                               given anew; the web server sends the rest of a file
 //!                               to whoever has the beginning of it
+//! lab page <path> stall <count> the same, but the connection stays: nothing more comes
+//! lab page <path> endless       what is there goes on for ever, and does not say so
+//! lab page <path> spoil         a byte in the middle of the file is another one from now
+//!                               on; it is as long as before
+//! lab catalogue <folder> <date> [<time>] [<makers>] [wrong-signature] [without <file>]...
+//!                               the catalogue of the packages and the updates that the
+//!                               web server has in that folder, of that date, and its
+//!                               signature: that of the test-maker, or of these makers
+//!                               (`script/packages.rs` has the names, and puts packages
+//!                               there), or none with nobody. With wrong-signature a bit
+//!                               of it is another one. A file that is named after
+//!                               `without` is left out
 //! lab https <name> [1.2]        the web server encrypts on port 443 from now on, and
 //!                               shows the certificate of that name (`lab_tls.rs` has
 //!                               the names: good, expired, notyet, othername, unknown
@@ -61,13 +73,15 @@
 
 use std::fs;
 
-use crate::lab::{self, Lab, Order};
+use duffos_catalogue::read_date;
+
+use crate::lab::{self, Lab, Offer, Order};
 use crate::qemu::network::{ADAPTER_ID, ADAPTERS, Network};
 use crate::{Output, Result, disks, lab_printer};
 
 use super::disk::{looked_at, says_all};
 use super::expect::Expected;
-use super::{Area, Runner, ScriptOptions, Words};
+use super::{Area, Runner, ScriptOptions, Words, packages};
 
 pub(super) const AREA: Area = Area {
     options: &[("network", network), ("adapter", adapter), ("lab", lab_order)],
@@ -91,6 +105,18 @@ pub struct NetworkOptions {
     kind: NetworkKind,
     /// What the lab is told before the machine starts.
     lab_orders: Vec<Order>,
+}
+
+impl NetworkOptions {
+    /// Whether the machine is in the lab, which answers.
+    pub(super) fn is_lab(&self) -> bool {
+        self.kind == NetworkKind::Lab
+    }
+
+    /// Gives the web server of the lab these files, before anything else that it is told.
+    pub(super) fn serve(&mut self, files: Vec<(String, Vec<u8>)>) {
+        self.lab_orders.splice(..0, files.into_iter().map(|(path, bytes)| Order::File(path, bytes)));
+    }
 }
 
 /// The network of a scenario's machine.
@@ -134,8 +160,33 @@ fn adapter(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// What the words of a step or an option `lab` want. The keys of a catalogue are those that
+/// packages are signed with.
+fn order_of(words: &Words) -> Result<Order> {
+    if words.words.first().is_none_or(|word| word != "catalogue") {
+        return Order::parse(&words.words);
+    }
+    let (folder, date) = (words.text(1)?, words.text(2)?);
+    if !folder.starts_with('/') || folder.ends_with('/') {
+        return Err(format!("the folder {folder:?} begins with / and does not end with one").into());
+    }
+    let (mut time, mut makers, mut is_wrong, mut without) = (None, "test-maker", false, Vec::new());
+    let mut more = words.words[3..].iter().map(String::as_str);
+    while let Some(word) = more.next() {
+        match word {
+            "wrong-signature" => is_wrong = true,
+            "without" => without.push(more.next().ok_or("without which file?")?.to_string()),
+            word if word.contains(':') => time = Some(word),
+            word => makers = word,
+        }
+    }
+    let text = time.map_or(date.to_string(), |time| format!("{date} {time}"));
+    let date = read_date(&text).ok_or_else(|| format!("{text} is no date of a catalogue (2027-01-15 14:30)"))?;
+    Ok(Order::Catalogue(Offer { folder: folder.into(), date, secrets: packages::secrets_of(makers)?, is_wrong, without }))
+}
+
 fn lab_order(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    match Order::parse(&words.words)? {
+    match order_of(words)? {
         Order::Connect(..) => Err("there is nothing to connect to before the start".into()),
         order => {
             options.network.lab_orders.push(order);
@@ -155,7 +206,7 @@ fn check_step(options: &ScriptOptions, words: &Words) -> Result<()> {
     match (words.name.as_str(), options.network.kind) {
         ("cable", NetworkKind::None) => Err("cable needs a network (option network)".into()),
         ("cable", _) => Ok(()),
-        ("lab", NetworkKind::Lab) => Order::parse(&words.words).map(drop),
+        ("lab", NetworkKind::Lab) => order_of(words).map(drop),
         (_, NetworkKind::Lab) => Ok(()),
         (name, _) => Err(format!("{name} needs option network lab").into()),
     }
@@ -193,9 +244,8 @@ fn cable(runner: &mut Runner, words: &Words) -> Result<()> {
 }
 
 fn lab_step(runner: &mut Runner, words: &Words) -> Result<()> {
-    let order = Order::parse(&words.words)?;
-    lab_of(runner)?.order(order);
-    Ok(())
+    let order = order_of(words)?;
+    lab_of(runner)?.order(order)
 }
 
 fn wait_lab(runner: &mut Runner, words: &Words) -> Result<()> {
@@ -317,6 +367,17 @@ mod tests {
             "option network lab\noption lab connect 80 \"hello\"\n",
         ] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
+        }
+        // A catalogue: who signs it, and what is not in it.
+        let line = "option network lab\noption lab catalogue /duffos 2027-01-15 14:30 eve wrong-signature without a.duff without b.duff\n\
+                    lab catalogue /duffos 2027-01-16 nobody\n";
+        let (options, _) = parse(line).unwrap();
+        let [Order::Catalogue(offer)] = options.network.lab_orders.as_slice() else { panic!("{:?}", options.network) };
+        assert_eq!((offer.folder.as_str(), offer.date.hour, offer.date.minute), ("/duffos", 14, 30));
+        assert_eq!((offer.secrets.as_slice(), offer.is_wrong), (&[[9; 32]][..], true));
+        assert_eq!(offer.without, ["a.duff", "b.duff"]);
+        for wrong in ["duffos 2027-01-15", "/duffos/ 2027-01-15", "/duffos", "/duffos today", "/duffos 2027-01-15 bruno"] {
+            assert!(parse(&format!("option network lab\nlab catalogue {wrong}\n")).is_err(), "{wrong}");
         }
         // A cable can be pulled wherever there is an adapter.
         for network in ["lab", "silent", "user"] {

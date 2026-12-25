@@ -661,7 +661,7 @@ pub(super) fn prepare(
 ) -> Result<FromTheHost> {
     let DiskOptions { keep_image, grown_to_mib, newer, is_repair_cut_off, zero_sectors, .. } = &options.disk;
     let DiskOptions { added, damages, for_the_kernel, targets, boot_changes, .. } = &options.disk;
-    let wanted = Wanted { features: options.features.as_deref(), signature: options.signature() };
+    let wanted = options.wanted();
     // From here on by their whole paths.
     let in_repository = |added: &AddedFile| AddedFile { file: paths.root.join(&added.file), ..added.clone() };
     let mut added = Added { files: added.files.iter().map(in_repository).collect(), users: added.users.clone() };

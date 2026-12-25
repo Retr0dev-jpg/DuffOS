@@ -438,6 +438,7 @@ pub fn run_in(
     fs::create_dir_all(&shots)?;
     let log = expect::SerialLog::new(folder);
     let heard = sound::Heard::prepare(folder)?;
+    options.network.serve(packages::make_for_the_lab(&options.packages, paths, built, options.wanted())?);
     // The lab listens before QEMU is there to connect to it.
     let lab = network::prepare(&mut options, output)?;
     let usb_lab = usb_lab::prepare(&mut options, output)?;

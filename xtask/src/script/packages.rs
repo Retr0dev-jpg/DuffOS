@@ -26,6 +26,10 @@
 //!                               and those named here. With wrong-signature a bit of the
 //!                               last signature is another one
 //! ```
+//!
+//! What is made goes to the web server of the lab if <guest> is `lab:/duffos/clock.duff`: it
+//! is there as `/duffos/clock.duff` then, for a `lab catalogue` (`script/network.rs`) or to be
+//! fetched as it is. A package that is signed by `nobody` is the sample as it is.
 
 use std::fs;
 use std::path::Path;
@@ -44,9 +48,15 @@ use super::{Area, ScriptOptions, Words};
 pub(super) const AREA: Area = Area {
     options: &[("signed-package", signed_package), ("package-that-needs", package_that_needs), ("update-file", update_file)],
     steps: &[],
-    check_options: |options| match options.packages.is_empty() || !options.disk.keep_image {
-        true => Ok(()),
-        false => Err("a package is put on a new disk image, not on the one option keep-image keeps".into()),
+    check_options: |options| {
+        let is_any = |on_the_lab: bool| options.packages.iter().any(|package| matches!(package.place, Place::Lab(_)) == on_the_lab);
+        if is_any(false) && options.disk.keep_image {
+            return Err("a package is put on a new disk image, not on the one option keep-image keeps".into());
+        }
+        if is_any(true) && !options.network.is_lab() {
+            return Err("a package on the web server of the lab needs option network lab".into());
+        }
+        Ok(())
     },
     check_step: |_, _| Ok(()),
 };
@@ -90,9 +100,27 @@ const DAMAGES: [(&str, Damage); 3] = [
 /// A package, or an update, that is made before the machine starts.
 #[derive(Debug)]
 pub struct PackageToMake {
-    /// Where it goes.
-    volume_path: Vec<String>,
+    place: Place,
     how: How,
+}
+
+/// Where it goes.
+#[derive(Debug)]
+enum Place {
+    /// On the volume of the system.
+    Volume(Vec<String>),
+    /// To the web server of the lab, under this path.
+    Lab(String),
+}
+
+impl Place {
+    fn parse(word: &str) -> Result<Self> {
+        match word.strip_prefix("lab:") {
+            None => Ok(Place::Volume(names_in(word)?)),
+            Some(path) if path.starts_with('/') => Ok(Place::Lab(path.into())),
+            Some(path) => Err(format!("the path {path:?} on the lab does not begin with /").into()),
+        }
+    }
 }
 
 impl PackageToMake {
@@ -136,7 +164,7 @@ fn signed_package(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         return Err("build-<n> is for a program (.app) that a package is made of".into());
     }
     options.packages.push(PackageToMake {
-        volume_path: names_in(words.text(2)?)?,
+        place: Place::parse(words.text(2)?)?,
         how: How::Signed { sample, signers: signers(words.text(1)?)?, change },
     });
     Ok(())
@@ -150,20 +178,19 @@ fn is_a_program(sample: &[String]) -> bool {
 fn package_that_needs(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     words.text(2)?;
     options.packages.push(PackageToMake {
-        volume_path: names_in(words.text(1)?)?,
+        place: Place::parse(words.text(1)?)?,
         how: How::Needs { sample: names_in(words.text(0)?)?, needs: Need::list(&words.words[2..].join(" "))? },
     });
     Ok(())
 }
 
 fn update_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let makers = words.text(0)?;
     let more = words.words.get(2).map(|features| format!(",{features}"));
     options.packages.push(PackageToMake {
-        volume_path: names_in(words.text(1)?)?,
+        place: Place::parse(words.text(1)?)?,
         how: How::Update {
             features: format!("{NEXT_VERSION}{}", more.unwrap_or_default()),
-            signers: if makers == "nobody" { Vec::new() } else { signers(makers)? },
+            signers: signers(words.text(0)?)?,
             is_wrong: match words.words.get(3).map(String::as_str) {
                 None => false,
                 Some("wrong-signature") => true,
@@ -176,7 +203,15 @@ fn update_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 /// The makers that a word names.
 fn signers(word: &str) -> Result<Vec<Signer>> {
+    if word == "nobody" {
+        return Ok(Vec::new());
+    }
     word.split('+').map(|signer| named(&SIGNERS, signer)).collect()
+}
+
+/// The secret keys of the makers that a word names.
+pub(super) fn secrets_of(word: &str) -> Result<Vec<[u8; 32]>> {
+    secrets(&signers(word)?, &crate::paths())
 }
 
 /// Their secret keys.
@@ -194,7 +229,7 @@ fn packed(program: &[u8], needs: &[Need]) -> Result<Vec<u8>> {
     Ok(build(&description, &[(&description.program, program)]).map_err(|error| error.to_string())?)
 }
 
-/// Makes the packages in the folder of the machine, for its volume. What an update starts with
+/// Makes the packages for the volume in the folder of the machine. What an update starts with
 /// is signed as what the machine starts with, which is `wanted`.
 pub(super) fn make(
     packages: &[PackageToMake],
@@ -203,36 +238,59 @@ pub(super) fn make(
     built: &Built,
     wanted: Wanted<'_>,
 ) -> Result<Vec<AddedFile>> {
+    let mut made = Vec::new();
+    for (number, package) in packages.iter().enumerate() {
+        let Place::Volume(volume_path) = &package.place else { continue };
+        let bytes = bytes_of(&package.how, paths, built, wanted)
+            .map_err(|error| format!("/{} cannot be made: {error}", volume_path.join("/")))?;
+        let file = folder.join(format!("made-{number}"));
+        fs::write(&file, bytes)?;
+        made.push(AddedFile { file, volume_path: volume_path.clone() });
+    }
+    Ok(made)
+}
+
+/// Makes the packages for the web server of the lab: the path of each, and what is there.
+pub(super) fn make_for_the_lab(
+    packages: &[PackageToMake],
+    paths: &Paths,
+    built: &Built,
+    wanted: Wanted<'_>,
+) -> Result<Vec<(String, Vec<u8>)>> {
+    let mut made = Vec::new();
+    for package in packages {
+        let Place::Lab(path) = &package.place else { continue };
+        let bytes = bytes_of(&package.how, paths, built, wanted)
+            .map_err(|error| format!("{path} of the lab cannot be made: {error}"))?;
+        made.push((path.clone(), bytes));
+    }
+    Ok(made)
+}
+
+/// Makes one of them.
+fn bytes_of(how: &How, paths: &Paths, built: &Built, wanted: Wanted<'_>) -> Result<Vec<u8>> {
     let sample = |place: &[String]| -> Result<Vec<u8>> {
         let found = built.program_at(place).ok_or_else(|| format!("no program is on the volume as /{}", place.join("/")))?;
         Ok(fs::read(found)?)
     };
-    let mut made = Vec::new();
-    for (number, package) in packages.iter().enumerate() {
-        let bytes = match &package.how {
-            How::Signed { sample: place, signers, change } => {
-                let mut bytes = sample(place)?;
-                if let Some(Change::Build(more)) = *change {
-                    bytes.resize(bytes.len() + more, 0);
-                }
-                if is_a_program(place) {
-                    bytes = packed(&bytes, &[])?;
-                }
-                let damage = if let Some(Change::Damage(damage)) = *change { Some(damage) } else { None };
-                signed(&bytes, &secrets(signers, paths)?, damage).map_err(|error| error.to_string())
+    match how {
+        How::Signed { sample: place, signers, change } => {
+            let mut bytes = sample(place)?;
+            if let Some(Change::Build(more)) = *change {
+                bytes.resize(bytes.len() + more, 0);
             }
-            How::Needs { sample: place, needs } => Ok(packed(&sample(place)?, needs)?),
-            How::Update { features, signers, is_wrong } => {
-                let update = built.update_file(Wanted { features: Some(features), ..wanted })?;
-                signed_update(update, &secrets(signers, paths)?, *is_wrong).map_err(|why| why.to_string())
+            if is_a_program(place) {
+                bytes = packed(&bytes, &[])?;
             }
-        };
-        let bytes = bytes.map_err(|error| format!("/{} cannot be made: {error}", package.volume_path.join("/")))?;
-        let file = folder.join(format!("made-{number}"));
-        fs::write(&file, bytes)?;
-        made.push(AddedFile { file, volume_path: package.volume_path.clone() });
+            let damage = if let Some(Change::Damage(damage)) = *change { Some(damage) } else { None };
+            Ok(signed(&bytes, &secrets(signers, paths)?, damage).map_err(|error| error.to_string())?)
+        }
+        How::Needs { sample: place, needs } => packed(&sample(place)?, needs),
+        How::Update { features, signers, is_wrong } => {
+            let update = built.update_file(Wanted { features: Some(features), ..wanted })?;
+            Ok(signed_update(update, &secrets(signers, paths)?, *is_wrong).map_err(|why| why.to_string())?)
+        }
     }
-    Ok(made)
 }
 
 /// The update signed with these keys, and with a wrong signature if that is wanted.
@@ -297,7 +355,8 @@ mod tests {
                 "Signed { sample: [\"samples\", \"a.duff\"], signers: [Unknown(9), TestMaker], change: Some(Damage(ForAnUpdate)) }"
             ]
         );
-        assert_eq!(options.packages[1].volume_path.join("/"), "Home/b.duff");
+        let Place::Volume(path) = &options.packages[1].place else { panic!("{:?}", options.packages) };
+        assert_eq!(path.join("/"), "Home/b.duff");
         let options = options_of("option signed-package /samples/a.app eve /Home/a.duff build-2\n").unwrap();
         assert!(matches!(options.packages[0].how, How::Signed { change: Some(Change::Build(2)), .. }));
         assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff build-2\n").is_err());
@@ -305,6 +364,19 @@ mod tests {
             assert!(options_of(&format!("option signed-package {wrong}")).is_err(), "{wrong}");
         }
         assert!(options_of("option keep-image\noption signed-package /a.duff eve /b.duff").is_err());
+    }
+
+    #[test]
+    fn a_script_puts_a_package_on_the_web_server_of_the_lab() {
+        let line = "option network lab\noption keep-image\noption signed-package /samples/a.duff nobody lab:/duffos/a.duff\n";
+        let options = options_of(line).unwrap();
+        let [PackageToMake { place: Place::Lab(path), how: How::Signed { signers, .. } }] = options.packages.as_slice() else {
+            panic!("{:?}", options.packages)
+        };
+        assert_eq!((path.as_str(), signers.len()), ("/duffos/a.duff", 0));
+        // Without a lab there is no web server.
+        assert!(options_of(&line.replace("option network lab\n", "")).is_err());
+        assert!(options_of(&line.replace("lab:/", "lab:")).is_err());
     }
 
     #[test]
