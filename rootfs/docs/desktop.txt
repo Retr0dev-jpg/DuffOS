@@ -334,8 +334,7 @@ Settings
                           processors are used after a restart
   Appearance              light or dark, and the colour that stands out
   Language                the language of the system and its programs.
-                          The Command Prompt speaks English in any, and
-                          so does the Task Manager but for its menu
+                          The log of the system is English in any
   Notifications           "Do not disturb": what the system and the
                           programs tell is only in the list above the
                           clock
@@ -351,6 +350,8 @@ Settings
                           cent beside the sign of the battery; the
                           temperature. Each only where the computer has
                           it
+  Printers                where the programs can print, and which paper
+                          is in there (see network.txt)
   System                  whether a stick is opened when it is plugged
                           in; a click on what the system says then shows
                           what is on it (see shell.txt)
@@ -392,18 +393,22 @@ Users
   Lock now, Sign out      also in the Menu; System+L locks. Whoever is
                           signed out has no programs that run any more
 
-  What belongs to everybody is not changed by one user alone: the size of
-  the screen, the network and the clock, the programs that are installed,
-  the folders outside of "Home", the files of the others. Settings, the
-  Installer, the File Explorer, the Registry Editor and the Command Prompt
-  ("admin", see shell.txt) ask for an administrator there, in a panel of
-  the system that says what it is for. A yes is for that one window: it
-  holds until it is closed, and a program that is opened from there asks
-  for itself. Only a change to the users is allowed one by one, unless it
-  is an administrator who is signed in. No program sees the password.
-  Cancel changes nothing. No other program can ask, and Notepad does not:
-  to change a file of the system, copy it, and bring the copy there with
-  the File Explorer.
+  What belongs to everybody is not changed by one user alone: the size
+  of the screen, the network and the clock, the printers, what the power
+  button does, the programs that are installed, the disks as such, the
+  folders outside of "Home", the files of the others. Settings, the
+  Installer, "Install DuffOS", the File Explorer, the Registry Editor
+  and the Command Prompt ("admin", see shell.txt) ask for an
+  administrator there, in a panel of the system that says what it is
+  for. A yes is for that one window: it holds until it is closed, and a
+  program that is opened from there asks for itself. Only a change to
+  the users is allowed one by one, unless it is an administrator who is
+  signed in. No program sees the password. Cancel changes nothing. No
+  other program can ask, and Notepad does not: to change a file of the
+  system, copy it, and bring the copy there with the File Explorer.
+
+  A stick, and a printer on a USB cable, can be used by whoever plugs it
+  in, and nobody is asked.
 
   A password keeps others out of the running system. It does not keep
   anybody out of the disk, who starts the computer from another medium

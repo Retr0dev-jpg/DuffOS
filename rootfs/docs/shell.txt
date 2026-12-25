@@ -376,8 +376,9 @@ Disks and volumes:
 
   "check STICK" reads the whole volume and says whether something on it
   is damaged. "check --repair STICK" repairs it, if it is one of DuffOS:
-  that is written out, because what cannot be saved is lost. A volume
-  with FAT32 that is damaged can only be read.
+  that is written out, because what cannot be saved is lost. Where there
+  are users it takes an administrator ("admin"). A volume with FAT32 that
+  is damaged can only be read.
 
 The registry:
 

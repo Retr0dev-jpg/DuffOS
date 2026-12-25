@@ -150,6 +150,10 @@ Printers
   reads. That has to be PCL or PostScript, or IPP over the cable. Many cheap
   printers know only a language of their maker, and cannot be used.
 
+  The printers are those of the whole computer. Where there are users, an
+  administrator is asked before one is added or removed, or another one
+  becomes the standard. One on a USB cable is there for everybody at once.
+
 Programs
 
   A program reaches the network through the system: it can ask for the
