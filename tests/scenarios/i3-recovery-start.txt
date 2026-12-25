@@ -29,6 +29,27 @@ key esc
 wait-serial "dialog| answer: Later" 10
 key ret
 wait-serial "dialog| Go back to DuffOS {n:old}: The next start is that of DuffOS {n:old}. [Restart now | Later]" 10
+key esc
+wait-serial "dialog| answer: Later" 10
+# So is it for a Recovery that was opened anew and does not know of it: the one before is not
+# said to be gone.
+key end
+wait-serial "; keyboard on Command Prompt" 10
+key ret
+wait-serial "shell? /> " 60
+key alt-tab
+wait-serial "desktop| focus {n} Recovery" 20
+key alt-f4
+wait-serial "[ INFO ] Recovery was closed, and the system goes on in safe mode" 20
+wait-serial "desktop| focus {n} Command Prompt" 20
+line "/System/Apps/recovery.app"
+wait-serial "recovery| lines: Go back to DuffOS {n:old} | Check the disk | " 60
+wait-idle
+key ret
+wait-serial "dialog| Go back to DuffOS {n:old}: DuffOS {n:old} is used again, from the next start on." 10
+wait-idle
+key ret
+wait-serial "dialog| Go back to DuffOS {n:old}: The next start is that of DuffOS {n:old}. [Restart now | Later]" 20
 key ret
 wait-serial "Starting DuffOS {n:old} (duffos manager root=" 90
 wait-serial "[  OK  ] Changed the programs of the system to version {n:old} ({n:new} was put away)" 60
