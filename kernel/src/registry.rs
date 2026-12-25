@@ -15,6 +15,8 @@
 //!   file's place in one step, so that the file is whole at every moment, and
 //!   the volume is synced, so that a power cut does not take the change back.
 //!   An error from the disk leaves the change in use and says so.
+//! * [`put_back`] has the settings be those of a new system again, and keeps the files as
+//!   they were in a folder of their own.
 //! * Whoever depends on a value asks [`read`] for it, or waits for a change
 //!   with [`wait_for_change`]. The kernel's own view of the system's branch, and of
 //!   what the user has set otherwise, is [`crate::settings`], which is told after every
@@ -44,7 +46,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use duffos_fs::{FsError, Metadata, WriteMode};
 use duffos_kcore::keyboard::layout::{Choice, Layout};
 use duffos_registry::system::KEYBOARD_LAYOUT;
-use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, system};
+use duffos_registry::{self as model, Change, Entry, Error, KeyError, Registry, Value, key, old_settings, reset, system};
 
 use crate::klog::{MAX_LINE, log_ok, log_warn};
 use crate::room::{self, NoMemory};
@@ -62,6 +64,9 @@ pub const SYSTEM_FILE: &str = "/System/Registry/system.txt";
 /// The settings file of DuffOS 0.3. A volume has it until a system with a
 /// registry has started from it once.
 pub const OLD_SETTINGS_FILE: &str = "/System/settings.txt";
+/// What the folder is called that gets the files of settings that were put back, beside
+/// them. The second time it has a number.
+const OLD_FOLDER: &str = "old";
 /// The ending of the text of a branch while it is written beside its file.
 const UNFINISHED_ENDING: &str = ".new";
 /// How long a wait for a change goes on before it looks again whether it is
@@ -641,6 +646,105 @@ pub fn settle() {
         for branch in [key::SYSTEM, key::USER] {
             let _ = changed(branch, "the settings of the last user are those of the computer now");
         }
+    }
+}
+
+/// Puts the settings back to what a new system has: those of the computer, and those of
+/// whoever uses it. What stays all the same is in [`reset`]. Nothing is deleted: the files
+/// as they were go into a folder beside them, also one that nobody can read. Returns these
+/// folders.
+///
+/// Each branch by itself changes in one step, whenever the power goes: its new text is
+/// written beside the file, the file goes away, and the text takes its place, which the
+/// next start does if this one could not ([`clear_unfinished`]). The branch of the system
+/// comes first, for that is the one a start hangs on.
+pub fn put_back() -> Result<Vec<String>, FsError> {
+    let mut olds = Vec::new();
+    let result = {
+        let whose = WRITING.lock();
+        let own = whose.folder_of(key::USER).map(String::from);
+        let mut put_back = |folder: &str, branches: &[String]| -> Result<(), FsError> {
+            let mut old = None;
+            for branch in branches {
+                put_branch_back(folder, branch, &mut old)?;
+            }
+            olds.extend(old);
+            Ok(())
+        };
+        put_back(FOLDER, &[String::from(key::SYSTEM)]).and_then(|()| {
+            let Some(own) = own else {
+                return Ok(());
+            };
+            let mut branches = Vec::from([key::TYPES, key::USER].map(String::from));
+            for entry in fs::list(&format!("{own}/{}", key::APPS)).unwrap_or_default() {
+                let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
+                branches.extend(branch.filter(|_| !entry.is_dir));
+            }
+            put_back(&own, &branches)
+        })
+    };
+    olds.dedup();
+    CHANGES.fetch_add(1, Ordering::Relaxed);
+    match &result {
+        Ok(()) if olds.is_empty() => log_ok!("Put the settings back (none were stored)"),
+        Ok(()) => log_ok!("Put the settings back (the files as they were are in {})", olds.join(" and ")),
+        Err(error) => log_warn!("Registry — not all settings were put back ({error}); those that were are in {}", olds.join(" and ")),
+    }
+    // Whatever was done is in use.
+    settings::refresh();
+    apps::registry_changed();
+    crate::net::settings_changed();
+    result.map(|()| olds)
+}
+
+/// Moves the file of one branch away and has what stays of it take its place. `old`: the
+/// folder that has got those before it, in the same folder. It is made for the first one.
+fn put_branch_back(folder: &str, branch: &str, old: &mut Option<String>) -> Result<(), FsError> {
+    let file = key::file_of_branch(branch);
+    let path = format!("{folder}/{file}");
+    let kept = reset::kept_of(&REGISTRY.lock(), branch);
+    if found(&path)?.is_some() {
+        let old = match old {
+            Some(old) => old,
+            None => old.insert(new_old_folder(folder)?),
+        };
+        if branch.starts_with(key::APPS) {
+            make_folder(&format!("{old}/{}", key::APPS))?;
+        }
+        let unfinished = format!("{folder}/{branch}{UNFINISHED_ENDING}");
+        if let Some(text) = &kept {
+            let written = fs::write(&unfinished, text.as_bytes(), WriteMode::Replace);
+            users::changed(written.and_then(|()| fs::sync(&unfinished)), format_args!("wrote {unfinished}"))?;
+        }
+        let moved = fs::rename(&path, &format!("{old}/{file}"));
+        // From here on the next start finds the new text where the power goes now.
+        users::changed(moved.and_then(|()| fs::sync(&path)), format_args!("moved {path}"))?;
+        if kept.is_some() {
+            let put = fs::rename(&unfinished, &path);
+            users::changed(put.and_then(|()| fs::sync(&path)), format_args!("put {unfinished} in its place"))?;
+        }
+    }
+    REGISTRY.lock().load_branch(branch, kept.as_deref().unwrap_or_default());
+    UNSAVED.lock().retain(|other| other != branch);
+    Ok(())
+}
+
+/// Makes the folder for files as they were: one that is not there yet, so that nothing of
+/// an earlier time is written over. One that the power has left empty is taken again.
+fn new_old_folder(folder: &str) -> Result<String, FsError> {
+    let mut number = 1;
+    loop {
+        let old = match number {
+            1 => format!("{folder}/{OLD_FOLDER}"),
+            _ => format!("{folder}/{OLD_FOLDER} {number}"),
+        };
+        match fs::list(&old) {
+            Ok(files) if files.is_empty() => return Ok(old),
+            Ok(_) | Err(FsError::NotAFolder) => {}
+            Err(FsError::NotFound) => return fs::create_dir(&old).map(|()| old),
+            Err(error) => return Err(error),
+        }
+        number += 1;
     }
 }
 

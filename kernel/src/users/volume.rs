@@ -13,13 +13,14 @@ use crate::fs::{self, Files};
 /// volume for as long as that takes.
 pub struct StepByStep;
 
-/// Something was changed, which `what` names. In a test the power can go here.
+/// Something was changed, which `what` names. In a test the power can go here (`crash users
+/// cut`), also when the settings are put back.
 #[cfg(feature = "crash-test")]
-fn changed(result: Result<(), FsError>, what: fmt::Arguments<'_>) -> Result<(), FsError> {
+pub fn changed(result: Result<(), FsError>, what: fmt::Arguments<'_>) -> Result<(), FsError> {
     result.inspect(|()| test_hooks::changed(what))
 }
 #[cfg(not(feature = "crash-test"))]
-fn changed(result: Result<(), FsError>, _what: fmt::Arguments<'_>) -> Result<(), FsError> {
+pub fn changed(result: Result<(), FsError>, _what: fmt::Arguments<'_>) -> Result<(), FsError> {
     result
 }
 

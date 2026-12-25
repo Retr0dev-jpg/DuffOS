@@ -53,6 +53,7 @@ use crate::klog::{log_fail, log_ok, log_warn};
 use crate::sync::{Mutex, SpinLock};
 use crate::{mm, password, task, time};
 use volume::StepByStep;
+pub use volume::changed;
 #[cfg(feature = "crash-test")]
 pub use volume::test_hooks;
 

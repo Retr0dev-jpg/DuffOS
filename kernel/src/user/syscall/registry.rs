@@ -20,6 +20,9 @@ use crate::user::access::{bytes_in, text_in, text_out};
 /// written with every character escaped.
 const MAX_VALUE_TEXT_BYTES: usize = 64 * 1024;
 
+/// The least room for the names of the folders that [`call::REGISTRY_RESET`] answers.
+const LEAST_BYTES_FOR_FOLDERS: u64 = 1024;
+
 pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome {
     let result = match number {
         call::REGISTRY_READ => registry_read(process, a[0], a[1], a[2], a[3]),
@@ -27,6 +30,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::REGISTRY_REMOVE => registry_remove(process, a[0], a[1]),
         call::REGISTRY_LIST => registry_list(process, a[0], a[1], a[2], a[3]),
         call::REGISTRY_WATCH => registry_watch(process, a[0], a[1], a[2], a[3]),
+        call::REGISTRY_RESET => registry_reset(process, a[0], a[1]),
         _ => Err(Error::BadCall),
     };
     result.into()
@@ -83,6 +87,17 @@ fn registry_list(process: &Process, key: u64, key_len: u64, buffer: u64, buffer_
         .map_err(|_| Error::BadKey)?
         .map_err(|_| Error::NoMemory)?;
     text_out(process, &text, buffer, buffer_len)
+}
+
+/// Puts the settings back to those of a new system.
+fn registry_reset(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    rights::administrator(process)?;
+    // Before anything is done: the answer says where the old settings are.
+    if buffer_len < LEAST_BYTES_FOR_FOLDERS {
+        return Err(Error::BadArgument);
+    }
+    let folders = registry::put_back().map_err(|error| failed(process, error))?;
+    text_out(process, &folders.join("\n"), buffer, buffer_len)
 }
 
 fn registry_watch(process: &Process, key: u64, key_len: u64, since: u64, milliseconds: u64) -> Result<u64, Error> {

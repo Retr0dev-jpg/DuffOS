@@ -119,6 +119,19 @@ pub fn remove(key: &str) -> Result<bool, Error> {
     unsafe { sys::ask(call::REGISTRY_REMOVE, [key_at, key_len, 0, 0, 0, 0]) }.map(|removed| removed != 0)
 }
 
+/// Puts the settings back to what a new system has, those of the computer and those of
+/// whoever uses it. The programs that are installed stay, and the language, the keyboard and
+/// the time zone. Returns the folders with the files as they were: nothing is deleted. Needs
+/// an administrator ([`crate::rights`]).
+pub fn put_back() -> Result<Vec<String>, Error> {
+    let mut buffer = alloc::vec![0u8; 4096];
+    let (at, len) = sys::span_mut(&mut buffer);
+    // SAFETY: the kernel writes at most `len` bytes to the buffer, which is this function's.
+    let written = unsafe { sys::ask(call::REGISTRY_RESET, [at, len, 0, 0, 0, 0]) }? as usize;
+    let folders = str::from_utf8(buffer.get(..written).unwrap_or_default()).map_err(|_| Error::BadText)?;
+    Ok(folders.lines().map(String::from).collect())
+}
+
 /// Reads the lines the kernel writes for a listing: `key = value` on each.
 /// A line that says nothing is passed over.
 pub fn parse_list(text: &str) -> Vec<(String, Value)> {

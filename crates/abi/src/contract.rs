@@ -172,6 +172,7 @@ pub const CALLS: &[Call] = calls! {
         DISK_LIST, DISK_READ, DISK_CLAIM, DISK_RELEASE, DISK_WRITE, DISK_FLUSH,
         BOOT_INFO, BOOT_NEXT, FIRMWARE_READ, FIRMWARE_WRITE,
     ],
+    2 => [REGISTRY_RESET],
     // Disks and file systems.
     2 => [FS_SYNC, FS_REPLACE, FS_VOLUME, FS_ACCESS, VOLUME_LIST, VOLUME_CONTROL, VOLUME_REPORT],
     // Buses and devices.

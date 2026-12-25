@@ -35,6 +35,7 @@ pub mod network;
 pub mod old_settings;
 pub mod printers;
 pub mod programs;
+pub mod reset;
 mod search;
 pub mod system;
 pub mod types;

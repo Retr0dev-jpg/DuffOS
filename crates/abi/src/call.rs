@@ -117,6 +117,13 @@ pub const REGISTRY_LIST: u64 = 51;
 /// [`super::Error::TimedOut`] if nothing changed in time. A count of
 /// zero stands for the start of the system.
 pub const REGISTRY_WATCH: u64 = 52;
+/// `(bytes buffer)`: puts the settings back to what a new system has, those of the
+/// computer and those of whoever uses it, but for the programs that are installed, the
+/// language, the keyboard and the time zone. Nothing is deleted: writes the folders to the
+/// buffer that have the files as they were, one on each line, and answers the length of
+/// that. The buffer has room for 1024 bytes at least. Needs an administrator, like
+/// everything that is not the user's alone ([`ELEVATE`]).
+pub const REGISTRY_RESET: u64 = 53;
 
 // Windows. A program whose note has a line `window = <width>x<height>`
 // is given a window of that size when it starts, and loses it when it
