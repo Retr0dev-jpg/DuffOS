@@ -17,6 +17,8 @@
 //! * The task `swap`: when less than a half more is free than programs have to leave free, it goes round over
 //!   the programs until twice as much is ([`Marks`]). The timer looks ten times a second.
 //!   The program in which the user works is only asked when the others have nothing that could go.
+//!   As long as that goes on programs leave a little more free than otherwise: the kernel waits for
+//!   nobody when it wants something large.
 //! * Whoever wants memory for a program and finds none: pages of that program itself, whose lock
 //!   it has. If there are none that could go, it waits for the task, as long as that gets anywhere
 //!   ([`Waiting`]).
@@ -358,9 +360,20 @@ fn marks() -> Marks {
     Marks::new(programs::reserved_frames(), programs::kept_back())
 }
 
+/// Whether so little is free that a program which starts may have to wait for the task.
+pub fn is_tight() -> bool {
+    is_on() && phys::frame_counts().0 < marks().high.saturating_mul(2)
+}
+
 /// Until how many frames are free the task goes on.
 fn enough() -> usize {
     marks().high.saturating_add(booked())
+}
+
+/// How many frames programs leave free as long as other pages can go for the ones they want, those that are
+/// set aside not counted. `None` without swap.
+pub(super) fn spare() -> Option<usize> {
+    is_on().then(|| marks().spare)
 }
 
 /// How many frames are set aside: programs leave so many more free.

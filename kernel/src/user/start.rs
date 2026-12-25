@@ -21,7 +21,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use super::access::Named;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::thread::{self, FIRST};
-use super::windows::Windows;
+use super::windows::{self, Windows};
 use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, shared, syscall};
 use crate::apps::{self, Place, WindowError};
 use crate::drivers::disk;
@@ -282,6 +282,9 @@ pub(super) fn start_image(
         }
         Some(spec) if spec.only_unread && options.capture => None,
         Some(spec) => {
+            // Its pixels are some megabytes. If there is nothing that swap can make room for them with, the
+            // window may still get them.
+            let _room = windows::room_for(options.place.size_for(spec.size, spec.min_size));
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
             if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))

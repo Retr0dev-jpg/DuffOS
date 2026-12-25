@@ -50,6 +50,7 @@ use crate::gui::theme;
 use crate::drivers::framebuffer;
 use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::mm::swap;
 use crate::mm::user::UserMapError;
 use crate::{fs, registry, settings, users};
 use crate::sync::Mutex;
@@ -541,6 +542,17 @@ pub struct Place {
     pub room: Option<(usize, usize)>,
 }
 
+impl Place {
+    /// Size of the client area for a program that wishes for `size`, and for `min_size` at the least.
+    pub fn size_for(&self, size: (usize, usize), min_size: (usize, usize)) -> (usize, usize) {
+        match (self.size, self.room) {
+            (Some(size), _) => size,
+            (None, Some(room)) => (size.0.min(room.0).max(min_size.0), size.1.min(room.1).max(min_size.1)),
+            (None, None) => size,
+        }
+    }
+}
+
 /// Starts a program in a new window, which the desktop puts where there is
 /// room. `argument` is what the program is to open: a file for Notepad, a
 /// folder for the File Explorer. Returns the number of the window.
@@ -551,9 +563,10 @@ pub fn launch(program: &Identity, argument: Option<String>) -> Result<u32, Launc
 /// Starts a program like [`launch`], for the desktop, and tells the user if that fails.
 ///
 /// The desktop does not wait for the disk of another volume: a program that is on one is
-/// started by the task that looks after those.
+/// started by the task that looks after those. That one also starts a program that may have to wait until
+/// memory of others is on the disk.
 pub fn launch_for_desktop(program: Arc<Identity>, argument: Option<String>) {
-    let is_at_hand = is_at_hand(&program.file).is_ok();
+    let is_at_hand = is_at_hand(&program.file).is_ok() && !swap::is_tight();
     let start = move || {
         if let Err(error) = launch(&program, argument) {
             desktop::notice(&tf!(
@@ -681,11 +694,7 @@ pub fn open_window(
         return Err(WindowError::TooMany);
     }
     programs.try_reserve(1).map_err(|_| WindowError::NoMemory)?;
-    let size = match (place.size, place.room) {
-        (Some(size), _) => size,
-        (None, Some(room)) => (size.0.min(room.0).max(min_size.0), size.1.min(room.1).max(min_size.1)),
-        (None, None) => size,
-    };
+    let size = place.size_for(size, min_size);
     let window =
         Window::new(&program.title, program.icon, size, min_size, theme::SURFACE).ok_or(WindowError::NoMemory)?;
     programs.push(Program {

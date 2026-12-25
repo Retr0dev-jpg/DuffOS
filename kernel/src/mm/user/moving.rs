@@ -28,7 +28,7 @@ use super::super::memmap::PAGE_SIZE;
 use super::super::paging::{ENTRY_ADDRESS, ENTRY_PRESENT, ENTRY_SHARED, clear_in_entry, exchange_entry, read_entry, table_index, write_entry};
 use super::super::swap::{self, MOST_AT_ONCE, Waiting, Wish};
 use super::super::{phys, tlb};
-use super::{AddressSpace, USER_BASE, USER_END, alloc_user_frame, kept_back};
+use super::{AddressSpace, USER_BASE, USER_END, alloc_user_frame, alloc_user_frame_beyond_spare, kept_back};
 
 const _: () = assert!(rules::SHARED == ENTRY_SHARED);
 
@@ -64,16 +64,16 @@ struct Going {
 }
 
 impl AddressSpace {
-    /// Moves up to [`MOST_AT_ONCE`] pages to the disk that nobody has used for a while. The search goes
-    /// on where it was the last time, and looks at `looks` pages at the most.
+    /// Moves up to [`MOST_AT_ONCE`] pages to the disk that nobody has used for a while, for others who want
+    /// the memory. The search goes on where it was the last time, and looks at `looks` pages at the most.
     pub fn move_out(&mut self, looks: usize) -> Swept {
-        self.sweep(looks, Wish::Room)
+        self.sweep(looks, rules::STAY_FOR_OTHERS, Wish::Room)
     }
 
-    fn sweep(&mut self, looks: usize, wish: Wish) -> Swept {
+    fn sweep(&mut self, looks: usize, stay: usize, wish: Wish) -> Swept {
         let mut pages = [Going { entry: core::ptr::null_mut(), value: 0 }; MOST_AT_ONCE];
         // Whoever exchanges a page makes one place free.
-        let most = rules::going_at_once(self.could_go, if wish == Wish::Exchange { 1 } else { MOST_AT_ONCE });
+        let most = rules::going_at_once(self.could_go, stay, if wish == Wish::Exchange { 1 } else { MOST_AT_ONCE });
         if most == 0 {
             return Swept { moved: 0, is_round: true };
         }
@@ -192,7 +192,7 @@ impl AddressSpace {
         // It begins somewhere in the middle, so that makes three times the end.
         let mut rounds = 0;
         while rounds < 3 && swap::has_slots(wish) {
-            let swept = self.sweep(usize::MAX, wish);
+            let swept = self.sweep(usize::MAX, rules::STAY, wish);
             if swept.moved != 0 {
                 return true;
             }
@@ -211,11 +211,14 @@ impl AddressSpace {
     fn frame(&mut self, wish: Wish) -> Option<u64> {
         let mut waiting = Waiting::new();
         loop {
-            if let Some(frame) = alloc_user_frame() {
+            if let Some(frame) = alloc_user_frame_beyond_spare() {
                 return Some(frame);
             }
             if self.move_own_out(wish) {
                 continue;
+            }
+            if let Some(frame) = alloc_user_frame() {
+                return Some(frame);
             }
             // A page that does not come back now does so later.
             if wish == Wish::Exchange && swap::is_resting() || !waiting.wait_for_room() {
@@ -225,16 +228,13 @@ impl AddressSpace {
     }
 
     /// A frame for a page that is on the disk. The program was given that page once, so this goes
-    /// further than for a new one. If the program has nothing to exchange for it, it takes from what is
-    /// kept back for the kernel: a little of that at once, which the task fills up again, and more
-    /// if the task has nothing any more to fill it up with. At the mark at which a program has to go it
-    /// waits until one has.
-    ///
-    /// Only a program with no more than what stays with it comes to that, if there is a place
-    /// left on the disk. So all of them together do not take much.
+    /// further than for a new one. If it has given all but what stays with it and there is still none, it
+    /// takes one of those that are kept back for the kernel, and does not wait: it has to give that one back
+    /// for the next page, so all programs together take no more than one for each. Only close to the mark
+    /// at which a program has to go it waits for the task, and in the end until one has gone.
     fn frame_for_return(&mut self) -> Option<u64> {
         loop {
-            if let Some(frame) = alloc_user_frame() {
+            if let Some(frame) = alloc_user_frame_beyond_spare() {
                 return Some(frame);
             }
             if !self.move_own_out(Wish::Exchange) {
@@ -245,11 +245,9 @@ impl AddressSpace {
         let take = |more: usize| {
             if keeper::is_short_after(more + swap::booked()) { None } else { phys::alloc_zeroed_frame() }
         };
-        // That mark is at one half of what is kept back. This is one eighth of it.
-        let little = kept_back() * 3 / 8;
         let (mut waiting, mut request) = (Waiting::new(), Request::for_a_program());
         loop {
-            if let Some(frame) = take(little) {
+            if let Some(frame) = take(kept_back() / 8) {
                 return Some(frame);
             }
             if !swap::is_resting() && waiting.wait_for_room() {
@@ -280,7 +278,7 @@ impl AddressSpace {
             if !goes_along(away, count as u64, unsafe { read_entry(entry) }) {
                 break;
             }
-            let Some(frame) = alloc_user_frame() else {
+            let Some(frame) = alloc_user_frame_beyond_spare() else {
                 break;
             };
             (frames[count], entries[count]) = (frame, entry);

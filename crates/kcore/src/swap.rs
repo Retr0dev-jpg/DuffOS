@@ -103,6 +103,10 @@ pub fn judge(entry: u64) -> Verdict {
 /// programs, each page that comes back is one too many, and takes others with it. Without these the
 /// program would bring one page back for the other, and never get any further.
 pub const STAY: usize = 64;
+/// So many stay if it is for others that pages go, and not for one of the program itself. A program that has
+/// no more than [`STAY`] and brings one back has one more. It would never keep that one if somebody
+/// who makes room for others took it at once.
+pub const STAY_FOR_OTHERS: usize = 2 * STAY;
 
 /// Whether the page with this entry is one that could go.
 pub fn could_go(entry: u64) -> bool {
@@ -110,9 +114,9 @@ pub fn could_go(entry: u64) -> bool {
 }
 
 /// How many pages go at once of a program that has `in_memory` there that could: `most`, or as many as
-/// there are beside those that stay.
-pub fn going_at_once(in_memory: usize, most: usize) -> usize {
-    in_memory.saturating_sub(STAY).min(most)
+/// there are beside the `stay` that stay.
+pub fn going_at_once(in_memory: usize, stay: usize, most: usize) -> usize {
+    in_memory.saturating_sub(stay).min(most)
 }
 
 /// How many pages behind the one that is wanted come back with it, if they were moved together with
@@ -126,6 +130,10 @@ pub fn goes_along(wanted: Away, distance: u64, entry: u64) -> bool {
 /// less than `refused` is free, and `kept` is what is kept back for the kernel altogether.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marks {
+    /// So much programs leave free as long as other pages can go for the ones they want. When the kernel
+    /// wants something large, for a window that becomes larger, say, it does not wait until there is
+    /// room.
+    pub spare: usize,
     /// It begins when less than this is free.
     pub low: usize,
     /// It goes on until so much is.
@@ -134,7 +142,8 @@ pub struct Marks {
 
 impl Marks {
     pub fn new(refused: usize, kept: usize) -> Self {
-        Self { low: refused.saturating_add(kept / 2), high: refused.saturating_add(kept) }
+        let and = |more: usize| refused.saturating_add(more);
+        Self { spare: and(kept / 4), low: and(kept / 2), high: and(kept) }
     }
 }
 
@@ -306,11 +315,14 @@ mod tests {
 
     #[test]
     fn a_program_keeps_as_many_pages_as_it_needs_to_go_on() {
-        assert_eq!(going_at_once(STAY + 100, 16), 16);
-        assert_eq!(going_at_once(STAY + 16, 16), 16);
-        assert_eq!(going_at_once(STAY + 3, 16), 3);
-        assert_eq!(going_at_once(STAY, 16), 0);
-        assert_eq!(going_at_once(0, 1), 0);
+        assert_eq!(going_at_once(STAY + 100, STAY, 16), 16);
+        assert_eq!(going_at_once(STAY + 16, STAY, 16), 16);
+        assert_eq!(going_at_once(STAY + 3, STAY, 16), 3);
+        assert_eq!(going_at_once(STAY, STAY, 16), 0);
+        assert_eq!(going_at_once(0, STAY, 1), 0);
+        // One that comes back is the next to go for another one of the program, and not for others.
+        assert_eq!(going_at_once(STAY + 1, STAY, 1), 1);
+        assert_eq!(going_at_once(STAY + 1, STAY_FOR_OTHERS, 16), 0);
     }
 
     #[test]
@@ -352,9 +364,10 @@ mod tests {
     #[test]
     fn moving_out_begins_before_programs_are_refused_memory() {
         let marks = Marks::new(1000, 1600);
-        assert_eq!(marks, Marks { low: 1800, high: 2600 });
+        assert_eq!(marks, Marks { spare: 1400, low: 1800, high: 2600 });
         // Before it is known how much is kept back nothing is moved.
-        assert_eq!(Marks::new(usize::MAX, 0), Marks { low: usize::MAX, high: usize::MAX });
+        let never = usize::MAX;
+        assert_eq!(Marks::new(never, 0), Marks { spare: never, low: never, high: never });
     }
 
     fn map(slots: u64) -> SlotMap<Vec<u64>> {

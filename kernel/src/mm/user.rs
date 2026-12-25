@@ -57,7 +57,8 @@ use super::paging::{
 use super::phys;
 use super::shared::Shared;
 use super::split;
-use super::swap::{self, Booked, Waiting};
+pub use super::swap::Booked;
+use super::swap::{self, Waiting};
 use super::tlb::{self, SpaceId};
 use crate::arch::cpu;
 use crate::task;
@@ -123,6 +124,14 @@ pub fn set_aside(frames: usize) -> Option<Booked> {
 /// kept back for the kernel, or is set aside for somebody ([`set_aside`]).
 fn alloc_user_frame() -> Option<u64> {
     phys::alloc_zeroed_frame_beyond(reserved_frames().saturating_add(swap::booked()))
+}
+
+/// The same as long as another page may go for it: then a little more stays free.
+fn alloc_user_frame_beyond_spare() -> Option<u64> {
+    match swap::spare() {
+        Some(spare) => phys::alloc_zeroed_frame_beyond(spare.saturating_add(swap::booked())),
+        None => alloc_user_frame(),
+    }
 }
 
 /// The same for whoever has no pages of a program at hand that could make room for it: waits until

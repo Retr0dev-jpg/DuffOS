@@ -32,7 +32,7 @@ use crate::gui::theme;
 use crate::gui::window::{BACKDROP_ID, Further, Window};
 use crate::klog::log_info;
 use crate::mm::memmap::PAGE_SIZE;
-use crate::mm::user::set_aside;
+use crate::mm::user::{Booked, set_aside};
 use crate::sync::SpinLock;
 
 /// The longest title a window can be given, in characters.
@@ -148,6 +148,12 @@ fn size_in(width: u32, height: u32) -> Result<(usize, usize), Error> {
     Ok((width as usize, height as usize))
 }
 
+/// Sets the memory aside that the pixels of a window of this size take, until it has them. `None` if
+/// there is not enough.
+pub(super) fn room_for((width, height): (usize, usize)) -> Option<Booked> {
+    set_aside((width * height * size_of::<u32>()).div_ceil(PAGE_SIZE as usize))
+}
+
 /// Opens a window for a program, as a record in its memory says. Answers the number of
 /// the window.
 pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u64, Error> {
@@ -195,7 +201,7 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
     }
     // Its pixels do not count as memory of the program. They are not to come out of what is
     // kept back for everybody.
-    let room = set_aside((size.0 * size.1 * size_of::<u32>()).div_ceil(PAGE_SIZE as usize)).ok_or(Error::NoMemory)?;
+    let room = room_for(size).ok_or(Error::NoMemory)?;
     let window = match &main {
         None => apps::open_window(Identity::of(process), size, min_size, Default::default())
             .map_err(|error| StartError::Window(error).to_abi())?,
