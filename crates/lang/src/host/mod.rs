@@ -6,7 +6,8 @@
 //! that against the files in `languages/<tag>` of the two repositories. So it
 //! knows who can show a text, and says so when it is translated only where
 //! one of them does not look: a text in a crate that several programs are
-//! made of belongs into `common.txt`.
+//! made of belongs into `common.txt`. Where one of two programs reads the file of the
+//! other as well ([`files::shared`]), it belongs there.
 //!
 //! A text that is handed to `tr` and is not marked itself is told, where that
 //! can be seen in the source: in an `if` inside of the brackets, or as a
@@ -228,7 +229,8 @@ impl Check<'_> {
                     self.find(of, file, line, what);
                 }
                 let shown = self.marked.texts[of].get(&english);
-                let read = shown.is_some_and(|shown| file == files::COMMON || shown.by.contains(file));
+                let reads = |by: &String| by == file || files::shared(by) == Some(file);
+                let read = shown.is_some_and(|shown| file == files::COMMON || shown.by.iter().any(reads));
                 if !read && !self.marked.names.contains(&english) {
                     let who = if file == files::COMMON { "nobody shows" } else { "whoever reads this file does not show" };
                     self.find(of, file, line, format!("{who} {}", Quoted(&english)));
@@ -250,12 +252,14 @@ impl Check<'_> {
             let has = |file: &str| folders.iter().filter_map(|folder| folder.get(file)).any(|texts| texts.contains_key(text));
             // What is shown before the desktop cannot count on what all have in common.
             let boot_lacks = shown.by.contains(files::BOOT) && !has(files::BOOT);
-            if !boot_lacks && (has(files::COMMON) || shown.by.iter().all(|speaker| has(speaker))) {
+            let finds = |speaker: &String| has(speaker) || files::shared(speaker).is_some_and(has);
+            if !boot_lacks && (has(files::COMMON) || shown.by.iter().all(finds)) {
                 continue;
             }
             // Where it belongs: with the only one who shows it, or with what
             // all have in common.
-            let mut by = shown.by.iter().filter(|speaker| !boot_lacks || *speaker == files::BOOT);
+            let others_say = |speaker: &str| files::shared(speaker).is_some_and(|other| shown.by.contains(other));
+            let mut by = shown.by.iter().filter(|speaker| if boot_lacks { *speaker == files::BOOT } else { !others_say(speaker) });
             let file = match (by.next(), by.next()) {
                 (Some(only), None) => only,
                 _ => files::COMMON,
@@ -266,17 +270,18 @@ impl Check<'_> {
     }
 
     /// Finds the texts in the files of one repository, the last of `folders`, that
-    /// the `common.txt` of it or of one before it has as well. Whoever changes one of
-    /// the two translations does not see the other. What is shown before the desktop
-    /// is left out: it has its own file alone.
+    /// the `common.txt` of it or of one before it has as well, or a file that is read
+    /// together with this one. Whoever changes one of the two translations does not see
+    /// the other. What is shown before the desktop is left out: it has its own file alone.
     fn doubled(&mut self, of: usize, folders: &[Folder]) {
         for (file, texts) in folders[of].iter().filter(|(file, _)| *file != files::BOOT) {
             // Nothing stands before the common texts but those of the system.
             let before = if file == files::COMMON { &folders[..of] } else { folders };
-            let common: Vec<_> = before.iter().filter_map(|folder| folder.get(files::COMMON)).collect();
-            for (text, line) in texts.iter().filter(|(text, _)| common.iter().any(|texts| texts.contains_key(*text))) {
-                let what = format!("{} is in {}{} already", Quoted(text), files::COMMON, files::ENDING);
-                self.find(of, file, *line, what);
+            for with in [Some(files::COMMON), files::shared(file)].into_iter().flatten() {
+                let read: Vec<_> = before.iter().filter_map(|folder| folder.get(with)).collect();
+                for (text, line) in texts.iter().filter(|(text, _)| read.iter().any(|texts| texts.contains_key(*text))) {
+                    self.find(of, file, *line, format!("{} is in {with}{} already", Quoted(text), files::ENDING));
+                }
             }
         }
     }

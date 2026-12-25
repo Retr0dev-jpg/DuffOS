@@ -67,7 +67,8 @@ fn read(path: &str) -> Option<String> {
 pub(crate) fn follow(language: Language) {
     let tag = language.tag();
     let mut with_texts = alloc::vec![files::path(tag, files::COMMON)];
-    with_texts.extend(program().map(|id| files::path(tag, id)));
+    let own = program().into_iter().flat_map(|id| files::shared(id).into_iter().chain([id]));
+    with_texts.extend(own.map(|id| files::path(tag, id)));
     if !env::is_system() {
         let folder = env::path().rsplit_once('/').map_or("", |(folder, _)| folder);
         with_texts.push(alloc::format!("{folder}/{}", files::own(tag)));

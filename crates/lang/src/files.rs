@@ -9,7 +9,8 @@
 //! ```
 //!
 //! The common texts are for everybody: the kernel has them and those of the
-//! desktop, a program has them and its own. `language.txt` is described at
+//! desktop, a program has them and its own. Two programs that are made of the same
+//! parts share the file of the one of them ([`shared`]). `language.txt` is described at
 //! [`Locale::parse`](crate::Locale::parse), the others at
 //! [`parse`](crate::parse).
 //!
@@ -41,6 +42,16 @@ pub const SYSTEM: &str = "system";
 /// shows them (`crates/bootui`), because nothing can read the volume then.
 #[cfg(any(test, feature = "std"))]
 pub const BOOT: &str = "boot";
+
+/// Programs that have texts of another one to show, because both are made of the same
+/// parts, each with the id of the other. What only two of them say need not be read by
+/// everybody.
+const SHARED: [(&str, &str); 1] = [("recovery", "setup")];
+
+/// The program whose texts the one with this id reads as well, before its own.
+pub fn shared(id: &str) -> Option<&'static str> {
+    SHARED.iter().find(|(program, _)| *program == id).map(|(_, other)| *other)
+}
 
 /// The path of a file of the language with this tag: `name` is one of the
 /// names above or the id of a program.

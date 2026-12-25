@@ -156,6 +156,41 @@ fn a_text_has_to_be_where_everybody_who_shows_it_looks() {
 }
 
 #[test]
+fn a_program_that_reads_the_texts_of_another_one_needs_none_of_its_own() {
+    let two = Two::new("shared");
+    two.translate();
+    // Both are made of the crate that sets up a disk, and nobody else is.
+    let programs = "terminal /System/Apps/prompt.app\npeek\nclock /samples/clock.duff\nrecovery\nsetup\n";
+    two.write("Apps/programs.txt", programs);
+    for id in ["recovery", "setup"] {
+        two.write(&format!("Apps/{id}/Cargo.toml"), "[dependencies]\nshared = { path = \"../shared\" }\n");
+        let source = format!("program! {{ id: \"{id}\", name: \"{id}\" }} tr(\"Of {id}\");");
+        two.write(&format!("Apps/{id}/src/main.rs"), &source);
+    }
+    two.write("Apps/shared/Cargo.toml", "[dependencies]\n");
+    two.write("Apps/shared/src/lib.rs", "t!(\"on the disk\");");
+    // It belongs to the one whose file both of them read.
+    assert_eq!(
+        found(&two.check()),
+        [
+            "Apps/languages/it/recovery.txt:0 # Apps/recovery/src/main.rs:1\n\"Of recovery\" = \"\"",
+            "Apps/languages/it/setup.txt:0 # Apps/setup/src/main.rs:1\n\"Of setup\" = \"\"",
+            "Apps/languages/it/setup.txt:0 # Apps/shared/src/lib.rs:1\n\"on the disk\" = \"\"",
+        ]
+    );
+    let of_setup = "\"Of setup\" = \"Di setup\"\n\"on the disk\" = \"sul disco\"\n";
+    two.write("Apps/languages/it/setup.txt", of_setup);
+    two.write("Apps/languages/it/recovery.txt", "\"Of recovery\" = \"Di recovery\"\n");
+    assert_eq!(found(&two.check()), [""; 0]);
+    // Once is enough, and the other way round it is not shared.
+    two.write("Apps/languages/it/recovery.txt", "\"Of recovery\" = \"Di recovery\"\n\"on the disk\" = \"sul disco\"\n");
+    assert_eq!(found(&two.check()), ["Apps/languages/it/recovery.txt:2 \"on the disk\" is in setup.txt already"]);
+    two.write("Apps/languages/it/setup.txt", "\"Of setup\" = \"Di setup\"\n");
+    let found = found(&two.check());
+    assert_eq!(found, ["Apps/languages/it/setup.txt:0 # Apps/shared/src/lib.rs:1\n\"on the disk\" = \"\""]);
+}
+
+#[test]
 fn a_text_that_everybody_has_stands_in_no_other_file() {
     let two = Two::new("doubled");
     two.translate();
