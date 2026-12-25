@@ -19,7 +19,7 @@
 //! where the mark is, it takes the mark away and goes on, and where it still is not when it comes by the
 //! next time, nobody has used the page for a whole round. Only what a program can
 //! write to and has for itself goes. Its code and its constants are not worth a write, and mostly
-//! others have them as well.
+//! others have them as well. The last [`STAY`] pages of every program stay.
 
 /// The bits of an entry that count here, as the processor has them.
 const PRESENT: u64 = 1 << 0;
@@ -94,6 +94,25 @@ pub fn judge(entry: u64) -> Verdict {
     } else {
         Verdict::Goes
     }
+}
+
+/// So many pages that could go stay in memory with every program, however little of it there is.
+///
+/// A program can only go on if all pages that one instruction wants are there at the same time: where
+/// it reads, where it writes, and the stack. If the kernel has taken so much memory that there is none for
+/// programs, each page that comes back is one too many, and takes others with it. Without these the
+/// program would bring one page back for the other, and never get any further.
+pub const STAY: usize = 64;
+
+/// Whether the page with this entry is one that could go.
+pub fn could_go(entry: u64) -> bool {
+    judge(entry) != Verdict::Stays
+}
+
+/// How many pages go at once of a program that has `in_memory` there that could: `most`, or as many as
+/// there are beside those that stay.
+pub fn going_at_once(in_memory: usize, most: usize) -> usize {
+    in_memory.saturating_sub(STAY).min(most)
 }
 
 /// How many pages behind the one that is wanted come back with it, if they were moved together with
@@ -281,6 +300,17 @@ mod tests {
         assert_eq!(judge(0), Verdict::Stays);
         assert_eq!(judge(encode(7, false, DATA)), Verdict::Stays);
         assert_eq!(judge(encode(7, true, DATA)), Verdict::Stays);
+        assert!(could_go(0x5000 | DATA) && could_go(0x5000 | DATA | ACCESSED));
+        assert!(!could_go(0x5000 | DATA | SHARED) && !could_go(encode(7, false, DATA)) && !could_go(0));
+    }
+
+    #[test]
+    fn a_program_keeps_as_many_pages_as_it_needs_to_go_on() {
+        assert_eq!(going_at_once(STAY + 100, 16), 16);
+        assert_eq!(going_at_once(STAY + 16, 16), 16);
+        assert_eq!(going_at_once(STAY + 3, 16), 3);
+        assert_eq!(going_at_once(STAY, 16), 0);
+        assert_eq!(going_at_once(0, 1), 0);
     }
 
     #[test]

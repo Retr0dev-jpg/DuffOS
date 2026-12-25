@@ -45,7 +45,7 @@ use core::fmt;
 use core::ops::Range;
 use core::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
-use duffos_kcore::swap::{ACCESSED, decode};
+use duffos_kcore::swap::{self as rules, ACCESSED, decode};
 use duffos_lang::{Say, Speaker, say};
 
 use super::cushion;
@@ -229,6 +229,8 @@ pub struct AddressSpace {
     shared_pages: usize,
     /// Those among them that are on the disk.
     away: usize,
+    /// Those among them that are in memory and could go to the disk.
+    could_go: usize,
     /// Where the search for pages goes on that nobody has used for a while.
     hand: u64,
     /// What stays in memory for the moment.
@@ -284,6 +286,7 @@ impl AddressSpace {
             pages: 0,
             shared_pages: 0,
             away: 0,
+            could_go: 0,
             hand: USER_BASE,
             held: 0..0,
             lost: None,
@@ -421,6 +424,7 @@ impl AddressSpace {
         // remembers anything about it that would have to be forgotten.
         unsafe { write_entry(entry, frame | bits) };
         self.pages += 1;
+        self.could_go += usize::from(rules::could_go(frame | bits));
         Ok(())
     }
 
@@ -492,6 +496,7 @@ impl AddressSpace {
         // SAFETY: as above.
         unsafe { write_entry(entry, 0) };
         self.pages -= 1;
+        self.could_go -= usize::from(rules::could_go(value));
         if let Some(away) = decode(value) {
             swap::free_slot(away.slot);
             self.away -= 1;

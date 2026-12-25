@@ -358,6 +358,7 @@ fn start_loaded(
         memory: Mutex::new("program-memory", Some(Memory::new(loaded.space, loaded.places, loaded.moved_to))),
         pages: AtomicUsize::new(frames),
         counted: AtomicUsize::new(image_pages),
+        is_waiting_for_room: AtomicBool::new(false),
         kill: AtomicBool::new(false),
         for_memory: AtomicBool::new(false),
         ended: SpinLock::new("program-end", None),

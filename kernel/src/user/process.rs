@@ -303,6 +303,9 @@ pub struct Process {
     pub(super) pages: AtomicUsize,
     /// How many pages are counted for it, those on the disk included, for the same reason.
     pub(super) counted: AtomicUsize,
+    /// Whoever has the lock waits for the task that moves pages to the disk, which passes the program by
+    /// as long as this is set. Written with the lock held.
+    pub(super) is_waiting_for_room: AtomicBool,
     /// How urgent it is, as the user has said, or whoever has started it: a
     /// [`Level`](task::Level). What each thread has said stands with the threads.
     pub(super) level: AtomicU8,

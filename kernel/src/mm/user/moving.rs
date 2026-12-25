@@ -28,7 +28,7 @@ use super::super::memmap::PAGE_SIZE;
 use super::super::paging::{ENTRY_ADDRESS, ENTRY_PRESENT, ENTRY_SHARED, clear_in_entry, exchange_entry, read_entry, table_index, write_entry};
 use super::super::swap::{self, MOST_AT_ONCE, Waiting, Wish};
 use super::super::{phys, tlb};
-use super::{AddressSpace, USER_BASE, USER_END, alloc_user_frame};
+use super::{AddressSpace, USER_BASE, USER_END, alloc_user_frame, kept_back};
 
 const _: () = assert!(rules::SHARED == ENTRY_SHARED);
 
@@ -73,7 +73,10 @@ impl AddressSpace {
     fn sweep(&mut self, looks: usize, wish: Wish) -> Swept {
         let mut pages = [Going { entry: core::ptr::null_mut(), value: 0 }; MOST_AT_ONCE];
         // Whoever exchanges a page makes one place free.
-        let most = if wish == Wish::Exchange { 1 } else { MOST_AT_ONCE };
+        let most = rules::going_at_once(self.could_go, if wish == Wish::Exchange { 1 } else { MOST_AT_ONCE });
+        if most == 0 {
+            return Swept { moved: 0, is_round: true };
+        }
         let (found, is_round) = self.find_old_pages(looks, &mut pages[..most]);
         if found == 0 {
             return Swept { moved: 0, is_round };
@@ -108,6 +111,7 @@ impl AddressSpace {
                     phys::free_frames(frame, 1);
                 }
                 self.away += count;
+                self.could_go -= count;
                 Swept { moved: count, is_round }
             }
             Err(_) => {
@@ -217,17 +221,29 @@ impl AddressSpace {
     }
 
     /// A frame for a page that is on the disk. The program was given that page once, so this goes
-    /// further than for a new one: it takes from what is kept back for the kernel, and when that comes
-    /// to the mark at which a program has to go, it waits until one has.
+    /// further than for a new one: if the program has nothing to exchange for it, it takes from what is
+    /// kept back for the kernel. That is not much, since no program with more than what stays with it
+    /// comes to that, and the task fills it up again. Only close to the mark at which a program has to go
+    /// it waits for the task, and in the end until one has gone.
     fn frame_for_return(&mut self) -> Option<u64> {
-        if let Some(frame) = self.frame(Wish::Exchange) {
-            return Some(frame);
-        }
-        let mut request = Request::for_a_program();
         loop {
-            if !keeper::is_short_after(0)
-                && let Some(frame) = phys::alloc_zeroed_frame()
-            {
+            if let Some(frame) = alloc_user_frame() {
+                return Some(frame);
+            }
+            if !self.move_own_out(Wish::Exchange) {
+                break;
+            }
+        }
+        let (mut waiting, mut request) = (Waiting::new(1), Request::for_a_program());
+        let take = |far: usize| if keeper::is_short_after(far) { None } else { phys::alloc_zeroed_frame() };
+        loop {
+            if let Some(frame) = take(kept_back() / 8) {
+                return Some(frame);
+            }
+            if waiting.wait_for_room() {
+                continue;
+            }
+            if let Some(frame) = take(0) {
                 return Some(frame);
             }
             if !request.wait_for_room() {
@@ -292,6 +308,7 @@ impl AddressSpace {
             swap::free_slot(away.slot + index as u64);
         }
         self.away -= count;
+        self.could_go += count;
         swap::count_in(count);
         // SAFETY: as above.
         Ok(unsafe { read_entry(entry) })

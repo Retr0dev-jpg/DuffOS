@@ -64,7 +64,7 @@ use crate::room;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, Level, TaskError, TaskId};
 use crate::time;
-use crate::user::swapping;
+use crate::user::swapping::{self, PassedBy};
 
 /// The most pages that go or come in one request.
 pub(super) const MOST_AT_ONCE: usize = UNITS_AT_ONCE;
@@ -474,6 +474,7 @@ impl Waiting {
             BOOKED.fetch_add(self.frames, Ordering::AcqRel);
             self.is_booked = true;
         }
+        let _passed_by = PassedBy::if_mine();
         task::wake(id);
         // The caller may be about to wait for something else, and the wake-up for that may come
         // just now. It is not used up here.

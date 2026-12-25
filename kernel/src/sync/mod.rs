@@ -425,6 +425,11 @@ impl<T> Mutex<T> {
         self.holder.take(task::current().index()).then(|| self.taken())
     }
 
+    /// Whether the calling task has the lock.
+    pub fn is_mine(&self) -> bool {
+        self.holder.task() == Some(task::current().index())
+    }
+
     /// Acquires the lock like [`Self::lock`], but gives up if the holder
     /// has not released it after `timeout_ms` milliseconds. For the shutdown
     /// sequence, which must get on even if a task hangs while holding a lock.
