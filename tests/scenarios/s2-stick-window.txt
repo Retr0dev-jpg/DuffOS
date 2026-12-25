@@ -35,7 +35,8 @@ sleep 1000
 shot s2-stick-window-1-gone
 usb-plug target
 wait-serial "desktop| notice: STICK was opened. " 30
-wait-serial "explorer| shows: DUFFOS, STICK, Data" 20
+# With several processors the window can be faster than the notice.
+wait-aside "explorer| shows: DUFFOS, STICK, Data" 20
 sleep 1000
 shot s2-stick-window-2-back
 key ctrl-esc
