@@ -67,9 +67,13 @@ impl Files<'_> {
         })
     }
 
-    /// Fails unless he may do this with what is at `path`.
+    /// Fails unless he may do this with what is at `path`. The folder that the other volumes
+    /// are in is on none, and open to everybody.
     pub fn ask(&self, path: &str, want: Want) -> Result<(), FsError> {
-        self.read(path, want, |_, _| Ok(()))
+        match volumes::find(path) {
+            At::Folder => Ok(()),
+            _ => self.read(path, want, |_, _| Ok(())),
+        }
     }
 
     /// Lists a folder. While there are other volumes than the root, the folder they are in

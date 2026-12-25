@@ -45,6 +45,10 @@ wait-serial "<DIR>  STICK" 20
 wait-serial "<DIR>  Letters" 20
 wait-serial "  hello.txt" 20
 wait-serial "shell? /> " 20
+# A program that is started there is in the folder that holds them.
+line "cd /Volumes; /System/Apps/prompt.app -c 'echo now in $(pwd)'; cd /"
+wait-serial "shell| now in /Volumes" 30
+wait-serial "shell? /> " 20
 
 # Every command works there.
 line "cd /Volumes/STICK; cat hello.txt; cat ../Data/Letters/anna.txt"

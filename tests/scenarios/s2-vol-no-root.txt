@@ -26,6 +26,11 @@ wait-serial "<DIR>  Data" 20
 wait-serial "<DIR>  STICK" 20
 wait-serial "shell| Dear Anna, this one is from Bruno." 20
 wait-serial "shell? /> " 20
+# A program that starts the prompt gets the copy that the kernel carries as well.
+line "/System/Apps/prompt.app -c 'echo from the copy'"
+wait-log "[ WARN ] Starting /System/Apps/prompt.app — no file system is mounted; the copy of it that the kernel carries is started in its place" 20
+wait-serial "shell| from the copy" 20
+wait-serial "shell? /> " 20
 line "shutdown"
 wait-log "[  OK  ] Closed /Volumes/Data (volume marked clean)" 60
 wait-log "[  OK  ] Closed /Volumes/STICK (" 10
