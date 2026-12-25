@@ -24,6 +24,7 @@ fn a_kind_has_a_name_in_italian() {
     for (ending, english, italian) in [
         (types::PROGRAM, "Program", "Programma"),
         (types::PACKAGE, "Package", "Pacchetto"),
+        (types::UPDATE, "Update", "Aggiornamento"),
         (types::SHORTCUT, "Shortcut", "Collegamento"),
         ("txt", "Text file", "File di testo"),
         ("png", "Picture", "Immagine"),

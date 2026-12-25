@@ -1,23 +1,27 @@
-A new version of DuffOS
-=======================
+Programs and Updates
+====================
 
-A new version of the system comes in one file, DuffOS-0.8.0.dsu for
-instance. It has the whole system in it: the kernel, the boot manager, the
-programs, the languages and the fonts. Your own files, your settings and
-the programs you have installed stay where they are.
+A new version of DuffOS comes in one file, DuffOS-0.8.0.dsu for instance.
+It has the whole system in it: the kernel, the boot manager, the programs,
+the languages and the fonts. Your own files, your settings and the programs
+you have installed stay where they are.
 
 It is for a DuffOS that is installed on a disk. One that runs from the
 medium it came on is replaced with the medium.
 
-In the Command Prompt
+Taking a new version
 
-  /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
+  Open the file in the File Explorer, or start Programs and Updates from
+  the Menu and press "From a file...". A file can also be let go of over
+  the window.
 
-  looks at the file first: whether it was made by the makers of DuffOS,
+  The file is looked at first: whether it was made by the makers of DuffOS,
   whether it is later than what you have, whether there is room for it, and
-  whether every byte of it is right. Then it writes the new version beside
-  the one that runs and reads it once more. You can go on working
-  meanwhile, and if the power fails nothing has happened: do it again.
+  whether every byte of it is right. Then the window says what it is, when
+  it was made and by whom, and "Install" takes it. The new version is
+  written beside the one that runs and read once more. You can go on
+  working meanwhile. "Cancel" stops it, and then nothing of it stays. If
+  the power fails nothing has happened either: do it again.
 
   The system belongs to everybody: on a computer with users an
   administrator is asked, once for the whole update.
@@ -32,15 +36,37 @@ In the Command Prompt
 
 After that
 
-  The next start tries the new version. If it gets as far as the desktop
-  and stays, it is used from then on. If not, the computer goes back to the
-  version you had by itself, with the programs you had, and says so.
+  "Restart now" restarts the computer, "Later" leaves that to you. The next
+  start tries the new version. If it gets as far as the desktop and stays,
+  it is used from then on. If not, the computer goes back to the version
+  you had by itself, with the programs you had, and says so.
 
-  The version before stays on the disk as well. To start it, hold F8 down
-  while the computer starts and choose it from the list.
+Going back
 
-  Only one earlier version stays. If the kernel of an older one has to go
-  so that the new one has room, you are told, and nothing happens unless
-  you say -f:
+  The version before stays on the disk, and the window names it. "Go
+  back..." has it used again from the next start on, with the programs that
+  came with it. The one you have now stays on the disk in its place, so you
+  can change your mind the same way, now or later.
+
+  To start it only once, hold F8 down while the computer starts and choose
+  it from the list.
+
+  Only one earlier version stays. If the kernel of the one before has to go
+  so that a new one has room, the window says so before you press
+  "Install". There is no way back to it then.
+
+Keys
+
+  Tab, arrows    go from button to button
+  Enter          press the one that is marked
+  Escape         Cancel, Later or OK, whichever there is
+  Ctrl+O         From a file...
+
+In the Command Prompt
+
+  /System/Apps/update.app /Home/DuffOS-0.8.0.dsu
+
+  does the same without a window and without a question. If the version
+  before has to go for it, nothing happens unless you say -f:
 
   /System/Apps/update.app -f /Home/DuffOS-0.8.0.dsu

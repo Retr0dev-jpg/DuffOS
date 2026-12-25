@@ -72,6 +72,9 @@ Opening
   double-click a package        starts the Installer with it. A package
                                 is a file whose name ends with ".duff";
                                 see programs.txt
+  double-click an update        shows it in Programs and Updates. A new
+                                version of DuffOS is a file whose name
+                                ends with ".dsu"; see update.txt
   double-click a picture        shows it: files whose names end with ".bmp",
                                 ".png", ".jpg", ".jpeg" or ".gif"; see
                                 pictures.txt

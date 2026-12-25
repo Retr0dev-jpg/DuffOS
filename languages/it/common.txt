@@ -12,6 +12,7 @@
 "Settings" = "Impostazioni"
 "Task Manager" = "Gestione attività"
 "Registry Editor" = "Editor del Registro"
+"Programs and Updates" = "Programmi e aggiornamenti"
 "Installer" = "Installazione"
 "Install DuffOS" = "Installa DuffOS"
 "Desktop" = "Desktop"

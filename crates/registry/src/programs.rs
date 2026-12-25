@@ -44,12 +44,18 @@ pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
 pub const SETUP: &str = "setup";
+pub const UPDATE: &str = "update";
 pub const INSTALLER: &str = "installer";
 pub const DESKTOP: &str = "desktop";
 pub const MESSAGE: &str = "message";
 pub const ARCHIVE: &str = "archive";
 pub const PICTURES: &str = "pictures";
 pub const PDF: &str = "pdf";
+
+/// The picture of Programs and Updates, and that of the files it opens: something that
+/// comes down onto the disk.
+pub const UPDATE_ICON: &str =
+    "#2E8B57 block 4 4 56 56 12; #FFFFFF line 32 14 32 38 6, line 21 28 32 39 6, line 43 28 32 39 6, line 18 50 46 50 6";
 
 /// A program of the system itself. What its file says about it is repeated
 /// here, for when the file cannot be read; the tool that builds the system
@@ -75,7 +81,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 15] = [
+pub const SYSTEM: [OfTheSystem; 16] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -153,6 +159,15 @@ pub const SYSTEM: [OfTheSystem; 15] = [
         file: "/System/Apps/setup.app",
         name: "Install DuffOS",
         icon: "install-disk",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: UPDATE,
+        file: "/System/Apps/update.app",
+        name: "Programs and Updates",
+        icon: UPDATE_ICON,
         single: true,
         tool: true,
         menu: true,
@@ -328,6 +343,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "setup",
+                "update",
                 "installer",
                 "desktop",
                 "message",
@@ -357,7 +373,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "setup"
+                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "setup",
+                "update"
             ]
         );
     }
@@ -383,6 +400,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "setup",
+                "update",
                 "installer",
                 "desktop",
                 "message",
@@ -420,6 +438,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "setup",
+                "update",
                 "installer",
                 "desktop",
                 "message",
@@ -459,6 +478,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "setup",
+                "update",
                 "installer",
                 "desktop",
                 "message",

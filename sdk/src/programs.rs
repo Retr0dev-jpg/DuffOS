@@ -14,7 +14,7 @@ use core::fmt;
 use duffos_abi::Error;
 use duffos_exe::{ExeError, NoteError};
 use duffos_lang::{Say, Speaker, say};
-pub use duffos_registry::programs::{BRANCH, EXPLORER, Known, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER};
+pub use duffos_registry::programs::{BRANCH, EXPLORER, Known, NOTEPAD, PROMPT, SETTINGS, TASK_MANAGER, UPDATE_ICON};
 pub use duffos_registry::types::{self, Content, Kind};
 
 use crate::{fs, registry};

@@ -38,7 +38,7 @@ use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, say, t};
 
-use crate::{Value, key};
+use crate::{Value, key, programs};
 
 /// The first name of the keys of the kinds of files.
 pub const BRANCH: &str = key::TYPES;
@@ -46,6 +46,8 @@ pub const BRANCH: &str = key::TYPES;
 pub const PROGRAM: &str = "app";
 /// The ending of the file of a package.
 pub const PACKAGE: &str = "duff";
+/// The ending of the file a new version of the system comes in.
+pub const UPDATE: &str = "dsu";
 /// The ending of the file of a shortcut: a small text that points to a
 /// program, a folder or a file (the crate `duffos-desk` reads it).
 pub const SHORTCUT: &str = "link";
@@ -175,6 +177,9 @@ fn known(ending: &str) -> Kind {
         (Name::Known(t!("Program")), "program", Content::Program, None)
     } else if ending == PACKAGE {
         (Name::Known(t!("Package")), "package", Content::Package, Some(PACKAGE_PROGRAM))
+    } else if ending == UPDATE {
+        // The program says what is wrong with a file that is none.
+        (Name::Known(t!("Update")), programs::UPDATE_ICON, Content::Any, Some(programs::UPDATE))
     } else if ending == SHORTCUT {
         (Name::Known(t!("Shortcut")), "shortcut", Content::Shortcut, None)
     } else if TEXT.contains(&ending) {
@@ -186,7 +191,7 @@ fn known(ending: &str) -> Kind {
     } else if let Some((_, name)) = ARCHIVES.iter().find(|(known, _)| *known == ending) {
         (Name::Known(name), "archive", Content::Any, Some(ARCHIVE_PROGRAM))
     } else if ending == PDF {
-        (Name::Ending(String::from(ending)), "pdf-file", Content::Any, Some(crate::programs::PDF))
+        (Name::Ending(String::from(ending)), "pdf-file", Content::Any, Some(programs::PDF))
     } else if ending.is_empty() {
         (Name::Known(t!("File")), "file", Content::Any, None)
     } else {
@@ -316,6 +321,11 @@ mod tests {
         assert_eq!(
             (package.name, package.content, package.program.as_deref()),
             (Name::Known("Package"), Content::Package, Some("installer"))
+        );
+        let update = of("dsu", nothing);
+        assert_eq!(
+            (update.name, update.icon.as_str(), update.content, update.program.as_deref()),
+            (Name::Known("Update"), programs::UPDATE_ICON, Content::Any, Some("update"))
         );
         let shortcut = of(SHORTCUT, nothing);
         assert_eq!(
