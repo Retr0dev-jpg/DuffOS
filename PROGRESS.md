@@ -7843,9 +7843,9 @@ branches; each step was reviewed, and what the reviews found is below.
 
 * **A package can be signed** (Ed25519), and the Installer says who has done
   it: a name with a shield if this computer knows the key, "somebody unknown"
-  with the first digits of the key, or "nobody". A maker who is unknown can be
-  trusted from then on, under a name the user gives. A wrong signature is
-  refused; none at all is not, because this is an open system.
+  with sixteen digits that stand for the key, or "nobody". A maker who is
+  unknown can be trusted from then on, under a name the user gives. A wrong
+  signature is refused; none at all is not, because this is an open system.
 * **A program that was signed is only replaced by its maker.** Whoever wants
   the one of somebody else takes the first one off.
 * **`cargo xtask keygen` and `sign`** make a key, in a file that a passphrase
