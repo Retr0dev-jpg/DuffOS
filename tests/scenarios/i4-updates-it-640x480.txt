@@ -74,10 +74,12 @@ sleep 700
 shot i4-updates-it-09-stop
 key esc
 wait-serial "dialog| answer: Continua" 10
-wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| shows taking {n:new} [], keyboard on nothing" 240
+shot i4-updates-it-10-enters
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 60
 wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
 wait-idle
-shot i4-updates-it-10-ready
+shot i4-updates-it-11-ready
 key esc
 wait-serial "update| pressed Later" 10
 wait-serial "desktop| focus 2" 10

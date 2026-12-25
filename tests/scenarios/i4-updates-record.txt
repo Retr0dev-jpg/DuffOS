@@ -1,0 +1,41 @@
+# The version is on the disk, whole, but the boot record cannot be written, so that no start
+# would try it. The window was closed in that moment, and stays all the same: it says that
+# the version was not installed. The next start is one of the version that is used.
+option media target
+option target-disk 600 setup
+option disk-fault write record
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (nothing to write into the boot record on disk 0, partition 1)" 60
+monitor "block_set_io_throttle target 0 0 3000000 0 0 0"
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "update| shows taking {n:new} [], keyboard on nothing" 240
+key alt-f4
+wait-serial "[ WARN ] Update — /Home/next.dsu was not taken: " 60
+wait-serial "update| shows what went wrong: " 10
+wait-idle
+shot i4-updates-record
+key esc
+wait-serial "update| pressed OK" 10
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+key alt-f4
+wait-serial "desktop| window 3 closed" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "Starting DuffOS {n:old} (duffos" 90
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "Starting DuffOS {n:new}"
+reject-serial "kernel panic"

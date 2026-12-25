@@ -1,0 +1,60 @@
+# When the new version is on the disk, whole, its kernel goes to where the computer starts
+# from, and that cannot be stopped any more. The window has no "Cancel" then. Whoever was
+# asked before and says "Stop" too late is not left in the dark: the window stays, and says
+# that the version is ready. Closing the window in that moment asks nothing, and it goes when
+# all is done.
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/next.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+# The disk writes three million bytes a second, so that the moment lasts some seconds.
+monitor "block_set_io_throttle target 0 0 3000000 0 0 0"
+key alt-tab
+wait-serial "desktop| focus 1" 10
+type "next"
+key ret
+wait-serial "explorer| kind of next.dsu: Update, picture " 10
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+key ret
+wait-serial "update| reads kernel.efi" 240
+key alt-f4
+wait-serial "dialog| DuffOS {n:new} is being written: If you stop it, nothing of it stays, and DuffOS {n:old} is used as before. [Stop | Go on]" 10
+wait-serial "update| enters kernel.efi" 60
+key ret
+wait-serial "dialog| answer: Stop" 10
+wait-serial "update| shows taking {n:new} [], keyboard on nothing" 10
+shot i4-updates-late-1-enters
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 60
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on Later" 10
+wait-idle
+shot i4-updates-late-2-ready
+
+# The same file once more: the version is there already, and is entered again.
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "next.dsu"
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+wait-idle
+shot i4-updates-late-3-there
+key ret
+wait-serial "update| shows taking {n:new} [], keyboard on nothing" 60
+key alt-f4
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 60
+wait-serial "desktop| window 3 closed" 20
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 40
+line "shutdown"
+wait-exit 60
+reject-serial "it was stopped, and nothing was changed"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

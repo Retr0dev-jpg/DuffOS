@@ -1,0 +1,38 @@
+# A second song is opened from the File Explorer while the Player, which has one window at
+# most, is there with the first: the window comes to the front, and plays the second one.
+option sound hda
+option features test-mirror
+option add-file tests/files/sounds/walk.flac /Home/Music/1-Walk.flac
+option add-file tests/files/sounds/noon.flac /Home/Music/2-Noon.flac
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-log "desktop| focus desktop" 10
+key h
+wait-serial "desktop| icon Home selected" 10
+key ret
+wait-serial "explorer| /Home: 4 items" 20
+type "mus"
+key ret
+key ret
+wait-serial "explorer| /Home/Music: 2 items" 20
+key home
+wait-serial "explorer| kind of 1-Walk.flac: Sound file, picture music" 10
+key ret
+wait-serial "player| playing /Home/Music/1-Walk.flac, " 30
+key alt-tab
+wait-serial "desktop| focus 1 " 10
+key down
+wait-serial "explorer| kind of 2-Noon.flac: Sound file, picture music" 10
+key ret
+wait-serial "desktop| focus 2 " 10
+wait-serial "player| playing /Home/Music/2-Noon.flac, " 30
+wait-serial "player| file 2 of 2" 10
+key alt-f4
+wait-serial "Stopped player (window 2)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "Started player (window 3)"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

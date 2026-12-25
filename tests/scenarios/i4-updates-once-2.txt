@@ -1,0 +1,33 @@
+# The kernel of the version that is used is gone, and the computer has started the one before
+# by itself. The window does not offer to go back to the version that runs; "Keep this
+# version" ends the questions at the start.
+option file-system fat32
+option media target
+option target-disk 600 setup
+option keep-image
+option boot-files no-kernel
+option features test-mirror,start-windows
+wait-serial "Showing the choices: DuffOS {n:old} cannot be started" 60
+wait-serial "Nobody has chosen anything" 60
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 20
+wait-serial "shell? /> " 120
+wait-serial "[ INFO ] The boot record (disk 0, partition 1) stays as it is: this start says nothing about the usual one" 40
+line "/System/Apps/update.app"
+wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:new}" 20
+wait-serial "update| shows the versions [Keep this version | From a file...], keyboard on From a file..." 10
+wait-idle
+shot i4-updates-once-3-no-kernel
+key tab
+wait-serial "keyboard on Keep this version" 10
+key ret
+wait-serial "update| versions: runs {n:new}, before none, next {n:new}" 20
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "reboot"
+wait-serial "Starting DuffOS {n:new} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
