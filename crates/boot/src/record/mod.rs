@@ -256,10 +256,17 @@ impl Record {
         }
     }
 
+    /// The version that the next start comes to if this one goes well and
+    /// nobody wants anything else: an update that waits, the one whose first
+    /// start is under way, or the one that is used.
+    pub fn next_version<'a>(&'a self, kernels: &'a [String]) -> Option<&'a str> {
+        self.trial(kernels).or_else(|| self.first_start()).or_else(|| self.usual(kernels))
+    }
+
     /// The new version whose first start is under way, as the system that runs
     /// sees it: any other start takes the name out of the record. At the next
     /// start it is one that has failed.
-    fn first_start(&self) -> Option<&str> {
+    pub fn first_start(&self) -> Option<&str> {
         self.tried.as_deref().filter(|tried| self.current.is_some() && !is(&self.current, tried))
     }
 
@@ -322,7 +329,7 @@ impl Record {
     /// The update that is tried at the next normal start, if it can be
     /// started and is another version than the one that is used. Where no
     /// version is used, there is none to go back to, and nothing is tried.
-    fn trial(&self, kernels: &[String]) -> Option<&str> {
+    pub fn trial(&self, kernels: &[String]) -> Option<&str> {
         self.current.as_ref()?;
         self.trying.as_deref().filter(|trying| !is(&self.current, trying) && self.can_start(trying, kernels))
     }

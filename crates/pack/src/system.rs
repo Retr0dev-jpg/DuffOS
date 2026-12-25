@@ -33,6 +33,7 @@
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::cell::Cell;
 use core::fmt;
 
 use duffos_lang::{Plain, Say, Speaker, Word, said, say, t};
@@ -288,19 +289,41 @@ pub fn read_head(len: u64, read: impl FnMut(u64, &mut [u8]) -> bool) -> Result<H
     Ok(Head { description, files, bytes, sum, signatures })
 }
 
+/// Why the work on an update came to no end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Halt<E> {
+    /// Whoever was told how far it is did not want it to go on.
+    Stopped,
+    Failed(E),
+}
+
+impl<E> From<E> for Halt<E> {
+    fn from(error: E) -> Self {
+        Halt::Failed(error)
+    }
+}
+
 /// Holds every file of an update against its sum. `read` is as for [`read_head`];
-/// `progress` is told the name of the file that is being read and how many bytes
-/// came before it, of [`Head::bytes`].
+/// `progress` is told the name of the file that is being read and how many bytes were
+/// read before, of [`Head::bytes`], and says whether to go on.
 pub fn check_files(
     head: &Head,
     mut read: impl FnMut(u64, &mut [u8]) -> bool,
-    mut progress: impl FnMut(&str, u64),
-) -> Result<(), Refusal> {
+    mut progress: impl FnMut(&str, u64) -> bool,
+) -> Result<(), Halt<Refusal>> {
     let mut room = alloc::vec![0; crate::install::PIECE_BYTES];
     let mut done = 0;
     for file in &head.files {
-        progress(&file.name, done);
-        check_sum(file, &mut read, &mut room)?;
+        let mut goes_on = true;
+        let read_on = |offset, into: &mut [u8]| {
+            goes_on = progress(&file.name, done + (offset - file.offset));
+            goes_on && read(offset, into)
+        };
+        let checked = check_sum(file, read_on, &mut room);
+        if !goes_on {
+            return Err(Halt::Stopped);
+        }
+        checked.map_err(Refusal::from)?;
         done += file.size;
     }
     Ok(())
@@ -407,7 +430,7 @@ impl<'a, S: System> Updater<'a, S> {
     pub fn check(&mut self, known: Known) -> Result<Update, Refusal> {
         let Known { head, maker } = known;
         // One that cannot be read is not whole, and is written anew.
-        let is_there = self.is_there(&head, |_, _| {}).unwrap_or(false);
+        let is_there = self.is_there(&head, |_, _| true).unwrap_or(false);
         let mut room = self.system.room().map_err(Refusal::System)?;
         let needs = if is_there { 0 } else { needs_bytes(&head.files, room.cluster_bytes) };
         if needs > room.free_bytes && remove_unfinished(self.system).map_err(Refusal::System)? > 0 {
@@ -422,7 +445,7 @@ impl<'a, S: System> Updater<'a, S> {
     }
 
     /// Whether the version is in its place already, every file as it has to be.
-    fn is_there(&mut self, head: &Head, progress: impl FnMut(&str, u64)) -> Result<bool, Failure> {
+    fn is_there(&mut self, head: &Head, progress: impl FnMut(&str, u64) -> bool) -> Result<bool, Halt<Failure>> {
         let folder = place(head);
         if self.system.find(&folder)? != Some(true) {
             return Ok(false);
@@ -432,12 +455,19 @@ impl<'a, S: System> Updater<'a, S> {
 
     /// Holds what is in a folder against the update, and against the list of sums that
     /// belongs to it. Returns the path of the first file that is another one.
-    fn holds(&mut self, folder: &str, head: &Head, mut progress: impl FnMut(&str, u64)) -> Result<Option<String>, Failure> {
+    fn holds(
+        &mut self,
+        folder: &str,
+        head: &Head,
+        mut progress: impl FnMut(&str, u64) -> bool,
+    ) -> Result<Option<String>, Halt<Failure>> {
         let list = sums(head).text();
         let list = (SUMS_FILE, list.len() as u64, Sha256::of(list.as_bytes()));
         let mut done = 0;
         for (name, size, sum) in head.files.iter().map(|file| (file.name.as_str(), file.size, file.sum)).chain([list]) {
-            progress(name, done);
+            if !progress(name, done) {
+                return Err(Halt::Stopped);
+            }
             let path = format!("{folder}/{name}");
             if self.system.find(&path)? != Some(false) || Sha256::of(&self.system.read(&path)?) != sum {
                 return Ok(Some(path));
@@ -449,23 +479,31 @@ impl<'a, S: System> Updater<'a, S> {
 
     /// Brings an update to the volume. `read` reads the same file as for [`known`].
     /// `progress` is told what is being done with which file, and the bytes that this was
-    /// done with so far, of [`Head::bytes`].
+    /// done with so far, of [`Head::bytes`], and says whether to go on.
     ///
-    /// When this returns, the version is in its place, whole, or as before.
+    /// When this returns, the version is in its place, whole, or as before. The latter
+    /// also if `progress` has stopped it; it is not asked any more once the version gets
+    /// its name.
     pub fn write(
         &mut self,
         update: &Update,
         mut read: impl FnMut(u64, &mut [u8]) -> bool,
-        mut progress: impl FnMut(Stage, &str, u64),
-    ) -> Result<(), Failure> {
+        mut progress: impl FnMut(Stage, &str, u64) -> bool,
+    ) -> Result<(), Halt<Failure>> {
         let head = &update.head;
         // Between the check and the word of the user the system may have removed it: a
         // version that has failed goes once a start was a good one.
-        if update.is_there && self.is_there(head, |name, done| progress(Stage::Checking, name, done)).unwrap_or(false) {
-            return Ok(());
+        if update.is_there {
+            match self.is_there(head, |name, done| progress(Stage::Checking, name, done)) {
+                Ok(true) => return Ok(()),
+                Err(Halt::Stopped) => return Err(Halt::Stopped),
+                Ok(false) | Err(Halt::Failed(_)) => {}
+            }
         }
         let new = place(head) + UNFINISHED;
-        let written = self.bring(head, &new, &mut read, &mut progress).and_then(|()| self.put_in_place(&place(head), &new));
+        let written = self
+            .bring(head, &new, &mut read, &mut progress)
+            .and_then(|()| Ok(self.put_in_place(&place(head), &new)?));
         if written.is_err() {
             // What cannot be removed now is removed by the next start.
             let _ = remove_tree(self.system, &new, 0);
@@ -479,23 +517,29 @@ impl<'a, S: System> Updater<'a, S> {
         head: &Head,
         new: &str,
         read: &mut impl FnMut(u64, &mut [u8]) -> bool,
-        progress: &mut impl FnMut(Stage, &str, u64),
-    ) -> Result<(), Failure> {
+        progress: &mut impl FnMut(Stage, &str, u64) -> bool,
+    ) -> Result<(), Halt<Failure>> {
         ensure_folder(self.system, VERSIONS)?;
         // There is one if an update could not be finished since the start.
         remove_tree(self.system, new, 0)?;
-        copy_files(self.system, &head.files, new, read, &mut |name, done| progress(Stage::Writing, name, done)).map_err(
-            |error| match error {
-                CopyError::Unreadable => said!("The update could not be read to its end"),
-                CopyError::Changed(name) => said!("The update changed while it was read ({file})", file = Plain(name)),
-                CopyError::System(failure) => failure,
-            },
-        )?;
+        // Nothing more is read for whoever does not want it to go on.
+        let goes_on = Cell::new(true);
+        let mut read_on = |offset, into: &mut [u8]| goes_on.get() && read(offset, into);
+        let mut tell = |name: &str, done| goes_on.set(goes_on.get() && progress(Stage::Writing, name, done));
+        let copied = copy_files(self.system, &head.files, new, &mut read_on, &mut tell);
+        if !goes_on.get() {
+            return Err(Halt::Stopped);
+        }
+        copied.map_err(|error| match error {
+            CopyError::Unreadable => said!("The update could not be read to its end"),
+            CopyError::Changed(name) => said!("The update changed while it was read ({file})", file = Plain(name)),
+            CopyError::System(failure) => failure,
+        })?;
         self.system.write(&format!("{new}/{SUMS_FILE}"), sums(head).text().as_bytes(), false)?;
         self.system.sync()?;
         match self.holds(new, head, |name, done| progress(Stage::Checking, name, done))? {
             None => Ok(()),
-            Some(path) => Err(said!("The disk gives back something else than was written ({path})", path = Plain(path))),
+            Some(path) => Err(said!("The disk gives back something else than was written ({path})", path = Plain(path)).into()),
         }
     }
 
@@ -522,6 +566,17 @@ impl<'a, S: System> Updater<'a, S> {
             let _ = remove_tree(self.system, &aside, 0);
         }
         Ok(())
+    }
+
+    /// Removes an update that [`Self::write`] has brought and that nobody wants after all,
+    /// as long as nothing says yet that a start is to try it. It loses its name first, so
+    /// that what cannot be removed now goes at the next start.
+    pub fn take_back(&mut self, update: &Update) -> Result<(), Failure> {
+        let place = place(&update.head);
+        let aside = place.clone() + UNFINISHED;
+        self.system.rename(&place, &aside)?;
+        remove_tree(self.system, &aside, 0)?;
+        self.system.sync()
     }
 }
 

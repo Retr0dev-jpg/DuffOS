@@ -68,7 +68,10 @@ fn volume() -> Fake {
 fn checked_with(fake: &mut Fake, keys: &Keyring, update: &[u8]) -> Result<Update, Refusal> {
     let known = known(keys, RUNS, update.len() as u64, from_memory(update))?;
     let checked = Updater::new(fake).check(known)?;
-    check_files(&checked.head, from_memory(update), |_, _| {})?;
+    check_files(&checked.head, from_memory(update), |_, _| true).map_err(|halt| match halt {
+        Halt::Failed(refusal) => refusal,
+        Halt::Stopped => panic!("nobody has stopped it"),
+    })?;
     Ok(checked)
 }
 
@@ -85,9 +88,17 @@ fn refused(update: &[u8]) -> String {
     refusal
 }
 
+/// Why an update was not written, by nobody's will.
+fn why(halt: Halt<Failure>) -> String {
+    match halt {
+        Halt::Failed(failure) => failure.to_string(),
+        Halt::Stopped => panic!("nobody has stopped it"),
+    }
+}
+
 fn take(fake: &mut Fake, update: &[u8]) -> Result<(), String> {
     let checked = checked(fake, update).map_err(|refusal| refusal.to_string())?;
-    Updater::new(fake).write(&checked, from_memory(update), |_, _, _| {}).map_err(|failure| failure.to_string())
+    Updater::new(fake).write(&checked, from_memory(update), |_, _, _| true).map_err(why)
 }
 
 /// Whether the version is in its place, whole. If the folder is there, it has to be.
@@ -110,8 +121,13 @@ fn an_update_comes_out_as_it_went_in() {
     assert_eq!(head.bytes, files("0.8.0").iter().map(|(_, bytes)| bytes.len() as u64).sum::<u64>());
     assert_eq!(head.signatures.len(), 1);
     let mut told = Vec::new();
-    check_files(&head, from_memory(&update), |name, bytes| told.push((name.to_string(), bytes))).unwrap();
-    assert_eq!((told.len(), &told[1]), (head.files.len(), &(MANAGER_FILE.to_string(), head.files[0].size)));
+    check_files(&head, from_memory(&update), |name, bytes| {
+        told.push((name.to_string(), bytes));
+        true
+    })
+    .unwrap();
+    // The kernel is read in two pieces, and nothing of the file that is empty.
+    assert_eq!((told.len(), &told[2]), (head.files.len(), &(MANAGER_FILE.to_string(), head.files[0].size)));
     // Without a word about it there is no such line.
     let silent = Description { about: String::new(), ..description() };
     assert_eq!(silent.text(), "version = 0.8.0\nfrom = 0.7.0\ndate = 2027-01-15\n");
@@ -333,7 +349,10 @@ fn an_update_is_taken_whole() {
     let checked = checked(&mut fake, &update).unwrap();
     assert_eq!((fake.state(), checked.is_there), (before.clone(), false));
     let mut told = Vec::new();
-    Updater::new(&mut fake).write(&checked, from_memory(&update), |stage, name, bytes| told.push((stage, name.to_string(), bytes))).unwrap();
+    Updater::new(&mut fake).write(&checked, from_memory(&update), |stage, name, bytes| {
+        told.push((stage, name.to_string(), bytes));
+        true
+    }).unwrap();
     assert!(is_whole(&fake, "taken"));
     assert_eq!(told[0], (Stage::Writing, KERNEL_FILE.into(), 0));
     let first_checked = told.iter().position(|(stage, ..)| *stage == Stage::Checking).unwrap();
@@ -349,7 +368,7 @@ fn an_update_is_taken_whole() {
     let again = super::tests::checked(&mut fake, &update).unwrap();
     assert_eq!((again.is_there, again.needs_bytes), (true, 0));
     let changes = fake.changes;
-    Updater::new(&mut fake).write(&again, from_memory(&update), |_, _, _| {}).unwrap();
+    Updater::new(&mut fake).write(&again, from_memory(&update), |_, _, _| true).unwrap();
     assert_eq!(fake.changes, changes);
 }
 
@@ -367,7 +386,7 @@ fn a_version_that_goes_after_the_check_is_written_all_the_same() {
     for (name, removed) in [("gone", &gone as &dyn Fn(&mut Fake)), ("begun", &begun)] {
         let mut fake = before.clone();
         removed(&mut fake);
-        Updater::new(&mut fake).write(&checked, from_memory(&update), |_, _, _| {}).unwrap();
+        Updater::new(&mut fake).write(&checked, from_memory(&update), |_, _, _| true).unwrap();
         assert!(is_whole(&fake, name), "{name}");
     }
 }
@@ -517,9 +536,88 @@ fn a_file_that_changes_while_it_is_read_is_noticed() {
     let mut other = update.clone();
     let last = other.len() - 1;
     other[last] ^= 1;
-    let why = Updater::new(&mut fake).write(&checked, from_memory(&other), |_, _, _| {}).unwrap_err();
-    assert_eq!(why.to_string(), "The update changed while it was read (Fonts/version.txt)");
-    let why = Updater::new(&mut fake).write(&checked, from_memory(&update[..last]), |_, _, _| {}).unwrap_err();
-    assert_eq!(why.to_string(), "The update could not be read to its end");
+    let changed = Updater::new(&mut fake).write(&checked, from_memory(&other), |_, _, _| true).unwrap_err();
+    assert_eq!(why(changed), "The update changed while it was read (Fonts/version.txt)");
+    let shorter = Updater::new(&mut fake).write(&checked, from_memory(&update[..last]), |_, _, _| true).unwrap_err();
+    assert_eq!(why(shorter), "The update could not be read to its end");
     assert_eq!(versions::list(&mut fake).unwrap(), [""; 0]);
+}
+
+/// Whoever is told how far it is can stop it each time, and then it is as if nobody had
+/// begun.
+#[test]
+fn it_can_be_stopped_until_the_version_gets_its_name() {
+    let update = update();
+    for (name, before) in volumes() {
+        let mut fake = before.clone();
+        let checked = checked(&mut fake, &update).unwrap();
+        let mut times = 0;
+        let mut whole = fake.clone();
+        let mut write = |fake: &mut Fake, until: usize| {
+            times = 0;
+            Updater::new(fake).write(&checked, from_memory(&update), |_, _, _| {
+                times += 1;
+                times <= until
+            })
+        };
+        write(&mut whole, usize::MAX).unwrap();
+        assert!(is_whole(&whole, name));
+        for until in 0.. {
+            let mut fake = fake.clone();
+            match write(&mut fake, until) {
+                Ok(()) => {
+                    assert!(until > 14, "{name}: it was asked {until} times only");
+                    break;
+                }
+                Err(halt) => assert_eq!(halt, Halt::Stopped, "{name}, after {until}"),
+            }
+            assert_eq!(fake.find("/System/Versions/0.8.0.new"), Ok(None), "{name}, after {until}");
+            assert_eq!(fake.find(NEW).unwrap().is_some(), name == "damaged", "{name}, after {until}");
+            assert_eq!(elsewhere(&fake), elsewhere(&before), "{name}, after {until}");
+            take(&mut fake, &update).unwrap_or_else(|why| panic!("{name}, after {until}: {why}"));
+        }
+        // It lay there, whole, and stays.
+        let there = super::tests::checked(&mut whole, &update).unwrap();
+        let halt = Updater::new(&mut whole).write(&there, from_memory(&update), |_, _, _| false).unwrap_err();
+        assert!(there.is_there && halt == Halt::Stopped && is_whole(&whole, name));
+    }
+
+    let head = read_head(update.len() as u64, from_memory(&update)).unwrap();
+    let mut told = Vec::new();
+    for until in 0..9 {
+        told.clear();
+        let checked = check_files(&head, from_memory(&update), |name, done| {
+            told.push((name.to_string(), done));
+            told.len() <= until
+        });
+        // The kernel has two pieces, one file has none, and each of the others one.
+        assert_eq!(checked, if until < 7 { Err(Halt::Stopped) } else { Ok(()) }, "after {until}");
+    }
+    assert_eq!(told[..2], [(KERNEL_FILE.into(), 0), (KERNEL_FILE.into(), crate::install::PIECE_BYTES as u64)]);
+    let last = told.last().unwrap().1;
+    assert!(told.is_sorted_by_key(|(_, done)| *done) && last < head.bytes && last > head.bytes - 10, "{told:?}");
+}
+
+/// The version has its name, and whoever wanted it does not want it any more.
+#[test]
+fn what_was_brought_can_be_taken_back() {
+    let update = update();
+    let mut fake = volume();
+    let checked = checked(&mut fake, &update).unwrap();
+    Updater::new(&mut fake).write(&checked, from_memory(&update), |_, _, _| true).unwrap();
+    let steps = fake.steps;
+    let mut after = fake.clone();
+    Updater::new(&mut after).take_back(&checked).unwrap();
+    assert_eq!(versions::list(&mut after).unwrap(), [""; 0]);
+    assert_eq!(after.find(&format!("{NEW}{UNFINISHED}")), Ok(None));
+    // If the power goes meanwhile it is there, whole, or goes at the next start.
+    for cut in steps..=after.steps {
+        let mut fake = fake.clone();
+        fake.cut = Some(cut);
+        let _ = Updater::new(&mut fake).take_back(&checked);
+        fake.cut = None;
+        versions::remove_unfinished(&mut fake).unwrap();
+        let is_there = is_whole(&fake, "taken back");
+        assert!(is_there || fake.find(NEW) == Ok(None), "cut after {cut}");
+    }
 }

@@ -133,6 +133,15 @@ pub fn whose(system: &mut impl System, folder: &str) -> Option<String> {
     version_of(system, &place(folder)).ok()??
 }
 
+/// Whether the programs of a version are on the volume: where they are kept, or in their
+/// place. Without them its kernel would have to do with those of another version.
+pub fn has_programs(system: &mut impl System, version: &str) -> bool {
+    [kept(version, PROGRAMS), place(PROGRAMS)].iter().any(|folder| {
+        let whose = version_of(system, folder).ok().flatten().flatten();
+        whose.is_some_and(|whose| whose.eq_ignore_ascii_case(version))
+    })
+}
+
 /// Puts the folder of the version `own`, the one that runs, in its place if that
 /// of another version is there. Before any program runs: they are read from it.
 ///

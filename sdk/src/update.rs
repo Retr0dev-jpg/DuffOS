@@ -13,6 +13,9 @@
 //! update::enter("0.8.0")?;
 //! ```
 //!
+//! [`versions`] says which versions there are and what the next start comes to, and
+//! [`go_back`] has the one before used again.
+//!
 //! With the feature `signatures` there is the way from the file of an update as well
 //! (`check_file`, `take_file`).
 
@@ -21,7 +24,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_abi::Error;
-pub use duffos_boot::update::{NoUpdate, Plan};
+pub use duffos_boot::update::{NoUpdate, Plan, Versions};
 use duffos_fs::block::Partition;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::{FileSystem, FsError};
@@ -35,6 +38,7 @@ mod file;
 pub use file::{ENDING, NotTaken, Refusal, Stage, Update, check_file, has_signature, known, take_file};
 
 use crate::disk::{self, OpenDisk};
+use crate::packages::Here;
 use crate::{boot, files, system};
 
 /// No kernel is larger, and what is larger is not read into memory.
@@ -54,6 +58,8 @@ pub enum NotEntered {
     File(String, FsError),
     /// This file of the version is not what the list of its files says.
     Damaged(String),
+    /// The programs that came with this version are not on the disk any more.
+    NoPrograms(String),
     /// Something is wrong on the partition, or with the version.
     Update(NoUpdate),
     /// The system did not do what it was asked for.
@@ -72,6 +78,9 @@ impl Say for NotEntered {
                 say!(to, "{path} cannot be read: {error}", path = Plain(path), error = error)
             }
             NotEntered::Damaged(path) => say!(to, "{path} is damaged", path = Plain(path)),
+            NotEntered::NoPrograms(version) => {
+                say!(to, "the programs of DuffOS {version} are not on the disk any more", version = Plain(version))
+            }
             NotEntered::Update(why) => why.say(to),
             NotEntered::System(error) => error.say(to),
         }
@@ -114,6 +123,21 @@ pub fn enter(version: &str) -> Result<Plan, NotEntered> {
 fn enter_on(volume: &mut dyn FileSystem, version: &str) -> Result<Plan, NotEntered> {
     let kernel = kernel_of(version)?;
     Ok(duffos_boot::update::enter(volume, &system::version(), version, &kernel)?)
+}
+
+/// Which versions there are, and what the next start comes to. Changes nothing.
+pub fn versions() -> Result<Versions, NotEntered> {
+    on_the_esp(|volume| Ok(duffos_boot::update::look(volume)?))
+}
+
+/// Has the version before used again, from the next start on and for good: the two change
+/// places. `to` is what [`Versions::before`] says; it is no other one that is taken if
+/// there is another one by now.
+pub fn go_back(to: &str) -> Result<(), NotEntered> {
+    if !versions::has_programs(&mut Here, to) {
+        return Err(NotEntered::NoPrograms(to.into()));
+    }
+    on_the_esp(|volume| Ok(duffos_boot::update::go_back(volume, to)?))
 }
 
 fn kernel_path(version: &str) -> Result<String, NotEntered> {

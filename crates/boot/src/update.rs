@@ -14,6 +14,9 @@
 //! one could go back until then; the one that runs never is. [`prepare`] finds out
 //! what it will come to, and changes nothing, so that whoever has to be asked can
 //! be asked before.
+//!
+//! [`look`] says which versions there are and what the next start comes to, and
+//! [`go_back`] has the version before used again from the next start on.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -54,6 +57,8 @@ pub enum NoUpdate {
     /// The firmware asks for signatures, and this program does not have that of whoever
     /// has signed the kernel that runs.
     Signature,
+    /// There is no version before that could be started, or not the one that was meant.
+    NoneBefore,
     File(FsError),
 }
 
@@ -82,6 +87,7 @@ impl Say for NoUpdate {
                 needs = Plain(kilobytes(*needs)),
                 free = Plain(free / 1024)
             ),
+            NoUpdate::NoneBefore => say!(to, "there is no version any more that one could go back to"),
             NoUpdate::Kernel(ProgramError::Differs) => say!(to, "the disk gives back something else than was written"),
             NoUpdate::Signature => {
                 say!(to, "Secure Boot is on, and it is not signed with the key that the kernel is signed with")
@@ -163,6 +169,52 @@ pub fn enter(volume: &mut dyn FileSystem, running: &str, version: &str, kernel: 
     }
     volume::write_record(volume, &record)?;
     Ok(plan)
+}
+
+/// The versions there are, as the one that runs sees them.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Versions {
+    /// The one that the next start comes to, if this one goes well and nobody wants
+    /// anything else.
+    pub next: Option<String>,
+    /// The one that can be gone back to ([`go_back`]). When `next` is not the one that
+    /// runs, because somebody went back before, that is mostly the one that runs.
+    pub before: Option<String>,
+    /// The update that the next start tries. It is `next` then.
+    pub waiting: Option<String>,
+    /// The new version whose first start this is, as long as nobody knows yet whether it
+    /// is a good one.
+    pub on_trial: Option<String>,
+    /// The last update that did not get to the desktop.
+    pub failed: Option<String>,
+}
+
+/// Which versions there are. Changes nothing.
+pub fn look(volume: &mut dyn FileSystem) -> Result<Versions, NoUpdate> {
+    let record = volume::read_record(volume).map_err(NoUpdate::Record)?;
+    let kernels = volume::kernels(volume)?;
+    let named = |version: Option<&str>| version.map(String::from);
+    Ok(Versions {
+        next: named(record.next_version(&kernels)),
+        before: named(record.version_before(&kernels)),
+        waiting: named(record.trial(&kernels)),
+        on_trial: named(record.first_start()),
+        failed: named(record.failed()),
+    })
+}
+
+/// Has the version `to` used from the next start on, which is the one that [`look`] has
+/// called the one before. The one that is used until then takes its place, so that the
+/// same leads back again; an update that was waiting is not tried any more. Whoever has
+/// looked some time ago cannot get another version than the one that was shown.
+pub fn go_back(volume: &mut dyn FileSystem, to: &str) -> Result<(), NoUpdate> {
+    let mut record = volume::read_record(volume).map_err(NoUpdate::Record)?;
+    let kernels = volume::kernels(volume)?;
+    let is_the_one = record.version_before(&kernels).is_some_and(|before| before.eq_ignore_ascii_case(to));
+    if !is_the_one || !record.go_back(&kernels) {
+        return Err(NoUpdate::NoneBefore);
+    }
+    Ok(volume::write_record(volume, &record)?)
 }
 
 /// The oldest version that can read a volume of the system of this kind, as `running`

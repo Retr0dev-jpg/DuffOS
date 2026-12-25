@@ -10,7 +10,7 @@ use duffos_lang::{Say, Speaker, say, t};
 pub use duffos_pack::system::{ENDING, Refusal, Stage, has_signature};
 use duffos_pack::PackError;
 use duffos_pack::keys::Keyring;
-use duffos_pack::system::{self as pack, Head, Known, Updater};
+use duffos_pack::system::{self as pack, Halt, Head, Known, Updater};
 use duffos_pack::versions::KERNEL_FILE;
 
 use super::{NotEntered, enter_on, on_the_esp};
@@ -31,6 +31,8 @@ pub struct Update {
 pub enum NotTaken {
     /// It is none for this system, or none at all.
     Refused(Refusal),
+    /// Whoever was told how far it is did not want it to go on.
+    Stopped,
     /// It could not be written, and nothing of it is left.
     NotWritten(Failure),
     /// It can lie on the volume, whole, and the next start does not try it.
@@ -41,6 +43,7 @@ impl Say for NotTaken {
     fn say(&self, to: &mut Speaker<'_>) -> fmt::Result {
         match self {
             NotTaken::Refused(why) => why.say(to),
+            NotTaken::Stopped => say!(to, "it was stopped, and nothing was changed"),
             NotTaken::NotWritten(why) => say!(to, "{why}. Nothing was changed", why = why),
             NotTaken::NotEntered(why) => why.say(to),
         }
@@ -56,6 +59,24 @@ impl fmt::Display for NotTaken {
 impl From<Refusal> for NotTaken {
     fn from(why: Refusal) -> Self {
         NotTaken::Refused(why)
+    }
+}
+
+impl From<Halt<Refusal>> for NotTaken {
+    fn from(halt: Halt<Refusal>) -> Self {
+        match halt {
+            Halt::Stopped => NotTaken::Stopped,
+            Halt::Failed(why) => NotTaken::Refused(why),
+        }
+    }
+}
+
+impl From<Halt<Failure>> for NotTaken {
+    fn from(halt: Halt<Failure>) -> Self {
+        match halt {
+            Halt::Stopped => NotTaken::Stopped,
+            Halt::Failed(why) => NotTaken::NotWritten(why),
+        }
     }
 }
 
@@ -83,9 +104,9 @@ pub fn known(path: &str) -> Result<Known, NotTaken> {
 /// can be updated, whether there is room for it on the volume and on the partition the
 /// computer starts from, and at last whether the file is whole. The first thing that is
 /// not so is the answer. `progress` is told what of the file is being read, and how many
-/// bytes were before that. Changes nothing, but that what is left of an update that was
-/// broken off goes if its room is needed.
-pub fn check_file(path: &str, progress: impl FnMut(&str, u64)) -> Result<Update, NotTaken> {
+/// bytes were before that, and says whether to go on. Changes nothing, but that what is
+/// left of an update that was broken off goes if its room is needed.
+pub fn check_file(path: &str, progress: impl FnMut(&str, u64) -> bool) -> Result<Update, NotTaken> {
     let known = known(path)?;
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
     let checked = on_the_esp(|volume| -> Result<Update, NotTaken> {
@@ -102,15 +123,28 @@ pub fn check_file(path: &str, progress: impl FnMut(&str, u64)) -> Result<Update,
 
 /// Takes the update in the file at `path`, which [`check_file`] found good: writes the
 /// version to the volume, reads it again, and has the next start try it. `progress` is
-/// told what is done with which file, and with how many bytes that was done before.
+/// told what is done with which file, and with how many bytes that was done before, and
+/// says whether to go on. If not, nothing of it stays. It is asked for the last time when
+/// all bytes were read again: what comes then is over in a moment, and cannot be stopped.
 ///
 /// The partition the computer starts from is this program's all that time, so that no
 /// other one can be writing an update as well.
-pub fn take_file(path: &str, update: &Update, progress: impl FnMut(Stage, &str, u64)) -> Result<(), NotTaken> {
+pub fn take_file(path: &str, update: &Update, mut progress: impl FnMut(Stage, &str, u64) -> bool) -> Result<(), NotTaken> {
     let read = |offset, into: &mut [u8]| read_whole(path, offset, into);
+    let Update { update, .. } = update;
     on_the_esp(|volume| {
-        Updater::new(&mut Here).write(&update.update, read, progress).map_err(NotTaken::NotWritten)?;
-        enter_on(volume, &update.update.head.description.version)?;
+        let mut system = Here;
+        let mut updater = Updater::new(&mut system);
+        updater.write(update, read, &mut progress)?;
+        if !progress(Stage::Checking, KERNEL_FILE, update.head.bytes) {
+            if !update.is_there {
+                // One that stays because it cannot be removed is whole, and is in nobody's
+                // way: the next update that is taken puts it aside.
+                let _ = updater.take_back(update);
+            }
+            return Err(NotTaken::Stopped);
+        }
+        enter_on(volume, &update.head.description.version)?;
         Ok(())
     })
 }

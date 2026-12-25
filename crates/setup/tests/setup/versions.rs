@@ -16,7 +16,7 @@ use duffos_lang::{Plain, Said, Say};
 use duffos_pack::install::{Entry, Failure, Room, System};
 use duffos_pack::keys::Keyring;
 use duffos_pack::sign::sign_update;
-use duffos_pack::system::{self, Description, Update, Updater};
+use duffos_pack::system::{self, Description, Halt, Update, Updater};
 use duffos_pack::versions::{self, Change, FOLDERS, KERNEL_FILE, MANAGER_FILE, PROGRAMS, VERSION_FILE};
 use duffos_pack::{SUMS_FILE, Sha256, Sums, from_memory};
 
@@ -328,6 +328,14 @@ fn update_with(kernel: usize) -> Vec<u8> {
     sign_update(&update, &secret).unwrap()
 }
 
+/// Why it was not written, which nobody has stopped.
+fn in_words(halt: Halt<Failure>) -> String {
+    match halt {
+        Halt::Failed(failure) => failure.to_string(),
+        Halt::Stopped => panic!("nobody has stopped it"),
+    }
+}
+
 impl Root {
     fn check(&mut self, update: &[u8]) -> Result<Update, String> {
         system::known(&Keyring::of_the_system(true), OLD, update.len() as u64, from_memory(update))
@@ -337,8 +345,8 @@ impl Root {
 
     fn take(&mut self, update: &[u8]) -> Result<(), String> {
         let checked = self.check(update)?;
-        let written = Updater::new(self).write(&checked, from_memory(update), |_, _, _| {});
-        written.map_err(|failure| failure.to_string())
+        let written = Updater::new(self).write(&checked, from_memory(update), |_, _, _| true);
+        written.map_err(in_words)
     }
 
     /// Whether [`LATER`] is in its place. If it is, it has to be whole.
@@ -418,8 +426,8 @@ fn an_update_that_does_not_fit_leaves_the_volume_as_it_was() {
             let free = root.0.info().unwrap().free_bytes;
             let taken = vec![0; (free - pieces * 8192) as usize];
             root.0.write("/full.bin", &taken, WriteMode::Replace).unwrap();
-            let why = Updater::new(&mut root).write(&checked, from_memory(&update), |_, _, _| {}).unwrap_err();
-            assert!(why.to_string().ends_with(": no space left"), "{kind:?}, {pieces}: {why}");
+            let why = in_words(Updater::new(&mut root).write(&checked, from_memory(&update), |_, _, _| true).unwrap_err());
+            assert!(why.ends_with(": no space left"), "{kind:?}, {pieces}: {why}");
             assert_eq!(versions::remove_unfinished(&mut root), Ok(0), "{kind:?}, {pieces}: something was left");
             assert!(!root.has_later());
             root.start(OLD);

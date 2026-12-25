@@ -136,6 +136,92 @@ fn a_partition_with_little_room_gives_up_what_it_can() {
     assert_eq!(read_record(&mut volume).unwrap().previous(), Some("0.6.0"));
 }
 
+/// What [`look`] says: the next start, the one before, what waits, what is on trial.
+fn seen(volume: &mut Fat32<MemoryDisk>) -> [String; 4] {
+    let Versions { next, before, waiting, on_trial, .. } = look(volume).unwrap();
+    [next, before, waiting, on_trial].map(Option::unwrap_or_default)
+}
+
+#[test]
+fn going_back_is_for_good_and_leads_back_again() {
+    let mut volume = partition();
+    assert_eq!(seen(&mut volume), ["0.7.0", "0.6.0", "", ""]);
+    // Not to one that was not shown, whatever the reason.
+    for other in ["0.7.0", "0.5.0", ""] {
+        assert_eq!(go_back(&mut volume, other), Err(NoUpdate::NoneBefore), "{other}");
+    }
+    assert_eq!(seen(&mut volume), ["0.7.0", "0.6.0", "", ""]);
+    go_back(&mut volume, "0.6.0").unwrap();
+    // The one that runs is the one to go back to now.
+    assert_eq!(seen(&mut volume), ["0.6.0", "0.7.0", "", ""]);
+    let kernels = sorted(&mut volume);
+    match read_record(&mut volume).unwrap().next(false, &kernels) {
+        crate::record::Next::Start(start) => assert_eq!((start.version.as_str(), start.options.trial), ("0.6.0", None)),
+        other => panic!("{other:?}"),
+    }
+    go_back(&mut volume, "0.7.0").unwrap();
+    assert_eq!(seen(&mut volume), ["0.7.0", "0.6.0", "", ""]);
+
+    // An update that waits does not wait any more. That the next start would have been
+    // the first one of it changes nothing for the version before.
+    enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)).unwrap();
+    assert_eq!(seen(&mut volume), ["0.8.0", "0.6.0", "0.8.0", ""]);
+    go_back(&mut volume, "0.6.0").unwrap();
+    assert_eq!(seen(&mut volume), ["0.6.0", "0.7.0", "", ""]);
+}
+
+#[test]
+fn a_version_on_trial_can_be_left() {
+    let mut volume = partition();
+    enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)).unwrap();
+    let mut record = read_record(&mut volume).unwrap();
+    record.next(false, &sorted(&mut volume));
+    write_record(&mut volume, &record).unwrap();
+    // The kernel of 0.8.0 runs, and has not written down a good start yet.
+    assert_eq!(seen(&mut volume), ["0.8.0", "0.7.0", "", "0.8.0"]);
+    go_back(&mut volume, "0.7.0").unwrap();
+    // It has taken nobody's place, so nothing leads back to it.
+    assert_eq!(seen(&mut volume), ["0.7.0", "0.6.0", "", ""]);
+    let mut record = read_record(&mut volume).unwrap();
+    assert!(!record.started_well("0.8.0", false, Some("0.7.0")));
+}
+
+#[test]
+fn a_version_without_its_kernel_is_none_to_go_back_to() {
+    let mut volume = partition();
+    volume.remove(&volume::kernel_path("0.6.0")).unwrap();
+    assert_eq!(seen(&mut volume), ["0.7.0", "", "", ""]);
+    let before = read_record(&mut volume);
+    assert_eq!(go_back(&mut volume, "0.6.0"), Err(NoUpdate::NoneBefore));
+    assert_eq!(read_record(&mut volume), before);
+
+    // Nor is one that cannot read the volume of the system any more.
+    let mut volume = partition();
+    let mut record = read_record(&mut volume).unwrap();
+    record.root_needs("0.7.0");
+    write_record(&mut volume, &record).unwrap();
+    assert_eq!(seen(&mut volume), ["0.7.0", "", "", ""]);
+
+    volume.remove(volume::RECORD).unwrap();
+    let none = NoUpdate::Record(NoRecord::File(FsError::NotFound));
+    assert_eq!((look(&mut volume), go_back(&mut volume, "0.6.0")), (Err(none.clone()), Err(none)));
+}
+
+#[test]
+fn an_update_that_failed_is_said_until_there_is_another_one() {
+    let mut volume = partition();
+    enter(&mut volume, "0.7.0", "0.8.0", &kernel(8)).unwrap();
+    let mut record = read_record(&mut volume).unwrap();
+    let kernels = sorted(&mut volume);
+    record.next(false, &kernels);
+    record.next(false, &kernels);
+    write_record(&mut volume, &record).unwrap();
+    let versions = look(&mut volume).unwrap();
+    assert_eq!((versions.failed.as_deref(), versions.next.as_deref()), (Some("0.8.0"), Some("0.7.0")));
+    enter(&mut volume, "0.7.0", "0.9.0", &kernel(9)).unwrap();
+    assert_eq!(look(&mut volume).unwrap().failed, None);
+}
+
 #[test]
 fn a_volume_that_an_older_version_cannot_read() {
     assert_eq!(oldest_reader(VolumeKind::Fat32, "0.8.0"), None);

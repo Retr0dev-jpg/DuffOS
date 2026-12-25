@@ -925,6 +925,8 @@
 "it is the version that is used already" = "è la versione già in uso"
 "it cannot read the volume of the system any more" = "non è più in grado di leggere il volume del sistema"
 "Secure Boot is on, and it is not signed with the key that the kernel is signed with" = "Secure Boot è attivo, e non è firmato con la stessa chiave del kernel"
+"there is no version any more that one could go back to" = "non c'è più nessuna versione a cui tornare"
+"the programs of DuffOS {version} are not on the disk any more" = "i programmi di DuffOS {version} non sono più sul disco"
 "the name of the version cannot be used" = "il nome della versione non è utilizzabile"
 "the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
@@ -978,6 +980,7 @@
 # --- The file of a new version -----------------------------------------------------
 # Behind a colon, too, but for the three at the end.
 
+"it was stopped, and nothing was changed" = "è stato interrotto, e non è stato modificato nulla"
 "it is no update of DuffOS" = "non è un aggiornamento di DuffOS"
 "it is an update in version {found} of the format, and this system reads version {reads}" = "è un aggiornamento nella versione {found} del formato, e questo sistema legge la versione {reads}"
 "what it says about itself cannot be used: {why}" = "ciò che dice di sé non si può usare: {why}"

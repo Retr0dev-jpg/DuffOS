@@ -42,6 +42,18 @@ fn done(before: Option<&str>) -> Change {
 }
 
 #[test]
+fn the_programs_of_a_version_are_kept_or_in_their_place() {
+    let mut system = updated();
+    assert!(has_programs(&mut system, "0.6.0") && has_programs(&mut system, "0.7.0"));
+    assert!(!has_programs(&mut system, "0.8.0"));
+    // The folder of a version alone is not enough, and one that does not say whose it is
+    // may be anybody's.
+    fill(&mut system, "/System/Versions/0.8.0/Fonts", Some("0.8.0"), "0.8.0");
+    fill(&mut system, "/System/Versions/0.9.0/Apps", None, "0.9.0");
+    assert!(!has_programs(&mut system, "0.8.0") && !has_programs(&mut system, "0.9.0"));
+}
+
+#[test]
 fn what_is_to_be_done_with_a_folder() {
     let to = |version: &str| Step::PutAway { to: version.into() };
     for (here, own_is_kept, step) in [
