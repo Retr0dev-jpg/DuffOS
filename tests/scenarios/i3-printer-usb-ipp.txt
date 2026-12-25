@@ -21,7 +21,7 @@ shot i3-printer-usb-ipp-01-page
 key alt-f4
 wait-serial "desktop| focus 2" 10
 
-line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20

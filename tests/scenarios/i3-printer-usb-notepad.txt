@@ -12,7 +12,7 @@ wait-serial "USB device on port 5 is not used: Lab Laser 500 [1209:0005], full-s
 wait-serial "shell? /> " 120
 mouse-to 1200 500
 usb-lab unplug
-line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20

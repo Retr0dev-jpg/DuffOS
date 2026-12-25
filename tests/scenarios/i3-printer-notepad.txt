@@ -12,7 +12,7 @@ option add-file tests/files/registry-printers.txt /System/Registry/system.txt
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24" 120
 wait-serial "shell? /> " 120
 mouse-to 1200 500
-line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20

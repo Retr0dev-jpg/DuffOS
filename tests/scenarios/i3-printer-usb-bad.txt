@@ -26,7 +26,7 @@ key alt-f4
 wait-serial "desktop| focus 2" 10
 line "mkdir /tmp/print"
 wait-serial "shell? /> " 20
-line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20

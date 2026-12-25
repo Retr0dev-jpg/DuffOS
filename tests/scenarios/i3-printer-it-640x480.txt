@@ -17,7 +17,7 @@ key down
 key ret
 wait-serial "Started command prompt (window 1)" 10
 wait-serial "shell? /> " 20
-line "cat /docs/explorer.txt > /Home/Documents/Guida.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guida.txt"
 wait-serial "shell? /> " 20
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20

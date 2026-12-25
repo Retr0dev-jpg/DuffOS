@@ -11,7 +11,7 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 # Out of the way of the menus, where it would choose something.
 mouse-to 1200 500
-line "cat /docs/explorer.txt > /Home/Documents/Guide.txt"
+line "head -n 160 /docs/explorer.txt > /Home/Documents/Guide.txt"
 wait-serial "shell? /> " 20
 line "notepad /Home/Documents/Guide.txt"
 wait-serial "notepad| opened /Home/Documents/Guide.txt" 20
