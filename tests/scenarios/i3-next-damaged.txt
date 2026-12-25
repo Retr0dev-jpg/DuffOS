@@ -4,7 +4,7 @@
 option features test-mirror,start-windows
 option next-start damaged
 wait-serial "[ WARN ] What this start was asked for — \\DUFFOS\\NEXT.TXT is not used: its checksum is wrong" 60
-wait-serial "[  OK  ] Took out what this start was asked for (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 120
+wait-serial "[  OK  ] Put \\DUFFOS\\NEXT.TXT on disk 0, partition 1 in order: nothing is asked for" 120
 wait-serial "[ INFO ] No sound device found" 60
 wait-serial "shell? /> " 60
 wait-log "explorer| /Home: 3 items" 20

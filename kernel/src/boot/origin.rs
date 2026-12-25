@@ -13,6 +13,7 @@ use core::fmt;
 use duffos_boot::next::{self, NextStart};
 use duffos_boot::options::{Options, Wish};
 use duffos_boot::origin::Origin;
+use duffos_boot::record::Once;
 use duffos_boot::sector::SECTOR_BYTES;
 use duffos_boot::secure::SecureBoot;
 use duffos_bootui::files;
@@ -86,6 +87,8 @@ pub struct Answers {
     /// has chosen something ([`super::choices`]).
     pub wish: Wish,
     pub said_by: SaidBy,
+    /// This start was asked for a check of the volume, which goes with whatever is chosen.
+    check: bool,
 }
 
 /// Who has told the kernel what to do.
@@ -133,6 +136,7 @@ pub fn ask() -> (Answers, Option<Status>) {
         left_over: None,
         wish: Wish::default(),
         said_by: SaidBy::Nobody,
+        check: false,
     };
     // SAFETY: GetProtocol on our own image handle; the protocol is only read,
     // and only within this function.
@@ -159,7 +163,10 @@ pub fn ask() -> (Answers, Option<Status>) {
     if answers.said_by == SaidBy::Nobody {
         match take_next(volume) {
             Next::Nothing => {}
-            Next::Asked(wish) => (answers.wish, answers.said_by) = (wish, SaidBy::Before),
+            Next::Asked(once) => {
+                (answers.wish, answers.said_by) = (next::wish(once), SaidBy::Before);
+                answers.check = once == Once::Check;
+            }
             Next::Stays(what) => answers.left_over = Some(what),
         }
     }
@@ -181,7 +188,7 @@ pub fn ask() -> (Answers, Option<Status>) {
 /// What the file for the next start says, which is this one.
 enum Next {
     Nothing,
-    Asked(Wish),
+    Asked(Once),
     /// It is not done, and it is still there.
     Stays(LeftOver),
 }
@@ -208,7 +215,8 @@ fn take_next(volume: Handle) -> Next {
         }
         Err(status) => {
             log_warn!("What this start was asked for — the firmware cannot read {NEXT_NAME} ({status:?})");
-            return Next::Nothing;
+            // If it can the next time, it would do then what was meant for this start.
+            return Next::Stays(LeftOver::Unusable);
         }
     };
     let asked = NextStart::from_once(once);
@@ -221,7 +229,7 @@ fn take_next(volume: Handle) -> Next {
         return Next::Stays(LeftOver::Wish);
     }
     log_ok!("This start was asked for {asked}, and only this one ({NEXT_NAME})");
-    Next::Asked(next::wish(once))
+    Next::Asked(once)
 }
 
 /// Asks the firmware whether it starts only what is signed.
@@ -258,10 +266,11 @@ static START: InitCell<Start> = InitCell::new();
 /// Takes apart what the firmware has said and keeps it. Takes a heap. `None`
 /// if that was done before.
 pub fn understand(answers: &Answers) -> Option<&'static Start> {
-    let options = Options::from_load_options(answers.load_options.as_slice())
+    let mut options = Options::from_load_options(answers.load_options.as_slice())
         .or_else(|| answers.file.as_ref().map(|file| Options::from_file(file.as_slice())))
         .unwrap_or_default()
         .with(answers.wish);
+    options.check |= answers.check;
     let start = Start {
         origin: Origin::parse(answers.path.as_slice()),
         options,

@@ -1,9 +1,10 @@
 //! The choices of a start, where the kernel is started without the boot manager: from a
 //! stick, a CD, or a disk the image was written to.
 //!
-//! They are shown to somebody who holds F8 down, or who has written `choices` into the
-//! file with the options. Nobody waits for a key any longer than it takes to know whether
-//! one is held down, which is an eighth of a second ([`console::is_asked_for`]).
+//! They are shown to somebody who holds F8 down, who has asked for them before the restart
+//! ([`duffos_boot::next`]), or who has written `choices` into the file with the options.
+//! Nobody waits for a key any longer than it takes to know whether one is held down, which
+//! is an eighth of a second ([`console::is_asked_for`]).
 //!
 //! What was pressed long before is not there any more: EDK II, which most firmware is made
 //! from, throws it away before it begins to read the kernel. So F8 has to be held down, or

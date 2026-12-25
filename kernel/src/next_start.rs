@@ -100,6 +100,9 @@ pub fn start(handoff: &Handoff) {
         // The firmware could not write there. If it can the next time, nobody waits for that
         // any more.
         match write_down(ways, None) {
+            Ok(place) if start.left_over == Some(LeftOver::Unusable) => {
+                log_ok!("Put {} on {place} in order: nothing is asked for", origin::NEXT_NAME);
+            }
             Ok(place) => log_ok!("Took out what this start was asked for ({} on {place})", origin::NEXT_NAME),
             Err(error) => log_warn!("What this start was asked for — {error}; it stays in {}", origin::NEXT_NAME),
         }

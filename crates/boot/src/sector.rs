@@ -3,7 +3,8 @@
 //! A disk writes a sector as a whole or not at all: after a power cut there is the old
 //! text or the new one. The first line says what the file is and of which kind, the last
 //! one has a checksum of everything above it, and blanks fill the rest. The boot record
-//! ([`crate::record`]) and the settings for the start ([`crate::settings`]) are such files.
+//! ([`crate::record`]), the settings for the start ([`crate::settings`]) and what the next
+//! start is asked for ([`crate::next`]) are such files.
 
 use alloc::format;
 use alloc::string::String;

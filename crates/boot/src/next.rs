@@ -239,7 +239,8 @@ pub fn bytes(once: Option<Once>) -> [u8; SECTOR_BYTES] {
 }
 
 /// What the kernel makes of a wish that it has found in the file. What only the boot
-/// manager can do says nothing here.
+/// manager can do says nothing here, and a check goes with any start: it is
+/// [`crate::options::Options::check`].
 pub fn wish(once: Once) -> Wish {
     match once {
         Once::Safe => Wish { safe: true, ..Wish::default() },
