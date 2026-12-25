@@ -63,6 +63,9 @@
 //!   then the spin lock `usb`). What has become of a stick (`usb-disk`) comes in between,
 //!   for the task that puts it into the list and the one that takes it out again. That one
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
+//!   A headset that is plugged in is handed to the task that mixes (`sound-devices`), which
+//!   is started for it if there is none (`sound-task`). That task holds neither while it asks
+//!   the device for something.
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
 //!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). The threads of
@@ -143,7 +146,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 24] = [
+const RULES: [&[&str]; 25] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-memory", "disk"],
     &["registry-file", "registry"],
@@ -161,6 +164,7 @@ const RULES: [&[&str]; 24] = [
     &["usb-ports", "usb-disk", "disks"],
     &["usb-ports", "volume-table"],
     &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
+    &["usb-ports", "sound-task", "sound-devices"],
     &["usb-ports", "usb-interfaces"],
     &["usb-setup", "usb-control"],
     &["usb", "usb-input", "input-queue", "scheduler"],

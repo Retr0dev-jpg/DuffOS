@@ -7,6 +7,7 @@
 //! * [`hub`]: hubs, and the ports they add,
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
+//! * [`audio`]: headsets and loudspeakers,
 //! * [`programs`]: interfaces that no driver has taken, for the programs that know what to do
 //!   with them,
 //! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
@@ -21,6 +22,7 @@
 //! across anything that waits. What takes time (commands, transfers, setting a
 //! device up) runs in a task, between short visits to that lock.
 
+mod audio;
 mod class;
 mod hid;
 mod hub;
@@ -138,7 +140,7 @@ fn request_attention() {
 
 /// Starts the USB host controllers and finds the devices on their ports.
 /// The drivers for those devices are started later, by
-/// [`register_disks`] and [`start_input`].
+/// [`register_disks`], [`start_sound`] and [`start_input`].
 pub fn start() {
     let found = pci::devices().iter().filter(|device| device.is_xhci()).count();
     CONTROLLERS.store(found, Ordering::Relaxed);
@@ -222,6 +224,12 @@ pub fn has_controller() -> bool {
 /// registers its disk.
 pub fn register_disks() {
     topology::start_functions(Stage::Storage);
+}
+
+/// Starts the driver for every device for sound that was found. What can play is handed to
+/// [`crate::audio::add`].
+pub fn start_sound() {
+    topology::start_functions(Stage::Sound);
 }
 
 /// Starts the drivers for the USB keyboards, mice and the like that were found,

@@ -12,7 +12,9 @@ use duffos_audio::{RATE, device};
 
 use super::output::{Device, Fault, Nowhere, Output};
 use super::stream::Copy;
-use super::{DEVICES, HEARD, IS_HEARD, IS_RUNNING, OUTPUTS, SETTINGS_CHANGED, SIGNAL, STOPPING, is_dispensable};
+use super::{
+    DEVICES, HAS_CHANGED, HEARD, IS_HEARD, IS_RUNNING, OUTPUTS, SETTINGS_CHANGED, SIGNAL, STOPPING, is_dispensable,
+};
 use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::settings;
@@ -78,7 +80,7 @@ fn devices(outputs: &[Box<dyn Output>], used: usize) -> Vec<(usize, usize, Devic
     for (at, output) in outputs.iter().enumerate() {
         all.extend(output.devices().into_iter().enumerate().map(|(place, mut device)| {
             device.is_in_use &= at == used;
-            // Where nobody has chosen, the output that was found first plays.
+            // Where nobody has chosen, the output that came last plays. It stands first.
             device.is_first_choice &= at == 0;
             (at, place, device)
         }));
@@ -124,7 +126,15 @@ pub(super) fn prepare(outputs: &mut [Box<dyn Output>]) -> (String, u8, bool) {
 
 /// The task.
 pub(super) fn run() {
-    let mut outputs = core::mem::take(&mut *OUTPUTS.lock());
+    let mut outputs = Vec::new();
+    {
+        // Those that were there when the system started. What was plugged in has its turn
+        // below, all of it together.
+        let mut found = OUTPUTS.lock();
+        if !HAS_CHANGED.load(Ordering::Acquire) {
+            outputs = core::mem::take(&mut *found);
+        }
+    }
     let used = direct(&mut outputs);
     let mut engine = Box::new(Engine {
         // The log has said it already.
@@ -148,6 +158,9 @@ pub(super) fn run() {
     HEARD.store(0, Ordering::Release);
     engine.direct();
     while !STOPPING.load(Ordering::Acquire) {
+        if HAS_CHANGED.swap(false, Ordering::AcqRel) {
+            engine.come_and_go();
+        }
         if SETTINGS_CHANGED.swap(false, Ordering::AcqRel) {
             engine.direct();
         }
@@ -175,6 +188,42 @@ impl Engine {
         }
     }
 
+    /// Takes over what was plugged in, and lets go of what was pulled out. The sound goes to
+    /// the one that came last, unless the user has chosen another one.
+    fn come_and_go(&mut self) {
+        let mut new = core::mem::take(&mut *OUTPUTS.lock());
+        new.retain(|output| !output.is_gone());
+        if !new.is_empty() {
+            self.faults.clear();
+        }
+        let is_lost = self.output().is_gone();
+        if is_lost {
+            self.end();
+            self.faults.clear();
+            // None of them, until it is said below which.
+            self.used = self.outputs.len();
+        }
+        for at in (0..self.outputs.len()).rev() {
+            if self.outputs[at].is_gone() {
+                self.outputs.remove(at);
+                self.used -= usize::from(at < self.used);
+            }
+        }
+        new.reverse();
+        self.used += new.len();
+        self.outputs.splice(0..0, new);
+        self.direct();
+        if is_lost {
+            self.say_if_none_is_left();
+        }
+    }
+
+    fn say_if_none_is_left(&self) {
+        if self.outputs.is_empty() {
+            log_info!("What programs play is not heard from here on");
+        }
+    }
+
     /// Has the sound go where it should go now, as loud as it should be, and says to everybody
     /// else what it comes out of.
     fn direct(&mut self) {
@@ -182,6 +231,8 @@ impl Engine {
         if used != self.used {
             self.end();
             self.used = used;
+            // The one before may have had the same name.
+            self.goes_to.clear();
         }
         let devices: Vec<Device> = devices(&self.outputs, used).into_iter().map(|(_, _, device)| device).collect();
         let in_use = devices.iter().find(|device| device.is_in_use);
@@ -305,6 +356,10 @@ impl Engine {
     /// Something is wrong with the device. It is begun again, if that has not helped too
     /// often already. The streams go on either way.
     fn recover(&mut self, fault: &Fault) {
+        if self.output().is_gone() {
+            HAS_CHANGED.store(true, Ordering::Release);
+            return;
+        }
         self.end();
         let now = time::ticks();
         self.faults.retain(|&then| time::ms_of(now - then) < FAULTS_WITHIN_MS);
@@ -323,9 +378,7 @@ impl Engine {
         // The one that takes its place may have the same name.
         self.goes_to.clear();
         self.direct();
-        if self.outputs.is_empty() {
-            log_info!("What programs play is not heard from here on");
-        }
+        self.say_if_none_is_left();
     }
 
     /// The system shuts down: what is still heard fades out, and the devices rest.

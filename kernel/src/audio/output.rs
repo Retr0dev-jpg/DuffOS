@@ -81,6 +81,12 @@ pub trait Output: Send {
     /// has to be said again then.
     fn look_after(&mut self) -> Result<bool, Fault>;
 
+    /// Whether somebody has pulled it out. The driver says so with
+    /// [`remove_gone`](super::remove_gone), and nothing is wrong then.
+    fn is_gone(&self) -> bool {
+        false
+    }
+
     /// How long nobody has to look after it while nothing plays, in milliseconds.
     fn rest_ms(&self) -> u64;
 }

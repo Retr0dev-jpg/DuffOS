@@ -4,7 +4,7 @@
 //! * `stream` has what the programs have open, and what they ask of it,
 //! * `engine` is the task `sound`, which mixes and keeps the device going,
 //! * `output` says what the engine needs of a device. The drivers are in
-//!   [`crate::drivers`]; today that is [`hda`].
+//!   [`crate::drivers`]: [`hda`], and one for USB.
 //!
 //! What can be said without a device is in the crate `duffos-audio`: the mixer, the
 //! levels, and what is heard when a program is late.
@@ -23,6 +23,11 @@
 //! **When something is wrong with the device** the engine begins it again, three times in
 //! a minute at the most, and then goes on without it, or with the next one. No program
 //! notices.
+//!
+//! **What is plugged in** while the system runs ([`add`]) gets the sound from then on, unless
+//! the user has chosen something else that is there: whoever does that wants to hear with
+//! it. When it is pulled out the sound goes back to where it was. What plays goes on meanwhile; a
+//! few hundredths of a second are lost.
 //!
 //! **Without a device** nothing is heard, and everything else is the same: the
 //! streams go on by the clock, so that a player that waits until its sound has been
@@ -49,7 +54,7 @@ use duffos_audio::{RATE, level};
 
 pub use self::output::{Device, Fault, Output};
 pub use self::stream::{Stream, all, close, close_all, find, open, play_notes, players};
-use crate::drivers::hda;
+use crate::drivers::{hda, usb};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{Mutex, Signal};
 use crate::task::{self, Level, TaskId};
@@ -76,8 +81,14 @@ static STOPPING: AtomicBool = AtomicBool::new(false);
 static IS_RUNNING: AtomicBool = AtomicBool::new(false);
 /// How far the sound is heard, in the time of the mixer.
 static HEARD: AtomicU64 = AtomicU64::new(0);
-/// The devices that were found, on their way to the task.
+/// The devices that were found, on their way to the task. If there is one the task may not
+/// end, so this is also looked at with [`KEEPER`] held.
 static OUTPUTS: Mutex<Vec<Box<dyn Output>>> = Mutex::new("sound-devices", Vec::new());
+/// Something is in [`OUTPUTS`] that was plugged in while the system runs, or was pulled out.
+/// The first is said with the lock of these held.
+static HAS_CHANGED: AtomicBool = AtomicBool::new(false);
+/// [`start`] is over: from here on the task takes what is plugged in.
+static IS_STARTED: AtomicBool = AtomicBool::new(false);
 /// What the sound can come out of.
 static DEVICES: Mutex<Vec<Device>> = Mutex::new("sound-device-list", Vec::new());
 static IS_HEARD: AtomicBool = AtomicBool::new(false);
@@ -88,7 +99,14 @@ pub fn start() {
         log_info!("Sound: not started (safe mode)");
         return;
     }
-    let mut outputs = hda::find();
+    let built_in = hda::find();
+    usb::start_sound();
+    let mut outputs = core::mem::take(&mut *OUTPUTS.lock());
+    // The one that was found last comes first, as if they were plugged in one by one, and
+    // what is built in after all of them.
+    outputs.reverse();
+    outputs.extend(built_in);
+    IS_STARTED.store(true, Ordering::Release);
     if outputs.is_empty() {
         log_info!("No sound device found; what programs play is not heard");
         return;
@@ -143,12 +161,35 @@ pub fn wake() {
     }
 }
 
-/// Whether the task may end, because no program has a stream open. Whoever opens one
-/// from here on starts another.
+/// Whether the task may end, because no program has a stream open and nothing was plugged
+/// in. Whoever opens one from here on starts another.
 fn is_dispensable() -> bool {
     let mut keeper = KEEPER.lock();
-    keeper.is_over = stream::is_none_open();
+    keeper.is_over = stream::is_none_open() && OUTPUTS.lock().is_empty();
     keeper.is_over
+}
+
+/// Called by a driver: something was plugged in that can play.
+pub fn add(output: Box<dyn Output>) {
+    if STOPPING.load(Ordering::Acquire) {
+        return;
+    }
+    let is_started = {
+        let mut outputs = OUTPUTS.lock();
+        outputs.push(output);
+        let is_started = IS_STARTED.load(Ordering::Acquire);
+        HAS_CHANGED.fetch_or(is_started, Ordering::Release);
+        is_started
+    };
+    if is_started && look_after().is_err() {
+        log_warn!("Sound — its task cannot be started; what was plugged in is not used");
+    }
+}
+
+/// Called by a driver: something that it has handed over was pulled out.
+pub fn remove_gone() {
+    HAS_CHANGED.store(true, Ordering::Release);
+    SIGNAL.raise();
 }
 
 /// Whether what is played is heard: there is a device for it.

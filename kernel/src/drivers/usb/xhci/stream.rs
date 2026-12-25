@@ -295,21 +295,36 @@ impl Stream {
     /// Puts one packet at the end of those that are to be sent. If all places are
     /// taken it does nothing and returns `false`.
     pub fn push(&mut self, bytes: &[u8]) -> Result<bool, UsbError> {
+        let length = u16::try_from(bytes.len()).map_err(|_| UsbError::Misuse)?;
+        Ok(self.push_all(bytes, &[length])? == 1)
+    }
+
+    /// Puts packets at the end of those that are to be sent, as many as there are places
+    /// for, and returns how many. They lie in `bytes` one behind the other, and `lengths`
+    /// says how long each of them is. A fast stream has eight in a millisecond, and the
+    /// controller is asked for once for all of them.
+    pub fn push_all(&mut self, mut bytes: &[u8], lengths: &[u16]) -> Result<usize, UsbError> {
         self.with_endpoint(|endpoint, version| {
             if endpoint.kind != EndpointKind::IsochronousOut {
                 return Err(UsbError::Misuse);
             }
-            let queue = endpoint.queue_of_stream()?;
-            if bytes.len() > queue.packet_bytes as usize {
-                return Err(UsbError::Misuse);
+            let is_working = endpoint.queue_of_stream()?.is_working();
+            let mut pushed = 0;
+            for &length in lengths {
+                let queue = endpoint.queue_of_stream()?;
+                let Some((packet, rest)) = bytes.split_at_checked(length.into()).filter(|_| length <= queue.packet_bytes)
+                else {
+                    return Err(UsbError::Misuse);
+                };
+                let Some(place) = queue.packets.free_place() else {
+                    break;
+                };
+                queue.memory.write(queue.offset_of(place), packet);
+                endpoint.hand_over_packet(place, length, version)?;
+                bytes = rest;
+                pushed += 1;
             }
-            let Some(place) = queue.packets.free_place() else {
-                return Ok((false, false));
-            };
-            queue.memory.write(queue.offset_of(place), bytes);
-            let is_working = queue.is_working();
-            endpoint.hand_over_packet(place, bytes.len() as u16, version)?;
-            Ok((true, is_working))
+            Ok((pushed, is_working && pushed > 0))
         })
     }
 
