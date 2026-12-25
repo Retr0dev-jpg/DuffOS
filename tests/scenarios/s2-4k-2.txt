@@ -35,13 +35,13 @@ shot s2-4k-2-clock
 key esc
 wait-serial "shell? /tmp> " 20
 
-# 264 MiB, less what the system takes: 14 MB, 56 MB and three times that, and then
-# there is no room for another 56 MB.
+# 264 MiB, less what the system takes: 14 MB, 56 MB and 127 MB, and then there are 31 MB
+# left on DuffFS and 43 MB on FAT32, which is no room for another 56 MB.
 line "cat c c c c > d"
 wait-serial "shell? /tmp> " 300
 line "cat d d d d > e"
 wait-serial "shell? /tmp> " 600
-line "cat e e e > f"
+line "cat e e d > f"
 wait-serial "shell? /tmp> " 900
 reject-serial "no space left"
 line "cat e > g"
@@ -53,7 +53,7 @@ on-fat32 wait-serial "shell? /tmp> " 20
 line "ls"
 wait-serial "shell|   14080000  d" 20
 wait-serial "shell|   56320000  e" 20
-wait-serial "shell|  168960000  f" 20
+wait-serial "shell|  126720000  f" 20
 wait-serial "shell? /tmp> " 20
 line "rm d e f g"
 wait-serial "shell? /tmp> " 300

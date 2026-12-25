@@ -913,14 +913,13 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
     // that is not complete: one on a live medium, one that is just being installed.
     let media = options.config.disks.media;
     let is_that_of_the_machine = kind == VolumeKind::Duff || media == Media::Disk;
-    // The stand-in for another system may be all that runs.
-    let is_another_system = media == Media::Target
-        && !options.disk.keep_image
-        && options.disk.targets.first().is_some_and(|target| !target.contents.is_duffos());
+    // Another system may be all that there is on the disk the machine started from.
+    let is_of_another = |disk: &Further| disk.contents.has_other_system() && !disk.contents.is_duffos();
+    let may_have_none = media == Media::Target && options.disk.targets.first().is_some_and(is_of_another);
     if is_that_of_the_machine
-        && !is_another_system
         && !is_damaged
         && let Some((name, file)) = runner.disks.disks.first()
+        && (!may_have_none || disks::has_partition(file, SYSTEM_PARTITION)?)
     {
         look(name, file, SYSTEM_PARTITION, kind)?;
     }

@@ -486,6 +486,12 @@ fn partition_bytes(partition: &GptPartition) -> Result<usize> {
     bytes.ok_or_else(|| format!("partition {:?} is too large to be loaded", partition.name).into())
 }
 
+/// Whether a disk has a partition with the name `name` in its GUID partition table.
+pub fn has_partition(image: &Path, name: &str) -> Result<bool> {
+    let table = gpt::read(&mut ImageFile::open(image)?).map_err(|error| format!("{}: {error}", image.display()))?;
+    Ok(table.partitions.iter().any(|partition| partition.name == name))
+}
+
 /// The sector of a disk with which the free room of the volume in one of its
 /// partitions begins, if what is on the volume lies together at its start, as it
 /// does on an image that was just built. The clusters fill the end of the

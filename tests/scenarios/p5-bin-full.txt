@@ -38,9 +38,9 @@ line "cat b b b b > c"
 wait-serial "shell? /tmp> " 120
 line "cat c c c c > d"
 wait-serial "shell? /tmp> " 300
-line "cat d d d d > e"
+line "cat d d > e"
 wait-serial "shell? /tmp> " 600
-# 13 MB are left; another 14 MB do not fit, and what fitted of them stays.
+# About 8 MB are left; another 14 MB do not fit, and what fitted of them stays.
 line "cat d > f"
 wait-serial "shell| cat: f: no space left" 300
 wait-serial "shell? /tmp> " 20
