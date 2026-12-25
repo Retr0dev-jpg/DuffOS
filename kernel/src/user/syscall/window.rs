@@ -6,6 +6,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, FOREVER, WindowInfo, call};
+use duffos_fs::path;
 use duffos_gfx::menu;
 use duffos_gfx::window::{Cursor, RECORD_BYTES};
 use duffos_guard::rules::Need;
@@ -200,12 +201,22 @@ fn clipboard_allowed(process: &Process) -> Result<(), Error> {
 /// Fails unless the program may hand on the files at `paths`, each ended by a zero byte: whoever gets
 /// them does with them what the user may, and not what this program may. `need` is what may be done with
 /// them.
+///
+/// Each has to begin at the root. Another one means one file here and a different one there, where it is
+/// read from the folder in which that program is.
 fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<(), Error> {
     if process.is_system() {
         return Ok(());
     }
     for path in paths.split('\0').filter(|path| !path.is_empty()) {
-        path_for(process, &Named::from(&process.folder(), path)?, need, |_| Ok(()))?;
+        // There can be very many of them.
+        if process.is_killed() {
+            return Err(Error::Interrupted);
+        }
+        if !path.starts_with(path::SEPARATOR) {
+            return Err(Error::InvalidName);
+        }
+        path_for(process, &Named::from(path::ROOT, path)?, need, |_| Ok(()))?;
     }
     Ok(())
 }
