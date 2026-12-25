@@ -8125,6 +8125,10 @@ Faults that were there before:
 * **An installation that failed could take away the folder of another
   program**, if that folder had become somebody else's between the check and
   the answer of the user.
+* **After a move that had stopped in the middle nothing could be pasted any
+  more**: with a full disk for example, what had arrived was on the clipboard
+  still, and the next Paste stopped there, because it "is not where it was any
+  more". What has arrived is taken off it now.
 * **A DuffFS volume that found no memory for its mount could be taken for
   damaged**, and its disk for one that cannot be read. And to see what is on a
   partition took 128 KiB in one piece, which is refused when there is little.

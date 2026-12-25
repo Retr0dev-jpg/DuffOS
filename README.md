@@ -1451,9 +1451,9 @@ another: a line from the Command Prompt into Notepad, a path from Notepad
 onto the command line, a file name into the search box. Files that were copied
 are copied where they are pasted, and files that were cut are moved there, on
 the same disk or on another one. Ctrl+Shift+V moves what was copied on another
-disk. In the File Explorer, Escape breaks off a copy that takes too long: what
-was done until then stays, and nothing is left of the file or folder that was
-on its way.
+disk. In the File Explorer, Escape breaks off what takes too long: what was
+done until then stays, and nothing is left of the file or folder that was on
+its way. If it was a move, pasting once more moves the rest.
 
 **Dragging.** Files and folders are carried from one window to another
 with the mouse: out of the list of a File Explorer and off the desktop,
@@ -3851,8 +3851,9 @@ responding.
   take of the computer. Whoever shares pages can measure which of them the
   other one has just used, so a program that is told secrets, such as a
   password, puts `share: "no"` into its description and has everything for
-  itself. A second start is not faster than the first: the file is read, summed
-  up and compared, which costs about a millisecond.
+  itself; the PDF Viewer does, for the documents that ask for one. A second
+  start is not faster than the first: the file is read, summed up and compared,
+  which costs about a millisecond.
 * **Libraries.** The programs carry some things several times, and it was
   measured how much that is: the font is 44 KiB, the icons 28, all of the
   drawing 92. That is too little for a library each, and the shared pages save
@@ -7676,12 +7677,14 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **File Explorer**: a long copy does not say how far it is, and its window
   does nothing else until it is over; Escape stops it, and so does closing the
   window. The same goes for counting what a large disk contains, for its
-  properties. Searching looks at the folder that is shown, not at the ones
-  inside it. A file of a kind no program is set for gets the list of the
-  programs to choose from. There are no small pictures of the files in place of
-  their icons. A disk can be opened, closed, checked and, with DuffFS, repaired
-  there, and neither formatted nor given another name; one that is encrypted
-  cannot be opened. That of the system is not checked while it runs.
+  properties; what a folder contains is counted to the end. And the desktop
+  copies to the end what is let go on it. Searching looks at the folder that is
+  shown, not at the ones inside it. A file of a kind no program is set for gets
+  the list of the programs to choose from. There are no small pictures of the
+  files in place of their icons. A disk can be opened, closed, checked and,
+  with DuffFS, repaired there, and neither formatted nor given another name;
+  one that is encrypted cannot be opened. That of the system is not checked
+  while it runs.
 * **Calculator**: no units and no currencies. A result has 34 digits at most,
   in groups only in the mode *Programmer*.
 * **Player**: WAV, FLAC, MP3 and Ogg Vorbis, with 4,000 to 384,000 frames a
