@@ -73,9 +73,13 @@ const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
 const TEMPORARY: &str = "/tmp";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
+/// The program that prints.
+const PRINT: &str = "/System/Apps/print.app";
+/// What the registry has about the printers.
+const PRINTERS: &str = "system/printers";
 /// Programs of the system that do something for any other one: show it a
 /// message, print its file ([`is_helper`]).
-const HELPERS: [&str; 2] = ["/System/Apps/message.app", "/System/Apps/print.app"];
+const HELPERS: [&str; 2] = ["/System/Apps/message.app", PRINT];
 
 // Why something is refused. It stands behind the error the program shows, and
 // is translated there.
@@ -399,6 +403,19 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
     let is_own = is_branch("apps") && names.next().zip(id).is_some_and(|(name, id)| name.eq_ignore_ascii_case(id.trim()));
     let may_read = is_branch("system") || is_branch("types");
     if is_own || (may_read && matches!(need, Need::See | Need::Read)) { Verdict::Yes } else { Verdict::No(NOT_ITS_KEY) }
+}
+
+/// Whether the program of the system at `program`, a path as it is shown, keeps
+/// something at `key` that is for the whole computer without an administrator:
+/// the one that prints writes down who a printer is that was plugged in.
+///
+/// Whoever has plugged it in wants to print, and need not be asked: the printer
+/// says itself what is written, and not the person who sits there. Who adds,
+/// removes or chooses a printer in Settings is asked like for everything else.
+pub fn is_its_task(program: &str, key: &str) -> bool {
+    let mut names = key.split('/').map(str::trim);
+    let is_about_printers = PRINTERS.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)));
+    is_about_printers && below(program, PRINT) == Some("")
 }
 
 #[cfg(test)]

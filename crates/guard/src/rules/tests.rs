@@ -748,6 +748,20 @@ fn starting_another_program_takes_a_permission() {
 }
 
 #[test]
+fn a_printer_that_was_plugged_in_is_kept_without_a_question() {
+    let print = "/System/Apps/print.app";
+    for key in ["system/printers", "system/printers/1/name", "System/Printers/default"] {
+        assert!(is_its_task(print, key) && is_its_task("/system/apps/PRINT.APP", key), "{key}");
+        for other in ["/System/Apps/settings.app", "/System/Apps", "/System/Apps/print.app/x", "/Apps/print.app", ""] {
+            assert!(!is_its_task(other, key), "{other} {key}");
+        }
+    }
+    for key in ["system", "system/printer/1/name", "system/power/lid", "user/printers/1/name", ""] {
+        assert!(!is_its_task(print, key), "{key}");
+    }
+}
+
+#[test]
 fn a_program_has_the_keys_of_its_own() {
     let anna = View::of_user(1, "anna");
     // system administrator files none: to read, to write.

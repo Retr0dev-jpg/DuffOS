@@ -107,6 +107,9 @@ fn own_branch(process: &Process) -> Option<&str> {
 
 /// Fails unless the program may do this with a key of the registry.
 pub fn key(process: &Process, key: &str, need: Need) -> Result<(), Error> {
+    if process.is_system() && rules::is_its_task(process.file(), key) {
+        return Ok(());
+    }
     answer(process, rules::key(&asker(process, &users::view()), own_branch(process), key, need))
 }
 
