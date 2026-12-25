@@ -1,0 +1,80 @@
+# A stick with two volumes, and two programs that have to do with the same disk. "Safely
+# remove" closes all of the stick, also when it was asked for at the card of a volume that is
+# closed already, and the window says so no longer than it is true. A check that the prompt
+# has begun shows at the card in a window that was open before, and where a folder of the
+# volume is shown; the stick is not closed meanwhile.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK+duff:Data usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+wait-serial "desktop| notice: Data was opened. " 30
+line "eject Data"
+wait-serial "shell| Data is closed." 20
+wait-serial "shell? /> " 20
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 3 disks" 20
+wait-log "explorer| shows: DUFFOS, STICK, Data" 10
+mouse-to 700 274
+wait-serial "explorer| hint: Safely remove" 10
+wait-idle
+shot s2-disks-two-1-closed
+mouse-click
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 30
+wait-serial "[  OK  ] Disk 1 can be taken out (write cache flushed, stopped)" 30
+wait-aside "desktop| notice: STICK can be taken out now." 10
+wait-serial "explorer| closed Data" 10
+wait-serial "explorer| Computer: 1 disk, selected nothing, search \"\", by Name up, top 0, status \"The disk Data was closed.\"" 10
+reject-serial "Data was not closed"
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+usb-plug target
+wait-aside "explorer| Computer: 3 disks, selected nothing, search \"\", by Name up, top 0, status \"\"" 30
+wait-serial "desktop| notice: STICK was opened. " 30
+wait-serial "desktop| notice: Data was opened. " 30
+
+# The window has the cards on the screen already.
+key end
+wait-serial "selected Data" 10
+key left
+wait-serial "selected STICK" 10
+mouse-to 390 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+monitor "block_set_io_throttle target 0 65536 0 0 0 0"
+line "check STICK"
+wait-serial "[ INFO ] Checking /Volumes/STICK" 20
+wait-serial "explorer| kind of STICK: Disk, Being checked: {n}%" 10
+mouse-to 432 274
+mouse-click
+wait-serial "status \"STICK can be taken out when the check is over.\"" 10
+wait-idle
+shot s2-disks-two-2-checked
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-aside "explorer| kind of STICK: Disk, {n} MB free of " 90
+wait-serial "shell| No errors were found (files: 2, folders: 1)." 90
+
+# And a folder on it.
+mouse-to 300 285
+mouse-click
+wait-serial "explorer| /Volumes/STICK: 2 items" 20
+mouse-to 390 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+monitor "block_set_io_throttle target 0 65536 0 0 0 0"
+line "check STICK"
+wait-serial "[ INFO ] Checking /Volumes/STICK" 20
+wait-serial "explorer| /Volumes/STICK: cannot be shown (it is in use)" 10
+wait-idle
+shot s2-disks-two-3-folder
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+wait-aside "explorer| /Volumes/STICK: 2 items" 90
+wait-serial "shell| No errors were found (files: 2, folders: 1)." 90
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

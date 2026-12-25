@@ -1,0 +1,85 @@
+# What is under way on a stick is broken off: Escape ends a copy, and nothing is left of it;
+# and a stick that is pulled out behind a question for a name is what the answer says, and not
+# that the name is taken. After that nothing leads back to the disks from the disks. In the
+# panel for files a folder that is gone is no disk that is gone.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:STICK usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "mkdir /Home/Trip; for i in 1 2 3 4 5 6 7 8; do cp /samples/numbers.txt /Home/Trip/n$i.txt; done"
+wait-serial "shell? /> " 60
+usb-plug target
+wait-serial "desktop| notice: STICK was opened. " 30
+line "notepad /Volumes/STICK/Letters/anna.txt"
+wait-serial "notepad| opened /Volumes/STICK/Letters/anna.txt" 20
+wait-log "desktop| focus 3" 10
+mouse-to 390 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "rm -rf /Volumes/STICK/Letters; echo gone"
+wait-serial "shell| gone" 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key ctrl-o
+wait-serial "picker| Open in /Volumes/STICK/Letters: 0 items" 10
+wait-idle
+shot s2-disks-break-1-folder
+key backspace
+wait-serial "picker| Open in /Volumes/STICK: 1 items" 10
+key esc
+wait-serial "picker| chose nothing" 10
+key alt-f4
+wait-serial "desktop| focus " 10
+
+# Eight files of 55 KB, and a stick that takes 64 KB in a second.
+mouse-to 103 124
+mouse-click
+wait-serial "desktop| focus 1" 10
+type "trip"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+key ctrl-c
+wait-serial "clipboard| copied /Home/Trip" 10
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: 1 item" 20
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+key ctrl-v
+wait-serial "status \"Copying...\"" 10
+sleep 2000
+key esc
+wait-serial "explorer| /Volumes/STICK: 1 item, selected nothing, search \"\", by Name up, top 0, status \"\"" 60
+reject-serial "explorer| pasted"
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+
+key ctrl-shift-n
+wait-serial "dialog| New folder: " 10
+usb-unplug target
+wait-serial " went with disk 1" 20
+key ret
+wait-serial "explorer| The disk STICK was taken out." 10
+wait-serial "dialog| That did not work: New folder could not be made. The disk did not answer. It may have been taken out." 10
+wait-idle
+shot s2-disks-break-2-gone
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-serial "explorer| Computer: 1 disk" 10
+key alt-left
+wait-serial "explorer| /Home: 4 items" 10
+mouse-to 390 778
+mouse-click
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "is damaged"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/Trip"
+host-file "/hello.txt" "Hello from STICK"
