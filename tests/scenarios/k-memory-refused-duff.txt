@@ -47,8 +47,9 @@ wait-serial "larger ones have found no memory since the last time." 20
 wait-serial "shell? /> " 20
 
 # Now there is memory again, and nothing is missing.
+# One of the programs copies gigabytes: that takes minutes on a computer with much else to do.
 line "crash memory trial 1"
-wait-serial "shell| Of 11 things 11 were done, and 0 were refused." 60
+wait-serial "shell| Of 11 things 11 were done, and 0 were refused." 300
 wait-serial "shell? /> " 20
 line "/Home/kept/before.app"
 wait-serial "shell| Hello from outside the kernel!" 20

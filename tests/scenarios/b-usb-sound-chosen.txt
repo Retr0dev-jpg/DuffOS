@@ -37,7 +37,7 @@ wait-serial "shell? /> " 20
 
 # Now the loudspeaker is: it plays, is pulled out, and plays again when it is back.
 line "reg set system/sound/output = Speaker of QEMU USB Audio"
-wait-serial "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
+wait-aside "[ INFO ] Sound goes to Speaker of QEMU USB Audio now" 20
 wait-serial "shell? /> " 20
 line "/samples/beep.app 1300 1000"
 wait-serial "shell| Played 1000 ms." 20
