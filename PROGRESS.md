@@ -8245,16 +8245,28 @@ did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in both repositories | @HOST6@ |
-| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES6@ |
-| `cargo xtask words` | @WORDS6@ |
+| `cargo test` in `DuffOS` | 3588 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 68 ignored: 13 examples in the documentation of the SDK, and 55 long ones, or ones that need another program, which are run by hand |
+| `cargo test` in `DuffOS Apps` | 164 pass; 1 long one ignored |
+| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | 86 files in 20 folders of the disk image and 87 of the ISO image the same as on the build machine |
+| `cargo xtask words` | 2666 texts; Italian is complete |
 
 The whole suite of 651 scenarios:
 
-| Processors in each machine | How it went |
-|---|---|
-| one | @SUITE16@ |
-| four | @SUITE46@ |
+| Processors in each machine | Passed | Failed | Left out |
+|---|---|---|---|
+| one | 644 | 5 | 2 |
+| four | 641 | 8 | 2 |
+
+That is how each of them went the first time. Left out are `m4-whpx` and
+`m7-x2apic`, as before. With one processor as with four `m7-memory-51m`, `-52m`,
+`-53m` and `-73m` failed: they pin amounts of memory that hold for another build
+of the firmware. None of the others had found a fault of the system.
+`m7-bad-input` still had the old line about how `reboot` is used; with four
+processors `s5-admin-repair` and `s2-stick-kinds` wanted two lines in an order
+that nobody promises. All three passed when they had been corrected, with one
+processor and with four. `m7-memory-80m` has a section of its own below: it is
+`m7-memory-84m` now, and passed as that with both.
 
 Run along the way, on the parts, and not again on the merged source:
 
