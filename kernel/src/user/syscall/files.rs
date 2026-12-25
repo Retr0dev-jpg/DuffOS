@@ -87,8 +87,8 @@ pub fn failed(process: &Process, error: FsError) -> Error {
 }
 
 /// Does something with a file the program has named, if it may do that with it: `what` gets the
-/// path that the file has on the disk. The folder with the data of a program is made here, as
-/// soon as the program wants to put something into it.
+/// path that the file has on the disk. The folder with the data of a program is made here, and in
+/// [`take_to`], as soon as the program wants to put something into it.
 pub(super) fn path_for<T>(
     process: &Process,
     path: &Named,
@@ -247,7 +247,10 @@ pub(super) fn take_to(
     let to = path_in(process, to, to_len)?;
     rights::with_files(process, |judge| {
         let [from, to] = judge.rename(&from, &to)?;
-        how(&from, &to)
+        match how(&from, &to) {
+            Err(FsError::NotFound) if judge.makes_data_folder(&to)? => how(&from, &to),
+            result => result,
+        }
     })?;
     Ok(0)
 }

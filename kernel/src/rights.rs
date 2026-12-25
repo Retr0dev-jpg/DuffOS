@@ -108,7 +108,11 @@ impl<'a> Judge<'a> {
     pub fn rename(&self, from: &Named, to: &Named) -> Result<[String; 2], FsError> {
         let find = |named: &Named| rules::resolve(self.view, &self.view.to_disk(named.shown()), look);
         let (disk_from, disk_to) = (find(from)?, find(to)?);
-        self.go_on(rules::rename(&self.asker(), &disk_from, &disk_to, look)?, from.shown())?;
+        let verdict = rules::rename(&self.asker(), &disk_from, &disk_to, look)?;
+        // The log names the one that it is about: the second one only if the first has nothing to do with it.
+        let is_about = |disk: &str| rules::file(&self.asker(), disk, Need::Write) == verdict;
+        let named = if is_about(&disk_to) && !is_about(&disk_from) { to } else { from };
+        self.go_on(verdict, named.shown())?;
         Ok([disk_from, disk_to])
     }
 
