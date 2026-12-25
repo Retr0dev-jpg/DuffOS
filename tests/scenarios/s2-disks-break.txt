@@ -1,5 +1,5 @@
 # What is under way on a stick is broken off: Escape ends a copy, and nothing is left of it;
-# and a stick that is pulled out behind a question for a name is what the answer says, and not
+# Escape ends moving, and the next Paste moves the rest; and a stick that is pulled out behind a question for a name is what the answer says, and not
 # that the name is taken. After that nothing leads back to the disks from the disks. In the
 # panel for files a folder that is gone is no disk that is gone.
 option features test-mirror,start-windows
@@ -57,6 +57,39 @@ wait-serial "explorer| /Volumes/STICK: 1 item, selected nothing, search \"\", by
 reject-serial "explorer| pasted"
 monitor "block_set_io_throttle target 0 0 0 0 0 0"
 
+mouse-to 103 124
+mouse-click
+wait-serial "explorer| /Home: 4 items" 10
+type "trip"
+wait-serial "explorer| /Home: 1 of 4 items" 10
+key ret
+key ret
+wait-serial "explorer| /Home/Trip: 8 items" 10
+key ctrl-a
+wait-idle
+key ctrl-x
+wait-serial "clipboard| cut /Home/Trip/n1.txt" 10
+mouse-to 103 220
+mouse-click
+wait-serial "explorer| Computer: 2 disks" 20
+key end
+wait-serial "selected STICK" 10
+key ret
+wait-serial "explorer| /Volumes/STICK: 1 item" 20
+monitor "block_set_io_throttle target 0 0 65536 0 0 0"
+key ctrl-v
+wait-serial "status \"Moving...\"" 10
+sleep 3000
+key esc
+wait-serial "explorer| /Volumes/STICK: {n} items, selected nothing, search \"\", by Name up, top 0, status \"\"" 60
+reject-serial "explorer| /Volumes/STICK: 9 items"
+reject-serial "explorer| pasted"
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+key ctrl-v
+wait-serial "explorer| pasted " 60
+wait-serial "explorer| /Volumes/STICK: 9 items" 10
+reject-serial "is not where it was any more"
+
 key ctrl-shift-n
 wait-serial "dialog| New folder: " 10
 usb-unplug target
@@ -70,7 +103,7 @@ key ret
 wait-serial "dialog| answer: OK" 10
 wait-serial "explorer| Computer: 1 disk" 10
 key alt-left
-wait-serial "explorer| /Home: 4 items" 10
+wait-serial "explorer| /Home/Trip: 0 items" 10
 mouse-to 390 778
 mouse-click
 wait-serial "desktop| focus 2" 10
@@ -82,4 +115,5 @@ reject-serial "[FAILED]"
 reject-serial "kernel panic"
 host-on target
 host-missing "/Trip"
+host-missing "/New folder"
 host-file "/hello.txt" "Hello from STICK"
