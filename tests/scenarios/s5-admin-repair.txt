@@ -83,13 +83,10 @@ wait-idle
 shot s5-admin-repair-2-left
 reject-serial "Repairing /Volumes/Data"
 
-# Once more, in Italian. The language is everybody's here, and the prompt asks for itself.
+# Once more, in the language that Bruno chooses for himself.
 key alt-tab
 wait-serial "desktop| focus {n} Command Prompt" 10
-line "admin && reg set system/language = it"
-wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
-sleep 1500
-line "Quark-7-Zebra"
+line "reg set user/language = it"
 wait-serial "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 30
 wait-serial "shell? /> " 20
 wait-log "explorer| title: Computer - Esplora file" 20
