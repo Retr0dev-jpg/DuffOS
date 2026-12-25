@@ -201,7 +201,7 @@ fn a_volume_is_never_taken_for_the_system() {
     assert_eq!(named(VolumeKind::Fat32, "DuffOS"), "DUFFOS");
     // What has no room in the table is left out there. The volume has all of it.
     assert_eq!(named(VolumeKind::Duff, &"\u{1F600}".repeat(16)), "\u{1F600}".repeat(16));
-    assert_eq!(named(VolumeKind::Duff, &"ab ".repeat(20).trim_end().to_string()), "ab ".repeat(12).trim_end());
+    assert_eq!(named(VolumeKind::Duff, "ab ".repeat(20).trim_end()), "ab ".repeat(12).trim_end());
 }
 
 #[test]
