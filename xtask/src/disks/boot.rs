@@ -8,6 +8,7 @@
 use std::ops::Range;
 use std::path::Path;
 
+use duffos_boot::record::Choice;
 use duffos_boot::{update, volume};
 use duffos_fs::block::MemoryDisk;
 use duffos_fs::duff::Duff;
@@ -35,7 +36,21 @@ pub enum BootChange {
     NoRecord,
     /// The kernel of the version that is used is gone.
     NoKernel,
+    /// There is a version that was used before, as after an update: the kernel that is there
+    /// once more, under the number [`OLDER`], and of its programs the file that says whose
+    /// they are. It is there to be gone back to and to make room, not to be started.
+    Before,
+    /// So many bytes are free on the EFI partition: the rest is a file of somebody else.
+    LittleRoom(u64),
+    /// So many bytes are free on the volume of the system: the rest is a file of the user.
+    NearlyFull(u64),
 }
+
+/// The version that [`BootChange::Before`] puts there.
+const OLDER: &str = "0.5.0";
+/// The files that take the room on the EFI partition and on the volume of the system.
+const OF_SOMEBODY_ELSE: &str = "/EFI/OTHER/BACKUP.BIN";
+const OF_THE_USER: &str = "/Home/full.bin";
 
 /// What an update brings.
 pub struct Update {
@@ -46,27 +61,6 @@ pub struct Update {
 }
 
 impl Update {
-    /// Puts the files on the volume of the system in a disk.
-    fn store(&self, image: &Path) -> Result<Vec<Range<u64>>> {
-        let root = partition_named(image, SYSTEM_PARTITION)?;
-        change_partition(image, &root, |bytes| {
-            with_volume(bytes, |volume| {
-                for (path, contents) in &self.files {
-                    let failed = |e: FsError| format!("{path}: {e}");
-                    let folders = path.match_indices('/').skip(1).map(|(end, _)| &path[..end]);
-                    for folder in folders {
-                        match volume.create_dir(folder) {
-                            Ok(()) | Err(FsError::AlreadyExists) => {}
-                            Err(error) => return Err(failed(error).into()),
-                        }
-                    }
-                    volume.write(path, contents, WriteMode::Replace).map_err(failed)?;
-                }
-                Ok(())
-            })
-        })
-    }
-
     /// Has the next start try it.
     fn enter(&self, volume: &mut dyn FileSystem) -> Result<()> {
         let record = volume::read_record(volume).map_err(|e| e.to_string())?;
@@ -74,6 +68,38 @@ impl Update {
         update::enter(volume, running, &self.version, &self.kernel).map_err(|e| format!("version {}: {e}", self.version))?;
         Ok(())
     }
+}
+
+/// Changes the volume of the system in a disk.
+fn change_root(image: &Path, change: impl FnOnce(&mut dyn FileSystem) -> Result<()>) -> Result<Vec<Range<u64>>> {
+    let root = partition_named(image, SYSTEM_PARTITION)?;
+    change_partition(image, &root, |bytes| with_volume(bytes, change))
+}
+
+/// Puts files on the volume of the system in a disk.
+fn store(image: &Path, files: &[(String, Vec<u8>)]) -> Result<Vec<Range<u64>>> {
+    change_root(image, |volume| {
+        for (path, contents) in files {
+            create_folders(volume, path)?;
+            volume.write(path, contents, WriteMode::Replace).map_err(|e| format!("{path}: {e}"))?;
+        }
+        Ok(())
+    })
+}
+
+/// Writes zeros to the file `path` until only `left` bytes are free.
+fn fill(volume: &mut dyn FileSystem, path: &str, left: u64) -> Result<()> {
+    let failed = |e: FsError| format!("{path}: {e}");
+    create_folders(volume, path)?;
+    let free = volume.info().map_err(failed)?.free_bytes;
+    let mut missing = free.checked_sub(left).ok_or_else(|| format!("there are only {free} bytes free"))?;
+    let zeros = vec![0; 1024 * 1024];
+    while missing > 0 {
+        let piece = missing.min(zeros.len() as u64);
+        volume.write(path, &zeros[..piece as usize], WriteMode::Append).map_err(failed)?;
+        missing -= piece;
+    }
+    Ok(())
 }
 
 fn clock() -> Timestamp {
@@ -96,6 +122,37 @@ fn with_volume(bytes: Vec<u8>, take: impl FnOnce(&mut dyn FileSystem) -> Result<
     Ok(volume.into_device().into_vec())
 }
 
+/// Makes the folders that the file at `path` lies in.
+fn create_folders(volume: &mut dyn FileSystem, path: &str) -> Result<()> {
+    for (end, _) in path.match_indices('/').skip(1) {
+        match volume.create_dir(&path[..end]) {
+            Ok(()) | Err(FsError::AlreadyExists) => {}
+            Err(error) => return Err(format!("{path}: {error}").into()),
+        }
+    }
+    Ok(())
+}
+
+/// Has the boot record name a version before the one that is used, with a kernel. The record
+/// says so as it does after an update from the one that is used to that one, and back again.
+fn add_version_before(volume: &mut dyn FileSystem) -> Result<()> {
+    let mut record = volume::read_record(volume).map_err(|e| e.to_string())?;
+    let used = volume::kernel_path(record.current().ok_or("the boot record names no version")?);
+    let size = volume.metadata(&used).map_err(|e| e.to_string())?.size;
+    let mut kernel = vec![0; size as usize];
+    volume.read_at(&used, 0, &mut kernel).map_err(|e| e.to_string())?;
+    volume::write_kernel(volume, OLDER, &kernel).map_err(|e| format!("{e:?}"))?;
+    let kernels = volume::kernels(volume).map_err(|e| e.to_string())?;
+    let is_used = record.try_version(OLDER) && {
+        record.choose(&Choice::Normal, &kernels);
+        record.started_well(OLDER, false, None)
+    };
+    if !is_used || !record.go_back(&kernels) {
+        return Err(format!("the boot record does not take the version {OLDER}").into());
+    }
+    Ok(volume::write_record(volume, &record).map_err(|e| e.to_string())?)
+}
+
 impl BootChange {
     /// The features of the kernel of the version it brings, if it does.
     pub fn features(&self) -> Option<&str> {
@@ -103,7 +160,12 @@ impl BootChange {
             BootChange::Update(features) | BootChange::UpdateWithoutPrograms(features) | BootChange::Version(features) => {
                 Some(features)
             }
-            BootChange::DamagedRecord | BootChange::NoRecord | BootChange::NoKernel => None,
+            BootChange::DamagedRecord
+            | BootChange::NoRecord
+            | BootChange::NoKernel
+            | BootChange::Before
+            | BootChange::LittleRoom(_)
+            | BootChange::NearlyFull(_) => None,
         }
     }
 
@@ -117,14 +179,25 @@ impl BootChange {
                 let programs = format!("{}/", versions::kept(&update.version, versions::PROGRAMS));
                 update.files.retain(|(path, _)| !path.starts_with(&programs));
             }
-            changed = update.store(image)?;
+            changed = store(image, &update.files)?;
             if !matches!(self, BootChange::Version(_)) {
                 changed.extend(change_efi_partition(image, |bytes| with_volume(bytes, |volume| update.enter(volume)))?);
             }
         }
+        match self {
+            BootChange::Before => {
+                let whose = format!("{}/{}", versions::kept(OLDER, versions::PROGRAMS), versions::VERSION_FILE);
+                changed = store(image, &[(whose, versions::version_text(OLDER).into())])?;
+            }
+            BootChange::NearlyFull(left) => return change_root(image, |volume| fill(volume, OF_THE_USER, *left)),
+            _ => {}
+        }
         changed.extend(change_efi_partition(image, |bytes| {
             with_volume(bytes, |volume| match self {
-                BootChange::Update(_) | BootChange::UpdateWithoutPrograms(_) | BootChange::Version(_) => Ok(()),
+                BootChange::Update(_)
+                | BootChange::UpdateWithoutPrograms(_)
+                | BootChange::Version(_)
+                | BootChange::NearlyFull(_) => Ok(()),
                 BootChange::DamagedRecord => {
                     // It is in the version that is used.
                     Ok(volume.overwrite(volume::RECORD, 40, b"?").map_err(|e| e.to_string())?)
@@ -135,6 +208,8 @@ impl BootChange {
                     let version = record.current().ok_or("the boot record names no version")?;
                     Ok(volume.remove(&volume::kernel_path(version)).map_err(|e| e.to_string())?)
                 }
+                BootChange::Before => add_version_before(volume),
+                BootChange::LittleRoom(left) => fill(volume, OF_SOMEBODY_ELSE, *left),
             })
         })?);
         Ok(changed)
@@ -228,8 +303,26 @@ mod tests {
                 assert_eq!(kept("Languages/it/common.txt").unwrap(), b"Languages/it/common.txt");
                 assert_eq!(kept("Apps/version.txt").is_ok(), has_programs);
             }
+            BootChange::Before.apply(image, nothing).unwrap();
+            let (with_before, kernels) = boot_files(image);
+            let with_before = with_before.unwrap();
+            assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), Some(OLDER)));
+            assert_eq!((with_before.root(), with_before.is_entry_wanted()), (record.root(), true));
+            assert_eq!(read_guest_file(image, SYSTEM_PARTITION, "/System/Versions/0.5.0/Apps/version.txt").unwrap(), b"0.5.0\n");
+            BootChange::LittleRoom(200_000).apply(image, nothing).unwrap();
+            BootChange::NearlyFull(400_000).apply(image, nothing).unwrap();
+            let volumes = [(efi_partition(image).unwrap(), 200_000), (partition_named(image, SYSTEM_PARTITION).unwrap(), 400_000)];
+            for (partition, left) in volumes {
+                with_volume(ImageFile::open(image).unwrap().contents(&partition).unwrap(), |volume| {
+                    // What the volume writes down about the file takes a little as well.
+                    let free = volume.info().unwrap().free_bytes;
+                    assert!((left - 32_768..=left).contains(&free), "{free} of {left}");
+                    Ok(())
+                })
+                .unwrap();
+            }
             BootChange::NoKernel.apply(image, nothing).unwrap();
-            assert_eq!(boot_files(image).1, ["0.0.2-12"]);
+            assert_eq!(boot_files(image).1.len(), 2);
             BootChange::DamagedRecord.apply(image, nothing).unwrap();
             assert_eq!(boot_files(image).0, Err(NoRecord::Contents(RecordError::Checksum)));
             BootChange::NoRecord.apply(image, nothing).unwrap();

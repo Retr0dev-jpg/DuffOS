@@ -146,7 +146,13 @@
 //!                               [<features>] only puts the version on the volume, for a
 //!                               program that takes it from there; damaged-record changes
 //!                               a byte of the boot record; no-record removes it; no-kernel
-//!                               removes the kernel of the version that is used
+//!                               removes the kernel of the version that is used; before
+//!                               has a version 0.5.0 there that was used before, whose
+//!                               kernel is the same one under another name, to be given
+//!                               up and not to be started; little-room <KB> fills the EFI
+//!                               partition with a file of somebody else until only that
+//!                               much is free, and nearly-full <KB> the volume of the
+//!                               system with /Home/full.bin
 //! option keep-image             start from the disk image, and with the further disks,
 //!                               that the scenario before this one left, instead of new
 //!                               ones; `cargo xtask test` runs the two one after the
@@ -494,6 +500,9 @@ fn boot_files(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "damaged-record" => BootChange::DamagedRecord,
         "no-record" => BootChange::NoRecord,
         "no-kernel" => BootChange::NoKernel,
+        "before" => BootChange::Before,
+        "little-room" => BootChange::LittleRoom(u64::from(words.number::<u32>(1)?) * 1024),
+        "nearly-full" => BootChange::NearlyFull(u64::from(words.number::<u32>(1)?) * 1024),
         other => return Err(format!("unknown change of the boot files {other:?}").into()),
     };
     options.disk.boot_changes.push(change);
@@ -1044,6 +1053,11 @@ mod tests {
             assert_eq!((options.update(), &options.boot_changes), (Some("next-version"), &vec![change]));
         }
         assert_eq!(with("option disk-fault write record\n").unwrap().disk.update(), None);
+        let options = with("option boot-files before\noption boot-files little-room 2000\n").unwrap().disk;
+        assert_eq!(options.boot_changes, [BootChange::Before, BootChange::LittleRoom(2_048_000)]);
+        let options = with("option boot-files nearly-full 100\n").unwrap().disk;
+        assert_eq!(options.boot_changes, [BootChange::NearlyFull(102_400)]);
+        assert!(with("option boot-files little-room\n").is_err());
         assert!(with("option boot-files\n").is_err());
         assert!(with("option boot-files other\n").is_err());
         for wrong in ["option boot-files no-record\n", "option disk-fault write record\n"] {
