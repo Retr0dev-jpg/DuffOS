@@ -103,9 +103,10 @@ fn boot_next(process: &Process, what: u64) -> Result<u64, Error> {
     };
     next_start::ask(what).map_err(|failure| {
         let error = match &failure {
-            next_start::Failure::Not(_) | next_start::Failure::Esp(NoEsp::NotFound) => Error::NotOffered,
+            next_start::Failure::Not(_) | next_start::Failure::Record | next_start::Failure::Esp(NoEsp::NotFound) => {
+                Error::NotOffered
+            }
             next_start::Failure::Esp(NoEsp::InUse) => Error::InUse,
-            next_start::Failure::Record => Error::Corrupt,
             next_start::Failure::Firmware(failure) => return failed(process, failure),
             // It has words of its own only where the error does not say it all.
             next_start::Failure::Esp(NoEsp::Volume(error)) => return super::failed(process, *error),

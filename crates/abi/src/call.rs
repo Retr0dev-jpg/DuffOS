@@ -616,8 +616,9 @@ pub const BOOT_INFO: u64 = 216;
 /// Whoever turns the computer off or restarts it does that beside. The wish is gone once
 /// the start has begun: it does not come again if that start fails.
 /// [`super::Error::NotOffered`] if the way this system was started leaves nobody who
-/// would do it, [`super::Error::InUse`] if a program uses the partition where it is
-/// written down; [`ERROR_DETAIL`] has the reason, in the language of the user.
+/// would do it, or if the boot record cannot be used, [`super::Error::InUse`] if a
+/// program uses the partition where it is written down; [`ERROR_DETAIL`] has the reason,
+/// in the language of the user.
 pub const BOOT_NEXT: u64 = 217;
 /// `(text name, bytes buffer)`: reads a variable of the firmware, one of
 /// those about starting. Answers how long its value is; if that is more than the
