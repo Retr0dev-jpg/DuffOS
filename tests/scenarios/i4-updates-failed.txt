@@ -1,0 +1,24 @@
+# An update that did not get to the desktop: the computer has gone back by itself, and the
+# window says which version it was, as long as no other one is tried.
+option media target
+option target-disk 600 setup
+option boot-files update fails-at-start
+option boot-options fails=panic
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "*** DuffOS kernel panic ***" 90
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-serial "update| versions: runs {n:old}, before none, next {n:old}, failed {n:new}" 20
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+wait-idle
+shot i4-updates-failed
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"

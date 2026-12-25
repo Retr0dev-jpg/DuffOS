@@ -1,0 +1,26 @@
+# The window in the first start of a new version: it says that the version is being tried, and
+# looks again by itself when that is over. On a computer that is very busy the ten seconds may
+# be over before the window is there; then there is nothing to be seen of it.
+option media target
+option target-disk 600 setup
+option boot-files update test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 60
+wait-serial "[  OK  ] Changed the programs of the system to version {n:new} ({n:old} was put away)" 60
+wait-serial "shell? /> " 120
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-log "update| versions: runs {n:new}, before " 20
+shot i4-updates-trial-1
+wait-log "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 60
+on-fat32 wait-log "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
+on-duff wait-log "update| versions: runs {n:new}, before none, next {n:new}" 20
+sleep 3000
+wait-idle
+shot i4-updates-trial-2
+key alt-f4
+wait-serial "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
