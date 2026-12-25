@@ -395,7 +395,8 @@ The next start:
 
   reboot safe                  safe mode: only what is needed to put
                                something right
-  reboot choices               show what can be started, and wait for you
+  reboot choices               show what can be started, and wait half a
+                               minute for you to choose
   reboot previous              the version of DuffOS before this one
   reboot firmware              the settings of the computer itself
 
