@@ -35,6 +35,11 @@ pub const FIRST_FREE_NODE: u32 = 3;
 
 pub const SUPERBLOCK: u32 = 0;
 const LOG_START: u32 = 3;
+/// Up to here there is a node for every four blocks of a new volume, and behind it one for
+/// every 64: what makes a disk large is large files.
+const DENSE: u32 = 1 << 18;
+const BLOCKS_FOR_NODE: u32 = 4;
+const BLOCKS_FOR_NODE_BEHIND: u32 = 64;
 /// The smallest volume: 8 MiB.
 pub const LEAST_BLOCKS: u32 = 2048;
 /// How long the log can be.
@@ -115,12 +120,17 @@ impl Layout {
     /// The layout of a new volume of `blocks` blocks, of which there must be
     /// enough.
     pub fn new(blocks: u32) -> Self {
-        /// Up to here there is a node for every four blocks, and behind it one
-        /// for every 64: what makes a disk large is large files.
-        const DENSE: u32 = 1 << 18;
         let log_blocks = (blocks / 128).clamp(LOG_BLOCKS.start, LOG_BLOCKS.end - 1);
-        let nodes = blocks.min(DENSE) / 4 + blocks.saturating_sub(DENSE) / 64;
+        let nodes = blocks.min(DENSE) / BLOCKS_FOR_NODE + blocks.saturating_sub(DENSE) / BLOCKS_FOR_NODE_BEHIND;
         Self::with(blocks, log_blocks, nodes)
+    }
+
+    /// The fewest blocks with which a new volume has so many nodes. That can be more than
+    /// a volume can have.
+    pub fn least_blocks(nodes: u64) -> u64 {
+        let dense = (DENSE / BLOCKS_FOR_NODE) as u64;
+        let behind = nodes.saturating_sub(dense).saturating_mul(BLOCKS_FOR_NODE_BEHIND as u64);
+        (nodes.min(dense) * BLOCKS_FOR_NODE as u64).saturating_add(behind)
     }
 
     /// The parts follow one another, so three numbers say where everything is.
@@ -376,6 +386,20 @@ mod tests {
             assert_eq!(layout.nodes_in(layout.node_table), 0..8);
             assert_eq!(layout.nodes_in(layout.data - 1), (layout.nodes - 1) / 8 * 8..layout.nodes);
         }
+    }
+
+    /// With so many blocks there are as many nodes as are wanted, and with one less there
+    /// are not.
+    #[test]
+    fn a_volume_has_to_be_so_large_for_its_nodes() {
+        for nodes in [512, 513, 5504, 65_535, 65_536, 65_537, 77_824, 200_003, 67_170_303] {
+            let blocks = Layout::least_blocks(nodes);
+            let nodes_with = |blocks: u64| Layout::new(u32::try_from(blocks).unwrap()).nodes as u64;
+            assert_eq!(nodes_with(blocks), nodes, "{blocks} blocks");
+            assert!(nodes_with(blocks - 1) < nodes, "{blocks} blocks");
+        }
+        assert!(Layout::least_blocks(67_170_304) > u32::MAX as u64);
+        assert_eq!(Layout::least_blocks(u64::MAX), u64::MAX);
     }
 
     /// A table can be made with any number of nodes. The last one of all must not

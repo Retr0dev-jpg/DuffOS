@@ -41,7 +41,8 @@ mod store;
 mod tests;
 
 pub use check::{DuffReport, Paths};
-pub use format::{Format, FormatError, format};
+pub use format::{Format, FormatError, format, sectors_for};
+pub use node::MAX_NAME_BYTES;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -54,7 +55,7 @@ use layout::{
     VolumeId, empty_block,
 };
 use maps::Space;
-use node::{ALL_RIGHTS, Contents, Kind, MAX_NAME_BYTES, Node};
+use node::{ALL_RIGHTS, Contents, Kind, Node};
 use store::{Change, Piece, REQUEST_BYTES, Store};
 
 use crate::block::{BlockDevice, BlockError, SECTOR_SIZE};

@@ -641,6 +641,14 @@ fn why_something_cannot_be_done() {
         "/Home/film.mkv is larger than 4 GB, which the new volume cannot hold."
     );
     assert!(duffos_setup::plan(&look_at(&disk), &wish(Way::Beside(free)), Some(&huge), &ours()).is_ok());
+    let named = duffos_setup::Load { longest: ("/Home/a letter".into(), 256), ..load.clone() };
+    assert_eq!(
+        english(&refused(&disk, wish(Way::Beside(free)), Some(&named))),
+        "The name of /Home/a letter is too long for the new volume. Give it a shorter one, or choose FAT32."
+    );
+    assert!(duffos_setup::plan(&look_at(&disk), &on_fat32, Some(&named), &ours()).is_ok());
+    let just_fits = duffos_setup::Load { longest: ("/Home/a letter".into(), 255), ..load.clone() };
+    assert!(duffos_setup::plan(&look_at(&disk), &wish(Way::Beside(free)), Some(&just_fits), &ours()).is_ok());
     let large = duffos_setup::Load { boot: 40 << 20, ..load.clone() };
     let plan = duffos_setup::plan(&look_at(&disk), &wish(Way::Beside(free)), Some(&large), &ours()).unwrap();
     assert!(all_english(&plan.in_words()).contains("is left alone: only 98.5 MB are free on it."), "{}", all_english(&plan.in_words()));
@@ -868,6 +876,62 @@ fn a_real_volume_is_a_source_too() {
     let mut firmware = Firmware::with_windows();
     install_on(&mut disk, &beside(&look_at(&before), &load), &mut volume, &mut firmware).unwrap();
     has_the_system(&disk.contents, 5, &Medium::new(VERSION), true);
+}
+
+/// FAT32 has room for 255 characters in a name, and DuffFS for 255 bytes. What does not fit
+/// is known before the disk is erased for it.
+#[test]
+fn names_that_the_new_volume_cannot_hold_are_found_before_anything_is_erased() {
+    let empty = Contents::new(8 * GIB, 512);
+    let with_letters = |letters: usize| format!("/Home/{}.txt", "\u{438}".repeat(letters));
+    let mut medium = Medium::new(VERSION);
+    let fits = format!("/Home/{}.text", "\u{438}".repeat(125));
+    medium.files.insert(fits.clone(), b"mine".to_vec());
+    let erase = |kind| Wish { kind, ..wish(Way::Erase) };
+    let new = plan(&look_at(&empty), &erase(VolumeKind::Duff), Some(&medium.load(true)), &ours()).unwrap();
+    let disk = installed(&empty, &new, &mut medium, &mut Firmware::default());
+    assert_eq!(files_on(&disk, 2)[&fits.to_lowercase()], b"mine");
+
+    // It is not the longest path that counts, and a folder has a name as well.
+    medium.files.insert(format!("/Home/{0}/{0}/{0}/letter.txt", "a".repeat(200)), b"mine".to_vec());
+    for too_long in [with_letters(126), format!("{}/letter.txt", with_letters(200))] {
+        let mut medium = Medium { files: medium.files.clone(), empty: medium.empty.clone(), broken: None };
+        medium.files.insert(too_long.clone(), b"mine".to_vec());
+        let load = medium.load(true);
+        let refused = plan(&look_at(&empty), &erase(VolumeKind::Duff), Some(&load), &ours());
+        let named = too_long.strip_suffix("/letter.txt").unwrap_or(&too_long);
+        assert_eq!(refused, Err(Obstacle::NameTooLong(named.into())));
+        let new = plan(&look_at(&empty), &erase(VolumeKind::Fat32), Some(&load), &ours()).unwrap();
+        let disk = installed(&empty, &new, &mut medium, &mut Firmware::default());
+        assert_eq!(files_on(&disk, 2)[&too_long.to_lowercase()], b"mine");
+        // Without what people have there is nothing with such a name.
+        assert!(plan(&look_at(&empty), &erase(VolumeKind::Duff), Some(&medium.load(false)), &ours()).is_ok());
+    }
+}
+
+/// How many files a volume with DuffFS can have is settled when it is made. A disk that is
+/// large enough for the plan has room for all of them, however small they are.
+#[test]
+fn very_many_small_files_go_onto_the_smallest_disk_that_the_plan_takes() {
+    const FILES: usize = 100_000;
+    let mut medium = Medium::new(VERSION);
+    for number in 0..FILES {
+        medium.files.insert(format!("/Home/{}/{number}.txt", number / 1000), Vec::new());
+    }
+    let load = medium.load(true);
+    let refused = plan(&look_at(&Contents::new(6 * GIB, 512)), &wish(Way::Erase), Some(&load), &ours());
+    let Err(Obstacle::DiskTooSmall(needed)) = refused else { panic!("{refused:?}") };
+    let smallest = Contents::new(needed / 512, 512);
+    let new = plan(&look_at(&smallest), &wish(Way::Erase), Some(&load), &ours()).unwrap();
+    let disk = installed(&smallest, &new, &mut medium, &mut Firmware::default());
+    let mut disk = disk.clone();
+    let part = partition(&mut disk, 2);
+    let mut root = mounted(&mut disk, &part).unwrap();
+    assert_eq!(root.list("/Home/99").unwrap().len(), 1000);
+    root.write("/Home/one more.txt", b"mine", duffos_fs::WriteMode::Replace).unwrap();
+    // On FAT32 the clusters decide, and those are fewer.
+    let on_fat32 = Wish { kind: VolumeKind::Fat32, ..wish(Way::Erase) };
+    assert!(plan(&look_at(&Contents::new(7 * GIB, 512)), &on_fat32, Some(&load), &ours()).is_ok());
 }
 
 /// A system that does not have DuffFS, for these tests.

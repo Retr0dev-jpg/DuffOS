@@ -49,6 +49,7 @@
 "A part of this disk is encrypted with BitLocker, and Windows can ask for the recovery key when another system starts first. Turn BitLocker off in Windows, and install DuffOS when Windows has finished decrypting." = "Una parte di questo disco è cifrata con BitLocker, e Windows può chiedere la chiave di ripristino quando un altro sistema si avvia per primo. Disattiva BitLocker in Windows, e installa DuffOS quando Windows ha finito di decifrare."
 "This DuffOS cannot make a volume of that kind." = "Questo DuffOS non sa creare un volume di quel tipo."
 "{path} is larger than 4 GB, which the new volume cannot hold." = "{path} è più grande di 4 GB, e il nuovo volume non può contenerlo."
+"The name of {path} is too long for the new volume. Give it a shorter one, or choose FAT32." = "Il nome di {path} è troppo lungo per il nuovo volume. Dagliene uno più corto, oppure scegli FAT32."
 "There is no system to install from." = "Non c'è un sistema da cui installare."
 "There is no DuffOS on this partition." = "Su questa partizione non c'è DuffOS."
 "The DuffOS on this partition is encrypted." = "Il DuffOS su questa partizione è cifrato."

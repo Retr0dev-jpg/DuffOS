@@ -6,7 +6,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
+use duffos_fs::block::SECTOR_SIZE;
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode, duff, path};
 use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::versions::{self, VERSION_FILE, VERSIONS};
 use duffos_pack::{Sha256, Sum};
@@ -236,6 +237,8 @@ pub struct Load {
     pub bytes: u64,
     /// The largest file, and how large it is.
     pub largest: (String, u64),
+    /// The file or folder with the longest name, and how many bytes that has in UTF-8.
+    pub longest: (String, usize),
     /// Bytes of the files that start it.
     pub boot: u64,
     /// Whose key these are signed with for Secure Boot, if it is one for all of them.
@@ -243,13 +246,25 @@ pub struct Load {
 }
 
 impl Load {
-    /// Bytes a volume must have for all of it and to work with. Files begin
-    /// with a cluster, and those are 64 KiB at most; the volume keeps books
-    /// about itself, which take less than one part in fifty.
-    pub(crate) fn room(&self) -> u64 {
+    /// Bytes a volume of this kind must have for all of it and to work with. Files begin
+    /// with a cluster, and those are 64 KiB at most; the volume keeps books about itself,
+    /// which take less than one part in fifty, or fit into what there is to work with. A
+    /// volume with DuffFS has room for as many files as its size says, however small they
+    /// are, so very many need a large one.
+    pub(crate) fn room(&self, kind: VolumeKind) -> u64 {
         const TO_WORK_WITH: u64 = 64 * 1024 * 1024;
-        let files = self.bytes.saturating_add((self.files + self.folders).saturating_mul(64 * 1024));
-        files.saturating_add(files / 50).saturating_add(TO_WORK_WITH)
+        /// Files that can be made on the new volume, and one more for every fifty.
+        const MORE_FILES: u64 = 1024;
+        let things = self.files + self.folders;
+        let contents = self.bytes.saturating_add(things.saturating_mul(64 * 1024));
+        let contents = contents.saturating_add(contents / 50).saturating_add(TO_WORK_WITH);
+        match kind {
+            VolumeKind::Fat32 => contents,
+            VolumeKind::Duff => {
+                let sectors = duff::sectors_for(things.saturating_add(things / 50).saturating_add(MORE_FILES));
+                contents.max(sectors.saturating_mul(SECTOR_SIZE as u64))
+            }
+        }
     }
 }
 
@@ -287,10 +302,15 @@ pub fn survey(source: &mut dyn Source, version: &str, along: bool) -> Result<Loa
         folders: 0,
         bytes: 0,
         largest: (String::new(), 0),
+        longest: (String::new(), 0),
         boot: boot.bytes(),
         signer: boot.signer(),
     };
     for item in items {
+        let name = path::file_name(&item.path).unwrap_or_default().len();
+        if name > load.longest.1 {
+            load.longest = (item.path.clone(), name);
+        }
         if item.is_dir {
             load.folders += 1;
             continue;

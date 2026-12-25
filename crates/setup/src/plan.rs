@@ -7,6 +7,7 @@ use core::fmt;
 
 use duffos_boot::record::{Record, WAIT_BESIDE_OTHERS};
 use duffos_boot::secure::SecureBoot;
+use duffos_fs::duff::MAX_NAME_BYTES;
 use duffos_fs::fat32::efi_partition_bytes;
 use duffos_fs::gpt::Guid;
 use duffos_fs::probe::Content;
@@ -87,6 +88,8 @@ pub enum Obstacle {
     NoSuchVolume,
     /// This file is too large for the file system.
     FileTooLarge(String),
+    /// The name of this file or folder is too long for the file system.
+    NameTooLong(String),
     /// There is no system to install from.
     NothingToInstall,
     /// There is no DuffOS on the partition.
@@ -144,6 +147,11 @@ impl Say for Obstacle {
             Obstacle::FileTooLarge(path) => {
                 say!(to, "{path} is larger than 4 GB, which the new volume cannot hold.", path = Plain(path))
             }
+            Obstacle::NameTooLong(path) => say!(
+                to,
+                "The name of {path} is too long for the new volume. Give it a shorter one, or choose FAT32.",
+                path = Plain(path)
+            ),
             Obstacle::NothingToInstall => say!(to, "There is no system to install from."),
             Obstacle::NoDuffOs => say!(to, "There is no DuffOS on this partition."),
             Obstacle::Encrypted => say!(to, "The DuffOS on this partition is encrypted."),
@@ -307,12 +315,12 @@ pub fn least_beside(view: &DiskView, wish: &Wish<'_>, load: &Load) -> u64 {
         Ok(_) => 0,
         Err(_) => efi_partition_bytes(view.sector_bytes) / 512,
     };
-    LEAST.max(root_sectors(load)) + new_efi
+    LEAST.max(root_sectors(load, wish.kind)) + new_efi
 }
 
-/// The sectors a volume must have for what is copied, in whole mebibytes.
-fn root_sectors(load: &Load) -> u64 {
-    load.room().div_ceil(512).next_multiple_of(MIB)
+/// The sectors a volume of this kind must have for what is copied, in whole mebibytes.
+fn root_sectors(load: &Load, kind: VolumeKind) -> u64 {
+    load.room(kind).div_ceil(512).next_multiple_of(MIB)
 }
 
 /// Works out what would be done to the disk. `load` is what would be copied;
@@ -330,9 +338,14 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
     if wish.kind == VolumeKind::Fat32 && load.largest.1 > u32::MAX as u64 {
         return Err(Obstacle::FileTooLarge(load.largest.0.clone()));
     }
+    // FAT32 counts the characters of a name and DuffFS its bytes, which are more in most
+    // languages.
+    if wish.kind == VolumeKind::Duff && load.longest.1 > MAX_NAME_BYTES {
+        return Err(Obstacle::NameTooLong(load.longest.0.clone()));
+    }
 
     let new_efi = efi_partition_bytes(view.sector_bytes) / 512;
-    let load_sectors = root_sectors(load);
+    let load_sectors = root_sectors(load, wish.kind);
     let mut plan = Plan {
         view: view.clone(),
         way: wish.way,

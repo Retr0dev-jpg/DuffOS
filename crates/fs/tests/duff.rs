@@ -28,7 +28,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
-use duffos_fs::duff::{Duff, Format, FormatError, format};
+use duffos_fs::duff::{Duff, Format, FormatError, format, sectors_for};
 use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode};
@@ -572,6 +572,8 @@ fn a_full_volume_says_so_and_goes_on() {
 #[test]
 fn every_node_can_be_used() {
     let mut volume = mount(new_image(8 * MIB));
+    assert_eq!(sectors_for(509) * SECTOR_SIZE as u64, 8 * MIB);
+    assert_eq!(sectors_for(510) * SECTOR_SIZE as u64, 8 * MIB + 4 * BLOCK as u64);
     for index in 0..509 {
         volume.write(&format!("/{index}"), b"", WriteMode::Replace).unwrap();
     }
