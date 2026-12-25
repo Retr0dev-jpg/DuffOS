@@ -1,0 +1,23 @@
+# What the last start has left for this one cannot be used: its checksum is wrong. Nobody knows
+# what was asked for, so the start is one like any other, and the system puts the file in
+# order. A wish after that is written and read as always.
+option features test-mirror,start-windows
+option next-start damaged
+wait-serial "[ WARN ] What this start was asked for — \\DUFFOS\\NEXT.TXT is not used: its checksum is wrong" 60
+wait-serial "[  OK  ] Took out what this start was asked for (\\DUFFOS\\NEXT.TXT on disk 0, partition 1)" 120
+wait-serial "[ INFO ] No sound device found" 60
+wait-serial "shell? /> " 60
+wait-log "explorer| /Home: 3 items" 20
+line "reboot choices"
+wait-serial "[  OK  ] This start was asked for the choices, and only this one (\\DUFFOS\\NEXT.TXT)" 120
+wait-serial " > Start DuffOS" 60
+wait-serial "Enter starts." 10
+key ret
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "shutdown"
+wait-exit 60
+reject-serial "This start is not the one you asked for"
+reject-serial "one in safe mode"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

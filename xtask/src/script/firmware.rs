@@ -37,10 +37,13 @@
 //!                               written it
 //! option next-start <word>      what the last start of the system has asked this one for,
 //!                               where there is no boot manager: \DUFFOS\NEXT.TXT on the
-//!                               same volume. safe, choices, recovery or check
+//!                               same volume. safe, choices, recovery or check; or damaged,
+//!                               one that says safe and has a wrong checksum
 //! ```
 
 use duffos_boot::next::{self, NextStart};
+use duffos_boot::record::Once;
+use duffos_boot::sector::SECTOR_BYTES;
 use duffos_boot::settings::StartSettings;
 use duffos_boot::volume;
 
@@ -105,13 +108,7 @@ fn start_settings(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     };
     let chosen = ["language = it", "screen size = 1024x768"].map(String::from);
     let contents = match words.text(0)? {
-        "damaged" => {
-            let mut bytes = of(&chosen)?;
-            // The last digit of the checksum.
-            let at = bytes.iter().rposition(|&byte| byte == b'\n').ok_or("a file for the start has lines")? - 1;
-            bytes[at] = if bytes[at] == b'0' { b'1' } else { b'0' };
-            bytes
-        }
+        "damaged" => damaged(of(&chosen)?)?,
         "newer" => {
             let mut bytes = of(&chosen)?;
             // The number at the end of the first line says who can read it.
@@ -125,10 +122,23 @@ fn start_settings(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     Ok(())
 }
 
+/// A file for the start whose checksum is wrong.
+fn damaged(mut bytes: [u8; SECTOR_BYTES]) -> Result<[u8; SECTOR_BYTES]> {
+    // The last digit of the checksum.
+    let at = bytes.iter().rposition(|&byte| byte == b'\n').ok_or("a file for the start has lines")? - 1;
+    bytes[at] = if bytes[at] == b'0' { b'1' } else { b'0' };
+    Ok(bytes)
+}
+
 fn next_start(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let word = words.text(0)?;
-    let once = NextStart::from_word(word).and_then(NextStart::once).ok_or_else(|| format!("no start does {word:?}"))?;
-    options.disk.for_the_kernel.push((volume::NEXT, next::bytes(Some(once)).to_vec()));
+    let contents = match words.text(0)? {
+        "damaged" => damaged(next::bytes(Some(Once::Safe)))?,
+        word => {
+            let once = NextStart::from_word(word).and_then(NextStart::once);
+            next::bytes(Some(once.ok_or_else(|| format!("no start does {word:?}"))?))
+        }
+    };
+    options.disk.for_the_kernel.push((volume::NEXT, contents.to_vec()));
     Ok(())
 }
 
@@ -143,7 +153,6 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use duffos_boot::record::Once;
     use duffos_boot::sector::SectorError;
 
     use super::super::parse;
@@ -201,6 +210,7 @@ mod tests {
             assert!(told(&format!("option next-start{refused}\n")).is_err(), "{refused}");
         }
         assert_eq!(told("option next-start safe\n").unwrap(), [(volume::NEXT, next::bytes(Some(Once::Safe)).to_vec())]);
+        assert_eq!(next::parse(&told("option next-start damaged\n").unwrap()[0].1), Err(SectorError::Checksum));
         assert!(told("option media target\noption target-disk 160 windows\noption boot-options safe\n").is_err());
     }
 

@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use duffos_fs::gpt::Guid;
 
 use super::*;
-use crate::record::Once;
 use crate::variables;
 
 const ROOT: Guid = Guid([7; 16]);
@@ -457,6 +456,14 @@ fn what_was_asked_for_one_start_is_not_done_at_every_one() {
             assert!(machine.shown.is_empty());
         }
     }
+    // The disk takes the record after all: what was not done is still in it, so that the
+    // system can say so and take it out.
+    let mut machine = Machine::new();
+    machine.change(|record| record.ask_once(Some(Once::Safe)));
+    machine.failing_writes = 1;
+    assert_eq!(machine.start(), "0.7.0: ");
+    assert_eq!(machine.record().once(), Some(Once::Safe));
+
     // With a new version that waits neither of the two is done, and it goes on waiting.
     let mut machine = Machine::with_update();
     machine.change(|record| record.ask_once(Some(Once::Check)));

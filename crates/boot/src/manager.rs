@@ -26,7 +26,7 @@ use crate::entry::{self, EntryError, LoadOption, Variables};
 use crate::next::NextStart;
 use crate::options::Options;
 use crate::origin::HardDrive;
-use crate::record::{AskWhy, Choice, Next, RECORD_BYTES, Record, RecordError, Start};
+use crate::record::{AskWhy, Choice, Next, Once, RECORD_BYTES, Record, RecordError, Start};
 use crate::volume::{self, BOOT_MANAGER};
 
 /// What the entry in the firmware is called.
@@ -201,6 +201,8 @@ pub struct Manager {
     notice: Option<Notice>,
     /// An update that was left out because nobody could have known that it was tried.
     waiting: Option<String>,
+    /// What was asked for this start only and is not done for the same reason.
+    not_done: Option<Once>,
 }
 
 impl Manager {
@@ -237,6 +239,7 @@ impl Manager {
             is_key_pressed: false,
             notice: None,
             waiting: None,
+            not_done: None,
         };
         manager.make_entry(computer);
         manager.is_key_pressed = computer.is_key_pressed();
@@ -337,6 +340,11 @@ impl Manager {
                 record.try_version(update);
                 options.refused = options.refused.filter(|refused| !refused.eq_ignore_ascii_case(update));
             }
+            if self.not_done.is_some() {
+                // If the disk takes the record after all, the system finds it there and says
+                // that it was not done.
+                record.ask_once(self.not_done);
+            }
             if !self.write(computer, &record) {
                 if is_new {
                     // Nobody would know at the next start that it was tried, and if it
@@ -352,6 +360,7 @@ impl Manager {
                     let asked = NextStart::from_once(once);
                     computer.say(format_args!("This start is not {asked}, as it was asked for: every one after it would be the same"));
                     self.record.ask_once(None);
+                    self.not_done = Some(once);
                     continue;
                 }
             }
