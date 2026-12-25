@@ -8258,13 +8258,14 @@ Run along the way, on the parts, and not again on the merged source:
 * **Two hundred sticks in and out**, a hundred of them pulled out 60 to 950 ms
   after they were plugged in: not a page and not a byte of the kernel's memory
   was missing afterwards, with one processor and with four.
-* **The disks in the File Explorer**: after the review their ten scenarios and
-  21 older ones about sticks, volumes and the File Explorer with four
-  processors, and 18 with one: all passed. Before it the first eight, with all
-  the older ones about volumes, sticks, repairs, the File Explorer and Notepad:
-  two failed, one for a fault that was found that way, the other for an
-  expected 0 % that is gone; both pass. With the system on DuffFS 17 of 18:
-  `p5-bin-full` fills more than that image has free, which is known since 2.16.
+* **The disks in the File Explorer**: after the review their ten scenarios with
+  one processor and with four, and with them 18 and 21 older ones about sticks,
+  volumes, the File Explorer and Notepad; ten of all these also on DuffFS: all
+  passed. Before it the first eight, with all the older ones about volumes,
+  sticks, repairs, the File Explorer and Notepad: two failed, one for a fault
+  that was found that way, the other for an expected 0 % that is gone; both
+  pass. With the system on DuffFS it was 17 of 18: `p5-bin-full` fills more
+  than that image has free, which is known since 2.16.
 * **A power cut at every point of what the second disk was told**, with two
   volumes open: each was in order after its check.
 * **Users and administrators**: the 28 scenarios about them and the panel with
