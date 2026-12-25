@@ -973,6 +973,12 @@ one page further, not two.
 | no free piece that is large enough: *Shrink Volume* in the Disk Management of Windows makes one, and the program for partitions of a Linux does | no | yes |
 | less than 512 MB in all | no | no |
 
+**A disk that is open need not be closed before.** What is on a stick is opened
+when it is plugged in. So with the plan the program has the volumes closed that
+lie where it would write, and leaves the stick as it is; whoever goes back can
+open them again. If another program has a file open there, the plan says that
+the disk is in use, and nothing is done.
+
 Windows must not be asleep while DuffOS is installed beside it. With its fast
 start it is, after every *Shut down*: start it once more and choose *Restart*
 there. It keeps the local time in the clock of the computer, and where the
@@ -1353,7 +1359,7 @@ top of a disk as well.
 * ***Safely remove* closes every volume of that disk.** The stick is gone from
   the list then, whether it is still plugged in or not; to have it back, pull
   it out and plug it in again. If a program is still at work with something on
-  it, a message says so, and it stays open.
+  it, or if it is being checked, a message says so, and it stays open.
 * **A stick can be pulled out at any moment.** Whoever is copying to it is told
   that the device is no longer connected, and a notice says so if something may
   be missing. What was written in the last seconds may not be on it. When it
@@ -1445,7 +1451,9 @@ another: a line from the Command Prompt into Notepad, a path from Notepad
 onto the command line, a file name into the search box. Files that were copied
 are copied where they are pasted, and files that were cut are moved there, on
 the same disk or on another one. Ctrl+Shift+V moves what was copied on another
-disk.
+disk. In the File Explorer, Escape breaks off a copy that takes too long: what
+was done until then stays, and nothing is left of the file or folder that was
+on its way.
 
 **Dragging.** Files and folders are carried from one window to another
 with the mouse: out of the list of a File Explorer and off the desktop,
@@ -2263,7 +2271,8 @@ Nothing lies over what there is to decide about.
   or later. As long as something is missing the Installer refuses it and names
   all that is; nothing is fetched by itself.
 * On a computer with [users](#users) the system asks for an administrator when
-  *Install* is pressed.
+  *Install* is pressed, once for the program and for a maker who is to be
+  trusted.
 * A program that is installed already is replaced after a question ("Replace
   Clock 2.0.0 with version 2.1.0?"). One that was signed is replaced only by a
   package of the same maker; for that of somebody else it has to be uninstalled
@@ -2815,8 +2824,8 @@ and restarts nothing.
 
 The settings of the computer are there wherever its firmware offers them. With
 [users](#users) it takes an administrator to say what the next start does,
-because it concerns everybody who uses the computer; a plain restart is
-everybody's.
+because it concerns everybody who uses the computer: the page has one asked,
+and at the prompt `admin` does. A plain restart is everybody's.
 
 **Nothing is done that cannot be taken out again.** Whoever starts the computer
 takes the wish out before he does it. If the disk does not let him, every start
@@ -4041,7 +4050,10 @@ responding.
   again when that one is gone and nobody uses it any more; so a program reaches
   only those that were there when it last asked which there are. This is what
   *Install DuffOS* writes with (`duffos_sdk::disk`), and later a program that
-  puts a system right. On a computer with users it takes an administrator.
+  puts a system right. On a computer with users it takes an administrator. A
+  volume that is in the way can be closed and its disk left where it is
+  (`volumes::close`): a stick that is ejected is stopped, and is gone until it
+  is plugged in again, which would open the volume once more.
 * **Volumes** (`duffos_sdk::volumes`). Any program may list, open, check and
   close those beside the one of the system, for whoever has started it may; the
   files on them are open to every program like the files of the user, and
@@ -7180,7 +7192,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 56 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 646 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 650 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -7367,9 +7379,9 @@ In short:
   that are asked what they can do, that get their pages in each of their
   languages, that have no paper, no time or no sense, and one that wants to be
   spoken to in secret; and a program that drives a USB device. A hundred and
-  eighteen more came with the second part of the fifth wave: volumes with FAT32
-  and DuffFS beside that of the system, opened, checked, repaired, moved to and
-  from, damaged, dead, and in the middle of a power cut; sticks that are
+  twenty-two more came with the second part of the fifth wave: volumes with
+  FAT32 and DuffFS beside that of the system, opened, checked, repaired, moved
+  to and from, damaged, dead, and in the middle of a power cut; sticks that are
   plugged in and pulled out while something is copied, two hundred times in a
   row, behind a hub, at the shutdown, and by somebody who wants nothing opened;
   the same disks as cards in the File Explorer, dragged to, closed, checked,
@@ -7388,12 +7400,12 @@ In short:
   disk whose registry the firmware cannot read; programs that have their code
   in memory once and end in every way, and the library that encrypts, also
   gone, older and replaced while somebody has it; and DuffFS without memory in
-  the middle of its changes. Five hundred and forty of all run with a test
-  build that opens the two windows of the old start, so that they test what
-  they tested. Several machines run at once, each in a folder of its own, and
-  each can have several processors (`--smp 4`). How long all of them take is in
-  [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at hand
-  does not have is skipped, and the reason is printed.
+  the middle of its changes. Five hundred and forty-three of all run with a
+  test build that opens the two windows of the old start, so that they test
+  what they tested. Several machines run at once, each in a folder of its own,
+  and each can have several processors (`--smp 4`). How long all of them take
+  is in [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at
+  hand does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
   with its own partition table, ISO 9660 and FAT code and compares what it
   finds with what was put in (the files of `rootfs/`, every program as it
@@ -7661,16 +7673,15 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   or into the panel that chooses a file. Of the programs that can be
   installed, none takes a drop yet. All of it was run with the mouse in
   QEMU only; see [TESTING.md](TESTING.md).
-* **File Explorer**: a long copy cannot be stopped from the window; it stops
-  only when the window has to close (at shutdown, for example), and what was
-  copied so far is removed again. Searching looks at the folder that is shown,
-  not at the ones inside it. A file of a kind no program is set for gets the
-  list of the programs to choose from. There are no small pictures of the files
-  in place of their icons. A disk can be opened, closed, checked and, with
-  DuffFS, repaired there, and neither formatted nor given another name; one
-  that is encrypted cannot be opened. That of the system is not checked while
-  it runs. While what a large disk contains is counted for its properties, the
-  window does nothing else; Escape ends that.
+* **File Explorer**: a long copy does not say how far it is, and its window
+  does nothing else until it is over; Escape stops it, and so does closing the
+  window. The same goes for counting what a large disk contains, for its
+  properties. Searching looks at the folder that is shown, not at the ones
+  inside it. A file of a kind no program is set for gets the list of the
+  programs to choose from. There are no small pictures of the files in place of
+  their icons. A disk can be opened, closed, checked and, with DuffFS, repaired
+  there, and neither formatted nor given another name; one that is encrypted
+  cannot be opened. That of the system is not checked while it runs.
 * **Calculator**: no units and no currencies. A result has 34 digits at most,
   in groups only in the mode *Programmer*.
 * **Player**: WAV, FLAC, MP3 and Ogg Vorbis, with 4,000 to 384,000 frames a

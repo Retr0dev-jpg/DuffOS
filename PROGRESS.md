@@ -8009,14 +8009,14 @@ where there is no boot manager.
 for which there is no use yet are the same: `backup`, `bluetooth`, `catalogue`,
 which only the build tool uses, and `crypt`.
 
-**Scenarios**: 646, of which 118 are new: 21 for volumes, 14 for sticks and
-eight for the disks in the File Explorer, eleven for users, six for signed
+**Scenarios**: 650, of which 122 are new: 21 for volumes, 14 for sticks and ten
+for the disks in the File Explorer, eleven for users, seven for signed
 packages, two for what a package needs and nine for updates, twelve for what
 the next start does, eleven for Secure Boot, five for printers and six for
 sound on a cable, seven for the settings of a start, three for shared code, two
-for the library, and one for DuffFS without memory. 41 older ones were changed,
-most of them because Settings has three pages more or because the Installer
-says another sentence.
+for the library, one for DuffFS without memory, and one for DuffOS on a stick
+that the system had opened. 41 older ones were changed, most of them because
+Settings has three pages more or because the Installer says another sentence.
 
 ## Decisions that depart from the plan (phase 7, wave 5, second part)
 
@@ -8179,6 +8179,14 @@ Of the new code, found by its review or by the runs:
   next one**: its card moves up to where the first one was.
 * **"The disk STICK was taken out." went on standing there** when the stick was
   back and had its card again.
+* **A copy had no end when the stick was pulled out between two files.** A disk
+  that is gone says nothing about any name, that counted as a name that is
+  taken, and so the search for a free one went on for ever. It can fail now,
+  and a test pulls the stick out before every single call.
+* **A stick with two volumes could not be taken out by the card of the closed
+  one**: that volume was gone with the stick as soon as the other was closed,
+  and the window said so as if something had failed. And a check that was begun
+  at the prompt was seen in no window that was open before.
 * **A wish that was in the boot record already was not written again**, so
   whoever asked once more on a disk that takes no writes was told that it was
   done. And an old wish that could not be taken out stayed beside a new one for
@@ -8207,6 +8215,13 @@ Found when the lines were put together:
   and says which version it is about.
 * **One English sentence had two Italian ones**, "{name} was removed.", for a
   printer and for a user; of a user it is "{name} is no user any more." now.
+* **Nobody could install DuffOS on a stick that was plugged in while the system
+  runs**: what is on it is opened by itself since that line, and what an open
+  volume has is written to by nobody. To eject it is no way out, for the stick
+  is stopped then. The program closes the volumes itself now, and leaves the
+  stick as it is.
+* **The panel in which a maker gets a name stood behind the question of the
+  system**, as if it had not been answered.
 * **Lists that name everything were too short again**: the pages of Settings,
   the rules for the locks, the programs in the scenarios of the others.
 
@@ -8222,7 +8237,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES6@ |
 | `cargo xtask words` | @WORDS6@ |
 
-The whole suite of 646 scenarios:
+The whole suite of 650 scenarios:
 
 | Processors in each machine | How it went |
 |---|---|
@@ -8308,9 +8323,10 @@ will be at the end of the phase.
   before is older than 0.7.0, which none of today's can help.
 * **Nothing formats a stick**, exFAT is not read, and a volume of FAT32 that is
   damaged is not repaired (2.10, 2.19). An encrypted volume is shown as
-  *Locked*, and nobody can type its password yet. What a large disk contains is
-  counted by the window that shows its properties, which does nothing else
-  meanwhile. *Extract all...* in Archive wants a path typed, also for a stick.
+  *Locked*, and nobody can type its password yet. A window that copies much, or
+  counts what a large disk contains, does nothing else meanwhile, and says only
+  that it does so; Escape ends it. *Extract all...* in Archive wants a path
+  typed, also for a stick.
   A card reader has to be plugged in again when a card was put in. A stick with
   its lock on is opened like any other, and says so only when something is
   saved.

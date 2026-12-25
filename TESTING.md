@@ -201,7 +201,7 @@ a normal build:
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk will; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (540 of the 646); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (543 of the 650); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -324,7 +324,7 @@ with the number of the area behind the letter:
 | `i3-next`, `-2`, `-3` | what the next start does, on a disk with the boot manager. Each word of `reboot`, and those that cannot be done, which restart nothing; the power goes in the start in safe mode, and the one after it is like any other; a wish made on the page *Start* and kept over a shutdown. Then a disk that refuses the boot record once, just when the wish is to be taken out: it is not done, a notice says so, and the system takes it out. And one that refuses it always: no wish is done, none is taken, the page keeps its mark, and the settings of the computer can be asked for all the same |
 | `i3-next-image`, `i3-next-stuck`, `i3-next-damaged`, `i3-next-live` | the same without the boot manager, where the kernel finds the wish in `\DUFFOS\NEXT.TXT`: safe mode and the choices, no version before, and a restart that is called off, which takes the wish back; a file the firmware cannot write to, so that nothing of it is done; one with a wrong checksum, which the system puts in order; and the live medium, which offers the settings of the computer alone, in Italian |
 | `i3-next-firmware`, `i3-next-trial` | the settings of the computer, asked for in place of another wish and shown once; and a wish beside a new version that waits for its first start: safe mode goes first, the version is tried after that, and then the one before it is on the page with its number and is started once |
-| `i3-next-page`, `i3-next-page-it-640x480`, `i3-next-standard` | the page *Start* of Settings with the mouse; with the keys, in Italian and dark, on the smallest screen and in safe mode, where no text may be cut off; and a standard user, who cannot say what the next start does, at the prompt or on the page, and can restart the computer |
+| `i3-next-page`, `i3-next-page-it-640x480`, `i3-next-standard` | the page *Start* of Settings with the mouse; with the keys, in Italian and dark, on the smallest screen and in safe mode, where no text may be cut off; and a standard user, who is refused at the prompt and for whom the page has an administrator asked: left, it changes nothing, and with the password the start is asked for. A plain restart is his |
 | `i4-update`, `i4-update-duff` | a new version of the system in one file on the volume: `update.app` checks who has made it, writes it beside the version that runs, and the next start tries it, with its own kernel, boot manager and programs; it is confirmed, and the version before stays for going back, on DuffFS only if that one can read it. Taken once more it is what runs already |
 | `i4-update-wrong`, `i4-update-ordinary`, `i4-update-image` | updates that are not taken: a wrong signature, somebody who does not make DuffOS, any at all in an ordinary build, as long as DuffOS has no keys, and on a system that runs from an image. Each is refused in words, English and Italian, and nothing is written |
 | `i4-update-two` | two programs take an update at the same time: the second is told that somebody is at work, and the first goes on as if nothing had been |
@@ -336,6 +336,7 @@ with the number of the area behind the letter:
 | `i2-install-repair`, `-2` | a DuffOS beside Windows whose kernel is gone: the medium puts it in order, and says before that files and settings stay |
 | `i2-install-cancel`, `i2-install-regret` | somebody changes his mind: while files are copied, where the installation waits as long as it asks; when he closes the window; and in the moment after he has agreed to erase the wrong disk, before the first write. The disk is what it was, byte for byte |
 | `i2-install-busy`, `i2-install-unplugged` | another program has the sectors that are wanted, which the page with the plan says; two quick clicks on "Next", which go one page further and not two; and a USB disk that is pulled out while it is installed on, after which the list is empty and shows by itself a disk that comes |
+| `i2-install-stick` | sticks that were plugged in while the system runs, which has opened what is on them by then: with the plan the volumes are closed and the stick stays; whoever goes back has lost nothing and opens them again; and DuffOS is installed on one that had two |
 | `i2-install-cut`, `-2` to `-4`; `i2-install-cut-erased`, `-2`, `-3` | the power fails beside Windows: while files are copied, and once more while the boot files are written; the third try goes to its end, and Windows has lost nothing. And while a disk is erased: the computer does not start from it, and the medium installs it again |
 | `i2-install-refused` | what is left alone, each with its sentence: the stick the computer was started from, a dynamic disk, BitLocker, a damaged partition table, no room beside Windows, a disk that is too small |
 | `i2-install-it-640x480`, `-2` | every page in Italian, dark, on the smallest screen, with the keyboard; what was installed begins in Italian. The pictures are to be looked at |
@@ -443,6 +444,7 @@ with the number of the area behind the letter:
 | `s2-disks`, `s2-disks-check` | *Computer* in the File Explorer, with six disks: a card for each, with its bar or with the reason why it is not open; the keys, the menu, the properties, a click that opens one, the way back, and the picture that closes one, with its hint and a double click on it; dark, too. A check of a damaged DuffFS volume with its bar, what it has found and the repair; and one of a slow disk, whose panel is hidden: the card says how far it is, and the findings come by themselves. All of that with the keys |
 | `s2-disks-move`, `s2-disks-desktop` | files from disk to disk: dragged, where they are copied, and moved with Shift; within one disk; pasted, and moved with Ctrl+Shift+V; let go on the card of a disk; deleted on the stick and let go on the Recycle Bin, with the question. The same between a stick and the desktop. The build machine looks at both disks afterwards |
 | `s2-disks-picker`, `s2-disks-gone` | the panels for opening and saving a file: up to the disks, one that cannot be opened, one that takes its time, one that is gone the next time. A stick that is pulled out while the File Explorer, Notepad, Pictures, Archive and Peek show something of it, and that comes back; and a shortcut to it, which is not taken for a broken one |
+| `s2-disks-two`, `s2-disks-break` | a stick with two volumes, and two programs that have to do with it: *Safely remove* closes all of it, also from the card of a volume that is closed; a check that was begun at the prompt shows at the card and in a folder of that stick, which cannot be taken out meanwhile. And what is broken off: Escape ends a copy, of which nothing is left; and a stick that is gone behind the question for a name is what the answer says, and not that the name is taken |
 | `s2-disks-it`, `s2-disks-it-640x480` | the disks in Italian, light and dark: every kind of card, the menu, the questions, what was found, the hint; and on the smallest screen, with the keys and the wheel. The pictures are to be looked at: no text may be cut off |
 | `m9-usb-refused-request` | a device that says it is a mouse and refuses the request that every mouse must take (the request stalls); a USB disk plugged in while the system runs, which holds the same system: what is on it is opened as `DUFFOS 2`, and the files of the one that runs stay where they are |
 | `m9-usb-disk-read-error`, `-write-error`, `-timeout`, `-removed` | a USB disk with sectors that cannot be read or written; one that stops answering, and works again after the driver has reset it; one that is pulled out while it holds the root file system |
@@ -514,6 +516,7 @@ with the number of the area behind the letter:
 | `p4-install-cut`, `-2` | the machine is switched off while the Installer copies a file of 8 MiB; the next start undoes the installation with a line in the log, nothing of it is left, and the program installs afterwards |
 | `s5-signed`, `s5-signed-trust`, `s5-signed-wrong` | packages that somebody has signed: the Installer says who, and from then on only the same maker replaces the program. "Trust this maker from now on", with a name of the user's choice that cannot be one of the system's. Signatures that are wrong, one of two, one made for something else, and files in `/System/Keys` that say what they may not |
 | `s5-signed-ordinary` | an ordinary build knows nobody, the maker of the tests neither |
+| `s5-signed-users` | Bruno, who is no administrator, trusts a maker with the program he installs: the system asks once for both, and says so. Left, it has changed nothing; allowed, the next package of that maker is known, and the log says who has installed it |
 | `s5-signed-it`, `s5-signed-640x480` | the four faces of the Installer in Italian, light and dark, and on the smallest screen with the longest name a maker can have |
 | `i4-needs`, `i4-needs-it-640x480` | a program that needs another one, or a later system: refused as long as that is missing or too old; the other one replaced by an older version, or taken off in Settings and with `uninstall`, where whoever does it is told who needs it, and a script needs `-f` |
 | `p5-empty-start` | the start of a released system: no window, and the lines of the log that say so; a Command Prompt from the Menu by keys takes a command; Notepad by a double click on its icon; shutdown from the Menu with a program running, and, after a second start, with none |
@@ -1070,8 +1073,8 @@ processor and with four. What the 311 of the first part of the third wave did
 is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
-of the second, and the 76 of the first and the 118 of the second part of the
-fifth, with which there are 646, are there too.
+of the second, and the 76 of the first and the 122 of the second part of the
+fifth, with which there are 650, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -2995,7 +2998,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 502 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its 506 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are
