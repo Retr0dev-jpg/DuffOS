@@ -7832,7 +7832,7 @@ what the reviews found is below.
   last one the computer is used without accounts again.
 * **An administrator is asked where something belongs to everybody**: by
   Settings, the Installer, *Install DuffOS*, the File Explorer, the Registry
-  Editor, and by the command `admin` at the prompt. The panel is the system's;
+  Editor, `update.app`, and by the command `admin` at the prompt. The panel is the system's;
   it says who wants it and what it is for, and how long a yes holds, which is
   until that program ends. A change to the users is the exception while
   somebody is signed in who is no administrator: that is allowed one by one.
@@ -7907,7 +7907,7 @@ what the reviews found is below.
   between 85 and 97 % of each. A second Notepad takes 48 KiB for itself where
   the first took 472. Each run still has places of its own that nobody can
   guess, because no address stands in those pages. A program that is told
-  secrets can have everything for itself (`share: "no"`); none does yet.
+  secrets can have everything for itself (`share: "no"`).
 * **Programs can open a library**, by a system call and with a table of
   functions that is promised for good as the calls are. The first one is what
   encrypts, `/System/Libraries/tls.dlib`: `curl`, Print and `knock.app` had 790
@@ -7919,6 +7919,7 @@ what the reviews found is below.
 * **DuffFS asks for the memory a volume decides about as well.** A change
   without it has not happened, and the volume is in order; a volume without the
   memory for its mount is not mounted, and is not taken for damaged.
+
 **What a start has to know** (2.23): the size of the screen, the number of
 processors, the language and the layout are kept in `\DUFFOS\SETTINGS.TXT` on
 the partition the computer starts from, one sector with a sum. Up to now the
@@ -7930,7 +7931,7 @@ word; the start compares the two and writes the file if they differ.
 fat32:STICK usb later`, `usb-plug target`), a loop (`repeat`), signed packages
 and updates (`option signed-package`, `update-file`), packages that need
 others, signatures for the firmware (`option signature`), settings for the
-start (`option start-settings`), and in its USB lab printers of six tempers and
+start (`option start-settings`), and in its USB lab printers of seven kinds and
 headsets whose clocks are not that of the computer; it listens to what a
 headset has played. **Test builds** have the commands `crash volumes`, `crash
 free`, `crash disks exchanged` and `crash usb memory`; `faults.app` has five
@@ -8096,7 +8097,7 @@ Of the new code, found by its review or by the runs:
   other, stopped the USB task for most of a minute**; and one that had not
   taken its volume once stayed as quiet as it was until it was pulled out.
 * **The keeper of the memory counted pages that would not come back.** Of two
-  PDF Viewers it ended one, which brought 3.8 MiB where the log promised 7.9,
+  PDF Viewers it ended one, which brought 3.7 MiB where the log promised 7.9,
   and then the next program. It counts now what comes back.
 * **A connection could be used by two threads at once** without the compiler
   saying anything, and the library is told one thing at a time. No program did

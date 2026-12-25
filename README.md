@@ -827,7 +827,9 @@ wrong.
    cargo xtask sign DuffOS-<version>.dsu --key <folder>/duffos-main.key
    ```
 
-   It asks for the passphrase and says whose signatures are in the file now.
+   It asks for the passphrase and says as whom it has signed: "as DuffOS". If it
+   says that the key is none of those in the source, it is not one that a DuffOS
+   believes.
 3. Take the update on a computer or a virtual machine with the version before,
    and see that it comes up.
 4. Publish the signed file, and a `SHA256SUMS.txt` that was made after it was
@@ -1304,7 +1306,7 @@ of the disk of the system while something is open.
 
 | To | Do this |
 |----|---------|
-| see what there is | `disks` at the prompt: the volumes with their names, sizes and folders; with `-a` also what is for a system only or in a format DuffOS does not read |
+| see what there is | `disks` at the prompt: the volumes with their names, formats, sizes and folders; with `-a` also what is for a system only, what is empty and what DuffOS does not know |
 | open one | `disks -o STICK` |
 | take a stick out | `eject STICK`, and wait for "STICK can be taken out now." |
 | see whether one is damaged | `check STICK`. `check --repair STICK` repairs one that has DuffFS; what cannot be saved is lost, so it does nothing without the word, and with users it takes an administrator |
@@ -1975,12 +1977,12 @@ wrapped again at the new width.
 Everything takes effect at once and is kept for the next start, in the
 registry, with two exceptions. The number of processors holds from the next
 start on. The size of the screen can only be set while the computer starts: the
-page says what the size will be and offers **Restart now**. With *Automatic*, DuffOS takes the size the screen names as its
-own, if the firmware passes that on and it is not above 1920x1200;
-without that knowledge, the largest size offered up to 1280x800. A size
-that was chosen and is not offered (the disk was moved to another
-computer, say) is passed over with a line in the log, and the page says
-so.
+page says what the size will be and offers **Restart now**. With *Automatic*,
+DuffOS takes the size the screen names as its own, if the firmware passes that
+on and it is not above 1920x1200; without that knowledge, the largest size
+offered up to 1280x800. A size that was chosen and is not offered (the disk was
+moved to another computer, say) is passed over with a line in the log, and the
+page says so.
 
 With the keyboard: Up and Down choose the page, Tab goes to what is on
 it, Space or Enter flips a switch or takes a size, Left and Right change
@@ -1997,11 +1999,11 @@ in safe mode; the page *Network* says that the network was not started.
 On a computer with [users](#users) the pages that are a matter of taste
 (*Desktop*, *Taskbar*, *Keyboard*, *Appearance*, *Language*, *Notifications*,
 *Sound*, and the per cent of the battery) change only what the one who is
-signed in sees and hears. The others change the computer for everybody, and the
-system asks for an administrator the first time that somebody changes something
-on them; his yes holds until Settings is closed. *Cancel* leaves everything as
-it was. A change to the users is asked about every time if whoever is signed in
-is no administrator.
+signed in sees and hears. The others change the computer for everybody, and but
+for the brightness of the screen the system asks for an administrator the first
+time that somebody changes something on them; his yes holds until Settings is
+closed. *Cancel* leaves everything as it was. A change to the users is asked
+about every time if whoever is signed in is no administrator.
 
 DuffOS knows no rules for summer time. With a zone from the list, whoever
 lives where the clocks are changed takes the next one for the summer; the
@@ -2021,11 +2023,12 @@ with how much was sent and received since the start. Below that the list, read
 again every second: the open windows first, then the programs that run without
 a window (the Desktop, which draws the icons, is always one of them), then the
 tasks of the system itself (kernel, idle, desktop, usb, network, sound, power,
-memory, and disks once a stick or another disk was opened), each with its state, the memory it has (a program) and its share of the
-computer over the last second. A program has one row, however many windows and
-threads it has, and the row counts what all of its threads do. With several
-processors all of them together are 100 %: a program that keeps one of four busy
-has 25 %, and *idle* is what all of them had nothing to do for.
+memory, and disks once a stick or another disk was opened), each with its
+state, the memory it has (a program) and its share of the computer over the
+last second. A program has one row, however many windows and threads it has,
+and the row counts what all of its threads do. With several processors all of
+them together are 100 %: a program that keeps one of four busy has 25 %, and
+*idle* is what all of them had nothing to do for.
 
 | To | Do this |
 |----|---------|
@@ -2202,21 +2205,20 @@ Nothing lies over what there is to decide about.
 * A program that is installed already is replaced after a question ("Replace
   Clock 2.0.0 with version 2.1.0?"). One that was signed is replaced only by a
   package of the same maker; for that of somebody else it has to be uninstalled
-  first. What the
-  program kept for itself stays, and so does the desktop: that question
-  has no box, no icon is added, and the one that is there starts the
+  first. What the program kept for itself stays, and so does the desktop: that
+  question has no box, no icon is added, and the one that is there starts the
   newer version.
 * If the computer goes off in the middle, the next start undoes what was
   begun, with a line in the log: the program is there whole, or nothing
   of it is.
 * **A signature says who, and not that a program is good.** An installed
   program can do what any program outside `/System/Apps` can: read every file
-  but one (the seed of the random numbers), and change everything outside
-  `/System` and `/Apps`; on a computer with [users](#users), what whoever has
-  started it can. **There is no key of DuffOS yet**, so no package today is one
-  of the project (see [Keys of whoever publishes
-  DuffOS](#keys-of-whoever-publishes-duffos)). The two in `/samples` are signed
-  by nobody.
+  but those of the registry, the list of the users and the seed of the random
+  numbers, and change everything outside `/System` and `/Apps`; on a computer
+  with [users](#users), what whoever has started it can. **There is no key of
+  DuffOS yet**, so no package today is one of the project (see [Keys of whoever
+  publishes DuffOS](#keys-of-whoever-publishes-duffos)). The two in `/samples`
+  are signed by nobody.
 
 ![Clock 2.1.0, installed from its package and started from the Menu: the page Clock, and its icon on the desktop](docs/clock.png)
 
@@ -2331,9 +2333,9 @@ allowed it. The program does not say so beforehand: it tries, and if that is
 what is missing, the system puts a panel over everything. It says who wants to
 do what, "Settings wants to change this computer. Change the size of the
 screen", and how long the answer holds. An administrator who is signed in gives
-his own password (or says *Yes*, if he has none); for somebody else, an
-administrator is chosen there and types his. *Cancel* changes nothing, and the
-program goes on where it was.
+his own password (or only presses *Allow*, if he has none); for somebody else,
+an administrator is chosen there and types his. *Cancel* changes nothing, and
+the program goes on where it was.
 
 | Who asks | When |
 |---|---|
@@ -2343,6 +2345,7 @@ program goes on where it was.
 | the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened |
 | the Registry Editor | when a key of everybody's is changed |
 | the Command Prompt | only if one asks for it, with the command `admin` |
+| `update.app` | when it takes a new version of the system |
 
 * **The yes is for this one program, until it ends.** It is not asked again,
   and no time runs out: whoever allows something should see that the window is
@@ -2364,7 +2367,7 @@ program goes on where it was.
 | | |
 |---|---|
 | each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, and the per cent beside the battery. What a user has not set is as the computer has it |
-| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, the printers; the programs that are installed; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*; the users themselves. A user can change his own name, picture and password without one |
+| everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, what the power button and the lid do, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*; the users themselves. A user can change his own name, picture and password without one |
 
 Everybody can switch the computer off and choose the brightness of the screen.
 A program that is not of the system can read and change the files of the user
@@ -3714,8 +3717,8 @@ responding.
   take of the computer. Whoever shares pages can measure which of them the
   other one has just used, so a program that is told secrets, such as a
   password, puts `share: "no"` into its description and has everything for
-  itself. None has that line yet. A second start is not faster than the first:
-  the file is read, summed up and compared, which costs about a millisecond.
+  itself. A second start is not faster than the first: the file is read, summed
+  up and compared, which costs about a millisecond.
 * **Libraries.** The programs carry some things several times, and it was
   measured how much that is: the font is 44 KiB, the icons 28, all of the
   drawing 92. That is too little for a library each, and the shared pages save
@@ -4787,13 +4790,14 @@ in files of their own). In order, each step with its own log line:
     put into their place if another one ran last; whether the variables of the
     firmware may be used; the registry, with the number of branches and values
     it found in `/System/Registry` (a settings file of 0.3 is taken over into
-    it, and what a change that was cut short left behind is cleared); then an
-    installation that was cut off is undone, if its journal is there; then
+    it, and what a change that was cut short left behind is cleared); then
     whether the settings that the start has gone by are those of the registry,
-    with a line that has all four of them. (On a computer whose processor and
-    firmware have no generator of random numbers, the seed of the last run is
-    read before the registry, and another one put in its place.) No other
-    volume is opened, and no line speaks of any.
+    with a line that has all four of them; then an installation that was cut
+    off is undone, if its journal is there; on a computer with users that waits
+    until somebody signs in. (On a computer whose processor and firmware have
+    no generator of random numbers, the seed of the last run is read before the
+    registry, and another one put in its place.) No other volume is opened, and
+    no line speaks of any.
 13. **Network**: every adapter there is a driver for, with its address on
     the cable; the one that is used started, with the way it interrupts; the
     stack and its task, with the name of the computer and where the address
@@ -7588,9 +7592,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   DuffOS can check a volume and repair one with DuffFS, and cannot make one;
   the build machine can (`cargo xtask volume`). A stick with FAT32 that is
   damaged can only be read. The File Explorer shows no list of the volumes yet.
-  A volume of it cannot be made larger or smaller. Time stamps are what the
-  clock showed, in local time (see **Time** below). A power cut can lose what
-  was changed in the last seconds, on either file system (see "What a power cut
+  No volume can be made larger or smaller. Time stamps are what the clock
+  showed, in local time (see **Time** below). A power cut can lose what was
+  changed in the last seconds, on either file system (see "What a power cut
   costs" under [Drivers and services](#drivers-and-services)), except for what
   was saved in Notepad, set in the registry, or asked for with `sync`; the
   volume itself stays consistent and is checked at the next boot. That is as

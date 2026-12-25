@@ -91,6 +91,7 @@ ImageMagick and so on) pass over the ones the computer does not have. For
 the answers of ACPICA nobody needs it: they are in the repository, and
 `cargo xtask acpi-tables` makes the tables and the answers anew when a table
 or a question has changed (with `--check` it only says what would differ).
+
 **The keys of the tests are everybody's.** `tests/keys` has the secret key of a
 maker of packages and updates, `test-maker.key`, and `tests/secure-boot` two
 pairs of a key and a certificate for the firmware, `test` and `another`. They
@@ -2561,6 +2562,7 @@ seen)
       an installation, and Windows beside it.
 - [ ] An image that nobody has signed: refused by the firmware, before anything
       of DuffOS runs.
+
 Installing on a disk of the computer (**with a disk that may be lost.** Nothing
 of it was ever done on a real one; what the program does and what it leaves
 alone is in the README under "Installing DuffOS". In this order, because the
