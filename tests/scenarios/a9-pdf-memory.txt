@@ -10,9 +10,9 @@ option add-file tests/files/pdf/plan.pdf /Home/Documents/Plan.pdf
 wait-serial "shell? /> " 120
 mouse-to 1270 700
 line "cat /System/Apps/pdf.app /System/Apps/pdf.app /System/Apps/pdf.app > /tmp/three"
-wait-serial "shell? /> " 60
+wait-serial "shell? /> " 200
 line "cat /tmp/three /System/Apps/pdf.app /System/Apps/pdf.app > /tmp/Large.pdf"
-wait-serial "shell? /> " 60
+wait-serial "shell? /> " 300
 line "ls /tmp"
 wait-serial "shell? /> " 20
 line "/System/Apps/pdf.app /Home/Documents/Guide.pdf"

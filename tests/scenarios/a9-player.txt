@@ -164,7 +164,11 @@ sleep 1500
 # What is let go over the window is played in the place of all that.
 key meta_l-right
 mouse-to 300 270
-mouse-drag-to 900 400
+mouse-down
+mouse-to 900 400
+# A program that has much to do takes its time to say that it takes the file.
+wait-serial "desktop| carried over window {n}: use" 10
+mouse-up
 wait-serial "player| let go here: /Home/Music/5-Walk.flac" 10
 wait-serial "player| playing /Home/Music/5-Walk.flac, " 20
 wait-serial "player| file 1 of 1" 10
