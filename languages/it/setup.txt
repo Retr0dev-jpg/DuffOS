@@ -54,6 +54,7 @@
 "There is no DuffOS on this partition." = "Su questa partizione non c'è DuffOS."
 "The DuffOS on this partition is encrypted." = "Il DuffOS su questa partizione è cifrato."
 "The volume of this DuffOS cannot be opened: {error}. Copy your files from it with another system before you install DuffOS again." = "Il volume di questo DuffOS non si può aprire: {error}. Copia i tuoi file con un altro sistema prima di installare di nuovo DuffOS."
+"The volume of this DuffOS cannot be opened: {error}. No other system can read it, so try a later version of DuffOS before you give up the files on it." = "Il volume di questo DuffOS non si può aprire: {error}. Nessun altro sistema lo può leggere: prima di rinunciare ai file che contiene, prova una versione successiva di DuffOS."
 "Files of this DuffOS are missing. Start the computer from the medium you installed it from, and repair it from there." = "A questo DuffOS mancano dei file. Avvia il computer dal supporto da cui lo hai installato e riparalo da lì."
 "The DuffOS on this partition is version {there}, and this one is only {here}. Use a medium with version {there} or a later one." = "Il DuffOS su questa partizione è la versione {there}, e questo è solo la {here}. Usa un supporto con la versione {there} o una successiva."
 "There is no EFI partition that the boot files can go to, and no room for a new one." = "Non c'è una partizione EFI in cui mettere i file di avvio, né spazio per una nuova."
@@ -72,6 +73,7 @@
 "The files of the DuffOS that is there are replaced by those of version {version}." = "I file del DuffOS che c'è vengono sostituiti da quelli della versione {version}."
 "DuffOS {version} gets the files again that start it." = "DuffOS {version} riceve di nuovo i file che lo avviano."
 "Your files, your programs and your settings stay." = "I tuoi file, i tuoi programmi e le tue impostazioni restano."
+"The volume of this DuffOS is damaged, and it is repaired first. Your files, your programs and your settings stay as far as the damage has left them." = "Il volume di questo DuffOS è danneggiato, e per prima cosa viene riparato. I tuoi file, i tuoi programmi e le tue impostazioni restano, per quanto il danno li ha risparmiati."
 "The partition table of the disk is damaged. It is put in order from its second copy." = "La tabella delle partizioni del disco è danneggiata. Viene rimessa a posto dalla sua seconda copia."
 "A new EFI partition of {size} is made for the files that start DuffOS." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS."
 "A new EFI partition of {size} is made for the files that start DuffOS. The one that is there is left alone: {why}." = "Viene creata una nuova partizione EFI di {size} per i file che avviano DuffOS. Quella che c'è non viene toccata: {why}."
@@ -118,6 +120,12 @@
 # --- When it is done -------------------------------------------------------------
 
 "DuffOS is on this disk now." = "Ora DuffOS è su questo disco."
+"The volume of this DuffOS was damaged, and it has been repaired." = "Il volume di questo DuffOS era danneggiato, ed è stato riparato."
+"Something is damaged or gone here: {places}." = "Qui qualcosa è danneggiato o non c'è più: {places}."
+"What has lost its folder is in {folder} now." = "Quello che ha perso la sua cartella ora è in {folder}."
+"This has another name now: {places}." = "Ora con un altro nome: {places}."
+"{paths} and {count} more" = "{paths} e ancora {count}"
+"{count} without a name" = "{count} senza nome"
 "The firmware did not take the entry that starts DuffOS: {why}." = "Il firmware non ha accettato la voce che avvia DuffOS: {why}."
 "The firmware has no entry for DuffOS yet." = "Il firmware non ha ancora una voce per DuffOS."
 "If the computer does not start DuffOS by itself, choose \"Boot from file\" in the setup of the computer: {path}" = "Se il computer non avvia DuffOS da solo, scegli \"Boot from file\" nella configurazione del computer: {path}"

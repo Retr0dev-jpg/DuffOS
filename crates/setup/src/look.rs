@@ -136,21 +136,35 @@ pub struct RootView {
     pub kind: Option<VolumeKind>,
     /// Which version it is: the one the boot record names. It may have run last
     /// or not, see `kept`. A system that was not installed but written to the
-    /// disk as an image does not say so.
+    /// disk as an image does not say so, and neither does one whose folders are
+    /// damaged.
     pub version: Option<String>,
+    /// The version that the boot record names, where the volume does not say it.
+    pub(crate) recorded: Option<String>,
     /// Whether it has the files that start this version, so that they can be
     /// put back without another DuffOS.
     pub boot_files: bool,
     /// The versions whose programs lie where they are kept while another one
     /// runs (`duffos_pack::versions`), and whether their boot files are there.
     kept: Vec<(String, bool)>,
+    /// Whether it is so damaged that not everything here is known. It can be opened, and a
+    /// repair of the volume comes before anything else is done with it.
+    pub is_damaged: bool,
     /// Why the volume cannot be opened.
     pub trouble: Option<FsError>,
 }
 
 impl RootView {
     fn unknown() -> Self {
-        Self { kind: None, version: None, boot_files: false, kept: Vec::new(), trouble: None }
+        Self {
+            kind: None,
+            version: None,
+            recorded: None,
+            boot_files: false,
+            kept: Vec::new(),
+            is_damaged: false,
+            trouble: None,
+        }
     }
 }
 
@@ -527,9 +541,11 @@ fn look_at_root(partition: Partition<&mut dyn BlockDevice>, content: Content, vo
         }
     };
     view.kind = Some(kind);
-    let opened = volumes.open(Box::new(Untouched::new(partition)), kind, false);
-    if let Err(error) = opened.and_then(|mut volume| read_root(&mut *volume, &mut view)) {
-        view.trouble = Some(error);
+    match volumes.open(Box::new(Untouched::new(partition)), kind).map(|mut volume| read_root(&mut *volume, &mut view)) {
+        Ok(Ok(())) => {}
+        // What is wrong with a folder is no reason to give up all that is in the others.
+        Ok(Err(FsError::Corrupt(_))) => view.is_damaged = true,
+        Ok(Err(error)) | Err(error) => view.trouble = Some(error),
     }
     view
 }
@@ -539,8 +555,8 @@ fn read_root(volume: &mut dyn FileSystem, view: &mut RootView) -> Result<(), FsE
         // Nobody can say whose the programs are, so no start puts others in their place.
         Some(None) => return Ok(()),
         Some(Some(version)) => {
+            view.version = Some(version.clone());
             view.boot_files = has_boot_files(volume, &version)?;
-            view.version = Some(version);
         }
         // The power may have gone while they changed places.
         None => {}
@@ -606,6 +622,9 @@ impl DiskView {
                 && let Some((version, boot_files)) = view.kept.iter().find(|(kept, _)| kept.eq_ignore_ascii_case(used))
             {
                 (view.version, view.boot_files) = (Some(version.clone()), *boot_files);
+            }
+            if view.version.is_none() {
+                view.recorded = Some(used.clone());
             }
         }
     }

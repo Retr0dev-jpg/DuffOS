@@ -139,6 +139,12 @@ fn is_in(path: &str, folder: &str) -> bool {
         && matches!(path.as_bytes().get(folder.len()), None | Some(b'/'))
 }
 
+/// Whether a repair compares this with the files of `version` and puts it back if it is
+/// not the same.
+pub(crate) fn belongs_to_version(path: &str, version: &str) -> bool {
+    versions::FOLDERS.iter().any(|folder| is_in(path, &versions::place(folder))) || is_in(path, &path::join(VERSIONS, version))
+}
+
 /// Which files are copied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Which<'a> {

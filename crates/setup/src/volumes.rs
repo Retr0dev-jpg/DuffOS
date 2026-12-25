@@ -44,16 +44,13 @@ pub trait Volumes {
     /// much is written, and how much there is to write.
     fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError>;
 
-    /// Opens a volume. With `mend` it is checked, whether or not it says that it
-    /// needs that: what a power cut has left in disorder is put right first, and
-    /// so is what is damaged, as at a start of the system. Where that cannot be
-    /// done the volume is refused. Without `mend` it is opened as it is.
-    fn open<'a>(
-        &mut self,
-        disk: Box<dyn BlockDevice + 'a>,
-        kind: VolumeKind,
-        mend: bool,
-    ) -> Result<Box<dyn FileSystem + 'a>, FsError>;
+    /// Opens a volume as it is.
+    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind) -> Result<Box<dyn FileSystem + 'a>, FsError>;
+
+    /// Checks a volume, whether or not it says that it needs that, and puts it in order:
+    /// what a power cut has left first, and then what is damaged, as at a start of the
+    /// system. It is an error if that cannot be done.
+    fn mend(&mut self, volume: &mut dyn FileSystem) -> Result<Findings, FsError>;
 }
 
 /// The file systems that this version of the system has for its volume.
@@ -84,24 +81,19 @@ impl Volumes for SystemVolumes {
         }
     }
 
-    fn open<'a>(
-        &mut self,
-        disk: Box<dyn BlockDevice + 'a>,
-        kind: VolumeKind,
-        mend: bool,
-    ) -> Result<Box<dyn FileSystem + 'a>, FsError> {
-        let mut volume: Box<dyn FileSystem + 'a> = match kind {
+    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind) -> Result<Box<dyn FileSystem + 'a>, FsError> {
+        Ok(match kind {
             VolumeKind::Fat32 => Box::new(Fat32::open(disk, self.clock)?.0),
             VolumeKind::Duff => Box::new(Duff::mount(disk, self.clock)?),
-        };
-        if mend {
-            match volume.inspect(Some(&self.report), &mut |_| {})? {
-                Findings::DamagedFat32 { repair: Err(error), .. } => return Err(error),
-                found if found.is_damaged() => return Err(FsError::Corrupt("the volume needs a check")),
-                _ => {}
-            }
+        })
+    }
+
+    fn mend(&mut self, volume: &mut dyn FileSystem) -> Result<Findings, FsError> {
+        match volume.inspect(Some(&self.report), &mut |_| {})? {
+            Findings::DamagedFat32 { repair: Err(error), .. } => Err(error),
+            found if found.is_damaged() => Err(FsError::Corrupt("the volume needs a check")),
+            found => Ok(found),
         }
-        Ok(volume)
     }
 }
 

@@ -96,8 +96,8 @@ pub enum Obstacle {
     NoDuffOs,
     /// The DuffOS that is there is encrypted.
     Encrypted,
-    /// Its volume is damaged.
-    Damaged(FsError),
+    /// Its volume cannot be opened. With the file system, if that is known.
+    Damaged(Option<VolumeKind>, FsError),
     /// It lacks files, and there is no other DuffOS to take them from.
     NeedsMedium,
     /// The version that is there is later than the one that could be put in its
@@ -155,7 +155,12 @@ impl Say for Obstacle {
             Obstacle::NothingToInstall => say!(to, "There is no system to install from."),
             Obstacle::NoDuffOs => say!(to, "There is no DuffOS on this partition."),
             Obstacle::Encrypted => say!(to, "The DuffOS on this partition is encrypted."),
-            Obstacle::Damaged(error) => say!(
+            Obstacle::Damaged(Some(VolumeKind::Duff), error) => say!(
+                to,
+                "The volume of this DuffOS cannot be opened: {error}. No other system can read it, so try a later version of DuffOS before you give up the files on it.",
+                error = error
+            ),
+            Obstacle::Damaged(_, error) => say!(
                 to,
                 "The volume of this DuffOS cannot be opened: {error}. Copy your files from it with another system before you install DuffOS again.",
                 error = error
@@ -549,6 +554,12 @@ impl Plan {
         self.view.can_restore && self.mend.is_some()
     }
 
+    /// Whether the volume is known to be damaged, and is repaired.
+    fn mends_damage(&self) -> bool {
+        self.mend.is_some_and(|mend| mend != Mend::BootOnly)
+            && self.view.roots().any(|(number, _, root)| self.way == Way::Repair(number) && root.is_damaged)
+    }
+
     /// The version that is on the disk afterwards.
     pub fn version(&self) -> &str {
         &self.version
@@ -590,7 +601,11 @@ impl Plan {
                 _ => said!("DuffOS {version} gets the files again that start it.", version = Plain(&self.version)),
             }),
         }
-        if matches!(self.way, Way::Repair(_)) {
+        if self.mends_damage() {
+            words.push(said!(
+                "The volume of this DuffOS is damaged, and it is repaired first. Your files, your programs and your settings stay as far as the damage has left them."
+            ));
+        } else if matches!(self.way, Way::Repair(_)) {
             words.push(said!("Your files, your programs and your settings stay."));
         }
         if self.restores_table() {
@@ -751,7 +766,7 @@ fn repair(
         return Err(Obstacle::Closed(Closed::Overlap));
     }
     if let Some(error) = root.trouble {
-        return Err(Obstacle::Damaged(error));
+        return Err(Obstacle::Damaged(root.kind, error));
     }
     let kind = root.kind.ok_or(Obstacle::Encrypted)?;
     let root_type = volumes.partition_type(kind).ok_or(Obstacle::NoSuchVolume)?;
@@ -845,10 +860,9 @@ fn only_for_this_duffos<'a>(view: &'a DiskView, others: &[DiskView]) -> Option<&
 /// afterwards.
 fn how_to_mend(root: &RootView, load: Option<&Load>) -> Result<(Mend, String), Obstacle> {
     let Some(there) = &root.version else {
-        // It was cut short, or it is one from before there were versions on
-        // the disk.
-        let load = load.ok_or(Obstacle::NeedsMedium)?;
-        return Ok((Mend::Replace, load.version.clone()));
+        // It was cut short, it is one from before there were versions on the disk,
+        // or the volume is damaged.
+        return replace_by(load, root.recorded.as_deref());
     };
     if let Some(load) = load
         && load.version.eq_ignore_ascii_case(there)
@@ -858,9 +872,17 @@ fn how_to_mend(root: &RootView, load: Option<&Load>) -> Result<(Mend, String), O
     if root.boot_files {
         return Ok((Mend::BootOnly, there.clone()));
     }
+    replace_by(load, Some(there))
+}
+
+/// The files of the medium take the place of those that are there. `there`: which version
+/// that is, if anything says so.
+fn replace_by(load: Option<&Load>, there: Option<&str>) -> Result<(Mend, String), Obstacle> {
     let load = load.ok_or(Obstacle::NeedsMedium)?;
-    if compare_versions(&load.version, there).is_lt() {
-        return Err(Obstacle::Later { there: there.clone(), here: load.version.clone() });
+    match there {
+        Some(there) if compare_versions(&load.version, there).is_lt() => {
+            Err(Obstacle::Later { there: there.into(), here: load.version.clone() })
+        }
+        _ => Ok((Mend::Replace, load.version.clone())),
     }
-    Ok((Mend::Replace, load.version.clone()))
 }

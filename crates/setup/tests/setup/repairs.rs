@@ -8,8 +8,8 @@ use duffos_fs::block::{Partition, SECTOR_SIZE};
 use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::gpt::{self, Guid};
-use duffos_fs::{FileSystem, VolumeKind, WriteMode};
-use duffos_setup::{Closed, Division, Kind, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode};
+use duffos_setup::{Closed, Division, Kind, Left, Load, MIB, Obstacle, Plan, Run, Way, Wish, plan};
 
 use super::disk::{Contents, Recorder, Slice};
 use super::looks::{lose_a_file, lose_clusters, renew_sums_at};
@@ -293,7 +293,18 @@ fn a_volume_that_is_damaged_is_put_in_order_as_far_as_that_goes() {
             VolumeKind::Duff => lose_a_node(&mut disk, 5, "/mine.txt"),
         }
         let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap();
-        let after = installed(&disk, &plan, &mut medium, &mut firmware);
+        let mut recorder = Recorder::new(disk.clone());
+        let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware).unwrap();
+        let after = recorder.contents;
+        // Whoever has lost something hears of it. DuffFS knows only where the file was.
+        let heard = match kind {
+            VolumeKind::Fat32 => {
+                "Something is damaged or gone here: /mine.txt.\nWhat has lost its folder is in /Recovered now.\n"
+            }
+            VolumeKind::Duff => "Something is damaged or gone here: /.\n",
+        };
+        let heard = ["DuffOS is on this disk now.\nThe volume of this DuffOS was damaged, and it has been repaired.\n", heard].concat();
+        assert_eq!(all_english(&done.in_words()), heard);
         let mut files = files_on(&after, 5);
         let left = files.remove("/mine.txt");
         assert_eq!(left.as_deref(), (kind == VolumeKind::Fat32).then_some(&mine[..4096]), "{kind:?}");
@@ -305,6 +316,80 @@ fn a_volume_that_is_damaged_is_put_in_order_as_far_as_that_goes() {
         assert_eq!(report, (kind == VolumeKind::Fat32).then_some(true));
         assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{kind:?}");
     }
+}
+
+/// A volume without the folders of the system does not say which version it is of. No other
+/// system can read DuffFS, so a DuffOS that did not repair such a volume would leave the
+/// files on it to nobody.
+#[test]
+fn a_volume_that_has_lost_folders_of_the_system_is_repaired() {
+    let damaged = "The volume of this DuffOS is damaged, and it is repaired first.";
+    for (lost, is_known) in [
+        ("/System/Apps", false),
+        ("/System/Apps/version.txt", false),
+        ("/System/Versions", true),
+        ("/System", false),
+        ("/System/Fonts", true),
+        ("/System/Fonts/version.txt", true),
+        ("/Home", true),
+        ("/", false),
+    ] {
+        let (mut disk, mut medium, mut firmware) = both_on(VolumeKind::Duff);
+        change(&mut disk, 5, |root| root.write("/mine.txt", b"Dear Bruno,", WriteMode::Replace).unwrap());
+        change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+        let before = files_on(&disk, 5);
+        lose_a_node(&mut disk, 5, lost);
+
+        let load = medium.load(false);
+        let plan = repair(&disk, 5, Some(&load)).unwrap_or_else(|why| panic!("{lost}: {why:?}"));
+        let words = all_english(&plan.in_words());
+        let compared = words.contains("The files of DuffOS 0.7.0 are compared with those of this system");
+        assert_eq!(compared, is_known, "{lost}: {words}");
+        // What is behind the folders of the system is found by the repair only.
+        assert_eq!(words.contains(damaged), !is_known || lost == "/System/Versions", "{lost}: {words}");
+        if !is_known {
+            // The boot record still says it, and an older one is not put over it.
+            let older = repair(&disk, 5, Some(&Medium::new("0.6.9").load(false)));
+            assert_eq!(older, Err(Obstacle::Later { there: VERSION.into(), here: "0.6.9".into() }), "{lost}");
+            assert_eq!(repair(&disk, 5, None), Err(Obstacle::NeedsMedium), "{lost}");
+        }
+
+        let mut recorder = Recorder::new(disk.clone());
+        let done = install_on(&mut recorder, &plan, &mut medium, &mut firmware).unwrap_or_else(|failed| panic!("{lost}: {failed}"));
+        let after = recorder.contents;
+        assert!(done.repaired.is_some(), "{lost}");
+        assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{lost}");
+        let files = files_on(&after, 5);
+        // All of the system is there, with the word that every update asks for, and so is
+        // everything else that was not in the folder.
+        for (path, contents) in &before {
+            let is_of_system = ["/system/apps/", "/system/fonts/", "/system/languages/", "/system/versions/"]
+                .iter()
+                .any(|folder| path.starts_with(folder));
+            if is_of_system || !path.starts_with(&lost.to_ascii_lowercase()) {
+                assert_eq!(files.get(path), Some(contents), "{lost}: {path}");
+            }
+        }
+        assert!(files.values().any(|contents| contents == b"Dear Bruno,"), "{lost}");
+        assert!(!repair(&after, 5, Some(&load)).map(|plan| all_english(&plan.in_words())).unwrap().contains(damaged), "{lost}");
+    }
+}
+
+/// If the repair fails after the volume was put in order, the next one finds nothing wrong
+/// with that. So this one says what is gone.
+#[test]
+fn what_a_repair_has_lost_is_said_also_if_it_fails_later() {
+    let (mut disk, mut medium, mut firmware) = both_on(VolumeKind::Duff);
+    change(&mut disk, 5, |root| {
+        root.write("/Home/letter.txt", b"Dear Bruno,", WriteMode::Replace).unwrap();
+        root.write("/System/Apps/files.app", b"rubbish", WriteMode::Replace).unwrap();
+    });
+    lose_a_node(&mut disk, 5, "/Home/letter.txt");
+    let plan = repair(&disk, 5, Some(&medium.load(false))).unwrap();
+    medium.broken = Some(("/System/Apps/files.app".into(), 0));
+    let failed = install_on(&mut Recorder::new(disk.clone()), &plan, &mut medium, &mut firmware).unwrap_err();
+    assert_eq!(failed.left, Left::HalfRepaired);
+    assert_eq!(failed.repaired.map(|repaired| repaired.damaged.paths), Some(vec!["/Home".into()]));
 }
 
 /// The files of another version are not begun with where they do not all fit: the
@@ -664,6 +749,14 @@ fn why_something_cannot_be_repaired() {
     assert!(repair(&without_beginning(disk), 5, Some(&load)).is_ok());
     let damaged = without_beginning(both_on(VolumeKind::Fat32).0);
     let why = repair(&damaged, 5, Some(&load)).unwrap_err();
-    assert!(matches!(why, Obstacle::Damaged(_)));
+    assert!(matches!(why, Obstacle::Damaged(None, _)));
     assert!(english(&why).starts_with("The volume of this DuffOS cannot be opened: "), "{}", english(&why));
+    // Nobody is sent to another system with a volume that no other system can read.
+    let error = FsError::Corrupt("superblock");
+    assert_eq!(
+        english(&Obstacle::Damaged(Some(VolumeKind::Duff), error)),
+        "The volume of this DuffOS cannot be opened: file system is damaged (superblock). No other system can read it, so try a \
+         later version of DuffOS before you give up the files on it."
+    );
+    assert!(english(&Obstacle::Damaged(Some(VolumeKind::Fat32), error)).contains("Copy your files from it with another system"));
 }

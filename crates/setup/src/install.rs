@@ -25,6 +25,7 @@ use crate::device::{Guarded, InOrder, MIB, Run, Untouched};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
+use crate::repaired::Repaired;
 use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, Volume, Which};
 use crate::swap;
 use crate::volumes::{NewVolume, Volumes, make_fat32, open_fat32};
@@ -76,6 +77,8 @@ impl Say for Step {
 pub struct Done {
     /// How many files were copied or, by a repair, replaced.
     pub files: u64,
+    /// What has become of the volume, if it was damaged.
+    pub repaired: Option<Box<Repaired>>,
     pub entry: Entry,
 }
 
@@ -95,6 +98,7 @@ impl Done {
     /// What the person who installed has to know.
     pub fn in_words(&self) -> Vec<Said> {
         let mut words = Vec::from([said!("DuffOS is on this disk now.")]);
+        words.extend(self.repaired.iter().flat_map(|repaired| repaired.in_words()));
         let why = match &self.entry {
             Entry::Made(_) => return words,
             Entry::Refused(error) => Some(Refusal(error)),
@@ -135,6 +139,9 @@ impl Say for Refusal<'_> {
 pub struct Failed {
     pub why: Why,
     pub left: Left,
+    /// What has become of the volume, if it was damaged. The next repair finds nothing
+    /// wrong with it and says nothing of this.
+    pub repaired: Option<Box<Repaired>>,
 }
 
 /// Why an installation was given up.
@@ -295,19 +302,19 @@ pub fn install(
     source: &mut dyn Source,
     tools: &mut Tools<'_>,
 ) -> Result<Done, Failed> {
-    let untouched = |why| Failed { why, left: Left::Untouched };
+    let untouched = |why| Failed { why, left: Left::Untouched, repaired: None };
     match look(disk, tools.volumes) {
         Ok(view) if view == plan.view => {}
         Ok(_) => return Err(untouched(Why::Changed)),
         Err(error) => return Err(untouched(error.into())),
     }
     let mut disk = Guarded::new(disk, plan.writes());
-    let mut work = Work { plan, source, tools, left: Left::Untouched };
+    let mut work = Work { plan, source, tools, left: Left::Untouched, repaired: None };
     let result = work.run(&mut disk);
-    let left = if disk.written { work.left } else { Left::Untouched };
+    let (left, repaired) = if disk.written { (work.left, work.repaired) } else { (Left::Untouched, None) };
     // What the disk said comes before what somebody above made of it.
     let failed = disk.failed.map(|(sector, error)| Why::Disk { sector, error });
-    result.map_err(|why| Failed { why: failed.unwrap_or(why), left })
+    result.map_err(|why| Failed { why: failed.unwrap_or(why), left, repaired })
 }
 
 /// An installation that is under way.
@@ -317,6 +324,8 @@ struct Work<'a, 'b> {
     tools: &'a mut Tools<'b>,
     /// What is on the disk if it ends here.
     left: Left,
+    /// What has become of the volume, if it was damaged.
+    repaired: Option<Box<Repaired>>,
 }
 
 /// The disk an installation writes to.
@@ -371,7 +380,7 @@ impl Work<'_, '_> {
         disk.flush()?;
         self.write_table(disk, &partitions)?;
         let entry = self.make_entry(disk, &partitions, record);
-        Ok(Done { files: copied, entry })
+        Ok(Done { files: copied, repaired: self.repaired.take(), entry })
     }
 
     fn say(&mut self, step: Step, done: u64, all: u64) {
@@ -422,9 +431,16 @@ impl Work<'_, '_> {
         BootFiles::read(&mut Volume(&mut *root), version).map_err(Why::NoBootFiles)
     }
 
+    /// Opens the volume of the system. With `mend` it is put in order first, and what
+    /// came of that is kept for whoever has files on it.
     fn open<'d>(&mut self, disk: impl BlockDevice + 'd, mend: bool) -> Result<Box<dyn FileSystem + 'd>, Why> {
-        let opened = self.tools.volumes.open(Box::new(disk), self.plan.kind, mend);
-        opened.map_err(|error| Why::To("/".into(), error))
+        let to = |error| Why::To("/".into(), error);
+        let mut volume = self.tools.volumes.open(Box::new(disk), self.plan.kind).map_err(to)?;
+        if mend {
+            let findings = self.tools.volumes.mend(&mut *volume).map_err(to)?;
+            self.repaired = Repaired::of(findings, &self.plan.version).map(Box::new).or(self.repaired.take());
+        }
+        Ok(volume)
     }
 
     /// Works out the partitions. Nothing is written.
@@ -568,8 +584,9 @@ impl Work<'_, '_> {
         }
         let kept = if mend == Mend::Compare { source::folders_kept(root, version)? } else { Vec::new() };
         let files = source::renew(self.source, version, root, &kept, self.tools.say)?;
-        if mend == Mend::Replace {
-            write_version(root, version)?;
+        match mend {
+            Mend::Replace => write_version(root, version)?,
+            _ => name_folders(root, version, &kept)?,
         }
         Ok(files)
     }
@@ -751,6 +768,19 @@ fn write_version(root: &mut dyn FileSystem, version: &str) -> Result<(), Why> {
         let folder = path::parent(&file);
         if efi::exists(root, folder).map_err(|error| Why::To(folder.into(), error))? {
             write_text(root, &file, &versions::version_text(version))?;
+        }
+    }
+    Ok(())
+}
+
+/// Says of the folders of this version that they are of it, where they do not: one that was
+/// lost with a part of the volume is new, and no update would ever replace a folder of which
+/// nobody knows whose it is. `kept`: those that are not in their place.
+fn name_folders(root: &mut dyn FileSystem, version: &str, kept: &[&str]) -> Result<(), Why> {
+    for folder in versions::FOLDERS.iter().rev() {
+        let place = if kept.contains(folder) { versions::kept(version, folder) } else { versions::place(folder) };
+        if source::whose(root, &place).map_err(|error| Why::To(place.clone(), error))? == Some(None) {
+            write_text(root, &path::join(&place, versions::VERSION_FILE), &versions::version_text(version))?;
         }
     }
     Ok(())

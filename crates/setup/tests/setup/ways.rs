@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use duffos_fs::block::{BlockDevice, BlockError};
 use duffos_fs::fat32::Clock;
+use duffos_fs::findings::Findings;
 use duffos_fs::gpt::{self, GptPartition, Guid};
 use duffos_fs::probe::Content;
 use duffos_fs::{Access, FileSystem, FsError, Metadata, VolumeKind};
@@ -684,7 +685,7 @@ fn a_disk_that_has_changed_since_is_refused() {
         for plan in [&beside, &erase] {
             let mut disk = Recorder::new(changed.clone());
             let failed = install_on(&mut disk, plan, &mut medium, &mut Firmware::default()).unwrap_err();
-            assert_eq!(failed, Failed { why: Why::Changed, left: Left::Untouched });
+            assert_eq!(failed, Failed { why: Why::Changed, left: Left::Untouched, repaired: None });
             assert_eq!((disk.writes(), disk.flushes()), (0, 0));
             assert_eq!(failed.to_string(), "The disk has changed since the plan was made. Nothing on the disk was changed.");
         }
@@ -828,7 +829,7 @@ fn identifiers_that_are_not_random_are_refused() {
         let (mut volumes, mut random) = (ours(), || [number; 16]);
         let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
         let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
-        assert_eq!((failed, disk.writes()), (Failed { why: Why::NoRandom, left: Left::Untouched }, 0));
+        assert_eq!((failed, disk.writes()), (Failed { why: Why::NoRandom, left: Left::Untouched, repaired: None }, 0));
     }
 }
 
@@ -862,7 +863,7 @@ fn a_disk_that_gives_back_something_else_is_not_trusted() {
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
     let failed = duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap_err();
-    assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::NothingLost });
+    assert_eq!(failed, Failed { why: Why::Differs("/System/Apps/notepad.app".into()), left: Left::NothingLost, repaired: None });
     others_are_untouched(&before, &disk.0, false);
 }
 
@@ -947,11 +948,14 @@ impl Volumes for OnlyFat32 {
     fn make(&mut self, disk: &mut dyn BlockDevice, new: &NewVolume, say: &mut dyn FnMut(u64, u64)) -> Result<(), FsError> {
         self.0.make(disk, new, say)
     }
-    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind, mend: bool) -> Result<Box<dyn FileSystem + 'a>, FsError> {
+    fn mend(&mut self, volume: &mut dyn FileSystem) -> Result<Findings, FsError> {
+        self.0.mend(volume)
+    }
+    fn open<'a>(&mut self, disk: Box<dyn BlockDevice + 'a>, kind: VolumeKind) -> Result<Box<dyn FileSystem + 'a>, FsError> {
         if kind != VolumeKind::Fat32 {
             return Err(FsError::Unsupported(duffos_fs::words::FORMAT_NOT_READ));
         }
-        self.0.open(disk, kind, mend)
+        self.0.open(disk, kind)
     }
 }
 
@@ -1002,7 +1006,7 @@ fn the_volume_is_of_the_kind_that_was_wished_and_a_repair_leaves_it_so() {
     let Kind::DuffOs(root) = &view.part(5).unwrap().kind else { panic!() };
     assert!(root.trouble.is_some());
     let refused = plan(&view, &wish(Way::Repair(5)), Some(&load), &OnlyFat32(ours()));
-    assert!(matches!(refused, Err(Obstacle::Damaged(_))), "{refused:?}");
+    assert!(matches!(refused, Err(Obstacle::Damaged(Some(VolumeKind::Duff), _))), "{refused:?}");
 }
 
 /// Whose a file on the volume of the system is.
@@ -1158,7 +1162,7 @@ fn a_large_file_can_be_stopped_and_shows_how_far_it_is() {
         // Somebody who stops in the middle of it does not wait for the rest.
         let half = SIZE / 2;
         let (stopped, seen) = run(Some((step, half)));
-        assert_eq!(stopped, Err(Failed { why: Why::Stopped, left: Left::NothingLost }));
+        assert_eq!(stopped, Err(Failed { why: Why::Stopped, left: Left::NothingLost, repaired: None }));
         let last = *seen.last().unwrap();
         assert!(last.0 == step && last.1 < half + 512 * 1024, "{step:?}: {last:?}");
     }
@@ -1227,7 +1231,7 @@ fn somebody_who_changes_their_mind() {
                 Way::Erase => Left::Erased,
                 _ => Left::NothingLost,
             };
-            assert_eq!(failed, Failed { why: Why::Stopped, left }, "{at}");
+            assert_eq!(failed, Failed { why: Why::Stopped, left, repaired: None }, "{at}");
             assert_eq!(firmware.variables, Firmware::with_windows().variables);
             if at == 1 {
                 assert_eq!(disk.writes(), 0);
@@ -1247,7 +1251,7 @@ fn somebody_who_changes_their_mind() {
         install_until(&mut Recorder::new(installed), &mend, &mut medium, &mut Firmware::default(), &mut || panic!("asked")).unwrap();
     }
     assert_eq!(
-        Failed { why: Why::Stopped, left: Left::NothingLost }.to_string(),
+        Failed { why: Why::Stopped, left: Left::NothingLost, repaired: None }.to_string(),
         "The installation was stopped. Nothing that was on the disk is lost. You can start the installation again."
     );
 }
