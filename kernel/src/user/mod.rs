@@ -89,6 +89,7 @@ use crate::mm::phys;
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, MAX_TASKS};
 
+pub use access::Named;
 pub use ending::{at_border, end_program, end_session, fault, reap, running, stop_all};
 pub use level::set_front;
 pub use process::{Child, Ended, Process};

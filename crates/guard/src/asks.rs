@@ -29,12 +29,19 @@ pub enum Word {
     NetworkListen,
     /// Starting other programs.
     Programs,
+    /// A printer that is plugged in, without the system between it and the
+    /// program. Handing a document to the system to print it takes no
+    /// permission.
     Printer,
     Camera,
+    /// Any other device on the USB that the system has no driver for.
+    Usb,
+    /// Hearing what is said in the room. To play something takes no permission.
+    Microphone,
 }
 
 /// Every word, in the order in which they are written and shown.
-pub const WORDS: [Word; 9] = [
+pub const WORDS: [Word; 11] = [
     Word::Files,
     Word::FilesRead,
     Word::Documents,
@@ -44,11 +51,13 @@ pub const WORDS: [Word; 9] = [
     Word::Programs,
     Word::Printer,
     Word::Camera,
+    Word::Usb,
+    Word::Microphone,
 ];
 
 /// Words that will mean something one day. Until then they are like any other
 /// word that nobody knows, except that whoever builds a program is told so.
-const RESERVED: [&str; 3] = ["microphone", "location", "background"];
+const RESERVED: [&str; 2] = ["location", "background"];
 
 /// What stands for no words at all: the first in the note of a program, the
 /// second where an answer of the user is kept. Each is read as the other.
@@ -67,6 +76,8 @@ impl Word {
             Word::Programs => "programs",
             Word::Printer => "printer",
             Word::Camera => "camera",
+            Word::Usb => "usb",
+            Word::Microphone => "microphone",
         }
     }
 
@@ -83,6 +94,8 @@ impl Word {
             Word::Programs => t!("start other programs"),
             Word::Printer => t!("print"),
             Word::Camera => t!("use the camera"),
+            Word::Usb => t!("use other USB devices"),
+            Word::Microphone => t!("use the microphone"),
         }
     }
 
@@ -97,7 +110,15 @@ impl Word {
             Word::Programs => t!("it has no permission to start other programs"),
             Word::Printer => t!("it has no permission to print"),
             Word::Camera => t!("it has no permission to use the camera"),
+            Word::Usb => t!("it has no permission to use this device"),
+            Word::Microphone => t!("it has no permission to use the microphone"),
         }
+    }
+
+    /// The word whose refusal this is, for the log. The words about reading have
+    /// one refusal, and it is the one for all files that they come to.
+    pub fn refused_with(refusal: &str) -> Option<Word> {
+        WORDS.into_iter().find(|word| word.refusal() == refusal)
     }
 
     const fn bit(self) -> u16 {
@@ -150,6 +171,9 @@ impl Asks {
     pub const BEFORE_PERMISSIONS: Asks =
         Asks::of(&[Word::Files, Word::Network, Word::NetworkListen, Word::Programs]);
 
+    /// Everything there is a word for.
+    pub const ALL: Asks = Asks::of(&WORDS);
+
     pub const fn of(words: &[Word]) -> Asks {
         let (mut bits, mut index) = (0, 0);
         while index < words.len() {
@@ -180,6 +204,11 @@ impl Asks {
         Asks(self.words().filter(|word| !had.has(*word)).fold(0, |bits, word| bits | word.bits()))
     }
 
+    /// All of both.
+    pub fn with(self, other: Asks) -> Asks {
+        Asks(self.0 | other.0)
+    }
+
     /// The words, without those that another one of them contains.
     pub fn words(self) -> impl Iterator<Item = Word> {
         let contained = if self.has(Word::Files) { Word::Files.bits() & !Word::Files.bit() } else { 0 };
@@ -196,6 +225,12 @@ impl Asks {
                 .bits();
         }
         Ok(asks)
+    }
+
+    /// What a program asks for whose note has this line, or none: then it is from
+    /// before there were permissions.
+    pub fn of_note(line: Option<&str>) -> Asks {
+        line.map_or(Asks::BEFORE_PERMISSIONS, Asks::read)
     }
 
     /// Reads the line of a note, or a text that was kept, in a system that
@@ -229,6 +264,32 @@ impl fmt::Display for Asks {
     }
 }
 
+/// What has been answered about a program: when it was installed, when it asked, or
+/// later in Settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Answered {
+    /// What the question was about.
+    pub about: Asks,
+    /// What of that it may do.
+    pub may: Asks,
+}
+
+impl Answered {
+    /// The answer that holds where there are two: one for everybody, and that of the
+    /// user. No is no, whoever has said it. What only one of them is about is as that
+    /// one says.
+    pub fn and(self, other: Answered) -> Answered {
+        let refused = |answered: Answered| answered.about.0 & !answered.may.0;
+        let about = self.about.with(other.about);
+        Answered { about, may: Asks(self.may.with(other.may).0 & !(refused(self) | refused(other))) }
+    }
+
+    /// This answer and then the next one, about what was not asked before.
+    pub fn then(self, next: Answered) -> Answered {
+        Answered { about: self.about.with(next.about), may: self.may.with(next.may) }
+    }
+}
+
 /// What a program may do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rights {
@@ -253,15 +314,14 @@ impl Rights {
         Rights { system: !has_limit, may: asks.map_or(Asks::NONE, Asks::read), unasked: Asks::NONE }
     }
 
-    /// Those of any other program. `answer` is what the user has allowed it,
-    /// when it was installed or when it asked; without one, it has nothing
-    /// yet and can ask. Whatever the answer says, a program is never given
-    /// what its note does not ask for. A note without the line is one from
-    /// before there were permissions.
-    pub fn of_other(asks: Option<&str>, answer: Option<Asks>) -> Rights {
-        let asks = asks.map_or(Asks::BEFORE_PERMISSIONS, Asks::read);
-        match answer {
-            Some(answer) => Rights { system: false, may: asks.both(answer), unasked: Asks::NONE },
+    /// Those of any other program, which asks for `asks` ([`Asks::of_note`]).
+    /// `answered` is what the user has said about it; without that it has
+    /// nothing yet and can ask. So it can for what is new in a later version of
+    /// it. Whatever the answer says, a program is never given what its note does
+    /// not ask for.
+    pub fn of_other(asks: Asks, answered: Option<Answered>) -> Rights {
+        match answered {
+            Some(Answered { about, may }) => Rights { system: false, may: asks.both(may), unasked: asks.beyond(about) },
             None => Rights { system: false, may: Asks::NONE, unasked: asks },
         }
     }

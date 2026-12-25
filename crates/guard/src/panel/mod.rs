@@ -85,8 +85,9 @@ pub enum Question {
     /// program does until it ends (`holds`), or for this one thing only.
     Elevate { program: String, reason: String, who: Vec<PanelUser>, own: bool, holds: bool },
     /// Whether a program is given the permissions it asks for. `file` is where
-    /// it was started from, as it is shown.
-    Permission { program: String, icon: Icon, file: String, asks: Asks },
+    /// it was started from, as it is shown. `maker` is who has signed the package
+    /// it was installed from, as it follows "signed by"; nothing if nobody has.
+    Permission { program: String, icon: Icon, file: String, maker: Option<String>, asks: Asks },
     /// A new password, typed twice, and the present one before it if `old`.
     NewPassword { whose: Whose, old: bool },
     /// The password of an encrypted disk with this name. Full.

@@ -15,6 +15,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 
 use duffos_abi::Error;
 use duffos_abi::usb::{MAX_BYTES, MAX_OPEN};
+use duffos_guard::asks::Word;
 use duffos_kcore::usb::Setup;
 use duffos_kcore::xhci::completion;
 use duffos_lang::tf;
@@ -25,6 +26,7 @@ use super::net::stopped;
 use crate::arch::cpu;
 use crate::drivers::usb::programs::{self, Failure, Taken, Transfer, UsbError};
 use crate::klog::log_info;
+use crate::rights;
 use crate::sync::Mutex;
 
 /// One line of the list of what programs have.
@@ -39,15 +41,24 @@ struct Entry {
 static OPEN: Mutex<Vec<Entry>> = Mutex::new("usb-handles", Vec::new());
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
-/// Fails unless the program may take interfaces of devices. This is the one place where that
+/// The class of an interface that prints, and of one that takes pictures or films (USB class
+/// codes 07h and 0Eh).
+const PRINTER: u8 = 0x07;
+const VIDEO: u8 = 0x0E;
+
+/// Fails unless the program may take this interface of this device. This is the one place where that
 /// is decided.
 ///
-/// Whatever goes to a device this way goes round everything the system knows about it. Today
-/// only the programs that come with the system may do that. Once a program can ask for more than
-/// it is given (step 5.9), the question whether the user lets it use this device belongs
-/// here: `device` and `interface` say which, and [`programs::list`] what it is called.
-fn allowed(process: &Process, _device: u32, _interface: u8) -> Result<(), Error> {
-    if process.is_system() { Ok(()) } else { Err(Error::NotAllowed) }
+/// Whatever goes to a device this way goes round everything the system knows about it. So what the user
+/// is asked is not whether he lets the program use USB, but what the device can do. For one that is not
+/// there he is not asked at all.
+fn allowed(process: &Process, device: u32, interface: u8) -> Result<(), Error> {
+    let word = match programs::class_of(device, interface).map_err(|failure| failed(process, failure))? {
+        PRINTER => Word::Printer,
+        VIDEO => Word::Camera,
+        _ => Word::Usb,
+    };
+    rights::permission(process, word)
 }
 
 /// The error for the program. What the controller said about a transfer that failed goes with it,

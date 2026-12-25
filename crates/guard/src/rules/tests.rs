@@ -8,6 +8,8 @@ use duffos_fs::{FileSystem, FsError};
 use super::*;
 use crate::testing::{self, Chance, TestVolume, put};
 
+mod volumes;
+
 /// What the volume of a computer with two users has on it. Each file says in
 /// itself where it is.
 const WITH_USERS: [&str; 27] = [
@@ -56,8 +58,8 @@ const ASKERS: [&str; 7] = ["system", "administrator", "files", "files-read", "do
 fn asker<'a>(who: &str, view: &'a View, grants: &'a [Grant]) -> Asker<'a> {
     let rights = match who {
         "system" | "administrator" => Rights::of_system(None),
-        "new" => Rights::of_other(None, None),
-        words => Rights::of_other(Some(words), Some(Asks::read(words))),
+        "new" => Rights::of_other(Asks::BEFORE_PERMISSIONS, None),
+        words => Rights { system: false, may: Asks::read(words), unasked: Asks::NONE },
     };
     Asker { rights, elevated: who == "administrator", view, grants }
 }
@@ -704,47 +706,85 @@ fn starting_another_program_takes_a_permission() {
         Grant { path: "/Apps/clock".into(), tree: true, write: false },
         Grant { path: "/Users/anna/given.txt".into(), tree: false, write: true },
     ];
-    let none: [&str; 0] = [];
-    let may = |who: &str, program: &str, files: &[&str]| start(&asker(who, &anna, &own), program, files.iter().copied());
+    let may = |who: &str, program: &str, handed| start(&asker(who, &anna, &own), program, handed);
+    let none = Handed::Nothing;
     let refused = Verdict::No(Word::Programs.refusal());
     // Itself, and what lies in its own folder.
     for program in ["/samples/knock.app", "/Apps/clock/clock.app", "/Apps/clock/tools/x.app"] {
-        assert_eq!(may("none", program, &none), Verdict::Yes, "{program}");
+        assert_eq!(may("none", program, none), Verdict::Yes, "{program}");
     }
     for program in ["/samples/other.app", "/System/Apps/notepad.app", "/Users/anna/x.app", "/Apps/clocks/x.app"] {
-        assert_eq!(may("none", program, &none), refused, "{program}");
-        assert_eq!(may("programs", program, &none), Verdict::Yes, "{program}");
-        assert_eq!(may("system", program, &none), Verdict::Yes, "{program}");
-        assert_eq!(may("new", program, &none), Verdict::AskFirst(Asks::BEFORE_PERMISSIONS), "{program}");
+        assert_eq!(may("none", program, none), refused, "{program}");
+        assert_eq!(may("programs", program, none), Verdict::Yes, "{program}");
+        assert_eq!(may("system", program, none), Verdict::Yes, "{program}");
+        assert_eq!(may("new", program, none), Verdict::AskFirst(Asks::BEFORE_PERMISSIONS), "{program}");
     }
-    // The two that do something for others, with files that the program could
-    // read itself.
+    // The two that do something for others, and what the program could do itself.
     for other in ["/System/Apps/prompt.app", "/System/Apps", "/System/Apps/message.app/x", "/Apps/message.app"] {
         assert!(!is_helper(other), "{other}");
     }
     for helper in ["/System/Apps/message.app", "/system/apps/PRINT.APP"] {
         assert!(is_helper(helper));
-        assert_eq!(may("none", helper, &none), Verdict::Yes);
-        assert_eq!(may("none", helper, &["/Users/anna/given.txt", "/tmp/x"]), Verdict::Yes);
-        assert_eq!(may("none", helper, &["/Users/anna/given.txt", "/Users/anna/notes.txt"]), Verdict::No(NOT_ITS_FILE));
-        assert_eq!(may("programs", helper, &["/System/random seed"]), Verdict::No(NOT_ITS_FILE));
-        assert_eq!(may("documents", helper, &["/Users/anna/Documents/x"]), Verdict::Yes);
-        assert_eq!(may("system", helper, &["/Users/anna/notes.txt"]), Verdict::Yes);
-        // One the user can still be asked about, he is asked about, unless
-        // another one is refused anyway.
-        let asks = Verdict::AskFirst(Asks::BEFORE_PERMISSIONS);
-        assert_eq!(may("new", helper, &["/tmp/x", "/Users/anna/notes.txt", "/tmp/x"]), asks);
-        for files in [["/Users/anna/notes.txt", "/Users/bruno/x"], ["/Users/bruno/x", "/Users/anna/notes.txt"]] {
-            assert_eq!(may("new", helper, &files), Verdict::No(NOT_ITS_FILE));
+        assert_eq!(may("none", helper, none), Verdict::Yes);
+        for file in ["/Users/anna/given.txt", "/tmp/x"] {
+            assert_eq!(may("none", helper, Handed::File(file)), Verdict::Yes, "{file}");
         }
+        // The file is removed when it was printed: to read it is not enough.
+        for file in ["/Users/anna/notes.txt", "/docs/index.txt", "/samples/knock.app"] {
+            assert_eq!(may("none", helper, Handed::File(file)), Verdict::No(NOT_ITS_FILE), "{file}");
+            assert_eq!(may("files-read", helper, Handed::File(file)), Verdict::No(NOT_ITS_FILE), "{file}");
+        }
+        assert_eq!(may("programs", helper, Handed::File("/System/random seed")), Verdict::No(NOT_ITS_FILE));
+        assert_eq!(may("documents", helper, Handed::File("/Users/anna/Documents/x")), Verdict::Yes);
+        assert_eq!(may("system", helper, Handed::File("/Users/anna/notes.txt")), Verdict::Yes);
+        assert_eq!(may("none", helper, Handed::Address), Verdict::No(Word::Network.refusal()));
+        assert_eq!(may("network", helper, Handed::Address), Verdict::Yes);
+        // What the user can still be asked about, he is asked about.
+        for handed in [Handed::Address, Handed::File("/Users/anna/notes.txt")] {
+            assert_eq!(may("new", helper, handed), Verdict::AskFirst(Asks::BEFORE_PERMISSIONS), "{handed:?}");
+        }
+        assert_eq!(may("new", helper, Handed::File("/Users/bruno/x")), Verdict::No(NOT_ITS_FILE));
     }
     // A program somewhere nobody may look is started by nobody.
     for program in ["/System/random seed", "/System/Registry/x.app", "/Users/bruno/x.app"] {
         for who in ["system", "programs", "none"] {
-            assert_ne!(may(who, program, &none), Verdict::Yes, "{who} {program}");
+            assert_ne!(may(who, program, none), Verdict::Yes, "{who} {program}");
         }
     }
-    assert_eq!(may("administrator", "/Users/bruno/x.app", &none), Verdict::Yes);
+    assert_eq!(may("administrator", "/Users/bruno/x.app", none), Verdict::Yes);
+}
+
+#[test]
+fn what_is_handed_to_the_program_that_prints_is_looked_at() {
+    let print = "/system/apps/PRINT.APP";
+    assert_eq!(handed(print, ["/tmp/print/x.part", "1", "--title", "/etc"]), Handed::File("/tmp/print/x.part"));
+    assert_eq!(handed(print, ["--ask", "192.168.1.9"]), Handed::Address);
+    // It takes no file by another name, and has a look at the printers that are plugged in for anybody.
+    for words in [&["--plugged"][..], &["x.part", "1"], &[]] {
+        assert_eq!(handed(print, words.iter().copied()), Handed::Nothing, "{words:?}");
+    }
+    // The message box opens no file: whatever it is told is what it shows.
+    for program in ["/System/Apps/message.app", "/System/Apps/prompt.app", "/samples/knock.app"] {
+        assert_eq!(handed(program, ["/Home/notes.txt"]), Handed::Nothing);
+        assert_eq!(handed(program, ["--ask", "x"]), Handed::Nothing);
+    }
+}
+
+#[test]
+fn a_socket_and_the_clipboard() {
+    let anna = View::of_user(1, "anna");
+    let may = |who: &str| socket(&asker(who, &anna, &[]));
+    for who in ["system", "network", "network-listen"] {
+        assert_eq!(may(who), Verdict::Yes, "{who}");
+    }
+    assert_eq!(may("files"), Verdict::No(Word::Network.refusal()));
+    assert_eq!(may("new"), Verdict::AskFirst(Asks::BEFORE_PERMISSIONS));
+    let may = |who: &str, has_keyboard| clipboard(&asker(who, &anna, &[]), has_keyboard);
+    for who in ASKERS {
+        assert_eq!(may(who, true), Verdict::Yes, "{who}");
+        let behind = if ["system", "administrator"].contains(&who) { Verdict::Yes } else { Verdict::No(NOT_IN_FRONT) };
+        assert_eq!(may(who, false), behind, "{who}");
+    }
 }
 
 #[test]

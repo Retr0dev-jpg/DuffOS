@@ -98,17 +98,29 @@ pub(super) fn record_out<T: Plain>(process: &Process, record: &T, buffer: u64, b
     Ok(bytes.len() as u64)
 }
 
-/// Copies a path out of the program's memory and brings it into the form
-/// the file system works with. A path that does not begin at the root is
+/// A path as a program has named it. It says nothing yet about where the file is, nor whether the
+/// program may use it: that is for the judge to say ([`crate::rights::Judge`]), and what he answers is
+/// what the file system is asked for. So that nobody forgets him, this is no text.
+pub struct Named(String);
+
+impl Named {
+    /// The one that `text` is, seen from `folder`: a path that does not begin at the root is read from
+    /// there. Both are as programs know them.
+    pub(super) fn from(folder: &str, text: &str) -> Result<Self, Error> {
+        if text.is_empty() {
+            return Err(Error::InvalidName);
+        }
+        Ok(Self(path::normalize(if text.starts_with(path::SEPARATOR) { path::ROOT } else { folder }, text)))
+    }
+
+    /// The absolute path, in its normal form, as the user and the programs know it.
+    pub fn shown(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Copies a path out of the program's memory. A path that does not begin at the root is
 /// read from the current folder of the program.
-pub(super) fn path_in(process: &Process, address: u64, length: u64) -> Result<String, Error> {
-    let text = text_in(process, address, length)?;
-    if text.is_empty() {
-        return Err(Error::InvalidName);
-    }
-    if text.starts_with(path::SEPARATOR) {
-        Ok(path::normalize(path::ROOT, &text))
-    } else {
-        Ok(path::normalize(&process.folder(), &text))
-    }
+pub(super) fn path_in(process: &Process, address: u64, length: u64) -> Result<Named, Error> {
+    Named::from(&process.folder(), &text_in(process, address, length)?)
 }

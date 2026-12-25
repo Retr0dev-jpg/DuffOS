@@ -25,6 +25,7 @@ use super::{current_thread, level, reap};
 use crate::mm::cushion;
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace};
+use crate::rights::standing::Standing;
 use crate::sync::{Mutex, MutexGuard, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
@@ -274,8 +275,11 @@ pub struct Process {
     /// The id the program gives itself, which names its branch of the
     /// registry; empty if it gives none.
     pub(super) registry_id: String,
-    /// It was started from the folder of the system's own programs.
+    /// It is one of the system's own programs, and does what the user wants: nothing holds it
+    /// ([`Standing::is_free`]).
     pub(super) system: bool,
+    /// What it may do otherwise, and whose answer that is.
+    pub(super) standing: Arc<Standing>,
     /// The number of the administrator who has allowed it to change what is not the user's
     /// alone, plus one; zero as long as nobody has. It holds until the program ends.
     pub(super) allowed_by: AtomicU32,
@@ -353,8 +357,14 @@ impl Process {
         self.disks_known.fetch_max(known, Ordering::Relaxed);
     }
 
+    /// Whether it may do what only the programs of the system may.
     pub fn is_system(&self) -> bool {
         self.system
+    }
+
+    /// What stands behind it when it wants something.
+    pub fn standing(&self) -> &Standing {
+        &self.standing
     }
 
     /// The administrator who has said that the program may change what is not the user's
@@ -389,8 +399,8 @@ impl Process {
     }
 
     /// The id that names the program's own branch of the registry. It is
-    /// the program's own word: nothing checks that no other program uses
-    /// the same.
+    /// the program's own word: whether it is really its own [`Standing::has_own_id`]
+    /// says.
     pub fn registry_id(&self) -> &str {
         &self.registry_id
     }

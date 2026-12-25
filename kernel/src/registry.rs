@@ -320,6 +320,40 @@ pub fn write_together(values: &[(&str, Value)]) -> Result<(), Error> {
     Ok(())
 }
 
+/// Stores texts that belong together, all of them in one branch, and takes others out of it, as one
+/// change that the log calls `what`. They are stored in this order, and an error says that there was no
+/// room for one of them, nor is there then for those behind it.
+pub fn write_texts(values: &[(String, String)], gone: &[String], what: &str) -> Result<(), Error> {
+    let mut new = None;
+    let result = {
+        let mut registry = REGISTRY.lock();
+        let removed = gone.iter().try_for_each(|key| {
+            new = registry.remove(key)?.or(new.take());
+            Ok(())
+        });
+        removed.and_then(|()| {
+            values.iter().try_for_each(|(key, text)| {
+                let (change, branch) = registry.set(key, Value::Text(text.clone()))?;
+                if change != Change::Unchanged {
+                    new = Some(branch);
+                }
+                Ok(())
+            })
+        })
+    };
+    if let Some(branch) = new {
+        // As above: what does not get to the disk is in use, and the log says so.
+        let _ = changed(&branch, what);
+    }
+    result
+}
+
+/// How many changes there were, also of what was read from the disk. While it stays the same,
+/// every value does.
+pub fn generation() -> u64 {
+    REGISTRY.lock().generation()
+}
+
 /// Where a setting is to be written that has this key for the whole computer: to what the
 /// user has for himself, if somebody is signed in and it is a matter of taste.
 pub fn key_to_write(key: &str) -> String {

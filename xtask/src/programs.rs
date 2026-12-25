@@ -24,6 +24,7 @@ use std::process::Command;
 
 use duffos_exe::{Image, LIBRARY_ENDING, LIBRARY_FOLDER, Manifest, Places, Program as Parts};
 use duffos_gfx::icons::{Drawing, Icon};
+use duffos_guard::asks::Asks;
 use duffos_registry::programs as known;
 
 use crate::{Paths, Result, languages};
@@ -55,6 +56,13 @@ pub const CARRIED_BY_THE_KERNEL: &str = "/System/Apps/prompt.app";
 pub const CARRIED_VARIABLE: &str = "DUFFOS_RESCUE_PROMPT";
 /// The file with that copy, in the folder of what is built.
 const CARRIED_COPY: &str = "rescue-prompt.app";
+/// The variable of the environment that tells the build of the kernel where the sums are of
+/// the programs that the user is not asked about: those that come with the system.
+pub const VOUCHED_VARIABLE: &str = "DUFFOS_VOUCHED";
+/// The file with them, in the folder of what is built.
+const VOUCHED_SUMS: &str = "vouched-programs";
+/// The folder of the programs that belong to the system itself.
+const SYSTEM_PROGRAMS: &str = "/System/Apps/";
 
 /// A program that was built and goes on the volume: as the file the
 /// system starts, or as a package the Installer installs. Or a library, which is there for
@@ -151,7 +159,7 @@ fn parse_list(text: &str) -> Result<Vec<Listed>> {
 }
 
 /// Holds what the note of a program says against what the system needs of
-/// it: a picture that can be shown, and, for a program of the system
+/// it: a picture that can be shown, permissions that there are, and, for a program of the system
 /// itself, the same id, name, picture and number of windows as the system
 /// has written down for when the file cannot be read. `path` is where the
 /// program goes on the volume.
@@ -162,6 +170,8 @@ fn check_note(manifest: &Manifest<'_>, path: &str) -> std::result::Result<(), St
             format!("its note asks for a picture (icon) that is not the name of one, and as a drawing it cannot be read: {error}")
         })?;
     }
+    // A system that runs gives nothing for a word that it does not know, without saying so.
+    Asks::parse(manifest.get("asks").unwrap_or("")).map_err(|error| format!("its note says wrong what it asks for: {error}"))?;
     let Some(system) = known::SYSTEM.iter().find(|system| system.file.eq_ignore_ascii_case(path)) else {
         return Ok(());
     };
@@ -341,6 +351,29 @@ pub fn copy_for_the_kernel(program: &Program, build: &Path) -> Result<PathBuf> {
         fs::write(&to, &copy).map_err(|error| format!("cannot write {}: {error}", to.display()))?;
     }
     println!("Copy for the kernel: {} ({} KiB)", to.display(), copy.len().div_ceil(1024));
+    Ok(to)
+}
+
+/// Writes down for the kernel which programs come with the system and are not in its folder: the
+/// SHA-256 sum of the file of each, one behind the other. What such a program asks for it is allowed
+/// without a question. A package is not among them: whoever installs a program is asked
+/// about it. Returns the place of the file, in the folder of what is built.
+pub fn sums_for_the_kernel(programs: &[Program], build: &Path) -> Result<PathBuf> {
+    let mut sums = Vec::new();
+    for program in programs {
+        let is_of_the_system = format!("/{}", program.volume_path.join("/"))
+            .get(..SYSTEM_PROGRAMS.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(SYSTEM_PROGRAMS));
+        if !is_of_the_system && program.packed.is_none() {
+            sums.extend_from_slice(&duffos_pack::Sha256::of(&fs::read(&program.file)?));
+        }
+    }
+    let to = build.join(VOUCHED_SUMS);
+    // As with the copy above: a new file would have the kernel built again.
+    if fs::read(&to).ok().as_ref() != Some(&sums) {
+        fs::write(&to, &sums).map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+    }
+    println!("Programs the kernel vouches for: {} ({})", sums.len() / duffos_pack::SUM_BYTES, to.display());
     Ok(to)
 }
 
@@ -598,6 +631,14 @@ mod tests {
         assert!(error.contains("picture (icon)") && error.contains("layer 1, shape 1"), "{error}");
         let error = check("name = Peek\nicon = a picture", "/samples/peek.app").unwrap_err();
         assert!(error.contains("as a drawing it cannot be read"), "{error}");
+
+        // What it asks for is something that there is.
+        assert_eq!(check("name = Knock\nasks = network, network-listen", "/samples/knock.app"), Ok(()));
+        assert_eq!(check("name = Knock\nasks = nothing", "/samples/knock.app"), Ok(()));
+        for asks in ["network, netwrok", "location"] {
+            let error = check(&format!("name = Knock\nasks = {asks}"), "/samples/knock.app").unwrap_err();
+            assert!(error.starts_with("its note says wrong what it asks for: \""), "{error}");
+        }
 
         // A program of the system says what the system says of it.
         let settings = "name = Settings\nid = settings\nicon = gear\nsingle = yes";

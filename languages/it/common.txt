@@ -827,6 +827,8 @@
 "start other programs" = "avviare altri programmi"
 "print" = "stampare"
 "use the camera" = "usare la fotocamera"
+"use other USB devices" = "usare altri dispositivi USB"
+"use the microphone" = "usare il microfono"
 
 # --- Why something is not allowed, behind a colon ---------------------------------
 
@@ -837,12 +839,18 @@
 "it has no permission to start other programs" = "non ha il permesso di avviare altri programmi"
 "it has no permission to print" = "non ha il permesso di stampare"
 "it has no permission to use the camera" = "non ha il permesso di usare la fotocamera"
+"it has no permission to use this device" = "non ha il permesso di usare questo dispositivo"
+"it has no permission to use the microphone" = "non ha il permesso di usare il microfono"
+"it needs a permission, and nobody is asked for one in safe mode" = "gli serve un permesso, e in modalità provvisoria non viene chiesto a nessuno"
+"it needs a permission, and nobody can be asked for it now" = "gli serve un permesso, e adesso non si può chiedere a nessuno"
+"it needs a permission, and has asked too often since it was started" = "gli serve un permesso, e da quando è stato avviato lo ha chiesto troppe volte"
+"only the program in front may use the clipboard" = "solo il programma in primo piano può usare gli appunti"
 "only programs of the system may do this" = "possono farlo solo i programmi del sistema"
 "only programs of the system may read this folder" = "solo i programmi del sistema possono leggere questa cartella"
 "only an administrator may do this" = "può farlo solo un amministratore"
 "it belongs to another user" = "appartiene a un altro utente"
 "a program can only use the keys of its own" = "un programma può usare solo le proprie chiavi"
-"it may not read a file it names" = "non può leggere un file che indica"
+"it may not hand on a file that it may not change" = "non può passare un file che non può modificare"
 
 # --- Users -------------------------------------------------------------------------
 

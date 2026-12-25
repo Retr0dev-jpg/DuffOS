@@ -5,7 +5,7 @@ use crate::testing::{self, put};
 fn asker<'a>(may: Option<&str>, view: &'a View, grants: &'a [Grant]) -> Asker<'a> {
     let rights = match may {
         None => Rights::of_system(None),
-        Some(words) => Rights::of_other(Some(words), Some(Asks::read(words))),
+        Some(words) => Rights { system: false, may: Asks::read(words), unasked: Asks::NONE },
     };
     Asker { rights, elevated: false, view, grants }
 }
@@ -73,19 +73,22 @@ fn a_program_has_its_own_folder_and_file() {
     let anna = View::of_user(1, "anna");
     let data = grant("/Users/anna/AppData/knock", true, true);
     let file = grant("/samples/knock.app", false, false);
-    assert_eq!(of_program(&anna, Some("knock"), "/samples/knock.app", None), [data.clone(), file.clone()]);
+    let texts = grant("/samples/languages/it.txt", false, false);
+    let own = of_program(&anna, Some("knock"), "/samples/knock.app", None, "it");
+    assert_eq!(own, [data.clone(), file.clone(), texts.clone()]);
     let installed = grant("/Apps/clock", true, false);
-    let own = of_program(&anna, Some("clock"), "/Apps/clock/clock.app", Some("/Apps/clock"));
-    assert_eq!(own[2], installed);
+    let own = of_program(&anna, Some("clock"), "/Apps/clock/clock.app", Some("/Apps/clock"), "it");
+    assert_eq!(own[3], installed);
     // Without a name of its own it has no folder, and an empty or odd one gives
     // none: it would be that of all programs, or another folder.
-    for id in [None, Some(""), Some(".."), Some("a/b"), Some("a b"), Some("KNOCK~1")] {
-        assert_eq!(of_program(&anna, id, "/samples/knock.app", None), core::slice::from_ref(&file), "{id:?}");
+    // Nor does one that names a folder of the system there.
+    for id in [None, Some(""), Some(".."), Some("a/b"), Some("a b"), Some("KNOCK~1"), Some("print"), Some("Archive")] {
+        assert_eq!(of_program(&anna, id, "/samples/knock.app", None, "it"), [file.clone(), texts.clone()], "{id:?}");
     }
     // Nobody is signed in: there is no home to have a folder in.
-    assert_eq!(of_program(&View::of_nobody(), Some("knock"), "/samples/knock.app", None), [file]);
+    assert_eq!(of_program(&View::of_nobody(), Some("knock"), "/samples/knock.app", None, "it"), [file, texts]);
     // With these and nothing else, that is what it can do.
-    let grants = of_program(&anna, Some("knock"), "/Users/anna/knock.app", None);
+    let grants = of_program(&anna, Some("knock"), "/Users/anna/knock.app", None, "it");
     let program = asker(Some("none"), &anna, &grants);
     let may = |path, need| rules::file(&program, path, need) == Verdict::Yes;
     for (path, read, write) in [
@@ -94,9 +97,31 @@ fn a_program_has_its_own_folder_and_file() {
         ("/Users/anna/AppData", false, false),
         ("/Users/anna/knock.app", true, false),
         ("/Users/anna/other.app", false, false),
+        ("/Users/anna/languages/it.txt", true, false),
+        ("/Users/anna/languages/en.txt", false, false),
+        ("/Users/anna/languages", false, false),
     ] {
         assert_eq!((may(path, Need::Read), may(path, Need::Write)), (read, write), "{path}");
     }
+}
+
+#[test]
+fn the_folder_with_the_data_is_made_when_it_is_wanted() {
+    let anna = View::of_user(1, "anna");
+    let made = |id: &str, path: &str| folders_for_data(&anna, id, path);
+    let both = ["/Users/anna/AppData", "/Users/anna/AppData/knock"];
+    assert_eq!(made("knock", "/Users/anna/AppData/knock/a.txt"), both);
+    assert_eq!(made("knock", "/users/ANNA/appdata/KNOCK/a/b"), both);
+    assert_eq!(made("knock", "/Users/anna/AppData/knock"), both[..1]);
+    let none = [""; 0];
+    for path in ["/Users/anna/AppData", "/Users/anna/AppData/knocks/a", "/Users/anna/a", "/tmp/a", "/"] {
+        assert_eq!(made("knock", path), none, "{path}");
+    }
+    assert_eq!(made("print", "/Users/anna/AppData/print/a"), none);
+    assert_eq!(made("", "/Users/anna/AppData/a"), none);
+    assert_eq!(folders_for_data(&View::of_nobody(), "knock", "/Home/AppData/knock/a"), none);
+    let common = folders_for_data(&View::without_accounts(), "knock", "/Home/AppData/knock/a");
+    assert_eq!(common, ["/Home/AppData", "/Home/AppData/knock"]);
 }
 
 #[test]

@@ -66,6 +66,7 @@ fn question(which: u64) -> Option<Question> {
             program: String::from("knock"),
             icon: Icon::Program,
             file: String::from("/samples/knock.app"),
+            maker: None,
             asks: Asks::read("network, network-listen"),
         },
         5 => Question::NewPassword { whose: of_anna(), old: true },

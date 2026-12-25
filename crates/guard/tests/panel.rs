@@ -81,7 +81,18 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 program: "knock".into(),
                 icon: Icon::Program,
                 file: "/samples/knock.app".into(),
+                maker: None,
                 asks: Asks::BEFORE_PERMISSIONS,
+            }),
+        ),
+        (
+            "permission-signed",
+            ask(Question::Permission {
+                program: "Clock".into(),
+                icon: Icon::Program,
+                file: "/Apps/Clock/clock.app".into(),
+                maker: Some("somebody unknown (7f3a 91c2 04de 55b0)".into()),
+                asks: Asks::read("documents, microphone, usb"),
             }),
         ),
         (
@@ -90,7 +101,10 @@ fn panels(screen: Rect) -> Vec<(&'static str, Panel)> {
                 program: "Settings of the whole computer and of everything that is in it".into(),
                 icon: Icon::Program,
                 file: format!("/Home/{}/x.app", "a very long name of a folder/".repeat(40)),
-                asks: Asks::read("files-read, documents, pictures, network, network-listen, programs, printer, camera"),
+                maker: Some("a name of a maker that is as long as the longest one there can be, and longer than that ".repeat(2)),
+                asks: Asks::read(
+                    "files-read, documents, pictures, network, network-listen, programs, printer, camera, usb, microphone",
+                ),
             }),
         ),
         ("new-password", ask(Question::NewPassword { whose: Whose::User("Anna".into()), old: true })),

@@ -20,6 +20,9 @@ use crate::view::{View, below};
 /// The folder in the home folder with the data of the programs, a folder for
 /// each.
 const DATA: &str = "AppData";
+/// Folders in there that belong to the system: what the File Explorer has opened out of an
+/// archive, and what waits for a printer. Their names are the id of no other program.
+const OF_THE_SYSTEM: [&str; 2] = ["archive", "print"];
 
 /// A file, or a folder with all that is in it, that one running program may
 /// use.
@@ -50,18 +53,45 @@ impl Grant {
     }
 }
 
-/// What a program has without asking: the folder with its data, its own file,
-/// and the folder it was installed in, if it was. `id` is the name in its note
+/// The folder with the data of the program that has this id, a disk path. `None` if nobody has
+/// a home folder, or the id cannot be the name of such a folder.
+fn data_folder(view: &View, id: &str) -> Option<String> {
+    // The name becomes that of a folder, so it is looked at once more here.
+    let is_plain = !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    let is_free = !OF_THE_SYSTEM.iter().any(|name| name.eq_ignore_ascii_case(id));
+    let home = view.home().filter(|_| is_plain && is_free)?;
+    Some(path::join(&path::join(home, DATA), id))
+}
+
+/// The folders that are to be made, one after the other, so that the program with this `id` can put
+/// something at `path`, a disk path: none if that is not in the folder with its data. The system makes
+/// them when they are wanted, because the program may not even look into the folder that they are in.
+pub fn folders_for_data(view: &View, id: &str, path: &str) -> Vec<String> {
+    let Some(folder) = data_folder(view, id) else {
+        return Vec::new();
+    };
+    let parent = String::from(path::parent(&folder));
+    match below(path, &folder) {
+        None => Vec::new(),
+        // The program makes its folder itself, if it wants to have it.
+        Some("") => Vec::from([parent]),
+        Some(_) => Vec::from([parent, folder]),
+    }
+}
+
+/// What a program has without asking: the folder with its data, its own file, with
+/// the one that has its texts in this `language` if that lies where a package has it, and the folder it
+/// was installed in, if it was. `id` is the name in its note
 /// if it is really its own: one that another program has gives it no folder.
 /// `file` and `installed` are disk paths.
-pub fn of_program(view: &View, id: Option<&str>, file: &str, installed: Option<&str>) -> Vec<Grant> {
+pub fn of_program(view: &View, id: Option<&str>, file: &str, installed: Option<&str>, language: &str) -> Vec<Grant> {
     let mut grants = Vec::new();
-    // The name becomes that of a folder, so it is looked at once more here.
-    let is_plain = |id: &&str| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
-    if let (Some(home), Some(id)) = (view.home(), id.filter(is_plain)) {
-        grants.push(Grant { path: path::join(&path::join(home, DATA), id), tree: true, write: true });
+    if let Some(path) = id.and_then(|id| data_folder(view, id)) {
+        grants.push(Grant { path, tree: true, write: true });
     }
-    grants.push(Grant { path: String::from(file), tree: false, write: false });
+    // Every program looks for its texts when it begins. Nobody is to be asked about files for that.
+    let texts = path::join(path::parent(file), &duffos_lang::files::own(language));
+    grants.extend([String::from(file), texts].map(|path| Grant { path, tree: false, write: false }));
     if let Some(folder) = installed {
         grants.push(Grant { path: String::from(folder), tree: true, write: false });
     }

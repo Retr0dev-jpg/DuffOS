@@ -56,7 +56,7 @@ fn a_word_nobody_knows_gives_nothing() {
     assert_eq!(
         Asks::parse("network, telepathy").unwrap_err().to_string(),
         "\"telepathy\" is no permission; there are files, files-read, documents, pictures, network, network-listen, \
-         programs, printer, camera"
+         programs, printer, camera, usb, microphone"
     );
     assert!(Asks::parse("location").unwrap_err().to_string().starts_with("\"location\" cannot be asked for yet"));
 }
@@ -74,23 +74,65 @@ fn what_is_new_in_a_program_is_told() {
 #[test]
 fn a_program_gets_what_it_asks_for_and_what_it_was_given() {
     let network = Asks::of(&[Word::Network]);
+    let both = Asks::read("network, documents");
+    let said = |about, may| Some(Answered { about: Asks::read(about), may: Asks::read(may) });
     // Not asked yet: nothing, and all of it can be asked for.
-    let rights = Rights::of_other(Some("network, documents"), None);
-    assert_eq!(rights, Rights { system: false, may: Asks::NONE, unasked: Asks::read("network, documents") });
+    let rights = Rights::of_other(both, None);
+    assert_eq!(rights, Rights { system: false, may: Asks::NONE, unasked: both });
     // The user said yes to a part, or no.
-    let rights = Rights::of_other(Some("network, documents"), Some(network));
+    let rights = Rights::of_other(both, said("network, documents", "network"));
     assert_eq!(rights, Rights { system: false, may: network, unasked: Asks::NONE });
-    let rights = Rights::of_other(Some("network"), Some(Asks::NONE));
+    let rights = Rights::of_other(network, said("network", "none"));
     assert_eq!(rights, Rights { system: false, may: Asks::NONE, unasked: Asks::NONE });
-    // An answer with more than was asked for gives no more.
-    let rights = Rights::of_other(Some("network"), Some(Asks::read("files, network, camera")));
-    assert_eq!(rights.may, network);
-    let rights = Rights::of_other(Some("nothing"), Some(Asks::read("files")));
+    // An answer with more than is asked for gives no more.
+    let rights = Rights::of_other(network, said("files, network, camera", "files, network, camera"));
+    assert_eq!((rights.may, rights.unasked), (network, Asks::NONE));
+    let rights = Rights::of_other(Asks::of_note(Some("nothing")), said("files", "files"));
     assert_eq!((rights.may, rights.unasked), (Asks::NONE, Asks::NONE));
+    // A later version of it asks for more: the user is asked about what is new.
+    let rights = Rights::of_other(Asks::read("network, files"), said("network, documents", "documents"));
+    assert_eq!(rights.may.to_string(), "documents");
+    assert_eq!(rights.unasked.to_string(), "files");
     // A program from before there were permissions asks for what programs could
     // do then.
-    let rights = Rights::of_other(None, None);
+    let rights = Rights::of_other(Asks::of_note(None), None);
     assert_eq!(rights.unasked.to_string(), "files, network, network-listen, programs");
+}
+
+#[test]
+fn of_two_answers_no_is_the_one_that_holds() {
+    let said = |about, may| Answered { about: Asks::read(about), may: Asks::read(may) };
+    let text = |answered: Answered| (answered.about.to_string(), answered.may.to_string());
+    for (own, common, about, may) in [
+        ("network", "network", "network", "none"),
+        ("none", "network", "network", "none"),
+    ] {
+        let both = said("network", own).and(said("network", common));
+        assert_eq!(both, said("network", common).and(said("network", own)));
+        let is_yes = own == common;
+        assert_eq!(text(both), (about.into(), if is_yes { "network".into() } else { may.into() }));
+    }
+    // What only one of them is about is as that one says.
+    let both = said("network, camera", "network").and(said("documents", "documents"));
+    assert_eq!(text(both), ("documents, network, camera".into(), "documents, network".into()));
+    // Some of all files are allowed, and one folder of these is refused by the other.
+    let both = said("files", "documents, pictures").and(said("documents", "none"));
+    assert_eq!(text(both), ("files".into(), "pictures".into()));
+    // The next answer of the same user is about what is new, and takes nothing back.
+    let later = said("documents", "documents").then(said("files", "none"));
+    assert_eq!(text(later), ("files".into(), "documents".into()));
+    let later = said("network", "none").then(said("camera", "camera"));
+    assert_eq!(text(later), ("network, camera".into(), "camera".into()));
+}
+
+#[test]
+fn a_refusal_says_which_word_it_was() {
+    for word in WORDS {
+        let found = Word::refused_with(word.refusal()).unwrap();
+        let is_one_of_reading = matches!(word, Word::Documents | Word::Pictures);
+        assert_eq!(found, if is_one_of_reading { Word::FilesRead } else { word });
+    }
+    assert_eq!(Word::refused_with("it belongs to another user"), None);
 }
 
 #[test]
@@ -102,7 +144,7 @@ fn a_program_of_the_system_can_limit_itself() {
     let rights = Rights::of_system(Some("network"));
     assert_eq!(rights, Rights { system: false, may: Asks::of(&[Word::Network]), unasked: Asks::NONE });
     // A word from a later version, or a wrong one, is no way to have no limit.
-    for note in ["microphone", "netwrok", "nothing at all"] {
+    for note in ["location", "netwrok", "nothing at all"] {
         assert_eq!(Rights::of_system(Some(note)), Rights { system: false, ..free }, "{note}");
     }
 }
@@ -110,9 +152,9 @@ fn a_program_of_the_system_can_limit_itself() {
 #[test]
 fn nobody_does_more_by_way_of_another_program() {
     let system = Rights::of_system(None);
-    let some = Rights::of_other(Some("network, files"), Some(Asks::read("network")));
-    let other = Rights::of_other(Some("network, camera"), Some(Asks::read("network, camera")));
-    let new = Rights::of_other(Some("network, camera"), None);
+    let held_to = |words| Rights { system: false, may: Asks::read(words), unasked: Asks::NONE };
+    let (some, other) = (held_to("network"), held_to("network, camera"));
+    let new = Rights::of_other(Asks::read("network, camera"), None);
     // The system gives everything on.
     for rights in [system, some, other, new] {
         assert_eq!(rights.under(system), rights);

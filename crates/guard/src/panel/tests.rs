@@ -31,6 +31,7 @@ fn permission() -> Question {
         program: "knock".into(),
         icon: Icon::Program,
         file: "/samples/knock.app".into(),
+        maker: None,
         asks: Asks::read("network"),
     }
 }

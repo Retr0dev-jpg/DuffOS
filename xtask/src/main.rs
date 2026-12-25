@@ -307,6 +307,7 @@ pub fn build_kernel(paths: &Paths, features: Option<&str>, programs: &[programs:
             command.env_remove(programs::CARRIED_VARIABLE);
         }
     }
+    command.env(programs::VOUCHED_VARIABLE, programs::sums_for_the_kernel(programs, &paths.build)?);
     command.args(["rustc", "--package", "duffos-kernel", "--release", "--target", KERNEL_TARGET]);
     if let Some(features) = features {
         command.args(["--features", features]);

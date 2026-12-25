@@ -1,0 +1,193 @@
+//! Who a program is, for whom an answer of the user holds, and where that is
+//! kept.
+//!
+//! A name says nothing: every program can call itself Clock. What cannot be made
+//! up is a signature, and what is in a file. So there are two kinds of
+//! [`Identity`]:
+//!
+//! * a program that was **installed from a signed package** is the one with its id
+//!   of the holder of that key. Its next version is the same program. One of
+//!   somebody else is another, whatever it is called;
+//! * every other is **the file it is in**, as long as nothing in that changes. A file
+//!   with another byte is another program, and the user is asked anew.
+//!
+//! What has been said about a program is a record in the registry, below the key
+//! that [`Identity::record`] makes of the two:
+//!
+//! ```text
+//! user/permissions/files/<48 digits>/may = "network"
+//! user/permissions/files/<48 digits>/asks = "network, documents"
+//! user/permissions/files/<48 digits>/name = "Knock"
+//! user/permissions/files/<48 digits>/from = "/Home/knock.app"
+//! user/permissions/makers/<48 digits>/clock/may = "none"
+//! ```
+//!
+//! `asks` is what the answer was about, and `may` what of that it allows; the other
+//! two are for people who read it. The digits are the first ones of the SHA-256 sum of
+//! the file, or of the key: as many as a name in the registry can have, and far more than
+//! anybody can try out to get the answer of another program. With the key of the maker in
+//! the place, nothing that was allowed to a program is there for one of another maker, and
+//! nobody has to think of removing it.
+//!
+//! Below `system/` in the place of `user/` a record holds for everybody who uses the
+//! computer. Then both count ([`Answered::and`]).
+
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
+use crate::asks::{Answered, Asks};
+use crate::view::below;
+
+/// What the records of all programs lie below, in the branch of the user and in that of the
+/// computer.
+pub const PERMISSIONS: &str = "permissions";
+/// The two kinds of them.
+const FILES: &str = "files";
+const MAKERS: &str = "makers";
+/// The bytes of a sum or of a key that are written into the name of a record.
+const NAME_BYTES: usize = 24;
+/// The names of the values of a record.
+const MAY: &str = "may";
+const ASKS: &str = "asks";
+const NAME: &str = "name";
+const FROM: &str = "from";
+/// So many files the registry remembers an answer about. Whoever builds programs has a new
+/// one each time, and there is no end to them.
+pub const MOST_FILES: usize = 64;
+
+/// Whose answer a record holds: the first name of its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// Of the user who is signed in, for himself.
+    User,
+    /// Of an administrator, for everybody.
+    Computer,
+}
+
+impl Whose {
+    fn branch(self) -> &'static str {
+        match self {
+            Whose::User => "user",
+            Whose::Computer => "system",
+        }
+    }
+}
+
+/// Who a program is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Identity {
+    /// The one with this id of the holder of this key.
+    Signed { id: String, key: [u8; 32] },
+    /// The one in the file with this SHA-256 sum.
+    File([u8; 32]),
+}
+
+/// The first digits of a sum or a key.
+fn digits(bytes: &[u8; 32]) -> String {
+    bytes[..NAME_BYTES].iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl Identity {
+    /// The key of the registry that the record about it lies below.
+    pub fn record(&self, whose: Whose) -> String {
+        let branch = whose.branch();
+        match self {
+            Identity::Signed { id, key } => format!("{branch}/{PERMISSIONS}/{MAKERS}/{}/{id}", digits(key)),
+            Identity::File(sum) => format!("{branch}/{PERMISSIONS}/{FILES}/{}", digits(sum)),
+        }
+    }
+
+    /// What one of the two has said about it, if he has. `text` answers the text that the
+    /// registry has at a key.
+    pub fn said_by(&self, whose: Whose, text: impl Fn(&str) -> Option<String>) -> Option<Answered> {
+        let record = self.record(whose);
+        let may = Asks::read(&text(&format!("{record}/{MAY}"))?);
+        // Without what it was about, somebody has typed it in: then it is about everything.
+        let about = text(&format!("{record}/{ASKS}")).map_or(Asks::ALL, |asks| Asks::read(&asks));
+        Some(Answered { about, may })
+    }
+
+    /// What has been said about it by both of them.
+    pub fn answered(&self, text: impl Fn(&str) -> Option<String>) -> Option<Answered> {
+        match (self.said_by(Whose::User, &text), self.said_by(Whose::Computer, &text)) {
+            (Some(own), Some(common)) => Some(own.and(common)),
+            (own, common) => own.or(common),
+        }
+    }
+
+    /// The values of the record with an answer of the user, each with its key. `name` is what the
+    /// program calls itself, `file` where it was when he was asked.
+    pub fn values(&self, answered: Answered, name: &str, file: &str) -> Vec<(String, String)> {
+        let record = self.record(Whose::User);
+        let mut values = Vec::from([
+            (format!("{record}/{ASKS}"), answered.about.to_string()),
+            (format!("{record}/{NAME}"), String::from(name)),
+        ]);
+        if let Identity::File(_) = self {
+            values.push((format!("{record}/{FROM}"), String::from(file)));
+        }
+        // The answer itself last: if there is no room for all of them, there is none.
+        values.push((format!("{record}/{MAY}"), answered.may.to_string()));
+        values
+    }
+
+    /// The keys that go when the user has answered about the program in this `file`, so that the
+    /// registry does not fill up with files that are no more. `held` has the keys and texts of all
+    /// files the registry remembers of the user ([`files_of_user`]).
+    ///
+    /// These are the records of what was in this file before: that program is gone. If there are as
+    /// many as there may be all the same, one more goes, and its program asks again.
+    pub fn to_forget(&self, file: &str, held: &[(String, String)]) -> Vec<String> {
+        let Identity::File(_) = self else {
+            return Vec::new();
+        };
+        let folder = files_of_user();
+        let own = self.record(Whose::User);
+        let record_of = |key: &str| {
+            let rest = key.get(folder.len()..)?.strip_prefix('/')?;
+            key.get(..folder.len() + 1 + rest.find('/')?).map(String::from)
+        };
+        let mut records: Vec<String> = held.iter().filter_map(|(key, _)| record_of(key)).collect();
+        records.dedup();
+        records.retain(|record| !record.eq_ignore_ascii_case(&own));
+        let was_here = |record: &String| {
+            let from = format!("{record}/{FROM}");
+            held.iter().any(|(key, text)| key.eq_ignore_ascii_case(&from) && text == file)
+        };
+        let (mut gone, others): (Vec<String>, Vec<String>) = records.into_iter().partition(was_here);
+        let too_many = (others.len() + 1).saturating_sub(MOST_FILES);
+        gone.extend(others.into_iter().take(too_many));
+        let is_in = |key: &str, record: &String| {
+            key.get(..record.len()).is_some_and(|start| start.eq_ignore_ascii_case(record)) && key[record.len()..].starts_with('/')
+        };
+        held.iter().map(|(key, _)| key).filter(|key| gone.iter().any(|record| is_in(key, record))).cloned().collect()
+    }
+}
+
+/// The key that the records of the user about files lie below.
+pub fn files_of_user() -> String {
+    format!("{}/{PERMISSIONS}/{FILES}", Whose::User.branch())
+}
+
+/// A program that was installed, as the registry has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Installed {
+    pub id: String,
+    /// The folder that is its own.
+    pub folder: String,
+    /// The key its package was signed with, if it was.
+    pub key: Option<[u8; 32]>,
+}
+
+/// Which of the programs that were `installed` the one in `file` is, whose note says that its id
+/// is `id`. It has to be both: in the folder of that one, and called like it.
+pub fn installed_as<'a>(installed: &'a [Installed], file: &str, id: &str) -> Option<&'a Installed> {
+    installed.iter().find(|program| {
+        let is_inside = below(file, &program.folder).is_some_and(|rest| !rest.is_empty());
+        is_inside && program.id.eq_ignore_ascii_case(id)
+    })
+}
+
+#[cfg(test)]
+mod tests;

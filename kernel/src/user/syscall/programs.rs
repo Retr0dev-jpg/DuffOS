@@ -8,7 +8,6 @@ use duffos_abi::{Error, ExitInfo, call, ended};
 use duffos_lang::shown;
 
 use super::Outcome;
-use super::files::with_view;
 use crate::apps::WindowError;
 use crate::arch::cpu;
 use crate::user::access::{bytes_in, check, copy_out, length, path_in};
@@ -46,7 +45,7 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
     let path = path_in(process, path, path_len)?;
     let arguments = bytes_in(process, arguments, arguments_len, loader::MAX_ARGUMENT_BYTES)?;
     // Under whatever name it was asked for, it is the program it is.
-    let path = with_view(process, |view| rights::start(process, view, &path))?;
+    let path = rights::with_files(process, |judge| judge.start(&path, &arguments))?;
     // Why a program does not start is more than a code can say: the whole
     // sentence is kept for the program to ask for.
     let refused = |error: user::StartError| {

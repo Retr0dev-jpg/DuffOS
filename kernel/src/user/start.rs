@@ -24,7 +24,7 @@ use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING
 use crate::apps::{self, Place, WindowError};
 use crate::drivers::disk;
 use crate::gui::window::Window;
-use crate::klog::{log_fail, log_ok, log_warn};
+use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
 use crate::sync::{Mutex, SpinLock, WaitList};
@@ -65,6 +65,9 @@ pub enum StartError {
     BadWindow,
     /// It could not be given the window its note asks for.
     Window(WindowError),
+    /// It is started by a program that another one has started, and so on, and too many of them would
+    /// hold it.
+    TooManyStarters,
 }
 
 impl Say for StartError {
@@ -92,6 +95,7 @@ impl Say for StartError {
             StartError::Unavailable => say!(to, "this system cannot run programs (see the log of its start)"),
             StartError::BadWindow => say!(to, "it is not a DuffOS program: its note asks for a window of no size"),
             StartError::Window(error) => error.say(to),
+            StartError::TooManyStarters => say!(to, "too many programs have started one another"),
         }
     }
 }
@@ -118,7 +122,10 @@ impl StartError {
             StartError::Memory(_) | StartError::Task(TaskError::Registers) => Error::NoMemory,
             StartError::Task(_) | StartError::TooManyPrograms => Error::TooManyPrograms,
             StartError::ArgumentsTooLong => Error::BadArgument,
-            StartError::ShuttingDown | StartError::NobodySignedIn | StartError::Unavailable => Error::NotAllowed,
+            StartError::ShuttingDown
+            | StartError::NobodySignedIn
+            | StartError::Unavailable
+            | StartError::TooManyStarters => Error::NotAllowed,
         }
     }
 
@@ -249,8 +256,7 @@ pub(super) fn start_image(
         return Err(StartError::Unavailable);
     }
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    let system = is_system_path(path);
-    let loaded = loader::load(file, path, arguments, id, system, LIMIT_PAGES.load(Ordering::Acquire))?;
+    let loaded = loader::load(file, path, arguments, id, is_system_path(path), LIMIT_PAGES.load(Ordering::Acquire))?;
     // A program with a window gets it before it runs, so that what the user
     // does to the window in the meantime waits for the program.
     let window = match loaded.window {
@@ -301,7 +307,7 @@ fn start_loaded(
     options: Options,
     window: Option<Arc<Window>>,
 ) -> Result<Child, StartError> {
-    let system = is_system_path(path);
+    let system = loaded.system;
     let output = if options.capture {
         let mut data = VecDeque::new();
         data.try_reserve_exact(OUTPUT_BYTES)
@@ -323,6 +329,7 @@ fn start_loaded(
         name: loaded.about.name,
         registry_id: loaded.about.id,
         system,
+        standing: loaded.standing,
         allowed_by: AtomicU32::new(0),
         quiet: options.quiet,
         backdrop: loaded.window.is_some_and(|window| window.desktop),
@@ -376,11 +383,24 @@ fn start_loaded(
             "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
             process.name,
             users::in_log(path),
-            if system { ", a program of the system" } else { "" },
+            if system {
+                ", a program of the system"
+            } else if is_system_path(path) {
+                ", a program of the system that is held to permissions"
+            } else {
+                ""
+            },
             (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
             if parts == 1 { "part" } else { "parts" },
             STACK_BYTES / 1024
         );
+        if !is_system_path(path) && !process.registry_id.is_empty() && !process.standing.has_own_id() {
+            log_info!(
+                "{} (program {id}) has no settings and no folder of its own: \"{}\" is another program, or no id",
+                process.name,
+                process.registry_id
+            );
+        }
     }
     Ok(Child { process })
 }

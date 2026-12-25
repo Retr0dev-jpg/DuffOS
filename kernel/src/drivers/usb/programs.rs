@@ -224,14 +224,27 @@ pub struct Taken {
     received: AtomicU64,
 }
 
+/// Why there is no device with this number: it was pulled out, or there never was one.
+fn missing(device: u32) -> Failure {
+    let was_there = device != 0 && device < NEXT_NUMBER.load(Ordering::Relaxed);
+    if was_there { UsbError::Removed.into() } else { Failure::Unknown }
+}
+
+/// The class that an interface of a device says it is of (USB class codes).
+pub fn class_of(device: u32, interface: u8) -> Result<u8, Failure> {
+    let devices = DEVICES.lock();
+    let found = devices.iter().find(|found| found.number == device).ok_or_else(|| missing(device))?;
+    let its_own = found.interfaces.iter().find(|its_own| its_own.number == interface).ok_or(Failure::Unknown)?;
+    Ok(its_own.code.class)
+}
+
 /// Takes an interface for a program and puts it into its first setting. `stop` says whether the
 /// program does not want it any more.
 pub fn take(device: u32, interface: u8, program: u32, name: &str, stop: &dyn Fn() -> bool) -> Result<Taken, Failure> {
     let (shared, code, was_used) = {
         let mut devices = DEVICES.lock();
         let Some(found) = devices.iter_mut().find(|found| found.number == device) else {
-            let was_there = device != 0 && device < NEXT_NUMBER.load(Ordering::Relaxed);
-            return Err(if was_there { UsbError::Removed.into() } else { Failure::Unknown });
+            return Err(missing(device));
         };
         let its_own = found.interfaces.iter_mut().find(|its_own| its_own.number == interface).ok_or(Failure::Unknown)?;
         if !matches!(its_own.holder, Holder::Nobody) {

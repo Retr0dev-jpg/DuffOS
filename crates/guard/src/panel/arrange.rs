@@ -329,7 +329,7 @@ impl Panel {
                 rows.gap();
                 rows.buttons(&[Button::Allow, Button::Cancel]);
             }
-            Question::Permission { program, icon, file, asks } => {
+            Question::Permission { program, icon, file, maker, asks } => {
                 let program = tidy(program, MAX_NAME);
                 rows.heading(*icon, &tf!("{program} wants to", program = program), &[]);
                 rows.y += GAP / 2;
@@ -340,7 +340,13 @@ impl Panel {
                 }
                 rows.gap();
                 let file = tidy(file, MAX_TEXT / 2);
-                let text = tf!("It was started from {file}. Nobody has checked this program.", file = file);
+                let text = match maker {
+                    Some(maker) => {
+                        let maker = tidy(maker, MAX_TEXT / 2);
+                        tf!("It was started from {file}. It is signed by {maker}.", file = file, maker = maker)
+                    }
+                    None => tf!("It was started from {file}. Nobody has checked this program.", file = file),
+                };
                 rows.text(&text, Tone::Muted, 0);
                 rows.y += 2 * GAP;
                 rows.buttons(&[Button::Allow, Button::Refuse]);

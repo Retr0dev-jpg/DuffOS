@@ -15,15 +15,32 @@
 //!
 //! A change to the users is asked about each time ([`allow_for_users`]): an administrator who
 //! has allowed somebody another size of the screen has not made him one.
+//!
+//! # With a permission
+//!
+//! Any other program is held to what it asks for in its note and the user has allowed
+//! ([`standing`]). Where a rule says that he has to be asked first, he is asked here, and then the rule
+//! is asked again: nobody else has to know that there was a question. That can take as long as the
+//! user likes, so whoever comes here holds no lock that somebody else needs meanwhile.
+//!
+//! For a file it goes like this ([`with_files`]): the call hands in what it wants to do, and gets a
+//! [`Judge`], who knows whose files are shown at this moment. He turns the path that the program has named
+//! ([`Named`]) into the one on the disk, if the program may use that. After a question everything is
+//! done once more from the beginning, because by then the files may lie elsewhere.
+
+pub mod standing;
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::cell::Cell;
 
 use duffos_abi::Error;
-use duffos_fs::{FsError, Metadata};
-use duffos_guard::asks::{Asks, Rights};
+use duffos_fs::{FsError, Metadata, path};
+use duffos_guard::asks::{Asks, Rights, Word};
+use duffos_guard::grants::{self, Grant};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
-use duffos_guard::rules::{self, Asker, Need, Verdict};
+use duffos_guard::rules::{self, Asker, Handed, Need, Verdict};
 use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
@@ -31,38 +48,105 @@ use duffos_lang::{Say, Speaker, shown, tr_name};
 use crate::fs;
 use crate::gui::desktop::guard;
 use crate::klog::log_info;
-use crate::user::Process;
+use crate::user::{Named, Process};
 use crate::user::syscall::failed;
 use crate::users::{self, Checked};
 
-/// What the rules are to know of a program.
-///
-/// Nobody asks yet what one that is not of the system may do: it may what every program
-/// always could.
-fn asker<'a>(process: &Process, view: &'a View) -> Asker<'a> {
-    let rights = if process.is_system() {
-        Rights::of_system(None)
-    } else {
-        Rights { system: false, may: Asks::BEFORE_PERMISSIONS, unasked: Asks::NONE }
-    };
-    Asker { rights, elevated: process.allowed_by().is_some(), view, grants: &[] }
+/// What the rules are asked with, for a program and whose files are shown at this moment.
+pub struct Judge<'a> {
+    process: &'a Process,
+    /// Whose files these are.
+    pub view: &'a View,
+    rights: Rights,
+    grants: Vec<Grant>,
+    /// What the user has to be asked about before the program may go on.
+    asks_first: Cell<Asks>,
+    /// The file that was refused last, as it is shown.
+    refused: Cell<Option<String>>,
 }
 
-/// What a rule has said, for whoever goes on with a file if it is yes.
-fn go_on(verdict: Verdict) -> Result<(), FsError> {
-    match verdict {
-        Verdict::Yes => Ok(()),
-        Verdict::No(why) => Err(FsError::NotAllowed(why)),
-        // Nobody is asked for a permission yet, and none is missing ([`asker`]).
-        Verdict::AskFirst(asks) => {
-            Err(FsError::NotAllowed(asks.words().next().map_or("", |word| word.refusal())))
+impl<'a> Judge<'a> {
+    fn new(process: &'a Process, view: &'a View) -> Self {
+        let standing = process.standing();
+        let (rights, grants) = (standing.rights(), standing.grants(process, view));
+        Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+    }
+
+    fn asker(&self) -> Asker<'_> {
+        Asker {
+            rights: self.rights,
+            elevated: self.process.allowed_by().is_some(),
+            view: self.view,
+            grants: &self.grants,
         }
     }
-}
 
-/// What a rule has said, for a call that is not about a file.
-fn answer(process: &Process, verdict: Verdict) -> Result<(), Error> {
-    go_on(verdict).map_err(|error| failed(process, error))
+    /// What a rule has said about the file that is shown at `path`, for whoever goes on with it if it is
+    /// yes.
+    fn go_on(&self, verdict: Verdict, path: &str) -> Result<(), FsError> {
+        let why = match verdict {
+            Verdict::Yes => return Ok(()),
+            Verdict::AskFirst(asks) => {
+                self.asks_first.set(asks);
+                ""
+            }
+            Verdict::No(why) => why,
+        };
+        self.refused.set(Some(String::from(path)));
+        Err(FsError::NotAllowed(why))
+    }
+
+    /// Where the file is on the disk that the program has named, and what it is really called
+    /// there: if the program may do this with it.
+    pub fn file(&self, named: &Named, need: Need) -> Result<String, FsError> {
+        let (path, verdict) = rules::place(&self.asker(), path::ROOT, named.shown(), need, look)?;
+        self.go_on(verdict, named.shown())?;
+        Ok(path)
+    }
+
+    /// The same for two files, the second of which the first is to become.
+    pub fn rename(&self, from: &Named, to: &Named) -> Result<[String; 2], FsError> {
+        let find = |named: &Named| rules::resolve(self.view, &self.view.to_disk(named.shown()), look);
+        let (disk_from, disk_to) = (find(from)?, find(to)?);
+        self.go_on(rules::rename(&self.asker(), &disk_from, &disk_to, look)?, from.shown())?;
+        Ok([disk_from, disk_to])
+    }
+
+    /// Where the program is that this one has named, as it is shown and by the names it really has,
+    /// if this one may start it with these `arguments`, each ended by a zero byte.
+    pub fn start(&self, named: &Named, arguments: &[u8]) -> Result<String, FsError> {
+        let find = |shown: &str| rules::resolve(self.view, &self.view.to_disk(shown), look);
+        let program = find(named.shown())?;
+        // One that is not text is none that a program of the system understands.
+        let words = arguments.split(|byte| *byte == 0).filter_map(|word| core::str::from_utf8(word).ok());
+        let handed_on;
+        let handed = match rules::handed(&program, words) {
+            Handed::File(file) => {
+                handed_on = find(&path::normalize(path::ROOT, file))?;
+                Handed::File(&handed_on)
+            }
+            handed => handed,
+        };
+        self.go_on(rules::start(&self.asker(), &program, handed), named.shown())?;
+        Ok(self.view.to_shown(&program))
+    }
+
+    /// Makes the folder with the data of the program if it was not there, for a file in it that the
+    /// program may write and that has no folder. `path` is that of the file on the disk. Returns whether it
+    /// is worth another try.
+    pub fn makes_data_folder(&self, path: &str) -> Result<bool, FsError> {
+        let standing = self.process.standing();
+        let id = Some(self.process.registry_id()).filter(|_| !standing.is_free() && standing.has_own_id());
+        let mut has_made_one = false;
+        for folder in &id.map(|id| grants::folders_for_data(self.view, id, path)).unwrap_or_default() {
+            match fs::create_dir(folder) {
+                Ok(()) => has_made_one = true,
+                Err(FsError::AlreadyExists) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(has_made_one)
+    }
 }
 
 /// What the volume has at a disk path, for the rules that need to know what a file is
@@ -75,34 +159,74 @@ fn look(path: &str) -> Result<Option<Metadata>, FsError> {
     }
 }
 
-/// Where the file is on the disk that the program calls `path`, an absolute path as it is
-/// shown, and what it is really called there: if the program may do this with it.
-pub fn file(process: &Process, view: &View, path: &str, need: Need) -> Result<String, FsError> {
-    let (path, verdict) = rules::place(&asker(process, view), duffos_fs::path::ROOT, path, need, look)?;
-    go_on(verdict)?;
-    Ok(path)
+/// Does something with files a program has named, as whoever is signed in has them. `what` asks the
+/// judge for each of them before it does anything, and does nothing if he refuses. If the user
+/// has to be asked first, that happens here, and then `what` begins again.
+pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Result<T, FsError>) -> Result<T, Error> {
+    loop {
+        let (mut asks, mut refused) = (Asks::NONE, None);
+        let result = users::with_view(&|| process.is_killed(), |view| {
+            let judge = Judge::new(process, view);
+            let result = what(&judge);
+            (asks, refused) = (judge.asks_first.get(), judge.refused.take());
+            result
+        });
+        let result = match result {
+            Err(FsError::NotAllowed(_)) if asks != Asks::NONE => match process.standing().ask(process, asks) {
+                Ok(()) => continue,
+                Err(why) => Err(FsError::NotAllowed(why)),
+            },
+            result => result,
+        };
+        if let (Err(FsError::NotAllowed(why)), Some(path)) = (&result, refused) {
+            process.standing().tell(process, why, Some(&path));
+        }
+        return result.map_err(|error| failed(process, error));
+    }
 }
 
-/// The same for two files, the second of which the first is to become.
-pub fn rename(process: &Process, view: &View, from: &str, to: &str) -> Result<[String; 2], FsError> {
-    let asker = asker(process, view);
-    let find = |path: &str| rules::resolve(view, &view.to_disk(path), look);
-    let (from, to) = (find(from)?, find(to)?);
-    go_on(rules::rename(&asker, &from, &to, look)?)?;
-    Ok([from, to])
+/// What the rules are to know of a program that wants something that is no file.
+fn asker<'a>(process: &Process, view: &'a View) -> Asker<'a> {
+    Asker { rights: process.standing().rights(), elevated: process.allowed_by().is_some(), view, grants: &[] }
 }
 
-/// Where the program at `path` is, as it is shown and by the names it really has, if this one
-/// may start it.
-pub fn start(process: &Process, view: &View, path: &str) -> Result<String, FsError> {
-    let path = rules::resolve(view, &view.to_disk(path), look)?;
-    go_on(rules::start(&asker(process, view), &path, core::iter::empty()))?;
-    Ok(view.to_shown(&path))
+/// Fails unless a rule lets the program do something that is not about a file. If the user has to be
+/// asked first, he is.
+fn allowed(process: &Process, rule: impl Fn(&Asker<'_>) -> Verdict) -> Result<(), Error> {
+    loop {
+        let why = match rule(&asker(process, &users::view())) {
+            Verdict::Yes => return Ok(()),
+            Verdict::No(why) => why,
+            Verdict::AskFirst(asks) => match process.standing().ask(process, asks) {
+                Ok(()) => continue,
+                Err(why) => why,
+            },
+        };
+        process.standing().tell(process, why, None);
+        return Err(failed(process, FsError::NotAllowed(why)));
+    }
+}
+
+/// Fails unless the program may do what this word stands for.
+pub fn permission(process: &Process, word: Word) -> Result<(), Error> {
+    allowed(process, |asker| rules::word(asker, word))
+}
+
+/// Fails unless the program may have a socket.
+pub fn socket(process: &Process) -> Result<(), Error> {
+    allowed(process, rules::socket)
+}
+
+/// Fails unless the program may use the clipboard. `has_keyboard` says whether the user works in
+/// one of its windows.
+pub fn clipboard(process: &Process, has_keyboard: bool) -> Result<(), Error> {
+    allowed(process, |asker| rules::clipboard(asker, has_keyboard))
 }
 
 /// The name of the branch of the registry that is the program's own.
 fn own_branch(process: &Process) -> Option<&str> {
-    Some(process.registry_id()).filter(|id| !id.is_empty())
+    let standing = process.standing();
+    Some(process.registry_id()).filter(|id| !id.is_empty() && (standing.is_free() || standing.has_own_id()))
 }
 
 /// Fails unless the program may do this with a key of the registry.
@@ -110,7 +234,7 @@ pub fn key(process: &Process, key: &str, need: Need) -> Result<(), Error> {
     if process.is_system() && rules::is_its_task(process.file(), key) {
         return Ok(());
     }
-    answer(process, rules::key(&asker(process, &users::view()), own_branch(process), key, need))
+    allowed(process, |asker| rules::key(asker, own_branch(process), key, need))
 }
 
 /// Hands `work` the question whether the program may read a key of the registry, for one that
@@ -123,7 +247,7 @@ pub fn with_readable<T>(process: &Process, work: impl FnOnce(&dyn Fn(&str) -> bo
 
 /// Fails unless the program may change what is not the user's alone.
 pub fn administrator(process: &Process) -> Result<(), Error> {
-    answer(process, rules::administrator(&asker(process, &users::view())))
+    allowed(process, rules::administrator)
 }
 
 /// Has the system ask whether the program may change what is not the user's alone, if nobody

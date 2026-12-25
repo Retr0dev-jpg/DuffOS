@@ -8,17 +8,19 @@ use alloc::vec::Vec;
 use duffos_abi::{Error, FOREVER, WindowInfo, call};
 use duffos_gfx::menu;
 use duffos_gfx::window::{Cursor, RECORD_BYTES};
+use duffos_guard::rules::Need;
 use duffos_kcore::drag::Effect;
 
 use super::Outcome;
+use super::files::path_for;
 use crate::clipboard::{self, Content};
 use crate::drivers::framebuffer;
 use crate::gui::canvas::Rect;
 use crate::gui::carry::{self, Load};
 use crate::gui::icons::Icon;
 use crate::gui::window::{Waited, WindowEvent};
-use crate::room;
-use crate::user::Process;
+use crate::{rights, room};
+use crate::user::{Named, Process, level};
 use crate::user::access::{bytes_in, check, copy_out};
 use crate::user::process::Memory;
 use crate::user::windows::{MAX_ASKED_SIDE, title_in};
@@ -190,6 +192,26 @@ fn window_menu(process: &Process, window: u64, x: u64, y: u64, items: u64, items
     Ok(0)
 }
 
+/// Fails unless the program may use the clipboard now.
+fn clipboard_allowed(process: &Process) -> Result<(), Error> {
+    rights::clipboard(process, level::is_in_front(process))
+}
+
+/// Fails unless the program may hand on the files at `paths`, each ended by a zero byte: whoever gets
+/// them does with them what the user may, and not what this program may. `need` is what may be done with
+/// them.
+fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<(), Error> {
+    if process.is_system() {
+        return Ok(());
+    }
+    for path in paths.split('\0').filter(|path| !path.is_empty()) {
+        path_for(process, &Named::from(&process.folder(), path)?, need, |_| Ok(()))?;
+    }
+    Ok(())
+}
+
+/// What the clipboard holds is no secret, so that a program can show whether there is something to
+/// paste. What that is it learns when the user works with it.
 fn clipboard_kind() -> u64 {
     use duffos_abi::clipboard::{EMPTY, FILES_COPIED, FILES_CUT, TEXT};
     clipboard::read(|content| match content {
@@ -201,6 +223,7 @@ fn clipboard_kind() -> u64 {
 }
 
 fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    clipboard_allowed(process)?;
     // It is copied twice, because the memory of a program and the clipboard are not locked
     // together.
     let (length, fits) = clipboard::read(|content| {
@@ -219,6 +242,7 @@ fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64
 
 fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Result<u64, Error> {
     use duffos_abi::clipboard::{EMPTY, FILES_COPIED, FILES_CUT, MAX_BYTES, TEXT};
+    clipboard_allowed(process)?;
     let _turn = process.turn_at_long_data()?;
     match kind {
         EMPTY => {
@@ -232,6 +256,7 @@ fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Re
         }
         FILES_COPIED | FILES_CUT => {
             let paths = String::from_utf8(bytes_in(process, data, data_len, MAX_BYTES)?).map_err(|_| Error::BadText)?;
+            may_hand_on(process, &paths, if kind == FILES_CUT { Need::Change } else { Need::Read })?;
             clipboard::set_files(paths, kind == FILES_CUT).map_err(|_| Error::NoMemory)?;
         }
         _ => return Err(Error::BadArgument),
@@ -253,8 +278,10 @@ fn drag_begin(process: &Process, window: u64, arguments: [u64; 6]) -> Result<u64
     if bytes.is_empty() {
         return Err(Error::BadArgument);
     }
-    if core::str::from_utf8(&bytes).is_err() {
-        return Err(Error::BadText);
+    let text = core::str::from_utf8(&bytes).map_err(|_| Error::BadText)?;
+    if kind == FILES {
+        // Whether they are copied or moved is decided where they are let go.
+        may_hand_on(process, text, Need::Change)?;
     }
     // One line, as the desktop shows it beside the pointer.
     let label = String::from_utf8(bytes_in(process, label, label_len, MAX_LABEL)?).map_err(|_| Error::BadText)?;

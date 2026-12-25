@@ -22,6 +22,7 @@ fn permission(program: &str) -> Question {
         program: program.into(),
         icon: Icon::Program,
         file: format!("/samples/{program}.app"),
+        maker: None,
         asks: Asks::read("network"),
     }
 }

@@ -11,7 +11,7 @@ use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::fat32::{self, Fat32, Format};
 use duffos_fs::{FileSystem, FsError, Metadata, Timestamp, WriteMode, path};
 
-const MADE: Timestamp = Timestamp { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
+pub const MADE: Timestamp = Timestamp { year: 2026, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
 /// FAT32 begins at 65525 clusters.
 const SECTORS: u64 = 70_000;
 
@@ -97,7 +97,7 @@ pub fn after_power_cut(volume: TestVolume) -> TestVolume {
 
 /// Makes a file with its own path in it, or a folder if `path` ends with `/`,
 /// and every folder on the way.
-pub fn put(volume: &mut TestVolume, path: &str) {
+pub fn put(volume: &mut (impl FileSystem + ?Sized), path: &str) {
     for (end, _) in path.match_indices('/').skip(1) {
         match volume.create_dir(&path[..end]) {
             Ok(()) | Err(FsError::AlreadyExists) => {}
@@ -110,7 +110,7 @@ pub fn put(volume: &mut TestVolume, path: &str) {
 }
 
 /// Reads a file from its beginning.
-pub fn read(volume: &mut TestVolume, path: &str) -> Result<Vec<u8>, FsError> {
+pub fn read(volume: &mut (impl FileSystem + ?Sized), path: &str) -> Result<Vec<u8>, FsError> {
     let mut bytes = vec![0; volume.metadata(path)?.size as usize];
     let length = volume.read_at(path, 0, &mut bytes)?;
     assert_eq!(length, bytes.len(), "{path}");
@@ -140,7 +140,7 @@ pub fn everything(volume: &mut TestVolume) -> BTreeMap<String, String> {
 }
 
 /// What the kernel tells about a path. In a file there is nothing.
-pub fn look(volume: &mut TestVolume, path: &str) -> Result<Option<Metadata>, FsError> {
+pub fn look(volume: &mut (impl FileSystem + ?Sized), path: &str) -> Result<Option<Metadata>, FsError> {
     match volume.metadata(path) {
         Ok(found) => Ok(Some(found)),
         Err(FsError::NotFound | FsError::NotAFolder) => Ok(None),

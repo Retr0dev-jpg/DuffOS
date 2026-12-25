@@ -77,6 +77,8 @@ const VOLUMES: &str = "/Volumes";
 const PRINT: &str = "/System/Apps/print.app";
 /// What the registry has about the printers.
 const PRINTERS: &str = "system/printers";
+/// What that program is told to have it find out which printer is at an address.
+const PRINT_ASK: &str = "--ask";
 /// Programs of the system that do something for any other one: show it a
 /// message, print its file ([`is_helper`]).
 const HELPERS: [&str; 2] = ["/System/Apps/message.app", PRINT];
@@ -89,8 +91,9 @@ const ONLY_THE_SYSTEM: &str = t!("only programs of the system may change this fo
 const ONLY_THE_SYSTEM_DOES: &str = t!("only programs of the system may do this");
 const ONLY_THE_SYSTEM_READS: &str = t!("only programs of the system may read this folder");
 const ANOTHER_USER: &str = t!("it belongs to another user");
+const NOT_IN_FRONT: &str = t!("only the program in front may use the clipboard");
 const NOT_ITS_KEY: &str = t!("a program can only use the keys of its own");
-const NOT_ITS_FILE: &str = t!("it may not read a file it names");
+const NOT_ITS_FILE: &str = t!("it may not hand on a file that it may not change");
 
 /// What is to be done with a file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +265,19 @@ pub fn word(asker: &Asker<'_>, word: Word) -> Verdict {
     by_words(asker, &[word], word.refusal())
 }
 
+/// Whether the program may have a socket. One that only waits for others to
+/// connect needs one as well; what it may do with it is asked when it does it.
+pub fn socket(asker: &Asker<'_>) -> Verdict {
+    by_words(asker, &[Word::Network, Word::NetworkListen], Word::Network.refusal())
+}
+
+/// Whether the program may read or change the clipboard. It has what the user copies
+/// anywhere, a password as well, so a program that runs somewhere behind has no
+/// business there: the keyboard has to be with it (`has_keyboard`).
+pub fn clipboard(asker: &Asker<'_>, has_keyboard: bool) -> Verdict {
+    if asker.rights.system || has_keyboard { Verdict::Yes } else { Verdict::No(NOT_IN_FRONT) }
+}
+
 /// Whether the program may do this with this file by one of its permissions:
 /// `files` is the one for all files, to read them or to change them.
 fn by_permission(asker: &Asker<'_>, path: &str, files: Word) -> Verdict {
@@ -357,28 +373,48 @@ pub fn is_helper(path: &str) -> bool {
     HELPERS.iter().any(|helper| below(path, helper) == Some(""))
 }
 
-/// Whether the program may start the one at `program`. `files` are the files
-/// that the words behind it name ([`crate::grants::named`]); both are disk paths
-/// that were looked up.
+/// What a program hands to one that it starts, as far as somebody has to look at
+/// it: those that are held to nothing do with it what the first one asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Handed<'a> {
+    Nothing,
+    /// A file, which is gone when it was printed.
+    File(&'a str),
+    /// An address, to which a connection is made.
+    Address,
+}
+
+/// What the words behind the name of a `program`, a disk path that was looked up,
+/// hand to it. The file is the word as it was typed.
+pub fn handed<'a>(program: &str, words: impl IntoIterator<Item = &'a str>) -> Handed<'a> {
+    match words.into_iter().next() {
+        Some(PRINT_ASK) if below(program, PRINT) == Some("") => Handed::Address,
+        Some(file) if below(program, PRINT) == Some("") && file.starts_with(path::SEPARATOR) => Handed::File(file),
+        _ => Handed::Nothing,
+    }
+}
+
+/// Whether the program may start the one at `program`, a disk path that was looked
+/// up. `handed` is what it hands to it ([`handed()`]), here with the disk path of
+/// the file.
 ///
 /// A program needs no permission to start itself, or one that lies in a folder
 /// of its own or that the user has given it: it is held to what the first one may
 /// do ([`Rights::under`]). Nor for one of the two helpers. Those are held to
-/// nothing, so they are given no file that the program could not read itself.
-pub fn start<'f>(asker: &Asker<'_>, program: &str, files: impl IntoIterator<Item = &'f str>) -> Verdict {
+/// nothing, so the program can have them do no more than it may do itself.
+pub fn start(asker: &Asker<'_>, program: &str, handed: Handed<'_>) -> Verdict {
     if matches!(zone(asker.view, program), Zone::Sealed | Zone::Secret | Zone::OtherHomes) {
         return file(asker, program, Need::Read);
     }
     if !asker.rights.system && is_helper(program) {
-        let mut verdict = Verdict::Yes;
-        for path in files {
-            match file(asker, path, Need::Read) {
-                Verdict::Yes => {}
-                Verdict::No(_) => return Verdict::No(NOT_ITS_FILE),
-                ask => verdict = ask,
-            }
-        }
-        return verdict;
+        return match handed {
+            Handed::Nothing => Verdict::Yes,
+            Handed::Address => word(asker, Word::Network),
+            Handed::File(path) => match file(asker, path, Need::Change) {
+                Verdict::No(_) => Verdict::No(NOT_ITS_FILE),
+                verdict => verdict,
+            },
+        };
     }
     if asker.grants.iter().any(|grant| grant.covers(program, Need::Read)) {
         return Verdict::Yes;

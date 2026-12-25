@@ -24,6 +24,7 @@
 //! has its stack and its memory where they were then.
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::ops::Range;
 
@@ -33,9 +34,10 @@ use duffos_exe::{NoteError, Places, Program};
 use duffos_fs::FsError;
 use duffos_fs::path;
 
-use super::{StartError, shared};
+use super::{StartError, current_thread, shared};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::{Access, AddressSpace, UserMapError};
+use crate::rights::standing::{Standing, Starting};
 use crate::room::{self, NoMemory};
 use crate::task::UserEntry;
 use crate::{fs, random, users};
@@ -134,6 +136,10 @@ pub struct Loaded {
     pub moved_to: Option<Range<u64>>,
     /// What the program says about itself.
     pub about: About,
+    /// What holds it, or nothing.
+    pub standing: Arc<Standing>,
+    /// Whether it is a program of the system that nothing holds.
+    pub system: bool,
     /// How many parts of the file were loaded.
     pub parts: usize,
     /// How many pages of them were there already, because the program runs.
@@ -278,7 +284,9 @@ pub(super) fn map_parts(
     Ok(())
 }
 
-/// Builds the address space of the program whose executable is in `file`.
+/// Builds the address space of the program whose executable is in `file`, for whoever calls:
+/// if that is a program, what holds it holds the new one as well. `is_of_the_system` says
+/// whether `path` is in the folder of the system's own programs.
 /// `program` is the number it will have, `limit_pages` the most pages it
 /// may ever have. What is in `file` afterwards is the program as it lies in
 /// memory, with the addresses of this one run in it: it is not to be used again.
@@ -287,7 +295,7 @@ pub fn load(
     path: &str,
     arguments: &[u8],
     program: u32,
-    system: bool,
+    is_of_the_system: bool,
     limit_pages: usize,
 ) -> Result<Loaded, StartError> {
     if arguments.len() > MAX_ARGUMENT_BYTES || path.len() > MAX_PATH_BYTES {
@@ -296,6 +304,12 @@ pub fn load(
     let image = duffos_exe::parse(file).map_err(StartError::NotAProgram)?;
     let window = window_in(&image.manifest)?;
     let about = about(&image.manifest, path);
+    // While the file is still the one that was read: it is known by what is in it.
+    let starting =
+        Starting { path, file, is_of_the_system, id: &about.id, asks: image.manifest.get("asks"), icon: &about.icon };
+    let starter = current_thread();
+    let standing = Standing::of(&starting, starter.as_ref().map(|thread| thread.process.standing()))?;
+    let system = is_of_the_system && standing.is_free();
     let mut parts = image.program;
     let is_alone = shared::is_alone(&image.manifest);
     let common = if is_alone { None } else { shared::of(file, &parts).map_err(StartError::Memory)? };
@@ -345,6 +359,8 @@ pub fn load(
         places,
         moved_to,
         about,
+        standing,
+        system,
         parts: parts.segments().len(),
         known_pages: common.map_or(0, |common| common.known_pages()),
         is_alone,

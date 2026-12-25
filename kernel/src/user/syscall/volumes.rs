@@ -8,9 +8,11 @@ use duffos_abi::volume as abi;
 use duffos_abi::{Error, VolumeRecord, call};
 use duffos_fs::probe::Content;
 use duffos_fs::{FsError, VolumeKind, words};
+use duffos_guard::asks::Word;
+use duffos_guard::rules::Need;
 
 use super::Outcome;
-use super::files::{failed, take_to};
+use super::files::{failed, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
 use crate::{fs, rights};
@@ -31,11 +33,11 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
     result.into()
 }
 
-/// The path says which volume is meant, whether something is there or not. Any program may
-/// ask for this: it changes nothing.
+/// The path says which volume is meant, whether something is there or not. It changes nothing, so
+/// whoever may see what is there may ask for this.
 fn fs_sync(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    fs::sync(&path).map_err(|error| failed(process, error))?;
+    path_for(process, &path, Need::See, fs::sync)?;
     Ok(0)
 }
 
@@ -152,14 +154,15 @@ fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, E
 
 fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
-    let mut bytes = Vec::new();
-    match volumes::find(&path) {
-        At::Root | At::Reserved => push_record(&mut bytes, &root().map_err(|error| failed(process, error))?, true),
-        At::Volume(volume, _) => push_record(&mut bytes, &volume.info(), false),
+    let (info, is_root) = path_for(process, &path, Need::See, |path| match volumes::find(path) {
+        At::Root | At::Reserved => Ok((root()?, true)),
+        At::Volume(volume, _) => Ok((volume.info(), false)),
         // The folder that they are in is on none.
-        At::Folder | At::Nothing => return Err(Error::NotFound),
-        At::PulledOut => return Err(failed(process, volumes::PULLED_OUT)),
-    }
+        At::Folder | At::Nothing => Err(FsError::NotFound),
+        At::PulledOut => Err(volumes::PULLED_OUT),
+    })?;
+    let mut bytes = Vec::new();
+    push_record(&mut bytes, &info, is_root);
     hand_out(process, &bytes, buffer, buffer_len)
 }
 
@@ -173,12 +176,15 @@ fn other_than_root(id: u64) -> Result<u32, FsError> {
     }
 }
 
-/// Every program may open and close volumes, as the user may who has started it, and have
+/// Whoever may use the files on the volumes may open and close them, as the user may, and have
 /// one looked at. A repair may cost files, everybody's, so an administrator says whether; and
 /// to look at the disks again is for whoever may write to them.
 fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     if matches!(what, abi::CONTROL_REPAIR | abi::CONTROL_LOOK_AGAIN) && !process.is_system() {
         return Err(failed(process, FsError::NotAllowed(words::ONLY_BY_THE_SYSTEM)));
+    }
+    if matches!(what, abi::CONTROL_OPEN | abi::CONTROL_EJECT | abi::CONTROL_CHECK) {
+        rights::permission(process, Word::Files)?;
     }
     if what == abi::CONTROL_REPAIR {
         rights::administrator(process)?;
@@ -200,7 +206,9 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     Ok(0)
 }
 
+/// It names the files that are damaged.
 fn volume_report(process: &Process, id: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::FilesRead)?;
     let text: String = other_than_root(id).and_then(volumes::report).map_err(|error| failed(process, error))?;
     text_out(process, &text, buffer, buffer_len)
 }

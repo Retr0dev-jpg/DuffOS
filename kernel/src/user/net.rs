@@ -11,6 +11,7 @@
 use alloc::vec::Vec;
 
 use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, SocketRecord, net as abi};
+use duffos_guard::asks::Word;
 use duffos_net::Ipv4;
 
 use super::Process;
@@ -135,6 +136,7 @@ pub(super) fn resolve(
     holds: u64,
     milliseconds: u64,
 ) -> Result<u64, Error> {
+    rights::permission(process, Word::Network)?;
     let name = text_in(process, name, name_len)?;
     let holds = usize::try_from(holds).unwrap_or(usize::MAX).min(abi::MAX_ADDRESSES);
     check(process, buffer, holds * 4, true)?;
@@ -149,6 +151,7 @@ pub(super) fn resolve(
 
 /// One echo request, and its answer.
 pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::Network)?;
     let address = address_of(address)?;
     check(process, buffer, size_of::<PingReply>(), true)?;
     let pong = sockets::ping(process.id(), &process.name, address, number as u16, milliseconds, &|| stopped(process))?;
@@ -164,6 +167,7 @@ pub(super) fn ping(process: &Process, address: u64, number: u64, milliseconds: u
 
 /// The machines on the cable the system has heard from.
 pub(super) fn neighbours(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::Network)?;
     let records: Vec<NeighbourRecord> = sockets::neighbours();
     records_out(process, &records, buffer, buffer_len)
 }
@@ -176,14 +180,20 @@ pub(super) fn all_sockets(process: &Process, buffer: u64, buffer_len: u64) -> Re
 }
 
 pub(super) fn open(process: &Process, kind: u64) -> Result<u64, Error> {
+    rights::socket(process)?;
     sockets::open(process.id(), &process.name, kind).map(u64::from)
 }
 
+/// With a port of its own a program can be found by others. With any that is free, port 0, it gets
+/// its answers there, as whoever connects does.
 pub(super) fn bind(process: &Process, socket: u64, to: u64) -> Result<u64, Error> {
-    sockets::bind(process.id(), socket_id(socket)?, port(to)?).map(u64::from)
+    let to = port(to)?;
+    rights::permission(process, if to == 0 { Word::Network } else { Word::NetworkListen })?;
+    sockets::bind(process.id(), socket_id(socket)?, to).map(u64::from)
 }
 
 pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, milliseconds: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::Network)?;
     sockets::connect(
         process.id(),
         socket_id(socket)?,
@@ -196,11 +206,13 @@ pub(super) fn connect(process: &Process, socket: u64, address: u64, to: u64, mil
 }
 
 pub(super) fn listen(process: &Process, socket: u64, on: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::NetworkListen)?;
     sockets::listen(process.id(), socket_id(socket)?, port(on)?)?;
     Ok(0)
 }
 
 pub(super) fn accept(process: &Process, socket: u64, milliseconds: u64, buffer: u64) -> Result<u64, Error> {
+    rights::permission(process, Word::NetworkListen)?;
     check(process, buffer, size_of::<Endpoint>(), true)?;
     let (address, port) = sockets::accept(process.id(), socket_id(socket)?, milliseconds, &|| stopped(process))?;
     let from = Endpoint {
@@ -222,6 +234,11 @@ pub(super) fn send(
     to: u64,
 ) -> Result<u64, Error> {
     let socket = socket_id(socket)?;
+    // Whoever answers on a connection that he may have may answer. To say who is to get it is another
+    // matter.
+    if (address, to) != (0, 0) {
+        rights::permission(process, Word::Network)?;
+    }
     // A connection takes a part and says how much; a datagram that is
     // longer than this is too long anyway.
     let length = usize::try_from(bytes_len).map_err(|_| Error::BadAddress)?.min(MAX_BYTES);
