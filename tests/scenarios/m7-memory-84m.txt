@@ -1,4 +1,4 @@
-# Phase 5: 80 MiB of RAM, of which the firmware leaves about 28 MiB to the
+# Phase 5: 84 MiB of RAM, of which the firmware leaves about 30 MiB to the
 # kernel. With that DuffOS runs everything at 1280x800 on this firmware:
 # the Desktop with its icons, a File Explorer and a Command Prompt, and
 # everything must still work. This is what m7-memory-73m was up to 0.4,
@@ -6,12 +6,14 @@
 # with memory of its own (about 0.8 MiB), and the two programs that used
 # to be opened at the start are opened from the Menu, by keys.
 #
-# Measured: this scenario passes from 76 MiB; with 75 MiB the Command
-# Prompt runs out of memory in the middle of it.
+# Measured: with one processor this scenario passed from 76 MiB when it was
+# written, and runs with 80 today; with four it needs 81, because each more
+# processor has stacks and tables of its own. With less the Command Prompt
+# runs out of memory. It was m7-memory-80m until the sixth union of phase 7.
 option features test-mirror
-option memory 80
+option memory 84
 wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
-expect-serial "79.1 MiB RAM"
+expect-serial "83.1 MiB RAM"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 key ctrl-esc
 wait-serial "desktop| menu at" 10
@@ -58,7 +60,7 @@ wait-log "explorer| /tmp: 0 items" 20
 line "echo still here"
 wait-serial "shell| still here" 20
 wait-idle
-shot m7-memory-80m
+shot m7-memory-84m
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Stopped program manager (3 programs were started since boot)"

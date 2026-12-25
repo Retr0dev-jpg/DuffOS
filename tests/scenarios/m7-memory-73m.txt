@@ -3,7 +3,7 @@
 # work, at 1280x800 on this firmware. The Command Prompt, opened from the
 # Menu, does its work. A second program is refused, with a line in the log
 # and a notice, and the first goes on. The same work with a File Explorer
-# beside it is m7-memory-80m.
+# beside it is m7-memory-84m.
 #
 # The amount has moved twice. Up to 0.4, 72 MiB were the least DuffOS ran
 # its desktop, a File Explorer and a Command Prompt with. Since phase 5

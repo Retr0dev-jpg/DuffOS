@@ -4816,7 +4816,8 @@ Physical memory:
   for each program, and a page that several have for one of them. The Desktop,
   which the system starts by itself, has about 1.2 MiB, a File Explorer and a
   Command Prompt about 3 MiB together. With QEMU's firmware DuffOS 0.6.0 needed
-  76 MiB of memory for those three at work, at 1280x800 (see [Known
+  76 MiB of memory for those three at work, at 1280x800, and what comes after it
+  81 on a computer with four processors (see [Known
   limitations](#known-limitations)).
 
 **When there is no more memory.** A sixteenth of it, and never less than 4 MiB,
