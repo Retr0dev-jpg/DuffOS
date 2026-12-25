@@ -1,0 +1,64 @@
+# The memory runs out while two PDF Viewers have their code together. That would not come back with
+# one of them, so the system ends one of two Pictures, although the first of the PDF Viewers is said
+# to have more than those. When only the other one is left, all it has would come back, and it goes
+# before the Pictures that is still there.
+option features test-mirror,crash-test,start-windows
+option memory 160
+option add-file tests/files/pictures/valley-steps.jpg /Home/Pictures/Steps.jpg
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 20
+wait-log "explorer| /Home: 3 items" 20
+
+line "crash detached /System/Apps/pdf.app"
+wait-serial "desktop| focus 3 PDF Viewer" 30
+wait-aside "pdf| no document" 20
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
+line "crash detached /System/Apps/pdf.app"
+wait-aside "[  OK  ] Started PDF Viewer (program {n}, /System/Apps/pdf.app, a program of the system; {n} KiB in 4 parts and a stack of 256 KiB; {n} KiB of it were there already)" 20
+wait-serial "desktop| focus 4 PDF Viewer" 20
+wait-aside "pdf| no document" 20
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
+line "crash detached /System/Apps/pictures.app /Home/Pictures/Steps.jpg"
+wait-serial "desktop| focus 5 " 20
+wait-aside "pictures| /Home/Pictures/Steps.jpg, 600x450, Jpeg, " 60
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
+line "crash detached /System/Apps/pictures.app /Home/Pictures/Steps.jpg"
+wait-serial "desktop| focus 6 " 20
+wait-aside "pictures| /Home/Pictures/Steps.jpg, 600x450, Jpeg, " 60
+wait-idle
+key alt-tab
+wait-serial "desktop| focus 2 Command Prompt" 10
+line "crash memory end"
+wait-aside "[ WARN ] Memory — {n} MiB are left; ending Pictures (program {n}), which has {n} MiB" 120
+wait-aside "[  OK  ] Stopped Pictures (program {n}; it was ended from outside; {n} KiB given back)" 20
+wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 20
+wait-serial "shell? /> " 20
+wait-idle
+
+# The first PDF Viewer ends by itself. Nobody asks the other one for anything, and yet it counts for
+# more from now on.
+mouse-to 85 600
+mouse-click
+wait-serial "desktop| focus 3 PDF Viewer" 10
+key alt-f4
+wait-serial "[  OK  ] Stopped PDF Viewer (program {n}; it ended with code 0; {n} KiB given back)" 20
+wait-serial "desktop| focus 2 Command Prompt" 10
+wait-idle
+line "crash memory end"
+wait-aside "[ WARN ] Memory — {n} MiB are left; ending PDF Viewer (program {n}), which has {n} MiB" 120
+wait-aside "[  OK  ] Stopped PDF Viewer (program {n}; it was ended from outside; {n} KiB given back)" 20
+wait-serial "shell| The kernel has taken {n} MiB, and the system has ended a program." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped sharing the code of programs (" 60
+wait-serial "[  OK  ] Stopped memory keeper (it had 2 programs to end)" 60
+wait-exit 60
+reject-serial "kernel panic"
+reject-serial "[FAILED]"
+reject-serial "by force"

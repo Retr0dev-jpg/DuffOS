@@ -311,7 +311,7 @@ fn start_loaded(
         None
     };
     let space = loaded.space.id();
-    let (image_pages, frames, parts) = (loaded.space.pages(), loaded.space.frames(), loaded.parts);
+    let (image_pages, frames, parts) = (loaded.space.pages(), loaded.space.frames_to_come_back(), loaded.parts);
     let known_pages = loaded.known_pages;
     let process = Arc::new(Process {
         id,

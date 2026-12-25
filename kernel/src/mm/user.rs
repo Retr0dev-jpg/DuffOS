@@ -277,6 +277,13 @@ impl AddressSpace {
         self.own_frames() + shared.map(|shared| shared.pages()).sum::<usize>()
     }
 
+    /// The frames that would come back if it went now: its own, and what it could share with others
+    /// if none of them has it at this moment.
+    pub fn frames_to_come_back(&self) -> usize {
+        let shared = self.shared.iter().filter(|shared| Arc::strong_count(shared) == 1);
+        self.own_frames() + shared.map(|shared| shared.pages()).sum::<usize>()
+    }
+
     /// Frees everything. Returns how many frames came back: those that others still use have not.
     pub fn free(mut self) -> usize {
         let (own, serial, shared) = (self.own_frames(), self.id.serial(), core::mem::take(&mut self.shared));
@@ -396,9 +403,10 @@ impl AddressSpace {
     }
 
     /// Takes a hold on what others have as well, before [`Self::map_shared`] maps any of it. The address space
-    /// keeps it as long as it is there.
+    /// keeps it as long as it is there. If it is counted for nobody yet, it is for this one.
     pub fn share(&mut self, shared: &Arc<Shared>) -> Result<(), UserMapError> {
         self.shared.try_reserve(1).map_err(|_| UserMapError::OutOfMemory)?;
+        shared.counts_for(self.id.serial());
         self.shared.push(shared.clone());
         Ok(())
     }

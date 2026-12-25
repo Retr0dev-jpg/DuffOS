@@ -3,8 +3,9 @@
 //!
 //! This is the work of the memory keeper (`mm/keeper.rs`), and nobody else's. Others may be waiting
 //! for it with any mutex in their hands, among them those that the rest of [`super`] uses to
-//! look at programs. So nothing here takes one, but for the memory of the program that is to go,
-//! and that with a limit. The programs are found by their threads.
+//! look at programs. So nothing here waits for one, but for the memory of the program that is to go,
+//! and that with a limit; how much memory each has is looked up where nobody is working on it. The
+//! programs are found by their threads.
 //!
 //! # The memory first, then the program
 //!
@@ -60,7 +61,7 @@ pub fn next_to_go(tried: &[u32]) -> Option<Program> {
         if count < MAX_PROGRAMS && !is_known && !tried.contains(&process.id) {
             candidates[count] = Candidate {
                 number: process.id,
-                pages: process.pages.load(Ordering::Relaxed) as u64,
+                pages: process.pages_to_come_back() as u64,
                 system: process.system,
                 front: level::is_in_front(process),
                 unsaved: process.windows.all().any(|window| window.has_unsaved()),
@@ -89,7 +90,7 @@ impl Program {
         &self.0.name
     }
 
-    /// How much memory it has.
+    /// How much memory it has that comes back with it: what others have as well does not.
     pub fn bytes(&self) -> u64 {
         self.0.pages.load(Ordering::Relaxed) as u64 * PAGE_SIZE
     }
@@ -111,7 +112,7 @@ impl Program {
             && let Some(memory) = memory.as_mut()
         {
             memory.give_up();
-            self.0.pages.store(memory.space.frames(), Ordering::Relaxed);
+            self.0.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
         }
     }
 

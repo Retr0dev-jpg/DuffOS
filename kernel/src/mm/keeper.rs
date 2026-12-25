@@ -17,8 +17,8 @@
 //!
 //! A task that waits for memory has whatever locks it has. If the keeper wanted one of
 //! them, both would wait until the first of them gives up, and that one stops the system. So the
-//! keeper takes no mutex, but for the one on the memory of a program that is to go: for
-//! that it waits a moment, and if it does not get it, another program goes. It looks at the
+//! keeper waits for no mutex, but for the one on the memory of a program that is to go, and for
+//! that only a moment: if it does not get it, another program goes. It looks at the
 //! programs without the list of them, which has a mutex. It wants no memory itself except for
 //! the line in the log, and for that there is a part of the cushion that nobody else gets.
 

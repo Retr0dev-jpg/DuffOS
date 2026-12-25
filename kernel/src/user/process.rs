@@ -294,7 +294,8 @@ pub struct Process {
     pub(super) is_alone: bool,
     /// `None` once the memory has been freed.
     pub(super) memory: Mutex<Option<Memory>>,
-    /// How many pages that is, for whoever cannot wait for the lock. Written with the lock held.
+    /// How many of its pages would come back if the program ended, for whoever cannot wait for the
+    /// lock ([`Self::pages_to_come_back`]). Written with the lock held.
     pub(super) pages: AtomicUsize,
     /// How urgent it is, as the user has said, or whoever has started it: a
     /// [`Level`](task::Level). What each thread has said stands with the threads.
@@ -486,11 +487,23 @@ impl Process {
         match self.memory.lock().as_mut() {
             Some(memory) => {
                 let result = f(memory);
-                self.pages.store(memory.space.frames(), Ordering::Relaxed);
+                self.pages.store(memory.space.frames_to_come_back(), Ordering::Relaxed);
                 result
             }
             None => Err(Error::BadAddress),
         }
+    }
+
+    /// How many pages would come back if the program ended now, for the memory keeper, which waits for
+    /// nobody. That becomes another number without the program, when somebody else starts or
+    /// ends who has the same code. So it is counted anew, unless somebody is working on the memory:
+    /// then it is what it was the last time.
+    pub(super) fn pages_to_come_back(&self) -> usize {
+        if let Some(memory) = self.memory.try_lock() {
+            let pages = memory.as_ref().map_or(0, |memory| memory.space.frames_to_come_back());
+            self.pages.store(pages, Ordering::Relaxed);
+        }
+        self.pages.load(Ordering::Relaxed)
     }
 
     /// Reads what the program has written, waiting up to `timeout_ms` for
