@@ -1,0 +1,82 @@
+# DuffOS is installed on sticks that were plugged in while the system runs. The system has
+# opened what is on them by then, and nobody has to see to that first: with the plan the
+# program has the volumes closed that lie where it writes, and the stick stays there.
+# Whoever thinks better of it has lost nothing, and can open them again.
+option media iso
+option target-disk 600 whole/duff:OTHER usb later
+option target-disk 600 fat32:STICK+fat32:DATA usb later
+option features test-mirror,start-windows
+wait-serial "shell? /> " 180
+
+# A stick that is one volume from its first sector to its last.
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"OTHER\" as /Volumes/OTHER (disk 1; " 30
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU QEMU HARDDISK (600 MB): " 60
+key ret
+wait-serial "setup| chosen: nothing" 20
+key down
+wait-serial "setup| chosen: the whole disk" 10
+reject-serial "Closed /Volumes/OTHER"
+key ret
+wait-serial "[  OK  ] Closed /Volumes/OTHER (volume marked clean)" 20
+wait-serial "[ INFO ] Install DuffOS (program {n}) may write to sectors 0 to 1228799 of disk 1" 10
+wait-serial "setup| plan: Everything on this disk is erased: " 20
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 10
+wait-idle
+shot i2-install-stick-01-ready
+key esc
+wait-serial "setup| closed" 10
+wait-aside "has given back sectors 0 to 1228799 of disk 1 (0 KiB written)" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+reject-serial "plan: refused"
+reject-serial "can be taken out"
+line "disks -o OTHER; cat /Volumes/OTHER/hello.txt; eject OTHER"
+wait-serial "shell| OTHER is open: /Volumes/OTHER" 20
+wait-serial "shell| Hello from OTHER." 20
+wait-serial "shell| OTHER can be taken out now." 20
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] USB device on port {n} was removed: " 20
+
+# One with two volumes. This time it is meant.
+usb-plug target2
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
+wait-serial "[  OK  ] Opened FAT32 volume \"DATA\" as /Volumes/DATA (disk 1, partition 2; " 30
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU QEMU HARDDISK (600 MB): " 60
+key ret
+wait-serial "setup| chosen: nothing" 20
+key down
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "[  OK  ] Closed /Volumes/DATA (volume marked clean)" 20
+wait-serial "setup| after: " 20
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "dialog| Erase this disk?" 10
+key left
+key ret
+wait-serial "[  OK  ] Installed DuffOS {n} on disk 1 ({n} files copied)" 600
+wait-serial "setup| says: DuffOS is installed. " 20
+wait-idle
+shot i2-install-stick-02-installed
+key esc
+wait-serial "setup| closed" 10
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "clear; disks"
+wait-serial "shell? /> " 30
+line "shutdown"
+wait-exit 60
+reject-serial "plan: refused"
+reject-serial "went with disk"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/hello.txt" "Hello from OTHER."
+host-table target2 "2 partitions"

@@ -1,0 +1,76 @@
+# A program with a signature that nobody knows here, and Bruno, who is no administrator, wants
+# to trust its maker from now on. One question of the system is for both, and says so. Behind
+# it stands the question of the Installer, and not the panel in which the maker got a name.
+# Left, it changes nothing. With Anna's password the program is installed and the maker is
+# known, to whoever comes next as well, and the log says who has done it and not from where.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option signed-package /samples/clock-2.0.0.duff anna /samples/signed-2.0.duff
+option signed-package /samples/clock-2.1.0.duff anna /samples/signed-2.1.duff
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /samples/signed-2.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. [Install | Cancel] ( ) Trust this maker from now on (x) Put a shortcut on the desktop" 20
+key tab
+key tab
+key spc
+wait-serial "installer| box (x) Trust this maker from now on" 10
+key ret
+wait-serial "dialog| Trust a maker: " 10
+type "Anna's programs"
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.0.0, and trust its maker from now on), Anna, field empty" 20
+wait-idle
+shot s5-signed-users-01-question
+sleep 1500
+key esc
+wait-serial "installer| no administrator has allowed it" 20
+wait-serial "installer| asks: Install Clock 2.0.0? This computer does not know who signed it. [Install | Cancel] (x) Trust this maker from now on (x) Put a shortcut on the desktop" 10
+reject-serial "installer| installed"
+reject-serial "installer| trusts"
+key ret
+wait-serial "dialog| Trust a maker: " 10
+type "Anna's programs"
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.0.0, and trust its maker from now on), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "installer| installed clock 2.0.0 in /Apps/Clock" 60
+wait-serial "installer| trusts Anna's programs (fe81 2c12 f3ab 4ce6)" 10
+wait-log "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (by Bruno), signed by somebody unknown (fe81 2c12 f3ab 4ce6)" 10
+wait-log "[  OK  ] Installer — the maker Anna's programs (fe81 2c12 f3ab 4ce6) is trusted from now on" 10
+wait-serial "installer| says: Clock 2.0.0 is installed. It is in the Menu and on the desktop now. [Close]" 10
+key ret
+wait-aside "desktop| focus {n} Command Prompt" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /samples/signed-2.1.duff"
+wait-serial "installer| signed by Anna's programs (fe81 2c12 f3ab 4ce6)" 20
+wait-serial "installer| asks: Replace Clock 2.0.0 with version 2.1.0? [Replace | Cancel]" 10
+key ret
+wait-serial "guard| administrator: Installer (Install Clock 2.1.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "installer| says: Clock 2.1.0 is installed." 60
+key ret
+wait-aside "desktop| focus {n} Command Prompt" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/Keys/fe812c12f3ab4ce6.txt" "name = Anna's programs"
