@@ -5,6 +5,7 @@
 //! * [`gpt`] and [`mbr`]: the partition tables of today and of older disks,
 //! * [`parts`]: the volumes there are on a disk, whichever table it has,
 //! * [`probe`]: what is on a partition,
+//! * [`swap`]: the partition for memory that is moved to the disk,
 //! * [`fat32`]: the FAT32 file system driver (read and write, long names),
 //! * [`duff`]: DuffFS, the file system of DuffOS, with a journal,
 //! * [`findings`]: what a check of a volume has found, whichever file system it has,
@@ -45,6 +46,7 @@ pub mod path;
 pub mod probe;
 mod progress;
 pub mod report;
+pub mod swap;
 pub mod upkeep;
 pub mod words;
 

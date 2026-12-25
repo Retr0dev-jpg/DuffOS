@@ -3,7 +3,7 @@
 //! The kernel acts on some values of the branch `system`. They are in
 //! groups, each in a file of its own: the screen, the taskbar, the desktop,
 //! the menus and the keyboard, the mouse, the windows, the notices, what things
-//! look like, the language, the processors, the power, the sound, and the disks. This module
+//! look like, the language, the processors, the memory, the power, the sound, and the disks. This module
 //! is where they are named, read into the one structure the kernel works with ([`Settings`]), and turned
 //! back into values when a setting changes. The kernel uses it to build its view
 //! of the branch, and the Settings program to show that view and to change it:
@@ -34,6 +34,7 @@ pub mod security;
 mod display;
 mod keyboard;
 mod language;
+mod memory;
 mod mouse;
 mod notifications;
 mod power;
@@ -60,6 +61,7 @@ pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
 pub use language::*;
+pub use memory::*;
 pub use mouse::*;
 pub use notifications::*;
 pub use power::*;
@@ -86,7 +88,7 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 13] = [
+const GROUPS: [&[Setting]; 14] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
@@ -97,6 +99,7 @@ const GROUPS: [&[Setting]; 13] = [
     appearance::SETTINGS,
     language::SETTINGS,
     processors::SETTINGS,
+    memory::SETTINGS,
     power::SETTINGS,
     sound::SETTINGS,
     storage::SETTINGS,
@@ -276,7 +279,7 @@ mod tests {
 
     #[test]
     fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
-        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS];
+        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS];
         for Setting { key, .. } in all() {
             let own = personal(key);
             assert_eq!(own.is_none(), for_all.contains(key), "{key}");

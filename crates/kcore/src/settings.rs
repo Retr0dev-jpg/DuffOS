@@ -393,6 +393,8 @@ pub struct Settings {
     /// How many processors are used from the next start on; 0 for all there
     /// are.
     pub processors: u32,
+    /// Memory that programs do not use for a while is moved to the disk, from the next start on.
+    pub swap: bool,
     /// What the power button does.
     pub power_button: PowerAction,
     /// What closing the lid does.
@@ -428,6 +430,7 @@ impl Settings {
         accent: Accent::Blue,
         language: Language::ENGLISH,
         processors: 0,
+        swap: true,
         power_button: PowerAction::ShutDown,
         lid: PowerAction::Nothing,
         battery_percentage: false,
@@ -558,7 +561,7 @@ mod tests {
         assert_eq!(defaults.scale.unwrap_or_default().percent(), 100);
         assert_eq!(defaults.language, Language::default());
         assert_eq!(defaults.language.tag(), "en");
-        assert_eq!(defaults.processors, 0);
+        assert_eq!((defaults.processors, defaults.swap), (0, true));
         assert_eq!((defaults.power_button, defaults.lid), (PowerAction::ShutDown, PowerAction::Nothing));
         assert_eq!((defaults.battery_percentage, defaults.brightness), (false, None));
         let Sound { volume, headphones, muted, output } = defaults.sound;

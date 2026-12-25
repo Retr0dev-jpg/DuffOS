@@ -14,7 +14,7 @@ use duffos_boot::update::oldest_reader;
 use duffos_boot::volume::{self, BOOT_MANAGER};
 use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, TableError};
-use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, swap};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
 use duffos_registry::network::TIME_ZONE;
@@ -28,7 +28,6 @@ use crate::look::{ROOT_NAME, look};
 use crate::plan::{Mend, Place, Plan, Way};
 use crate::repaired::Repaired;
 use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, Volume, Which};
-use crate::swap;
 use crate::volumes::{NewVolume, Volumes, make_fat32, open_fat32};
 
 /// What an installation needs of the system it runs on.

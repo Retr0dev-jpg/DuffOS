@@ -16,6 +16,7 @@ use crate::block::{BlockDevice, BlockError, SECTOR_SIZE, is_sector_size, units_i
 use crate::bytes::u16_at;
 use crate::fat32::bpb::{self, Geometry};
 use crate::memory::zeros;
+use crate::swap;
 
 /// What [`look`] can tell apart.
 ///
@@ -254,7 +255,7 @@ fn by_mark(head: &[u8], sectors: u64) -> Option<Content> {
         return Some(Content::Ext);
     }
     // Linux writes its mark at the end of the first page.
-    if has(head, 4086, b"SWAPSPACE2") || head.starts_with(b"DuffOS swap") {
+    if has(head, 4086, b"SWAPSPACE2") || head.starts_with(swap::MARK) {
         return Some(Content::Swap);
     }
     None

@@ -13,7 +13,7 @@ use crate::{UNIT, Units, Xts};
 const UNIT_SECTORS: u64 = (UNIT / SECTOR_SIZE) as u64;
 /// Units that are written in one request, 64 KiB. The drivers of the disks
 /// take no more at once either.
-const UNITS_AT_ONCE: usize = 16;
+pub const UNITS_AT_ONCE: usize = 16;
 /// How much of the stack is wiped once the keys for the rounds of AES are made
 /// of the key. That takes less than 2 KiB of it, in an optimised build as well
 /// as in one for tests.
@@ -66,6 +66,48 @@ impl<D: BlockDevice> Encrypted<D> {
             sectors: (data.end - data.start) / SECTOR_SIZE as u64,
             buffer: Zeroizing::new(vec![[0; UNIT]; UNITS_AT_ONCE].into_boxed_slice()),
         })
+    }
+}
+
+/// For whoever has each unit in another place, as the memory of programs is: they are put together
+/// where they are encrypted, and not copied once more on the way.
+impl<D: BlockDevice> Encrypted<D> {
+    /// Writes `count` units from number `first` on in one request, [`UNITS_AT_ONCE`] at the most. `put` puts each of
+    /// them into the memory it is given.
+    pub fn write_units(
+        &mut self,
+        first: u64,
+        count: usize,
+        mut put: impl FnMut(usize, &mut [u8; UNIT]),
+    ) -> Result<(), BlockError> {
+        let lba = self.check_units(first, count)?;
+        let units = &mut self.buffer[..count];
+        units.iter_mut().enumerate().for_each(|(index, unit)| put(index, unit));
+        self.cipher.encrypt(first, units);
+        self.inner.write(lba, units.as_flattened())
+    }
+
+    /// Reads as many in the same way. `take` is given each of them once all are there.
+    pub fn read_units(
+        &mut self,
+        first: u64,
+        count: usize,
+        mut take: impl FnMut(usize, &[u8; UNIT]),
+    ) -> Result<(), BlockError> {
+        let lba = self.check_units(first, count)?;
+        let units = &mut self.buffer[..count];
+        self.inner.read(lba, units.as_flattened_mut())?;
+        self.cipher.decrypt(first, units);
+        units.iter().enumerate().for_each(|(index, unit)| take(index, unit));
+        Ok(())
+    }
+
+    /// Where the units begin on the other device, if there are that many and they can be asked for
+    /// at once.
+    fn check_units(&self, first: u64, count: usize) -> Result<u64, BlockError> {
+        let lba = first.checked_mul(UNIT_SECTORS).filter(|_| count <= UNITS_AT_ONCE).ok_or(BlockError::OutOfRange)?;
+        check_range(self.sectors, lba, count * UNIT)?;
+        Ok(self.first + lba)
     }
 }
 

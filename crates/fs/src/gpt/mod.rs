@@ -55,6 +55,9 @@ impl Guid {
     /// cannot read, so such a volume does not call itself one. A volume with
     /// FAT32 stays [`Self::BASIC_DATA`].
     pub const DUFFOS_DATA: Self = Self::from_fields(0xD0FF0500, 0x5C21, 0x4D1F, [0x80, 0x21, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
+    /// DuffOS's own type for the partition that holds memory of programs
+    /// ([`crate::swap`]).
+    pub const DUFFOS_SWAP: Self = Self::from_fields(0xD0FF0500, 0x5C20, 0x4D1F, [0x80, 0x20, 0x44, 0x55, 0x46, 0x46, 0x4F, 0x53]);
 }
 
 impl fmt::Display for Guid {
@@ -133,6 +136,8 @@ impl GptPartition {
             "basic data partition"
         } else if self.type_guid == Guid::DUFFOS_DATA {
             "DuffOS data partition"
+        } else if self.type_guid == Guid::DUFFOS_SWAP {
+            "DuffOS swap partition"
         } else {
             "partition of another type"
         }
@@ -445,6 +450,7 @@ mod tests {
         assert_eq!(Guid::EFI_SYSTEM.to_string(), "C12A7328-F81F-11D2-BA4B-00A0C93EC93B");
         assert_eq!(Guid::BASIC_DATA.to_string(), "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7");
         assert_eq!(Guid::DUFFOS_DATA.to_string(), "D0FF0500-5C21-4D1F-8021-445546464F53");
+        assert_eq!(Guid::DUFFOS_SWAP.to_string(), "D0FF0500-5C20-4D1F-8020-445546464F53");
     }
 
     #[test]

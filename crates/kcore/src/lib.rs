@@ -47,6 +47,7 @@ pub mod scsi;
 pub mod settings;
 pub mod speculation;
 pub mod stackplaces;
+pub mod swap;
 pub mod tasks;
 pub mod threads;
 pub mod ticks;

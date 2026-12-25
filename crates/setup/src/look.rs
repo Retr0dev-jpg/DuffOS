@@ -10,14 +10,13 @@ use duffos_fs::block::{BlockDevice, BlockError, LARGEST_SECTOR, Partition, SECTO
 use duffos_fs::gpt::{self, Gpt, GptError, GptPartition, Guid, Table};
 use duffos_fs::mbr::{self, MbrError, PartitionKind};
 use duffos_fs::probe::{self, Content};
-use duffos_fs::{FileSystem, FsError, VolumeKind, words};
+use duffos_fs::{FileSystem, FsError, VolumeKind, swap, words};
 use duffos_lang::{Say, Speaker, say};
 use duffos_pack::{Sha256, Sum, versions};
 
 use crate::device::{Run, Untouched};
 use crate::efi::{self, EfiView, Unusable, WithoutEntry};
 use crate::source::{KERNEL_FILE, MANAGER_FILE, version_file, whose};
-use crate::swap;
 use crate::volumes::Volumes;
 
 /// The name of the partition with the volume of the system. The kernel looks

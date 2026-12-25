@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use duffos_crypt::{Encrypted, UNIT};
+use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, Format, format};
 use duffos_fs::probe::{self, Content};
@@ -333,6 +333,49 @@ fn errors_come_through() {
     assert_eq!(encrypted.read(1, &mut [0; 5120]), Err(BlockError::Removed));
     assert_eq!(encrypted.write(1, &[0; 5120]), Err(BlockError::Removed));
     assert_eq!(encrypted.flush(), Err(BlockError::Removed));
+}
+
+#[test]
+fn units_from_many_places_are_what_a_long_piece_is() {
+    const UNITS: usize = 20;
+    let old = Rng(3).bytes(24 * UNIT);
+    let data = UNIT as u64..((UNITS + 1) * UNIT) as u64;
+    let new = Rng(4).bytes(UNITS * UNIT);
+    let unit_of = |index: usize| &new[index * UNIT..(index + 1) * UNIT];
+    for (first, count) in [(0, 1), (0, UNITS_AT_ONCE), (3, 7), (4, 16), (19, 1), (20, 0)] {
+        let (disk, other) = (Recorder::new(old.clone()), Recorder::new(old.clone()));
+        let mut encrypted = Encrypted::open(disk.clone(), &key(), data.clone()).unwrap();
+        encrypted.write_units(first as u64, count, |index, unit| unit.copy_from_slice(unit_of(first + index))).unwrap();
+        let mut in_one_piece = Encrypted::open(other.clone(), &key(), data.clone()).unwrap();
+        in_one_piece.write((first * 8) as u64, &new[first * UNIT..(first + count) * UNIT]).unwrap();
+        assert!(disk.image() == other.image(), "{count} from {first}");
+        // One request for all of them.
+        assert_eq!(disk.asked().len(), 1);
+
+        let mut found = Vec::new();
+        encrypted.read_units(first as u64, count, |index, unit| found.push((index, *unit))).unwrap();
+        assert_eq!(disk.asked(), [Asked::Read(((first + 1) * 8) as u64..((first + 1 + count) * 8) as u64)]);
+        assert_eq!(found.len(), count);
+        assert!(found.iter().enumerate().all(|(at, (index, unit))| at == *index && unit == unit_of(first + at)));
+    }
+}
+
+#[test]
+fn units_that_are_not_there_are_neither_read_nor_written() {
+    let mut disk = MemoryDisk::new(320);
+    {
+        let mut encrypted = Encrypted::open(&mut disk, &key(), 4096..163_840).unwrap();
+        for (first, count) in [(39, 1), (38, 2), (0, UNITS_AT_ONCE + 1), (u64::MAX, 1), (u64::MAX / 8, 1)] {
+            let wrong = Err(BlockError::OutOfRange);
+            assert_eq!(encrypted.write_units(first, count, |_, _| panic!("nothing is put there")), wrong);
+            assert_eq!(encrypted.read_units(first, count, |_, _| panic!("nothing is there")), wrong);
+        }
+    }
+    assert_eq!(disk.writes, 0);
+    disk.fail_with = Some(BlockError::Removed);
+    let mut encrypted = Encrypted::open(&mut disk, &key(), 4096..163_840).unwrap();
+    assert_eq!(encrypted.write_units(0, 1, |_, unit| unit.fill(1)), Err(BlockError::Removed));
+    assert_eq!(encrypted.read_units(0, 1, |_, _| panic!("nothing was read")), Err(BlockError::Removed));
 }
 
 #[test]
