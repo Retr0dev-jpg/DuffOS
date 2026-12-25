@@ -157,6 +157,7 @@ key down
 key down
 key down
 key down
+key down
 key ret
 wait-serial "desktop| menu chose Task Manager" 10
 wait-serial "taskmgr| programs: " 20

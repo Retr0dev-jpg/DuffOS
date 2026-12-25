@@ -1,0 +1,69 @@
+# On a computer with accounts, Bruno, who is no administrator, installs DuffOS on another disk and
+# takes his things along. Anna's password allows it, once for everything that "Install DuffOS"
+# does. What goes along are his files, in the place where the new system, which has no accounts,
+# looks for those of whoever uses it: nothing of Anna's goes with them, and no password either.
+option target-disk 600
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo bruno was here > /Home/Documents/letter.txt"
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/setup.app"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: Install DuffOS (Look at the disks, and install DuffOS on one), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Install DuffOS has administrator rights (allowed by Anna: Look at the disks, and install DuffOS on one)" 30
+wait-serial "setup| disks: " 60
+wait-idle
+key ret
+wait-serial "setup| ways: Use the whole disk | " 20
+wait-serial "setup| chosen: the whole disk" 10
+wait-idle
+key ret
+wait-serial "setup| plan: Your files, your programs and your settings are taken along." 20
+wait-serial "setup| after: " 10
+wait-idle
+shot s5-admin-install-01-ready
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: " 10
+key left
+key ret
+wait-serial "[ INFO ] Installing DuffOS {n} on disk {n} (whole disk)" 20
+wait-serial "[  OK  ] Installed DuffOS {n} on disk {n} ({n} files copied)" 300
+wait-serial "setup| says: DuffOS is installed. " 20
+wait-idle
+shot s5-admin-install-02-installed
+key right
+key ret
+wait-serial "setup| closed" 10
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/Home/Documents/letter.txt" "bruno was here"
+host-missing "/Users"
+host-missing "/System/Users"

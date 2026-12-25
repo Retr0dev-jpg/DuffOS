@@ -1,0 +1,184 @@
+# What belongs to the computer as a whole, and Bruno is no administrator: the power button, the
+# disks that are plugged in, the printers, a disk that is to be repaired, and "Install DuffOS",
+# which shows what is on every disk. Each asks for an administrator and says what it is for, and
+# changes nothing if nobody allows it. A stick that he has plugged in he takes out himself, and
+# printing is his own affair: what he prints lies in his home on its way to the printer, and the
+# log, which everybody can read, does not say what it is called.
+#
+# The pictures are there to be looked at.
+option features test-mirror,crash-test
+option network lab
+option users Anna:Quark-7-Zebra Bruno::standard
+option target-disk 48 duff:Data usb later
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-log "[  OK  ] Got an address from DHCP (10.77.0.50/24" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+line "crash detached /System/Apps/settings.app power"
+wait-aside "shell? /> " 20
+wait-serial "settings| Power: button shut down" 20
+key tab
+wait-serial "keyboard on Button" 10
+key right
+wait-serial "guard| administrator: Settings (Change what the power button does), Anna, field empty" 20
+wait-idle
+shot s5-admin-computer-01-power
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+shot s5-admin-computer-02-power-as-it-was
+key shift-tab
+wait-serial "keyboard on Pages" 10
+key end
+wait-serial "locks after 10, keyboard on Pages" 20
+key up
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+key tab
+wait-serial "settings| System: open disks yes, keyboard on Switch(OpenDisks)" 10
+key spc
+wait-serial "guard| administrator: Settings (Change whether disks are opened when they are plugged in), Anna, field empty" 20
+wait-idle
+shot s5-admin-computer-03-disks
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key shift-tab
+wait-serial "settings| System: open disks yes, keyboard on Pages" 10
+
+# The printer is found by whoever looks for it, and kept by an administrator.
+key up
+wait-serial "settings| Printers: Save as PDF; standard Save as PDF, marked Save as PDF, paper A4, keyboard on Pages; There is no printer yet." 10
+key tab
+key tab
+wait-serial "keyboard on Add; There is no printer yet." 10
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "printer.lab"
+key ret
+wait-serial "dialog| Add a printer: Lab Printer 400 (printer.lab, over IPP)" 30
+type "Office"
+key ret
+wait-serial "guard| administrator: Settings (Add the printer Office), Anna, field empty" 20
+wait-idle
+shot s5-admin-computer-04-printer
+sleep 1500
+key esc
+wait-serial "settings| no administrator has allowed it" 20
+wait-idle
+shot s5-admin-computer-05-no-printer
+key ret
+wait-serial "dialog| Add a printer: Where is the printer?" 10
+type "printer.lab"
+key ret
+wait-serial "dialog| Add a printer: Lab Printer 400 (printer.lab, over IPP)" 30
+type "Office"
+key ret
+wait-serial "guard| administrator: Settings (Add the printer Office), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Settings has administrator rights (allowed by Anna: Add the printer Office)" 30
+wait-serial "settings| added printer 1: Office at ipp://printer.lab/ipp/print (pwg)" 20
+wait-serial "settings| Printers: Save as PDF | Office; standard Office, marked Office, paper A4, keyboard on Add; Office was added." 10
+wait-idle
+shot s5-admin-computer-06-printer-added
+key alt-f4
+wait-idle
+
+# Bruno prints. The document waits in his home, where it is gone afterwards, and nowhere else.
+line "echo Only for Eve > /Home/Documents/Surprise.txt; notepad /Home/Documents/Surprise.txt"
+wait-serial "notepad| opened /Home/Documents/Surprise.txt" 20
+wait-idle
+key ctrl-p
+wait-serial "print| asked for \"Surprise.txt\" [Save as PDF | Office]" 10
+wait-serial "print| pages 1 to 1 on A4, 1 copies, in colour, with Office" 10
+lab printer paper out
+key ret
+wait-serial "print| says: The printer is out of paper." 60
+wait-log "Print — Office: the printer says media-empty-error" 10
+lab printer paper in
+wait-serial "print| says: Printed on Office. [Close]" 60
+wait-log "Print — a document of a user, 1 page, sent to Office (PWG raster, {n} KiB)" 10
+lab-pages 1 "PWG raster, 1 page\n"
+# The window of the printing goes by itself.
+wait-serial "desktop| focus {n} Surprise.txt - Notepad" 10
+key alt-f4
+wait-serial "desktop| focus {n} Command Prompt" 10
+wait-idle
+line "ls /Home/AppData; ls /Home/AppData/print; ls /tmp/print"
+wait-serial "print" 10
+wait-serial "/tmp/print: " 10
+wait-serial "shell? /> " 20
+
+# A stick is opened for whoever plugs it in, and he takes it out. Repairing it can lose something.
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (" 30
+wait-serial "desktop| notice: Data was opened. " 10
+line "check --repair Data"
+wait-serial "only an administrator may do this" 20
+wait-serial "shell? /> " 20
+line "admin && check --repair Data"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "[ INFO ] Repairing /Volumes/Data" 40
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+line "exit"
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "eject Data"
+wait-serial "shell| Data can be taken out now." 20
+wait-serial "shell? /> " 20
+
+# What is on the disks is not shown before somebody has allowed it.
+line "crash detached /System/Apps/setup.app"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: Install DuffOS (Look at the disks, and install DuffOS on one), Anna, field empty" 30
+wait-idle
+shot s5-admin-computer-07-install
+sleep 1500
+key esc
+wait-serial "setup| no administrator has allowed it" 20
+wait-serial "setup| closed" 20
+wait-idle
+line "crash detached /System/Apps/setup.app"
+wait-aside "shell? /> " 20
+wait-serial "guard| administrator: Install DuffOS (" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Install DuffOS has administrator rights (allowed by Anna: Look at the disks, and install DuffOS on one)" 30
+wait-serial "setup| disks: " 60
+wait-idle
+shot s5-admin-computer-08-install-disks
+key alt-f4
+wait-serial "setup| closed" 20
+wait-idle
+
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "Print — \"Surprise"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -113,11 +113,17 @@ mouse-click
 wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
 wait-idle
 shot d8-settings-it-17-date-time
-mouse-to 157 480
-mouse-click
+# Power, Sound and Printers have scenarios of their own, in Italian as well.
+key end
+wait-serial "settings| Users: no accounts, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-34-users
+key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle
 shot d8-settings-it-32-system
+key home
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
 
 # The same pages in the dark theme.
 mouse-to 157 344
@@ -173,11 +179,16 @@ mouse-click
 wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 10
 wait-idle
 shot d8-settings-it-27-dark-date-time
-mouse-to 157 480
-mouse-click
+key end
+wait-serial "settings| Users: no accounts, keyboard on Pages" 10
+wait-idle
+shot d8-settings-it-35-dark-users
+key up
 wait-serial "settings| System: open disks yes, keyboard on Pages" 10
 wait-idle
 shot d8-settings-it-33-dark-system
+key home
+wait-serial "settings| Display: screen size automatic, now 1280x800" 10
 
 # Back to English. The keyboard is asked about once more, and stays.
 mouse-to 157 378
