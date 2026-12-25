@@ -27,6 +27,7 @@ mod linux;
 mod original;
 pub mod overlay;
 pub mod recording;
+pub mod second;
 mod setup;
 mod stick;
 mod table;
@@ -38,6 +39,8 @@ use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
 pub use stick::Volumes;
+#[cfg(test)]
+pub use stick::make as make_stick;
 pub use table::describe;
 
 const MIB: u64 = 1024 * 1024;

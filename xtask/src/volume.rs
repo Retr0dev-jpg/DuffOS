@@ -4,6 +4,9 @@
 //!
 //! What only looks at a volume writes nothing to it. If its journal is not empty, it
 //! is completed in memory ([`Overlay`]).
+//!
+//! A check of a DuffFS volume is made twice: by the driver, and by the reader that was
+//! written from `docs/DUFFFS.md` by somebody who had not seen it ([`second`]).
 
 use std::fs::{self, File};
 use std::hash::{BuildHasher, RandomState};
@@ -16,12 +19,14 @@ use duffos_fs::duff::{self, Duff, Paths};
 use duffos_fs::fat32::{self, Fat32, Repair};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::gpt::{self, Guid};
+use duffos_fs::parts;
 use duffos_fs::{FileSystem, Timestamp, VolumeKind};
 use duffos_guard::view::View;
 use duffos_net::time::Date;
 
 use crate::disks::files::{self, Driven, Files};
 use crate::disks::overlay::Overlay;
+use crate::disks::second::{self, Opinion};
 use crate::disks::{ImageFile, SYSTEM_PARTITION};
 use crate::{Result, image, reject_leftovers, take_option};
 
@@ -103,8 +108,8 @@ fn now() -> Timestamp {
     })
 }
 
-/// Opens the volume in a file: all of it, or the partition with the name `partition`
-/// if it has a partition table. Without `to_change` nothing reaches the file.
+/// Opens the volume in a file: all of it, or if it has a partition table the partition
+/// with the name or the number `partition`. Without `to_change` nothing reaches the file.
 fn open(file: &Path, partition: &str, to_change: bool) -> Result<Device> {
     let mut disk: Box<dyn BlockDevice> = if to_change {
         Box::new(ImageFile::open_to_change(file)?)
@@ -115,6 +120,14 @@ fn open(file: &Path, partition: &str, to_change: bool) -> Result<Device> {
     let (first, sectors, declared) = match probe::look(&mut disk) {
         Ok(Content::Fat32) => (0, sectors, VolumeKind::Fat32),
         Ok(Content::Duff) => (0, sectors, VolumeKind::Duff),
+        _ if partition.parse::<u32>().is_ok() => {
+            // The tables of older disks have no names, and most sticks have such a one.
+            let parts = parts::find(&mut disk).map_err(|e| e.to_string())?;
+            let place = parts.iter().find(|part| part.partition.to_string() == partition);
+            let place = place.ok_or_else(|| format!("{} has no partition {partition}", file.display()))?;
+            let kind = if place.content == Content::Duff { VolumeKind::Duff } else { VolumeKind::Fat32 };
+            (place.first, place.sectors, kind)
+        }
         _ => {
             let table = gpt::read(&mut disk);
             let table = table.map_err(|e| format!("{} has no volume and no partition table: {e}", file.display()))?;
@@ -281,6 +294,9 @@ fn look_through(Device { disk, kind }: Device, repair: bool) -> Result<bool> {
             Ok(repair || !was_damaged)
         }
         VolumeKind::Duff => {
+            let mut disk = disk;
+            // Before the driver, which completes the journal when it opens the volume.
+            let opinion = second::look(&mut disk);
             let mut volume = Duff::mount(disk, now).map_err(|e| e.to_string())?;
             println!("{}", describe(&mut volume)?);
             if volume.replayed() > 0 {
@@ -293,6 +309,11 @@ fn look_through(Device { disk, kind }: Device, repair: bool) -> Result<bool> {
             if superblock {
                 println!("One of its two superblocks is damaged.");
             }
+            let says_so = volume.needs_check();
+            if says_so && !volume.is_in_repair() {
+                println!("It says of itself that it is damaged.");
+            }
+            let changes = volume.replayed();
             let report = volume.check(repair, &mut |_| {}).map_err(|e| e.to_string())?;
             println!("{} files, {} folders", report.files, report.folders);
             if let Some(damage) = report.damage {
@@ -303,9 +324,75 @@ fn look_through(Device { disk, kind }: Device, repair: bool) -> Result<bool> {
                 print_paths(&report.recovered, &format!("{now} in /Recovered, because its own folder is gone"));
                 print_paths(&report.renamed, &format!("{would} renamed"));
             }
+            let is_damaged = report.damage.is_some() || superblock || says_so;
+            let found = Found { files: report.files, folders: report.folders, changes, free_bytes: free_of(&mut volume)?, is_damaged };
+            let opinion = opinion?;
+            print_opinion(&opinion);
+            found.agrees_with(&opinion)?;
             volume.unmount().map_err(|e| e.to_string())?;
-            Ok(repair || report.damage.is_none() && !superblock)
+            if repair {
+                // What was written has to be right for somebody who has not written it.
+                let after = second::look(&mut volume.into_device())?;
+                let found = Found { changes: 0, is_damaged: false, free_bytes: after.free_bytes, ..found };
+                if is_damaged {
+                    println!("After the repair:");
+                    print_opinion(&after);
+                }
+                found.agrees_with(&after)?;
+            }
+            Ok(repair || !is_damaged)
         }
+    }
+}
+
+fn free_of(volume: &mut dyn FileSystem) -> Result<u64> {
+    Ok(volume.info().map_err(|e| e.to_string())?.free_bytes)
+}
+
+/// What the driver has found on a DuffFS volume, to be held against what the second
+/// reader says.
+struct Found {
+    files: u32,
+    folders: u32,
+    changes: u32,
+    free_bytes: u64,
+    is_damaged: bool,
+}
+
+impl Found {
+    /// Fails if the second reader has seen something else. Then one of the two does not
+    /// do what the document says, or it can be understood in two ways. What the driver
+    /// counts on a damaged volume is what a repair would leave, and the reader counts
+    /// what there is.
+    fn agrees_with(&self, opinion: &Opinion) -> Result<()> {
+        let counts = |files, folders, changes, free| format!("{files} files, {folders} folders, {changes} changes in the journal, {free} bytes free");
+        let one = counts(self.files, self.folders, self.changes, self.free_bytes);
+        // The driver has given back by now what was in the attic.
+        let free_bytes = if opinion.in_attic == 0 { opinion.free_bytes } else { self.free_bytes };
+        let other = counts(opinion.files, opinion.folders, opinion.changes, free_bytes);
+        let differ = match (self.is_damaged, opinion.is_damaged) {
+            (true, true) => return Ok(()),
+            (false, false) if one == other => return Ok(()),
+            (false, false) => format!("{one} for the driver, and {other} for the reader"),
+            (true, false) => "the driver has found damage, and the reader none".into(),
+            (false, true) => "the reader has found damage, and the driver none".into(),
+        };
+        Err(format!("the driver and the reader made from docs/DUFFFS.md do not agree: {differ}").into())
+    }
+}
+
+/// Prints what the second reader says, a line for each thing that is wrong.
+fn print_opinion(opinion: &Opinion) {
+    let verdict = if opinion.is_damaged { "it is damaged" } else { "nothing is wrong with it" };
+    println!(
+        "The reader made from the document: {} files, {} folders, {} changes in the journal; {verdict}",
+        opinion.files, opinion.folders, opinion.changes
+    );
+    for line in &opinion.faults {
+        println!("  {line}");
+    }
+    for line in &opinion.remarks {
+        println!("  {line} (this does no harm)");
     }
 }
 
@@ -323,6 +410,7 @@ fn print_paths(paths: &Paths, what: &str) {
 mod tests {
     use super::*;
     use crate::disks::tests::Temporary;
+    use crate::disks::{self, Volumes};
 
     fn volume(words: &[&str]) -> std::result::Result<(), String> {
         run(words.iter().map(|word| word.to_string()).collect()).map_err(|error| error.to_string())
@@ -355,6 +443,54 @@ mod tests {
             volume(&["repair", file]).unwrap();
             volume(&["check", file]).unwrap();
         }
+    }
+
+    /// Both check a volume, and what only one of them has seen is an error of its own.
+    #[test]
+    fn two_readers_have_to_agree_about_a_duff_volume() {
+        let disk = Temporary::new("volume-two");
+        let file = disk.0.to_str().unwrap();
+        let hello = concat!(env!("CARGO_MANIFEST_DIR"), "/../rootfs/samples/hello.txt");
+        volume(&["make", file, "--size", "16"]).unwrap();
+        volume(&["write", file, "/hello.txt", hello]).unwrap();
+        volume(&["check", file]).unwrap();
+        let opinion = second::look(&mut ImageFile::open(&disk.0).unwrap()).unwrap();
+        assert_eq!((opinion.files, opinion.folders, opinion.in_attic, opinion.changes), (1, 0, 0, 0));
+        assert!(!opinion.is_damaged && opinion.faults.is_empty() && opinion.remarks.is_empty(), "{opinion:?}");
+
+        let whole = Found { files: 1, folders: 0, changes: 0, free_bytes: opinion.free_bytes, is_damaged: false };
+        whole.agrees_with(&opinion).unwrap();
+        let others = [
+            Found { files: 2, ..whole },
+            Found { folders: 1, ..whole },
+            Found { changes: 1, ..whole },
+            Found { free_bytes: 0, ..whole },
+            Found { is_damaged: true, ..whole },
+        ];
+        for other in others {
+            let said = other.agrees_with(&opinion).unwrap_err().to_string();
+            assert!(said.contains("do not agree"), "{said}");
+        }
+
+        // The node of the file, in the first block of the table (block 261 on so small a
+        // volume), is gone: both see it, and after the repair neither does.
+        crate::disks::zero_sector(&disk.0, 261 * 8 + 3).unwrap();
+        assert!(volume(&["check", file]).unwrap_err().contains("the volume is damaged"));
+        volume(&["repair", file]).unwrap();
+        volume(&["check", file]).unwrap();
+    }
+
+    /// The table of an older disk has no names, and a new one has numbers as well.
+    #[test]
+    fn a_partition_can_be_named_by_its_number() {
+        let disk = Temporary::new("volume-number");
+        let file = disk.0.to_str().unwrap();
+        let volumes = Volumes::parse("mbr/fat32:STICK+duff:DATA").unwrap();
+        disks::make_stick(&disk.0, 0, 80, 512, &volumes).unwrap();
+        volume(&["check", file, "--partition", "1"]).unwrap();
+        volume(&["check", file, "--partition", "2"]).unwrap();
+        assert!(volume(&["check", file, "--partition", "77"]).unwrap_err().contains("no partition 77"));
+        assert!(volume(&["check", file]).unwrap_err().contains("no partition table"));
     }
 
     #[test]

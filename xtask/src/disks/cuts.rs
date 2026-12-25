@@ -21,7 +21,7 @@ use std::fmt;
 use std::hash::{DefaultHasher, Hasher};
 use std::path::Path;
 
-use duffos_duff_reader::{self as reader, Kind};
+use duffos_duff_reader::{self as reader, Date, Kind};
 use duffos_fs::block::{BlockDevice, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
@@ -30,6 +30,7 @@ use duffos_fs::{FileSystem, FsError, Timestamp, VolumeKind};
 use super::files;
 use super::overlay::Overlay;
 use super::recording::{Event, Recording};
+use super::second::Bytes;
 use super::{ImageFile, partition_named};
 use crate::Result;
 
@@ -46,6 +47,10 @@ struct Item {
     bytes: u64,
     /// A sum over what is in it.
     contents: u64,
+    /// When that was changed last.
+    changed: Option<Date>,
+    /// Whose it is, and who may do what with it.
+    access: (u32, u16),
 }
 
 /// Everything on a volume, by the paths.
@@ -87,30 +92,19 @@ fn read_with_the_driver(disk: &mut dyn BlockDevice) -> Result<Tree> {
             } else {
                 sum_of(&mut volume, &path).map_err(|e| format!("{path}: {e}"))?
             };
-            tree.insert(path, Item { is_folder: found.is_dir, bytes: found.size, contents });
+            let access = volume.access(&path).map_err(|e| format!("{path}: {e}"))?;
+            let changed = found.modified.map(|time| {
+                let Timestamp { year, month, day, hour, minute, second } = time;
+                Date { year: year.into(), month, day, hour, minute, second }
+            });
+            let access = (access.owner, access.mode);
+            tree.insert(path, Item { is_folder: found.is_dir, bytes: found.size, contents, changed, access });
         }
     }
     if tree.len() != (report.files + report.folders) as usize {
         return Err(format!("{} files and folders are in its folders and {} in all", tree.len(), report.files + report.folders).into());
     }
     Ok(tree)
-}
-
-/// The disk for the second reader, which asks for any bytes and not for sectors.
-struct Bytes<'a>(&'a mut dyn BlockDevice);
-
-impl reader::Source for Bytes<'_> {
-    fn bytes(&self) -> u64 {
-        self.0.sector_count() * SECTOR_SIZE as u64
-    }
-
-    fn read_at(&mut self, at: u64, into: &mut [u8]) -> std::result::Result<(), String> {
-        let in_front = (at % SECTOR_SIZE as u64) as usize;
-        let mut around = vec![0; (in_front + into.len()).next_multiple_of(SECTOR_SIZE)];
-        self.0.read(at / SECTOR_SIZE as u64, &mut around).map_err(|e| e.to_string())?;
-        into.copy_from_slice(&around[in_front..][..into.len()]);
-        Ok(())
-    }
 }
 
 /// Somebody who knows `docs/DUFFFS.md` and has never seen the driver. The journal is
@@ -130,7 +124,9 @@ fn read_by_the_document(disk: &mut dyn BlockDevice) -> Result<Tree> {
             sum.write(&volume.contents(&mut source, item.node)?);
         }
         let contents = if is_folder || item.path == WRITTEN_IN_PLACE { 0 } else { sum.finish() };
-        tree.insert(item.path, Item { is_folder, bytes: if is_folder { 0 } else { item.node.size }, contents });
+        let bytes = if is_folder { 0 } else { item.node.size };
+        let (changed, access) = (Some(Date::of(item.node.changed)), (item.node.owner, item.node.mode));
+        tree.insert(item.path, Item { is_folder, bytes, contents, changed, access });
     }
     Ok(tree)
 }
@@ -288,10 +284,13 @@ impl Window<'_> {
 /// What is not the same on two volumes, for a few of the paths.
 fn difference(one: &Tree, other: &Tree) -> String {
     let paths: BTreeSet<&String> = one.keys().chain(other.keys()).filter(|path| one.get(*path) != other.get(*path)).collect();
-    let say = |item: Option<&Item>| match item {
-        None => "nothing".into(),
-        Some(Item { is_folder: true, .. }) => "a folder".into(),
-        Some(item) => format!("{} bytes ({:016x})", item.bytes, item.contents),
+    let say = |item: Option<&Item>| {
+        let Some(Item { is_folder, bytes, contents, changed, access: (owner, mode) }) = item else {
+            return "nothing".into();
+        };
+        let what = if *is_folder { "a folder".into() } else { format!("{bytes} bytes ({contents:016x})") };
+        let changed = changed.map_or("no time".into(), |changed| changed.to_string());
+        format!("{what} of {owner}, mode {mode}, {changed}")
     };
     let named: Vec<String> =
         paths.iter().take(5).map(|path| format!("{path} is {} and {}", say(one.get(*path)), say(other.get(*path)))).collect();
