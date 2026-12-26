@@ -330,9 +330,9 @@ pub(super) struct SerialLog {
     before_action: usize,
     /// Whether the script has waited for something since then.
     waited: bool,
-    /// Where the log ended when the script last changed to another window by the keyboard, if
-    /// it has typed no line since.
-    switched_at: Option<usize>,
+    /// Where the log ended when the script last closed a window by the keyboard, if it has
+    /// typed no line since.
+    closed_at: Option<usize>,
     /// The line about the keyboard, by its place in the log, that was the last one after a
     /// Command Prompt had been waited for in vain: the script types into another window.
     stays_at: Option<usize>,
@@ -344,7 +344,7 @@ impl SerialLog {
     pub(super) fn new(folder: &Path) -> Self {
         let file = folder.join("serial.log");
         let _ = fs::remove_file(&file);
-        Self { file, cursor: 0, before_action: 0, waited: true, switched_at: None, stays_at: None }
+        Self { file, cursor: 0, before_action: 0, waited: true, closed_at: None, stays_at: None }
     }
 
     /// A file with this name in the folder of the machine, beside the log.
@@ -378,25 +378,24 @@ impl SerialLog {
         String::from_utf8_lossy(&fs::read(&self.file).unwrap_or_default()).replace("\r\n", "\n")
     }
 
-    /// The script is about to press the keys that give the keyboard to another window, or that
-    /// close the one that has it.
-    pub(super) fn switches_windows(&mut self) {
-        self.switched_at = Some(self.text().len());
+    /// The script is about to press the keys that close the window that has the keyboard.
+    pub(super) fn closes_a_window(&mut self) {
+        self.closed_at = Some(self.text().len());
     }
 
     /// Waits until the Command Prompt that was opened last has the keyboard. It asks for its
     /// first line before its window is there, and what is typed in between goes to whoever
-    /// had the keyboard before; so does what is typed before the desktop has followed Alt+Tab
-    /// or Alt+F4, or before the window of a program that has ended is gone. One that does not
-    /// get the keyboard is not waited for long, and only once.
+    /// had the keyboard before; so does what is typed before the window that was closed with
+    /// Alt+F4, or that of a program that has ended, is gone. One that does not get the
+    /// keyboard is not waited for long, and only once.
     pub(super) fn wait_for_the_prompt(&mut self) {
         let end = Instant::now() + Duration::from_millis(PROMPT_OPENS_MS);
-        let switched_at = self.switched_at.take();
+        let closed_at = self.closed_at.take();
         loop {
             let log = self.text();
-            let is_switching = switched_at.is_some_and(|from| is_switching(&log, from));
+            let is_closing = closed_at.is_some_and(|from| is_still_there(&log, from));
             let has_it = log.rfind(GETS_IT);
-            if has_it == self.stays_at || !is_a_prompt_opening(&log) && !is_switching && !is_a_window_closing(&log) {
+            if has_it == self.stays_at || !is_a_prompt_opening(&log) && !is_closing && !is_a_window_closing(&log) {
                 return;
             }
             if Instant::now() >= end {
@@ -426,8 +425,9 @@ fn is_a_prompt_opening(log: &str) -> bool {
 /// What a build for tests says when a window gets the keyboard; its number and its title follow.
 const GETS_IT: &str = "desktop| focus ";
 
-/// Whether no window has got the keyboard since the log was `from` bytes long.
-fn is_switching(log: &str, from: usize) -> bool {
+/// Whether the window that was closed when the log was `from` bytes long still has the keyboard:
+/// no other one has got it since.
+fn is_still_there(log: &str, from: usize) -> bool {
     log.contains(GETS_IT) && !log.get(from..).unwrap_or_default().contains(GETS_IT)
 }
 
@@ -653,11 +653,11 @@ mod tests {
     }
 
     #[test]
-    fn a_window_has_followed_the_keys_when_it_says_so() {
+    fn a_window_that_was_closed_is_gone_when_another_one_has_the_keyboard() {
         let before = "desktop| focus 2 Command Prompt\ndesktop| focus 1 Notepad\n";
-        assert!(is_switching(before, before.len()));
-        assert!(!is_switching(&format!("{before}desktop| focus 2 Command Prompt\n"), before.len()));
-        assert!(!is_switching("shell? /> ", 0), "no tests, no focus");
+        assert!(is_still_there(before, before.len()));
+        assert!(!is_still_there(&format!("{before}desktop| focus 2 Command Prompt\n"), before.len()));
+        assert!(!is_still_there("shell? /> ", 0), "no tests, no focus");
     }
 
     #[test]

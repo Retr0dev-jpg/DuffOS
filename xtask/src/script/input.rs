@@ -307,8 +307,8 @@ fn keyboard(runner: &mut Runner, words: &Words) -> Result<()> {
 
 fn key(runner: &mut Runner, words: &Words) -> Result<()> {
     let key = words.text(0)?;
-    if matches!(key, "alt-tab" | "alt-f4") {
-        runner.log.switches_windows();
+    if key == "alt-f4" {
+        runner.log.closes_a_window();
     }
     send_key(runner, key)
 }
