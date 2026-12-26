@@ -322,6 +322,11 @@ pub fn timer_start_periodic(count: u32) {
     write(REG_TIMER_INITIAL, count.max(1));
 }
 
+/// What the timer still counts down to its next interrupt.
+pub fn timer_left() -> u32 {
+    read(REG_TIMER_CURRENT)
+}
+
 /// Stops the timer and masks its interrupt.
 pub fn timer_stop() {
     write(REG_LVT_TIMER, LVT_MASKED);

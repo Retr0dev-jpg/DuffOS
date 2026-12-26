@@ -367,7 +367,8 @@ Settings
                           right
   Power                   the battery and how much it still holds; the
                           brightness of the screen; what the power
-                          button does, and closing the lid; the per
+                          button does, and closing the lid; whether the
+                          processor saves power or is fast; the per
                           cent beside the sign of the battery; the
                           temperature. Each only where the computer has
                           it
@@ -690,6 +691,11 @@ Shutting down
   question about work that is not saved; at 1 per cent it does not wait
   for the answer any more. A computer that is too hot is shut down in the
   same way.
+
+  Below 20 per cent, and before the computer gets too hot, the processor
+  saves power by itself where it can be told to, whatever is chosen for it
+  on the page "Power". What was chosen holds again when the computer is
+  plugged in, or has cooled down.
 
 When the system stops with an error
 

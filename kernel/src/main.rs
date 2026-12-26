@@ -23,6 +23,7 @@ mod crash;
 mod disklock;
 mod display;
 mod drivers;
+mod economy;
 mod esp;
 mod firmware;
 mod first_start;
@@ -140,6 +141,7 @@ fn kernel_main() -> ! {
         log_warn!("Desktop — not available; the computer has to be switched off or reset by hand");
     }
     start::acpi::start_events(power_devices);
+    economy::start();
     serial::flush();
     look_after_the_system(desktop_task, &mut log_file)
 }
@@ -158,6 +160,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         gui::fonts::read_wanted();
         lang::refresh();
         gui::desktop::keep_answer();
+        economy::look();
         settings::keep_layout();
         let sound = settings::keep_sound(false);
         // A program that the user wants ended and that does not end by

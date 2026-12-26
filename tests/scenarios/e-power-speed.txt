@@ -1,0 +1,98 @@
+# Phase 7, step 6.12: what matters more to the processors, speed or power that is saved. No
+# emulated processor can be told, so `crash speed` has the system believe that it can. Before
+# that nobody is offered the choice. Then the prompt says what holds, and the page "Power" of
+# Settings has three words to choose from. With a battery below 20 per cent the processors
+# save power whatever was chosen, until the computer is plugged in; and so they do from 90
+# degrees on, until it is well below that.
+option features test-mirror,start-windows,crash-test
+option acpi-table laptop
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] Started processor power management (C1 by HLT: the firmware names nothing deeper; speed as the firmware has set it" 30
+wait-log "Started desktop (1280x800, 2 windows)" 20
+monitor "o /b 0xe1 87"
+monitor "o /b 0xe0 0x12"
+line "crash event 12"
+wait-aside "desktop| battery sign: Battery: 87 %" 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Temperature       40 degrees, too hot from 100 on\nshell? /> " 20
+line "crash speed"
+wait-serial "[ WARN ] Processor speed: it is pretended that" 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Temperature       40 degrees, too hot from 100 on\nshell| Processor         Balanced\nshell? /> " 20
+line "reg set system/power/processor = slow"
+wait-aside "system/power/processor = slow is not a way for the processors to work (saving, balanced, fast)" 20
+wait-serial "shell? /> " 20
+line "reg set system/power/processor = fast"
+wait-aside "[ INFO ] Processor speed: fast" 20
+wait-serial "shell? /> " 20
+
+mouse-to 1067 779
+mouse-click
+wait-serial "Started settings (window 3, opening power)" 20
+wait-serial "settings| Power: battery 87 %, brightness 80 %, button shut down, lid nothing, processor fast, per cent beside the sign no, 40 degrees, keyboard on Pages" 20
+mouse-to 1000 200
+key tab
+wait-serial "keyboard on Brightness" 10
+key tab
+wait-serial "keyboard on Button" 10
+key tab
+wait-serial "keyboard on Lid" 10
+key tab
+wait-serial "keyboard on Processor" 10
+key left
+wait-aside "[ INFO ] Processor speed: balanced" 10
+wait-aside "settings| Power: battery 87 %, brightness 80 %, button shut down, lid nothing, processor balanced, " 10
+wait-idle
+shot e-power-speed-1
+key right
+wait-aside "[ INFO ] Processor speed: fast" 10
+wait-aside "lid nothing, processor fast, " 10
+
+# The battery comes to its end, and the computer is plugged in.
+key alt-tab
+wait-serial "desktop| focus 2" 10
+monitor "o /b 0xe1 19"
+line "crash event 12"
+wait-aside "[ INFO ] Processor speed: saving for now, for the battery is nearly empty (fast was chosen)" 20
+wait-aside "lid nothing, processor fast (saving for now), " 20
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Processor         Saving\nshell? /> " 20
+wait-idle
+shot e-power-speed-2-battery
+monitor "o /b 0xe0 0x20"
+line "crash event 12"
+wait-aside "[ INFO ] Processor speed: fast" 20
+wait-serial "shell? /> " 20
+
+# It gets hot, and cools down again.
+monitor "o /b 0xe2 91"
+line "crash event 12"
+wait-aside "[ INFO ] Processor speed: saving for now, for it is hot (fast was chosen)" 20
+wait-serial "shell? /> " 20
+monitor "o /b 0xe2 60"
+line "crash event 12"
+wait-aside "[ INFO ] Processor speed: fast" 20
+wait-serial "shell? /> " 20
+
+# In Italian and in the dark, with the keyboard on the words.
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "power"
+wait-serial "shell| Processore        Veloce\nshell? /> " 20
+monitor "o /b 0xe2 91"
+line "crash event 12"
+wait-aside "processor fast (saving for now), " 20
+wait-serial "shell? /> " 20
+key alt-tab
+wait-serial "desktop| focus 3" 10
+wait-idle
+shot e-power-speed-3-it-dark
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

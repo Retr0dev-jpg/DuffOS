@@ -1,11 +1,12 @@
 # Phase 7, step 6.7: a start that does without the programs of the firmware. The power
 # button takes none of them, and works. The events that have a method are not
-# listened to.
+# listened to. How the processors rest, and how fast they are, is left as it is.
 option features test-mirror,start-windows,crash-test
 option acpi-table events
 option boot-options acpi=off
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started ACPI events (interrupt 9 on interrupt line 9; the power button; 0 events of the firmware have a method)" 20
+wait-log "[ INFO ] Processor power management: C1 by HLT, and the speed is as the firmware has set it: this start was told to do without them (acpi=off)" 20
 line "crash event 22"
 wait-serial "shell| The system does not listen to event 22." 20
 monitor "system_powerdown"

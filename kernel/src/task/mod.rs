@@ -86,7 +86,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::fpu::Area;
 use crate::arch::percpu::{self, MAX_CPUS, PerCpu};
-use crate::arch::{smp, speculation};
+use crate::arch::{idle, smp};
 use crate::mm::paging::MapError;
 use crate::mm::stacks::{self, KernelStack};
 #[cfg(feature = "crash-test")]
@@ -369,6 +369,7 @@ fn idle() -> ! {
         // From the look on interrupts are masked until the CPU halts, so
         // that none can ask for another task in between and be slept through.
         cpu::disable_interrupts();
+        idle::end_of_rest();
         let cpu = percpu::this();
         if cpu.state() == percpu::State::Parking {
             leave_processor(cpu);
@@ -377,10 +378,9 @@ fn idle() -> ! {
         if cpu.reschedule.load(Ordering::Relaxed) {
             look();
         } else {
-            speculation::before_halt(cpu);
             // SAFETY: the scheduler runs, so the interrupt tables are in
             // place, and the idle task holds no lock.
-            unsafe { cpu::wait_for_interrupt() };
+            unsafe { idle::rest(cpu) };
         }
     }
 }

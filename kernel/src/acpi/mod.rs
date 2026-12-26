@@ -27,6 +27,7 @@ pub mod events;
 pub mod firmware;
 mod host;
 pub mod interpreter;
+pub mod processors;
 pub mod registers;
 pub mod task;
 

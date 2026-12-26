@@ -52,7 +52,7 @@ use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
-use crate::{bluetooth, boot, bootfile, registry, time, touchpad};
+use crate::{bluetooth, boot, bootfile, economy, registry, time, touchpad};
 
 /// How long nobody has to change the sound before the registry is told.
 const SOUND_RESTS_MS: u64 = 500;
@@ -309,6 +309,7 @@ pub fn refresh() {
     if changed {
         desktop::settings_changed();
         devices::settings_changed();
+        economy::settings_changed();
         audio::settings_changed();
         bluetooth::settings_changed();
     }

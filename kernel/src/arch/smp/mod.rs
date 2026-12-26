@@ -46,7 +46,7 @@ use crate::arch::cpu::{self, IrqGuard};
 use crate::arch::interrupts::{self, CALL_VECTOR, InterruptFrame, PARK_VECTOR, RESCHEDULE_VECTOR};
 use crate::arch::percpu::{self, MAX_CPUS, State};
 use crate::arch::trampoline::{Trampoline, TrampolineError};
-use crate::arch::{apic, fpu, gate, gdt, speculation};
+use crate::arch::{apic, fpu, gate, gdt, idle, speculation, speed};
 use crate::mm::paging::{self, MapError};
 use crate::mm::stacks::{self, KernelStack};
 use crate::mm::tlb;
@@ -293,6 +293,8 @@ extern "sysv64" fn arrive(number: u64) -> ! {
         cpu::halt_forever();
     }
     time::start_on_this_cpu();
+    idle::join();
+    speed::join();
     tlb::start_answering();
     // Somebody may have panicked a moment ago, and not have known of this one.
     crate::panic::stop_for_another();

@@ -37,8 +37,9 @@ Commands:
   curl [-I] [-C] [-o <file>] <address>
                        fetch what a web address names (-o: into a file)
   power [/brightness <0 to 100>]
-                       show the battery, the brightness and the
-                       temperature; set the brightness of the screen
+                       show the battery, the brightness, the
+                       temperature and how fast the processor is to be;
+                       set the brightness of the screen
   uninstall [-f] <program>...
                        take programs off the system that you have
                        installed, after a question that says which others

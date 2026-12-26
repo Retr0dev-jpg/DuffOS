@@ -275,6 +275,14 @@ pub fn start_on_this_cpu() {
     apic::timer_start_periodic(TICK_COUNT.load(Ordering::Acquire));
 }
 
+/// In how many microseconds the timer of this processor interrupts it again. Interrupts must
+/// be masked.
+pub fn next_interrupt_us() -> u32 {
+    let in_a_tick = u64::from(TICK_COUNT.load(Ordering::Relaxed)).max(1);
+    let left = u64::from(apic::timer_left()) * (MS_PER_TICK * 1000) / in_a_tick;
+    u32::try_from(left).unwrap_or(u32::MAX)
+}
+
 /// Stops the system tick (used during shutdown). The other processors must have
 /// been halted before.
 pub fn stop() {

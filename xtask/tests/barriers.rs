@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 /// The functions whose instructions change what the CPU does with memory or
 /// with interrupts, or start a device. Nothing may be moved across them.
-const BARRIERS: [(&str, &str); 22] = [
+const BARRIERS: [(&str, &str); 23] = [
     ("arch/cpu.rs", "disable_interrupts"),
     ("arch/cpu.rs", "enable_interrupts"),
     ("arch/cpu.rs", "wait_for_interrupt"),
@@ -32,6 +32,7 @@ const BARRIERS: [(&str, &str); 22] = [
     ("arch/fpu.rs", "save"),
     ("arch/fpu.rs", "load"),
     ("arch/fpu.rs", "spoil"),
+    ("arch/idle.rs", "wait_in"),
     ("arch/port.rs", "outb"),
     ("arch/port.rs", "outw"),
     ("arch/port.rs", "outl"),

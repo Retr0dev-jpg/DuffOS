@@ -29,7 +29,9 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, swap, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, bootfile, crash, disklock, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
+use crate::{
+    apps, bootfile, crash, disklock, economy, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes,
+};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -279,6 +281,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     stop_controller();
     stop_keeper();
     stop_processors();
+    economy::log_stop();
     stop_interrupts();
     serial::flush();
     match action {

@@ -27,6 +27,8 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
+use duffos_kcore::idle;
+
 use super::cpu;
 use super::gdt;
 #[cfg(feature = "test-mirror")]
@@ -94,6 +96,17 @@ pub struct PerCpu {
     /// thing, and which program has run here last. For [`super::speculation`] alone.
     pub forget: AtomicU8,
     pub program: AtomicU64,
+    /// Which of the ways to rest that are offered it can use, a bit for each. This and the
+    /// four that follow are for [`super::idle`] alone.
+    pub rests: AtomicU8,
+    /// Since when it rests, by the time-stamp counter of the first processor, and in which of
+    /// them. Zero while it works.
+    pub rests_since: AtomicU64,
+    pub rests_in: AtomicU8,
+    /// How long the next rest is expected to be, in microseconds.
+    pub forecast_us: AtomicU32,
+    /// How long it has rested in each of them, in steps of the counter.
+    pub rested: [AtomicU64; idle::MOST],
     /// What the interrupt controllers call this processor.
     pub apic_id: AtomicU32,
     /// How far its time-stamp counter is ahead of that of processor 0. For
@@ -121,6 +134,11 @@ impl PerCpu {
             registers_lent: AtomicBool::new(false),
             forget: AtomicU8::new(0),
             program: AtomicU64::new(0),
+            rests: AtomicU8::new(0),
+            rests_since: AtomicU64::new(0),
+            rests_in: AtomicU8::new(0),
+            forecast_us: AtomicU32::new(0),
+            rested: [const { AtomicU64::new(0) }; idle::MOST],
             apic_id: AtomicU32::new(0),
             counter_ahead: AtomicI64::new(0),
             spin_locks: AtomicUsize::new(0),
