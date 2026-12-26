@@ -3,7 +3,7 @@
 # the stick itself, and that a file does not look like an image is said in the question.
 # Stopping while an image is made leaves no file behind, and the window answers all the time.
 option features test-mirror,start-windows
-option target-disk 48 fat32:STICK usb later
+option target-disk 40 fat32:STICK usb later
 option target-disk 80 duff:Data usb later
 wait-serial "shell? /> " 180
 usb-plug target
@@ -15,7 +15,7 @@ wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 2, pa
 line "echo of Anna > /Home/Documents/stick.img.part"
 wait-serial "shell? /> " 20
 line "/System/Apps/disks.app"
-wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (48.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (40.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
 key down
 wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
 
@@ -48,7 +48,7 @@ key ctrl-a
 type "/Home/Documents/stick.img"
 key ret
 wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
-wait-serial "[ INFO ] Making an image of disk 1 (48.0 MB)" 10
+wait-serial "[ INFO ] Making an image of disk 1 (40.0 MB)" 10
 sleep 2500
 shot a9-disks-image-02-reading
 key esc
@@ -77,7 +77,7 @@ wait-serial "picker| Save as in /Home/Documents: {n:items} items" 10
 key ctrl-a
 type "/Home/Documents/stick.img"
 key ret
-wait-serial "[  OK  ] Made an image of disk 1 (48.0 MB)" 120
+wait-serial "[  OK  ] Made an image of disk 1 (40.0 MB)" 120
 wait-serial "disks| says: The image of the disk is made." 10
 
 # To the other one. First what does not go.
@@ -111,15 +111,15 @@ wait-serial "picker| Open in /Home/Documents: " 10
 key ctrl-a
 type "/Home/Documents/stick.img"
 key ret
-wait-serial "dialog| Write this image?: Write stick.img (48.0 MB) to " 10
+wait-serial "dialog| Write this image?: Write stick.img (40.0 MB) to " 10
 type "erase"
 key ret
 wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
-wait-serial "[ INFO ] Writing an image of 48.0 MB to disk 2" 10
+wait-serial "[ INFO ] Writing an image of 40.0 MB to disk 2" 10
 wait-serial "disks| step: Writing the image" 30
 wait-serial "disks| step: Comparing the disk with the image" 120
 wait-serial "disks| step: Finishing the disk" 120
-wait-serial "[  OK  ] Wrote an image of 48.0 MB to disk 2 and compared it" 30
+wait-serial "[  OK  ] Wrote an image of 40.0 MB to disk 2 and compared it" 30
 wait-serial "disks| says: The image is on the disk, and every byte of it was compared." 10
 wait-serial "disks| disk 2: 1 STICK 2, FAT32, " 20
 wait-serial " | - free, -, " 5
