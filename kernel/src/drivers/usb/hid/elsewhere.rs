@@ -13,7 +13,7 @@ use alloc::vec::Vec;
 
 use duffos_hid::{ContactMap, ControlReader, KeyMap, KeyReader, LightReport, PadFacts, PointerReader, Role, TouchReader};
 
-use super::{KeyboardState, Keys, MediaKeys, Part, Pointing, part_of};
+use super::{KeyboardState, Keys, MediaKeys, Part, Pointing, layout, part_of};
 use crate::input;
 use crate::touchpad::Pad;
 
@@ -114,7 +114,7 @@ impl Input {
         let keyboard = self.keyboard.as_mut()?;
         let lights = keyboard.lights_to_show()?;
         keyboard.lights = Some(lights);
-        self.lights.as_ref()?.light_report(lights)
+        self.lights.as_ref()?.light_report(layout::led_report(lights))
     }
 
     /// Lets go of everything that is held down, for a device that is not heard from any more.
