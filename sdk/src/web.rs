@@ -21,7 +21,9 @@
 //! only while the server is looked for and connected to it does not, which can
 //! take twenty seconds. A program with a window handles there what waits for
 //! it. A request to end the program ends the fetching as well, with
-//! [`FetchError::Stopped`].
+//! [`FetchError::Stopped`], and so does Ctrl+C. A program that fetches in a
+//! thread of its own says so with [`Options::beside`]: those two are for the
+//! thread that looks after the window, then.
 //!
 //! # HTTPS
 //!
@@ -68,13 +70,18 @@ pub struct Options {
     /// Goes on with what an earlier attempt has left of a file
     /// ([`to_file`]).
     pub resume: bool,
+    /// Another thread looks after the window of the program meanwhile. What the
+    /// user wants of that window, Ctrl+C or to close it, does not end the
+    /// fetching: perhaps the program asks first, or the keys were for a text.
+    /// Only `watch` does.
+    pub beside: bool,
 }
 
 impl Options {
     /// The usual ones: five other addresses at the most, encrypted or not as
     /// the address says, and an earlier attempt is gone on with.
     pub const fn up_to(limit: u64) -> Self {
-        Self { limit, redirects: 5, secure_only: false, resume: true }
+        Self { limit, redirects: 5, secure_only: false, resume: true, beside: false }
     }
 
     fn wanted<'a>(&self, url: &'a str) -> Wanted<'a> {
@@ -106,7 +113,7 @@ pub fn to_memory(
     watch: &mut dyn FnMut(&Progress) -> bool,
 ) -> Result<(Done, Vec<u8>), FetchError> {
     let mut memory = Memory { bytes: Vec::new(), watch, started_ms: time::uptime_ms() };
-    let done = duffos_fetch::fetch(&mut Connection::new(), &mut memory, &options.wanted(url))?;
+    let done = duffos_fetch::fetch(&mut Connection::over(options), &mut memory, &options.wanted(url))?;
     Ok((done, memory.bytes))
 }
 
@@ -125,7 +132,7 @@ pub fn to_file(
 ) -> Result<Done, FetchError> {
     let started_ms = time::uptime_ms();
     duffos_fetch::to_file(
-        &mut Connection::new(),
+        &mut Connection::over(options),
         &mut Files,
         &options.wanted(url),
         path,
@@ -192,7 +199,15 @@ pub struct Connection(SecureWire<PlainWire<Sockets>, ThisComputer>);
 impl Connection {
     /// One that is connected to nothing yet.
     pub fn new() -> Self {
-        Self(SecureWire::new(PlainWire::new(Sockets), ThisComputer))
+        Self::with(Sockets { beside: false })
+    }
+
+    fn over(options: &Options) -> Self {
+        Self::with(Sockets { beside: options.beside })
+    }
+
+    fn with(sockets: Sockets) -> Self {
+        Self(SecureWire::new(PlainWire::new(sockets), ThisComputer))
     }
 }
 
@@ -276,8 +291,33 @@ impl Computer for ThisComputer {
     }
 }
 
+/// So long the thread of the window has for taking an event out of the queue, before a call that
+/// ended because of it is made again.
+const TAKEN_MS: u64 = 10;
+
 /// The network as the system calls have it.
-struct Sockets;
+struct Sockets {
+    /// [`Options::beside`].
+    beside: bool,
+}
+
+impl Sockets {
+    /// Waits so long for something, with a system call. The system cuts every such call of a
+    /// program short while a request to close its window, or Ctrl+C, is among the events; beside
+    /// the window it is made again then. (In a program that is being ended no thread comes back
+    /// from the sleep.)
+    fn wait<T>(&self, ms: u64, mut call: impl FnMut(u64) -> Result<T, Error>) -> Result<T, Error> {
+        let end_ms = time::uptime_ms().saturating_add(ms);
+        loop {
+            let left_ms = end_ms.saturating_sub(time::uptime_ms());
+            match call(left_ms) {
+                Err(Error::Interrupted) if self.beside && left_ms > 0 => time::sleep_ms(TAKEN_MS)?,
+                Err(Error::Interrupted) if self.beside => return Err(Error::TimedOut),
+                other => return other,
+            }
+        }
+    }
+}
 
 fn wire_error(error: Error) -> WireError {
     match error {
@@ -296,15 +336,15 @@ impl Network for Sockets {
     }
 
     fn resolve(&mut self, name: &str, ms: u64) -> Result<Vec<Ipv4>, WireError> {
-        net::resolve(name, ms).map_err(wire_error)
+        self.wait(ms, |ms| net::resolve(name, ms)).map_err(wire_error)
     }
 
     fn connect(&mut self, address: Ipv4, port: u16, ms: u64) -> Result<Tcp, WireError> {
-        Tcp::connect(address, port, ms).map_err(wire_error)
+        self.wait(ms, |ms| Tcp::connect(address, port, ms)).map_err(wire_error)
     }
 
     fn send(&mut self, socket: &mut Tcp, bytes: &[u8], ms: u64) -> Result<usize, WireError> {
-        socket.send(bytes, ms).map_err(wire_error)
+        self.wait(ms, |ms| socket.send(bytes, ms)).map_err(wire_error)
     }
 
     fn flush(&mut self, socket: &mut Tcp, ms: u64) -> Result<(), WireError> {
@@ -312,7 +352,7 @@ impl Network for Sockets {
     }
 
     fn receive(&mut self, socket: &mut Tcp, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {
-        match socket.receive(buffer, ms) {
+        match self.wait(ms, |ms| socket.receive(buffer, ms)) {
             Err(Error::ConnectionClosed) => Err(WireError::Failed(said!("the connection was cut before the end"))),
             other => other.map_err(wire_error),
         }

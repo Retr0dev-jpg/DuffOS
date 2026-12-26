@@ -110,7 +110,8 @@ pub fn server_of(address: &str) -> String {
 }
 
 /// Fetches the catalogue and looks at it. `goes_on` is asked many times a second whether
-/// to go on; if not, the answer is that it was stopped.
+/// to go on; if not, the answer is that it was stopped. That a window is to be closed does not
+/// stop it ([`Options::beside`]).
 ///
 /// What comes back has the right signature and is no older than any that was here before.
 /// That it was, and when, is kept, and is in the log.
@@ -132,7 +133,8 @@ fn read(goes_on: &mut dyn FnMut() -> bool) -> Result<Catalogue, NoCatalogue> {
     }
     let mut bring = |file: &str, limit: usize| {
         let address = updates::address_of(&source, file);
-        web::to_memory(&address, &Options::up_to(limit as u64), &mut |_| goes_on())
+        let options = Options { beside: true, ..Options::up_to(limit as u64) };
+        web::to_memory(&address, &options, &mut |_| goes_on())
     };
     let (done, text) = bring(updates::CATALOGUE, MAX_BYTES)?;
     if !text.starts_with(BEGINNING) {
