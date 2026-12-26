@@ -46,7 +46,7 @@ key alt-f4
 wait-usb "camera: off after {n} pictures" 20
 wait-aside "desktop| camera sign: gone" 20
 wait-aside "desktop| focus 2" 20
-line "echo There are $(ls /Home/Pictures/Camera* | wc -l)."
+line "echo There are $(ls /Home/Pictures | grep Camera | wc -l)."
 wait-serial "shell| There are 1." 20
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
