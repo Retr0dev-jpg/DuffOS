@@ -344,7 +344,7 @@ fn a_medium_finds_nothing_left_to_do() {
 
 /// The sector of the disk with byte `at` of a file on the EFI partition.
 fn sector_of(disk: &Contents, path: &str, at: usize) -> u64 {
-    let bytes = files_by_fatfs(disk, 1)[&path.to_lowercase()].clone();
+    let bytes = files_on(disk, 1)[&path.to_lowercase()].clone();
     let wanted: Vec<u8> = bytes[at..].iter().copied().chain([0; 512]).take(512).collect();
     let part = partition(&mut disk.clone(), 1);
     let mut found = (part.first_lba..=part.last_lba).filter(|lba| disk.sector(*lba)[..] == wanted[..]);
@@ -379,7 +379,7 @@ fn what_the_disk_does_not_give_out_any_more_is_written_again() {
 fn signed_files_are_written_where_only_those_are_started() {
     let empty = Contents::new(8 * GIB, 512);
     let mut medium = signed();
-    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &ours()).unwrap();
     let mut firmware = Firmware::default();
     let mut disk = installed(&empty, &first, &mut medium, &mut firmware);
     // Its own kernel is there and says whose key the computer takes.
@@ -387,8 +387,8 @@ fn signed_files_are_written_where_only_those_are_started() {
     let mut recorder = Recorder::new(disk.clone());
     let done = mend(&mut recorder, 2, &mut medium, &mut firmware, true).unwrap_or_else(|why| panic!("{}", english(&why)));
     assert!(done.manager && done.kernels.is_empty());
-    assert_eq!(files_by_fatfs(&recorder.contents, 1), {
-        let mut before = files_by_fatfs(&disk, 1);
+    assert_eq!(files_on(&recorder.contents, 1), {
+        let mut before = files_on(&disk, 1);
         before.insert("/efi/duffos/bootmgr.efi".into(), before["/efi/boot/bootx64.efi"].clone());
         before
     });
@@ -415,5 +415,5 @@ fn signed_files_are_written_where_only_those_are_started() {
     let mut recorder = Recorder::new(disk.clone());
     let why = mend(&mut recorder, 2, &mut others, &mut firmware, true).unwrap_err();
     assert_eq!(why, NotMended::Signature(VERSION.into()));
-    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&recorder.contents, 1));
+    assert_eq!(files_on(&disk, 1), files_on(&recorder.contents, 1));
 }
