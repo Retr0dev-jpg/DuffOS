@@ -13,10 +13,12 @@ use duffos_abi::Error;
 use duffos_abi::layout::STACK_BYTES;
 use duffos_exe::ExeError;
 use duffos_fs::FsError;
+use duffos_guard::rules::Need;
 use duffos_kcore::futex::Waiters;
 use duffos_kcore::threads::Threads;
 use duffos_lang::{Plain, Say, Speaker, say};
 
+use super::access::Named;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::thread::{self, FIRST};
 use super::windows::Windows;
@@ -27,6 +29,7 @@ use crate::gui::window::Window;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::user::UserMapError;
+use crate::rights;
 use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{Level, TaskError};
 use crate::users::{self, Sitting};
@@ -237,6 +240,18 @@ fn first_argument(arguments: &[u8]) -> Option<&str> {
     core::str::from_utf8(first).ok().filter(|first| !first.is_empty())
 }
 
+/// Whether a program that runs already is told what it was to open this time. What holds whoever
+/// starts it here does not hold that one, as it would hold a new one: so if something does, it has to
+/// be a file that he could read himself.
+fn may_be_told(argument: &str) -> bool {
+    let Some(starter) = current_thread().filter(|thread| !thread.process.standing().is_free()) else {
+        return true;
+    };
+    // Such a program reads it from the root folder.
+    Named::from(duffos_fs::path::ROOT, argument)
+        .is_ok_and(|file| rights::with_files(&starter.process, |judge| judge.file(&file, Need::Read)).is_ok())
+}
+
 /// Starts the program whose executable is in `file`, which is of no use for
 /// another start afterwards (see [`loader::load`]).
 pub(super) fn start_image(
@@ -269,7 +284,9 @@ pub(super) fn start_image(
         Some(spec) => {
             let program = apps::Identity::new(path, &loaded.about);
             let window = apps::open_window(program, spec.size, spec.min_size, options.place);
-            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments)) {
+            if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))
+                && may_be_told(argument)
+            {
                 apps::ask_again(*id, argument);
             }
             Some(window.map_err(StartError::Window)?)

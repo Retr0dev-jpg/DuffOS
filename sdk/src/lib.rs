@@ -134,7 +134,7 @@ impl Termination for i32 {
 /// copy of it can find out, by measuring how fast its own code is there, which part of it
 /// another one has just used.
 ///
-/// One of them is `asks`: the permissions the program needs, with commas between them, as in
+/// One of these lines is `asks`: the permissions the program needs, with commas between them, as in
 /// `asks: "network, documents"`. There are
 ///
 /// * `files`, `files-read`: to read and change, or only to read, all files of the user;

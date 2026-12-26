@@ -11,7 +11,7 @@ wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
 key ctrl-esc
-wait-serial "| Registry Editor | Programs and Updates | Restart | Shut down" 10
+wait-serial "| Registry Editor | Install DuffOS | Programs and Updates | Restart | Shut down" 10
 wait-idle
 shot i4-updates-01-menu
 key up

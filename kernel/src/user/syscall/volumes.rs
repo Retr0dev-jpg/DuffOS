@@ -183,7 +183,7 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     if matches!(what, abi::CONTROL_REPAIR | abi::CONTROL_LOOK_AGAIN) && !process.is_system() {
         return Err(failed(process, FsError::NotAllowed(words::ONLY_BY_THE_SYSTEM)));
     }
-    if matches!(what, abi::CONTROL_OPEN | abi::CONTROL_EJECT | abi::CONTROL_CHECK) {
+    if matches!(what, abi::CONTROL_OPEN | abi::CONTROL_EJECT | abi::CONTROL_CLOSE | abi::CONTROL_CHECK) {
         rights::permission(process, Word::Files)?;
     }
     if what == abi::CONTROL_REPAIR {
