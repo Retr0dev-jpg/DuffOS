@@ -2,8 +2,8 @@
 # has heard of, some with more fingers than a pad can see, all in the same place beside it, with
 # every button there is. Nobody can say what such a pad means, and what comes of it is a click
 # here and there. What has to hold: nothing stops, nothing is lost of the rest, no button stays
-# down, and what makes sense in between still does something. (What a hundred million reports
-# without any sense do is tried without a machine, in crates/hid.)
+# down, and what makes sense in between still does something. (What reports without any
+# sense do by the million is tried without a machine, in crates/hid.)
 option features test-mirror,start-windows
 option usb-lab touchpad rubbish
 wait-serial "shell? /> " 120
