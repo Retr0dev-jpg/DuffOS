@@ -5,11 +5,12 @@
 option features test-mirror,crash-test,start-windows
 option usb-lab bluetooth
 wait-serial "shell? /> " 120
-line "crash detached /System/Apps/settings.app bluetooth"
-wait-aside "shell? /> " 20
+# Who is there before Settings begins to look.
 usb-lab away mouse
 usb-lab away keyboard
 usb-lab near console
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
 wait-serial "marked Lab Console, looking yes, keyboard on Pages; " 40
 key tab
 key tab
@@ -27,7 +28,8 @@ sleep 700
 shot b-bluetooth-kinds-01-compare
 key ret
 wait-serial "dialog| answer: No" 10
-wait-serial "[ INFO ] Bluetooth keyboard Lab Console (34:88:5D:00:00:03) was not paired: the user did not want it" 20
+# The page says so at once, and the kernel when it has told the adapter.
+wait-aside "[ INFO ] Bluetooth keyboard Lab Console (34:88:5D:00:00:03) was not paired: the user did not want it" 20
 wait-serial "Lab Console was not paired." 10
 # Now it is the same.
 key ret
