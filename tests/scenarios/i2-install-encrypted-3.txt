@@ -1,0 +1,78 @@
+# DuffOS on an encrypted disk, part 3 of 3: the first user takes the password of the disk for himself.
+# Then he types it once at a start, and when he changes his own, that of the disk goes with it. The
+# page about the users says that the disk has a password of its own.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror,crash-test,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 200
+line "marble-stairs"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "shell? /> " 120
+line "crash detached /System/Apps/settings.app users"
+wait-serial "settings| Users: no accounts, keyboard on Pages" 30
+wait-idle
+shot i2-install-encrypted-21-users
+key tab
+key ret
+wait-serial "dialog| Create a user: What is the name of the first user?" 10
+line "Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "marble-stairs"
+key tab
+line "marble-stairs"
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in): this computer has accounts from now on" 60
+wait-idle
+key alt-f4
+wait-idle
+line "reboot"
+wait-serial "guard| disk: DuffOS, field empty" 200
+line "marble-stairs"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+line "crash detached /System/Apps/settings.app users"
+wait-serial "settings| Users: Anna (administrator, picture 0, password, signed in); marked Anna" 30
+key tab
+wait-serial "keyboard on Users" 10
+key tab
+wait-serial "keyboard on Create" 10
+key tab
+wait-serial "keyboard on Administrator" 10
+key tab
+wait-serial "keyboard on Name" 10
+key tab
+wait-serial "keyboard on Picture" 10
+key tab
+wait-serial "keyboard on Password" 10
+key ret
+wait-serial "guard| new password: Anna, field empty, field empty, field empty" 20
+sleep 1500
+type "marble-stairs"
+key tab
+type "Slate-3-Panda"
+key tab
+line "Slate-3-Panda"
+wait-serial "[  OK  ] Changed the password of Anna" 60
+wait-log "[  OK  ] Changed the password of the disk as well, which was the same" 60
+wait-idle
+shot i2-install-encrypted-22-both
+key alt-f4
+wait-idle
+line "reboot"
+wait-serial "guard| disk: DuffOS, field empty" 200
+line "Slate-3-Panda"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-exit 60
+reject-serial "marble"
+reject-serial "Slate"
+reject-serial "[FAILED]"
+reject-serial "guard| sign in"
+host-on target
+host-locked "marble-stairs"
+host-unlock "Slate-3-Panda"

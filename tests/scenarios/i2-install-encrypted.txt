@@ -1,0 +1,120 @@
+# DuffOS is installed on an empty disk that is encrypted, part 1 of 3. The box for it is on the page
+# with the plan, which says what it means. Before anything is written the recovery key is shown and
+# asked back: one that nobody has written down is worse than none. The system asks for the password
+# itself, twice, and the program never sees it. The last question is the one about erasing. After the
+# restart the computer asks for the password before anything else.
+option media iso
+option target-disk 600
+option features test-mirror,crash-test,start-windows
+option memory 512
+wait-serial "shell? /> " 180
+line "crash detached /System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (600 MB): empty" 60
+wait-idle
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+key ret
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 20
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) Encrypt the disk: nobody reads it without its password, you included" 10
+wait-serial "setup| plan: The new partition is encrypted. The computer asks for a password at every start, and without that or the recovery key nobody can read what is on it, you included." 10
+wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 10
+wait-idle
+shot i2-install-encrypted-01-ready
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "setup| recovery key: {key:disk}" 10
+wait-idle
+shot i2-install-encrypted-02-key
+key tab
+key ret
+wait-idle
+line "HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E"
+wait-serial "setup| says: That is another recovery key than the one that was shown." 10
+wait-idle
+shot i2-install-encrypted-03-another-key
+key ctrl-a
+type "{key:disk}"
+wait-idle
+shot i2-install-encrypted-04-typed-back
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty" 30
+wait-idle
+shot i2-install-encrypted-05-password
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+line "Quark-7-Zebr"
+wait-serial "guard| new password: the disk, field filled, field empty; \"The two passwords are not the same.\"" 20
+wait-idle
+shot i2-install-encrypted-06-not-the-same
+# Nothing was written until now, and leaving the question goes back to the page before.
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+reject-serial "[ INFO ] Installing DuffOS"
+key ret
+wait-serial "guard| new password: the disk, field empty, field empty" 30
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Made the lock of a new disk (AES-256-XTS; a password and a recovery key open it)" 60
+wait-serial "dialog| Erase this disk?: QEMU HARDDISK (600 MB). This cannot be undone. [Erase | Cancel]" 20
+wait-idle
+key left
+key ret
+wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (whole disk), encrypted" 20
+wait-serial "[  OK  ] Copied the files to disk 1 and compared their sums" 300
+wait-serial "[  OK  ] Wrote the partition table of disk 1" 60
+wait-serial "[  OK  ] Installed DuffOS {n} on disk 1 ({n} files copied)" 60
+wait-serial "setup| says: DuffOS is installed. From now on the computer starts DuffOS from this disk. It asks for the password of the disk first. Take out the medium you started the computer from, and restart. [Restart now | Later]" 20
+wait-idle
+shot i2-install-encrypted-07-installed
+reject-memory "Quark-7-Zebra"
+reject-memory "{key:disk}"
+monitor "eject -f cd0"
+key ret
+wait-serial "DuffOS boot manager {n}" 120
+wait-serial "guard| disk: DuffOS, field empty" 120
+wait-idle
+shot i2-install-encrypted-08-first-start
+line "Quark-7-Zebr"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty; \"That is not the password.\"" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 10
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+# The key that was written down opens it as well.
+line "reboot"
+wait-serial "guard| disk: DuffOS, field empty" 200
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty" 10
+line "{key:disk}"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 60
+wait-serial "shell? /> " 120
+line "echo The raven has flown over the fence. > Home/raven.txt"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table target "2 partitions" "\"DuffOS\" (DuffOS data partition"
+host-on target
+host-locked "Quark-7-Zebr"
+host-unlock "Quark-7-Zebra"
+host-file "/Home/raven.txt" "The raven has flown over the fence."
+host-absent "The raven has flown"
+host-absent "Welcome.txt"
+host-absent "Quark-7-Zebra"
