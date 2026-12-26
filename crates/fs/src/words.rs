@@ -21,6 +21,9 @@ pub const FOLDER_OF_VOLUMES: &str = t!("this folder is for the other volumes");
 pub const NOT_FOR_FILES: &str = t!("this part of the disk is not for files");
 /// Why a volume is not opened that is none, or one of another system.
 pub const FORMAT_NOT_READ: &str = t!("DuffOS cannot read its format");
+/// Why nothing is opened on a disk that another system has divided anew: its newer table is in
+/// order and still says what was there before.
+pub const TWO_TABLES: &str = t!("it has two partition tables that do not say the same");
 /// Why the volume of the system is not closed or checked while it runs.
 pub const RUNS_FROM_IT: &str = t!("the system runs from it");
 /// Why a program that was not brought along with the system may not repair a volume.
@@ -42,13 +45,14 @@ pub const KEY_AREA_UNKNOWN: &str = t!("encrypted by a newer version of DuffOS");
 
 /// Those that have a name here.
 #[cfg(test)]
-const NAMED: [&str; 15] = [
+const NAMED: [&str; 16] = [
     ONLY_THE_SYSTEM,
     NO_PROGRAM,
     HOLDS_SUCH_A_FILE,
     FOLDER_OF_VOLUMES,
     NOT_FOR_FILES,
     FORMAT_NOT_READ,
+    TWO_TABLES,
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,
@@ -68,6 +72,7 @@ pub const REASONS: &[&str] = &[
     FOLDER_OF_VOLUMES,
     NOT_FOR_FILES,
     FORMAT_NOT_READ,
+    TWO_TABLES,
     RUNS_FROM_IT,
     ONLY_BY_THE_SYSTEM,
     NOT_BY_ITS_DISK,

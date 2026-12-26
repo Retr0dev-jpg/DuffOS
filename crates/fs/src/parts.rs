@@ -16,11 +16,12 @@ use crate::FsError;
 use crate::block::{BlockDevice, BlockError, Partition};
 use crate::duff;
 use crate::fat32::Fat32;
-use crate::gpt::{self, GptError, Guid, begins_with_something_else};
+use crate::gpt::{self, GptError, Guid};
 use crate::mbr::{self, MbrError, PartitionKind};
 use crate::memory::list;
 use crate::name::{names_equal, validate};
 use crate::probe::{self, Content};
+use crate::words;
 
 /// How many parts of one disk are looked at. A new table has room for so many partitions,
 /// and nobody has as many; a table can say that there are thousands, and each takes a few
@@ -54,7 +55,9 @@ pub struct Part {
 }
 
 /// Finds the parts of a disk. Fails if the disk does not answer: then there is no use in
-/// asking it for more, and each question takes its time. Or if there is no memory for a table.
+/// asking it for more, and each question takes its time. Or if there is no memory for a table, or
+/// if there are two that do not say the same: whichever is wrong, somebody would write to the
+/// wrong places.
 pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     let mut parts = by_table(device)?;
     parts.truncate(MOST_PARTS);
@@ -82,13 +85,16 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     };
     let whole = vec![new(0, 0, device.sector_count(), false)];
     match gpt::read(device) {
-        // The backup copy can be what is left of an older table.
-        Ok(table) if !table.from_backup || !is_left_over(device)? => {
+        Ok(table) if !table.is_left_over(device)? => {
             let is_system = |guid: Guid| [Guid::EFI_SYSTEM, RESERVED, RECOVERY].contains(&guid);
             // As many as anybody looks at: a table can say that there are thousands.
             let parts = table.partitions.iter().take(MOST_PARTS);
             return list(parts.map(|part| new(part.number, part.first_lba, part.sectors(), is_system(part.type_guid))));
         }
+        // Both copies of it are in order, and nobody but the user can know which table is
+        // the right one.
+        Ok(table) if !table.from_backup => return Err(FsError::Unsupported(words::TWO_TABLES)),
+        // Its copy alone, at the end of the disk, does not stand in the way of anything.
         Ok(_) | Err(GptError::NoTable) => {}
         // There is one, and it does not say where anything is.
         Err(GptError::Corrupt(_)) => return Ok(whole),
@@ -120,20 +126,6 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         .map(|part| new(part.number, part.first_lba, part.sectors, part.kind == PartitionKind::EFI_SYSTEM))
         .collect();
     Ok(if parts.is_empty() { whole } else { parts })
-}
-
-/// Whether the backup copy of a table is only what was there before. That a disk cannot read how
-/// it begins says nothing against the copy, which is whole. A volume that is known all the same,
-/// by its own copy, does.
-fn is_left_over<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
-    match begins_with_something_else(device) {
-        Err(BlockError::DeviceError) => {}
-        result => return result,
-    }
-    match probe::look(device) {
-        Err(BlockError::DeviceError) => Ok(false),
-        result => Ok(!matches!(result?, Content::Unknown | Content::Empty)),
-    }
 }
 
 /// Looks what is in a part.
@@ -461,6 +453,23 @@ mod tests {
         make_fat32(&mut disk, 0, SECTORS - 64, "NOW");
         assert_eq!(seen(&mut disk), [(0, 0, Content::Fat32, "NOW".into(), false)]);
 
+        // Both copies are left, and the first sector says something else: a table of the older
+        // kind, or a volume that leaves the sector behind it alone.
+        for sector in [&[(0x0B, 2048, FAT32_SECTORS as u32)][..], &[]] {
+            let mut disk = MemoryDisk::new(SECTORS);
+            put_table(&mut disk, &[(Guid::BASIC_DATA, 2048, FAT32_SECTORS)]);
+            make_fat32(&mut disk, 2048, FAT32_SECTORS, "BEFORE");
+            assert_eq!(seen(&mut disk), [(1, 2048, Content::Fat32, "BEFORE".into(), false)]);
+            put_old_table(&mut disk, sector);
+            assert_eq!(find(&mut disk), Err(FsError::Unsupported(words::TWO_TABLES)));
+            // With its entry in the first sector the newer one counts, whatever is there besides.
+            put_old_table(&mut disk, &[&[(0xEE, 1, 2047)][..], sector].concat());
+            assert_eq!(seen(&mut disk), [(1, 2048, Content::Fat32, "BEFORE".into(), false)]);
+            // Without anything there it counts as well.
+            disk.as_mut_slice()[..512].fill(0);
+            assert_eq!(seen(&mut disk).len(), 1);
+        }
+
         // But a table that is only damaged is used by its copy.
         let mut disk = MemoryDisk::new(SECTORS);
         put_table(&mut disk, &[(Guid::BASIC_DATA, 4096, 2048)]);
@@ -525,8 +534,9 @@ mod tests {
                 bytes[528..532].copy_from_slice(&sum);
             }
             let mut disk = MemoryDisk::from_vec(bytes);
-            for part in find(&mut disk).unwrap() {
-                assert!(part.first + part.sectors <= ALL);
+            match find(&mut disk) {
+                Ok(parts) => assert!(parts.iter().all(|part| part.first + part.sectors <= ALL)),
+                Err(error) => assert_eq!(error, FsError::Unsupported(words::TWO_TABLES)),
             }
         }
     }

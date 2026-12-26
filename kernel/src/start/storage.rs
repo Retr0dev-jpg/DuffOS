@@ -274,6 +274,11 @@ fn find_root_partition() -> Option<RootPartition> {
                 continue;
             }
         };
+        if table.is_left_over(&mut device).unwrap_or(false) {
+            seen.push(SeenDisk { place, holds_origin: None });
+            log_warn!("Disk {number} is not used: its first sector is not that of its GUID partition table, so somebody has divided it anew");
+            continue;
+        }
         if table.from_backup {
             log_warn!("Partition table of disk {number} — the primary copy is damaged; using the backup copy");
         }
