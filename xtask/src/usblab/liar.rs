@@ -32,6 +32,9 @@
 //! | `pad-endless` | a touchpad that says it is 43 kilometres long, and as wide |
 //! | `mouse-report-refused` | a mouse with the boot protocol that refuses its report descriptor |
 //! | `mouse-protocol-refused` | a mouse that refuses every protocol, the one for the boot too |
+//! | `mouse-keeps-its-reports` | a mouse that refuses every protocol as well, and sends the reports that it describes (no lie) |
+//! | `keyboard-keeps-its-reports` | the same for a keyboard, which types a letter |
+//! | `mouse-without-numbers` | such a mouse, whose reports have no number in front although it describes one |
 //! | `odd-reports` | a keyboard whose reports are too short, too long, or have every key in them; the last one is good, and turns the volume up |
 //!
 //! Most of them play the keyboard of [`super::keyboard`], or the one with the
@@ -119,6 +122,23 @@ fn mouse() -> Story {
     Story { reports: vec![vec![1, 0, 0], vec![0, 0, 0]], ..Story::with(&boot_mouse(0, REPORTS)) }
 }
 
+/// A device with one interface for the boot protocol, a keyboard (1) or a mouse (2), that refuses to be told
+/// of any protocol and has this report descriptor.
+fn without_protocols(protocol: u8, report: &[u8], reports: Vec<Vec<u8>>) -> Story {
+    let body = [interface(0, 1, protocol, 1), hid(report.len() as u16), endpoint(REPORTS, INTERRUPT, 32, 10)].concat();
+    Story { report: Some(report.to_vec()), has_protocols: false, reports, ..Story::with(&body) }
+}
+
+/// A mouse of two buttons whose reports have the number 1.
+#[rustfmt::skip]
+const NUMBERED_MOUSE: &[u8] = &[
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x02, 0x15, 0x00, 0x25, 0x01, 0x75, 0x01, 0x95, 0x02, 0x81, 0x02,
+    0x75, 0x06, 0x95, 0x01, 0x81, 0x03,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x02, 0x81, 0x06,
+    0xC0, 0xC0,
+];
+
 /// A liar, by its name in a script.
 type Lie = (&'static str, fn() -> Story);
 
@@ -197,6 +217,16 @@ const LIES: &[Lie] = &[
     }),
     ("mouse-report-refused", mouse),
     ("mouse-protocol-refused", || Story { has_protocols: false, ..mouse() }),
+    ("mouse-keeps-its-reports", || without_protocols(2, NUMBERED_MOUSE, vec![vec![1, 0, 20, 0], vec![1, 1, 0, 0], vec![1, 0, 0, 0]])),
+    ("keyboard-keeps-its-reports", || {
+        // The number, the modifier keys, and a bit for each of the others: X, and then Enter.
+        let nothing = [&[1][..], &[0; 21]].concat();
+        let (mut x, mut enter) = (nothing.clone(), nothing.clone());
+        x[2 + 0x1B / 8] = 1 << (0x1B % 8);
+        enter[2 + 0x28 / 8] = 1 << (0x28 % 8);
+        without_protocols(1, keyboard::REPORTS, vec![x, nothing.clone(), enter, nothing])
+    }),
+    ("mouse-without-numbers", || without_protocols(2, NUMBERED_MOUSE, vec![vec![1, 5, 5]; 25])),
     ("odd-reports", || {
         let nothing = [&[1][..], &[0; 21]].concat();
         Story {
@@ -379,6 +409,22 @@ mod tests {
             plugged(lie).control(setup, &[], &mut Vec::new())
         };
         assert_eq!(set_protocol("mouse-report-refused"), Answer::DONE);
-        assert_eq!(set_protocol("mouse-protocol-refused"), Answer::Stall);
+        for name in ["mouse-protocol-refused", "mouse-keeps-its-reports", "keyboard-keeps-its-reports", "mouse-without-numbers"] {
+            assert_eq!(set_protocol(name), Answer::Stall);
+        }
+    }
+
+    /// What DuffOS makes of the reports of those that refuse to be told which to send.
+    #[test]
+    fn a_device_without_protocols_shows_what_it_is() {
+        let shown = |lie: &str| {
+            let descriptor = duffos_hid::parse(&plugged(lie).descriptors.report.unwrap()).unwrap();
+            let mut promise = duffos_hid::Promise::new(&descriptor).unwrap();
+            let (_, story) = LIES.iter().find(|(name, _)| *name == lie).unwrap();
+            story().reports.iter().map(|report| promise.look(report)).find_map(|shown| shown)
+        };
+        assert_eq!(shown("mouse-keeps-its-reports"), Some(true));
+        assert_eq!(shown("keyboard-keeps-its-reports"), Some(true));
+        assert_eq!(shown("mouse-without-numbers"), Some(false));
     }
 }

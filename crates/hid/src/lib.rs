@@ -38,6 +38,7 @@ mod frames;
 mod keys;
 mod place;
 mod pointer;
+mod promise;
 mod roles;
 #[cfg(any(test, feature = "samples"))]
 pub mod samples;
@@ -59,6 +60,7 @@ pub use frames::{Contact, Frame, FrameReader, MOST_FINGERS};
 pub use keys::{KeyChange, KeyMap, KeyReader, LightReport};
 pub use place::Place;
 pub use pointer::{Motion, PointerChange, PointerMap, PointerReader};
+pub use promise::Promise;
 pub use roles::{Role, roles};
 pub use setup::{Features, PadFacts, PadKind, is_set_up, set_up, set_up_screen};
 pub use touchpad::{Action, Preferences, Touchpad, button};

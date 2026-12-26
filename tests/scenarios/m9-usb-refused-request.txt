@@ -1,10 +1,15 @@
 # Milestone 9: USB devices that cannot be put to use.
 #
 # QEMU's pen tablet says that it is a mouse with the boot protocol, and
-# then refuses the request to switch to that protocol (it stalls it). The
-# log must say so, the endpoint that the refusal halted must be put right
-# again for the requests that follow, and the PS/2 keyboard and mouse must
-# do their work.
+# then refuses the request that says which reports it is to send (it stalls
+# it). The log must say so, the endpoint that the refusal halted must be put
+# right again for the requests that follow, and the PS/2 keyboard and mouse
+# must do their work.
+#
+# A mouse that refuses it could be used all the same, for every device begins
+# with the reports that it describes. This one describes a number before each
+# of them and sends none, which shows when it is moved. Nothing comes of that
+# but one line in the log.
 #
 # A USB disk that is plugged in while the system runs is put to use. This one
 # has a whole DuffOS on it, a copy of the one that runs: what is on it is
@@ -16,11 +21,47 @@ option qemu -drive id=stick,if=none,format=raw,snapshot=on,file=duffos.img
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 expect-serial "[  OK  ] Detected USB device on port 5: Wacom PenPartner [056a:0000], full-speed, mouse"
-expect-serial "[FAILED] USB mouse on port 5 — it did not switch to the boot protocol: device refused the request (stall)"
+expect-serial "[ INFO ] USB mouse on port 5 refuses to be told which reports to send; the first of them will show whether it can be used"
 expect-serial "[  OK  ] Started PS/2 keyboard driver"
 expect-serial "[  OK  ] Started PS/2 mouse driver"
 expect-serial "[  OK  ] Started input subsystem (keyboard: yes, mouse: yes, queue for 256 events)"
 reject-serial "Started USB mouse driver"
+
+# What moves the mouse of the emulator goes to the tablet since somebody listens to
+# it, and to the PS/2 mouse again when the scenario says so.
+monitor "info mice"
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+mouse-move 8 0
+mouse-move -8 0
+wait-serial "[FAILED] USB mouse on port 5 — it does not send the reports that it describes, and refuses the request for others" 20
+monitor "mouse_set 2"
 
 # The PS/2 mouse: a click on the third row of the explorer.
 line "echo typed on the PS/2 keyboard"

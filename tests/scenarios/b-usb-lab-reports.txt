@@ -3,7 +3,8 @@
 # same port.
 #
 # A mouse whose own reports cannot be used has the boot protocol left. Anything else
-# is not used then, and the log says what is wrong.
+# is not used then, and the log says what is wrong. A report that is longer than any
+# device sends is left out alone, and the others of its device count.
 option features test-mirror,start-windows
 option usb-lab liar
 wait-serial "shell? /> " 120
@@ -21,7 +22,7 @@ wait-serial "[FAILED] USB input device on port 5 — its report descriptor canno
 usb-lab plug report-nonsense
 wait-serial "[ INFO ] USB input device on port 5 is not used: it is an input device of an unknown kind" 20
 usb-lab plug report-huge
-wait-serial "[ WARN ] USB input device on port 5 — its report descriptor is damaged (byte {n}: a report of more than 1024 bytes); not used" 20
+wait-serial "[ INFO ] USB input device on port 5 is not used: it is an input device of an unknown kind" 20
 # A touchpad that says it is 43 kilometres long, which is as far as a number goes. It is used as
 # one of the usual size.
 usb-lab plug pad-endless
@@ -42,9 +43,26 @@ wait-log "desktop| press Left at 640 400: " 20
 usb-lab plug mouse-protocol-refused
 wait-serial "[FAILED] USB mouse on port 5 — it did not switch to the boot protocol: device refused the request (stall)" 20
 
+# Three that refuse to be told which reports to send. Every device begins with those that it
+# describes, so the first two can be used. The third describes one thing and sends another,
+# which its first reports show: it says so once, and is left alone. The mouse goes 20 pixels to the
+# right before it clicks, and the keyboard types an x and Enter.
+usb-lab plug mouse-keeps-its-reports
+wait-serial "[ INFO ] USB mouse on port 5 refuses to be told which reports to send; the first of them will show whether it can be used" 20
+wait-serial "[  OK  ] Started USB mouse driver for the device on port 5 (report protocol, 2 buttons)" 20
+wait-serial "desktop| press Left at 660 400: " 20
+usb-lab plug keyboard-keeps-its-reports
+wait-serial "[ INFO ] USB keyboard on port 5 refuses to be told which reports to send; the first of them will show whether it can be used" 20
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (report protocol, any number of keys, US layout)" 20
+wait-serial "shell! x\nshell| " 20
+usb-lab plug mouse-without-numbers
+wait-serial "[ INFO ] USB mouse on port 5 refuses to be told which reports to send; the first of them will show whether it can be used" 20
+wait-serial "[FAILED] USB mouse on port 5 — it does not send the reports that it describes, and refuses the request for others" 20
+
 # Reports that are too short and too long, one with every key in it, and one that
 # lets go of them. The last one is as it should be, and is understood after all
-# of them. No key stays down: with Shift held the line would be another.
+# of them. No key stays down: with Shift held the line would be another. The pointer is 20 pixels
+# further to the right than the runner knows.
 usb-lab plug odd-reports
 wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (report protocol, any number of keys, US layout)" 20
 wait-serial "desktop| key for the computer: VolumeUp" 20
@@ -53,7 +71,7 @@ wait-serial "[ INFO ] USB device on port 5 was removed: Lab Liar [1209:0003], in
 key esc
 mouse-to 700 420
 mouse-click
-wait-serial "desktop| press Left at 700 420: " 20
+wait-serial "desktop| press Left at 720 420: " 20
 key ctrl-c
 wait-serial "shell? /> " 20
 line "echo still here"
