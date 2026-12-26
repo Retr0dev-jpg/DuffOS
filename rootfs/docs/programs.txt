@@ -54,6 +54,14 @@ Installing
                             file in /System/Keys: without it, they are
                             unknown again
 
+  Every program says in its file what it needs beside its own window: your
+  files, the network, the camera. The Installer shows that before you
+  decide, each permission with a picture of its own, and whoever installs
+  the program allows it: see "What a program may do" below. If a newer
+  version asks for more than the one that is installed, the Installer
+  shows what is new, marked "New:". Without your yes the older version
+  stays, with what it had.
+
   A program that is installed already is replaced, after a question.
   What the program has kept for itself stays, and so does the desktop:
   no icon is added, and the one that is there starts the newer version.
@@ -119,10 +127,15 @@ What a program may do
   A file that you point at needs none of these: see "Files that you give a
   program" below.
 
-  The first time the program does something of that kind, the screen goes
-  dark and the system asks: "<program> wants to", with all the program
-  asks for, the file it was started from and the maker, if it was signed.
-  Meanwhile the program waits.
+  For a program that you install, you allow that with "Install", for
+  everybody who uses the computer. What was refused to it before stays
+  refused.
+
+  A program that was not installed asks when it needs something. The first
+  time it does something of that kind, the screen goes dark and the system
+  asks: "<program> wants to", with all the program asks for, the file it
+  was started from and the maker, if it was signed. Meanwhile the program
+  waits.
 
   Allow                     it may, now and whenever it is started
   Refuse (or Esc)           it may not. The program is told so, and goes
@@ -132,8 +145,9 @@ What a program may do
   well as a yes: no program can ask until you give in. It holds for that
   very program. If its file changes it is another one, and you are asked
   again; only the next version of a signed program keeps what you have
-  allowed, as long as it comes from the same maker. The samples come with
-  the system and are not asked about.
+  allowed, as long as it comes from the same maker, and so does a version
+  that you install over an older one. The samples come with the system and
+  are not asked about.
 
   No permission leads to the folders of the system, to the home folder of
   somebody else, or to the settings of other programs. A program that is
@@ -141,11 +155,17 @@ What a program may do
   nobody can answer, in safe mode for instance, nothing is allowed and
   nothing is remembered.
 
-  To take an answer back, remove it from the registry: "reg
-  user/permissions" lists the answers with the names of the programs. The
-  line that ends with "/may" is what you have said, and "reg rm" with the
-  key in front of it takes that away; see shell.txt. A program that runs
-  loses the permission at once. When it needs it again, you are asked.
+  Settings has all of it on the page "Permissions". Choose a program, and
+  there is a switch for each permission that it asks for. "Show the
+  permissions" turns the page round: choose a permission, and there are
+  the programs that ask for it. What you switch off a program has no more
+  at once, even while it runs. "Forget" takes back all that you have said
+  about a program: when it needs something, you are asked again.
+
+  On a computer with users each of them switches for himself. With "For
+  everybody on this computer" ticked, the switches are those that hold for
+  all, and an administrator has to allow a change. What is refused for
+  everybody, nobody can switch on for himself.
 
   The log ("dmesg") has a line for each answer, and one when a program is
   refused something. It names the program, and not your files.
@@ -188,6 +208,8 @@ Where it is written down
                                 each program that was installed
   system/programs/<name>        the file the Menu starts
   apps/<name>/...               what the program keeps for itself
+  system/permissions/...        what is allowed for everybody, as it is
+                                when a program is installed
   user/permissions/...          what you have allowed to programs
 
   "reg system/installed" in the Command Prompt shows the first; see

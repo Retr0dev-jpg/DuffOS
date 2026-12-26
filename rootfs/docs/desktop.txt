@@ -372,6 +372,10 @@ Settings
                           The list has what this computer can do; the
                           command "reboot" does the same (see shell.txt
                           and install.txt)
+  Permissions             what each program may do, and for each
+                          permission who has it, with a switch for
+                          every one: see "What a program may do" in
+                          programs.txt
   Users                   who uses the computer: see "Users" below
 
   What is set here is kept in the registry, under "system/"; the command
