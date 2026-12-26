@@ -41,6 +41,7 @@ pub mod gpt;
 pub mod mbr;
 mod memory;
 pub mod name;
+pub mod opened;
 pub mod parts;
 pub mod path;
 pub mod probe;

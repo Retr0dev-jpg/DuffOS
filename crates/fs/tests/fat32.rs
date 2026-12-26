@@ -1204,7 +1204,8 @@ fn the_time_of_a_change_is_that_of_the_last_one_or_what_somebody_says() {
     volume.write("/folder/file", &[1; 3000], WriteMode::Replace).unwrap();
     let time = |volume: &mut Fat32<MemoryDisk>, path: &str| volume.metadata(path).unwrap().modified.unwrap();
     let mut before = time(&mut volume, "/folder/file");
-    let changes: [fn(&mut Fat32<MemoryDisk>) -> Result<(), FsError>; 4] = [
+    type Change = fn(&mut Fat32<MemoryDisk>) -> Result<(), FsError>;
+    let changes: [Change; 4] = [
         |volume| volume.write_at("/folder/file", 10, b"in the middle"),
         |volume| volume.write_at("/folder/file", 5000, b"behind the end"),
         |volume| volume.set_len("/folder/file", 100),
