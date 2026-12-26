@@ -71,7 +71,9 @@ key esc
 wait-serial "dialog| answer" 10
 key esc
 
-# Fetched, and stopped.
+# Fetched, and stopped. The pictures beside a download are taken after a moment and not when the
+# machine rests: a program that waits for the network looks every 20 ms, so on a busy computer
+# that can take longer than the 30 seconds after which it gives up on the silent server.
 lab page /duffos/DuffOS-next.dsu stall 3000000
 key ctrl-tab
 wait-serial "update| shows the versions " 10
@@ -81,7 +83,7 @@ wait-serial "update| shows fetching " 10
 wait-lab "and silence after 3000000" 60
 key alt-f4
 wait-serial "dialog| " 10
-wait-idle
+sleep 1500
 shot i5-catalogue-it-07-closing
 key esc
 wait-serial "dialog| answer" 10
@@ -99,10 +101,10 @@ wait-lab "and silence after 3000000" 60
 key ctrl-c
 key ctrl-c
 key ctrl-c
-wait-idle
+sleep 1500
 shot i5-catalogue-it-08-fetching
 key ctrl-tab
-wait-idle
+sleep 1500
 shot i5-catalogue-it-09-other-page
 wait-serial "[ WARN ] Update — DuffOS {n:new} was not fetched: " 60
 wait-serial "desktop| notice from Programs and Updates: " 10
