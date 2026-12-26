@@ -5,6 +5,7 @@
 //! The partition table is read with the code of the kernel (`crates/fs`),
 //! the volumes in the partitions as [`files`] says.
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::ops::Range;
@@ -584,6 +585,25 @@ pub fn guest_rights(image: &Path, partition: &str, path: &str) -> Result<String>
 /// Lists a folder of a partition of a disk.
 pub fn list_guest_dir(image: &Path, partition: &str, path: &str) -> Result<Vec<Entry>> {
     files::look_at(load_partition(image, partition)?, |volume| volume.list(path))
+}
+
+/// Every file below a folder of a partition, by its path from there on.
+pub fn files_below(image: &Path, partition: &str, folder: &str) -> Result<BTreeMap<String, Vec<u8>>> {
+    files::look_at(load_partition(image, partition)?, |volume| {
+        let (mut files, mut folders) = (BTreeMap::new(), vec![String::new()]);
+        while let Some(below) = folders.pop() {
+            for (name, is_dir, _) in volume.list(&format!("{folder}/{below}"))? {
+                let path = format!("{below}{name}");
+                if is_dir {
+                    folders.push(format!("{path}/"));
+                } else {
+                    let contents = volume.read(&format!("{folder}/{path}"))?;
+                    files.insert(path, contents);
+                }
+            }
+        }
+        Ok(files)
+    })
 }
 
 /// Whether a partition of a disk has a file or a folder at `path`. What

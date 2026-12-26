@@ -40,6 +40,7 @@
 //! | [`packages`] | packages that somebody has signed | |
 //! | [`archives`] | | what this computer's own programs say about an archive |
 //! | [`foreign`] | | what they say about a partition table and a FAT32 volume |
+//! | [`backups`] | | what they make of the backups on a disk |
 //! | [`input`] | the USB ports | keyboard, mouse, plugging and unplugging |
 //! | [`network`] | the network | the cable, the lab |
 //! | [`usb_lab`] | a USB device that the runner plays | what somebody does with it |
@@ -69,6 +70,7 @@ use crate::usblab;
 use crate::{Output, Paths, Result};
 
 mod archives;
+mod backups;
 mod disk;
 mod expect;
 mod firmware;
@@ -109,6 +111,7 @@ const AREAS: &[&Area] = &[
     &disk::AREA,
     &packages::AREA,
     &archives::AREA,
+    &backups::AREA,
     &foreign::AREA,
     &input::AREA,
     &network::AREA,
