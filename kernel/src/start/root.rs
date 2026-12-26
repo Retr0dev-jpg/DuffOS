@@ -88,6 +88,23 @@ const FOLDERS_OF_THE_START: [&str; 11] = [
 /// signs in. The list of the users lies in the second: if that cannot be read, nobody is let in.
 const FOLDERS_OF_USERS: [(&str, &str); 2] = [(HOMES, standard::FOLDER_NAME), (KEPT, KEPT_REGISTRY)];
 
+/// Looks into the folders that the start and the users go into first. Both file systems come
+/// across damage where somebody looks. If it is in one of these, the start that finds it is
+/// the one to repair it. What is wrong the volume says itself then; that a folder is not
+/// there is no fault of it.
+fn look_around(volume: &mut impl FileSystem) {
+    for folder in FOLDERS_OF_THE_START {
+        let _ = volume.list(folder);
+    }
+    for (folder, inside) in FOLDERS_OF_USERS {
+        for user in volume.list(folder).unwrap_or_default().into_iter().filter(|entry| entry.is_dir) {
+            let own = path::join(folder, &user.name);
+            let _ = volume.list(&own);
+            let _ = volume.list(&path::join(&own, inside));
+        }
+    }
+}
+
 /// Something that the user is to hear, once there is a desktop to say it on.
 fn hear(news: u8) {
     NEWS.fetch_or(news, Ordering::Relaxed);
@@ -144,9 +161,8 @@ pub fn open(mut device: Device, declared: Guid, first: u64, language: Language) 
     let declared = if declared == Guid::DUFFOS_DATA { VolumeKind::Duff } else { VolumeKind::Fat32 };
     match probe::kind_to_open(&mut device, declared) {
         VolumeKind::Fat32 => {
-            // FAT32 comes across damage where somebody looks, as DuffFS does.
             let mend = |volume: &mut _, damage| repair_fat32(volume, damage, language);
-            let opened = open::open_fat32(device, open::ROOT, &FOLDERS_OF_THE_START, mend)?;
+            let opened = open::open_fat32(device, open::ROOT, |volume| look_around(volume), mend)?;
             if opened.volume.health().read_only.is_some() {
                 log_warn!("Root file system — nothing can be changed on it; the next start tries again to put it in order");
                 hear(DAMAGED);
@@ -210,19 +226,7 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
     if volume.is_newer() {
         hear(NEWER);
     }
-    // DuffFS comes across damage where somebody looks. If it is in one of these, the
-    // start that finds it is the one to repair it. What is wrong the volume says
-    // itself then; that a folder is not there is no fault of it.
-    for folder in FOLDERS_OF_THE_START {
-        let _ = volume.list(folder);
-    }
-    for (folder, inside) in FOLDERS_OF_USERS {
-        for user in volume.list(folder).unwrap_or_default().into_iter().filter(|entry| entry.is_dir) {
-            let own = path::join(folder, &user.name);
-            let _ = volume.list(&own);
-            let _ = volume.list(&path::join(&own, inside));
-        }
-    }
+    look_around(&mut volume);
     let was_damaged = volume.wants_repair().is_some_and(|why| repair(&mut volume, why)) | volume.superblock_restored();
     if volume.superblock_restored() {
         open::log_superblock(open::ROOT);

@@ -61,13 +61,13 @@ pub struct Opened {
     pub disk_works: bool,
 }
 
-/// Opens a FAT32 volume, and checks it if it was not unmounted, or if there is damage in one
-/// of the `folders`. If the check finds any, `mend` says whether it has put the volume in
-/// order again.
+/// Opens a FAT32 volume, and checks it if it was not unmounted, or if `look` comes across
+/// damage in what it reads. If the check finds any, `mend` says whether it has put the
+/// volume in order again.
 pub fn open_fat32(
     device: Device,
     called: Called<'_>,
-    folders: &[&str],
+    look: impl FnOnce(&mut Fat32<Device>),
     mend: impl FnOnce(&mut Fat32<Device>, &'static str) -> bool,
 ) -> Result<Opened, FsError> {
     let (mut volume, rescue) = Fat32::open(device, super::clock)?;
@@ -77,9 +77,7 @@ pub fn open_fat32(
     let mut was_damaged = rescue.is_some();
     let mut sound = true;
     if !volume.was_dirty() {
-        for folder in folders {
-            let _ = volume.list(folder);
-        }
+        look(&mut volume);
     }
     if volume.was_dirty() || volume.has_seen_damage() {
         if !volume.was_dirty() {

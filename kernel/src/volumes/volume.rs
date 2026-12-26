@@ -146,7 +146,7 @@ impl Volume {
             let volume: Box<fs::AnyVolume> = Box::new(volume);
             (volume, "DuffFS", "blocks")
         } else {
-            let opened = opening::open_fat32(device, called, &[], |volume, damage| {
+            let opened = opening::open_fat32(device, called, |_| {}, |volume, damage| {
                 log_warn!("{path} — it is damaged ({damage}); it can only be read until it was repaired");
                 volume.leave_damaged();
                 false
