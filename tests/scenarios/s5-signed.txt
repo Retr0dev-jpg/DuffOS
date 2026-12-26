@@ -6,21 +6,21 @@
 #
 # The test build knows the maker of the tests. Anna is somebody nobody here has heard of.
 option features test-mirror,start-windows
-option signed-package /samples/clock-2.2.0.duff test-maker /Home/clock-2.0.duff
+option signed-package /samples/clock-2.2.0.duff test-maker /Home/clock-2.2.duff
 option signed-package /samples/clock-2.3.0.duff anna /Home/anna.duff
 option signed-package /samples/clock-2.3.0.duff anna+test-maker /Home/both.duff
 wait-serial "shell? /> " 120
 wait-log "Started desktop (" 20
 
 # By somebody this computer knows: with a shield, and nothing more to say.
-line "/System/Apps/installer.app /Home/clock-2.0.duff"
+line "/System/Apps/installer.app /Home/clock-2.2.duff"
 wait-serial "installer| signed by Test maker" 20
 wait-serial "installer| asks: Install Clock 2.2.0? [Install | Cancel] (x) Put a shortcut on the desktop" 10
 wait-idle
 shot s5-signed-01-known
 key ret
 wait-serial "installer| installed clock 2.2.0 in /Apps/Clock" 30
-wait-log "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from /Home/clock-2.0.duff), signed by Test maker" 10
+wait-log "[  OK  ] Installed Clock 2.2.0 in /Apps/Clock (from /Home/clock-2.2.duff), signed by Test maker" 10
 wait-serial "installer| says: Clock 2.2.0 is installed." 10
 wait-idle
 shot s5-signed-02-installed
@@ -71,8 +71,8 @@ wait-serial "shell? /> " 10
 # If nobody can read the key any more, nobody replaces the program, its maker neither.
 line "reg set system/installed/clock/key = ed25519 ca6a"
 wait-serial "shell? /> " 10
-line "/System/Apps/installer.app /Home/clock-2.0.duff"
-wait-serial "installer| says: clock-2.0.duff cannot be installed: Clock was signed, and by whom cannot be read any more. Uninstall Clock first if you want this one. Nothing was changed. [Close]" 20
+line "/System/Apps/installer.app /Home/clock-2.2.duff"
+wait-serial "installer| says: clock-2.2.duff cannot be installed: Clock was signed, and by whom cannot be read any more. Uninstall Clock first if you want this one. Nothing was changed. [Close]" 20
 key ret
 wait-serial "shell| /System/Apps/installer.app: ended with code 1" 10
 wait-serial "shell? /> " 20
