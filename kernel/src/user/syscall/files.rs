@@ -38,7 +38,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::FS_INFO => fs_info(process, a[0]),
         call::FS_READ => fs_read(process, a[0], a[1], a[2], a[3], a[4]),
         call::FS_WRITE => fs_write(process, a[0], a[1], a[2], a[3], a[4]),
-        call::FS_CREATE_DIR => fs_change(process, a[0], a[1], |files, path| files.create_dir(path)),
+        call::FS_CREATE_DIR => fs_create_dir(process, a[0], a[1]),
         call::FS_REMOVE => fs_change(process, a[0], a[1], |files, path| files.remove(path)),
         call::FS_RENAME => take_to(process, [a[0], a[1], a[2], a[3]], |files, from, to| files.rename(from, to)),
         call::ERROR_DETAIL => error_detail(process, a[0], a[1]),
@@ -242,6 +242,15 @@ type ChangeTwo = fn(&Files<'_>, &str, &str) -> Result<(), FsError>;
 fn fs_change(process: &Process, path: u64, path_len: u64, change: ChangeOne) -> Result<u64, Error> {
     let path = path_in(process, path, path_len)?;
     path_for(process, &path, Need::Change, change)?;
+    Ok(0)
+}
+
+/// Makes a folder. If it is one that the user has given the program before it was there, what comes into it is the
+/// program's as well.
+fn fs_create_dir(process: &Process, path: u64, path_len: u64) -> Result<u64, Error> {
+    let path = path_in(process, path, path_len)?;
+    path_for(process, &path, Need::Change, |files, path| files.create_dir(path))?;
+    process.standing().has_made_folder(path.shown());
     Ok(0)
 }
 

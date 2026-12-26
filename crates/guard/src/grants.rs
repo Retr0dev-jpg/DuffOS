@@ -14,7 +14,7 @@ use alloc::vec::Vec;
 
 use duffos_fs::{Metadata, path};
 
-use crate::rules::{self, Asker, Need, Verdict};
+use crate::rules::{self, Asker, Need, Verdict, Zone};
 use crate::view::{View, below};
 
 /// The folder in the home folder with the data of the programs, a folder for
@@ -23,6 +23,8 @@ const DATA: &str = "AppData";
 /// Folders in there that belong to the system: what the File Explorer has opened out of an
 /// archive, and what waits for a printer. Their names are the id of no other program.
 const OF_THE_SYSTEM: [&str; 2] = ["archive", "print"];
+/// Stands for whatever is in a folder: no file can be called so.
+const ANY_FILE: &str = "*";
 
 /// A file, or a folder with all that is in it, that one running program may
 /// use.
@@ -36,20 +38,63 @@ pub struct Grant {
     pub write: bool,
 }
 
+/// The files that the one at `path` can be on the way to, by its name. What comes from the network, and what
+/// is printed into a file, is called like the file that it is to be with `.part` behind it as long as it is
+/// not whole. There can be a number in front of that, and beside it lies a note that ends in `.part.txt`.
+fn on_the_way_to(path: &str) -> impl Iterator<Item = &str> {
+    let has_ending = |ending: &str| {
+        let at = path.len().checked_sub(ending.len()).filter(|at| path.is_char_boundary(*at))?;
+        path[at..].eq_ignore_ascii_case(ending).then_some(&path[..at])
+    };
+    let target = has_ending(".part").or_else(|| has_ending(".part.txt")).filter(|target| !target.ends_with(path::SEPARATOR));
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let without_number = target.and_then(|target| target.rsplit_once('.')).filter(|(_, number)| is_number(number));
+    [target, without_number.map(|(target, _)| target)].into_iter().flatten()
+}
+
 impl Grant {
     /// Whether it says yes to doing this with the file at `path`, a disk path.
+    ///
+    /// Who may write a file may also write the one that is to take its place, which
+    /// lies beside it until it is whole ([`on_the_way_to`]).
     pub(crate) fn covers(&self, path: &str, need: Need) -> bool {
-        (self.write || need == Need::Read) && below(path, &self.path).is_some_and(|rest| self.tree || rest.is_empty())
+        let is_it = below(path, &self.path).is_some_and(|rest| self.tree || rest.is_empty());
+        let takes_its_place = || on_the_way_to(path).any(|target| below(target, &self.path) == Some(""));
+        if is_it { self.write || need == Need::Read } else { self.write && !self.tree && takes_its_place() }
     }
 
     /// What `giver` can give another program of the file or folder at `path`, a
     /// disk path that was looked up ([`rules::resolve`]): what he may do with
     /// it himself. Nobody gives everything there is, or all other volumes, in
-    /// one go.
+    /// one go. And who was given a folder without what is in it, as somebody is
+    /// who may make one, does not give what is in it (`tree`).
     pub fn by(giver: &Asker<'_>, path: &str, tree: bool) -> Option<Grant> {
-        let may = |need| rules::file(giver, path, need) == Verdict::Yes;
+        let inside = tree.then(|| path::join(path, ANY_FILE));
+        let may = |need| {
+            [Some(path), inside.as_deref()].into_iter().flatten().all(|path| rules::file(giver, path, need) == Verdict::Yes)
+        };
         let too_much = tree && rules::holds_volumes(path);
         (may(Need::Read) && !too_much).then(|| Grant { path: String::from(path), tree, write: may(Need::Write) })
+    }
+
+    /// Whether it lets a program do anything that it could not do without it: it
+    /// need not be kept if not, and nobody has to be told of it.
+    pub fn opens_something(&self, view: &View) -> bool {
+        match rules::zone(view, &self.path) {
+            Zone::Home | Zone::Bin | Zone::Volumes | Zone::Elsewhere => true,
+            Zone::Open => self.write,
+            Zone::Temporary | Zone::System | Zone::Sealed | Zone::Secret | Zone::OtherHomes => false,
+        }
+    }
+
+    /// Whether it is about the very file or folder at `path`, and not about what is in it or beside it.
+    pub fn is_for(&self, path: &str) -> bool {
+        below(path, &self.path) == Some("")
+    }
+
+    /// Whether this one says yes to everything that `other` says yes to.
+    pub fn holds(&self, other: &Grant) -> bool {
+        (self.tree || !other.tree) && self.covers(&other.path, if other.write { Need::Write } else { Need::Read })
     }
 }
 

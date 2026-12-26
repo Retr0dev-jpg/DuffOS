@@ -688,13 +688,15 @@ pub const SESSION: u64 = 229;
 /// [`super::Error::Cancelled`] if it is no. What was refused for want of it, and only that,
 /// has [`super::user::NEEDS_ADMINISTRATOR`] behind [`ERROR_DETAIL`].
 pub const ELEVATE: u64 = 230;
-/// `(address of a record, its length)`: any program: has the system show the
-/// panel for choosing a file. The program may then use what was chosen, even
-/// if it may use no other file. Answers the number of the program that shows
-/// the panel, to be waited for like one that [`SPAWN`] started.
+/// `(address of a [`super::PickRequest`], its length)`: any program: has the
+/// system show the panel for choosing a file or a folder. The program may then use what was chosen,
+/// until it ends, even if it may use no other file. Answers the number of the program that shows
+/// the panel, to be waited for ([`WAIT`]) or called off ([`KILL`]) like one that [`SPAWN`] started. What
+/// it has written then ([`OUTPUT_READ`]) is the path; nothing, if the user has chosen
+/// nothing. There is one panel for a program at a time ([`super::Error::Busy`]).
 pub const PICK_FILE: u64 = 231;
 /// `(text path)`: only for the program that shows that panel: what the user
-/// has chosen.
+/// has chosen. Fails if the other program cannot have it, and can be called again then.
 pub const PICK_DONE: u64 = 232;
 /// `(claim, first sector, address of a record)`: makes the lock of a disk
 /// that is to be encrypted, in a part of it the program has claimed, and

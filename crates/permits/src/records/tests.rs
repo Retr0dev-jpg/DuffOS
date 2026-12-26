@@ -1,0 +1,237 @@
+use super::*;
+use crate::identity::Identity;
+
+fn held(entries: &[(&str, &str)]) -> Vec<(String, String)> {
+    entries.iter().map(|(key, text)| (String::from(*key), String::from(*text))).collect()
+}
+
+fn asks(text: &str) -> Asks {
+    Asks::parse(text).unwrap()
+}
+
+fn answered(about: &str, may: &str) -> Answered {
+    Answered { about: asks(about), may: asks(may) }
+}
+
+/// Writes these values where `held` is, as the registry does.
+fn write(held: &mut Vec<(String, String)>, values: &[(String, String)]) {
+    for (key, text) in values {
+        match held.iter_mut().find(|(other, _)| other.eq_ignore_ascii_case(key)) {
+            Some((_, there)) => there.clone_from(text),
+            None => held.push((key.clone(), text.clone())),
+        }
+    }
+}
+
+const SUM: &str = "2c8c9f3e504de5f74d4712b54c058d694e72a4c1d1460e62";
+const KEY: &str = "ca6a907de5d792922902cf1b19d45ef227caaacc713f999d";
+
+#[test]
+fn every_program_that_something_was_said_about_is_found() {
+    let entries = [
+        (format!("user/permissions/files/{SUM}/asks"), "files, network"),
+        (format!("user/permissions/files/{SUM}/from"), "/Home/knock.app"),
+        (format!("user/permissions/files/{SUM}/may"), "network"),
+        (format!("user/permissions/files/{SUM}/name"), "Knock"),
+        (format!("system/permissions/makers/{KEY}/clock/asks"), "network"),
+        (format!("system/permissions/makers/{KEY}/clock/may"), "none"),
+        (format!("system/permissions/makers/{KEY}/clock/name"), "Clock"),
+        (format!("User/Permissions/Makers/{KEY}/Clock/may"), "network"),
+        (format!("User/Permissions/Makers/{KEY}/Clock/asks"), "network"),
+        // Nothing was said about this one, for `may` is not there.
+        (format!("user/permissions/files/{KEY}/asks"), "files"),
+        // And these are no records.
+        (format!("user/permissions/files/{SUM}"), "files"),
+        (format!("user/permissions/files/{SUM}/a/b/may"), "files"),
+        (format!("user/permissions/makers/{SUM}/may"), "files"),
+        (String::from("user/permissions/others/x/may"), "files"),
+        (String::from("user/desktop/files/x/may"), "files"),
+        (String::from("other/permissions/files/x/may"), "files"),
+    ];
+    let entries: Vec<(&str, &str)> = entries.iter().map(|(key, text)| (key.as_str(), *text)).collect();
+    let found = records(&held(&entries));
+    assert_eq!(found.len(), 2, "{found:?}");
+    let [clock, knock] = &found[..] else { unreachable!() };
+    assert_eq!((clock.name.as_str(), clock.from.as_deref()), ("Clock", None));
+    assert_eq!(clock.place, format!("permissions/makers/{KEY}/clock"));
+    assert_eq!((clock.own, clock.common), (Some(answered("network", "network")), Some(answered("network", "nothing"))));
+    assert_eq!(clock.stand(Word::Network), Stand::NoForAll);
+    assert_eq!(clock.stand(Word::Files), Stand::Open);
+    assert_eq!((knock.name.as_str(), knock.from.as_deref()), ("Knock", Some("/Home/knock.app")));
+    assert_eq!((knock.own, knock.common), (Some(answered("files, network", "network")), None));
+    assert_eq!(knock.stand(Word::Network), Stand::Yes);
+    assert_eq!(knock.stand(Word::Files), Stand::No);
+}
+
+#[test]
+fn what_is_shown_is_what_holds() {
+    // Whatever the two have said, the page says yes where the program may, and no or that nobody has said
+    // anything where it may not.
+    let answers = [
+        None,
+        Some(("network", "network")),
+        Some(("network", "nothing")),
+        Some(("files", "files")),
+        Some(("files", "files-read")),
+        // About a part of all files: whoever has said no to that has not said yes to the whole.
+        Some(("documents", "documents")),
+        Some(("documents, network", "network")),
+        Some(("files-read, pictures", "nothing")),
+    ];
+    let answers = answers.map(|answer| answer.map(|(about, may)| answered(about, may)));
+    for own in answers {
+        for common in answers {
+            let both = match (own, common) {
+                (Some(own), Some(common)) => Some(own.and(common)),
+                (own, common) => own.or(common),
+            };
+            let rights = crate::asks::Rights::of_other(Asks::ALL, both);
+            for word in crate::asks::WORDS {
+                let stand = stand(own, common, word);
+                assert_eq!(stand == Stand::Yes, rights.may.has(word), "{own:?} {common:?} {word:?}");
+                // The question about all files is about each part of them as well, also about one that was answered.
+                let is_asked = rights.unasked.has(word);
+                assert!(is_asked || stand != Stand::Open, "{own:?} {common:?} {word:?}");
+                let is_in_files = Asks::of(&[Word::Files]).has(word) && word != Word::Files;
+                assert!(!is_asked || is_in_files || stand == Stand::Open, "{own:?} {common:?} {word:?}");
+                // What nobody but an administrator can change is what stays a no when the user says yes.
+                let after = own.unwrap_or_default().with(word, true);
+                let may_then = common.map_or(after, |common| after.and(common)).may.has(word);
+                assert_eq!(stand == Stand::NoForAll, !may_then && stand != Stand::Open, "{own:?} {common:?} {word:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_switch_changes_one_permission_and_nothing_before_it_is_said() {
+    let identity = Identity::File([7; 32]);
+    let mut record = Record {
+        place: identity.place(),
+        name: String::from("Knock"),
+        from: Some(String::from("/Home/knock.app")),
+        own: None,
+        common: None,
+    };
+    let mut registry = Vec::new();
+    let steps = [
+        (Word::Network, true, "network", "network"),
+        (Word::Files, true, "files, network", "files, network"),
+        (Word::Network, false, "files, network", "files"),
+        // Without the documents it cannot have all files.
+        (Word::Documents, false, "files, network", "files-read, pictures"),
+        (Word::Files, true, "files, network", "files"),
+        (Word::Files, false, "files, network", "nothing"),
+    ];
+    for (word, on, about, may) in steps {
+        let before = record.own;
+        let values = change(Whose::User, &record, word, on);
+        // Wherever the writing is cut off, the program may not do more than before and after.
+        let most = before.map_or(Asks::NONE, |before| before.may).with(asks(may));
+        for count in 0..=values.len() {
+            let mut cut = registry.clone();
+            write(&mut cut, &values[..count]);
+            let read = |key: &str| cut.iter().find(|(other, _)| other == key).map(|(_, text)| text.clone());
+            let may = identity.said_by(Whose::User, read).map_or(Asks::NONE, |said| said.may);
+            assert_eq!(may.beyond(most), Asks::NONE, "{word:?} {on} {count}");
+        }
+        write(&mut registry, &values);
+        let now = records(&registry);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].own, Some(answered(about, may)), "{word:?} {on}");
+        assert_eq!((now[0].name.as_str(), now[0].from.as_deref()), ("Knock", Some("/Home/knock.app")));
+        record = now[0].clone();
+    }
+    // Everything taken back: whatever is there goes, and with the first key already nothing is said.
+    let keys = keys_of(Whose::User, &record.place);
+    registry.retain(|(key, _)| *key != keys[0]);
+    assert!(records(&registry).is_empty());
+    registry.retain(|(key, _)| !keys.contains(key));
+    assert!(registry.is_empty());
+}
+
+#[test]
+fn installing_is_agreeing_to_what_is_new() {
+    // A new program: all of it.
+    let agreed = Agreed::to(asks("network, documents"), None);
+    assert_eq!((agreed.new, agreed.answered), (asks("network, documents"), answered("network, documents", "network, documents")));
+    assert!(agreed.is_something());
+    // The same version again, or the next one that asks for the same: the user is not asked, and what was said stays.
+    let said = answered("network, documents", "network");
+    let agreed = Agreed::to(asks("network, documents"), Some((asks("network, documents"), Some(said))));
+    assert_eq!((agreed.new, agreed.answered), (Asks::NONE, said));
+    // One permission more. The no from before stays a no.
+    let agreed = Agreed::to(asks("network, documents, camera"), Some((asks("network, documents"), Some(said))));
+    assert_eq!(agreed.new, asks("camera"));
+    assert_eq!(agreed.answered, answered("network, documents, camera", "network, camera"));
+    // All files where it had the documents: that is more.
+    assert_eq!(Agreed::to(asks("files"), Some((asks("documents"), None))).new, asks("files"));
+    // And the documents where it had all files are not.
+    assert!(Agreed::to(asks("documents"), Some((asks("files"), None))).new.is_empty());
+    // Installed before anybody was asked at that: what is not new the user is asked when the program needs it.
+    let agreed = Agreed::to(asks("network, camera"), Some((asks("network"), None)));
+    assert_eq!((agreed.new, agreed.answered), (asks("camera"), answered("camera", "camera")));
+    assert!(!Agreed::to(asks("network"), Some((asks("network"), None))).is_something());
+    assert!(!Agreed::to(Asks::NONE, None).is_something());
+}
+
+#[test]
+fn what_was_said_about_the_file_before_goes_when_another_one_is_there() {
+    let file = "/Apps/Knock/knock.app";
+    let [before, now, other] = [1, 2, 3].map(|sum| Identity::File([sum; 32]).place());
+    let mut registry = Vec::new();
+    let agreed = Agreed::to(asks("network"), None);
+    write(&mut registry, &agreed.values(&before, "Knock", Some(file)));
+    write(&mut registry, &agreed.values(&other, "Other", Some("/Apps/Other/other.app")));
+    write(&mut registry, &agreed.values(&now, "Knock", Some(file)));
+    // What a user has said himself is his own, and goes on in another way.
+    write(&mut registry, &held(&[("user/permissions/files/0000/may", "none"), ("user/permissions/files/0000/from", file)]));
+    let gone = gone_with(&[file], &now, &registry);
+    assert_eq!(gone, keys_of(Whose::Computer, &before));
+    assert!(gone_with(&["/Apps/Nobody/nobody.app"], &now, &registry).is_empty());
+    // The new version has another name, so it lies elsewhere.
+    let file_now = "/Apps/Knock Knock/knock.app";
+    write(&mut registry, &agreed.values(&now, "Knock Knock", Some(file_now)));
+    assert_eq!(gone_with(&[file_now, file], &now, &registry), keys_of(Whose::Computer, &before));
+}
+
+#[test]
+fn what_the_user_has_said_holds_for_the_version_that_is_installed_over_it() {
+    let file = "/Apps/Knock/knock.app";
+    let place = |sum: u8| Identity::File([sum; 32]).place();
+    let own = |place: &str, about: &str, may: &str, from: &str| {
+        values_at(Whose::User, place, answered(about, may), "Knock", Some(from))
+    };
+    let mut registry = Vec::new();
+    // An administrator has agreed to all of it, for everybody. This user has said no to a part since.
+    write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&place(1), "Knock", Some(file)));
+    write(&mut registry, &own(&place(1), "network", "nothing", file));
+    write(&mut registry, &own(&place(3), "network", "nothing", "/Home/other.app"));
+    // The next version, known by its file as well, and one that is known by who has signed it.
+    let signed = Identity::Signed { id: String::from("knock"), key: [9; 32] }.place();
+    for (now, from) in [(place(2), Some(file)), (signed, None)] {
+        let mut registry = registry.clone();
+        write(&mut registry, &Agreed::to(asks("network, camera"), None).values(&now, "Knock", from));
+        let TakenOver { values, gone } = taken_over(&[file], &now, from, &registry).unwrap();
+        write(&mut registry, &values);
+        registry.retain(|(key, _)| !gone.contains(key));
+        let all = records(&registry);
+        let find = |place: &str| all.iter().find(|record| record.place == place);
+        let record = find(&now).unwrap();
+        assert_eq!((record.stand(Word::Network), record.stand(Word::Camera)), (Stand::No, Stand::Yes));
+        assert_eq!(record.from.as_deref(), from);
+        // Of the one before what was said for everybody is left, which the Installer removes; of any other all.
+        assert_eq!((find(&place(1)).unwrap().own, find(&place(3)).unwrap().own), (None, Some(answered("network", "nothing"))));
+        // Once is enough.
+        assert_eq!(taken_over(&[file], &now, from, &registry), None);
+    }
+    // Where the user has said something about the new one itself, that holds. And where nothing was said, nothing is.
+    write(&mut registry, &own(&place(2), "network", "network", "/tmp/knock.app"));
+    assert_eq!(taken_over(&[file], &place(2), Some(file), &registry), None);
+    assert_eq!(taken_over(&["/Apps/Nobody/nobody.app"], &place(4), Some(file), &registry), None);
+    // Two records about one place, which the kernel does not leave behind: a no in one of them is a no.
+    write(&mut registry, &own(&place(5), "network, camera", "network, camera", file));
+    let TakenOver { values, gone } = taken_over(&[file], &place(4), Some(file), &registry).unwrap();
+    assert!(values.contains(&(format!("user/{}/may", place(4)), String::from("camera"))), "{values:?}");
+    assert_eq!(gone.len(), 8);
+}

@@ -1,0 +1,219 @@
+# Phase 7, step 5.11: what a program asks for is said before it is installed, and whoever installs it agrees to that:
+# it is not asked about any more when it runs. The next version asks for one permission more. That one is said, and
+# nothing else, and without a yes the version before stays as it is. What the user has refused in the meantime
+# stays refused. It goes when the program goes. One that nobody has signed, one from before there were
+# permissions, and one that asks for nothing. The keyboard alone.
+option features test-mirror,start-windows
+option signed-package /samples/peek.app anna /Home/old.duff before-permissions
+option signed-package /samples/peek.app anna /Home/nothing.duff before-nothing
+option signed-package /samples/peek.app test-maker /Home/before.duff before-files-read+network+programs
+option signed-package /samples/peek.app test-maker /Home/now.duff asks-files-read+network+network-listen+programs
+option signed-package /samples/peek.app nobody /Home/loose-1.duff before-files-read
+option signed-package /samples/peek.app nobody /Home/loose-2.duff asks-files-read+camera
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "cp docs/notepad.txt Home/Documents/Zebra.txt"
+wait-serial "shell? /> " 20
+
+# One whose file does not say what it asks for, and one that asks for nothing.
+line "/System/Apps/installer.app /Home/old.duff"
+wait-serial "installer| the program asks for: files, network, network-listen, programs (its file does not say so); new are: files, network, network-listen, programs" 60
+wait-serial "installer| asks: Install Peek 0.0.0?" 10
+wait-idle
+shot s5-install-asks-1-old
+key esc
+wait-serial "installer| left /Home/old.duff alone" 10
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/nothing.duff"
+wait-serial "installer| the program asks for: none; new are: none" 60
+wait-serial "installer| asks: Install Peek 0.0.0?" 10
+wait-idle
+shot s5-install-asks-2-nothing
+key esc
+wait-serial "installer| left /Home/nothing.duff alone" 10
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+
+# One that is new.
+line "/System/Apps/installer.app /Home/before.duff"
+wait-serial "installer| the program asks for: files-read, network, programs; new are: files-read, network, programs" 60
+wait-serial "installer| asks: Install Peek 0.0.0?" 10
+wait-idle
+shot s5-install-asks-3-new
+key ret
+wait-serial "[ INFO ] Allowed Peek: read all your files, use the network, start other programs (when it was installed)" 60
+wait-serial "installer| installed peek 0.0.0 in /Apps/Peek" 10
+wait-serial "is installed." 10
+wait-idle
+shot s5-install-asks-4-installed
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "shell| system/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/asks = files-read, network, programs" 20
+wait-serial "/may = files-read, network, programs" 10
+wait-serial "/name = Peek" 10
+wait-serial "shell? /> " 20
+# It reads the next file of the folder without a question.
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "peek| shows /Home/Documents/Zebra.txt as text: {n} lines" 30
+key alt-f4
+wait-serial "shell? /> " 20
+
+# The user takes the files away from it, for himself.
+line "reg set user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/asks = files-read"
+wait-serial "shell? /> " 20
+line "reg set user/permissions/makers/ca6a907de5d792922902cf1b19d45ef227caaacc713f999d/peek/may = none"
+wait-serial "shell? /> " 20
+
+# The next version. The user would rather not, and then all the same.
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program asks for: files-read, network, network-listen, programs; new are: network-listen" 60
+wait-serial "installer| asks: Replace Peek 0.0.0 with version " 10
+wait-idle
+shot s5-install-asks-5-one-more
+key esc
+wait-serial "installer| left /Home/now.duff alone" 10
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "/may = files-read, network, programs" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| asks: Replace Peek 0.0.0 with version " 60
+wait-idle
+key ret
+wait-serial "[ INFO ] Allowed Peek: accept connections from the network (when it was installed)" 60
+wait-serial "installer| installed peek " 10
+wait-serial "is installed." 10
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "/may = files-read, network, network-listen, programs" 10
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "[ INFO ] Refused Peek (program {n}): read all your files" 30
+key alt-f4
+wait-serial "shell? /> " 20
+# The same version again asks for nothing new.
+line "/System/Apps/installer.app /Home/now.duff"
+wait-serial "installer| the program asks for: files-read, network, network-listen, programs; new are: none" 60
+wait-serial "installer| asks: Install Peek " 10
+wait-idle
+shot s5-install-asks-6-nothing-more
+key esc
+wait-serial "installer| left /Home/now.duff alone" 10
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+# Off the system, and nothing of it is left, neither for everybody nor for the user.
+line "/System/Apps/settings.app apps"
+wait-serial "settings| Apps: 1 installed (Peek " 30
+key tab
+wait-serial "marked Peek, keyboard on Apps" 10
+key delete
+wait-serial "dialog| Uninstall: Take Peek " 10
+key ret
+wait-serial "settings| uninstalled peek " 20
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+
+# Nobody has signed these: the program is known by its file. The next version is another one, and has what was agreed
+# to for the one before all the same, and what the user has refused to that one since. Of that one nothing is left.
+line "/System/Apps/installer.app /Home/loose-1.duff"
+wait-serial "installer| the program asks for: files-read; new are: files-read" 60
+wait-serial "installer| asks: Install Peek 0.0.0? It is not signed: nothing says who made it." 10
+wait-idle
+key ret
+wait-serial "is installed." 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files-read); marked Peek, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files-read yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "[ INFO ] Refused Peek: read all your files (in Settings)" 10
+wait-serial "settings| Permissions: Peek: files-read no; marked files-read, keyboard on List" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/loose-2.duff"
+wait-serial "installer| the program asks for: files-read, camera; new are: camera" 60
+wait-serial "installer| asks: Replace Peek 0.0.0 with version " 10
+wait-idle
+key ret
+wait-serial "is installed." 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "/asks = files-read, camera" 20
+wait-serial "/from = /Apps/Peek/peek.app" 10
+wait-serial "/may = files-read, camera" 10
+wait-serial "/name = Peek" 10
+wait-serial "shell? /> " 20
+line "reg system/permissions | wc -l"
+wait-serial "shell| 4" 20
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "/asks = files-read" 20
+wait-serial "/from = /Apps/Peek/peek.app" 10
+wait-serial "/may = none" 10
+wait-serial "/name = Peek" 10
+wait-serial "shell? /> " 20
+line "reg user/permissions | wc -l"
+wait-serial "shell| 4" 20
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "[ INFO ] Refused Peek (program {n}): read all your files" 30
+key alt-f4
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files-read, camera); marked Peek, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files-read no, camera yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "[ INFO ] Allowed Peek: read all your files (in Settings)" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "peek| shows /Home/Documents/Zebra.txt as text: {n} lines" 30
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (0 questions since boot)" 60
+wait-exit 60
+reject-serial "guard| permission:"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

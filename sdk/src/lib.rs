@@ -70,6 +70,9 @@ pub mod net;
 pub mod note;
 pub mod notify;
 pub mod packages;
+#[cfg(feature = "permissions")]
+pub mod permissions;
+pub mod pick;
 pub mod power;
 #[cfg(feature = "gui")]
 pub mod print;

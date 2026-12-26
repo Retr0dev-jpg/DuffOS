@@ -1,0 +1,185 @@
+# Phase 7, step 5.10: the user points at files with the mouse. A program that nobody knows gets the file that is opened
+# with it in the File Explorer, one that is let go over its window and one that is pasted there, without a question,
+# and nothing beside it. A file that is only carried over the window stays closed.
+option features test-mirror
+wait-aside "Started desktop (1280x800, no window is open)" 120
+wait-serial "icons| /Home/Desktop: 7 icons" 20
+wait-log "desktop| focus desktop" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 1)" 10
+wait-log "Command Prompt at 72 48 658 450" 10
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work"
+wait-serial "shell? /> " 20
+line "mkdir /Home/Work/sub"
+wait-serial "shell? /> " 20
+line "echo one > /Home/Work/a.txt"
+wait-serial "shell? /> " 20
+line "echo two > /Home/Work/b.txt"
+wait-serial "shell? /> " 20
+line "echo three > /Home/Work/c.txt"
+wait-serial "shell? /> " 20
+line "cp samples/peek.app Home/peek.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/peek.app"
+wait-serial "shell? /> " 20
+line "reg set system/programs/peek = /Home/peek.app"
+wait-serial "shell? /> " 20
+wait-log "[  OK  ] Changed the programs of the Menu (" 10
+
+# The File Explorer, moved to the right and down.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 10
+wait-serial "Started file explorer (window 2" 10
+wait-log "File Explorer at 102 78 722 504" 10
+wait-serial "explorer| /Home: 5 items" 10
+wait-log "desktop| focus 2 " 10
+key end
+key up
+wait-serial "selected Work," 10
+key ret
+wait-serial "explorer| /Home/Work: 4 items" 10
+wait-serial "explorer| shows: sub, a.txt, b.txt, c.txt" 10
+mouse-to 450 94
+mouse-down
+mouse-to 866 250
+mouse-up
+wait-serial "desktop| window 2 frame 518 234 722 504" 10
+
+# "Open with": the file, and not the next one in its folder.
+mouse-to 900 378
+mouse-click
+wait-serial "selected a.txt," 10
+key shift-f10
+wait-serial ": Open | Open with... | Cut | Copy" 10
+key down
+key down
+key ret
+wait-serial "chooser| Open with: Choose the program to open a.txt with. [Notepad | Peek]" 10
+wait-idle
+key down
+key ret
+wait-serial "chooser| chose Peek" 10
+wait-aside "[ INFO ] Given to Peek (program {n}): /Home/Work/a.txt (it was named when the program was started)" 20
+wait-serial "peek| shows /Home/Work/a.txt as text: 1 lines" 30
+wait-idle
+shot s5-grants-drag-1-opened
+key right
+wait-serial "guard| permission: Peek (files-read)\n" 60
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Peek (program {n}): " 20
+wait-idle
+shot s5-grants-drag-2-not-the-next
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# Peek without a file. One is carried over its window and back again, and then another one is let go there.
+mouse-to 300 300
+mouse-click
+wait-serial "desktop| focus 1 " 10
+line "Home/peek.app"
+wait-serial "Started peek (window {n:peek})" 30
+wait-aside "desktop| focus {n:peek} " 20
+wait-serial "peek| shows nothing" 30
+wait-idle
+mouse-to 900 430
+mouse-down
+wait-serial "selected c.txt," 10
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: c.txt" 10
+wait-serial "desktop| carried over window {n:peek}: use" 10
+wait-idle
+shot s5-grants-drag-3-carried
+mouse-to 900 640
+mouse-up
+wait-idle
+mouse-to 900 378
+mouse-down
+wait-serial "selected a.txt," 10
+mouse-to 300 400
+wait-serial "desktop| carrying from window 2: a.txt" 10
+wait-serial "desktop| carried over window {n:peek}: use" 10
+mouse-up
+wait-serial "desktop| dropped on window {n:peek}" 10
+wait-serial "[ INFO ] Given to Peek (program {n}): /Home/Work/a.txt (it was let go over a window of the program)" 10
+wait-serial "peek| shows /Home/Work/a.txt as text: 1 lines" 20
+
+# Copied there and pasted here.
+mouse-to 900 404
+mouse-click
+wait-serial "selected b.txt," 10
+key ctrl-c
+wait-idle
+mouse-to 300 400
+mouse-click
+wait-aside "desktop| focus {n:peek} " 10
+wait-idle
+key ctrl-v
+wait-serial "[ INFO ] Given to Peek (program {n}): /Home/Work/b.txt (it was pasted into a window of the program)" 10
+wait-serial "peek| shows /Home/Work/b.txt as text: 1 lines" 20
+wait-idle
+shot s5-grants-drag-4-pasted
+# The one that was only carried over it is still closed.
+key right
+wait-idle
+key alt-f4
+wait-aside "desktop| window {n:peek} closed" 10
+wait-idle
+
+# A folder, let go over the Command Prompt behind the name of a program: all that is in it.
+mouse-to 300 300
+mouse-click
+wait-aside "desktop| focus 1 " 10
+wait-serial "shell? /> " 20
+line "cp samples/faults.app tmp/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> tmp/mine.app"
+wait-serial "shell? /> " 20
+type "tmp/mine.app given "
+mouse-to 900 352
+mouse-down
+wait-serial "selected sub," 10
+mouse-to 300 300
+wait-serial "desktop| carried over window 1: use" 10
+mouse-up
+wait-serial "shell# let go here: /Home/Work/sub" 10
+key ret
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/sub (it was named when the program was started, a folder with all that is in it)" 30
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "faults: /Home/Work/sub: a folder: list yes, write yes, a file in it no such file" 20
+wait-serial "shell? /> " 20
+
+# What was copied is still on the clipboard. A program that has its window in front can see what it is called, and
+# has it only when the user pastes it there.
+line "tmp/mine.app take"
+wait-serial "faults: nobody has pasted, and /Home/Work/b.txt on the clipboard: no" 30
+wait-idle
+key x
+wait-serial "faults: a key, and /Home/Work/b.txt on the clipboard: no" 10
+wait-idle
+key ctrl-v
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/b.txt (it was pasted into a window of the program)" 10
+wait-aside "desktop| focus 1 " 10
+wait-serial "faults: a key, and /Home/Work/b.txt on the clipboard: I could read it" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+reject-serial "peek| shows /Home/Work/c.txt"
+reject-serial "/Home/Work/c.txt (it was"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

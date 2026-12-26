@@ -566,8 +566,7 @@ dependencies = [
  "duffos-gfx",
  "duffos-kcore",
  "duffos-lang",
- "duffos-pack",
- "duffos-registry",
+ "duffos-permits",
  "zeroize",
 ]
 
@@ -636,6 +635,17 @@ dependencies = [
  "duffos-lang",
  "duffos-registry",
  "ed25519-dalek",
+]
+
+[[package]]
+name = "duffos-permits"
+version = "0.6.0"
+dependencies = [
+ "duffos-fs",
+ "duffos-gfx",
+ "duffos-lang",
+ "duffos-pack",
+ "duffos-registry",
 ]
 
 [[package]]
@@ -712,6 +722,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-permits",
  "duffos-power",
  "duffos-print",
  "duffos-registry",

@@ -12,7 +12,7 @@ line "cp samples/faults.app Home/Documents/programma.app"
 wait-serial "shell? /> " 20
 line "echo . >> Home/Documents/programma.app"
 wait-serial "shell? /> " 20
-line "Home/Documents/programma.app reach /Home"
+line "Home/Documents/programma.app reach =/Home"
 wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
 wait-idle
 shot s5-permissions-it-1
@@ -32,7 +32,12 @@ wait-idle
 key ret
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
-line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+# What was allowed to it when it was installed is taken back: the question is to be looked at.
+line "answer=$(reg system/permissions | grep '/may = ')"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "shell? /> " 20
+line "Apps/Peek/peek.app /Home/Nowhere/Welcome.txt"
 wait-serial "guard| permission: Peek (files-read)\n" 60
 wait-idle
 shot s5-permissions-it-2-signed

@@ -1,0 +1,61 @@
+# Phase 7, step 5.10: the panel in which the user chooses a file for another program on the smallest screen there is, in
+# English and light, and in Italian and dark. The pictures are there to be looked at: all of it has to be on the
+# screen.
+option features test-mirror,start-windows,small-screen
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480, 2 windows)" 20
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "cp samples/peek.app Home/peek.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/peek.app"
+wait-serial "shell? /> " 20
+line "Home/peek.app"
+wait-serial "peek| shows nothing" 30
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+shot s5-chooser-640x480-1
+key esc
+wait-serial "picker| chose nothing" 10
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg set system/language = it"
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "Home/mine.app choose folder =/"
+wait-serial "picker| Choose a folder in /: " 60
+wait-idle
+# In the first half second the panel takes no answer.
+sleep 1000
+key tab
+key ret
+wait-serial "picker| not that one: That cannot be done with the disk as a whole." 10
+wait-idle
+shot s5-chooser-640x480-2-it-folder
+key esc
+wait-serial "faults: nothing was chosen" 20
+wait-serial "shell? /> " 20
+line "Home/peek.app"
+wait-serial "peek| shows nothing" 30
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+shot s5-chooser-640x480-3-it-peek
+type "Documents/Welcome.txt"
+key ret
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: " 20
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (0 questions since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

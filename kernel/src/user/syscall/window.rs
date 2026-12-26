@@ -6,7 +6,6 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 use duffos_abi::{Error, FOREVER, WindowInfo, call};
-use duffos_fs::path;
 use duffos_gfx::menu;
 use duffos_gfx::window::{Cursor, RECORD_BYTES};
 use duffos_guard::rules::Need;
@@ -19,8 +18,9 @@ use crate::gui::canvas::Rect;
 use crate::gui::carry::{self, Load};
 use crate::gui::icons::Icon;
 use crate::gui::window::{Waited, WindowEvent};
+use crate::rights::files::{self, HandedOn};
 use crate::{rights, room};
-use crate::user::{Named, Process, level};
+use crate::user::{Process, level};
 use crate::user::access::{bytes_in, check, copy_out};
 use crate::user::process::Memory;
 use crate::user::windows::{MAX_ASKED_SIDE, title_in};
@@ -201,35 +201,16 @@ fn clipboard_allowed(process: &Process) -> Result<(), Error> {
     rights::clipboard(process, level::is_in_front(process))
 }
 
-/// Fails unless the program may hand on the files at `paths`, each ended by a zero byte: whoever gets
-/// them does with them what the user may, and not what this program may. `need` is what may be done with
-/// them.
-///
-/// Each has to begin at the root. Another one means one file here and a different one there, where it is
-/// read from the folder in which that program is.
-fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<(), Error> {
-    if process.is_system() {
-        return Ok(());
-    }
-    for path in paths.split('\0').filter(|path| !path.is_empty()) {
-        // There can be very many of them.
-        if process.is_killed() {
-            return Err(Error::Interrupted);
-        }
-        if !path.starts_with(path::SEPARATOR) {
-            return Err(Error::InvalidName);
-        }
-        let named = Named::from(path::ROOT, path)?;
-        rights::with_files(process, |judge| judge.handed_on(&named, need))?;
-    }
-    Ok(())
+/// The paths in `bytes`, which were looked at when somebody handed them on: they are text.
+fn text_of(bytes: &[u8]) -> &str {
+    core::str::from_utf8(bytes).unwrap_or_default()
 }
 
 /// What the clipboard holds is no secret, so that a program can show whether there is something to
 /// paste. What that is it learns when the user works with it.
 fn clipboard_kind() -> u64 {
     use duffos_abi::clipboard::{EMPTY, FILES_COPIED, FILES_CUT, TEXT};
-    clipboard::read(|content| match content {
+    clipboard::read(|content, _| match content {
         Content::Empty => EMPTY,
         Content::Text(_) => TEXT,
         Content::Files { cut: false, .. } => FILES_COPIED,
@@ -241,16 +222,24 @@ fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64
     clipboard_allowed(process)?;
     // It is copied twice, because the memory of a program and the clipboard are not locked
     // together.
-    let (length, fits) = clipboard::read(|content| {
-        let held = match content {
-            Content::Empty => "",
-            Content::Text(text) | Content::Files { paths: text, .. } => text.as_str(),
+    let (length, fits, files) = clipboard::read(|content, change| {
+        let (held, by) = match content {
+            Content::Empty => ("", None),
+            Content::Text(text) => (text.as_str(), None),
+            Content::Files { paths, by, .. } => (paths.as_str(), Some(by)),
         };
         let length = held.len() as u64;
-        (length, (length <= buffer_len).then(|| room::copy(held.as_bytes())))
+        let has_pasted = || process.windows.all().any(|window| window.has_pasted(change));
+        let files = by.filter(|_| has_pasted()).cloned();
+        (length, (length <= buffer_len).then(|| room::copy(held.as_bytes())), files)
     });
     if let Some(bytes) = fits {
-        copy_out(process, buffer, &bytes.map_err(|_| Error::NoMemory)?)?;
+        let bytes = bytes.map_err(|_| Error::NoMemory)?;
+        if let Some(by) = files {
+            let _turn = process.turn_at_long_data()?;
+            files::hand_over(process, text_of(&bytes), &by, "it was pasted into a window of the program");
+        }
+        copy_out(process, buffer, &bytes)?;
     }
     Ok(length)
 }
@@ -271,8 +260,8 @@ fn clipboard_write(process: &Process, kind: u64, data: u64, data_len: u64) -> Re
         }
         FILES_COPIED | FILES_CUT => {
             let paths = String::from_utf8(bytes_in(process, data, data_len, MAX_BYTES)?).map_err(|_| Error::BadText)?;
-            may_hand_on(process, &paths, if kind == FILES_CUT { Need::Change } else { Need::Read })?;
-            clipboard::set_files(paths, kind == FILES_CUT).map_err(|_| Error::NoMemory)?;
+            let by = files::may_hand_on(process, &paths, if kind == FILES_CUT { Need::Change } else { Need::Read })?;
+            clipboard::set_files(paths, kind == FILES_CUT, by).map_err(|_| Error::NoMemory)?;
         }
         _ => return Err(Error::BadArgument),
     }
@@ -294,10 +283,11 @@ fn drag_begin(process: &Process, window: u64, arguments: [u64; 6]) -> Result<u64
         return Err(Error::BadArgument);
     }
     let text = core::str::from_utf8(&bytes).map_err(|_| Error::BadText)?;
-    if kind == FILES {
+    let by = match kind {
         // Whether they are copied or moved is decided where they are let go.
-        may_hand_on(process, text, Need::Change)?;
-    }
+        FILES => files::may_hand_on(process, text, Need::Change)?,
+        _ => HandedOn::default(),
+    };
     // One line, as the desktop shows it beside the pointer.
     let label = String::from_utf8(bytes_in(process, label, label_len, MAX_LABEL)?).map_err(|_| Error::BadText)?;
     let label: String = label.chars().filter(|character| !character.is_control()).collect();
@@ -307,6 +297,7 @@ fn drag_begin(process: &Process, window: u64, arguments: [u64; 6]) -> Result<u64
     let load = Load {
         kind,
         bytes,
+        by,
         icon,
         label,
     };
@@ -316,7 +307,7 @@ fn drag_begin(process: &Process, window: u64, arguments: [u64; 6]) -> Result<u64
 /// What is carried over a window of the program, or was let go on it.
 fn drag_kind(process: &Process, window: u64) -> Result<u64, Error> {
     let kind = match process.windows.named(window) {
-        Ok(window) => carry::read(window.id(), |kind, _| kind),
+        Ok(window) => carry::read(window.id(), |load, _| load.kind),
         // Nothing is carried over a program that has no window.
         Err(_) if window == 0 => None,
         Err(error) => return Err(error),
@@ -326,8 +317,18 @@ fn drag_kind(process: &Process, window: u64) -> Result<u64, Error> {
 
 fn drag_read(process: &Process, window: u64, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let window = process.windows.named(window)?;
-    let bytes = carry::read(window.id(), |_, bytes| room::copy(bytes)).unwrap_or(Ok(Vec::new())).map_err(|_| Error::NoMemory)?;
+    let read = carry::read(window.id(), |load, is_let_go| {
+        let files = (is_let_go && load.kind == duffos_abi::drag::FILES).then(|| load.by.clone());
+        (room::copy(&load.bytes), files)
+    });
+    let (bytes, files) = read.unwrap_or((Ok(Vec::new()), None));
+    let bytes = bytes.map_err(|_| Error::NoMemory)?;
     if bytes.len() as u64 <= buffer_len {
+        // On the way over the window nothing is given yet: the user may go on with them to another one.
+        if let Some(by) = files {
+            let _turn = process.turn_at_long_data()?;
+            files::hand_over(process, text_of(&bytes), &by, "it was let go over a window of the program");
+        }
         copy_out(process, buffer, &bytes)?;
     }
     Ok(bytes.len() as u64)

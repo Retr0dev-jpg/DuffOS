@@ -7,6 +7,7 @@
 # They are from before there were permissions, so they name none. Such a program
 # counts as one that asks for all that programs could do then: the user is asked
 # once, the first time it wants some of it, and from then on it goes on as ever.
+# A file that is named behind it takes no permission, in this one as in any other.
 option features test-mirror,start-windows
 option add-file tests/frozen/0.6.0/hello.app /old/hello.app
 option add-file tests/frozen/0.6.0/faults.app /old/faults.app
@@ -32,7 +33,7 @@ wait-serial "shell| ../samples/hello.txt holds 19 bytes:" 20
 wait-serial "shell| Hello from DuffOS!" 20
 wait-serial "shell? /old> " 20
 expect-serial "[  OK  ] Started Hello (program "
-line "hello.app nothing.txt"
+line "hello.app nowhere/nothing.txt"
 wait-serial "guard| permission: Hello (files, network, network-listen, programs)\n" 30
 wait-idle
 shot k-old-asks
@@ -41,7 +42,7 @@ key tab
 key ret
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Allowed Hello (program {n}): " 20
-wait-serial "shell| hello: nothing.txt: no such file or folder" 30
+wait-serial "shell| hello: nowhere/nothing.txt: no such file or folder" 30
 wait-serial "shell| hello.app: ended with code 1" 20
 wait-serial "shell? /old> " 20
 line "hello.app --exit 7 > /tmp/said.txt"
@@ -111,12 +112,6 @@ reject-serial "faults.app: ended with code 3"
 # A window: a file is opened, the mouse and the keyboard arrive as they are
 # meant, a menu is shown and chosen from, the clipboard works both ways.
 line "notepad.app /Home/Documents/Welcome.txt"
-wait-serial "guard| permission: Notepad (files, network, network-listen, programs)\n" 30
-sleep 1500
-key tab
-key ret
-wait-aside "guard| closed" 20
-wait-serial "[ INFO ] Allowed Notepad (program {n}): " 20
 wait-serial "notepad| opened /Home/Documents/Welcome.txt" 30
 expect-serial ", /old/notepad.app; "
 wait-log "desktop| focus 3" 10
@@ -144,7 +139,8 @@ type "taskbar"
 wait-serial "selected \"taskbar\"" 10
 key esc
 
-# It fills the screen and goes back, and its picker finds the folders.
+# It fills the screen and goes back, and its picker finds the folders: that is its own one, from before the system
+# had one, so this is where the user is asked.
 mouse-to 400 72
 mouse-double-click
 wait-serial "desktop| window 3 frame 0 0 1280 756 maximized" 10
@@ -155,6 +151,12 @@ mouse-double-click
 wait-serial "desktop| window 3 frame " 10
 sleep 300
 key ctrl-shift-s
+wait-serial "guard| permission: Notepad (files, network, network-listen, programs)\n" 30
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Notepad (program {n}): " 20
 wait-serial "picker| Save as in /Home/Documents" 10
 type "An old program wrote this"
 key ret

@@ -1,0 +1,136 @@
+# Phase 7, step 5.11: a program that nobody has signed, on a computer with accounts. Bruno has it installed, with the
+# password of Anna, and takes a permission back for himself. Then Anna installs the next version. The system
+# knows such a program by its file, so for it that is another one: Bruno's no holds for it all the same, though
+# he was not there when it was installed. Anna has said nothing against it.
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option signed-package /samples/peek.app nobody /docs/loose-1.duff before-files-read
+option signed-package /samples/peek.app nobody /docs/loose-2.duff asks-files-read
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "cp docs/notepad.txt Home/Documents/a.txt"
+wait-serial "shell? /> " 20
+line "cp docs/shell.txt Home/Documents/b.txt"
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /docs/loose-1.duff"
+wait-serial "installer| the program asks for: files-read; new are: files-read" 60
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Peek 0.0.0), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "[ INFO ] Allowed Peek: read all your files (when it was installed)" 60
+wait-serial "is installed." 30
+wait-idle
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: Peek (files-read); marked Peek, keyboard on Pages" 30
+key tab
+key ret
+wait-serial "settings| Permissions: Peek: files-read yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "[ INFO ] Refused Peek: read all your files (in Settings)" 10
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+
+# Anna. For her the next version may what was agreed to.
+wait-serial "guard| sign in: Bruno" 20
+wait-idle
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/installer.app /docs/loose-2.duff"
+wait-serial "installer| the program asks for: files-read; new are: none" 60
+wait-idle
+key ret
+wait-serial "guard| administrator: Installer (Install Peek " 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "guard| closed" 30
+wait-serial "is installed." 60
+wait-idle
+key ret
+wait-serial "shell? /> " 20
+line "reg user/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Anna (" 60
+
+# Bruno again. The file that he names he gives to it, and the next one of the folder it may not read.
+wait-serial "guard| sign in: Anna, field empty" 20
+wait-idle
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 8 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "Apps/Peek/peek.app /Home/Documents/a.txt"
+wait-serial "peek| shows /Home/Documents/a.txt as text: {n} lines" 60
+wait-idle
+key right
+wait-serial "[ INFO ] Refused Peek (program {n}): read all your files" 20
+key alt-f4
+wait-serial "shell? /> " 20
+line "reg user/permissions | grep /may"
+wait-serial "/may = none" 20
+wait-serial "shell? /> " 20
+line "reg user/permissions | wc -l"
+wait-serial "shell| 4" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "guard| permission:"
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

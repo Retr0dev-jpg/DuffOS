@@ -9,6 +9,7 @@
 
 use core::fmt;
 
+use duffos_gfx::icons::Icon;
 use duffos_lang::t;
 
 /// One thing a program has to be allowed.
@@ -96,6 +97,23 @@ impl Word {
             Word::Camera => t!("use the camera"),
             Word::Usb => t!("use other USB devices"),
             Word::Microphone => t!("use the microphone"),
+        }
+    }
+
+    /// The picture that stands beside those words.
+    pub fn icon(self) -> Icon {
+        match self {
+            Word::Files => Icon::FolderOutline,
+            Word::FilesRead => Icon::Eye,
+            Word::Documents => Icon::Documents,
+            Word::Pictures => Icon::Pictures,
+            Word::Network => Icon::Network,
+            Word::NetworkListen => Icon::Incoming,
+            Word::Programs => Icon::Launch,
+            Word::Printer => Icon::Printer,
+            Word::Camera => Icon::Camera,
+            Word::Usb => Icon::Usb,
+            Word::Microphone => Icon::Microphone,
         }
     }
 
@@ -209,6 +227,13 @@ impl Asks {
         Asks(self.0 | other.0)
     }
 
+    /// These without that word, and without those that say it as well: whoever may no more change the documents
+    /// may not change all files either.
+    pub fn without(self, word: Word) -> Asks {
+        let gone = WORDS.into_iter().filter(|other| other.bits() & word.bits() == word.bits());
+        Asks(self.0 & !gone.fold(word.bits(), |bits, word| bits | word.bit()))
+    }
+
     /// The words, without those that another one of them contains.
     pub fn words(self) -> impl Iterator<Item = Word> {
         let contained = if self.has(Word::Files) { Word::Files.bits() & !Word::Files.bit() } else { 0 };
@@ -266,7 +291,7 @@ impl fmt::Display for Asks {
 
 /// What has been answered about a program: when it was installed, when it asked, or
 /// later in Settings.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Answered {
     /// What the question was about.
     pub about: Asks,
@@ -275,13 +300,26 @@ pub struct Answered {
 }
 
 impl Answered {
+    /// Whether it says no to this word, or to one that is in it: whoever may not change the documents may not
+    /// change all files.
+    pub fn refuses(self, word: Word) -> bool {
+        self.about.0 & !self.may.0 & word.bits() != 0
+    }
+
     /// The answer that holds where there are two: one for everybody, and that of the
     /// user. No is no, whoever has said it. What only one of them is about is as that
     /// one says.
     pub fn and(self, other: Answered) -> Answered {
-        let refused = |answered: Answered| answered.about.0 & !answered.may.0;
-        let about = self.about.with(other.about);
-        Answered { about, may: Asks(self.may.with(other.may).0 & !(refused(self) | refused(other))) }
+        let refused = WORDS.into_iter().filter(|word| self.refuses(*word) || other.refuses(*word));
+        let refused = refused.fold(0, |bits, word| bits | word.bit());
+        Answered { about: self.about.with(other.about), may: Asks(self.may.with(other.may).0 & !refused) }
+    }
+
+    /// This answer with another one about this word.
+    pub fn with(self, word: Word, on: bool) -> Answered {
+        let word_alone = Asks::of(&[word]);
+        let may = if on { self.may.with(word_alone) } else { self.may.without(word) };
+        Answered { about: self.about.with(word_alone), may }
     }
 
     /// This answer and then the next one, about what was not asked before.

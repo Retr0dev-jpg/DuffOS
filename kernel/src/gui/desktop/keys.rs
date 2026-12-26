@@ -134,6 +134,10 @@ impl Desktop {
             return;
         }
         if let Some(index) = self.focus.and_then(|id| self.index_of(id)) {
+            let shift_only = event.modifiers.shift && !event.modifiers.ctrl && !event.modifiers.alt;
+            if event.is_ctrl('v') || (event.pressed && event.key == Key::Insert && shift_only) {
+                self.windows[index].window.may_paste();
+            }
             self.windows[index].window.send(WindowEvent::Key(event));
         }
     }

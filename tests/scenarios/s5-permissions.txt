@@ -4,6 +4,8 @@
 # is remembered as well as a yes, until it is taken back, and that holds at once for a program that runs.
 # What takes no permission works all the time, and what no permission leads to never does.
 # On FAT32, where a file has a short name as well; s5-permissions-users is the same on DuffFS.
+# (A file that is named behind a program takes none either, see s5-grants: a "=" in front of the path has it be a
+# word like any other.)
 option features test-mirror,start-windows
 option file-system fat32
 option network lab
@@ -104,13 +106,13 @@ wait-serial "shell? /> " 20
 # It is about what is in the file and not about where that is: under another name it is the same program.
 line "cp Home/mine.app tmp/other.app"
 wait-serial "shell? /> " 20
-line "tmp/other.app reach /Home/nothing.txt"
+line "tmp/other.app reach =/Home/nothing.txt"
 wait-serial "faults: I COULD write it: done" 60
 wait-serial "shell? /> " 20
 
 # Taken away while it runs, from a second prompt: the very next time it reads, it may not. As nobody has
 # said anything then, he is asked; and what he says now holds.
-line "Home/mine.app reads-again /Home/Documents/Welcome.txt"
+line "Home/mine.app reads-again =/Home/Documents/Welcome.txt"
 wait-serial "faults: I may read /Home/Documents/Welcome.txt" 30
 key ctrl-esc
 wait-serial "desktop| menu at" 10
@@ -142,7 +144,7 @@ wait-serial "shell? /> " 20
 # A change to the file, and it is a program that nobody knows. The answer for what was there is gone.
 line "echo . >> Home/mine.app"
 wait-serial "shell? /> " 20
-line "Home/mine.app reach /Home/Documents/Welcome.txt"
+line "Home/mine.app reach =/Home/Documents/Welcome.txt"
 wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 30
 sleep 1500
 key esc

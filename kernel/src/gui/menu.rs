@@ -24,6 +24,9 @@ use super::theme;
 /// Blank space above the first and below the last item.
 const EDGE: i32 = 5;
 const ITEM_HEIGHT: i32 = 28;
+/// The least height of an item, for a menu that is too long for the screen otherwise: that of
+/// its icon, and a little more.
+const LEAST_ITEM_HEIGHT: i32 = 18;
 const SEPARATOR_HEIGHT: i32 = 9;
 /// Blank space left and right of the text of an item.
 const INDENT: i32 = 12;
@@ -32,6 +35,8 @@ const SHORTCUT_GAP: i32 = 28;
 const MIN_WIDTH: i32 = 168;
 /// How far the menu of an item lies over the menu the item is in.
 const OVERLAP: i32 = 4;
+/// Blank space between a menu and the edge of the part of the screen it lies in.
+const MARGIN: i32 = 4;
 
 /// A menu on the screen.
 pub(super) struct Menu {
@@ -41,6 +46,7 @@ pub(super) struct Menu {
     /// The item under the pointer, or the one the arrow keys went to.
     pub hovered: Option<usize>,
     has_icons: bool,
+    item_height: i32,
     /// The menu of one of the items, open beside this one, with the
     /// number of that item.
     pub sub: Option<(usize, Box<Menu>)>,
@@ -49,25 +55,36 @@ pub(super) struct Menu {
 impl Menu {
     /// A menu with its top-left corner at `(x, y)`, or with its bottom-left
     /// corner there if `above` is set. It is moved as far as needed to lie
-    /// inside `bounds`.
+    /// inside `bounds`, and its items are closer together if there is no room for it otherwise.
     pub fn new(items: Vec<MenuItem>, x: i32, y: i32, above: bool, bounds: Rect) -> Self {
-        let (width, height) = Self::size_of(&items);
+        let width = Self::width_of(&items);
+        let item_height = Self::item_height_in(&items, bounds.h - 2 * MARGIN);
+        let height = 2 * EDGE + items.iter().map(|item| height_of(item, item_height)).sum::<i32>();
         let y = if above { y - height } else { y };
-        let x = x.min(bounds.right() - width - 4).max(bounds.x + 4);
-        let y = y.min(bounds.bottom() - height - 4).max(bounds.y + 4);
+        let x = x.min(bounds.right() - width - MARGIN).max(bounds.x + MARGIN);
+        let y = y.min(bounds.bottom() - height - MARGIN).max(bounds.y + MARGIN);
         Self {
             rect: Rect::new(x, y, width, height),
             has_icons: items.iter().any(|item| item.icon.is_some()),
             items,
+            item_height,
             hovered: None,
             sub: None,
         }
     }
 
-    /// How wide and how high a menu with these items is. The keys beside
+    /// How high an item is in a menu with these that is `room` high at the most.
+    fn item_height_in(items: &[MenuItem], room: i32) -> i32 {
+        let separators = items.iter().filter(|item| item.separator).count() as i32;
+        let others = (items.len() as i32 - separators).max(1);
+        let height = (room - 2 * EDGE - separators * SEPARATOR_HEIGHT) / others;
+        height.clamp(LEAST_ITEM_HEIGHT, ITEM_HEIGHT)
+    }
+
+    /// How wide a menu with these items is. The keys beside
     /// an item and the arrow of an item with a menu of its own share the
     /// right end of the menu.
-    fn size_of(items: &[MenuItem]) -> (i32, i32) {
+    fn width_of(items: &[MenuItem]) -> i32 {
         let has_icons = items.iter().any(|item| item.icon.is_some());
         let label = items.iter().map(|item| font::text_width(&item.label)).max().unwrap_or(0);
         let shortcut = items.iter().map(|item| font::text_width(&item.shortcut)).max().unwrap_or(0);
@@ -79,8 +96,7 @@ impl Menu {
         if has_icons {
             width += icons::SMALL as i32 + 10;
         }
-        let height = 2 * EDGE + items.iter().map(Self::height_of).sum::<i32>();
-        (width.max(MIN_WIDTH), height)
+        width.max(MIN_WIDTH)
     }
 
     /// The menu of item number `index`, as it would open beside this
@@ -89,9 +105,9 @@ impl Menu {
     /// case. `None` if the item has no menu of its own.
     pub fn beside(&self, index: usize, bounds: Rect) -> Option<Menu> {
         let item = self.items.get(index).filter(|item| item.opens())?;
-        let (width, _) = Self::size_of(&item.children);
+        let width = Self::width_of(&item.children);
         let right = self.rect.right() - OVERLAP;
-        let x = if right + width <= bounds.right() - 4 { right } else { self.rect.x + OVERLAP - width };
+        let x = if right + width <= bounds.right() - MARGIN { right } else { self.rect.x + OVERLAP - width };
         Some(Menu::new(item.children.clone(), x, self.item_rect(index).y - EDGE, false, bounds))
     }
 
@@ -109,18 +125,14 @@ impl Menu {
         self.hovered = self.items.iter().position(MenuItem::selectable);
     }
 
-    fn height_of(item: &MenuItem) -> i32 {
-        if item.separator { SEPARATOR_HEIGHT } else { ITEM_HEIGHT }
-    }
-
     /// The area of the screen that item number `index` takes.
     fn item_rect(&self, index: usize) -> Rect {
-        let above: i32 = self.items[..index].iter().map(Self::height_of).sum();
+        let above: i32 = self.items[..index].iter().map(|item| height_of(item, self.item_height)).sum();
         Rect::new(
             self.rect.x,
             self.rect.y + EDGE + above,
             self.rect.w,
-            Self::height_of(&self.items[index]),
+            height_of(&self.items[index], self.item_height),
         )
     }
 
@@ -215,4 +227,10 @@ impl Menu {
             sub.paint(painter);
         }
     }
+}
+
+/// The height of an item, or of the line between two groups, in a menu whose items are
+/// `item_height` high.
+fn height_of(item: &MenuItem, item_height: i32) -> i32 {
+    if item.separator { SEPARATOR_HEIGHT } else { item_height }
 }

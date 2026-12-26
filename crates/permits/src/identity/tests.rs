@@ -4,7 +4,6 @@ use std::string::{String, ToString};
 use std::vec::Vec;
 
 use super::*;
-use crate::testing::Chance;
 
 const KEY: [u8; 32] = [0xA5; 32];
 
@@ -38,9 +37,8 @@ impl Registry {
 /// Every key is one the registry takes, for the longest id and whatever is in a sum.
 #[test]
 fn a_record_has_keys_the_registry_can_have() {
-    let mut chance = Chance::new(3);
-    for _ in 0..200 {
-        let sum: [u8; 32] = std::array::from_fn(|_| chance.below(256) as u8);
+    for round in 0..200 {
+        let sum: [u8; 32] = std::array::from_fn(|at| (round * 7 + at * 31) as u8);
         for identity in [Identity::File(sum), Identity::Signed { id: "a-very-long-id-of-32-characters-".into(), key: sum }] {
             for (key, _) in identity.values(said("network", "none"), "Knock", "/tmp/knock.app") {
                 assert_eq!(duffos_registry::key::normalize(&key).as_ref(), Ok(&key));

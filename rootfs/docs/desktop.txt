@@ -305,7 +305,10 @@ Dragging
                                archive.txt
   Command Prompt               the path is written at the prompt; see
                                shell.txt
-  the other programs           take nothing
+  the other programs of the    take nothing
+  system
+  a program of somebody else   gets the files if it takes any, and only
+                               when you let go; see programs.txt
 
   Nothing is taken where the thing already is, and a folder goes
   neither into itself nor into a folder inside it. What goes wrong is
@@ -369,6 +372,10 @@ Settings
                           The list has what this computer can do; the
                           command "reboot" does the same (see shell.txt
                           and install.txt)
+  Permissions             what each program may do, and for each
+                          permission who has it, with a switch for
+                          every one: see "What a program may do" in
+                          programs.txt
   Users                   who uses the computer: see "Users" below
 
   What is set here is kept in the registry, under "system/"; the command

@@ -244,6 +244,9 @@ impl Desktop {
         match owner {
             MenuOwner::Window(window) => {
                 if let Some(index) = self.index_of(window) {
+                    if id.is_some() {
+                        self.windows[index].window.may_paste();
+                    }
                     self.windows[index].window.send(WindowEvent::Menu(id));
                 }
             }

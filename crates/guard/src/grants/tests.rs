@@ -36,6 +36,45 @@ fn a_grant_covers_its_file_or_its_folder() {
 }
 
 #[test]
+fn a_file_is_written_beside_itself_first() {
+    let file = grant("/Home/page.html", false, true);
+    for (path, is_covered) in [
+        ("/Home/page.html.part", true),
+        ("/Home/PAGE.HTML.PART", true),
+        ("/Home/page.html.part.txt", true),
+        ("/Home/page.html.3.part", true),
+        ("/Home/page.html.x.part", false),
+        ("/Home/page.html..part", false),
+        ("/Home/page.html.txt", false),
+        ("/Home/other.html.part", false),
+        ("/Home/page.html/.part", false),
+        ("/Home/page.html.part/a", false),
+        ("/Home/page.html.parts", false),
+        ("/Home/page.part", false),
+    ] {
+        for need in [Need::Read, Need::Write, Need::Change] {
+            assert_eq!(file.covers(path, need), is_covered, "{path}");
+            assert!(!grant("/Home/page.html", false, false).covers(path, need), "{path}");
+            // A folder does not lie beside itself. What is in it belongs to it whatever it is called.
+            let is_inside = path.starts_with("/Home/page.html/");
+            assert_eq!(grant("/Home/page.html", true, true).covers(path, need), is_inside, "{path}");
+        }
+    }
+}
+
+#[test]
+fn a_grant_is_for_one_file_or_folder() {
+    for is_tree in [false, true] {
+        let given = grant("/Home/New", is_tree, true);
+        for (path, is_it) in
+            [("/Home/New", true), ("/home/new", true), ("/Home/New.part", false), ("/Home/New/a", false), ("/Home", false)]
+        {
+            assert_eq!(given.is_for(path), is_it, "{path}");
+        }
+    }
+}
+
+#[test]
 fn nobody_gives_more_than_he_has() {
     let anna = View::of_user(1, "anna");
     let system = asker(None, &anna, &[]);
@@ -53,6 +92,41 @@ fn nobody_gives_more_than_he_has() {
     let has_folder = asker(Some("none"), &anna, &given);
     assert_eq!(Grant::by(&has_folder, "/Users/anna/Documents/a", true), Some(grant("/Users/anna/Documents/a", true, false)));
     assert_eq!(Grant::by(&has_folder, note, false), None);
+    // Who has a folder without what is in it cannot give that.
+    let new = [grant("/Users/anna/new", false, true)];
+    let makes_it = asker(Some("none"), &anna, &new);
+    assert_eq!(Grant::by(&makes_it, "/Users/anna/new", false), Some(new[0].clone()));
+    assert_eq!(Grant::by(&makes_it, "/Users/anna/new", true), None);
+}
+
+#[test]
+fn a_grant_opens_something_or_not() {
+    let anna = View::of_user(1, "anna");
+    for (path, by_reading, by_writing) in [
+        ("/Users/anna/notes.txt", true, true),
+        ("/Volumes/STICK/a.txt", true, true),
+        ("/elsewhere.txt", true, true),
+        ("/docs/index.txt", false, true),
+        ("/tmp/a.txt", false, false),
+        ("/System/Apps/notepad.app", false, false),
+        ("/System/random seed", false, false),
+        ("/Users/bruno/notes.txt", false, false),
+    ] {
+        assert_eq!(grant(path, false, false).opens_something(&anna), by_reading, "{path}");
+        assert_eq!(grant(path, false, true).opens_something(&anna), by_writing, "{path}");
+    }
+}
+
+#[test]
+fn a_grant_can_hold_another_one() {
+    let folder = grant("/Users/anna/Documents", true, false);
+    assert!(folder.holds(&folder));
+    assert!(folder.holds(&grant("/Users/anna/documents/a", true, false)));
+    assert!(!folder.holds(&grant("/Users/anna/Documents/a", false, true)));
+    assert!(!folder.holds(&grant("/Users/anna", false, false)));
+    let file = grant("/Users/anna/Documents", false, true);
+    assert!(file.holds(&grant("/Users/anna/Documents", false, false)));
+    assert!(!file.holds(&folder));
 }
 
 #[test]

@@ -35,7 +35,7 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
 /// Puts as much of `bytes` into the pipe as there is room for, and waits
 /// for room for the rest. Returns `false` if the program is being ended
 /// before all of it was taken.
-fn pipe_write(process: &Process, pipe: &Pipe, mut bytes: &[u8]) -> bool {
+pub(in crate::user) fn pipe_write(process: &Process, pipe: &Pipe, mut bytes: &[u8]) -> bool {
     let all_taken = loop {
         pipe.writers.enter();
         if pipe.abandoned.load(core::sync::atomic::Ordering::Acquire) {

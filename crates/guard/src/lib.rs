@@ -7,8 +7,8 @@
 //!
 //! * [`view`]: `/Home` is the home folder of whoever is signed in,
 //! * [`rules`]: which files a program may use, and what else,
-//! * [`asks`]: the words a program asks for permissions with,
-//! * [`identity`]: who a program is, and where the answer about it is kept,
+//! * [`asks`], [`identity`] and [`records`]: the words a program asks for permissions with, who it is, and where the
+//!   answer about it is kept: from the crate `duffos-permits`, which the Installer and Settings are made of as well,
 //! * [`grants`]: files the user has pointed at,
 //! * [`users`]: who uses this computer, and the file that says so,
 //! * [`homes`]: what happens on the disk when users come and go,
@@ -29,16 +29,16 @@
 
 extern crate alloc;
 
-pub mod asks;
 pub mod delay;
 pub mod grants;
 pub mod homes;
-pub mod identity;
 pub mod panel;
 pub mod rules;
 pub mod users;
 pub mod view;
 pub mod waiting;
+
+pub use duffos_permits::{asks, identity, records};
 
 #[cfg(test)]
 mod testing;

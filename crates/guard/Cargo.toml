@@ -8,6 +8,8 @@ description = "Who may do what: the users of a computer, their folders, what a p
 [dependencies]
 # What a program is told when it needs an administrator.
 duffos-abi = { path = "../abi" }
+# What a program asks for, and who it is.
+duffos-permits = { path = "../permits" }
 # Paths, how names are compared, and what a volume can do.
 duffos-fs = { path = "../fs" }
 # The keys that are pressed.
@@ -21,9 +23,5 @@ duffos-lang = { path = "../lang" }
 zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
-# Whether it takes the keys that an answer is kept under.
-duffos-registry = { path = "../registry" }
-# Whoever takes a program off removes what it was allowed.
-duffos-pack = { path = "../pack" }
 # Which files are one user's own affair is said there too, for the programs.
 duffos-explorer = { path = "../explorer" }

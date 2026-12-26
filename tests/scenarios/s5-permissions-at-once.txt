@@ -11,7 +11,7 @@ line "for n in one two three four five; do cp samples/hello.app tmp/$n.app; echo
 wait-serial "shell? /> " 60
 
 # Two of them, started by a program that may read files itself. Which one asks first is not said.
-line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app"
+line "samples/faults.app together /Home/Nowhere/Welcome.txt /tmp/one.app /tmp/two.app"
 wait-serial "guard| permission: Hello (files-read)\n" 60
 wait-idle
 shot s5-permissions-at-once-1
@@ -26,30 +26,30 @@ key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Hello (program {n}): " 20
 wait-serial "shell? /> " 30
-expect-serial " says: /Home/Documents/Welcome.txt holds "
-expect-serial " says: hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)"
+expect-serial " says: hello: /Home/Nowhere/Welcome.txt: no such file or folder"
+expect-serial " says: hello: /Home/Nowhere/Welcome.txt: not allowed (it has no permission to read this file)"
 # Both are remembered.
-line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app"
-wait-aside " says: /Home/Documents/Welcome.txt holds " 30
-wait-aside " says: hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 30
+line "samples/faults.app together /Home/Nowhere/Welcome.txt /tmp/one.app /tmp/two.app"
+wait-aside " says: hello: /Home/Nowhere/Welcome.txt: no such file or folder" 30
+wait-aside " says: hello: /Home/Nowhere/Welcome.txt: not allowed (it has no permission to read this file)" 30
 wait-serial "shell? /> " 60
 
 # Two copies of the same one: one question, and the answer is for both.
 line "cp tmp/three.app tmp/three-too.app"
 wait-serial "shell? /> " 20
-line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/three.app /tmp/three-too.app"
+line "samples/faults.app together /Home/Nowhere/Welcome.txt /tmp/three.app /tmp/three-too.app"
 wait-serial "guard| permission: Hello (files-read)\n" 60
 sleep 1500
 key tab
 key ret
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Allowed Hello (program {n}): " 20
-wait-serial "faults: /tmp/three.app says: /Home/Documents/Welcome.txt holds " 30
-wait-serial "faults: /tmp/three-too.app says: /Home/Documents/Welcome.txt holds " 30
+wait-serial "faults: /tmp/three.app says: hello: /Home/Nowhere/Welcome.txt: no such file or folder" 30
+wait-serial "faults: /tmp/three-too.app says: hello: /Home/Nowhere/Welcome.txt: no such file or folder" 30
 wait-serial "shell? /> " 30
 
 # A program that is ended while the user looks at its question. Nothing is remembered: it asks again.
-line "samples/faults.app too-early /Home/Documents/Welcome.txt /tmp/four.app"
+line "samples/faults.app too-early /Home/Nowhere/Welcome.txt /tmp/four.app"
 wait-serial "guard| permission: Hello (files-read)\n" 60
 wait-serial "guard| closed" 30
 wait-serial "shell? /> " 20
@@ -57,19 +57,19 @@ expect-serial "faults: /tmp/four.app has had its time: I end it"
 line "reg user/permissions | grep /may | wc -l"
 wait-serial "shell| 3" 20
 wait-serial "shell? /> " 20
-line "tmp/four.app /Home/Documents/Welcome.txt"
+line "tmp/four.app /Home/Nowhere/Welcome.txt"
 wait-serial "guard| permission: Hello (files-read)\n" 60
 sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Hello (program {n}): " 20
-wait-serial "shell| hello: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+wait-serial "shell| hello: /Home/Nowhere/Welcome.txt: not allowed (it has no permission to read this file)" 20
 wait-serial "shell? /> " 20
 
 # Nobody is worn out: whoever has others ask for him gets three questions, and the rest is refused.
 line "reg user/permissions | grep /may | while read -r key rest; do reg rm $key; done"
 wait-serial "shell? /> " 30
-line "samples/faults.app together /Home/Documents/Welcome.txt /tmp/one.app /tmp/two.app /tmp/three.app /tmp/four.app /tmp/five.app"
+line "samples/faults.app together /Home/Nowhere/Welcome.txt /tmp/one.app /tmp/two.app /tmp/three.app /tmp/four.app /tmp/five.app"
 repeat 3
   wait-serial "guard| permission: Hello (files-read)\n" 60
   sleep 1500
@@ -78,7 +78,7 @@ repeat 3
 end
 wait-serial "faults: /tmp/five.app says: " 60
 wait-serial "shell? /> " 30
-expect-serial " says: hello: /Home/Documents/Welcome.txt: not allowed (it needs a permission, and has asked too often since it was started)"
+expect-serial " says: hello: /Home/Nowhere/Welcome.txt: not allowed (it needs a permission, and has asked too often since it was started)"
 line "reg user/permissions | grep /may | wc -l"
 wait-serial "shell| 3" 20
 wait-serial "shell? /> " 20
@@ -112,7 +112,8 @@ wait-serial "shell? /> " 30
 line "cat Home/mine.txt"
 wait-serial "shell| mine" 20
 wait-serial "shell? /> " 20
-# Nor does a program with a window, which goes on by itself: Notepad finds none of the files of the user.
+# Nor does a program with a window, which goes on by itself: Notepad finds none of the files of the user. He can
+# choose one for it, but not here.
 line "tmp/mine.app prompt 'notepad; notepad /Home/Documents/Welcome.txt'"
 wait-aside "[  OK  ] Started Notepad (program {n}, /System/Apps/notepad.app, a program of the system that is held to permissions; " 60
 wait-aside "Started notepad (window {n:notepad})" 60
@@ -121,6 +122,7 @@ wait-serial "shell? /> " 30
 wait-idle
 key ctrl-o
 wait-aside "[ INFO ] Refused Notepad (program {n}): " 20
+wait-aside "picker| Open in /: " 30
 wait-idle
 shot s5-permissions-at-once-2-notepad
 key esc

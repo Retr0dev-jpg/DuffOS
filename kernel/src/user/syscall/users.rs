@@ -1,7 +1,8 @@
 //! Calls 224 to 239: the users of the computer, who of them is signed in, and what a program
 //! may do for one of them. For programs of the system only. What they do is in
 //! [`crate::users`] and [`crate::rights`]; what is asked meanwhile the guard asks, so no
-//! program ever sees a password.
+//! program ever sees a password. The last two are for any program: the user chooses a file for it
+//! ([`picking`]).
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -14,7 +15,7 @@ use duffos_lang::{Say, Speaker};
 
 use super::Outcome;
 use crate::rights;
-use crate::user::Process;
+use crate::user::{Process, picking};
 use crate::user::access::{copy_out, text_in, unused};
 use crate::users::change::{self, Change, picture};
 use crate::users::session::{lock, request_sign_out};
@@ -31,6 +32,8 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::USER_REMOVE => for_the_system(process, &a[2..]).and_then(|()| remove(process, a[0], a[1])),
         call::SESSION => for_the_system(process, &a[1..]).and_then(|()| end(a[0])),
         call::ELEVATE => for_the_system(process, &a[4..]).and_then(|()| elevate(process, a)),
+        call::PICK_FILE => unused(&a[2..]).and_then(|()| picking::begin(process, a[0], a[1])),
+        call::PICK_DONE => unused(&a[2..]).and_then(|()| picking::chosen(process, a[0], a[1])),
         _ => Err(Error::BadCall),
     };
     result.into()

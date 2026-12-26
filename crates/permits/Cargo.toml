@@ -1,0 +1,20 @@
+[package]
+name = "duffos-permits"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "What a program asks for, who it is, and what was said to that: read by the kernel, which goes by it, and by the programs that show and change it."
+
+[dependencies]
+# How names are compared.
+duffos-fs = { path = "../fs" }
+# The picture of each permission.
+duffos-gfx = { path = "../gfx" }
+# The words the user is spoken to in.
+duffos-lang = { path = "../lang" }
+
+[dev-dependencies]
+# Whether it takes the keys that an answer is kept under.
+duffos-registry = { path = "../registry" }
+# Whoever takes a program off removes what it was allowed.
+duffos-pack = { path = "../pack" }

@@ -23,7 +23,7 @@ pub use duffos_gfx::controls::{
     TICK_BOX, TICK_LINE, TextField, Touch, button, button_rects, button_width, cells_of, edit_key, edit_menu, edit_menu_items,
     icon_button, icon_text_button, option_ring, stepped, switch, tick_box, wrap,
 };
-pub use picker::{looks_like_text, pick_file, way_to};
+pub use picker::{ChooserPanel, looks_like_text, pick_file, pick_folder, way_to};
 pub use print::{PrintPanel, show_progress};
 
 use alloc::vec::Vec;
@@ -37,6 +37,7 @@ use duffos_lang::{english, t, tr};
 use super::canvas::{Canvas, Rect};
 use super::font::CELL_W;
 use super::painter::Painter;
+use super::theme;
 use super::window::{Cursor, Window, WindowEvent};
 use crate::time;
 
@@ -111,6 +112,10 @@ trait Panel {
     /// Finds its place in a client area.
     fn place(&mut self, client: Rect);
     fn rect(&self) -> Rect;
+    /// Whether it has the window for itself: nothing shows behind it.
+    fn fills(&self) -> bool {
+        false
+    }
     fn paint(&self, painter: &mut Painter<'_, '_>);
     fn handle(&mut self, window: &Window, event: WindowEvent) -> Handled;
     /// Whether a thread posts this value for the panel and not for the program.
@@ -156,10 +161,17 @@ fn run_panel(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), panel: &m
             // In one go, so that the screen never shows the window without
             // the panel in between.
             window.draw(|canvas| {
-                behind(canvas);
                 let bounds = canvas.bounds();
-                let mut painter = Painter::new(canvas);
-                panel_over(&mut painter, bounds, panel.rect());
+                let mut painter = if panel.fills() {
+                    let mut painter = Painter::new(canvas);
+                    painter.fill(bounds, theme::SURFACE);
+                    painter
+                } else {
+                    behind(canvas);
+                    let mut painter = Painter::new(canvas);
+                    panel_over(&mut painter, bounds, panel.rect());
+                    painter
+                };
                 panel.paint(&mut painter);
                 bounds
             });

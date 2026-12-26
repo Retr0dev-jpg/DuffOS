@@ -1,0 +1,202 @@
+# Phase 7, step 5.10: the user chooses a file for a program that has no permission. The panel belongs to the system
+# and lies in front of the window of the program, which sees nothing of it but the answer: the file is
+# its own until it ends, and the one beside it is not. A name to save under and a folder are chosen in the same way.
+# In the first half second the panel takes no answer: hence the "sleep" before each of them.
+# Everything here is done with the keyboard alone.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "mkdir Home/Work"
+wait-serial "shell? /> " 20
+line "mkdir Home/Work/sub"
+wait-serial "shell? /> " 20
+line "echo one > Home/Work/a.txt"
+wait-serial "shell? /> " 20
+line "echo two > Home/Work/neighbour.txt"
+wait-serial "shell? /> " 20
+line "cp Home/Work/neighbour.txt Home/Work/sub/neighbour.txt"
+wait-serial "shell? /> " 20
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+
+# What a program cannot ask for, and what it cannot say. The panel that it starts itself is for nobody.
+line "samples/faults.app choosers"
+wait-serial "faults: choosing a name and a folder at once: a value makes no sense here" 60
+wait-serial "faults: a second panel beside the first: " 30
+wait-serial "picker| Open in /Home/Documents: " 30
+wait-idle
+sleep 1000
+type "Welcome.txt"
+key ret
+wait-serial "picker| not that one: The system protects this and does not allow it." 20
+wait-idle
+key esc
+wait-serial "faults: a panel that I start myself says nothing" 30
+wait-serial "shell? /> " 20
+reject-serial "(WRONG)"
+
+# A file, by its name.
+line "Home/mine.app choose open =/Home/Work"
+wait-serial "picker| Open in /Home/Work: 3 items" 60
+wait-idle
+shot s5-chooser-1-open
+sleep 1000
+type "a.txt"
+key ret
+wait-serial "picker| chose /Home/Work/a.txt" 10
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/a.txt (it was chosen for the program)" 20
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "faults: /Home/Work/a.txt: a file: read yes, write yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# The same from the list. The folder that is open may be the one of the user's choice, and not of the program's.
+line "Home/mine.app choose open =/Home"
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+sleep 1000
+key end
+key home
+key down
+key down
+key down
+key ret
+wait-serial "picker| Open in /Home/Work: 3 items" 10
+key down
+key down
+key ret
+wait-serial "picker| chose /Home/Work/a.txt" 10
+wait-serial "faults: /Home/Work/a.txt: a file: read yes, write yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# A name for a file that there is not yet. It gets the ending of the one that the program has offered.
+line "Home/mine.app choose save =/Home/Work"
+wait-serial "picker| Save as in /Home/Work: 3 items" 30
+wait-idle
+shot s5-chooser-2-save
+sleep 1000
+key ctrl-a
+type "letter"
+key ret
+wait-serial "picker| chose /Home/Work/letter.txt" 10
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/letter.txt (it was chosen for the program)" 20
+wait-serial "faults: /Home/Work/letter.txt: nothing yet: write yes, read yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# A folder, with all that is in it. Everything at once is no choice.
+line "Home/mine.app choose folder ="
+wait-serial "picker| Choose a folder in /Home: " 30
+wait-idle
+key backspace
+wait-serial "picker| Choose a folder in /: " 10
+key esc
+wait-serial "faults: nothing was chosen" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app choose folder =/"
+wait-serial "picker| Choose a folder in /: " 30
+wait-idle
+sleep 1000
+key tab
+key ret
+wait-serial "picker| not that one: That cannot be done with the disk as a whole." 10
+wait-idle
+shot s5-chooser-3-not-everything
+key esc
+wait-serial "faults: nothing was chosen" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app choose folder =/Home/Work"
+wait-serial "picker| Choose a folder in /Home/Work: 1 items" 30
+wait-idle
+shot s5-chooser-4-folder
+sleep 1000
+key tab
+key ret
+wait-serial "picker| chose /Home/Work" 10
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work (it was chosen for the program, a folder with all that is in it)" 20
+wait-serial "faults: /Home/Work: a folder: list yes, write yes, a file in it yes; beside it: the part no, the neighbour no" 20
+wait-serial "shell? /> " 20
+line "Home/mine.app given =/Home/Work"
+wait-serial "faults: /Home/Work: see no, read no, write no; beside it: the part no, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# Something happens to the window of this program all the time, and it learns what the user has chosen all the same.
+# The way before the name that it offers is left out: the panel says where the file goes.
+line "Home/mine.app choose-busy"
+wait-serial "picker| Save as in /Home/Work: " 30
+wait-idle
+shot s5-chooser-8-only-a-name
+sleep 1000
+key ret
+wait-serial "picker| chose /Home/Work/busy.txt" 10
+wait-serial "faults: /Home/Work/busy.txt: nothing yet: write yes, read yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
+# When the program ends, the panel goes with it.
+line "Home/mine.app choose open"
+wait-aside "desktop| focus {n:panel} Message" 30
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+key alt-tab
+wait-aside "desktop| focus 2" 10
+key ctrl-c
+# With several processors the prompt can be there first.
+wait-aside "desktop| window {n:panel} closed" 20
+wait-serial "shell? /> " 20
+
+# A program with a window, which nobody knows either. The panel lies in front of it, and has the keyboard as long as it
+# is there: also when the user goes back to the window.
+line "cp samples/peek.app Home/peek.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/peek.app"
+wait-serial "shell? /> " 20
+line "Home/peek.app"
+wait-serial "peek| shows nothing" 30
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+shot s5-chooser-6-peek
+key alt-tab
+wait-idle
+key alt-tab
+wait-idle
+type "Work/neighbour.txt"
+key ret
+wait-serial "picker| chose /Home/Work/neighbour.txt" 10
+wait-serial "[ INFO ] Given to Peek (program {n}): /Home/Work/neighbour.txt (it was chosen for the program)" 20
+wait-serial "peek| shows /Home/Work/neighbour.txt as text: 1 lines" 20
+wait-idle
+shot s5-chooser-7-shown
+# Another one, and the user thinks better of it.
+key ctrl-o
+wait-serial "picker| Open in /Home/Work: " 30
+wait-idle
+key esc
+wait-serial "picker| chose nothing" 10
+wait-idle
+# The next file of the folder nobody has pointed at.
+key left
+wait-serial "guard| permission: Peek (files-read)\n" 60
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Refused Peek (program {n}): " 20
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+host-file "/Home/Work/a.txt" "one\n"
+host-file "/Home/Work/letter.txt" "faults"
+host-file "/Home/Work/busy.txt" "faults"
+host-missing "/Home/Work/sub/busy.txt"
+reject-serial "(WRONG)"
+reject-serial "I WAS TOLD"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

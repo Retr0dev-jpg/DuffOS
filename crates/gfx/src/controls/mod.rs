@@ -242,10 +242,15 @@ fn beside_words(painter: &mut Painter<'_, '_>, area: Rect, right: i32, words: &s
 const DIM: u8 = 56;
 const DIM_DARK: u8 = 120;
 
+/// Makes everything in `area` darker: something in front of it is to be answered first.
+pub fn dim(painter: &mut Painter<'_, '_>, area: Rect) {
+    painter.tint(area, theme::SHADE, if theme::is_dark() { DIM_DARK } else { DIM });
+}
+
 /// Draws a panel that stands in front of everything in `area`, which gets
 /// darker around it: what it asks is to be answered first.
 pub fn panel_over(painter: &mut Painter<'_, '_>, area: Rect, panel: Rect) {
-    painter.tint(area, theme::SHADE, if theme::is_dark() { DIM_DARK } else { DIM });
+    dim(painter, area);
     painter.shadow(panel, theme::RADIUS_PANEL, theme::SHADOW_FOCUSED);
     painter.panel(panel, theme::RADIUS_PANEL, theme::SURFACE, theme::BORDER);
 }

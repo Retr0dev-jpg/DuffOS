@@ -1,0 +1,236 @@
+//! What has been said about all the programs together: what the Installer writes down when a program
+//! is installed, and what the user looks through and changes in Settings.
+//!
+//! The records themselves are in [`crate::identity`]. Here they are read the other way round: not what the
+//! registry says about one program, but which programs it says something about.
+
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use crate::asks::{Answered, Asks, Word};
+use crate::identity::{ASKS, FILES, FROM, MAKERS, MAY, MOST_PATH_BYTES, NAME, PERMISSIONS, Whose, kept, values_at};
+
+/// A program about which something was said.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Record {
+    /// Where its record lies, in the branch of the user as in that of the computer
+    /// ([`crate::identity::Identity::place`]).
+    pub place: String,
+    /// What it calls itself.
+    pub name: String,
+    /// Where its file was. Nothing for one that is known by who has signed it.
+    pub from: Option<String>,
+    /// What the user has said, for himself.
+    pub own: Option<Answered>,
+    /// What an administrator has said, for everybody.
+    pub common: Option<Answered>,
+}
+
+/// How a program stands to one permission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stand {
+    /// Nobody has said anything about it. The user is asked when the program needs it.
+    Open,
+    Yes,
+    /// The user has said no.
+    No,
+    /// An administrator has said no, for everybody. The user cannot say anything else.
+    NoForAll,
+}
+
+/// How a program stands to a permission, of which the user has said `own` and an administrator `common`.
+pub fn stand(own: Option<Answered>, common: Option<Answered>, word: Word) -> Stand {
+    let refuses = |answered: Option<Answered>| answered.is_some_and(|answered| answered.refuses(word));
+    // One that nobody was asked about as a whole is still to be asked about, whatever was said about a part of it.
+    if !own.into_iter().chain(common).any(|answered| answered.about.has(word)) {
+        Stand::Open
+    } else if refuses(common) {
+        Stand::NoForAll
+    } else if refuses(own) {
+        Stand::No
+    } else {
+        Stand::Yes
+    }
+}
+
+impl Record {
+    pub fn stand(&self, word: Word) -> Stand {
+        stand(self.own, self.common, word)
+    }
+
+    /// What one of the two has said.
+    pub fn said_by(&self, whose: Whose) -> Option<Answered> {
+        match whose {
+            Whose::User => self.own,
+            Whose::Computer => self.common,
+        }
+    }
+}
+
+/// The key that the records of all programs lie below.
+pub fn all_of(whose: Whose) -> String {
+    format!("{}/{PERMISSIONS}", whose.branch())
+}
+
+/// The place that a key belongs to, and the name of the value there. `None` for a key that is
+/// none of a record.
+fn place_of(key: &str) -> Option<(Whose, &str, &str)> {
+    let (branch, rest) = key.split_once('/')?;
+    let whose = [Whose::User, Whose::Computer].into_iter().find(|whose| whose.branch().eq_ignore_ascii_case(branch))?;
+    let (place, what) = rest.rsplit_once('/')?;
+    let mut names = place.split('/');
+    let is_permission = names.next()?.eq_ignore_ascii_case(PERMISSIONS);
+    let kind = names.next()?;
+    let names_more = match names.count() {
+        1 => FILES,
+        2 => MAKERS,
+        _ => return None,
+    };
+    (is_permission && kind.eq_ignore_ascii_case(names_more)).then_some((whose, place, what))
+}
+
+/// The programs about which something was said, by their names. `held` has the keys and the texts that the
+/// registry has below [`all_of`] the user and the computer.
+pub fn records(held: &[(String, String)]) -> Vec<Record> {
+    let mut places: Vec<&str> = Vec::new();
+    for (_, place, _) in held.iter().filter_map(|(key, _)| place_of(key)) {
+        if !places.iter().any(|known| known.eq_ignore_ascii_case(place)) {
+            places.push(place);
+        }
+    }
+    let text = |whose: Whose, place: &str, what: &str| {
+        let is_it = |key: &str| {
+            place_of(key).is_some_and(|(other, at, value)| {
+                other == whose && at.eq_ignore_ascii_case(place) && value.eq_ignore_ascii_case(what)
+            })
+        };
+        held.iter().find(|(key, _)| is_it(key)).map(|(_, text)| text.as_str())
+    };
+    let either = |place: &str, what: &str| {
+        text(Whose::User, place, what).or_else(|| text(Whose::Computer, place, what)).map(String::from)
+    };
+    let said = |whose: Whose, place: &str| {
+        let may = Asks::read(text(whose, place, MAY)?);
+        let about = text(whose, place, ASKS).map_or(Asks::ALL, Asks::read);
+        Some(Answered { about, may })
+    };
+    let mut records: Vec<Record> = places
+        .into_iter()
+        .map(|place| Record {
+            place: String::from(place),
+            // One without a name is called like what is known of it.
+            name: either(place, NAME)
+                .or_else(|| either(place, FROM))
+                .unwrap_or_else(|| String::from(place.rsplit('/').next().unwrap_or(place))),
+            from: either(place, FROM),
+            own: said(Whose::User, place),
+            common: said(Whose::Computer, place),
+        })
+        .filter(|record| record.own.is_some() || record.common.is_some())
+        .collect();
+    records.sort_by_key(|record| (record.name.to_lowercase(), record.place.clone()));
+    records
+}
+
+/// What is to be written when the user, or an administrator, says something else about one permission of a
+/// program: the keys and the texts, in this order. Nothing holds that nobody has said, however far
+/// the writing comes: the program has one permission less then, and never one more.
+pub fn change(whose: Whose, record: &Record, word: Word, on: bool) -> Vec<(String, String)> {
+    let before = record.said_by(whose).unwrap_or_default();
+    let after = before.with(word, on);
+    let mut values = values_at(whose, &record.place, after, &record.name, record.from.as_deref());
+    if !before.may.beyond(after.may).is_empty() {
+        // Less than before: that comes first.
+        values.rotate_right(1);
+    }
+    values
+}
+
+/// The keys of a record, for whoever takes back all that it says. With the first one gone nothing is
+/// said any more.
+pub fn keys_of(whose: Whose, place: &str) -> [String; 4] {
+    [MAY, ASKS, NAME, FROM].map(|what| format!("{}/{place}/{what}", whose.branch()))
+}
+
+/// What the user agrees to when he installs a program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Agreed {
+    /// What the program asks for that the version before has not asked for. For one that is new on the
+    /// computer it is all.
+    pub new: Asks,
+    /// What was said for everybody before, and now with that.
+    pub answered: Answered,
+}
+
+impl Agreed {
+    /// `asks` is what the program asks for. `before` is what the version that it replaces has asked for, if it replaces
+    /// one, and what an administrator has said about that.
+    ///
+    /// Who has said no once is not overruled by the next version: that is about what is new.
+    pub fn to(asks: Asks, before: Option<(Asks, Option<Answered>)>) -> Self {
+        let Some((had, said)) = before else {
+            return Self { new: asks, answered: Answered { about: asks, may: asks } };
+        };
+        let said = said.unwrap_or_default();
+        let new = asks.beyond(had.with(said.about));
+        Self { new, answered: said.then(Answered { about: new, may: new }) }
+    }
+
+    /// Whether there is anything to be written down.
+    pub fn is_something(&self) -> bool {
+        !self.answered.about.is_empty()
+    }
+
+    /// The keys and the texts for the program at this place, in the order in which they are written.
+    pub fn values(&self, place: &str, name: &str, file: Option<&str>) -> Vec<(String, String)> {
+        values_at(Whose::Computer, place, self.answered, name, file)
+    }
+}
+
+/// The records about what was in one of these `files` until now, unless that is the program at `place`: another one
+/// has been installed over it, and the one before is gone.
+fn before<'a>(files: &[&str], place: &str, held: &'a [(String, String)]) -> impl Iterator<Item = Record> + use<'a> {
+    let files: Vec<String> = files.iter().map(|file| kept(file, MOST_PATH_BYTES)).collect();
+    let place = String::from(place);
+    let was_there = move |record: &Record| {
+        let is_it = |from: &str| files.iter().any(|file| file.eq_ignore_ascii_case(from));
+        !record.place.eq_ignore_ascii_case(&place) && record.from.as_deref().is_some_and(is_it)
+    };
+    records(held).into_iter().filter(was_there)
+}
+
+/// The keys of what was said for everybody about the program that was in one of these `files` until now, unless
+/// that is the one at `place`.
+pub fn gone_with(files: &[&str], place: &str, held: &[(String, String)]) -> Vec<String> {
+    let gone = before(files, place, held).filter(|record| record.common.is_some());
+    gone.flat_map(|record| keys_of(Whose::Computer, &record.place)).collect()
+}
+
+/// What is to be done so that a program goes on with what was said about the one before it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TakenOver {
+    /// The keys and the texts to be written, in this order.
+    pub values: Vec<(String, String)>,
+    /// The keys that go then.
+    pub gone: Vec<String>,
+}
+
+/// What the user has said for himself about the program that was in one of these `files` until now, for the one
+/// at `place` that was installed over it. So what he has refused stays refused, as it does with a program that
+/// is known by who has signed it. `file` is where the new one is, if that is what it is known by.
+///
+/// `None` if he has said nothing, or has said something about the new one already.
+pub fn taken_over(files: &[&str], place: &str, file: Option<&str>, held: &[(String, String)]) -> Option<TakenOver> {
+    let is_new = |record: &Record| record.own.is_some() && record.place.eq_ignore_ascii_case(place);
+    if records(held).iter().any(is_new) {
+        return None;
+    }
+    let before: Vec<Record> = before(files, place, held).filter(|record| record.own.is_some()).collect();
+    let said = before.iter().filter_map(|record| record.own).reduce(Answered::and)?;
+    let values = values_at(Whose::User, place, said, &before.first()?.name, file);
+    Some(TakenOver { values, gone: before.iter().flat_map(|record| keys_of(Whose::User, &record.place)).collect() })
+}
+
+#[cfg(test)]
+mod tests;

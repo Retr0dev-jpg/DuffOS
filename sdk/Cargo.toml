@@ -16,6 +16,8 @@ gui = ["dep:duffos-gfx", "dep:duffos-fs", "dep:duffos-text", "dep:duffos-boot", 
 float = ["dep:libm"]
 # For a program that fetches something from the web, encrypted or not.
 web = ["dep:duffos-fetch", "dep:duffos-tls"]
+# For a program that shows or changes what other programs may do.
+permissions = ["gui", "dep:duffos-permits"]
 # For a program that installs others: checking who has signed a package.
 signatures = ["duffos-pack/signatures"]
 # For a program that fetches programs and versions of the system from the network: the
@@ -29,6 +31,8 @@ duffos-audio = { path = "../crates/audio" }
 duffos-gfx = { path = "../crates/gfx", optional = true }
 duffos-fs = { path = "../crates/fs", optional = true }
 duffos-text = { path = "../crates/text", optional = true }
+# What a program can ask for, and how it is kept what was said about that.
+duffos-permits = { path = "../crates/permits", optional = true }
 # What the firmware has in its list of systems.
 duffos-boot = { path = "../crates/boot", optional = true }
 # Pages for paper, and the languages that printers read.

@@ -71,6 +71,11 @@ pub fn describe(error: Error) -> String {
 }
 
 impl Child {
+    /// The program with this number, which the system has started for this one.
+    pub(crate) fn numbered(id: u32) -> Self {
+        Self { id }
+    }
+
     /// The number of the program.
     pub fn id(&self) -> u32 {
         self.id

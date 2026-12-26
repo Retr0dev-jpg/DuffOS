@@ -19,6 +19,7 @@ use duffos_kcore::threads::{MOST_THREADS, Threads};
 
 use super::fault::{Fault, InFile};
 use super::library::{self, Library, LibraryName};
+use super::picking::Picking;
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
 use super::{current_thread, ending, level, reap};
@@ -283,6 +284,8 @@ pub struct Process {
     /// The number of the administrator who has allowed it to change what is not the user's
     /// alone, plus one; zero as long as nobody has. It holds until the program ends.
     pub(super) allowed_by: AtomicU32,
+    /// It shows the panel in which the user chooses a file for this other program.
+    pub(super) picks_for: Option<Picking>,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
     /// It draws the background of the screen.

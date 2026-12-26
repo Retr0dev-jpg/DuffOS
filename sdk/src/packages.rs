@@ -36,6 +36,7 @@ pub use duffos_pack::sign::{Key, fingerprint};
 pub use duffos_pack::{Description, ENDING, Head, Maker, PackError, Sha256, compare_versions, has_signature};
 
 use crate::appearance::look;
+use crate::programs::{self, About, AboutError};
 use crate::registry::{self, Value};
 use crate::system::{self, Activity};
 use crate::{env, fs, lang, time};
@@ -246,6 +247,12 @@ pub fn about_program(path: &str, head: &Head) -> String {
         Catalogue::new(duffos_lang::parse(text).0).get(about).map(String::from)
     };
     translated().unwrap_or_else(|| about.clone())
+}
+
+/// What the program says about itself that is in the package at `path`: `head` is what was read of that.
+pub fn program_in(path: &str, head: &Head) -> Result<About, AboutError> {
+    let file = head.program();
+    programs::about_within(path, file.offset, file.size)
 }
 
 /// Installs the package in the file at `path`, which [`check_file`] found

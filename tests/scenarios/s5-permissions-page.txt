@@ -1,0 +1,158 @@
+# Phase 7, step 5.11: the page "Permissions" of Settings. It lists the programs that something was said about, each
+# with a switch for every permission that it asks for, and the other way round every permission with the
+# programs that ask for it. What is switched off a program has no more at the next thing it does, while it runs. What
+# is forgotten the user is asked again.
+option features test-mirror,start-windows
+option signed-package /samples/peek.app test-maker /Home/peek.duff
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "cp samples/faults.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+
+# Nothing was said about anything yet.
+line "/System/Apps/settings.app permissions"
+wait-serial "settings| Permissions: programs: ; marked nothing, keyboard on Pages" 30
+wait-idle
+shot s5-permissions-page-1-nothing
+key alt-f4
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+
+# One that was installed, and one that the user is asked about: he says yes.
+line "/System/Apps/installer.app /Home/peek.duff"
+wait-serial "installer| the program asks for: files-read; new are: files-read" 60
+wait-idle
+key ret
+wait-serial "is installed." 60
+wait-idle
+key ret
+wait-aside "desktop| focus 2" 10
+wait-serial "shell? /> " 20
+line "Home/mine.app reads-again =/Home/Documents/Welcome.txt"
+wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "faults: I may read /Home/Documents/Welcome.txt" 30
+
+# The page, from the Menu, while that one runs.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Settings" 10
+wait-aside "desktop| focus {n:settings} Settings" 30
+wait-serial "settings| Display:" 30
+key end
+wait-serial "settings| Users" 10
+key up
+wait-serial "settings| Permissions: programs: Peek (files-read), Faults (files, network, network-listen, programs); marked Peek, keyboard on Pages" 20
+wait-idle
+shot s5-permissions-page-2-programs
+key tab
+key down
+wait-serial "marked Faults, keyboard on List" 10
+key ret
+wait-serial "settings| Permissions: Faults: files yes, network yes, network-listen yes, programs yes; marked files, keyboard on List" 10
+wait-idle
+shot s5-permissions-page-3-switches
+# All its files: gone at once, and there again.
+key spc
+wait-aside "[ INFO ] Refused Faults: read and change all your files (in Settings)" 10
+wait-aside "faults: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+wait-aside "settings| Permissions: Faults: files no, network yes, network-listen yes, programs yes; marked files, keyboard on List" 10
+key ret
+wait-aside "[ INFO ] Allowed Faults: read and change all your files (in Settings)" 10
+wait-aside "faults: I may read /Home/Documents/Welcome.txt" 20
+key down
+key down
+key spc
+wait-serial "settings| Permissions: Faults: files yes, network yes, network-listen no, programs yes; marked network-listen, keyboard on List" 10
+key backspace
+wait-serial "settings| Permissions: programs: Peek (files-read), Faults (files, network, network-listen, programs); marked Faults, keyboard on List" 10
+
+# The other way round.
+key tab
+wait-serial "keyboard on OtherSide" 10
+key ret
+wait-serial "settings| Permissions: all of them; marked files, keyboard on OtherSide" 10
+wait-idle
+shot s5-permissions-page-4-permissions
+key tab
+key tab
+wait-serial "marked files, keyboard on List" 10
+key down
+key ret
+wait-serial "settings| Permissions: files-read: Peek yes; marked Peek, keyboard on List" 10
+key left
+wait-serial "settings| Permissions: all of them; marked files-read, keyboard on List" 10
+key home
+key ret
+wait-serial "settings| Permissions: files: Faults yes; marked Faults, keyboard on List" 10
+key esc
+key end
+key ret
+wait-serial "settings| Permissions: microphone: ; marked nothing, keyboard on List" 10
+wait-idle
+shot s5-permissions-page-5-nobody
+key esc
+key tab
+key ret
+wait-serial "settings| Permissions: programs: " 10
+# What was said is forgotten: the program runs, and the user is asked at once.
+key tab
+key tab
+key end
+wait-serial "marked Faults, keyboard on List" 10
+key ret
+wait-serial "settings| Permissions: Faults: " 10
+key tab
+wait-serial "keyboard on Forget" 10
+key ret
+wait-aside "settings| forgot what was said about Faults" 10
+wait-aside "guard| permission: Faults (files, network, network-listen, programs)\n" 20
+sleep 1500
+key esc
+wait-aside "guard| closed" 20
+wait-aside "faults: /Home/Documents/Welcome.txt: not allowed (it has no permission to read this file)" 20
+wait-aside "Faults (files, network, network-listen, programs); marked" 20
+wait-idle
+shot s5-permissions-page-6-forgotten
+
+# The same for the one that was installed. Nobody has an account here, so what was agreed to then is the user's own
+# answer as well: he has taken it back, and forgets that he has. It is not allowed again by that, but asked about.
+key ret
+wait-serial "settings| Permissions: Peek: files-read yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "settings| Permissions: Peek: files-read no; marked files-read, keyboard on List" 10
+key tab
+wait-serial "keyboard on Forget" 10
+key ret
+wait-serial "settings| forgot what was said about Peek" 10
+wait-serial "settings| Permissions: Peek: files-read open; marked files-read" 10
+key alt-f4
+wait-serial "desktop| window {n:settings} closed" 20
+wait-aside "desktop| focus 2" 10
+key ctrl-c
+wait-serial "shell? /> " 20
+line "reg user/permissions | grep /may"
+wait-serial "/may = none" 20
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "nothing is stored at or below this key" 20
+wait-serial "shell? /> " 20
+
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

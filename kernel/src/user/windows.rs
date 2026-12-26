@@ -153,6 +153,15 @@ pub(super) fn frames_for((width, height): (usize, usize)) -> usize {
     (width * height * size_of::<u32>()).div_ceil(PAGE_SIZE as usize)
 }
 
+/// The size of a client area, cut down to what the screen has room for: no window is larger.
+/// `None` without a screen.
+pub(super) fn in_room((width, height): (usize, usize)) -> Option<(usize, usize)> {
+    let screen = framebuffer::info()?;
+    let (most_width, most_height) = desktop::work_area(screen.width, screen.height);
+    let (frame_width, frame_height) = desktop::frame_size(0, 0);
+    Some((width.min(most_width.saturating_sub(frame_width)), height.min(most_height.saturating_sub(frame_height))))
+}
+
 /// Opens a window for a program, as a record in its memory says. Answers the number of
 /// the window.
 pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u64, Error> {
@@ -177,16 +186,10 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
     };
     let title = title_in(process, spec.title, spec.title_len.into())?;
 
-    // No window is larger than what the screen has room for. That is so before there is
-    // memory for it: what a program asks for beyond that would be memory for nothing.
-    let screen = framebuffer::info().ok_or(Error::NoMemory)?;
-    let (most_width, most_height) = desktop::work_area(screen.width, screen.height);
-    let (frame_width, frame_height) = desktop::frame_size(0, 0);
-    let in_room = |(width, height): (usize, usize)| {
-        (width.min(most_width.saturating_sub(frame_width)), height.min(most_height.saturating_sub(frame_height)))
-    };
-    let min_size = in_room(min_size);
-    let size = in_room((width.max(min_size.0), height.max(min_size.1)));
+    // That is so before there is memory for it: what a program asks for beyond that would be
+    // memory for nothing.
+    let min_size = in_room(min_size).ok_or(Error::NoMemory)?;
+    let size = in_room((width.max(min_size.0), height.max(min_size.1))).ok_or(Error::NoMemory)?;
 
     // One thread after the other: each window is some megabytes, and the places are counted.
     let _turn = process.turn_at_long_data()?;
