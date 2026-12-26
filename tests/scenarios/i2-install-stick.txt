@@ -1,7 +1,7 @@
 # DuffOS is installed on sticks that were plugged in while the system runs. The system has
 # opened what is on them by then, and nobody has to see to that first: with the plan the
 # program has the volumes closed that lie where it writes, and the stick stays there.
-# Whoever thinks better of it has lost nothing, and can open them again.
+# Whoever thinks better of it, and goes back or closes the window, finds them open again.
 option media iso
 option target-disk 600 whole/duff:OTHER usb later
 option target-disk 600 fat32:STICK+fat32:DATA usb later
@@ -25,14 +25,21 @@ wait-serial "setup| plan: Everything on this disk is erased: " 20
 wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 10
 wait-idle
 shot i2-install-stick-01-ready
+key backspace
+wait-aside "has given back sectors 0 to 1228799 of disk 1 (0 KiB written)" 10
+wait-serial "[  OK  ] Opened DuffFS volume \"OTHER\" as /Volumes/OTHER (disk 1; " 20
+wait-serial "setup| chosen: the whole disk" 10
+key ret
+wait-serial "[  OK  ] Closed /Volumes/OTHER (volume marked clean)" 20
+wait-serial "setup| after: " 20
 key esc
 wait-serial "setup| closed" 10
 wait-aside "has given back sectors 0 to 1228799 of disk 1 (0 KiB written)" 10
+wait-aside "[  OK  ] Opened DuffFS volume \"OTHER\" as /Volumes/OTHER (disk 1; " 20
 wait-serial "desktop| focus {n} Command Prompt" 10
 reject-serial "plan: refused"
 reject-serial "can be taken out"
-line "disks -o OTHER; cat /Volumes/OTHER/hello.txt; eject OTHER"
-wait-serial "shell| OTHER is open: /Volumes/OTHER" 20
+line "cat /Volumes/OTHER/hello.txt; eject OTHER"
 wait-serial "shell| Hello from OTHER." 20
 wait-serial "shell| OTHER can be taken out now." 20
 wait-serial "shell? /> " 20
