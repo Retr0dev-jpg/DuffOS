@@ -3,7 +3,7 @@
 # now and goes on with the disks that are left. Whoever closes the window meanwhile is asked.
 option features test-mirror,start-windows
 option target-disk 200 fat32:STICK usb later
-option target-disk 48 fat32:SOURCE
+option target-disk 40 fat32:SOURCE
 wait-serial "shell? /> " 180
 line "/System/Apps/disks.app"
 wait-serial "disks| disks: QEMU " 60
@@ -64,7 +64,7 @@ wait-serial "picker| Save as in /Home/Documents: " 10
 key ctrl-a
 type "/Home/Documents/source.img"
 key ret
-wait-serial "[  OK  ] Made an image of disk 1 (48.0 MB)" 120
+wait-serial "[  OK  ] Made an image of disk 1 (40.0 MB)" 120
 wait-serial "disks| says: The image of the disk is made." 10
 key shift-tab
 key shift-tab
@@ -81,7 +81,7 @@ wait-serial "picker| Open in /Home/Documents: " 10
 key ctrl-a
 type "/Home/Documents/source.img"
 key ret
-wait-serial "dialog| Write this image?: Write source.img (48.0 MB) to " 10
+wait-serial "dialog| Write this image?: Write source.img (40.0 MB) to " 10
 type "erase"
 key ret
 wait-serial "disks| step: Writing the image" 30
