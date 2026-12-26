@@ -16,7 +16,8 @@ What is backed up
   Your settings and the list of the programs you have installed are always
   with them. The bin, the caches of programs and the system itself never
   are: DuffOS brings its own files along when it is installed. Passwords
-  and keys are not in a backup either.
+  and keys are not in a backup either, nor what you have allowed programs
+  that are not of the system: they ask again.
 
 When
 
@@ -41,6 +42,10 @@ Restoring
   and with the settings if you want them too. A file that is there with
   other contents is never replaced without a question. What is put back
   has the time of now as that of its last change.
+
+  Where the files of DuffOS have rights (see explorer.txt), those are in
+  the backup too, also on a disk with FAT32, and a file gets them back. It
+  belongs to the user whose folder it is put into, whoever does it.
 
   Below its folders a backup has "Settings", which can be put back alone,
   and "Installed programs", which shows what was there.

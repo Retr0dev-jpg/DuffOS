@@ -15,7 +15,7 @@ use alloc::vec::Vec;
 
 use duffos_pack::install::INSTALLED;
 use duffos_registry::system::LAST_USER;
-use duffos_registry::{Line, Value, key, programs, split_line};
+use duffos_registry::{Line, Value, clock, first_start, key, programs, split_line};
 
 /// The names of the two in a backup.
 pub const SETTINGS: &str = "settings.txt";
@@ -31,10 +31,18 @@ const SECRET_WORDS: [&str; 13] = [
 
 /// Where the values are that say what backups there are, and that are about this computer as it is
 /// now: put back, they would say something that is not so.
-const OF_THE_MOMENT: [&str; 7] = [
+///
+/// What the user has allowed the programs is among them. A backup is on a disk that others can write
+/// to, and nobody should be able to allow a program something there. The programs ask again.
+const OF_THE_MOMENT: [&str; 12] = [
     INSTALLED,
     programs::BRANCH,
     LAST_USER,
+    first_start::KEY,
+    clock::HARDWARE,
+    clock::AHEAD,
+    "system/permissions",
+    "user/permissions",
     "system/backup/last",
     "system/backup/told",
     "user/backup/last",
@@ -157,7 +165,7 @@ mod tests {
         ] {
             assert!(!is_kept(secret), "{secret}");
         }
-        for of_the_moment in ["system/programs/peek", "system/installed/peek/version", LAST_USER, "user/backup/last", "system/Backup/Last"] {
+        for of_the_moment in ["system/programs/peek", "system/installed/peek/version", LAST_USER, "user/backup/last", "system/Backup/Last", first_start::KEY, clock::AHEAD, "user/Permissions/files/1/may"] {
             assert!(!is_kept(of_the_moment), "{of_the_moment}");
         }
     }
