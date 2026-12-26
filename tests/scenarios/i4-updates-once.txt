@@ -1,9 +1,7 @@
 # The version before is started for once, from the choices of the boot manager, and the window
 # is opened there. It says which version the next start comes to, and has no way back to the
 # one that runs. "Keep this version" makes that one the one that is used, and the next start
-# is one of it. The volume is FAT32: no version before 0.7.0 is known to read DuffFS, so there
-# is none before there yet.
-option file-system fat32
+# is one of it.
 option media target
 option target-disk 600 setup
 option boot-files update test-mirror,start-windows

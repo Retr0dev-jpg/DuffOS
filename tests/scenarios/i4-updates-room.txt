@@ -1,8 +1,8 @@
 # An EFI partition that is nearly full, because it belongs to another system as well: the new
 # kernel only fits if that of the version before goes. The question says what that costs, and
 # the keyboard is on "Cancel" then. Whoever says yes gets the new version, which starts and
-# proves itself, and the one it came from is there to go back to. The volume is FAT32: no
-# version before 0.7.0 is known to read DuffFS, so there is none to give up there yet.
+# proves itself, and the one it came from is there to go back to. The volume is FAT32: the
+# version before is 0.5.0, which does not read DuffFS, so nobody could go back to it there.
 option file-system fat32
 option media target
 option target-disk 600 setup

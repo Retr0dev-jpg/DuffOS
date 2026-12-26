@@ -109,7 +109,6 @@ wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
 wait-serial "icons| /Home/Desktop: 7 icons" 30
 wait-idle
 
-# There is no version to go back to on DuffFS, see i4-updates.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up
@@ -118,32 +117,31 @@ key up
 key up
 key up
 key ret
-on-duff wait-serial "update| versions: runs {n:new}, before none, next none" 30
-on-fat32 wait-serial "update| versions: runs {n:new}, before {n:old}, next none" 30
-on-fat32 wait-serial "update| shows the versions [Go back... | From a file...], keyboard on From a file..." 10
-on-fat32 wait-idle
-on-fat32 shot s5-admin-updates-04-before
-on-fat32 key tab
-on-fat32 wait-serial "keyboard on Go back..." 10
-on-fat32 key ret
-on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
-on-fat32 sleep 1500
-on-fat32 key esc
-on-fat32 wait-serial "update| not as administrator: " 20
-on-fat32 wait-serial "desktop| focus {n} Programs and Updates" 20
-on-fat32 wait-idle
-on-fat32 key ret
-on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
-on-fat32 sleep 1500
-on-fat32 line "Quark-7-Zebra"
-on-fat32 wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Go back to DuffOS {n:old})" 30
-on-fat32 wait-serial "dialog| Go back to DuffOS {n:old}?: From the next start on DuffOS {n:old} is used, with the programs that came with it. " 20
-on-fat32 wait-idle
-on-fat32 key ret
-on-fat32 wait-serial "[  OK  ] DuffOS {n:old} is used again from the next start on; {n:new} stays for going back" 20
-on-fat32 wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:old}" 20
-on-fat32 wait-idle
-on-fat32 shot s5-admin-updates-05-goes-back
+wait-serial "update| versions: runs {n:new}, before {n:old}, next none" 30
+wait-serial "update| shows the versions [Go back... | From a file...], keyboard on From a file..." 10
+wait-idle
+shot s5-admin-updates-04-before
+key tab
+wait-serial "keyboard on Go back..." 10
+key ret
+wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
+sleep 1500
+key esc
+wait-serial "update| not as administrator: " 20
+wait-serial "desktop| focus {n} Programs and Updates" 20
+wait-idle
+key ret
+wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Go back to DuffOS {n:old})" 30
+wait-serial "dialog| Go back to DuffOS {n:old}?: From the next start on DuffOS {n:old} is used, with the programs that came with it. " 20
+wait-idle
+key ret
+wait-serial "[  OK  ] DuffOS {n:old} is used again from the next start on; {n:new} stays for going back" 20
+wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:old}" 20
+wait-idle
+shot s5-admin-updates-05-goes-back
 key alt-f4
 wait-serial "desktop| focus desktop" 20
 

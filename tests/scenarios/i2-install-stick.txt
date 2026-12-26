@@ -55,6 +55,7 @@ wait-serial "[  OK  ] Closed /Volumes/DATA (volume marked clean)" 20
 wait-serial "setup| after: " 20
 key tab
 key tab
+key tab
 key spc
 wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
 key tab

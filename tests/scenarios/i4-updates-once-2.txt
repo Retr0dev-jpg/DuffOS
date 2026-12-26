@@ -1,7 +1,6 @@
 # The kernel of the version that is used is gone, and the computer has started the one before
 # by itself. The window does not offer to go back to the version that runs; "Keep this
 # version" ends the questions at the start.
-option file-system fat32
 option media target
 option target-disk 600 setup
 option keep-image

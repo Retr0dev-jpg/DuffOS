@@ -1,7 +1,9 @@
 # The kernel asks for memory and is told that there is none, again and again, while the system is
 # used as always: something large is refused, something small is met from what is kept for
 # that, and when this is used up, whoever wants it waits until the memory keeper has filled
-# it. Whatever happens on the way, nothing ends in a panic.
+# it. Whatever happens on the way, nothing ends in a panic. The volume is FAT32 here, and DuffFS in
+# k-memory-refused-duff.
+option file-system fat32
 option features test-mirror,crash-test,start-windows
 wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started memory keeper (" 20

@@ -13,8 +13,7 @@ wait-serial "Started programs and updates (window 3)" 20
 wait-log "update| versions: runs {n:new}, before " 20
 shot i4-updates-trial-1
 wait-log "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 60
-on-fat32 wait-log "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
-on-duff wait-log "update| versions: runs {n:new}, before none, next {n:new}" 20
+wait-log "update| versions: runs {n:new}, before {n:old}, next {n:new}" 20
 sleep 3000
 wait-idle
 shot i4-updates-trial-2
