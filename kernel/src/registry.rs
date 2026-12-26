@@ -672,12 +672,18 @@ pub fn put_back() -> Result<Vec<String>, FsError> {
             if own != FOLDER {
                 olds.extend(old.take());
             }
-            let mut branches = Vec::from([key::TYPES, key::USER].map(String::from));
-            for entry in fs::list(&format!("{own}/{}", key::APPS)).unwrap_or_default() {
-                let branch = key::branch_of_file(&format!("{}/{}", key::APPS, entry.name));
-                branches.extend(branch.filter(|_| !entry.is_dir));
+            for branch in [key::TYPES, key::USER] {
+                put_branch_back(own, branch, &mut old)?;
             }
-            branches.iter().try_for_each(|branch| put_branch_back(own, branch, &mut old))
+            let entries = match fs::list(&format!("{own}/{}", key::APPS)) {
+                Err(FsError::NotFound | FsError::NotAFolder) => Vec::new(),
+                // What a disk does not say is not that there is nothing.
+                entries => entries?,
+            };
+            let files = entries.iter().filter(|entry| !entry.is_dir);
+            files
+                .filter_map(|entry| key::branch_of_file(&format!("{}/{}", key::APPS, entry.name)))
+                .try_for_each(|branch| put_branch_back(own, &branch, &mut old))
         });
         olds.extend(old);
         result
@@ -722,7 +728,13 @@ fn put_branch_back(folder: &str, branch: &str, old: &mut Option<String>) -> Resu
             users::changed(put.and_then(|()| fs::sync(&path)), format_args!("put {unfinished} in its place"))?;
         }
     }
-    REGISTRY.lock().load_branch(branch, kept.as_deref().unwrap_or_default());
+    {
+        // Not `kept`: a program can have been installed while the disk was written. Whoever
+        // has written that to the registry waits for its file, and stores the branch then.
+        let mut registry = REGISTRY.lock();
+        let kept = reset::kept_of(&registry, branch);
+        registry.load_branch(branch, kept.as_deref().unwrap_or_default());
+    }
     UNSAVED.lock().retain(|other| other != branch);
     Ok(())
 }
