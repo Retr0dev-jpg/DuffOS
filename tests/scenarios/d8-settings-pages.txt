@@ -20,8 +20,8 @@ wait-log "Started desktop (1280x800, 2 windows)" 20
 # would keep it waiting.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 330: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings" 10
-mouse-to 90 526
+wait-serial "desktop| menu at 8 302: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings" 10
+mouse-to 90 498
 mouse-click
 wait-serial "Started settings (window 3)" 10
 wait-serial "settings| Display: screen size automatic, now 1280x800" 10

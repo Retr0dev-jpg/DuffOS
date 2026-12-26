@@ -40,8 +40,8 @@ The taskbar
                           Calculator, Player, Camera and the programs
                           that were installed (see programs.txt);
                           Settings, Task Manager, Registry Editor,
-                          Disks, Install DuffOS, Programs and Updates
-                          (see update.txt); Restart, Shut down
+                          Disks, Backup, Install DuffOS, Programs and
+                          Updates (see update.txt); Restart, Shut down
   a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away
@@ -430,8 +430,8 @@ Users
   button does and what the next start does, the programs that are
   installed, the version of the system, the disks as such, the folders
   outside of "Home", the files of the others. Settings, the Installer,
-  "Install DuffOS", Disks, the File Explorer, the Registry Editor and
-  the Command Prompt ("admin", see shell.txt) ask for an administrator
+  "Install DuffOS", Disks, Backup, the File Explorer, the Registry Editor
+  and the Command Prompt ("admin", see shell.txt) ask for an administrator
   there, in a panel of the system that says what it is for. A yes is for
   that one window: it holds until it is closed, and a program that is
   opened from there asks for itself. Only a change to the users is

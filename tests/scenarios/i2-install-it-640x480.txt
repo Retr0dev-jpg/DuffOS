@@ -19,7 +19,7 @@ shot i2-install-it-01-desktop
 # Away from where the Menu comes up: what the pointer is on would be chosen there.
 mouse-to 420 380
 key ctrl-esc
-wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Fotocamera | Impostazioni | Gestione attività | Editor del Registro | Dischi | Installa DuffOS | Programmi e aggiornamenti | Riavvia | Spegni" 10
+wait-serial ": Blocco note | Esplora file | Prompt dei comandi | Calcolatrice | Lettore | Fotocamera | Impostazioni | Gestione attività | Editor del Registro | Dischi | Backup | Installa DuffOS | Programmi e aggiornamenti | Riavvia | Spegni" 10
 wait-idle
 shot i2-install-it-02-menu
 key up

@@ -46,6 +46,7 @@ pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
 pub const DISKS: &str = "disks";
+pub const BACKUP: &str = "backup";
 pub const SETUP: &str = "setup";
 pub const UPDATE: &str = "update";
 pub const INSTALLER: &str = "installer";
@@ -86,7 +87,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 20] = [
+pub const SYSTEM: [OfTheSystem; 21] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -173,6 +174,15 @@ pub const SYSTEM: [OfTheSystem; 20] = [
         file: "/System/Apps/disks.app",
         name: "Disks",
         icon: "#5B7083 block 4 14 56 36 6; #2E8B6A block 10 20 22 13 2; #D98B1F block 34 20 8 13 2; #FFFFFF block 44 20 10 13 2, line 13 42 31 42 4, disc 49 42 3",
+        single: true,
+        tool: true,
+        menu: true,
+    },
+    OfTheSystem {
+        id: BACKUP,
+        file: "/System/Apps/backup.app",
+        name: "Backup",
+        icon: "#2E7D8C block 6 8 52 48 9; #FFFFFF disc 32 32 16; #2E7D8C disc 32 32 12; #FFFFFF line 32 24 32 33 4, line 32 33 39 37 4",
         single: true,
         tool: true,
         menu: true,
@@ -387,6 +397,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -411,7 +422,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists twelve of them.
+        // The Menu lists thirteen of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -421,7 +432,7 @@ mod tests {
             listed,
             [
                 "notepad", "explorer", "prompt", "calc", "player", "camera", "settings", "taskmgr", "regedit",
-                "disks", "setup", "update"
+                "disks", "backup", "setup", "update"
             ]
         );
     }
@@ -448,6 +459,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -490,6 +502,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
@@ -534,6 +547,7 @@ mod tests {
                 "taskmgr",
                 "regedit",
                 "disks",
+                "backup",
                 "setup",
                 "update",
                 "installer",
