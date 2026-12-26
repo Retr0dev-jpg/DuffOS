@@ -3477,9 +3477,10 @@ which backup is damaged. The next one copies anew what is still there on the
 computer.
 
 * **Whoever holds the disk can read the backups.** They are not encrypted, and the
-  window says so. The files are packed with gzip in pieces that are called by the
-  sum of what is in them, and the text files in `snapshots` say which piece belongs
-  to which file, so that they can be put together on any computer, without DuffOS.
+  window says so. The files are packed with gzip in pieces, each called by the sum of
+  what is in it, in the folder `objects`; the text files in `snapshots` say which
+  piece belongs to which file. So they can be put together on any computer, without
+  DuffOS.
 * On a computer with [users](#users) each backs up his own files, and **nobody gets
   at the backups of somebody else through DuffOS**, on a stick with FAT32 neither;
   on another computer they are open to everybody. An administrator can choose *The
@@ -4008,19 +4009,24 @@ kernel/              the kernel: the UEFI application that is the system without
                        (class.rs), hubs, everything one types or points with (hid.rs),
                        disks, also those that come and go while the system runs
                        (storage.rs), headsets and loudspeakers (audio.rs); the devices
-                       nobody has a driver for, and which program has which part of them
-                       (programs.rs); the trial of the streams, which only test builds
-                       have (stream_test.rs)
-  src/gui/             boot console; windows and the small pictures the taskbar shows
-                       of them, what the mouse carries from one window to another, the
-                       font files of the volume
+                       nobody has a driver for, which program has which part of them, what
+                       such a device sends at a steady pace, and which programs have a
+                       camera (programs.rs); the trial of the streams, which only test
+                       builds have (stream_test.rs)
+  src/gui/             boot console, which remembers its letters; windows, with what is
+                       new in the picture that a program hands over, and the small pictures
+                       the taskbar shows of them, what the mouse carries from one window to
+                       another, the font files of the volume; how much is painted and how
+                       long that and the way to the user takes, for test builds (timing.rs)
   src/gui/desktop/     the desktop, a file for each part: where things lie, the windows,
                        the places they take at the edges of the screen, the keys, the
                        mouse, the menus, the notifications and the list of them, the signs
-                       of the taskbar and the panel of the volume (tray.rs, sound.rs),
-                       painting (with the background the program Desktop draws its icons
-                       into), the panel in which the system asks for passwords (guard.rs,
-                       guard/)
+                       of the taskbar, that of the camera among them, and the panel of the
+                       volume (tray.rs, sound.rs), the list of the layers that a picture is
+                       painted from (paint.rs, with the background the program Desktop
+                       draws its icons into) and, in test builds, a look at whether it is
+                       right (paint/check.rs), the panel in which the system asks for
+                       passwords (guard.rs, guard/)
   src/user/            programs: loading a file into an address space of its own, each
                        time at other addresses, with the code of one that runs already
                        (shared.rs) and the libraries it asks for (library.rs), running it
@@ -4047,7 +4053,8 @@ kernel/              the kernel: the UEFI application that is the system without
   src/net/             the network: what it needs from an adapter and which one is used,
                        the interrupt of the adapter, the rings the adapters share, the
                        TCP/IP stack (smoltcp) and the task that runs it, the address (from
-                       DHCP or set by hand), names, the clock, the sockets of the programs
+                       DHCP or set by hand), names, the clock, the change of summer time at
+                       its second (zone.rs), the sockets of the programs
   src/task/            tasks: carries out what the scheduler of `crates/kcore` decides; the
                        processor time of every task
   src/time.rs          the clock that counts up (the tick, and the time-stamp counter for
@@ -4073,6 +4080,8 @@ kernel/              the kernel: the UEFI application that is the system without
   src/apps.rs          the program manager: which programs there are (by what their
                        files say and what the registry names), starts them with
                        their windows and cleans up after them
+  src/first_start.rs   the guide of a system that was just installed: whether it is due, for
+                       whom, and that the icons of the desktop wait for its end
   src/clipboard.rs     the clipboard
   src/firmware.rs      asks the firmware for something while the system runs: its
                        variables, and to turn the computer off when nothing else does
@@ -4112,9 +4121,10 @@ sdk/                 what a program is built against: the place it starts at, it
                      how the battery, the plug and the brightness stand, and how the
                      memory of the computer is used; the volumes, what can be done with
                      them and what a window shows of them, asked by a thread so that no
-                     window waits for a slow disk (volumes.rs); for the programs of the
+                     window waits for a slow disk (volumes.rs); USB devices that nobody has
+                     a driver for (usb.rs); for the programs of the
                      system the disks as such, with the volumes that are in the way closed
-                     and opened again (disk.rs), USB devices, the users, asking for an
+                     and opened again (disk.rs), the users, asking for an
                      administrator (rights.rs), what programs were allowed
                      (permissions.rs), who has signed a package and whom the
                      user trusts (packages.rs), how the system was started and what its
@@ -4135,7 +4145,8 @@ crates/boot/         how the system starts, as far as that needs no hardware: wh
                      a good one (update.rs); the settings a start needs, as a file of one
                      sector (settings.rs, sector.rs); what a system can ask of its next
                      start, and who does it (next.rs); who has signed a program for the
-                     firmware, and whose program it is (signature.rs)
+                     firmware, and whose program it is (signature.rs), and whether Secure
+                     Boot may refuse a new version (doubt.rs)
 crates/bootui/       what is shown before there is a desktop, on the text console of the
                      firmware: the list with the choices of a start, whether F8 is held
                      down, and the words of it in each language; reading and overwriting
@@ -4150,11 +4161,18 @@ crates/gfx/          drawing, for the kernel and the programs alike: canvas, fon
                      (buttons, switches, sliders, scroll bars, text fields); a picture made larger
                      and smaller (resize.rs), and how it lies in a part of a window
                      (view.rs); what a window and its program tell each other, and what of
-                     it waits (inbox.rs)
+                     it waits (inbox.rs); a picture made of layers, of which nothing is
+                     painted that another one covers (scene.rs), what of it has changed
+                     (damage.rs), the pointer on it (pointer.rs), the frame of a window
+                     (frame.rs), letters that are kept once they were drawn (glyphs.rs),
+                     the memory of a screen, which is written to and never read
+                     (screen.rs), and text that moves up without reading it (scroll.rs)
 crates/registry/     the registry: keys, values, the text of a branch, what is each user's
                      own; the programs and the kinds of files the system knows; the
                      settings of the network, the printers, where new versions come from
-                     (updates.rs); what stays when the settings are put back (reset.rs)
+                     (updates.rs), what is known of the clock (clock.rs), what the first
+                     start has still to ask (first_start.rs); what stays when the settings
+                     are put back (reset.rs)
 crates/pack/         packages: the format, its reader and its writer, SHA-256,
                      installing, uninstalling, undoing what was cut off, and that one
                      program at a time does it (install/turn.rs); who has signed
@@ -4197,8 +4215,9 @@ crates/kcore/        hardware-independent logic: ACPI and ATA parsers, the keybo
                      controller of a laptop (ec.rs)
 crates/net/          the network without an adapter and without a stack: addresses and
                      masks, how the network stands and the words for it, dates and zones,
-                     the SNTP packet, taking an address apart, a request of HTTP and its
-                     answer
+                     the places a clock can be set to (places.rs), the rules of summer time
+                     (summer.rs) and what the clock shows by them (clock.rs), the SNTP
+                     packet, taking an address apart, a request of HTTP and its answer
 crates/fetch/        fetching over HTTP: going along to another address, going on with a
                      file that came in part, giving up a server that falls silent; a
                      connection that waits for as long as somebody wants (patient.rs); and
@@ -4242,7 +4261,15 @@ crates/calc/         what a calculator works out: numbers with fifty decimal dig
                      terms as people type them, whole numbers in four bases; what the keys
                      of the Calculator do to a term (pad.rs); the command `calc`
 crates/picture/      pictures in files: PNG, JPEG, BMP, and GIF with those that move; for
-                     the program Pictures
+                     the program Pictures. It also writes PNG files (write.rs), for Camera
+crates/uvc/          cameras on the USB (UVC): what one says about itself (describe.rs), how
+                     one agrees with it on a picture (agree.rs), putting the picture together
+                     from what arrives and noticing what is missing (assemble.rs), and its
+                     colours (draw.rs); for the program Camera
+crates/backup/       copies of files as they were at different times: each is complete,
+                     and what did not change is stored once; which are kept (keep.rs), what
+                     is chosen and when one is due (choice.rs), and the settings that go
+                     along (extras.rs); for the program Backup
 crates/text/         editing text: the document behind Notepad and every text field
                      (caret, selection, undo and redo, finding)
 crates/hid/          what keyboards, mice, tablets, touch screens and touchpads say about
@@ -4295,8 +4322,9 @@ crates/crypt/        a disk that lies encrypted on another one (AES-256-XTS); sw
 crates/setup/        installing DuffOS onto a disk, beside another system or alone: what
                      is on the disk, what can be done with it (ways.rs), what would be
                      done, in words and as a picture (plan.rs, words.rs, picture.rs),
-                     doing exactly that, and repairing; how much room there is for swap
-                     (swap.rs); which disks nothing is written to (refused.rs); putting the
+                     doing exactly that, and repairing; whose files and settings go along,
+                     and what the first start is to ask for that (people.rs); how much room
+                     there is for swap (swap.rs); which disks nothing is written to (refused.rs); putting the
                      start of the system that runs in order (mend.rs); for the programs
                      Install DuffOS, Recovery and Disks, and the build tool makes disks for
                      the scenarios with it
@@ -4307,13 +4335,10 @@ crates/catalogue/    the list of the programs and of the newest DuffOS that can 
                      reading it, whether it is signed, what is newer than what is there,
                      what a program needs besides; for the SDK, and the build tool makes one
                      with it
-(These two are written ahead for phases to come; nothing in the running system
-uses them yet.)
+(This one is written ahead; nothing in the running system uses it yet.)
 crates/bluetooth/    Bluetooth of the classic kind for keyboards and mice: what an adapter
                      is told, what it says, looking for devices, pairing, and the reports,
                      which `crates/hid` reads
-crates/backup/       copies of files as they were at different times: each is complete,
-                     and what did not change is stored once
 xtask/               build tool: the programs, the kernel, the boot manager, disk image,
                      ISO image, QEMU, VMware files, release files, the font files of the
                      volume, work with a volume in a file (`volume.rs`), the texts that
@@ -4357,22 +4382,22 @@ docs/                the pictures in this file, the format of DuffFS, and how a 
                      set up for Secure Boot with a key of one's own
 ```
 
-The thirty-seven crates under `crates/` and the SDK contain everything that can
+The thirty-eight crates under `crates/` and the SDK contain everything that can
 be written without touching hardware. They are `no_std` libraries that also
 build for the host, which is where their unit tests run. The kernel supplies
 what is left: the hardware, and the glue between it and those crates.
 (`crates/bootui` alone asks the firmware for keys and files, in two of its
-files.) Two of them wait: they are tested like the others, but neither the
-kernel nor a program depends on them so far, so nobody who uses the system
-meets anything of them.
+files.) One of them waits, `crates/bluetooth`: it is tested like the others, but
+neither the kernel nor a program depends on it so far, so nobody who uses the
+system meets anything of it.
 
 ### The programs
 
 No program is part of the kernel. Notepad, the File Explorer, the Command
-Prompt, the Calculator, Player, Settings, the Task Manager, the Registry
-Editor, Disks, Install DuffOS, Programs and Updates, Archive, Pictures, the PDF
-Viewer, the Installer, the
-Desktop, Message, Print, Recovery and curl are files in `/System/Apps` on the
+Prompt, the Calculator, Player, Camera, Settings, the Task Manager, the Registry
+Editor, Disks, Backup, Install DuffOS, Programs and Updates, Archive, Pictures,
+the PDF Viewer, the Installer, the Desktop, Message, Print, Recovery, Welcome and
+curl are files in `/System/Apps` on the
 volume, and their sources are not in this repository: they are a Cargo
 workspace of their own, the repository
 [DuffOS-Apps](https://github.com/Retr0dev-jpg/DuffOS-Apps), which is expected
@@ -4395,8 +4420,8 @@ the reader of the executable format (`crates/exe`), the drawing code
 and the SDK (`sdk/`), which is the programs' half of every system call and
 changes together with the kernel's half. `crates/shell`, `crates/calc`,
 `crates/archive`, `crates/picture`, `crates/media`, `crates/player`,
-`crates/print`, `crates/fetch`, `crates/tls`, `crates/setup`, `crates/disks` and
-`crates/catalogue` are used by the
+`crates/print`, `crates/fetch`, `crates/tls`, `crates/setup`, `crates/disks`,
+`crates/uvc`, `crates/backup` and `crates/catalogue` are used by the
 programs and their library alone; the kernel does not depend on them, and
 `crates/explorer` and `crates/text` it has only by way of the desktop and
 drawing crates. What draws the pages of a PDF document is in the folder of the
@@ -4404,7 +4429,7 @@ programs (`pdf/`).
 
 Every command of the build tool that makes an image builds the programs first,
 reads each file with the checks the loader of the kernel makes, and puts it
-where the file `programs.txt` of `DuffOS Apps` says: the twenty of the
+where the file `programs.txt` of `DuffOS Apps` says: the twenty-three of the
 system in `/System/Apps`, seven samples in `/samples` (`hello.app`, `peek.app`,
 `faults.app`, `threads.app`, `knock.app`, `beep.app`, `curves.app`), and the
 two packages of Clock beside them. The target is `x86_64-unknown-none`, or
@@ -4426,7 +4451,7 @@ then, by a few bytes in size (8 of 72632 in the one case that was
 tried).
 
 The kernel carries a copy of one program, the Command Prompt, inside its own
-file (three quarters of a mebibyte, without the names of its functions). It is
+file (some 1.4 MiB, without the names of its functions). It is
 started when the file on the volume cannot be read, which is the case on a
 machine without a usable disk: there a prompt is all the user has. It is the
 same program, loaded by the same loader into ring 3, and the log says which of
@@ -4659,16 +4684,17 @@ responding.
   `rax`, up to six arguments in registers, the answer in `rax`. The two
   instructions that lead into a kernel without an interrupt, `syscall` and
   `sysenter`, are switched off on every processor, whatever the firmware has
-  left in their registers. There are 137 calls: files and folders, memory,
+  left in their registers. There are 138 calls: files and folders, memory,
   time, starting and ending programs and reading what they write, threads, the
   registry, the windows (their events, drawing, menus), the clipboard, what the
   mouse carries from one window to another, notifications, the network (how it
   stands, names, echo requests, and nine calls for sockets), sound, the battery
   and the brightness, a few for the programs of the system (the list of tasks,
   the sizes of the screen, shutting down, what the next start does, the log,
-  the disks as such, USB devices, the users, asking for an administrator), the
+  the disks as such, the users, asking for an administrator), devices on the USB
+  that nobody has a driver for, the
   volumes beside that of the system, and two that only a test build answers. 72
-  of them came with version 1 of the contract. The other 65 are new and belong
+  of them came with version 1 of the contract. The other 66 are new and belong
   to the next version:
 
   | Calls | What for |
@@ -4687,7 +4713,7 @@ responding.
   | 1 | opening a library that programs share |
   | 6 | sound: opening a stream and closing it, writing to it, stopping it and saying how loud it is, how far it is, and which devices and streams there are |
   | 1 | waiting until the other side of a connection has everything that was sent |
-  | 7 | devices on the USB that no driver uses: the list, which every program may read; and, for the programs of the system, taking an interface and giving it back, the bytes that describe it, another setting, a request, and moving bytes |
+  | 8 | devices on the USB that no driver uses: the list, which every program may read; and, for one that has the permission for such a device, taking an interface and giving it back, the bytes that describe it, another setting, a request, moving bytes, and taking what a camera sends at a steady pace |
   | 7 | the users: the list; making, changing and removing one; a password; locking the screen and signing out; and, for the programs of the system, having an administrator asked |
   | 4 | the volumes: which there are; opening, closing, checking and repairing one; what the last check has found; and which one a path is on |
   | 1 | whose a file is and who may do what with it: asking and changing it |
@@ -4822,7 +4848,10 @@ responding.
   * The clock of the computer, the network switched off or on, the variables of
     the firmware and the disks as such are for the programs of the system
     alone, as administrator. A USB device takes the permission that goes with
-    what it is: `printer`, `camera` or `usb`.
+    what it is: `printer`, `camera` or `usb`, and that is looked at in every call
+    about it, not only when it is opened. When the permission of a program that has
+    a camera is taken back, the camera is put into the setting in which it sends
+    nothing before the call is refused.
 * **Users.** The kernel knows who they are and who is signed in
   (`kernel/src/users.rs`). `/Home` and `/System/Recycle` are names that it puts
   the folders of that user in the place of, at the one point where a path comes
@@ -4939,7 +4968,12 @@ test fails, user space stays closed and the log says why.
 * **Serial**: COM1, 16550, polled, used for the log only.
 * **Framebuffer**: the linear framebuffer the firmware's Graphics Output
   Protocol provides, 32 bits per pixel, mapped write-combining. Its size
-  is chosen once, while the firmware's services are still there.
+  is chosen once, while the firmware's services are still there. It is only
+  ever written to: many writes go over the bus as one, and a read goes there
+  and back alone. The type that everything draws to it through
+  (`duffos_gfx::Screen`) has nothing to read with, and the boot console keeps
+  its letters itself, so that a full screen moves up without a look at what is
+  there.
 * **Screen size**: the firmware lists the sizes its graphics protocol offers,
   and passes on the EDID of the screen if it has one, from which the kernel
   reads the size the screen names as its own. The size set in Settings is read
@@ -5022,7 +5056,8 @@ test fails, user space stays closed and the log says why.
   packets on their way at a time, in turns that come every millisecond or more
   often (isochronous) or as a device has something to say (bulk), and the other
   settings an interface can be put to. The driver for headsets uses the first
-  kind, and the trial of a test build both. A transfer for a program has a time
+  kind, a program that has a camera does (see "USB devices for programs" below),
+  and the trial of a test build uses both. A transfer for a program has a time
   after which it is called off, and says how much had gone by then.
 * **USB devices and hubs**: every port with a device on it is reset, the device
   gets an address, and its descriptors say what it is; the log names each with
@@ -5037,6 +5072,17 @@ test fails, user space stays closed and the log says why.
   as a keyboard with a pointer in it, can have several of them. A device that
   no driver takes stays set up, for a program that knows what to do with it
   (`programs.rs`).
+* **USB devices for programs** (`kernel/src/drivers/usb/programs.rs`): a program
+  that is allowed to takes an interface of a device, one program at a time, asks
+  it and moves bytes. What a camera sends at a steady pace is kept for the
+  program, 240 packets, which are 240 ms at the speed of USB 1 and may be 30 at
+  that of USB 2. Each packet comes with its length and with whether something was
+  lost before it, for a picture with a hole in it can still be drawn, and only the
+  system knows of the hole. When the program lets go of the device, ends, is ended
+  or is not allowed any more, a camera is put back into the setting in which it
+  sends nothing; one that sends its pictures in bulk has no such setting and is
+  told to clear that way instead, as its class has it. What the pictures mean is
+  code of the program (`crates/uvc`): the kernel knows nothing of them.
 * **USB keyboards, mice, tablets and touch screens**: such a device
   describes its own reports, field by field, and `crates/hid` reads that
   and says what is pressed, moved and touched. So a mouse has its wheel
@@ -5193,7 +5239,12 @@ test fails, user space stays closed and the log says why.
 * **Real-time clock**: read at the start, and written when a program of the
   system sets the clock by hand, which is refused while the time comes from
   the network. The clock is read again after that; one that does not keep the
-  time gets a `[ WARN ]` line.
+  time gets a `[ WARN ]` line. For summer time it is never written: the system
+  knows what that clock is ahead of universal time and reckons with it (see [The
+  network](#the-network)). A task looks at the second in which a change is due
+  (`kernel/src/net/zone.rs`); what a time server says, what somebody sets and a
+  change of the place can come at that very moment, and each changes the clock as
+  it is then (`Keeper` in `crates/net/src/clock.rs`, tested without a kernel).
 * **Interrupts and time**: local APIC and I/O APIC; the legacy PICs are masked.
   The local APIC is used in the mode the firmware left it in, xAPIC (mapped
   registers) or x2APIC (model-specific registers). Its timer is calibrated
@@ -5274,8 +5325,11 @@ test fails, user space stays closed and the log says why.
   The values that threads put there have room of their own, 32 of them, and
   none gets lost: whoever comes with one more is told that there is no room.
   The program draws whenever it likes and hands over the part that
-  changed. When the user changes the size, the desktop gives the window a
-  new surface and the program draws it again.
+  changed. Many hand over all of the window for one letter, so the kernel
+  compares what comes with what is there while it copies it, and keeps up to
+  eight parts that are different: only those are painted. When the user changes
+  the size, the desktop gives the window a new surface and the program draws it
+  again.
 * **Window manager** (part of the desktop task): the frame around each
   client area, with the title bar and its three buttons; the order of the
   windows from back to front; focus; moving, resizing from the eight edges
@@ -5285,9 +5339,10 @@ test fails, user space stays closed and the log says why.
   new window is placed a step down and to the right of the one before it.
 * **Taskbar**: the list of programs, a button per program (or per window, by
   a setting), the signs (the network, drawn from its snapshot and again when
-  its task says that something changed, the bell, and the layout of the
-  keyboard), and the clock (read from the real-time clock, which is taken as
-  local time, or counted on from the answer of a time server). For a button
+  its task says that something changed, the sound, the battery, the bell, the
+  layout of the keyboard, and the camera, as long as a program has an interface of
+  that class), and the clock (counted on from the answer of a time server or from
+  the real-time clock, and shown by the place that is chosen). For a button
   that stands for several windows the desktop makes a small picture of each
   window from the window's own pixels, every pixel of the picture being the
   mean of up to sixteen of the window's, and makes the pictures again once a
@@ -5392,16 +5447,37 @@ test fails, user space stays closed and the log says why.
   ended. The window the things are let go on does the work. Who is told
   what, and when, is code without a screen (`duffos_kcore::drag`), with
   tests on the build machine.
-* **Program manager**: knows the programs there are (the eighteen of the system
+* **Program manager**: knows the programs there are (the twenty-one of the system
   that have windows by a fixed list, what was installed by a key of the
   registry, each by what the note of its file says), starts one on request and
   makes its window, cleans up after it has ended, and ends one the user wants
   ended (see [Tasks](#tasks)).
-* **Composition**: the desktop draws the background, the windows with
+* **Composition** (`kernel/src/gui/desktop/paint.rs`, `crates/gfx/src/scene.rs`):
+  the desktop draws the background, the windows with
   their shadows, the taskbar, the menus and the pointer into a copy of the
   screen in ordinary memory, and copies the rectangles that changed to the
-  framebuffer, so nothing is ever seen half drawn. While a window is moved
-  or resized only what the movement uncovered and covered is drawn again.
+  framebuffer, so nothing is ever seen half drawn. (It does not wait for the
+  screen: while something moves, the upper part can be one picture newer than the
+  lower one for a moment.) All that can be seen is a list of layers, from the back
+  to the front, and each says how far it reaches and what of that hides everything
+  below it.
+  * What has changed are up to 32 parts that never overlap. For each of them
+    painting begins at the topmost layer that covers it, and what lies behind is
+    not painted at all; where a layer covers only a piece of the part, that is
+    painted by itself.
+  * What changes in a window that others lie over is painted as far as it can be
+    seen. While a window is moved or resized only what the movement uncovered and
+    covered is drawn again.
+  * The pointer is laid on the finished picture, and what was below it is kept and
+    put back, so nothing is painted because it moves.
+  * What that saves was counted in pixels: typing in Notepad draws 4 % of what it
+    took before, a moving picture of 200 by 200 half a per cent, the open Menu a
+    third. **How long it takes on a real screen is not known** (see [Real
+    hardware](#real-hardware)).
+  * A test build with `check-painting` paints every picture once more, all of it and
+    from the back to the front, and stops at the first pixel that is another one.
+    The same is done without a kernel, with desks that are put together by chance
+    (`crates/gfx/tests/scene.rs`).
 * **Drawing**: everything is drawn by the CPU with whole numbers: text
   from a font whose characters come as 8-bit coverage values, which gives
   smooth edges on any background; rounded rectangles, soft shadows and the
@@ -5409,7 +5485,10 @@ test fails, user space stays closed and the log says why.
   turned into pixels when they are first needed) with edges smoothed by
   sampling each pixel at several points. All of it is the crate
   `crates/gfx`, which the programs draw with as well; one file of it,
-  `theme.rs`, holds all colours and measures. A colour there is a role
+  `theme.rs`, holds all colours and measures. A letter that was drawn once in a
+  colour on a plain ground is kept, 256 of them at most in 136 KiB, and copied the
+  next time (`glyphs.rs`); on a computer with little memory there are fewer, or
+  none. A colour there is a role
   (the ground of content, text that matters less), and a palette says what
   each of the 29 looks like in the light theme and in the dark one; a test
   holds every pair that is written on each other to the contrast it needs
@@ -5433,7 +5512,8 @@ processor begins, the registers of the programs), `mm/` (page tables, the heap
 with its large pieces and its cushion, the memory for a password, MMIO and DMA
 windows, the pages that go to swap), memory that can be refused (`room.rs`), `boot/` (UEFI calls), the
 task switch, the lock primitives, the space for the settings of a PCI device,
-the framebuffer writes, the RAM disk (copying to and from the memory of the
+the framebuffer writes (`crates/gfx/src/screen.rs`, whose rows the kernel names
+once), the RAM disk (copying to and from the memory of the
 live image), the address spaces of programs (`mm/user.rs` and `mm/user/`: their
 page tables, and the copies between a program's memory and the kernel's), the entry into
 ring 3, what the programs in the ACPI tables read and write (`acpi/host.rs`),
@@ -5519,6 +5599,9 @@ what belongs there.
 | program of the system | its folder in `DuffOS Apps`, with a line in `programs.txt` | in `SYSTEM` (`crates/registry/src/programs.rs`), if it is in the Menu, opens files or is started by its name; one row more in the Menu moves the clicks of every scenario that uses the mouse there | the build, if its note says something else than that list; `p4-program-files`, which has all of them |
 | library that programs share | a folder in `DuffOS Apps` like `tls/`: the macro `library!`, and a `build.rs` that names its table as the place where the file starts; the table in `crates/abi/src/libraries.rs`, whose functions take numbers and addresses only, and in which further ones are added at the end; the call of it in a module of the SDK, which has to do without the library if it is not there | in `programs.txt`, with the path `/System/Libraries/<id>.dlib`; the table in `crates/abi/src/contract.rs` | the build, which reads it as the system will; `crates/abi/tests/frozen.rs` |
 | lock that is held while others are taken | where it is needed, with a name | its place in `RULES` (`kernel/src/sync/mod.rs`), and in the comment above it | every scenario: a test build stops at two locks that are taken in both orders |
+| thing that is painted over the windows | a word in `What` of `kernel/src/gui/desktop/paint.rs`, with how far it reaches, what of that hides everything below it (nothing is always right, and only costs), and how it is drawn; its place among the others in `layers()` | the same file; whoever changes how it looks calls `add_damage` with where | `d8-painting-twice`, and every scenario with the feature `check-painting`: a picture that is not painted whole ends there |
+| page of the guide of the first start | a file in `welcome/src/pages/` of `DuffOS Apps` with the trait `Page` | in `all()` of `pages/mod.rs` | the scenarios `i7-first-start...` |
+| place for the clock, or the rules of a country | a line in `PLACES` (`crates/net/src/places.rs`), whose first name is what the registry keeps and never changes; the rules as a `Summer` in `summer.rs` | the length of the table | `crates/net/tests/summer.rs`, which holds every line against the changes in `changes.txt` |
 | colour | a role in the list `roles!` of `crates/gfx/src/theme.rs`, with what it is for, its light and its dark colour | the same file | `crates/gfx/src/theme/tests.rs`: what is written on what, and how much contrast that needs; `crates/gfx/tests/palette.rs`: that what is drawn follows the theme |
 | text the user reads | `tr`, `t!` or `tf!` of `crates/lang` around the English words, and a line in the files of `languages/` (see `languages/README.md`); a reason in an error of the file system is marked with `t!` where it is made | none | `cargo xtask words` lists what a language lacks; the test in `crates/fs/src/words.rs` finds a reason that is not marked |
 | place in the kernel that keeps something whose size a program, a file or a disk has said | where it is needed, with `room::zeros`, `copy`, `list` or `text` (`kernel/src/room.rs`) in place of `vec!`, and an answer for when there is no memory | none | `crash memory refuse` in a test build: what is larger than 8 KiB and cannot be refused ends in a panic there; the scenario `k-memory-refused` |
@@ -5806,7 +5889,9 @@ in files of their own). In order, each step with its own log line:
     line of its file and that of its window, which has the number 0; then the
     desktop takes the screen over from the boot console. (On a computer with
     users who have passwords the panel that asks for them stands there instead,
-    and the Desktop is started when somebody is in. On a machine without a
+    and the Desktop is started when somebody is in. On a system that was just
+    installed the guide of [the first start](#the-first-start) opens in the place
+    of the Desktop, which is started when the guide has ended. On a machine without a
     volume there is no file to start anything from: the Command Prompt that the
     kernel carries is opened instead, and the desktop has no icons.)
 19. **The memory keeper**, with how little memory has to be left before it ends
@@ -5866,7 +5951,7 @@ changed:
 [ INFO ] Framebuffer is mapped write-combining
 [  OK  ] Verified page tables (addresses that are mapped anew lead to their new memory)
 [  OK  ] Initialized kernel heap (1024 KiB at 0xffff800000000000)
-[  OK  ] Verified kernel heap (allocate, grow to 3076 KiB, release)
+[  OK  ] Verified kernel heap (allocate, grow to 3072 KiB, release)
 [  OK  ] Verified large pieces of memory (pages of their own from 64 KiB on at 0xffffa00000000000, which come back)
 [  OK  ] Built page tables for the services of the firmware (8 tables; 932 KiB of code, 2416 KiB of data, 4096 KiB of device memory)
 ...
@@ -5907,7 +5992,7 @@ changed:
 [  OK  ] Detected SATA disk on AHCI port 0 as disk 0 (QEMU HARDDISK, 128.0 MiB, 262144 sectors)
 ...
 [  OK  ] The system was started from disk 0; its volume is used
-[  OK  ] Mounted DuffFS volume "DUFFOS" as / (disk 0, partition 2; 82.2 MiB total, 52.2 MiB free, 4096-byte blocks)
+[  OK  ] Mounted DuffFS volume "DUFFOS" as / (disk 0, partition 2; 82.2 MiB total, 44.3 MiB free, 4096-byte blocks)
 [  OK  ] Started rights of files on / (each has an owner, and says what the others may do)
 ...
 [  OK  ] Started background sync of / (2 s after a change; marked clean after 30 s without one)
@@ -5926,13 +6011,13 @@ changed:
 [  OK  ] Started languages (English)
 [  OK  ] Drew the icons of the desktop (202 pictures of 16 and 20 pixels)
 [  OK  ] Started clipboard (empty)
-[  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Disks, Install DuffOS, Programs and Updates; up to 12 windows)
+[  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Camera, Settings, Task Manager, Registry Editor, Disks, Backup, Install DuffOS, Programs and Updates; up to 12 windows)
 [ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them
 [  OK  ] Started window manager (no window is open; 1280x756 pixels for windows)
 [  OK  ] Started taskbar (list of programs, no button for a window yet, one button for all windows of a program, sign of the network, clock)
 [  OK  ] Started notifications (50 are kept)
 [  OK  ] Started guard (asks for passwords and permissions; up to 8 questions wait)
-[  OK  ] Started Desktop (program 7, /System/Apps/desktop.app, a program of the system; 696 KiB in 4 parts and a stack of 256 KiB)
+[  OK  ] Started Desktop (program 7, /System/Apps/desktop.app, a program of the system; 732 KiB in 4 parts and a stack of 256 KiB)
 [  OK  ] Started desktop icons (window 0)
 [  OK  ] Started desktop (1280x800, no window is open)
 [  OK  ] Started memory keeper (if less than 15.9 MiB are left, it ends a program)
@@ -6021,6 +6106,12 @@ After a size was chosen in Settings, the first lines read:
 [ INFO ] Screen size 1024x768: chosen in Settings (the firmware passes on no EDID of the screen)
 ```
 
+A system that was just installed says before its desktop comes:
+
+```
+[ INFO ] DuffOS was installed on this computer, and has something to ask: the guide opens before the desktop does
+```
+
 The log goes on while the system runs. Every program that is started or has
 ended gets its lines (`Started notepad (window 3, opening
 /Home/Documents/Welcome.txt)`, `Stopped Hello (program 10; it ended with code
@@ -6029,8 +6120,8 @@ reason. A change to the registry outside the programs' own branches is a line
 (`Changed registry (system/desktop/colour = Sage; saved to
 /System/Registry/system.txt)`), and so is a change of the Menu (`Changed the
 programs of the Menu (Notepad, File Explorer, Command Prompt, Calculator,
-Player, Settings, Task Manager, Registry Editor, Disks, Install DuffOS, Programs
-and Updates, Clock)`), an
+Player, Camera, Settings, Task Manager, Registry Editor, Disks, Backup, Install
+DuffOS, Programs and Updates, Clock)`), an
 installation (`Installed Clock 2.0.0 in /Apps/Clock (from
 /samples/clock-2.0.0.duff)`), a removal (`Uninstalled Clock 2.1.0
 (/Apps/Clock)`), a program that was ended from the Task Manager, and one that
@@ -6093,6 +6184,22 @@ when it is taken out in order:
 ...
 [  OK  ] Closed /Volumes/STICK (volume marked clean)
 [  OK  ] Disk 1 can be taken out (write cache flushed, stopped)
+```
+
+A camera has a line when it is found, and one whenever a program opens it or
+lets go of it (these are from the camera that the build tool plays):
+
+```
+[  OK  ] Found a camera on USB port 5: Lab Camera [1209:0020], full-speed
+[ INFO ] Camera (program 10) has opened the camera on USB port 5: Lab Camera [1209:0020]
+[ INFO ] Camera (program 10) has let go of the camera on USB port 5
+```
+
+What Backup has done is said with numbers, and never with the name of a file:
+
+```
+[ INFO ] Backing up 17 files, 58 KB
+[  OK  ] Backed up 17 files in 590 ms: 0 were known, 5 KB are new; 0 were being changed, 0 could not be read; 0 old backups removed
 ```
 
 A hub adds lines of its own, and the ports behind it have its number in
@@ -6419,8 +6526,9 @@ was asked for was taken:
   that number twice a second and reads its folder again when it moved. No
   program has to tell another one anything.
 * **The clock shows what the real-time clock says**, taken as local time,
-  until a time server says better (since 0.6) or the user sets it (since the
-  third wave of phase 7). QEMU is started with `-rtc base=localtime` so that
+  until a time server says better (since 0.6), the user sets it (since the
+  third wave of phase 7) or the clocks are changed in the place that he has chosen
+  (since the seventh). QEMU is started with `-rtc base=localtime` so that
   file dates and the clock agree with the host.
 * **Cluster size of the image.** 512 bytes where it has FAT32, because such a
   volume needs at least 65525 clusters and the image should stay small. (Since
@@ -6812,7 +6920,8 @@ and a system that starts with no program open) was planned in
   memory. The real-time clock goes on showing what it showed, which is
   what tells the zone at the next start, and what another system on the
   same computer expects to find. Only the user sets it, in Settings, and
-  only while the time does not come from the network.
+  only while the time does not come from the network. (Since the seventh wave of
+  phase 7 there is summer time, and that does not write it either: see below.)
 * **HTTP without encryption**, up to 0.6. TLS is a second body of rules as
   large as the stack, with certificates and their dates on top. `curl` said in
   one sentence that it could not do `https://`, instead of trying. Phase 7
@@ -7092,8 +7201,8 @@ decided in it:
 * **What can be written ahead is a library.** Seven more crates waited for
   their turn (`aml`, `setup`, `catalogue`, `backup`, `bluetooth`, `media`,
   `print`), and in the folder of the programs the one that draws PDF: each
-  whole and tested before anything of the system used it. `aml`, `print`,
-  `media`, `setup` and the one that draws PDF have had their turn since, and so
+  whole and tested before anything of the system used it. All but `bluetooth`
+  have had their turn since, and so
   have `archive`, `calc`, `picture`, `audio`, and most of `guard` and
   `secrets`, of those before. What they decide about data and about strangers
   was easier to get right without a computer around it.
@@ -7621,6 +7730,71 @@ Programs and Updates with a catalogue:
 * **No image is made of the disk DuffOS runs from.** It would have the first half
   from before a write and the second from after it.
 
+The seventh wave brought the camera, the guide of the first start with places for
+the clock, Backup, and a desktop that paints less:
+
+* **Who has a camera is said by the system**, in a place no program can paint and in
+  the one colour that no other sign has. What counts is that a program *has* it, and
+  not whether pictures come at this moment: whoever has it can have it film at any
+  time. A menu is no way to hide it either.
+* **A camera is read by a program, and by one that may do little.** What a camera
+  sends comes from a stranger, whoever has plugged it in. So the kernel hands over
+  packets and understands none of them, and *Camera* is held to cameras and the
+  folder Pictures, though it is a program of the system.
+* **What is missing is said by whoever knows.** A photograph with a hole in it can
+  still be drawn, and looks like a bad camera. Only the system knows that a packet was
+  lost, so it says so with the next one, and such a picture is thrown away.
+* **The window is a mirror and the file is not.** Everybody knows himself from the
+  mirror, and everybody else has to read what is on the sheet that he holds up.
+* **An installation leaves a wish, and the guide takes it away.** So an image, a
+  stick, an update and a system that has been in use for long ask nothing, without
+  anybody having to find out whether they are new. The word of the wish is another
+  one than the one that was written before there was a guide.
+* **The guide can be put off, and nothing can go wrong with it.** *Later*, the button
+  that closes the window, a crash and a power cut are the same thing: the desktop
+  comes, or the next start asks again. A window that cannot be closed would be a
+  prison, and one that is closed by mistake would be gone for good.
+* **What the guide asks is what Settings offers**, from the same lists, in the
+  library `choices/` that both have. A new language or a new place needs no thought
+  about the guide.
+* **A place, and not a number.** `+01:00` is Rome in winter and Lagos all year, so no
+  number says when the clocks are changed. For the same reason a number that somebody
+  has chosen before is not taken for a place, and stays what it is.
+* **The clock of the computer is not written for summer time.** Whoever does that
+  twice, two systems on one computer or one that lost its power in the middle, is an
+  hour off. DuffOS remembers what that clock is ahead of universal time and reckons.
+  Where Windows writes it, DuffOS lets it.
+* **Rules, and not a database.** Ten rules are enough for the places in the list, and
+  the tests hold them against the database that all others use, for fourteen years.
+  The price is that a new law needs a new DuffOS.
+* **Each backup is complete, and nothing is stored twice.** There is no first one that
+  all others hang on. A piece is called by the sum of what is in it, so what has not
+  changed is there already, a damaged piece is noticed, and `gzip` and `sha256sum` of
+  another system are enough to put a file together. The tests do it that way.
+* **A backup is not encrypted, and says so.** A stick with files that only a password
+  opens is what many would like, and what loses everything with the password. The
+  window says it for every disk that is not encrypted itself.
+* **Whose a backup is, its folder says and not the rights of the disk.** On a stick
+  owners do not count. So nobody gets at the backups of somebody else by the names of
+  the folders, whatever format the disk has, and those folders cannot be renamed.
+* **Nothing is restored over something else without a question**, and nothing is thrown
+  away to make room for the next backup.
+* **Settings that are true for a moment or for this computer only are not in a
+  backup**: what is known of the clock, when the last backup was made, what a program
+  was allowed. The last one because others can write to a stick, and nobody should be
+  able to allow a program something there.
+* **What is covered is not painted**, and what a program hands over is compared with
+  what is there. The programs did not have to learn anything: most of them hand over
+  all of their window for one letter, and that is where nearly all of it went.
+* **The picture has to be the same, to the pixel.** That can be proven, and "it looks
+  right" cannot: desks that are put together by chance are painted both ways and
+  compared, in the tests and in the running system. Whoever makes painting quicker
+  later has the same proof.
+* **How long it takes decides what comes next, and not how it feels.** The counters
+  are in every test build, and go into the log, because hardly any computer has a
+  serial port. What they say on a real screen nobody knows yet, so nothing was built
+  that only helps if painting is what takes long.
+
 ## Dependencies
 
 The kernel has ten dependencies outside this repository: the five in this
@@ -7639,8 +7813,8 @@ Viewer have tables of their own:
 | [`zeroize`](https://crates.io/crates/zeroize) 1.9.2 (without default features; licence Apache-2.0 or MIT) | wipes memory in a way the compiler does not leave out: what is typed as a password (in the panel of the system, and in the field for one in a program, as the PDF Viewer has for a locked document) and what it is worked through in, and what the cipher of the random numbers leaves behind | the compiler may drop a write that nobody reads; that it does not is all this crate is about |
 | [`smoltcp`](https://crates.io/crates/smoltcp) 0.14.0 (without default features; licence 0BSD) | the TCP/IP stack of the network: Ethernet frames, ARP, IPv4, ICMP, UDP, TCP, and its clients for DHCP and DNS | a stack that has been run against real networks for years is worth more than one written in a few weeks; see [Design decisions](#design-decisions) |
 | [`libm`](https://crates.io/crates/libm) 0.2.16 (without default features, with `arch`; licence MIT) | in programs with floating-point numbers only: sine, square root, logarithm and the other functions that `core` does not have, as `duffos_sdk::float::math` | it is of the Rust project itself, in Rust alone, and is what Rust uses where there is no C library; functions like these are right to the last bit only after years of others looking at them |
-| [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (without default features; licence MIT, Apache-2.0 or Zlib) | in Archive, by way of `crates/archive`, and in the PDF Viewer: packing and unpacking what ZIP and gzip rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
-| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed; all of them are in Player too, for the covers, and the one for JPEG in the PDF Viewer | these formats have corners that take years to be found; BMP and everything around the insides are written here |
+| [`miniz_oxide`](https://crates.io/crates/miniz_oxide) 0.8.9 (without default features; licence MIT, Apache-2.0 or Zlib) | in Archive and in Backup, by way of `crates/archive`, in Camera, by way of `crates/picture`, and in the PDF Viewer: packing and unpacking what ZIP, gzip and PNG rest on (deflate) | the library that comes with Rust uses the same one, and it has been fed with damaged data for years |
+| [`zune-png`](https://crates.io/crates/zune-png) 0.5.3, [`zune-jpeg`](https://crates.io/crates/zune-jpeg) 0.5.17 and [`zune-core`](https://crates.io/crates/zune-core) 0.5.6 (each MIT, Apache-2.0 or Zlib), [`weezl`](https://crates.io/crates/weezl) 0.1.10 (MIT or Apache-2.0), all without default features | in Pictures, by way of `crates/picture`: the insides of PNG and JPEG, and the way a GIF is packed; all of them are in Player too, for the covers, and the one for JPEG in the PDF Viewer and in Camera, whose cameras send photographs | these formats have corners that take years to be found; BMP and everything around the insides are written here |
 | [`nanomp3-core`](https://crates.io/crates/nanomp3-core) 0.2.0 (MIT or Apache-2.0) | in Player, by way of `crates/media`: what is in one frame of an MP3; finding the frames, what stands before and behind them, and WAV, FLAC and Ogg Vorbis are written here | the tables and filters of MP3 are long and exactly specified; the crate has no `unsafe` in it, needs neither memory nor a system, and 5,000,000 frames of noise did not end it |
 
 All of them are `no_std`. `uefi` pulls in a few small helper crates for its
@@ -7722,7 +7896,8 @@ these is pinned to one version and comes without default features:
 | [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of the pages in swap, and of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
 
 `zeroize` is in both of them as well, and in `guard`; `miniz_oxide` is in
-`backup`, by way of `archive`. `setup`, `disks` and `bluetooth` have no
+`backup`, by way of `archive`, and in `uvc`, by way of `picture`. `setup`, `disks`
+and `bluetooth` have no
 dependency outside this repository, and neither have `hid`, `aml`, `audio` and
 `power`, which the kernel uses, and `calc`; `catalogue` has only what checks
 its signature, by way of `pack`, and `print` only the font and
@@ -7966,7 +8141,7 @@ How far each part could be run:
 | The guards against processors that guess (Spectre and its relatives) | which processor needs what is tested on the build machine, with what the makers say about their models. QEMU offers nearly none of the registers for it, so **most of what is switched on was never switched on**; that the guards close anything has not been measured, which would take a real computer and an attack. Some hypervisors refuse such registers |
 | The careful way into the kernel, for processors that are open to Meltdown or need a guard on every way in | run in QEMU on processors of three kinds that need separate page tables (Nehalem, Haswell, Skylake), with one and with four: a program reads twelve parts of the kernel and finds no page where it needs none; tens of thousands of interrupts that nothing can mask came between nearly any two of its instructions; and each of six mistakes that were made in it on purpose was found. The guards on the way itself (IBRS, `verw`) were run with a test build only, which takes another register for the first and does nothing by the second. **Never run**: a real processor, and what it costs there; hardware virtualization |
 | The panel in which the system asks for passwords | run in QEMU with every question there is, in English and Italian, on the smallest screen, over programs that never rest, and before there is a desktop. Signing in, the lock, the changes to the users, the rights of an administrator and what a program may do go through it |
-| What a program may do, and the files the user points at | run in QEMU with samples that ask for one word, for several, for none and for more than they had: every call with a yes, with a no and without a question, a yes that is taken back while the program works, two users, a computer without accounts, safe mode; files that are opened, dropped, pasted and chosen in the panel of the system, with the mouse and the keys, on the smallest screen and in Italian. **Never run**: a printer, a USB device or a camera with a program that is not of the system. Nobody outside of this project has written a program that asks for anything |
+| What a program may do, and the files the user points at | run in QEMU with samples that ask for one word, for several, for none and for more than they had: every call with a yes, with a no and without a question, a yes that is taken back while the program works, two users, a computer without accounts, safe mode; files that are opened, dropped, pasted and chosen in the panel of the system, with the mouse and the keys, on the smallest screen and in Italian. A camera was given to a copy of the program *Camera* that was no program of the system, refused, allowed, and taken back while it was on. **Never run**: a printer or another USB device with a program that is not of the system. Nobody outside of this project has written a program that asks for anything |
 | Whose files are whose | run in QEMU on DuffFS, where each file has an owner and rights, and on FAT32, where the folder says it: two users, one of them an administrator, a computer without accounts, and a stick that comes from another computer. On the build machine every question was asked for every kind of file and of user. Another system does not ask at all |
 | Swap | run in QEMU, nearly always on SATA disks: more programs than there is memory for, a disk that refuses to write or to read a place, one that is slow, one that stops answering, a panic on the way, and a disk that was searched afterwards for what had been in memory. Encrypted and written, about 9 MiB went out in a second there, and all of that time is the cipher. **How fast it is on a real computer, and whether the desktop stays usable meanwhile, nobody knows** |
 | The registers of a program: AVX-512; the exception for a mistake in SSE | written, **never run**: QEMU emulates no AVX-512 and never raises that exception (`faults.app sse` is there for a real processor). Programs that calculate with SSE2 and AVX2 were run in QEMU (`curves.app`) |
@@ -7998,7 +8173,7 @@ How far each part could be run:
 | The variables of the firmware, read and written while the system runs | run in QEMU with OVMF, also where only code in system management mode can write them, and with a firmware that is made to crash or to stand still. On a real board **never**: some of them fail there, which is what `/System/firmware.txt` is for |
 | Mice, keyboards, tablets and touch screens that describe their own reports | run in QEMU with its mouse and its tablet, and with devices of the build tool that no emulator has: a keyboard without the boot protocol, a touchpad, and a device that is wrong in 25 ways. A real one was **never** connected; how touch screens and pens of other makers describe themselves is tested as bytes on the build machine. VMware's mouse should work now, and was not tried |
 | The layouts of the keyboard | written down from those of Windows and compared with those of Linux. The Italian and the American ones were typed in QEMU; the British, the German, the French and the Spanish one were typed on the build machine only. No keyboard of any country was at hand |
-| USB: transfers of up to 1 MiB, streams, other settings of an interface | the long transfers run in QEMU with every disk at the speed of USB 3; the streams with a loudspeaker and a headset, and with a network adapter by a trial in a test build. **Never run**: a real controller, streams at the speed of USB 3, a controller that has no room for a stream |
+| USB: transfers of up to 1 MiB, streams, other settings of an interface | the long transfers run in QEMU with every disk at the speed of USB 3; the streams with a loudspeaker, a headset and a camera, and with a network adapter by a trial in a test build. **Never run**: a real controller, streams at the speed of USB 3, a controller that has no room for a stream |
 | HTTPS | run in QEMU against the server of the build tool, which shows good certificates and bad ones of every kind, and on the build machine against OpenSSL and seven servers of the internet. DuffOS itself has **never** spoken to a server of the internet over it |
 | Setting the clock of the computer | run in QEMU; a clock that counts to twelve, one that does not count in decimal digits, and one whose battery is empty are tested on the build machine or read only |
 | Pictures and archives | run in QEMU with files of other programs: 23 archives, three of which mean harm, and pictures made for the tests, damaged ones among them. That a photograph of 12 million pixels is there in a second or two was measured on the build machine; how long it takes on a real computer with a slow disk was **never** seen |
@@ -8006,12 +8181,17 @@ How far each part could be run:
 | Printers on the network | run in QEMU against printers that the build tool plays: with IPP, with IPP over HTTPS, one that only listens on port 9100, one without paper, one that is busy, one that hangs up in the middle, one that never answers, one that answers nonsense and one whose answer has no end; what arrives is read again by the build tool: so many pages, on that paper, in colour or grey. **No real printer was ever spoken to, and nothing was ever printed on paper.** The likeliest trouble: the second side of a sheet turned the wrong way, a printer that wants a job made before the document comes, one that insists on a certificate of its own, and margins |
 | Printers on a USB cable | run in QEMU against printers that the build tool plays at the speed of USB 1: PCL, PostScript and IPP over USB, one that knows only its own language, one that talks rubbish, one that always says it is not ready, a slow one; no paper, *Cancel*, the cable pulled in the middle. **Not one byte has gone to a real printer.** Never run: packets of USB 2 and 3, a printer behind a hub, one without a serial number that changes its port, a paper jam. What to try is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
 | Headsets and loudspeakers on a USB cable | heard in QEMU, from its loudspeaker (USB audio 1.0) and from a headset of the build tool: 1.0 and 2.0, a clock that is too fast and one that is too slow, 44,100 frames a second, a converter, one that says nonsense, one that stands still; plugged in and pulled out while something plays. On the build machine three devices with every byte of what they say about themselves changed. **No real device was ever heard.** Never run: one at 12 Mbit/s behind a hub for 480, as in nearly every docking station; a bus that has no room for it; USB 3 |
-| USB devices for programs | run in QEMU with a device that sends back what it gets, and with printers, all played by the build tool at the speed of USB 1: bytes both ways, a device that refuses, one that never answers, one that takes a part only, one with more interfaces than a program can have, one that is a keyboard as well, one that is pulled out in the middle, and a program that is ended with a transfer under way. **Never run**: a real device of any kind |
+| USB devices for programs | run in QEMU with a device that sends back what it gets, and with printers, all played by the build tool at the speed of USB 1: bytes both ways, a device that refuses, one that never answers, one that takes a part only, one with more interfaces than a program can have, one that is a keyboard as well, one that is pulled out in the middle, and a program that is ended with a transfer under way; and with the camera of the build tool, which sends at a steady pace, at the speed of USB 2 too. **Never run**: a real device of any kind |
 | The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine of those that its library is tested with: five were written by a browser, an office program and a library for reports, the others were put together for what those programs do not use. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
 | Programs and Updates, and the catalogue | run in QEMU: versions from a file, with the disk that fails, the volume and the EFI partition full, stopped, closed in the middle, by keyboard and mouse, and the way back; and from a server that the build tool plays, over HTTP and HTTPS: programs and versions, one that hangs up, falls silent, sends something else or has a catalogue that is wrong, older or somebody else's, the check once a day. **There is no catalogue anywhere yet**: a real server, one that sends the program on to another before the file comes, as GitHub does, and a file of 31 MB over a slow line were never tried |
 | Recovery, and the repair of the start | run in QEMU with OVMF: a kernel that is gone, one in a sector that cannot be read, a boot record that is damaged or cannot be written, the power cut in the middle of the repair, settings that keep a computer from working, a list of users that nobody can read, Secure Boot with a key of the tests; on two sizes of the screen, in both languages. On the build machine the power was cut at every write. **Never on a real board**: what its firmware does with an entry that is written anew |
 | Disks | run in QEMU: a new disk with FAT32 and DuffFS, one beside Windows and Linux whose other sectors were compared afterwards, a stick that was open, one with sectors of 4096 bytes, images made and written, a partition table that is damaged, a stick pulled out at every moment that came to mind, and the disks that it refuses; Linux's programs find nothing wrong with the tables and the FAT32 volumes. The Windows and the Linux were made for the tests. **No real stick** was ever formatted or written: one that lies about its size, a slow card reader and a computer that starts from a stick written here are what to try |
-| Bluetooth, an encrypted disk, backups | the crates `bluetooth` and `backup`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**, so nobody can make a backup with DuffOS or bring one back. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| Cameras on the USB | run in QEMU with a camera that the build tool plays: YUY2, NV12 and MJPEG, at the speed of USB 1 and of USB 2, by packets and in bulk, up to 640 by 480 and ten pictures a second, two of them, one that is pulled out, one whose pictures arrive damaged, one that sends nothing, one that talks rubbish, one that refuses, and one that sends only H.264; the sign, also over the lock. Larger pictures and every bit of what a camera says about itself were tested on the build machine. **Not one picture of a real camera has been seen by DuffOS.** Never run: 30 pictures a second and 1280 by 720, USB 3, a camera behind a hub, one that shares the bus with others, one that needs to be treated in a way of its own, as lists of other systems have hundreds. Whether its light goes on and off with the picture nobody has looked at. What to try is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
+| The guide of the first start | run in QEMU after an installation in QEMU: by the keyboard alone and by the mouse alone, put off, gone on with after the power was cut in the middle, with and without an account, with a full disk, for somebody who is no administrator, after signing out, in Italian on the smallest screen, and on systems of before, which it leaves alone. **Nobody has met it on a computer of his own** |
+| Summer time, and the clock of a computer that another system uses too | the changes of 54 lines of places until 2040 compared on the build machine with the time zone database, second by second around each of the 616 changes; in QEMU both changes in Rome, a restart in the hour that comes twice, and by a time server in Sydney. That Windows on the same computer changes the clock is played by a test, from what the registry says. **Never run**: beside a Windows that runs, or on a computer that was off in such a night |
+| Backup | run in QEMU: onto FAT32 and DuffFS, onto a stick and a second disk, with 4,000 files, over days, onto a disk that is full, closed, pulled out, away, or damaged; the power cut in the middle; a system whose own disk is damaged; two computers with one name; two users, and all of them by an administrator. What comes out was put together and compared by `gzip` and `sha256sum` of Linux. **No file of anybody's was ever saved with it**, on no real stick; how long it takes for a home folder of many gigabytes nobody knows |
+| Painting only what has changed | run in QEMU with every picture painted a second time in the other way and compared, in some 30 scenarios, and on the build machine with 960,000 pictures of desks put together by chance: no pixel different. What was saved is counted in pixels. **How long a picture takes on a real screen was never measured**, and neither was how fast the way to a real graphics card is; the screen of the emulator is ordinary memory. How to measure both is in [TESTING.md](TESTING.md#6-a-first-try-on-a-pc) |
+| Bluetooth, an encrypted disk | the crate `bluetooth`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -8037,7 +8217,7 @@ How far each part could be run:
   from there, and the window for it, exist and wait for the two.
 * A way to encrypt a disk and to type its password, and exFAT, which large
   sticks come with.
-* Backups.
+* Films from a camera, and what a camera sends as H.264.
 * Printers on the network that are found by themselves.
 
 ## Testing
@@ -8154,14 +8334,20 @@ In short:
   Disks does with a disk that fails, that loses its power at every write, or that
   is smaller than it says, and that the other partitions stay what they are; and
   a catalogue that is cut at every place and damaged at random, and which programs
-  of it need one another. The four
-  crates that were written ahead of what uses them, of which two are in use now,
+  of it need one another; and, with the seventh, what a camera says about itself,
+  with every bit changed, its pictures with every packet lost once, and pictures
+  written as PNG that another program reads; every change of summer time until 2040
+  in every place of the list; whose files and settings go along to a new disk; what
+  of the settings goes into a backup, which backups are kept, and when one is due;
+  and desks that are put together by chance and painted twice, from the back to the
+  front and without what is covered, which must give the same picture. The four
+  crates that were written ahead of what uses them, of which three are in use now,
   have 254 tests more: the examples of the standards for the ciphers of a
   disk, and all of them fed with damaged data. (`cargo test` counts 3801,
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 55 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 763 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 811 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -8388,8 +8574,19 @@ In short:
   swap, over an older one and over one that is damaged; and Disks: a new disk,
   one beside Windows and Linux, sticks formatted, written, kept as a file and
   pulled out in the middle, and those it does not touch. Nearly all of the
-  older ones run on DuffFS since, because that is what the image has. Six
-  hundred and forty-one of all run with a test build that opens the two windows of
+  older ones run on DuffFS since, because that is what the image has. Forty-eight
+  more came with the seventh wave: the guide of the first start on a disk that
+  *Install DuffOS* has made, by the keyboard and by the mouse, put off, cut off, and
+  on systems that it is to leave alone; the files and the accounts of one user and of
+  all of them taken along; both changes of summer time, with a clock that nobody
+  writes and by a time server; an update that Secure Boot would refuse; a camera that
+  is good, slow, silent, damaged or pulled out, two of them, and the sign that says
+  who has one, over the lock too; Backup onto sticks of both kinds, over four days,
+  cut off, pulled out, full, damaged and from a damaged disk, with two users and two
+  computers, and looked at from outside; what the desktop paints, counted, and every
+  picture of it compared with one that is painted whole; and a live system on which
+  somebody saves something. Six
+  hundred and seventy-two of all run with a test build that opens the two windows of
   the old start, so that they test what they tested. Several machines run at
   once, each in a folder of its own, and each can have several processors
   (`--smp 4`). How long all of them take
