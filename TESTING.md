@@ -1423,9 +1423,9 @@ until keys, the mouse and what comes from the network have brought the rest. Tha
 what DuffOS does on such a computer today, and no fault of the scenario.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
-version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 122 to 135
+version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 133 to 138
 (those that go on with the disk of another stay together), and is stopped after 60
-minutes. At the half minute that each took then, that is an hour or a little more: a
+minutes. At the half minute that each took then, that is more than an hour: a
 push to `main` would probably fail there. That is reckoned; it has not been tried.
 
 The release workflow (`release.yml`, for a tag) runs this CI too, with
@@ -1489,9 +1489,9 @@ Desktop
       on the button of the window in front puts it away, another one brings
       it back.
 - [ ] "Menu" opens Notepad, File Explorer, Command Prompt and Calculator, each
-      as often as wanted, up to twelve windows; Player, Settings, Task Manager,
-      Registry Editor, Disks, Install DuffOS and Programs and Updates open once,
-      and choosing them again brings their window to the front.
+      as often as wanted, up to twelve windows; Player, Camera, Settings, Task
+      Manager, Registry Editor, Disks, Backup, Install DuffOS and Programs and
+      Updates open once, and choosing them again brings their window to the front.
 - [ ] Two windows of one program share a button, which shows "2". A click
       on it, or the pointer resting on it, shows a small picture of each
       window; a click on a picture brings that window to the front, the
@@ -1898,7 +1898,10 @@ Settings
 - [ ] "Date and time", without the time from the network: a date and a time
       are typed, or counted with the arrow keys; "Set" changes the clock of
       the taskbar, and it is right after a restart, too. The 31st of February
-      is refused in words. A zone from the list moves the clock by its hours.
+      is refused in words. The place where one is, from the list: the page says when
+      the clocks change the next time and what time it will be then. The minute
+      before that set by hand: a minute later the clock has gone on by an hour, or
+      back, on the taskbar and in the date of a new file.
 - [ ] After a restart everything is as it was set.
 - [ ] `reg system` at the Command Prompt lists what was set, and `reg set
       system/desktop/colour = Sand` changes the desktop at once.
@@ -2154,6 +2157,29 @@ disk of 1 GB or more; see "Installing DuffOS" in the README)
       everything goes on.
 - [ ] With "Use FAT32, so that other systems can read the files" ticked, the other
       system shows the volume of DuffOS and reads what is on it.
+
+The first start (the machine that DuffOS was installed on a moment ago; an image asks
+nothing)
+
+- [ ] *Welcome* opens in the middle of the screen, before the icons. Another
+      language: the window speaks it at once. A keyboard, and the keys tried in the
+      field; the place, with the time that the clock will show; an account, with the
+      panel for the password; the name of the computer, made from that of the user;
+      light or dark, at once.
+- [ ] *Later*, or the button that closes the window: the icons come, and after a
+      restart it asks again, with what was chosen before. *Start* on the last page:
+      it never asks again.
+
+Backup (a machine with a second disk, or a stick)
+
+- [ ] In the Menu, *Backup*: the disk chosen behind *Disk*, **Back up now**. A file
+      in Documents changed, and once more: the second backup takes little room.
+- [ ] A backup opened with Enter, the older file marked, *Restore...*: it asks, with
+      the size and the time of both. *Keep both* leaves two.
+- [ ] The clock set one day on, and a restart: a notice says that a backup was made.
+      The same with the disk taken out: a notice says that it is not there, once.
+- [ ] The disk in another computer: in the folder `DuffOS Backup` the text files in
+      `snapshots` can be read, and the parts in `objects` are unpacked by `gzip`.
 
 Disks (a machine with a second disk that may be lost)
 
@@ -2595,11 +2621,11 @@ its log is described in the README.
 The parts "Archives", "Pictures", "PDF documents", "Player", "Calculator",
 "Sound", "Printers", "Installing DuffOS", "A package that somebody has signed",
 "Sticks", "Users", "An installed system", "A new version from a file", "What a
-program may do", "Disks", "Whose files are whose", "Recovery", "A catalogue" and
-"The two file systems" are new since then, and so is what "Italian" says about the
+program may do", "The first start", "Backup", "Disks", "Whose files are whose",
+"Recovery", "A catalogue" and "The two file systems" are new since then, and so is what "Italian" says about the
 Command
 Prompt and the Task Manager, what "Notepad" says about printing, what
-"Settings" says about the sound, the power and the system, what "Task Manager"
+"Settings" says about the sound, the power, the system and summer time, what "Task Manager"
 says about memory that runs out and what "Shutdown" says about the power
 button. Nobody has gone through them, in VMware or anywhere else. What they ask
 for ran in scenarios, but for documents, photographs and music from elsewhere,
@@ -2769,6 +2795,38 @@ Use
       log.
 - [ ] Settings, "Date and time", with the network off: a time that is set is
       still there after the computer was without power for a minute.
+- [ ] The clock beside a Windows on the same computer: the place chosen in DuffOS,
+      and either system started after the other, with the network and without:
+      both clocks right. The same after a night in which the clocks change (or with
+      the clock of the computer set to the day before): Windows puts the clock of the
+      computer on by itself, and DuffOS must not be an hour off then.
+- [ ] How quickly the desktop paints: the table "How long a picture takes" below.
+
+How long a picture takes (nobody has ever measured it: an emulated screen is
+ordinary memory. What comes of it decides whether the desktop is made to paint
+with SSE2 or on several processors, or stays as it is)
+
+- [ ] An image of `cargo xtask image --features test-mirror,crash-test`, on the
+      largest size that the screen has. In the Command Prompt `crash keys`; then
+      **one** thing for ten seconds; `crash keys` again, and `dmesg | tail` shows
+      what it was: `painted: P pictures, D pixels drawn in T1 us, S pixels to the
+      screen in T2 us`, and three lines about keys, clicks and movements of the mouse.
+      One after the other: typing in Notepad on the whole screen; a large window
+      dragged over another one; the Menu, gone through with the arrows; the edge of a
+      window dragged; a GIF in Pictures on the whole screen; the pointer moved over
+      the locked screen.
+- [ ] `4 * S / T2` is how many megabytes a second go to the screen. Over 1,000 is
+      as it should be. Under 200 the memory of the screen is not used in the way it
+      has to be on this computer, and that comes first: whether the log has
+      `Framebuffer is mapped write-combining` is wanted then.
+- [ ] `(T1 + T2) / P` is how long one picture takes, and what follows from it:
+
+| On the whole screen at its own size | Then |
+|---|---|
+| under 8 ms | nothing has to be done: every picture is ready in half the time between two pictures of a screen that shows 60 of them |
+| over 8 ms, and more than half of it is `T2` | painting is not what takes the time, but the way to the screen |
+| over 8 ms, more than half of it is `T1`, and `T1 * 1000 / D` is over 1 | a pixel costs more than it has to: step 8.21, painting with SSE2 |
+| over 8 ms, more than half of it is `T1`, and `D / P` is over 500,000 | there are many pixels: step 8.22, several processors that paint a part each |
 
 A laptop (none has ever run DuffOS; on any other computer the log says `No
 battery found; the computer runs from its plug`, or nothing if its firmware
@@ -2833,6 +2891,35 @@ Sound (no loudspeaker of a real computer has ever been heard with DuffOS)
       `No sound device found`, and no line `Detected sound controller`, means
       that the computer has it on another bus, as many thin laptops do; the
       list of PCI devices helps then.
+
+A camera (none was ever seen by DuffOS. `dmesg > /Home/Documents/log.txt` keeps the
+lines with "camera" in them, which are wanted in any case)
+
+- [ ] Plugged in, or there from the start in a notebook: the log says `Found a camera
+      on USB port ...`, its name and how fast it is. **That line is worth a note for
+      every model**, also of one that does not work.
+- [ ] Menu, *Camera*: a picture within two seconds. The light of the camera is on, and
+      the red sign is in the taskbar; the pointer resting on it says `The camera is
+      on: Camera`.
+- [ ] A hand that moves: the picture follows at once. The right hand lifted is at the
+      right side of the window; "Like in a mirror" in the menu turns that round. (A
+      straight edge across it for a moment is the desktop and not the camera.)
+- [ ] White paper, something red, something blue: are the colours right? If red and
+      blue have changed places, or all of it is green or violet, at which size?
+- [ ] All sizes with the keys + and -: each has a picture, or the window says why not.
+      Which have none, and what does the bar say for the others (`1280 x 720, 30 a
+      second`)?
+- [ ] *Take a picture*, with a sheet held up on which something is written: it can be
+      read in the file, which is in Pictures.
+- [ ] Pulled out while there is a picture, and plugged in again: `was pulled out`,
+      and the picture comes back by itself. The same in another port and in a hub.
+- [ ] The window closed: the light and the sign go off. Ended in the Task Manager:
+      the light goes off as well. The screen locked while there is a picture: the
+      upper right says that the camera is on.
+- [ ] A finger on the lens, or its cover closed; a dark room, in which the pictures
+      come slowly: the window is not to say at once that something is wrong.
+- [ ] An hour of it: the memory in the Task Manager does not grow.
+- [ ] Two cameras, as many notebooks have one more for the dark: the key C.
 
 Network (with a cable in an adapter of the computer; every adapter of a real
 computer is one that nobody has tried, so all of this is worth a note)
@@ -2919,6 +3006,21 @@ real one**)
 - [ ] A slow card reader, a stick pulled out in the middle, an NVMe disk with sectors of
       4096 bytes.
 
+Backup (onto a stick or a second disk that holds nothing else)
+
+- [ ] A home folder with some gigabytes of photographs and documents, onto a stick
+      with FAT32 and onto one with DuffFS: how long the first backup takes and how long
+      the next one, and whether the computer can be used meanwhile.
+- [ ] The stick pulled out in the middle, and put back: the next backup goes on, and
+      *Check...* finds nothing damaged.
+- [ ] A day later: a backup is made by itself as soon as the stick is plugged in, and a
+      notice says so. A week with the stick away: it is not told every day.
+- [ ] The stick on a Linux: a file put together again from the pieces that the list
+      in `snapshots` names, one behind the other, unpacked by `gzip` where they are
+      packed: the same as the original.
+- [ ] Everything put back on another computer with DuffOS, or on this one after it
+      was installed anew.
+
 Printers on a USB cable (none was ever plugged in. In this order, and `dmesg >
 /Home/Documents/log.txt` keeps the lines with `Print` and `USB`, which are
 wanted in any case)
@@ -3002,6 +3104,9 @@ first two cost nothing)
       Windows in front; the menu of the firmware brings DuffOS back.
 - [ ] **Beside a Linux**, in the same way: it is in the list of the five
       seconds under its name, and starts.
+- [ ] The guide at the first start of the new system, on the computer of somebody who
+      has never seen it: which question is not understood? Is the place where one lives
+      in the list, or a town with the same time? Does the keyboard that it proposes fit?
 - [ ] In any case `/System/Logs/log.txt` of the new system and, from the
       medium, `dmesg` before the restart: the lines about disk, volume, files
       and firmware.
@@ -3106,8 +3211,8 @@ it gets, and then go on without it.
   away from firmware that still uses it. Writing an image to a physical stick
   was not tried either.
 - The whole set of scenarios in the CI as it is today: on Linux those of the
-  second part of wave 5 ran there, once (section 4), on Windows those of version
-  0.6.0. By hand all of them ran on Linux (see the end of section 2). Nothing at
+  sixth wave were the last ones when this was written (section 4), on Windows those of
+  version 0.6.0. By hand all of them ran on Linux (see the end of section 2). Nothing at
   all was tried on macOS.
 - The programs on Linux in the CI, beyond what the Linux job does. There
   they are built and linted, put on the images, and compared byte for byte
@@ -3232,9 +3337,24 @@ it gets, and then go on without it.
 - What a program may do, with programs of others: all that ask for something are the
   samples and copies of them. That a permission can be got around by one that is
   written for that was looked at call by call; `faults.app reach` and `permissions`
-  try what came to mind, and nobody from outside has tried. The words `camera`,
-  `usb`, `printer` and `microphone` have no program that uses them, but for those of
-  the system.
+  try what came to mind, and nobody from outside has tried. The word `camera` was
+  tried with a copy of Camera; `usb`, `printer` and `microphone` have no program that
+  uses them, but for those of the system.
+- A camera as its maker builds it. The one of the lab follows our own reading of the
+  specification, at 12 and 480 Mbit/s, with up to 640x480 ten times a second.
+  Thirty pictures a second, 1280x720, USB 3, a camera behind a hub, a bus that has no
+  room for the size that was chosen, photographs as a real sensor makes them, and the
+  many cameras that want to be treated in a way of their own were never met. That the
+  light of a camera goes off with the picture nobody has seen.
+- Summer time beside a Windows that runs, on a computer that was off in the night of
+  the change, or in a country that changes its rules: the last takes a new version of
+  DuffOS.
+- The guide of the first start with somebody who has never seen it.
+- Backups of a real home folder, on a real stick, over weeks. The days of the
+  scenarios are clocks that were set.
+- How long a picture of the desktop takes, on any real screen; one whose memory is
+  slow; and screens with other orders of the colours or with 30 bits, which the host
+  tests have and no machine here.
 - Swap with a real disk and a real processor, and for hours.
 - Recovery on a computer that is really broken, and the entry in the firmware that it
   makes anew, with any firmware but OVMF.
@@ -3294,7 +3414,7 @@ it gets, and then go on without it.
 - The variables of the firmware on a real board. Some firmwares fail in them,
   and that DuffOS notices was only shown with one that was made to fail.
 - USB devices as their makers build them. The keyboard, the touchpad, the
-  printer, the headset, the device that lies and the one that programs drive
+  printer, the headset, the camera, the device that lies and the one that programs drive
   are played by the runner after our own reading of the specifications, all of
   them but one box for sound at 12 Mbit/s. The touchpad set up as one: DuffOS
   does not do that yet.
@@ -3383,7 +3503,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its 619 scenarios have not run under Windows or with QEMU 11.1,
+  its 667 scenarios have not run under Windows or with QEMU 11.1,
   and nothing of phase 7 has been started in VMware. The Windows jobs of the CI
   run every file in `tests/scenarios`, so they will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are
