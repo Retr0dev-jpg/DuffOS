@@ -37,9 +37,12 @@ wait-serial "setup| chosen: the whole disk" 10
 wait-idle
 key ret
 wait-serial "setup| plan: Your files, your programs and your settings are taken along." 20
+wait-serial "setup| plan: The accounts are not taken along: the new DuffOS asks at its first start who uses it." 10
 wait-serial "setup| after: " 10
 wait-idle
 shot s5-admin-install-01-ready
+# Behind the box for his own things is the one for those of all users, which stays empty.
+key tab
 key tab
 key tab
 key tab
@@ -68,3 +71,6 @@ host-on target
 host-file "/Home/Documents/letter.txt" "bruno was here"
 host-missing "/Users"
 host-missing "/System/Users"
+host-missing "/System/Registry/secret.txt"
+# Who uses the new system is still to be asked, and nothing else.
+host-file "/System/Registry/system.txt" "first start = user"

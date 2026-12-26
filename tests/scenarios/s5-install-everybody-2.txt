@@ -1,0 +1,26 @@
+# Everybody was taken along, part 2 of 2: the new disk is started. Bruno signs in with the
+# password that he had, and nobody is asked anything: the computer has its users.
+option media target
+option target-disk 700
+option keep-image
+option keep-firmware
+option features test-mirror
+wait-serial "guard| sign in: " 180
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno, field empty" 10
+line "Blue-9-Lemon"
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot s5-install-everybody-3-bruno
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "welcome|"
+reject-serial "Lemon"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
