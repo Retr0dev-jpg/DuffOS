@@ -131,9 +131,30 @@ pub fn leads_to(typed: &str, name: &str) -> LeadsTo {
     }
 }
 
+/// The folder in `/` where the repair of a volume puts what has lost its own. If something else
+/// has that name a number stands behind it, `Recovered 2` ([`is_recovered`]).
+pub const RECOVERED: &str = "Recovered";
+
+/// Whether a folder in `/` with this name is one where a repair has put what had lost its own.
+pub fn is_recovered(name: &str) -> bool {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let plain = name.rsplit_once(' ').filter(|(_, number)| is_number(number)).map_or(name, |(plain, _)| plain);
+    names_equal(plain, RECOVERED)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_of_a_repair_can_have_a_number() {
+        for name in ["Recovered", "recovered", "Recovered 2", "RECOVERED 13"] {
+            assert!(is_recovered(name), "{name}");
+        }
+        for name in ["", "2", " 2", "Recovered ", "Recovered2", "Recovered 2 b", "Recovered letters", "Recovered 2 2", "Recover"] {
+            assert!(!is_recovered(name), "{name:?}");
+        }
+    }
 
     #[test]
     fn normalize_absolute() {

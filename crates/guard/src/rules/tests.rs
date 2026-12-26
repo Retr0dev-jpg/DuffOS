@@ -175,6 +175,11 @@ fn what_a_program_may_do_for_a_user() {
         YAA YYY YAA YAA LAA LAA ?AA  /Systems/x
         AAA YYY UUU UUU UUU UUU UUU  /Recovered
         AAA YYY UUU UUU UUU UUU UUU  /Recovered/folder 17/letter.txt
+        AAA YYY UUU UUU UUU UUU UUU  /Recovered 2
+        AAA YYY UUU UUU UUU UUU UUU  /RECOVERED 13/report.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /Recovered letters/a.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /Recovered 2 b/a.txt
+        YAA YYY YAA YAA LAA LAA ?AA  /2/a.txt
     ";
     check(&mut volume(&WITH_USERS), &View::of_user(1, "anna"), table);
 }
@@ -213,6 +218,7 @@ fn what_a_program_may_do_without_accounts() {
         YYY YYY YYY YWW LWW LWW ???  /Volumes/STICK/a.txt
         YYY YYY YYY YWW LWW LWW ???  /new.txt
         YYY YYY YYY YWW LWW LWW ???  /Recovered/folder 17/letter.txt
+        YYY YYY YYY YWW LWW LWW ???  /Recovered 2/report.txt
     ";
     check(&mut volume(&files), &View::without_accounts(), table);
 }
@@ -584,7 +590,7 @@ fn nobody_closes_what_is_there_for_all() {
         for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, "/System/Users/2/Registry"] {
             assert_eq!(rights(&asker, path), Verdict::No(RIGHTS_OF_THE_SYSTEM), "{who} {path}");
         }
-        for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x"] {
+        for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x", "/Recovered 2/x"] {
             assert_eq!(rights(&asker, path), file(&asker, path, Need::Change), "{who} {path}");
         }
     }

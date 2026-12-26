@@ -63,9 +63,6 @@ use crate::memory::{self, copy, push, zeros};
 use crate::progress::Progress;
 use crate::{FileSystem, FsError, path};
 
-/// The folder in the root folder that has what has lost its own. If there is something
-/// with this name already it gets a number.
-const RECOVERED_NAME: &str = "Recovered";
 /// The report in it.
 const REPORT_NAME: &str = "report.txt";
 /// So many lost chains get a file of their own. What is left then goes into as few
@@ -453,7 +450,7 @@ impl<D: BlockDevice> Fat32<D> {
         let survey = &mut plan.survey;
         let root = self.view(survey, self.geometry.root_cluster)?;
         let is_taken = |name: &str| root.find(name).is_some() || survey.new_in_root.contains(&name::folded(name));
-        survey.recovered = name::with_number(RECOVERED_NAME, is_taken).ok_or(FsError::NoSpace)?;
+        survey.recovered = name::with_number(path::RECOVERED, is_taken).ok_or(FsError::NoSpace)?;
         let survey = &plan.survey;
         let folder = path::join(path::ROOT, &survey.recovered);
 
