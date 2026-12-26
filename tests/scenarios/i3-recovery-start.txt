@@ -41,7 +41,9 @@ key alt-tab
 wait-serial "desktop| focus {n} Recovery" 20
 key alt-f4
 wait-serial "[ INFO ] Recovery was closed, and the system goes on in safe mode" 20
-wait-serial "desktop| focus {n} Command Prompt" 20
+# The prompt has the keyboard again before that or after it; two tasks say so.
+wait-log "icons| /Home/Desktop: 7 icons" 20
+wait-idle
 line "/System/Apps/recovery.app"
 wait-serial "recovery| lines: Go back to DuffOS {n:old} | Check the disk | " 60
 wait-idle
