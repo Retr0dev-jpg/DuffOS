@@ -336,9 +336,7 @@ mod tests {
             BootChange::Before.apply(image, nothing).unwrap();
             let (with_before, kernels) = boot_files(image);
             let with_before = with_before.unwrap();
-            // One that cannot read the volume is not offered.
-            let offered = (!is_on_duff).then_some(OLDER);
-            assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), offered));
+            assert_eq!((with_before.current(), with_before.version_before(&kernels)), (Some("0.0.1"), Some(OLDER)));
             assert_eq!((with_before.root(), with_before.is_entry_wanted()), (record.root(), true));
             assert_eq!(read_guest_file(image, SYSTEM_PARTITION, "/System/Versions/0.5.0/Apps/version.txt").unwrap(), b"0.5.0\n");
             BootChange::LittleRoom(200_000).apply(image, nothing).unwrap();

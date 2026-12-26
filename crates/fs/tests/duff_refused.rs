@@ -21,6 +21,7 @@ mod raw;
 #[path = "common/refusing.rs"]
 mod refusing;
 
+use duffos_fs::access::Who;
 use duffos_fs::block::MemoryDisk;
 use duffos_fs::duff::{Duff, Format, FormatError, format};
 use duffos_fs::{Access, FileSystem, FsError, Timestamp, WriteMode};
@@ -36,6 +37,8 @@ const REPLACE: WriteMode = WriteMode::Replace;
 const APPEND: WriteMode = WriteMode::Append;
 const CLOCK: Timestamp = Timestamp { year: 2026, month: 12, day: 24, hour: 18, minute: 30, second: 0 };
 const FORMAT: Format<'static> = Format { label: "SMALL", id: *b"little memory 01", made: CLOCK, owner: 1 };
+/// Somebody who has nothing on it, and can read all of it.
+const SOMEBODY: Who<'static> = Who { user: 9, ..Who::SYSTEM };
 /// More than anybody asks for.
 const ALL: usize = usize::MAX;
 
@@ -158,7 +161,7 @@ fn refuse(image: &[u8], (what, action): &Operation, prepare: fn(&mut Volume)) {
 /// Everything that is done with files, beside its name.
 type Operation = (&'static str, fn(&mut Volume) -> Result<(), FsError>);
 
-const OPERATIONS: [Operation; 27] = [
+const OPERATIONS: [Operation; 28] = [
     ("list the root folder", |volume| volume.list("/").map(drop)),
     ("list a full folder", |volume| volume.list("/crowd").map(drop)),
     ("ask for metadata", |volume| volume.metadata("/Home/a/b/deep.txt").map(drop)),
@@ -185,7 +188,8 @@ const OPERATIONS: [Operation; 27] = [
     ("ask where a file is", |volume| volume.runs("/Home/pieces").map(drop)),
     ("ask for the real name", |volume| volume.real_name("/HOME/PIECES").map(|name| assert_eq!(name, "/Home/pieces"))),
     ("change the rights", |volume| volume.set_access("/Home/a", Access { owner: 7, mode: 3 })),
-    ("ask for the rights", |volume| volume.rights("/Home/a/b/deep.txt", 9).map(drop)),
+    ("ask for the rights", |volume| volume.rights("/Home/a/b/deep.txt", &SOMEBODY).map(drop)),
+    ("ask what is closed in a folder", |volume| volume.closed_in("/", &SOMEBODY).map(|closed| assert_eq!(closed, None))),
     ("settle", |volume| volume.settle()),
     ("sync", |volume| volume.sync()),
     ("check", |volume| volume.check(false, &mut |_| {}).map(|report| assert_eq!(report.damage, None))),
