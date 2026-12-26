@@ -34,7 +34,7 @@ use duffos_fs::VolumeKind;
 use crate::Result;
 use crate::acpi;
 use crate::lab;
-use crate::qemu::disk::Bus;
+use crate::qemu::disk::{Bus, Media};
 use crate::qemu::firmware::{self, SecureBoot};
 use crate::secure_boot::Signature;
 use crate::qemu::{self, Need, QemuConfig};
