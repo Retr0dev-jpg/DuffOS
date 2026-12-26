@@ -26,6 +26,7 @@ use crate::drivers::usb::programs::with_a_camera;
 use crate::gui::canvas::Rect;
 use crate::gui::font::{self, Weight};
 use crate::gui::icons::{self, Icon};
+use crate::gui::menu::Menu;
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::settings;
@@ -577,8 +578,10 @@ impl Desktop {
             return;
         };
         let area = self.sign_rect(position);
+        // The shadow of a menu may fall on it: it is seen in there.
+        let hides = |menu: &Menu| !menu.rect.intersect(&area).is_empty();
         if let Face::Picture(picture, color) = self.signs[position].face()
-            && self.menu.as_ref().is_some_and(|(_, menu)| !menu.outer().intersect(&area).is_empty())
+            && self.menu.as_ref().is_some_and(|(_, menu)| hides(menu) || menu.sub.as_ref().is_some_and(|(_, sub)| hides(sub)))
         {
             painter.fill(area, theme::CHROME);
             painter.icon_centred(picture, icons::LARGE, area, color);
