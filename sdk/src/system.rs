@@ -99,6 +99,12 @@ pub fn processors() -> (usize, usize) {
     }
 }
 
+/// How many touchpads the computer has that DuffOS knows what to do with. Zero on a system that is
+/// too old to know any.
+pub fn touchpads() -> usize {
+    state().map_or(0, |state| state.touchpads as usize)
+}
+
 /// How the memory of the computer is used, in bytes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MemoryUse {

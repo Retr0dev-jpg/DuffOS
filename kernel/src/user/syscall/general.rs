@@ -15,7 +15,7 @@ use crate::net::clock::{self, SetError};
 use crate::user::Process;
 use crate::user::access::{check, copy_in, copy_out, length, record_out, text_in, unused};
 use crate::user::{level, library, tasks};
-use crate::{acpi, random, rights};
+use crate::{acpi, random, rights, touchpad};
 
 /// How long a program waits for random numbers, if there is not enough yet to
 /// make them from.
@@ -93,6 +93,8 @@ fn state() -> SystemState {
         swap_free: swap.free,
         swapped_out: swap.moved_out,
         swapped_in: swap.moved_in,
+        touchpads: touchpad::count(),
+        reserved_behind: 0,
     }
 }
 

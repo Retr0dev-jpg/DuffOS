@@ -49,6 +49,7 @@ mod start;
 mod sync;
 mod task;
 mod time;
+mod touchpad;
 mod user;
 mod users;
 mod util;

@@ -8,7 +8,7 @@
 //! What somebody types may be a password. So nothing of a key stays in the queue
 //! once it was taken out: something else is written over it at once.
 
-use core::sync::atomic::{AtomicU8, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 pub use duffos_hid::Control;
 use duffos_kcore::keyboard::{Key, KeyEvent, Keyboard, Modifiers, Special, led};
@@ -30,6 +30,9 @@ pub enum Event {
     Key(KeyEvent),
     /// The mouse moved, its wheel turned or its buttons changed.
     Mouse(MousePacket),
+    /// The same of a touchpad. How far the pointer goes for a finger is in it already, and so is
+    /// which button is meant.
+    Touchpad(MousePacket),
     /// The same of a tablet or a touch screen, which says where the pointer is
     /// and not how far it moved.
     Pointer(PointerPacket),
@@ -61,11 +64,20 @@ pub fn is_caps_lock_on() -> bool {
     LIGHTS.load(Ordering::Relaxed) & led::CAPS_LOCK != 0
 }
 
+/// When a key was last pressed with which somebody writes, and once more for each time it repeats;
+/// zero before the first.
+static TYPED: AtomicU64 = AtomicU64::new(0);
+
+/// When somebody last typed, on whatever keyboard, by [`time::uptime_ms`].
+pub fn last_typed_ms() -> Option<u64> {
+    Some(TYPED.load(Ordering::Relaxed)).filter(|&typed| typed > 0)
+}
+
 impl Event {
     /// The buttons that are held down as of this event, if it is about them.
     fn buttons(&self) -> Option<Buttons> {
         match self {
-            Event::Mouse(packet) => Some(packet.buttons),
+            Event::Mouse(packet) | Event::Touchpad(packet) => Some(packet.buttons),
             Event::Pointer(packet) => Some(packet.buttons),
             Event::Key(_) | Event::Control(_) => None,
         }
@@ -168,6 +180,11 @@ pub fn push_special(keyboard: &mut Keyboard) {
 pub fn push(event: Event) {
     // When somebody presses a key is nothing a computer could know.
     random::stir(random::Event::Input);
+    if let Event::Key(key) = &event
+        && key.is_typing()
+    {
+        TYPED.store(time::uptime_ms(), Ordering::Relaxed);
+    }
     let consumer = {
         let mut queue = QUEUE.lock();
         if !queue.accepting {
@@ -178,6 +195,7 @@ pub fn push(event: Event) {
         let before = queue.buttons_before;
         let merged = match (queue.newest(), &event) {
             (Some(Event::Mouse(last)), Event::Mouse(new)) => last.add(new, before),
+            (Some(Event::Touchpad(last)), Event::Touchpad(new)) => last.add(new, before),
             (Some(Event::Pointer(last)), Event::Pointer(new)) => last.follow(new, before),
             _ => false,
         };

@@ -351,10 +351,10 @@ fn stop_input() {
     } else {
         log_ok!("Stopped input subsystem ({dropped} events were lost to a full queue while it ran)");
     }
-    for (kind, count) in usb::stop_input() {
+    for (driver, count) in usb::stop_input() {
         match count {
-            1 => log_ok!("Stopped USB {kind} driver"),
-            _ => log_ok!("Stopped USB {kind} driver ({count} devices)"),
+            1 => log_ok!("Stopped {driver}"),
+            _ => log_ok!("Stopped {driver} ({count} devices)"),
         }
     }
     let Some(stopped) = ps2::stop() else {

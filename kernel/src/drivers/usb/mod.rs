@@ -320,8 +320,8 @@ fn report_failed_controllers(reported: &mut u32, records: &mut Vec<Record>) {
     }
 }
 
-/// Stops the drivers of the USB keyboards, mice and the like. Returns what they
-/// drove, and how many of each.
+/// Stops the drivers of the USB keyboards, mice and the like. Returns their names,
+/// and how many devices each had.
 pub fn stop_input() -> Vec<(&'static str, usize)> {
     hid::stop_all()
 }

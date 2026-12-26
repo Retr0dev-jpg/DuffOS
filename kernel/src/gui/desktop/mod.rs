@@ -856,6 +856,11 @@ impl Desktop {
                         super::timing::pointer_moved();
                         self.on_mouse(packet);
                     }
+                    Event::Touchpad(packet) => {
+                        #[cfg(feature = "test-mirror")]
+                        super::timing::pointer_moved();
+                        self.on_touchpad(packet);
+                    }
                     Event::Pointer(packet) => {
                         #[cfg(feature = "test-mirror")]
                         super::timing::pointer_moved();
