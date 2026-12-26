@@ -371,6 +371,7 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -398,7 +399,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists eleven of them.
+        // The Menu lists twelve of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)
@@ -407,8 +408,8 @@ mod tests {
         assert_eq!(
             listed,
             [
-                "notepad", "explorer", "prompt", "calc", "player", "settings", "taskmgr", "regedit", "disks",
-                "setup", "update"
+                "notepad", "explorer", "prompt", "calc", "player", "camera", "settings", "taskmgr", "regedit",
+                "disks", "setup", "update"
             ]
         );
     }
@@ -430,6 +431,7 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -470,6 +472,7 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
@@ -512,6 +515,7 @@ mod tests {
                 "prompt",
                 "calc",
                 "player",
+                "camera",
                 "settings",
                 "taskmgr",
                 "regedit",
