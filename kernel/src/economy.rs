@@ -10,6 +10,8 @@
 //! whatever he has said, for as long as that holds. The task `kernel` looks after that
 //! ([`look`]), and is woken when one of these has changed.
 //!
+//! And while nobody works at all, the clock does not tick ([`crate::time`]).
+//!
 //! In safe mode, and where the programs in the tables are not to be run, all of it is left as
 //! the firmware has set it up: somebody is looking for what is wrong.
 
@@ -28,6 +30,7 @@ use crate::klog::{log_info, log_ok, log_warn};
 use crate::settings;
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
+use crate::time;
 
 /// Below so many per cent a battery that nobody charges is to last for as long as it can.
 const LOW_PERCENT: u8 = 20;
@@ -53,7 +56,7 @@ pub fn pace() -> Option<Pace> {
 /// chosen. After the desktop, for asking the firmware can take a moment.
 pub fn start() {
     if let Some(reason) = acpi::why_left_out() {
-        log_info!("Processor power management: C1 by HLT, and the speed is as the firmware has set it: {reason}");
+        log_info!("Processor power management: C1 by HLT, the clock ticks on, and the speed is as the firmware has set it: {reason}");
         return;
     }
     // What the firmware says from now on is heard.
@@ -65,7 +68,11 @@ pub fn start() {
         (Some(pace), count) => format!("speed by HWP on {count} processors, {}", pace.name()),
         (None, _) => String::from("speed as the firmware has set it"),
     };
-    log_ok!("Started processor power management ({rests}; {speed})");
+    let tick = match time::let_the_tick_stop() {
+        Ok(()) => String::from("no tick while idle"),
+        Err(reason) => format!("the clock ticks on: {reason}"),
+    };
+    log_ok!("Started processor power management ({rests}; {speed}; {tick})");
 }
 
 /// Asks the firmware how the processors can rest, and has them do it. The first time it is
@@ -186,7 +193,10 @@ pub fn log_stop() {
         let seconds = milliseconds / 1000;
         let _ = write!(told, "{}{seconds} s in C{}", if told.is_empty() { "" } else { ", " }, rest.depth);
     }
-    log_ok!("Stopped processor power management (since boot all processors together have rested {told})");
+    let interrupts = time::interrupt_count();
+    log_ok!(
+        "Stopped processor power management (since boot all processors together have rested {told}; their timers have interrupted {interrupts} times)"
+    );
 }
 
 /// For test builds: no emulator has a processor that chooses its speed.

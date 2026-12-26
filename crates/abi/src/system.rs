@@ -387,4 +387,8 @@ pub mod test {
     /// For [`PROCESSORS`]: from now on it is as if they could be told what matters more to
     /// them. Nothing is done about it: no emulator has a processor that can.
     pub const PROCESSORS_PRETEND: u64 = 0;
+    /// For [`PROCESSORS`]: answers how often the timers of all of them have interrupted.
+    pub const PROCESSORS_TIMERS: u64 = 1;
+    /// For [`PROCESSORS`]: answers what the time-stamp counter says, in milliseconds.
+    pub const PROCESSORS_COUNTER: u64 = 2;
 }

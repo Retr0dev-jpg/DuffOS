@@ -348,6 +348,11 @@ pub fn on_tick() {
     }
 }
 
+/// Whether [`on_tick`] has something to look at.
+pub fn wants_the_tick() -> bool {
+    is_available() && !interrupt::arrives()
+}
+
 /// Wakes the network's task: there is something to send, or to look at.
 pub fn kick() {
     let task = *TASK.lock();

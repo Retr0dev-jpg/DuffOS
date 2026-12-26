@@ -151,6 +151,12 @@ pub fn stir(event: Event) {
     }
 }
 
+/// Whether the moments of the ticks are needed: there is not enough yet of what nobody can
+/// know, and they are a part of it.
+pub fn wants_the_tick() -> bool {
+    TOLD_SHORT.load(Ordering::Relaxed)
+}
+
 /// The bytes of eight numbers.
 fn bytes_of(numbers: &[u64; 8]) -> [u8; 64] {
     let mut bytes = [0; 64];

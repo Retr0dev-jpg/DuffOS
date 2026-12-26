@@ -322,6 +322,13 @@ pub fn timer_start_periodic(count: u32) {
     write(REG_TIMER_INITIAL, count.max(1));
 }
 
+/// Starts the timer so that it interrupts once, on [`TIMER_VECTOR`], after `count` timer ticks.
+pub fn timer_start_once(count: u32) {
+    write(REG_TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+    write(REG_LVT_TIMER, TIMER_VECTOR as u32);
+    write(REG_TIMER_INITIAL, count.max(1));
+}
+
 /// What the timer still counts down to its next interrupt.
 pub fn timer_left() -> u32 {
     read(REG_TIMER_CURRENT)

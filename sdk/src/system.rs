@@ -483,6 +483,17 @@ pub mod test {
         ask(test::PROCESSORS, test::PROCESSORS_PRETEND, 0).map(|_| ())
     }
 
+    /// How often the timers of all processors have interrupted since the start.
+    pub fn timer_interrupts() -> Result<u64, Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_TIMERS, 0)
+    }
+
+    /// What the time-stamp counter says, in milliseconds: they go on as fast as those of the
+    /// clock, whatever that does.
+    pub fn counter_ms() -> Result<u64, Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_COUNTER, 0)
+    }
+
     /// The computer restarts without a shutdown when so many changes have been made to the disk
     /// by whoever makes, changes or removes a user.
     pub fn cut_the_power(changes: u64) -> Result<(), Error> {

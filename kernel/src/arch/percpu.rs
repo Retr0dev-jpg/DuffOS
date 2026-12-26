@@ -107,6 +107,8 @@ pub struct PerCpu {
     pub forecast_us: AtomicU32,
     /// How long it has rested in each of them, in steps of the counter.
     pub rested: [AtomicU64; idle::MOST],
+    /// Its timer does not tick while it rests. For [`crate::time`] alone.
+    pub timer_rests: AtomicBool,
     /// What the interrupt controllers call this processor.
     pub apic_id: AtomicU32,
     /// How far its time-stamp counter is ahead of that of processor 0. For
@@ -139,6 +141,7 @@ impl PerCpu {
             rests_in: AtomicU8::new(0),
             forecast_us: AtomicU32::new(0),
             rested: [const { AtomicU64::new(0) }; idle::MOST],
+            timer_rests: AtomicBool::new(false),
             apic_id: AtomicU32::new(0),
             counter_ahead: AtomicI64::new(0),
             spin_locks: AtomicUsize::new(0),

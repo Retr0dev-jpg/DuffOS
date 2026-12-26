@@ -30,7 +30,7 @@ use crate::gui::timing;
 use crate::mm::{heap, large, phys, refusals};
 use crate::sync::{Mutex, SpinLock};
 use crate::klog::log_warn;
-use crate::{acpi, crash, economy, firmware, fs, klog, power, rights, task, users};
+use crate::{acpi, crash, economy, firmware, fs, klog, power, rights, task, time, users};
 
 /// Megabytes taken by [`test::TAKE_MEMORY`] so far.
 static TAKEN: AtomicU64 = AtomicU64::new(0);
@@ -101,6 +101,8 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 economy::test_hooks::pretend_speed();
                 Ok(0)
             }
+            test::PROCESSORS_TIMERS => Ok(time::interrupt_count()),
+            test::PROCESSORS_COUNTER => Ok(time::microseconds(time::stamp()) / 1000),
             _ => Err(Error::BadArgument),
         },
         test::POWER_CUT => {

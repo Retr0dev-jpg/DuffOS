@@ -344,7 +344,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
-        test::PROCESSORS, test::PROCESSORS_PRETEND,
+        test::PROCESSORS, test::PROCESSORS_COUNTER, test::PROCESSORS_PRETEND, test::PROCESSORS_TIMERS,
         energy::HAS_BATTERY, energy::PLUGGED_IN, energy::HAS_LID, energy::LID_CLOSED, energy::HAS_BRIGHTNESS,
         energy::CAN_SLEEP, energy::CAN_SLEEP_DEEP, energy::HAS_SPEED, energy::HAS_BUTTON,
         energy::BATTERY_PRESENT, energy::BATTERY_CRITICAL,

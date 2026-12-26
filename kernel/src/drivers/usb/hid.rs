@@ -442,6 +442,14 @@ pub fn repeat_keys() {
     paired::repeat_keys();
 }
 
+/// Whether a key is held down that [`repeat_keys`] has to press again.
+pub fn is_a_key_held() -> bool {
+    DEVICES.lock().iter().any(|device| {
+        device.keyboard.as_ref().is_some_and(|keyboard| keyboard.typematic.is_held())
+            || device.media_keys.as_ref().is_some_and(|keys| keys.typematic.is_held())
+    })
+}
+
 /// How many keyboards are in use, and how many devices that move the pointer.
 pub fn count() -> (usize, usize) {
     let devices = DEVICES.lock();

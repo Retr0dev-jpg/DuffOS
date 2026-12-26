@@ -11,20 +11,42 @@
 //! one is the clock of the system; those of the others only end the turns of their
 //! tasks. What it loses is made up for ([`duffos_kcore::ticks`]). The counters are
 //! compared when the processors start, and [`stamp`] says the same on all of them.
+//!
+//! # While nobody works
+//!
+//! A processor that is interrupted a hundred times in a second never rests deeply. So the idle
+//! task has the timer stop before it rests ([`rest_begins`]), and whatever ends the rest has it
+//! tick again, before anything else is done ([`rest_ends`]). Nobody else ever sees a timer that
+//! stands still.
+//!
+//! A further processor needs its timer for nothing while it has no task. That of the first one
+//! is the clock. It is stopped only when no processor has a task and none is wanted, and is then
+//! set to come once: when the first wait is over that has an end, and a second after the
+//! last tick at the latest. Nobody waits for longer than before. Meanwhile [`ticks`] is
+//! worked out from the time-stamp counter, which goes at the same speed all the time where this is
+//! done at all ([`let_the_tick_stop`]).
+//!
+//! Some have to be looked at with every tick: a device that does not interrupt, a key that is
+//! held down and repeats. As long as there is one of them the clock ticks on
+//! ([`who_wants_the_tick`]). A driver that wants to look at something now and then only waits
+//! for that time, like any task.
 
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use duffos_kcore::acpi::Fadt;
 use duffos_kcore::deadline::{self, Span};
-use duffos_kcore::ticks::{Counted, Ticks};
+use duffos_kcore::ticks::{self as counting, Counted, Ticks};
 
 use crate::acpi::registers;
 use crate::arch::cpu::IrqGuard;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
-use crate::arch::{apic, cpu, percpu, pit};
+use crate::arch::{apic, cpu, idle, percpu, pit};
+use crate::arch::percpu::PerCpu;
+use crate::drivers::usb;
 use crate::mm::tlb;
 use crate::sync::SpinLock;
+use crate::{net, random, task};
 
 /// Frequency of the system tick.
 pub const TICK_HZ: u64 = 100;
@@ -49,6 +71,27 @@ static COUNT: SpinLock<Option<Ticks>> = SpinLock::new("ticks", None);
 static TSC_HZ: AtomicU64 = AtomicU64::new(0);
 /// What the timer of the local APIC counts down from in a tick.
 static TICK_COUNT: AtomicU32 = AtomicU32::new(0);
+/// How many ticks the clock can be without its timer, since the last one that it had.
+const MOST_WITHOUT: u64 = TICK_HZ;
+/// Stopping the timer is not worth it for fewer than this.
+const LEAST_WITHOUT: u64 = 2;
+/// Nor if the next rest is expected to be shorter than this, in microseconds.
+const WORTH_IT_US: u32 = (MS_PER_TICK * 1000 / 2) as u32;
+
+/// The timers may stop while nobody works.
+static CAN_STOP: AtomicBool = AtomicBool::new(false);
+/// What the time-stamp counter said when the tick with the number zero began, as long as the
+/// timer of the clock is stopped. Zero while it ticks.
+static ZERO_BEGAN: AtomicU64 = AtomicU64::new(0);
+/// The tick for which it comes then.
+static COMES_FOR: AtomicU64 = AtomicU64::new(0);
+/// It has been set to come once, for the next tick, and ticks from there on.
+static COMES_ONCE: AtomicBool = AtomicBool::new(false);
+/// The last tick with which the timer has come.
+static LAST: AtomicU64 = AtomicU64::new(0);
+/// How often the timers of all processors have interrupted.
+static INTERRUPTS: AtomicU64 = AtomicU64::new(0);
+
 /// The time-stamp counter of some processor is apart from that of the first one.
 static COUNTERS_DIFFER: AtomicBool = AtomicBool::new(false);
 
@@ -237,26 +280,120 @@ pub fn correct_counter(cpu: usize, ahead: i64) {
 }
 
 fn on_tick(_frame: &mut InterruptFrame) {
+    INTERRUPTS.fetch_add(1, Ordering::Relaxed);
     crate::proof::end_failed_trial();
     if percpu::index() != 0 {
         // The time of the running task is up. The clock, and everything that
         // goes by it, is the affair of the first processor.
-        crate::task::on_slice_over();
+        task::on_slice_over();
         return;
+    }
+    if COMES_ONCE.swap(false, Ordering::Relaxed) {
+        start_on_this_cpu();
     }
     let passed = COUNT.lock().as_mut().map_or(1, |count| count.interrupt(stamp()));
     let now = TICKS.fetch_add(passed, Ordering::Relaxed) + passed;
-    crate::random::stir(crate::random::Event::Tick);
+    LAST.store(now, Ordering::Relaxed);
+    random::stir(random::Event::Tick);
     // USB keys that are held down repeat, and controllers that cannot
     // interrupt are looked at. That comes first, because the scheduler may
     // leave this handler for another task.
-    crate::drivers::usb::on_tick();
+    usb::on_tick();
     // Nor can every network adapter: one byte of memory says whether a frame
     // has come.
-    crate::net::on_tick();
+    net::on_tick();
     crate::mm::keeper::on_tick(now);
     crate::mm::swap::on_tick(now);
-    crate::task::on_tick(now);
+    task::on_tick(now);
+}
+
+/// From now on the timers can stop while nobody works. Returns why they cannot, if so.
+pub fn let_the_tick_stop() -> Result<(), &'static str> {
+    if !idle::abilities().counter_goes_on {
+        return Err("the time-stamp counter does not always go at one speed");
+    }
+    CAN_STOP.store(true, Ordering::Relaxed);
+    who_wants_the_tick().map_or(Ok(()), Err)
+}
+
+/// Who has to be looked at with every tick now, and why, if there is somebody.
+fn who_wants_the_tick() -> Option<&'static str> {
+    if usb::wants_the_tick() {
+        Some("USB has to be looked at")
+    } else if net::wants_the_tick() {
+        Some("the network adapter has to be looked at")
+    } else if random::wants_the_tick() {
+        Some("it is collected from for random numbers")
+    } else {
+        None
+    }
+}
+
+/// So many steps of the time-stamp counter as counts of the timer: rather one too many, for
+/// who comes too early has to come again.
+fn counts_of(steps: u64) -> u32 {
+    let in_a_tick = tsc_hz() / TICK_HZ;
+    let counts = steps.saturating_mul(TICK_COUNT.load(Ordering::Relaxed).into()) / in_a_tick.max(1) + 1;
+    u32::try_from(counts).unwrap_or(u32::MAX)
+}
+
+/// This processor, whose record is `cpu`, has nothing to do and is about to rest. Stops its
+/// timer, if nobody needs it and the rest is likely to be long enough. For the idle task,
+/// with interrupts masked since it has looked for something to do.
+pub fn rest_begins(cpu: &PerCpu) {
+    if !CAN_STOP.load(Ordering::Relaxed) || cpu.forecast_us.load(Ordering::Relaxed) < WORTH_IT_US {
+        return;
+    }
+    if percpu::index() != 0 {
+        apic::timer_stop();
+        cpu.timer_rests.store(true, Ordering::Relaxed);
+        return;
+    }
+    // Nobody else can change this any more: who does not work begins to only because this
+    // processor has been interrupted, and that ends the rest.
+    let Some(quiet_until) = task::quiet_until() else { return };
+    let counted = TICKS.load(Ordering::Relaxed);
+    let until = quiet_until.min(LAST.load(Ordering::Relaxed) + MOST_WITHOUT);
+    if until < counted + LEAST_WITHOUT || who_wants_the_tick().is_some() {
+        return;
+    }
+    let (zero, due) = match COUNT.lock().as_ref() {
+        Some(count) => (count.begin_of(0, counted), count.begin_of(until, counted)),
+        None => return,
+    };
+    cpu.timer_rests.store(true, Ordering::Relaxed);
+    COMES_FOR.store(until, Ordering::Relaxed);
+    // One step more or less is nothing, and zero stands for a clock that ticks.
+    ZERO_BEGAN.store(zero | 1, Ordering::Release);
+    apic::timer_start_once(counts_of((due.wrapping_sub(stamp()) as i64).max(0) as u64));
+}
+
+/// The rest of this processor, whose record is `cpu`, is over: its timer ticks again, if it did
+/// not, and the clock says what it would say if it always had. Interrupts must be masked.
+pub fn rest_ends(cpu: &PerCpu) {
+    if !cpu.timer_rests.swap(false, Ordering::Relaxed) {
+        return;
+    }
+    if percpu::index() != 0 {
+        start_on_this_cpu();
+        return;
+    }
+    let counted = TICKS.load(Ordering::Relaxed);
+    let most = COMES_FOR.load(Ordering::Relaxed).saturating_sub(counted);
+    let (passed, to_next) = match COUNT.lock().as_mut() {
+        Some(count) => (count.go_on(stamp(), most), count.to_next()),
+        None => return,
+    };
+    TICKS.store(counted + passed, Ordering::Relaxed);
+    ZERO_BEGAN.store(0, Ordering::Release);
+    // The ticks begin at the moments at which they always would have.
+    COMES_ONCE.store(true, Ordering::Relaxed);
+    apic::timer_start_once(counts_of(to_next));
+}
+
+/// How often the timers of all processors have interrupted since the start.
+pub fn interrupt_count() -> u64 {
+    INTERRUPTS.load(Ordering::Relaxed)
 }
 
 /// Starts the periodic system tick. Interrupts are delivered once the caller
@@ -275,9 +412,12 @@ pub fn start_on_this_cpu() {
     apic::timer_start_periodic(TICK_COUNT.load(Ordering::Acquire));
 }
 
-/// In how many microseconds the timer of this processor interrupts it again. Interrupts must
-/// be masked.
-pub fn next_interrupt_us() -> u32 {
+/// In how many microseconds the timer of this processor, whose record is `cpu`, interrupts it
+/// again. Interrupts must be masked.
+pub fn next_interrupt_us(cpu: &PerCpu) -> u32 {
+    if cpu.timer_rests.load(Ordering::Relaxed) && percpu::index() != 0 {
+        return u32::MAX;
+    }
     let in_a_tick = u64::from(TICK_COUNT.load(Ordering::Relaxed)).max(1);
     let left = u64::from(apic::timer_left()) * (MS_PER_TICK * 1000) / in_a_tick;
     u32::try_from(left).unwrap_or(u32::MAX)
@@ -292,7 +432,14 @@ pub fn stop() {
 
 /// Ticks since the timer was started.
 pub fn ticks() -> u64 {
-    TICKS.load(Ordering::Relaxed)
+    // What the timer has counted is put right before this one says that it ticks again.
+    let zero = ZERO_BEGAN.load(Ordering::Acquire);
+    let counted = TICKS.load(Ordering::Relaxed);
+    if zero == 0 {
+        return counted;
+    }
+    // The last one may have been counted a moment before it began.
+    counted.max(counting::begun(stamp(), zero, tsc_hz() / TICK_HZ))
 }
 
 /// Increments of the time-stamp counter in a second, as measured at boot.

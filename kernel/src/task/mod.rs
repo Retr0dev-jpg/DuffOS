@@ -385,6 +385,12 @@ fn idle() -> ! {
     }
 }
 
+/// The tick up to which no processor has anything to do, unless something happens; `None` if
+/// one of them has ([`Sched::quiet_until`]).
+pub fn quiet_until() -> Option<u64> {
+    SCHEDULER.lock().line.quiet_until()
+}
+
 /// The processor takes no more tasks. What it runs goes on elsewhere as soon as this
 /// interrupt is over. For the interrupt that tells it to stop.
 pub fn withdraw() {

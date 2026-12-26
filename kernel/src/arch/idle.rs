@@ -57,7 +57,7 @@ fn choose(cpu: &PerCpu) -> (usize, Enter) {
     let can = cpu.rests.load(Ordering::Acquire);
     let mut ways = offered().filter(|(place, _)| can & 1 << place != 0);
     let chosen = if can.count_ones() > 1 {
-        let expected = cpu.forecast_us.load(Ordering::Relaxed).min(time::next_interrupt_us());
+        let expected = cpu.forecast_us.load(Ordering::Relaxed).min(time::next_interrupt_us(cpu));
         idle::choose(ways, expected)
     } else {
         ways.next()
@@ -72,6 +72,7 @@ fn choose(cpu: &PerCpu) -> (usize, Enter) {
 ///
 /// The same as for [`cpu::enable_interrupts`].
 pub unsafe fn rest(cpu: &PerCpu) {
+    time::rest_begins(cpu);
     let (place, enter) = choose(cpu);
     cpu.rests_in.store(place as u8, Ordering::Relaxed);
     // Zero stands for a processor that works.
@@ -133,6 +134,7 @@ pub fn end_of_rest() {
     let cpu = percpu::this();
     if cpu.rests_since.load(Ordering::Relaxed) != 0 {
         has_rested(cpu);
+        time::rest_ends(cpu);
     }
 }
 
