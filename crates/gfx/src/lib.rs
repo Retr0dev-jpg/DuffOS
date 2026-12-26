@@ -25,6 +25,9 @@
 //!   when they are first needed.
 //! * [`controls`]: buttons, switches, text fields, scroll bars, and what a
 //!   panel is made of.
+//! * [`scene`]: things that lie over each other, painted with as little work as they need: what
+//!   [`damage`] says has to be painted, below the [`pointer`] of the mouse.
+//! * [`frame`]: what the desktop puts around the picture of a window.
 //! * [`window`]: what happens to a window, as its program is told, and how
 //!   that crosses the border between the kernel and a program.
 //! * [`inbox`]: what of that waits for the program, and what is given up if it
@@ -41,8 +44,10 @@ extern crate alloc;
 pub mod canvas;
 pub mod color;
 pub mod controls;
+pub mod damage;
 mod extra;
 pub mod font;
+pub mod frame;
 pub mod glyphs;
 pub mod grid;
 pub mod icons;
@@ -50,7 +55,9 @@ pub mod inbox;
 pub mod menu;
 mod once;
 pub mod painter;
+pub mod pointer;
 pub mod resize;
+pub mod scene;
 pub mod theme;
 pub mod view;
 pub mod window;
