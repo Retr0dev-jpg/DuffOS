@@ -1,7 +1,9 @@
 # Several cameras, and those of other kinds: one at 480 Mbit/s that has a second eye, as notebooks have
 # one for the dark, and one that sends its pictures over a bulk endpoint. The one that was chosen
-# is found again when it is plugged in again.
+# is found again when it is plugged in again. The keyboard is one on the USB: only those come again and
+# again as long as a key is held here, and Space that is held takes one picture.
 option features test-mirror,crash-test,start-windows
+option usb keyboard
 option usb-lab camera fast two
 wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], high-speed" 120
 wait-serial "shell? /> " 120
@@ -36,9 +38,16 @@ wait-usb "camera: is to send YUY2, 160 x 120, 10 a second" 20
 wait-serial "camera| shows Lab Camera, 160 x 120" 20
 sleep 1000
 shot b-camera-two-4-bulk
+key-down spc
+wait-serial "camera| kept /Home/Pictures/Camera " 30
+sleep 3000
+key-up spc
 key alt-f4
 wait-usb "camera: off after {n} pictures" 20
 wait-aside "desktop| camera sign: gone" 20
+wait-aside "desktop| focus 2" 20
+line "echo There are $(ls /Home/Pictures/Camera* | wc -l)."
+wait-serial "shell| There are 1." 20
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
 quit

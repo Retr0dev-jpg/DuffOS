@@ -22,8 +22,21 @@ wait-aside "desktop| camera sign: gone" 20
 wait-serial "camera| Lab Camera was pulled out" 20
 wait-idle
 shot b-camera-trouble-02-gone
+# A menu that was open before the camera goes on lies over the end of the taskbar. The sign is seen all the same.
+key meta_l-up
+sleep 1000
+mouse-to 1000 750
+mouse-right-click
+wait-serial "desktop| menu at" 10
 usb-lab plug
+wait-aside "desktop| camera sign: The camera is on: Camera" 30
 wait-serial "camera| shows Lab Camera, 320 x 240" 30
+wait-pixel 1055 779 d6494a 10
+shot b-camera-trouble-10-under-a-menu
+key esc
+wait-serial "desktop| menu closed" 10
+key meta_l-down
+sleep 1000
 
 # One picture in two seconds is slow, and nothing is wrong with it.
 usb-lab plug slow

@@ -76,6 +76,17 @@ sleep 500
 shot b-camera-08-menu
 key esc
 wait-serial "desktop| menu closed" 10
+# While the camera is on, no menu opens over the taskbar, whatever place the program asks for.
+key meta_l-up
+sleep 1000
+mouse-to 1000 750
+mouse-right-click
+wait-serial "desktop| menu at {n} {n}: Take a picture | Lab Camera | " 10
+sleep 500
+wait-pixel 1055 779 d6494a 10
+shot b-camera-09-menu-at-the-taskbar
+key esc
+wait-serial "desktop| menu closed" 10
 
 # Closed, it is off, and the sign is gone.
 key alt-f4
@@ -87,7 +98,7 @@ line "/System/Apps/pictures.app /Home/Pictures/Camera*.png"
 wait-serial "pictures| /Home/Pictures/Camera " 60
 wait-serial ".png, 160x120, Png, fitted at 100 %" 10
 wait-idle
-shot b-camera-09-picture
+shot b-camera-10-picture
 key alt-f4
 # What was chosen is remembered.
 wait-aside "desktop| focus 2" 20
