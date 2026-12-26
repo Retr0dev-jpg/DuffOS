@@ -330,7 +330,7 @@ mod tests {
         ] {
             let disk = Temporary::new("setup");
             let image = &disk.0;
-            make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system, swap_mib: 0 }, &Small).unwrap();
+            make(image, 0, mib, &contents, MadeFor { sector_bytes, file_system, ..MadeFor::USUAL }, &Small).unwrap();
             let table = describe(image).unwrap();
             let is_on_duff = file_system == VolumeKind::Duff;
             let kind = if is_on_duff { "DuffOS data" } else { "basic data" };

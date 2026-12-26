@@ -232,6 +232,7 @@ OPTIONS for image, run and vmware:
 OPTIONS for volume:
     --partition <name>   Which partition of a disk image is meant, by its name or its
                          number (default: DuffOS)
+    --password <text>    The password of a volume that is encrypted, or its recovery key
     --file-system <name> For make: duff (default) or fat32
     --size <MiB>         For make: how large the volume is (default: 64)
     --label <name>       For make: what the volume is called (default: DUFFOS)

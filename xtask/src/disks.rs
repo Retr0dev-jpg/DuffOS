@@ -12,7 +12,7 @@ use std::ops::Range;
 use std::path::Path;
 
 use duffos_boot::volume;
-use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, check_range};
+use duffos_fs::block::{BlockDevice, BlockError, Partition, SECTOR_SIZE, check_range};
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid, Table};
 use duffos_fs::{parts, swap};
 
@@ -22,6 +22,7 @@ use crate::Result;
 mod boot;
 pub mod cuts;
 mod damage;
+pub mod encrypted;
 pub mod files;
 mod newer;
 mod linux;
@@ -36,6 +37,8 @@ mod windows;
 
 pub use boot::{BootChange, Update, sector_of, sector_of_used_kernel};
 pub use damage::{Damage, cut_repair_off as cut_fat32_repair_off};
+pub use encrypted::Secrets;
+use encrypted::Whose;
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
 pub use original::Original;
@@ -123,6 +126,11 @@ impl Contents {
     /// Whether DuffOS starts from such a disk.
     pub fn is_duffos(&self) -> bool {
         matches!(self, Contents::System | Contents::Installed) || self.has_boot_manager()
+    }
+
+    /// Whether it is divided as the disk image, whose volume can leave room for a key area.
+    pub fn is_a_copy(&self) -> bool {
+        matches!(self, Contents::System | Contents::Installed)
     }
 
     /// Whether the boot manager starts it.
@@ -351,15 +359,16 @@ fn change_efi_partition(image: &Path, change: impl FnOnce(Vec<u8>) -> Result<Vec
     change_partition(image, &efi_partition(image)?, change)
 }
 
-/// The same for any partition.
+/// The same for any partition. Of one that is encrypted `change` gets what is in it.
 fn change_partition(
     image: &Path,
     partition: &GptPartition,
     change: impl FnOnce(Vec<u8>) -> Result<Vec<u8>>,
 ) -> Result<Vec<Range<u64>>> {
     let mut disk = ImageFile::open_to_change(image)?;
-    let volume = change(disk.contents(partition)?)?;
-    disk.write_changes(partition.first_lba, &volume)
+    let there = disk.contents(partition)?;
+    let volume = change(encrypted::decrypted(there.clone())?)?;
+    disk.write_changes(partition.first_lba, &encrypted::encrypted_again(there, volume)?)
 }
 
 /// The same on the volume itself, before it goes on a medium.
@@ -515,10 +524,50 @@ pub fn copy_partition(image: &Path, name: &str, to: &Path) -> Result<()> {
 }
 
 /// Loads the partition with the name `name` of a disk into memory, so that
-/// the volume in it can be looked at.
+/// the volume in it can be looked at. Of one that is encrypted that is what the system sees.
 fn load_partition(image: &Path, name: &str) -> Result<Vec<u8>> {
     let partition = partition_named(image, name)?;
-    ImageFile::open(image)?.contents(&partition)
+    encrypted::decrypted(ImageFile::open(image)?.contents(&partition)?)
+}
+
+/// Encrypts the volume of a partition that was made for it ([`MadeFor::is_encrypted`]).
+/// Returns which bytes of the disk are others now.
+pub fn encrypt(image: &Path, name: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<Vec<Range<u64>>> {
+    let partition = partition_named(image, name)?;
+    let mut disk = ImageFile::open_to_change(image)?;
+    let mut bytes = disk.contents(&partition)?;
+    encrypted::encrypt(&mut bytes, name, secrets, whose)?;
+    disk.write_changes(partition.first_lba, &bytes)
+}
+
+/// Whether a password or a recovery key opens the volume in a partition. Whoever looks at that
+/// from now on sees what is in it.
+pub fn unlock(image: &Path, name: &str, typed: &str) -> Result<bool> {
+    let partition = partition_named(image, name)?;
+    let mut place = Partition::new(ImageFile::open(image)?, partition.first_lba, partition.sectors());
+    encrypted::unlock(place.as_mut().map_err(|e| e.to_string())?, typed)
+}
+
+/// Where a text is on a disk, on any of its sectors: the first byte of it.
+pub fn find_on_disk(image: &Path, text: &str) -> Result<Option<u64>> {
+    const PIECE: usize = 16 * MIB as usize;
+    let mut disk = File::open(image)?;
+    let mut piece = Vec::new();
+    let mut at = 0;
+    loop {
+        // What was cut in two at the end of the last piece is looked at once more.
+        let kept = piece.split_off(piece.len().saturating_sub(text.len() - 1));
+        at += piece.len() as u64;
+        piece = kept;
+        let before = piece.len();
+        Read::by_ref(&mut disk).take(PIECE as u64).read_to_end(&mut piece)?;
+        if let Some(found) = piece.windows(text.len()).position(|bytes| bytes == text.as_bytes()) {
+            return Ok(Some(at + found as u64));
+        }
+        if piece.len() == before {
+            return Ok(None);
+        }
+    }
 }
 
 fn partition_bytes(partition: &GptPartition) -> Result<usize> {

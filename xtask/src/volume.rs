@@ -24,6 +24,7 @@ use duffos_fs::{FileSystem, Timestamp, VolumeKind};
 use duffos_guard::view::View;
 use duffos_net::time::Date;
 
+use crate::disks::encrypted;
 use crate::disks::files::{self, Driven, Files};
 use crate::disks::overlay::Overlay;
 use crate::disks::second::{self, Opinion};
@@ -36,7 +37,7 @@ const USUAL_MIB: u64 = 64;
 
 /// The volume in a file, and how to open it.
 struct Device {
-    disk: Partition<Box<dyn BlockDevice>>,
+    disk: Box<dyn BlockDevice>,
     kind: VolumeKind,
 }
 
@@ -44,6 +45,8 @@ struct Device {
 pub fn run(mut args: Vec<String>) -> Result<()> {
     let partition = take_option(&mut args, "--partition")?;
     let partition = partition.as_deref().unwrap_or(SYSTEM_PARTITION);
+    let password = take_option(&mut args, "--password")?;
+    let open = |file: &Path, to_change| open(file, partition, password.as_deref(), to_change);
     let new = New {
         kind: take_option(&mut args, "--file-system")?.map_or(Ok(VolumeKind::Duff), |name| files::kind_of(&name))?,
         mib: take_option(&mut args, "--size")?.map(|size| size.parse()).transpose()?,
@@ -65,10 +68,10 @@ pub fn run(mut args: Vec<String>) -> Result<()> {
 
     match what.as_str() {
         "make" => return make(&file, &new),
-        "check" => return check(open(&file, partition, false)?),
-        "list" => list(&mut *mount(open(&file, partition, false)?)?, rest.first().map_or("/", String::as_str))?,
+        "check" => return check(open(&file, false)?),
+        "list" => list(&mut *mount(open(&file, false)?)?, rest.first().map_or("/", String::as_str))?,
         "read" => {
-            let contents = Driven(&mut *mount(open(&file, partition, false)?)?).read(given(0, "the path of the file")?)?;
+            let contents = Driven(&mut *mount(open(&file, false)?)?).read(given(0, "the path of the file")?)?;
             match rest.get(1) {
                 Some(to) => fs::write(to, contents).map_err(|e| format!("cannot write {to}: {e}"))?,
                 None => std::io::stdout().write_all(&contents)?,
@@ -77,13 +80,13 @@ pub fn run(mut args: Vec<String>) -> Result<()> {
         "write" => {
             let (path, from) = (given(0, "the path of the file")?, given(1, "the file of this computer")?);
             let contents = fs::read(from).map_err(|e| format!("cannot read {from}: {e}"))?;
-            let mut volume = mount(open(&file, partition, true)?)?;
+            let mut volume = mount(open(&file, true)?)?;
             Driven(&mut *volume).put(path, &contents)?;
             volume.unmount().map_err(|e| e.to_string())?;
             File::open(&file)?.sync_all()?;
         }
         _ => {
-            repair(open(&file, partition, true)?)?;
+            repair(open(&file, true)?)?;
             File::open(&file)?.sync_all()?;
         }
     }
@@ -109,8 +112,9 @@ fn now() -> Timestamp {
 }
 
 /// Opens the volume in a file: all of it, or if it has a partition table the partition
-/// with the name or the number `partition`. Without `to_change` nothing reaches the file.
-fn open(file: &Path, partition: &str, to_change: bool) -> Result<Device> {
+/// with the name or the number `partition`. If the volume is encrypted, `password` opens it, which
+/// can be its recovery key. Without `to_change` nothing reaches the file.
+fn open(file: &Path, partition: &str, password: Option<&str>, to_change: bool) -> Result<Device> {
     let mut disk: Box<dyn BlockDevice> = if to_change {
         Box::new(ImageFile::open_to_change(file)?)
     } else {
@@ -119,7 +123,7 @@ fn open(file: &Path, partition: &str, to_change: bool) -> Result<Device> {
     let sectors = disk.sector_count();
     let (first, sectors, declared) = match probe::look(&mut disk) {
         Ok(Content::Fat32) => (0, sectors, VolumeKind::Fat32),
-        Ok(Content::Duff) => (0, sectors, VolumeKind::Duff),
+        Ok(Content::Duff | Content::Encrypted) => (0, sectors, VolumeKind::Duff),
         _ if partition.parse::<u32>().is_ok() => {
             // The tables of older disks have no names, and most sticks have such a one.
             let parts = parts::find(&mut disk).map_err(|e| e.to_string())?;
@@ -137,7 +141,19 @@ fn open(file: &Path, partition: &str, to_change: bool) -> Result<Device> {
             (place.first_lba, place.sectors(), if is_duff { VolumeKind::Duff } else { VolumeKind::Fat32 })
         }
     };
-    let mut disk = Partition::new(disk, first, sectors).map_err(|e| e.to_string())?;
+    let mut place = Partition::new(disk, first, sectors).map_err(|e| e.to_string())?;
+    let is_encrypted = matches!(probe::look(&mut place), Ok(Content::Encrypted));
+    let mut disk: Box<dyn BlockDevice> = match password {
+        None if is_encrypted => return Err("the volume is encrypted: say its password with --password".into()),
+        Some(password) if is_encrypted => {
+            if !encrypted::unlock(&mut place, password)? {
+                return Err("that is neither the password of the volume nor its recovery key".into());
+            }
+            let key = encrypted::key_of(&mut place)?.ok_or("the volume is not encrypted any more")?;
+            Box::new(key.volume(place)?)
+        }
+        _ => Box::new(place),
+    };
     let kind = probe::kind_to_open(&mut disk, declared);
     Ok(Device { disk, kind })
 }
@@ -197,7 +213,7 @@ fn make(file: &Path, new: &New) -> Result<()> {
         }
     }
     drop(disk);
-    let mut volume = mount(open(file, "", true)?)?;
+    let mut volume = mount(open(file, "", None, true)?)?;
     if let Some(from) = &new.from {
         image::copy_tree(from, "", &View::without_accounts(), &mut Driven(&mut *volume))?;
     }
