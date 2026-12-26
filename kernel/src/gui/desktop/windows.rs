@@ -184,6 +184,8 @@ impl Desktop {
         if focus == self.focus {
             return;
         }
+        // Before the windows are told: a program that hears that it has the keyboard may use the clipboard at once.
+        user::set_front(focus);
         for (id, focused) in [(self.focus, false), (focus, true)] {
             if let Some(index) = id.and_then(|id| self.index_of(id)) {
                 self.windows[index].window.send(WindowEvent::Focus(focused));
@@ -195,7 +197,6 @@ impl Desktop {
             }
         }
         self.focus = focus;
-        user::set_front(focus);
         self.damage_taskbar();
         match focus.and_then(|id| self.index_of(id)) {
             Some(index) if self.windows[index].backdrop => mirror!("focus desktop"),
