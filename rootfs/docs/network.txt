@@ -23,8 +23,9 @@ What happens by itself
                             anew
   the time                  the clock of the taskbar and the dates of
                             files follow the time server. The zone is
-                            told by the clock of the computer, which is
-                            taken to show the time of the place
+                            that of the place you have chosen, in summer
+                            too; where you have not, it is told by the
+                            clock of the computer
 
 Where it shows
 
@@ -71,10 +72,12 @@ The same in the registry (see shell.txt), below "system/network/":
   time server               a name or an address; "automatic" asks the
                             one the DHCP server names, and else
                             pool.ntp.org
-  time zone                 "automatic", or what the clock is ahead of
-                            UTC, such as +01:00
+  time zone                 "automatic"; or a place, such as Rome, with
+                            its summer time (Settings has the list); or
+                            what the clock is ahead of UTC, such as
+                            +01:00, all year round
 
-  reg set system/network/time zone = +01:00
+  reg set system/network/time zone = Rome
   reg set system/network/address = automatic
 
 When something does not work

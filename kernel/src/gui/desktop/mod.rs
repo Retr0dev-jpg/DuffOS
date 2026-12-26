@@ -628,8 +628,10 @@ impl Desktop {
             let clock = fs::clock();
             if (clock.minute, clock.hour, clock.day) != (self.clock.minute, self.clock.hour, self.clock.day) {
                 // Not the minute after the one that showed: the clock was
-                // set from the network, or goes by the computer's again.
-                let jumped = clock.minute != (self.clock.minute + 1) % 60;
+                // set from the network, or goes by the computer's again, or
+                // summer time has begun or ended.
+                let of_the_day = |time: &Timestamp| u32::from(time.hour) * 60 + u32::from(time.minute);
+                let jumped = of_the_day(&clock) != (of_the_day(&self.clock) + 1) % (24 * 60);
                 // The signs stand where the clock begins.
                 self.add_damage(self.tray_rect());
                 let same_day =

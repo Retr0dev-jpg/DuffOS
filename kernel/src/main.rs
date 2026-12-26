@@ -160,6 +160,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         // Before a shutdown that was asked for: it has to be known that the desktop came.
         let proof = proof::tick();
         let start_settings = bootfile::tick();
+        let clocks = net::zone::tick();
         if let Some(action) = power::requested() {
             // Only comes back if the user called the shutdown off.
             power::shut_down(action, desktop_task, log_file);
@@ -169,7 +170,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        let next = [ending, sound, volume, log, firmware, proof, start_settings].into_iter().flatten().min();
+        let next = [ending, sound, volume, log, firmware, proof, start_settings, clocks].into_iter().flatten().min();
         match next {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),

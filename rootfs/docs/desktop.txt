@@ -352,7 +352,8 @@ Settings
                           programs tell is only in the list above the
                           clock
   Date and time           the time from the network, or a date and a
-                          time you set; the time zone
+                          time you set; the place whose time the clock
+                          shows, in summer time when it is there
   Sound                   what the sound comes out of, if there are
                           several outputs; how loud it is; silence; and
                           a test, a tone at the left and one at the

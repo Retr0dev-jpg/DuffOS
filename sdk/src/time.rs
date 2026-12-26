@@ -1,10 +1,15 @@
 //! Time: how long the system has run, the clock of the computer, and
 //! waiting.
 
+use alloc::string::String;
+
 pub use duffos_abi::DateTime;
 use duffos_abi::{Error, call};
+pub use duffos_net::clock::TimeZone;
+pub use duffos_net::places::{PLACES, Place};
 pub use duffos_net::time::{Date, Zone};
 
+use crate::lang::{Moment, locale, tf, tr};
 use crate::sys;
 
 /// Milliseconds since the system started.
@@ -41,6 +46,20 @@ pub fn zone() -> Zone {
         Date { year, month, day, hour, minute, second }.to_seconds()
     });
     local.zip(utc()).and_then(|(local, utc)| Zone::between(local, utc as i64)).unwrap_or(Zone::UTC)
+}
+
+/// When the clocks are changed next in a place, as a sentence for whoever chooses it.
+pub fn about_summer_time(place: &Place) -> String {
+    let next = utc().and_then(|utc| place.next_change_day(utc as i64));
+    let Some((Date { year, month, day, .. }, begins)) = next else {
+        return String::from(tr("The clocks are not changed there."));
+    };
+    let date = locale().date_long(&Moment { year, month, day, hour: 0, minute: 0 });
+    if begins {
+        tf!("Summer time begins on {date}.", date = date)
+    } else {
+        tf!("Summer time ends on {date}.", date = date)
+    }
 }
 
 /// Sets the clock of the computer to a date and a time of day of the place it

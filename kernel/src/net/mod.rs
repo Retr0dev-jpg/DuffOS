@@ -9,6 +9,7 @@
 //!   follows the cable,
 //! * `names` asks the name servers,
 //! * [`clock`] sets the clock from a time server,
+//! * [`zone`] knows the zone it stands in, and when the clocks change there,
 //! * [`sockets`] is the network of the programs.
 //!
 //! The stack is the crate `smoltcp`. It is driven from one place: the task
@@ -38,6 +39,7 @@ pub mod names;
 mod port;
 pub mod rings;
 pub mod sockets;
+pub mod zone;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -366,6 +368,7 @@ fn kick_soon() {
 
 /// Called by the registry service after a change to the system's branch.
 pub fn settings_changed() {
+    zone::settings_changed();
     if is_available() {
         SETTINGS_CHANGED_MS.store(millis(), Ordering::Relaxed);
         SETTINGS_CHANGED.store(true, Ordering::Relaxed);
@@ -569,6 +572,8 @@ fn wait_until(timeout_ms: u64, mut done: impl FnMut() -> bool) -> bool {
 /// so in one line.
 pub fn start() {
     BASE_TSC.store(time::stamp(), Ordering::Relaxed);
+    // The clock stands in a zone with and without a network.
+    zone::settings_changed();
     if boot::safe_mode() {
         SNAPSHOT.lock().safe_mode = true;
         log_info!("Network: not started (safe mode)");

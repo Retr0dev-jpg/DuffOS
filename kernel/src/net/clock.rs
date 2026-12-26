@@ -1,11 +1,11 @@
 //! The time from the network.
 //!
 //! Once the computer has an address, a time server is asked what time it
-//! is (SNTP, one datagram each way). The answer is UTC. The clock of the
-//! computer says local time on most PCs and in both virtual machines, and
-//! the system knows no time zones, so the zone is taken to be what the
-//! computer's clock is ahead of UTC or behind it, to the quarter of an
-//! hour, unless the registry names one.
+//! is (SNTP, one datagram each way). The answer is UTC. The user can name the
+//! place the computer stands in, or a zone ([`super::zone`]). Where he has not,
+//! the zone is taken to be what the computer's clock is ahead of UTC or behind
+//! it, to the quarter of an hour: it says local time on most PCs and in both
+//! virtual machines.
 //!
 //! The clock of the computer is not written then. The answer is kept in
 //! memory, with the moment it came, and [`now`] counts on from it. Files
@@ -22,6 +22,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use core::net::Ipv4Addr;
 
+use duffos_net::clock::TimeZone;
 use duffos_net::time::{Date, Zone};
 use duffos_net::{Ipv4, sntp};
 use duffos_registry::network::DEFAULT_TIME_SERVER;
@@ -31,11 +32,11 @@ use smoltcp::socket::udp;
 use smoltcp::wire::{DnsQueryType, IpAddress};
 
 use super::names::v4_of;
-use super::{ClockNow, Net, micros, millis, sockets};
+use super::{ClockNow, Net, micros, millis, sockets, zone};
 use crate::drivers::rtc::{self, DateTime, RtcError};
 use crate::klog::{log_info, log_ok, log_warn};
+use crate::random;
 use crate::sync::SpinLock;
-use crate::{random, registry};
 
 /// How long one request waits for its answer, in microseconds.
 const ANSWER_US: u64 = 2_000_000;
@@ -58,49 +59,62 @@ struct Correction {
     utc_ms: i64,
     /// That moment, in milliseconds since the network was started.
     at_ms: u64,
-    zone: Zone,
+    /// The zone where none is chosen: the one the clock of the computer stood in then.
+    automatic: Zone,
     server: Ipv4,
+}
+
+impl Correction {
+    /// Universal time now, in seconds since 1970.
+    fn utc(&self) -> i64 {
+        let passed = millis().saturating_sub(self.at_ms) as i64;
+        (self.utc_ms + passed).div_euclid(1000)
+    }
+
+    /// What the clock shows ahead of universal time now.
+    fn zone(&self) -> Zone {
+        zone::now().zone.zone_at(self.utc()).unwrap_or(self.automatic)
+    }
 }
 
 static CORRECTION: SpinLock<Option<Correction>> = SpinLock::new("network-clock", None);
 
-/// The date and time: from the network if a time server has answered,
-/// else from the clock of the computer.
+/// Universal time as a time server has said it, in seconds since 1970, if one has.
+pub(super) fn from_network() -> Option<i64> {
+    let correction = *CORRECTION.lock();
+    correction.map(|correction| correction.utc())
+}
+
+/// What the clock of the computer shows, as if it were without a zone, in seconds
+/// since 1970.
+pub(super) fn of_the_computer() -> Option<i64> {
+    rtc::now().ok().and_then(seconds_of)
+}
+
+/// The date and time where the computer stands: from the network if a time server has
+/// answered, else from the clock of the computer.
 pub fn now() -> Result<DateTime, RtcError> {
     let correction = *CORRECTION.lock();
-    if let Some(correction) = correction {
-        let passed = millis().saturating_sub(correction.at_ms) as i64;
-        let seconds = (correction.utc_ms + passed).div_euclid(1000) + correction.zone.seconds();
-        if let Some(date) = Date::from_seconds(seconds) {
-            return Ok(DateTime {
-                year: date.year,
-                month: date.month,
-                day: date.day,
-                hour: date.hour,
-                minute: date.minute,
-                second: date.second,
-            });
-        }
+    if let Some(correction) = correction
+        && let Some(now) = date_of(correction.utc() + correction.zone().seconds())
+    {
+        return Ok(now);
     }
-    rtc::now()
+    let computer = rtc::now()?;
+    // With summer time it may be an hour later than the clock of the computer says.
+    let shown = seconds_of(computer).and_then(|seconds| date_of(zone::now().read(seconds).shown));
+    Ok(shown.unwrap_or(computer))
 }
 
 /// The time in universal time, in seconds since the start of 1970: from the
 /// network if a time server has answered, else from the clock of the computer
-/// without the zone that is set. Where none is set nobody can tell how far
+/// by the zone that is chosen. Where none is nobody can tell how far
 /// this clock is from universal time, and it is taken for it. `None` if the
 /// clock cannot be read.
 pub fn utc() -> Option<u64> {
-    let correction = *CORRECTION.lock();
-    let seconds = match correction {
-        Some(correction) => {
-            let passed = millis().saturating_sub(correction.at_ms) as i64;
-            (correction.utc_ms + passed).div_euclid(1000)
-        }
-        None => {
-            let (settings, _) = duffos_registry::network::read(|key| registry::read(key).ok().flatten());
-            seconds_of(rtc::now().ok()?)? - settings.zone.unwrap_or(Zone::UTC).seconds()
-        }
+    let seconds = match from_network() {
+        Some(seconds) => seconds,
+        None => zone::now().read(of_the_computer()?).utc,
     };
     u64::try_from(seconds).ok()
 }
@@ -121,7 +135,7 @@ pub fn set(time: &DateTime) -> Result<(), SetError> {
     if CORRECTION.lock().is_some() {
         return Err(SetError::FromNetwork);
     }
-    let before = rtc::now();
+    let before = now();
     let Some(wanted) = seconds_of(*time) else {
         return Err(SetError::NoSuchDate);
     };
@@ -129,11 +143,12 @@ pub fn set(time: &DateTime) -> Result<(), SetError> {
         return Err(SetError::NoSuchDate);
     }
     // Nobody answers a write to the clock: what it shows now is the answer.
-    let after = rtc::now().ok().and_then(seconds_of);
+    let after = of_the_computer();
     if !after.is_some_and(|after| (wanted..=wanted + KEPT_WITHIN_S).contains(&after)) {
         log_warn!("Clock — the computer does not keep the time it was set to by hand ({time})");
         return Err(SetError::NoClock);
     }
+    zone::set_by_hand(wanted);
     match before {
         Ok(before) => log_ok!("Set the clock by hand ({time}; it was {before})"),
         Err(error) => log_ok!("Set the clock by hand ({time}; before, the {error})"),
@@ -141,8 +156,20 @@ pub fn set(time: &DateTime) -> Result<(), SetError> {
     Ok(())
 }
 
-/// What the clock of the computer shows, in seconds since the start of 1970,
-/// taken for a time without a zone.
+/// The other way than [`seconds_of`].
+fn date_of(seconds: i64) -> Option<DateTime> {
+    Date::from_seconds(seconds).map(|date| DateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: date.hour,
+        minute: date.minute,
+        second: date.second,
+    })
+}
+
+/// A date and a time of day in seconds since the start of 1970, taken for a time
+/// without a zone.
 fn seconds_of(now: DateTime) -> Option<i64> {
     Date {
         year: now.year,
@@ -220,7 +247,7 @@ impl Sync {
             Some(correction) => ClockNow::Set {
                 server: correction.server,
                 at_ms: correction.at_ms,
-                zone: correction.zone,
+                zone: correction.zone(),
             },
             None if self.failed => ClockNow::Failed,
             None => ClockNow::Waiting,
@@ -287,27 +314,28 @@ impl Net {
         let way_back_ms = (now_us.saturating_sub(sent_us) / 2000) as i64;
         let utc_ms = answer.seconds * 1000 + answer.millis as i64 + way_back_ms;
         let utc = utc_ms.div_euclid(1000);
-        let computer = rtc::now().ok().and_then(seconds_of);
-        let (zone, how) = match (self.settings.zone, computer) {
-            (Some(zone), _) => (zone, format!("zone {zone} as set")),
-            (None, Some(computer)) => match Zone::between(computer, utc) {
-                Some(zone) => (zone, format!("zone {zone} by the clock of the computer")),
-                None => (
-                    Zone::UTC,
-                    String::from("the clock of the computer is too far off to tell the zone by, so UTC is shown"),
-                ),
-            },
-            (None, None) => (
-                Zone::UTC,
-                String::from("the computer has no clock to tell the zone by, so UTC is shown"),
-            ),
+        let computer = of_the_computer();
+        let by_the_computer = computer.and_then(|computer| Zone::between(computer, utc));
+        let how = match (zone::now().zone, computer, by_the_computer) {
+            (TimeZone::Fixed(zone), ..) => format!("zone {zone} as set"),
+            (TimeZone::Place(place), ..) => format!("zone {} as set for {}", place.zone_at(utc), place.name()),
+            (TimeZone::Automatic, _, Some(zone)) => format!("zone {zone} by the clock of the computer"),
+            (TimeZone::Automatic, Some(_), None) => {
+                String::from("the clock of the computer is too far off to tell the zone by, so UTC is shown")
+            }
+            (TimeZone::Automatic, None, None) => {
+                String::from("the computer has no clock to tell the zone by, so UTC is shown")
+            }
         };
         *CORRECTION.lock() = Some(Correction {
             utc_ms,
             at_ms: now_us / 1000,
-            zone,
+            automatic: by_the_computer.unwrap_or(Zone::UTC),
             server,
         });
+        if let Some(computer) = computer {
+            zone::learn(computer, utc);
+        }
         self.time.failed = false;
         self.time.told = false;
         let date = Date::from_seconds(utc).map_or(String::from("a date out of range"), |date| date.to_string());
@@ -321,13 +349,6 @@ impl Net {
             self.clock_abandon();
             self.time.failed = false;
             self.time.told = false;
-            // The zone that was chosen shows at once, and not only when the
-            // server has answered again.
-            if let Some(zone) = self.settings.zone
-                && let Some(correction) = CORRECTION.lock().as_mut()
-            {
-                correction.zone = zone;
-            }
             if !self.settings.time_from_network {
                 if forget() {
                     log_info!("The time from the network is switched off; the clock of the computer is used again");
