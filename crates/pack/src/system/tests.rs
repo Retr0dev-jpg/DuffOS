@@ -584,14 +584,15 @@ fn it_can_be_stopped_until_the_version_gets_its_name() {
 
     let head = read_head(update.len() as u64, from_memory(&update)).unwrap();
     let mut told = Vec::new();
-    for until in 0..9 {
+    // The kernel has two pieces, one file has none, and each of the others one.
+    let pieces = 4 + FOLDERS.len();
+    for until in 0..pieces + 2 {
         told.clear();
         let checked = check_files(&head, from_memory(&update), |name, done| {
             told.push((name.to_string(), done));
             told.len() <= until
         });
-        // The kernel has two pieces, one file has none, and each of the others one.
-        assert_eq!(checked, if until < 7 { Err(Halt::Stopped) } else { Ok(()) }, "after {until}");
+        assert_eq!(checked, if until < pieces { Err(Halt::Stopped) } else { Ok(()) }, "after {until}");
     }
     assert_eq!(told[..2], [(KERNEL_FILE.into(), 0), (KERNEL_FILE.into(), crate::install::PIECE_BYTES as u64)]);
     let last = told.last().unwrap().1;
