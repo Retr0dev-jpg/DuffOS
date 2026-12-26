@@ -64,9 +64,9 @@ use crate::fat32::{Clock, WriteReport};
 use crate::findings::Findings;
 use crate::memory::{self, zeros};
 use crate::name::validate;
-use crate::path;
+use crate::{memory, path};
 use crate::probe::{self, Content};
-use crate::access::Who;
+use crate::access::{GoingDown, Who};
 use crate::{Access, FileSystem, FsError, Health, Metadata, Reach, Rights, VolumeInfo, VolumeKind, WriteMode};
 
 /// The most bytes one piece of a record is about.
@@ -774,6 +774,36 @@ impl<D: BlockDevice> Duff<D> {
         Ok(Reach { folder, thing: Some(way.may(count, node.access)) })
     }
 
+    fn do_closed_in(&mut self, path: &str, who: &Who<'_>) -> Result<Option<Rights>, FsError> {
+        let normalized = path::normalize(path::ROOT, path);
+        let (top, _) = self.resolve(&normalized)?;
+        if !top.is_folder() {
+            return Ok(None);
+        }
+        let none = Change::default();
+        let mut pending = vec![(top.number, GoingDown::at(who, &normalized))];
+        // This comes to an end on a damaged volume too: something is in the folder that its
+        // node names, and in no other.
+        while let Some((number, way)) = pending.pop() {
+            let folder = self.node(&none, number)?;
+            let mut closed = None;
+            self.each_child(&folder, 0, |child| {
+                let way = way.step(&child.name);
+                let rights = way.may(child.access);
+                if !rights.read {
+                    closed.get_or_insert(rights);
+                } else if child.is_folder() {
+                    memory::push(&mut pending, (child.number, way))?;
+                }
+                Ok(())
+            })?;
+            if closed.is_some() {
+                return Ok(closed);
+            }
+        }
+        Ok(None)
+    }
+
     fn do_settle(&mut self) -> Result<(), FsError> {
         if self.frozen {
             return Ok(());
@@ -994,6 +1024,11 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
 
     fn rights(&mut self, path: &str, who: &Who<'_>) -> Result<Reach, FsError> {
         let result = self.do_rights(path, who);
+        self.noted(result)
+    }
+
+    fn closed_in(&mut self, path: &str, who: &Who<'_>) -> Result<Option<Rights>, FsError> {
+        let result = self.do_closed_in(path, who);
         self.noted(result)
     }
 

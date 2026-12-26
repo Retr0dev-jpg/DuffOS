@@ -8,6 +8,7 @@ mod counting;
 #[path = "common/sparse.rs"]
 mod sparse;
 
+use duffos_fs::access::{Who, ask_to_take};
 use duffos_fs::duff::{Duff, Format, format};
 use duffos_fs::{Access, FileSystem, Timestamp, WriteMode};
 
@@ -79,6 +80,24 @@ fn memory_stays_within_its_limits() {
     let (most, _) = measure("list 20,000 files in one folder", || list_many(&mut volume));
     assert!(most < 5000, "{most} KiB for a list");
 
+    // To look through a folder before it goes to somebody's home folder takes a few numbers for
+    // each of those in it, and not their paths, which can be long.
+    let mut path = String::from("/shared");
+    volume.create_dir(&path).unwrap();
+    for _ in 0..15 {
+        path = format!("{path}/{}", "long".repeat(60));
+        volume.create_dir(&path).unwrap();
+    }
+    for folder in 0..5000 {
+        volume.create_dir(&format!("{path}/{folder}")).unwrap();
+    }
+    volume.settle().unwrap();
+    let bruno = Who { user: 2, home: Some("/home"), ..Who::SYSTEM };
+    let ask_for_it = |volume: &mut Duff<Aside>| assert_eq!(ask_to_take(volume, &bruno, "/shared", "/home", false), Ok(()));
+    ask_for_it(&mut volume);
+    let (most, _) = measure("look through 5,000 folders with long paths", || ask_for_it(&mut volume));
+    assert!(most < 1000, "{most} KiB to look through a folder");
+
     // Every change alters another block, and the log is filled up to the
     // moment at which it is emptied: 6,144 blocks.
     let (most, left) = measure("change something in 3,000 blocks", || {
@@ -106,7 +125,7 @@ fn memory_stays_within_its_limits() {
     let mut volume = Duff::mount(disk, clock).unwrap();
     let (most, _) = measure("repair it", || {
         let report = volume.check(true, &mut |_| {}).unwrap();
-        assert_eq!((report.damage, report.files, report.folders), (Some("block map"), 60_001, 41));
+        assert_eq!((report.damage, report.files, report.folders), (Some("block map"), 60_001, 5057));
     });
     assert!(most < 8000, "{most} KiB for a repair");
     assert_eq!(volume.list("/many").unwrap().len(), 20_000);

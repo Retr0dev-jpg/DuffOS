@@ -429,6 +429,15 @@ pub trait FileSystem {
         Err(NOT_OFFERED)
     }
 
+    /// What somebody may do with the first thing he cannot read in the folder at
+    /// `path`, however deep it is; `None` if he can read all of it, or if this is a
+    /// file. Whoever asked for each by its path would go through all that is above
+    /// it each time, while nobody else gets at the volume.
+    fn closed_in(&mut self, path: &str, who: &Who<'_>) -> Result<Option<Rights>, FsError> {
+        let _ = (path, who);
+        Err(NOT_OFFERED)
+    }
+
     /// Says whose the things are that are made from now on: those of this
     /// user, or, as long as nobody has said it, of the owner of the folder
     /// that each is made in. FAT32 keeps no owners.

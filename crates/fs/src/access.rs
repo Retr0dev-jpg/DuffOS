@@ -9,9 +9,6 @@
 //! every other one nobody is asked for: whoever lets somebody at files there does it for
 //! the system ([`Who::SYSTEM`]).
 
-use alloc::string::String;
-use alloc::vec;
-
 use crate::name::names_equal;
 use crate::words::PROTECTED;
 use crate::{Access, FileSystem, FsError, Reach, Rights, VolumeKind, path};
@@ -73,6 +70,11 @@ impl<'a> Who<'a> {
         [self.home, self.bin].iter().any(|place| down_to(*place, path).is_some())
     }
 
+    /// What he is told where something of which he has these rights does not let him.
+    fn refused(&self, rights: Rights) -> FsError {
+        FsError::NotAllowed(if rights.is_his { PROTECTED } else { self.refusal })
+    }
+
     /// What he may do with the things on the way to `path`, a normalized one, and with
     /// what is there.
     pub(crate) fn on_the_way(&self, path: &str) -> OnTheWay<'_, 'a> {
@@ -123,6 +125,48 @@ impl OnTheWay<'_, '_> {
     }
 }
 
+/// Somebody and one thing on the way down from a folder to everything in it. Each comes from
+/// the one it is in ([`Self::step`]), so nobody needs the whole path of any of them.
+#[derive(Clone, Copy)]
+pub(crate) struct GoingDown<'w, 'a> {
+    who: &'w Who<'a>,
+    /// How many names have led here.
+    depth: usize,
+    /// Whether these are the names that lead to his home folder and to his bin, as far as those
+    /// have any.
+    leads: [bool; 2],
+}
+
+impl<'w, 'a> GoingDown<'w, 'a> {
+    /// The thing at `path`, a normalized one.
+    pub fn at(who: &'w Who<'a>, path: &str) -> Self {
+        let root = Self { who, depth: 0, leads: [who.home.is_some(), who.bin.is_some()] };
+        path::components(path).fold(root, |way, name| way.step(name))
+    }
+
+    /// The thing with this name in it.
+    pub fn step(self, name: &str) -> Self {
+        let is_next = |place: Option<&str>| {
+            place.and_then(|place| path::components(place).nth(self.depth)).is_none_or(|own| names_equal(own, name))
+        };
+        let Who { home, bin, .. } = *self.who;
+        let leads = [self.leads[0] && is_next(home), self.leads[1] && is_next(bin)];
+        Self { depth: self.depth + 1, leads, ..self }
+    }
+
+    /// What he may do with it by itself, if this is what the volume says of it. That he gets
+    /// there at all is another question.
+    pub fn may(&self, access: Access) -> Rights {
+        let begins = |leads: bool, place: Option<&str>| {
+            let depth = path::components(place.unwrap_or_default()).count();
+            if leads && depth <= self.depth { depth } else { usize::MAX }
+        };
+        let Who { home, bin, .. } = *self.who;
+        let way = OnTheWay { who: self.who, home: begins(self.leads[0], home), bin: begins(self.leads[1], bin) };
+        way.may(self.depth, access)
+    }
+}
+
 /// Fails unless `who` may do this with what is at `path`, a normalized one. The error is
 /// the one that the volume would have answered where nothing is there.
 pub fn ask(volume: &mut (impl FileSystem + ?Sized), who: &Who<'_>, path: &str, want: Want) -> Result<(), FsError> {
@@ -133,18 +177,14 @@ pub fn ask(volume: &mut (impl FileSystem + ?Sized), who: &Who<'_>, path: &str, w
         return Ok(());
     }
     let Reach { folder, thing } = volume.rights(path, who)?;
-    let (is_allowed, is_his) = match (want, thing) {
-        (Want::See, _) => (folder.read, folder.is_his),
+    let (is_allowed, rights) = match (want, thing) {
+        (Want::See, _) => (folder.read, folder),
         (Want::Read, None) => return Err(FsError::NotFound),
-        (Want::Read, Some(thing)) => (thing.read, thing.is_his),
-        (Want::Write, Some(thing)) => (thing.write, thing.is_his),
-        (Want::Write, None) | (Want::Change, _) => (folder.read && folder.write, folder.is_his),
+        (Want::Read, Some(thing)) => (thing.read, thing),
+        (Want::Write, Some(thing)) => (thing.write, thing),
+        (Want::Write, None) | (Want::Change, _) => (folder.read && folder.write, folder),
     };
-    match (is_allowed, is_his) {
-        (true, _) => Ok(()),
-        (false, true) => Err(FsError::NotAllowed(PROTECTED)),
-        (false, false) => Err(FsError::NotAllowed(who.refusal)),
-    }
+    if is_allowed { Ok(()) } else { Err(who.refused(rights)) }
 }
 
 /// Fails unless `who` may take what is at `from` to `to`, two normalized paths, or with
@@ -178,20 +218,11 @@ pub fn ask_to_take(
         ask(volume, who, from, Want::Read)?;
     }
     // An administrator can read it all.
-    if !becomes_his || who.is_administrator || !volume.metadata(from)?.is_dir {
-        return Ok(());
-    }
-    // This comes to an end on a damaged volume too: something is in the folder that its node
-    // names, and in no other.
-    let mut pending = vec![String::from(from)];
-    while let Some(folder) = pending.pop() {
-        for entry in volume.list(&folder)? {
-            let path = path::join(&folder, &entry.name);
-            ask(volume, who, &path, Want::Read)?;
-            if entry.is_dir {
-                pending.push(path);
-            }
-        }
+    if becomes_his
+        && !who.is_administrator
+        && let Some(closed) = volume.closed_in(from, who)?
+    {
+        return Err(who.refused(closed));
     }
     Ok(())
 }
@@ -255,6 +286,27 @@ mod tests {
         assert_eq!([0, 1].map(|depth| way.may(depth, closed).read), [true, true]);
         assert!(!way.may(1, closed).write);
         assert_eq!(may(&anna(), "/Users", 0, 3), (false, false), "to go through is not to look around");
+    }
+
+    /// Whoever goes down from folder to folder comes to the same as whoever has the whole path,
+    /// but for the way to his own places: that is open to go through, and this looks at things.
+    #[test]
+    fn going_down_comes_to_the_same_as_the_whole_path() {
+        let paths = [
+            "/", "/Users", "/users/ANNA", "/Users/anna/a/b", "/Users/annabel", "/Users/bruno/anna", "/anna", "/x/Users/anna",
+            "/System/Users/1", "/System/Users/1/recycle", "/System/Users/1/Recycle/3/x", "/System/Users/2/Recycle",
+        ];
+        let elevated = Who { is_administrator: true, ..anna() };
+        let nobody = Who { home: None, bin: None, ..anna() };
+        for who in [anna(), elevated, nobody, Who::SYSTEM] {
+            for path in paths {
+                for (owner, mode) in (0..3).flat_map(|owner| (0..=ALL).map(move |mode| (owner, mode))) {
+                    let access = Access { owner, mode };
+                    let whole = who.on_the_way(path).may(path::components(path).count(), access);
+                    assert_eq!(GoingDown::at(&who, path).may(access), whole, "{path} {access:?}");
+                }
+            }
+        }
     }
 
     #[test]

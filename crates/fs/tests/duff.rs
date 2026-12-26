@@ -1444,6 +1444,44 @@ impl BlockDevice for Counting {
     }
 }
 
+/// Before a folder goes to the home folder of somebody it is looked through, and nobody else
+/// gets at the volume meanwhile. A program can make one that is deeper than any path is long, by
+/// putting one into the other. So what this takes goes by how many things there are, and not by
+/// how many are above each of them.
+#[test]
+fn a_deep_folder_is_looked_through_in_one_go() {
+    const AT_ONCE: usize = 150;
+    const TIMES: usize = 20;
+    let asked = Rc::new(Cell::new(Asked::default()));
+    let disk = Counting { inner: MemoryDisk::from_vec(new_image(64 * MIB)), asked: asked.clone() };
+    let mut volume = Duff::mount(disk, clock).unwrap();
+    for folder in ["/home", "/tmp", "/tmp/deep"] {
+        volume.create_dir(folder).unwrap();
+    }
+    volume.write("/tmp/deep/letter", b"a secret", WriteMode::Replace).unwrap();
+    for _ in 0..TIMES {
+        let mut path = String::from("/tmp/above");
+        volume.create_dir(&path).unwrap();
+        for _ in 1..AT_ONCE {
+            path += "/a";
+            volume.create_dir(&path).unwrap();
+        }
+        volume.rename("/tmp/deep", &(path + "/a")).unwrap();
+        volume.rename("/tmp/above", "/tmp/deep").unwrap();
+    }
+    let bruno = Who { home: Some("/home"), ..user(2) };
+    asked.set(Asked::default());
+    assert_eq!(ask_to_take(&mut volume, &bruno, "/tmp/deep", "/home/deep", false), Ok(()));
+    let reads = asked.get().reads;
+    let things = (AT_ONCE * TIMES) as u64;
+    assert!(reads < 3 * things, "{reads} requests to the disk for {things} folders, one in the other");
+    // It gets as far as the last one.
+    let letter = format!("/tmp/deep{}/letter", "/a".repeat(AT_ONCE * TIMES));
+    volume.set_access(&letter, Access { owner: 1, mode: 3 }).unwrap();
+    let not_his = Err(FsError::NotAllowed("it is not his"));
+    assert_eq!(ask_to_take(&mut volume, &bruno, "/tmp/deep", "/home/deep", false), not_his);
+}
+
 /// The names of what is measured, and what the disk was asked for each.
 type Costs = Vec<(&'static str, Asked)>;
 

@@ -144,9 +144,22 @@ impl<D: BlockDevice> Duff<D> {
     /// Everything in a folder. There can be very much of it, so the nodes
     /// themselves, which are several times as large, are not kept.
     pub(super) fn children(&mut self, folder: &Node) -> Result<Vec<Metadata>, FsError> {
+        let mut children = Vec::new();
+        let room = MAX_NAME_BYTES + 2 * size_of::<Metadata>();
+        self.each_child(folder, room, |child| memory::push(&mut children, describe(child)))?;
+        Ok(children)
+    }
+
+    /// Hands `work` everything in a folder, one after the other. `room` is how much memory it
+    /// takes for each at most: where there is not as much this is an error.
+    pub(super) fn each_child(
+        &mut self,
+        folder: &Node,
+        room: usize,
+        mut work: impl FnMut(&Node) -> Result<(), FsError>,
+    ) -> Result<(), FsError> {
         let none = Change::default();
         let is_known = self.needs_check();
-        let mut children = Vec::new();
         let mut seen = BTreeSet::new();
         for block in self.folder_blocks(&none, folder)? {
             let numbers = match self.folder_block(&none, folder.number, block) {
@@ -154,7 +167,7 @@ impl<D: BlockDevice> Duff<D> {
                 Err(FsError::Corrupt(_)) if is_known => continue,
                 Err(error) => return Err(error),
             };
-            memory::check_room(numbers.len() * (MAX_NAME_BYTES + 2 * size_of::<Metadata>()))?;
+            memory::check_room(numbers.len() * room)?;
             for number in numbers {
                 // As with the blocks.
                 if !seen.insert(number) {
@@ -164,13 +177,13 @@ impl<D: BlockDevice> Duff<D> {
                     return Err(FsError::Corrupt("a folder leads to something twice"));
                 }
                 match self.child(&none, folder.number, number) {
-                    Ok(child) => memory::push(&mut children, describe(&child))?,
+                    Ok(child) => work(&child)?,
                     Err(FsError::Corrupt(_)) if is_known => {}
                     Err(error) => return Err(error),
                 }
             }
         }
-        Ok(children)
+        Ok(())
     }
 
     /// The first thing that is entered in a folder; `None` if it is empty.
