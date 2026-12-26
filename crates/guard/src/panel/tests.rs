@@ -499,11 +499,13 @@ fn a_volume_is_opened_or_left_alone() {
 fn what_opens_a_disk_is_changed_with_what_opens_it_now() {
     let mut panel = new_password(Whose::Disk, true);
     assert_eq!(panel.state(), "new password: the disk, field empty, field empty, field empty");
-    assert!(texts(&panel).contains(&"The disk asks for it whenever the computer is switched on."));
-    assert!(texts(&panel).contains(&"Present password, or the recovery key"));
+    // The sentences are longer than a line.
+    let says = |panel: &Panel, words: &str| texts(panel).join(" ").contains(words);
+    assert!(says(&panel, "The disk asks for it whenever the computer is switched on."));
+    assert!(says(&panel, "Present password, or the recovery key"));
     // Of a user the same field is only about his password.
     let of_anna = new_password(Whose::User("Anna".into()), true);
-    assert!(texts(&of_anna).contains(&"Present password"));
+    assert!(says(&of_anna, "Present password") && !says(&of_anna, "recovery key"));
     type_in(&mut panel, "7h2kq m4x9t");
     press(&mut panel, Key::Tab);
     type_in(&mut panel, "secret x");
@@ -513,7 +515,7 @@ fn what_opens_a_disk_is_changed_with_what_opens_it_now() {
     let mut panel = asked(Question::NewRecoveryKey);
     assert_eq!(panel.state(), "new recovery key, field empty");
     assert!(!panel.question().is_full());
-    assert!(texts(&panel).contains(&"From then on the recovery key there was opens the disk no more."));
+    assert!(says(&panel, "From then on the recovery key there was opens the disk no more."));
     assert_eq!(enter(&mut panel, "secret"), password(0, "secret"));
     panel.wrong(LATER + 2000);
     assert_eq!(panel.state(), "new recovery key, field empty, 2 s to wait; \"That is not the password.\"");

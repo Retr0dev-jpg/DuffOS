@@ -391,7 +391,8 @@ impl Panel {
         let field = || {
             let field = TextField::new(hint).masked(true);
             // Nobody types forty letters and digits off a piece of paper without seeing them.
-            if self.question == Question::RecoveryKey { field.readable() } else { field }
+            let is_key = matches!(self.question, Question::RecoveryKey | Question::Volume { by_key: true, .. });
+            if is_key { field.readable() } else { field }
         };
         self.fields = (0..fields).map(|_| field()).collect();
         self.pressed = None;
@@ -695,7 +696,7 @@ impl Panel {
         match self.question {
             Question::SignIn { .. } => Button::SignIn,
             Question::Elevate { .. } | Question::Permission { .. } => Button::Allow,
-            Question::NewPassword { .. } => Button::Ok,
+            Question::NewPassword { .. } | Question::NewRecoveryKey => Button::Ok,
             _ => Button::Unlock,
         }
     }
