@@ -43,7 +43,7 @@ key ret
 wait-serial "DuffOS boot manager {n}" 90
 wait-serial "Starting DuffOS {n} (duffos manager check root=" 20
 wait-serial "[ INFO ] Root file system — somebody has asked for a check of it" 60
-wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; freed 0 lost clusters, cleared 0 stray name entries, removed 0 names left by renaming, repaired 0 FAT sectors)" 60
+wait-serial "[  OK  ] Checked root file system ({n} files, {n} folders; nothing is wrong with it)" 60
 wait-serial "[  OK  ] Wrote the report of the check (/System/Logs/check.txt)" 60
 wait-serial "shell? /> " 120
 wait-log "notice: The disk was checked, and is in order. The report is in the file /System/Logs/check.txt." 20
