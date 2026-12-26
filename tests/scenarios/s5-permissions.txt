@@ -3,7 +3,9 @@
 # time it wants something that takes a permission the user is asked, for all it names in its note at once. A no
 # is remembered as well as a yes, until it is taken back, and that holds at once for a program that runs.
 # What takes no permission works all the time, and what no permission leads to never does.
+# On FAT32, where a file has a short name as well; s5-permissions-users is the same on DuffFS.
 option features test-mirror,start-windows
+option file-system fat32
 option network lab
 wait-serial "[  OK  ] Got an address from DHCP (10.77.0.50/24 from 10.77.0.1" 120
 wait-serial "shell? /> " 120
