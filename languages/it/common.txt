@@ -974,8 +974,6 @@
 "the partition the computer starts from has not enough room: {needs} KB are needed, and {free} KB can be made free" = "nella partizione da cui si avvia il computer non c'è abbastanza spazio: servono {needs} KB e se ne possono liberare {free}"
 "the disk gives back something else than was written" = "il disco restituisce dati diversi da quelli scritti"
 "{path} is damaged" = "{path} è danneggiato"
-"there is no version any more that one could go back to" = "non c'è più nessuna versione a cui tornare"
-"the programs of DuffOS {version} are not on the disk any more" = "i programmi di DuffOS {version} non sono più sul disco"
 
 # --- What the next start does ------------------------------------------------------
 # Why the computer does not do what somebody wants of its next start. They stand in
