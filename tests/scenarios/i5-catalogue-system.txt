@@ -49,12 +49,14 @@ wait-serial "update| pressed Install" 10
 wait-serial "update| shows fetching {n:new} [Cancel], keyboard on Cancel" 10
 wait-serial "update| fetches https://files.lab/duffos/DuffOS-next.dsu" 10
 wait-lab "and silence after 3000000" 60
-wait-idle
+# Not until the machine rests: a program that waits for the network looks every 20 ms, and it
+# gives up on the silent server after 30 seconds.
+sleep 1500
 shot i5-catalogue-system-03-fetching
 # The other page can be looked at, and has nothing that could be begun.
 key ctrl-tab
 wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [], keyboard on the search box" 10
-wait-idle
+sleep 1500
 shot i5-catalogue-system-04-other-page
 key ctrl-tab
 wait-serial "update| shows fetching {n:new} [Cancel], keyboard on Cancel" 10
