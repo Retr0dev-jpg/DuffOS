@@ -265,6 +265,11 @@ impl Typematic {
         self.usage = 0;
     }
 
+    /// Whether there is a key that repeats, so that somebody has to ask when it is due.
+    pub const fn is_held(&self) -> bool {
+        self.usage != 0
+    }
+
     /// The key to press once more, if a repeat is due at the time `now_ms`.
     /// Called less often than the repeat period, it does not catch up.
     pub fn due(&mut self, now_ms: u64) -> Option<u8> {

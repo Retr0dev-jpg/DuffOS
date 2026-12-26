@@ -90,7 +90,13 @@ impl Pad {
         reader.report(report, &mut |frame| fingers.frame(frame, now, key, &mut |action| act(held, action)));
     }
 
-    /// Time has passed: a click ends by that, and not by a report. Called by the system tick.
+    /// Whether a click has to end soon, for which somebody has to call [`Self::tick`].
+    pub fn waits(&self) -> bool {
+        self.fingers.waits()
+    }
+
+    /// Time has passed: a click ends by that, and not by a report. Called by the system tick, or by
+    /// the driver while the pad [waits](Self::waits).
     pub fn tick(&mut self, now: u64) {
         let Self { fingers, held, .. } = self;
         fingers.tick(now, &mut |action| act(held, action));

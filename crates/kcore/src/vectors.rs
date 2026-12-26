@@ -41,7 +41,7 @@ pub struct Removed<U> {
     pub user: U,
     /// How many interrupts were its own.
     pub count: u64,
-    /// The line, if nobody is left on it: it has to be masked.
+    /// The line, if it was on one. If it was the last there it has to be masked.
     pub line: Option<Wiring>,
     /// It was the last one in its slot.
     pub last: bool,
@@ -145,7 +145,7 @@ impl<U, const SLOTS: usize> Table<U, SLOTS> {
         Some(Removed {
             user,
             count,
-            line: if last { slot.line.take() } else { None },
+            line: if last { slot.line.take() } else { slot.line },
             last,
         })
     }
@@ -246,7 +246,7 @@ mod tests {
         assert_eq!(interrupt(&mut table, a.slot, &SECOND), ("ab".into(), None));
         assert_eq!(interrupt(&mut table, a.slot, &[true, true, false, false]), ("ab".into(), None));
         // The line stays until the last one has gone.
-        assert_eq!(table.remove(a), Some(Removed { user: 'a', count: 2, line: None, last: false }));
+        assert_eq!(table.remove(a), Some(Removed { user: 'a', count: 2, line: Some(level(22)), last: false }));
         assert_eq!(interrupt(&mut table, b.slot, &SECOND), ("b".into(), None));
         assert_eq!(table.remove(b), Some(Removed { user: 'b', count: 3, line: Some(level(22)), last: true }));
         // Whoever comes then is the first again and has it routed anew.

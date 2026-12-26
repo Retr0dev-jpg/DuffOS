@@ -11,6 +11,7 @@
 //! * [`disk`]: the list of disks the storage drivers found,
 //! * [`ps2`]: the PS/2 controller with keyboard and mouse,
 //! * [`usb`]: USB host controllers (xHCI) with keyboards, mice and disks,
+//! * [`i2c`]: the I2C controllers of laptops with the touchpad behind them,
 //! * [`e1000`]: the Ethernet adapters of Intel's e1000 family,
 //! * [`igb`]: those that came after it: 82576, I210, I225 and others,
 //! * [`realtek`]: those of Realtek: 8139C+, 8136, 8111/8168, 8125.
@@ -20,6 +21,7 @@ pub mod disk;
 pub mod e1000;
 pub mod framebuffer;
 pub mod hda;
+pub mod i2c;
 pub mod igb;
 pub mod nvme;
 pub mod pci;

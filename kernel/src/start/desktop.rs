@@ -9,10 +9,11 @@ use duffos_guard::panel::Question;
 use duffos_kcore::keyboard::layout;
 use duffos_registry::programs;
 
+use crate::acpi::firmware::DeviceRef;
 use crate::apps::{self, Place};
 use crate::boot;
 use crate::drivers::ps2::{self, DeviceError, Ps2Error};
-use crate::drivers::{framebuffer, usb};
+use crate::drivers::{framebuffer, i2c, usb};
 use crate::gui::desktop::{self, Desktop};
 use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -21,8 +22,9 @@ use crate::time::{self, Deadline};
 use crate::{acpi, bluetooth, crash, first_start, fs, input, next_start, settings, users, versions};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
-/// collects what they report.
-pub fn start_input() {
+/// collects what they report. `on_i2c` are the devices on I2C buses that the tables of the
+/// firmware know. They take their time, and nothing here waits for them.
+pub fn start_input(on_i2c: Vec<DeviceRef>) {
     let fadt = acpi::get().and_then(|acpi| acpi.fadt.as_ref());
     if fadt.and_then(|fadt| fadt.has_8042) == Some(false) {
         log_info!("ACPI reports no PS/2 controller; looking for one anyway");
@@ -30,6 +32,7 @@ pub fn start_input() {
     // The USB devices come first: a PS/2 keyboard or mouse that is not
     // there is no failure when a USB one does the work.
     let (usb_keyboards, usb_mice) = usb::start_input();
+    let is_more_to_come = i2c::start(on_i2c) > 0;
     let mut keyboard_runs = usb_keyboards > 0;
     let mut mouse_runs = usb_mice > 0;
     match ps2::init_controller() {
@@ -53,6 +56,10 @@ pub fn start_input() {
                 Ok(info) => Some(info),
                 Err(DeviceError::NoDevice | DeviceError::NoPort) if usb_mice > 0 => {
                     log_info!("No PS/2 mouse is connected; the mouse is a USB device");
+                    None
+                }
+                Err(DeviceError::NoDevice | DeviceError::NoPort) if is_more_to_come => {
+                    log_info!("No PS/2 mouse is connected; the touchpad may be on an I2C bus");
                     None
                 }
                 Err(error) => {
@@ -97,10 +104,17 @@ pub fn start_input() {
         if mouse_runs { "yes" } else { "no" },
         input::CAPACITY
     );
-    if !keyboard_runs && bluetooth::may_bring_a_keyboard() {
-        log_info!("There is no keyboard yet; one that was paired by Bluetooth may come");
-    } else if !keyboard_runs {
-        log_warn!("Input — there is no keyboard; the command prompt cannot be typed into");
+    if !keyboard_runs {
+        // On a computer that is a tablet both can be so.
+        let by_bluetooth = bluetooth::may_bring_a_keyboard();
+        if by_bluetooth {
+            log_info!("There is no keyboard yet; one that was paired by Bluetooth may come");
+        }
+        if is_more_to_come {
+            log_info!("Input: there is no keyboard yet; it may be on an I2C bus");
+        } else if !by_bluetooth {
+            log_warn!("Input — there is no keyboard; the command prompt cannot be typed into");
+        }
     }
 }
 

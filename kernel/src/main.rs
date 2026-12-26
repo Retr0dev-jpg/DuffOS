@@ -121,13 +121,13 @@ fn kernel_main() -> ! {
     // the desktop, which shows how the network stands.
     net::start();
     audio::start();
-    let power_devices = start::acpi::find_devices();
+    let mut power_devices = start::acpi::find_devices();
     // First who uses the computer: his are the colours, and the language. That is known before
     // anything is made that has words in it, and before the USB task, which tells the user of a
     // stick that is plugged in from then on.
     let question = users::session::begin();
     lang::start();
-    start::desktop::start_input();
+    start::desktop::start_input(core::mem::take(&mut power_devices.inputs));
     let desktop_task = start::desktop::start_desktop(question);
     start::memory::start_keeper();
     if desktop_task.is_none() {

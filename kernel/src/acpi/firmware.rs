@@ -3,7 +3,7 @@
 //! line a PCI device pulls.
 //!
 //! ```text
-//! let touchpad = firmware::find("PNP0C50").first()?;
+//! // `touchpad` is a [`DeviceRef`] that [`super::devices::find`] has come across.
 //! touchpad.power_on()?;
 //! let resources = touchpad.resources()?;                    // its place on the I2C bus, its interrupt
 //! let register = touchpad.dsm(&hid_over_i2c, 1, 1, ...)?;   // where its descriptor is
@@ -13,8 +13,9 @@
 //! interrupt: a method may sleep. On a computer without such tables, and in a start that
 //! leaves them out, there are no devices, no lines, and the rest is [`Error::NotRunning`].
 
+pub use devices::{DeviceRef, Error};
 #[cfg(feature = "crash-test")]
-pub use devices::{DeviceRef, Error, find, of_pci};
+pub use devices::{find, of_pci};
 pub use duffos_aml::Line;
 
 use alloc::vec::Vec;
@@ -83,6 +84,12 @@ impl Firmware {
     }
 }
 
+/// Whether a driver may use the registers of a device that the tables say are at `address`: they are
+/// neither memory of the system nor anything that belongs to somebody else.
+pub fn may_use(address: u64, bytes: u64) -> bool {
+    ask(move |firmware| firmware.host.may_use(address, bytes)).unwrap_or(false)
+}
+
 /// The interrupt line that a function of a PCI device pulls with its pin `pin`, 1 for
 /// `INTA#` to 4. `None` if the tables do not say.
 pub fn pci_interrupt(location: pci::Location, pin: u8) -> Option<Line> {
@@ -118,18 +125,20 @@ pub(super) fn is_reached(machine: &mut Machine, host: &mut KernelHost, device: N
     true
 }
 
-/// The devices that the tables describe. So far only the tests ask for them (`crash
-/// acpi`), so they are in no other build; the first driver of such a device takes the
-/// condition away, here and above.
-#[cfg(feature = "crash-test")]
+/// The devices that the tables describe. What no driver asks them so far is only in the builds
+/// whose tests do (`crash acpi`); the first driver that wants it takes the condition away.
 mod devices {
     use alloc::string::{String, ToString};
     use alloc::vec::Vec;
     use core::fmt;
 
-    use duffos_aml::{Kind, NodeId, Resource, Uuid, Value};
+    #[cfg(feature = "crash-test")]
+    use duffos_aml::Kind;
+    use duffos_aml::{NodeId, Path, Resource, Uuid, Value};
 
-    use super::{Firmware, ask, is_there, pci};
+    #[cfg(feature = "crash-test")]
+    use super::is_there;
+    use super::{Firmware, ask, pci};
 
     /// Why there is no answer.
     #[derive(Debug, Clone)]
@@ -157,10 +166,11 @@ mod devices {
 
     /// A device that the tables describe.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub struct DeviceRef(NodeId);
+    pub struct DeviceRef(pub(in crate::acpi) NodeId);
 
     /// The devices that go by the name `id`, their own or one of those they can be used
     /// as (`PNP0C50`), and are there.
+    #[cfg(feature = "crash-test")]
     pub fn find(id: &str) -> Vec<DeviceRef> {
         let id = String::from(id);
         ask(move |Firmware { machine, host, .. }| {
@@ -186,7 +196,30 @@ mod devices {
             ask(move |firmware| firmware.machine.path(node).to_string()).unwrap_or_default()
         }
 
+        /// The name of what it is: its own (`_HID`), or where it is in the tables if it has none.
+        pub fn name(&self) -> String {
+            let node = self.0;
+            let own = ask(move |Firmware { machine, host, .. }| machine.ids(host, node).own);
+            own.flatten().unwrap_or_else(|| self.path())
+        }
+
+        /// The device that goes by a name that this one uses, as that of the controller
+        /// it hangs on.
+        pub fn named(&self, path: &Path) -> Option<DeviceRef> {
+            let (node, path) = (self.0, path.clone());
+            ask(move |firmware| firmware.machine.find_from(node, &path).map(DeviceRef))?
+        }
+
+        /// The function of a PCI device that it is, if it is one. The tables say which device
+        /// and which function that is on its bus (`_ADR`), and the way there.
+        pub fn pci_function(&self) -> Option<&'static pci::Device> {
+            let address = self.evaluate("_ADR", &[]).ok()??.integer()?;
+            let is_called_so = |location: pci::Location| u64::from(location.device) << 16 | u64::from(location.function) == address;
+            pci::devices().iter().find(|function| is_called_so(function.location) && of_pci(function.location) == Some(*self))
+        }
+
         /// The devices behind this one that are there.
+        #[cfg(feature = "crash-test")]
         pub fn children(&self) -> Vec<DeviceRef> {
             let node = self.0;
             ask(move |Firmware { machine, host, .. }| {
@@ -197,6 +230,7 @@ mod devices {
         }
 
         /// Whether it goes by the name `id`.
+        #[cfg(feature = "crash-test")]
         pub fn has_id(&self, id: &str) -> bool {
             let (node, id) = (self.0, String::from(id));
             ask(move |Firmware { machine, host, .. }| machine.ids(host, node).has(&id)).unwrap_or(false)
@@ -233,6 +267,7 @@ mod devices {
         }
 
         /// Switches it off, and what it needed ([`Firmware::switch_off`]).
+        #[cfg(feature = "crash-test")]
         pub fn power_off(&self) -> Result<(), Error> {
             let node = self.0;
             Ok(ask(move |firmware| firmware.switch_off(node)).ok_or(Error::NotRunning)??)

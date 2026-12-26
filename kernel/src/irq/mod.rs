@@ -343,6 +343,26 @@ pub fn attach_line(
     join_line(ioapic::wiring(number, level, active_low), user, target())
 }
 
+/// The input at which the line `number` of [`attach_line`] ends, for a handler that holds it back
+/// ([`hold_back`]): it may be called before its driver knows that by the [`Irq`].
+pub fn input_of(number: u32, level: bool, active_low: bool) -> u32 {
+    ioapic::wiring(number, level, active_low).gsi
+}
+
+/// Keeps the line at `input` from interrupting, for the handler of a device that goes on
+/// pulling it until it was asked something for which a handler has no time. Its driver asks,
+/// and lets the line through again ([`let_through`]).
+pub fn hold_back(input: u32) {
+    ioapic::mask(input);
+}
+
+/// Lets a line interrupt again after [`hold_back`], unless it was given up meanwhile.
+pub fn let_through(irq: &Irq) {
+    if let Mode::Line(input) = irq.mode() {
+        ioapic::unmask(input);
+    }
+}
+
 /// Puts `user` on the line that `wiring` is about. The first one there has it
 /// routed to the processor `target`.
 fn join_line(wiring: Wiring, user: Box<User>, target: Option<u8>) -> Result<Irq, IrqError> {
@@ -389,13 +409,13 @@ fn release(place: Place) -> Option<Released> {
     if let Some(before) = &before {
         before.restore();
     }
-    let Removed { user, count, line, .. } = {
+    let Removed { user, count, line, last } = {
         let mut table = TABLE.lock();
         let removed = table.remove(place)?;
-        if let Some(line) = removed.line {
-            ioapic::mask(line.gsi);
-        }
         if removed.last {
+            if let Some(line) = removed.line {
+                ioapic::mask(line.gsi);
+            }
             GIVEN_UP.fetch_and(!(1 << place.slot), Ordering::Relaxed);
         }
         removed
@@ -404,12 +424,20 @@ fn release(place: Place) -> Option<Released> {
     // masked. If that is this one, or if it takes too long, it is not waited for.
     let patience = Deadline::after_ms(UNDER_WAY_MS);
     let under_way =
-        || line.is_some_and(|line| cpu::interrupts_enabled() && ioapic::is_under_way(&line) && !patience.expired());
+        || last && line.is_some_and(|line| cpu::interrupts_enabled() && ioapic::is_under_way(&line) && !patience.expired());
     while TABLE.lock().is_running(place.slot) || under_way() {
         if !cpu::interrupts_enabled() {
             tlb::serve();
         }
         cpu::pause();
+    }
+    // Its handler may have held the line back ([`hold_back`]), and the others on it want to be heard.
+    // Not while the line is being given up on another processor.
+    if !last && let Some(line) = line {
+        let _table = TABLE.lock();
+        if GIVEN_UP.load(Ordering::Relaxed) & 1 << place.slot == 0 {
+            ioapic::unmask(line.gsi);
+        }
     }
     Some(Released {
         what: user.what,

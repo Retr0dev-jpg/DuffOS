@@ -421,9 +421,9 @@ The touchpad
   the other way, and the pad can be made to listen while you type.
 
   This is for touchpads that say where the fingers are, as laptops have
-  them since about 2015 ("precision touchpads"), as far as they are
-  connected over USB. Any other works as a mouse, and does what it does
-  by itself.
+  them since about 2015 ("precision touchpads"), over USB or, as inside
+  most laptops, over I2C. Any other works as a mouse, and does what it
+  does by itself.
 
 Users
 

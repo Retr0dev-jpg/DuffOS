@@ -127,3 +127,6 @@ check-painting = []
 # Test builds only: copies what the command prompt and the file explorer show
 # to the serial port, so that the test scenarios can follow it.
 test-mirror = []
+# Test builds only: plays the I2C controllers and the touchpads on them that a table of
+# the test describes, for no emulator has either (see `src/drivers/i2c/played.rs`).
+played-i2c = ["duffos-kcore/played", "duffos-hid/samples"]

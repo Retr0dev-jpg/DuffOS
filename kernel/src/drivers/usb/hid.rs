@@ -26,7 +26,10 @@
 //! that. Each keyboard keeps its own lock keys, as each has its own lights.
 //!
 //! What is connected by Bluetooth sends the same reports, and is looked after in [`paired`].
+//! What hangs on another bus and describes its reports in the same way is used by the same
+//! means, see [`elsewhere`].
 
+pub mod elsewhere;
 pub mod paired;
 
 use alloc::boxed::Box;
@@ -485,6 +488,26 @@ impl Features for Requests {
     }
 }
 
+/// What a device with this role is used as, and what the log says about that. `None` for a touchpad,
+/// which has to say more about itself first.
+fn part_of(role: &Role) -> Option<(Part, String)> {
+    Some(match role {
+        Role::Keyboard(map) => {
+            let how_many = match map.most_keys() {
+                None => String::from("any number of keys"),
+                Some(1) => String::from("one key at a time"),
+                Some(most) => format!("up to {most} keys at once"),
+            };
+            (Part::Keyboard, format!("report protocol, {how_many}, {} layout", in_use().name))
+        }
+        Role::Mouse(map) => (Part::Mouse, abilities(map)),
+        Role::Tablet(map) => (Part::Tablet, format!("{}, absolute", abilities(map))),
+        Role::TouchScreen(_) => (Part::TouchScreen, String::from("report protocol, absolute")),
+        Role::Controls(_) => (Part::MediaKeys, String::from("report protocol")),
+        Role::Touchpad(_) => return None,
+    })
+}
+
 /// The part of the log line about a mouse or a tablet that says what it has.
 fn abilities(map: &PointerMap) -> String {
     let buttons = match map.buttons() {
@@ -657,40 +680,17 @@ impl Interface {
         let mut parts = Vec::new();
         let mut pad = None;
         for role in duffos_hid::roles(&descriptor) {
-            parts.push(match role {
+            parts.extend(part_of(&role));
+            match role {
                 Role::Keyboard(map) => {
-                    let how_many = match map.most_keys() {
-                        None => String::from("any number of keys"),
-                        Some(1) => String::from("one key at a time"),
-                        Some(most) => format!("up to {most} keys at once"),
-                    };
                     self.lights = map.has_lights().then(|| map.clone());
                     device.keyboard = Some(KeyboardState::new(Keys::Described(KeyReader::new(map)), self.lights.is_some()));
-                    (Part::Keyboard, format!("report protocol, {how_many}, {} layout", in_use().name))
                 }
-                Role::Mouse(map) => {
-                    let abilities = abilities(&map);
-                    device.pointing.push(Pointing::Described(PointerReader::new(map)));
-                    (Part::Mouse, abilities)
-                }
-                Role::Tablet(map) => {
-                    let abilities = abilities(&map);
-                    device.pointing.push(Pointing::Described(PointerReader::new(map)));
-                    (Part::Tablet, format!("{abilities}, absolute"))
-                }
-                Role::TouchScreen(map) => {
-                    device.pointing.push(Pointing::Touch(Box::new(TouchReader::new(map))));
-                    (Part::TouchScreen, String::from("report protocol, absolute"))
-                }
-                Role::Controls(map) => {
-                    device.media_keys = Some(MediaKeys::new(ControlReader::new(map)));
-                    (Part::MediaKeys, String::from("report protocol"))
-                }
-                Role::Touchpad(map) => {
-                    pad = Some(map);
-                    continue;
-                }
-            });
+                Role::Mouse(map) | Role::Tablet(map) => device.pointing.push(Pointing::Described(PointerReader::new(map))),
+                Role::TouchScreen(map) => device.pointing.push(Pointing::Touch(Box::new(TouchReader::new(map)))),
+                Role::Controls(map) => device.media_keys = Some(MediaKeys::new(ControlReader::new(map))),
+                Role::Touchpad(map) => pad = Some(map),
+            }
         }
         // What says that it is a mouse has to move the pointer.
         let is_what_it_says = self.kind != usb::Kind::Mouse || !device.pointing.is_empty();

@@ -21,7 +21,7 @@ use duffos_kcore::acpi::{Fadt, GenericAddress, SleepType};
 use crate::acpi::{self, ec, events, interpreter, registers};
 use crate::apps::Purpose;
 use crate::arch::{apic, cpu, interrupts, ioapic, percpu, port, smp};
-use crate::drivers::{disk, ps2, serial, usb};
+use crate::drivers::{disk, i2c, ps2, serial, usb};
 use crate::clipboard::{self, Content};
 use crate::gui::{console, desktop};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -351,12 +351,21 @@ fn stop_input() {
     } else {
         log_ok!("Stopped input subsystem ({dropped} events were lost to a full queue while it ran)");
     }
-    for (driver, count) in usb::stop_input() {
+    let mut drivers = usb::stop_input();
+    // A touchpad has the same driver on every bus.
+    for (driver, count) in i2c::stop_input() {
+        match drivers.iter_mut().find(|(known, _)| *known == driver) {
+            Some((_, known)) => *known += count,
+            None => drivers.push((driver, count)),
+        }
+    }
+    for (driver, count) in drivers {
         match count {
             1 => log_ok!("Stopped {driver}"),
             _ => log_ok!("Stopped {driver} ({count} devices)"),
         }
     }
+    i2c::stop();
     let Some(stopped) = ps2::stop() else {
         return;
     };
