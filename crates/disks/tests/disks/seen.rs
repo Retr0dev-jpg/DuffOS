@@ -1,6 +1,6 @@
 //! What a person sees of a disk, and what he is asked.
 
-use duffos_disks::{Change, Known, Name, Piece, Writing, is_the_word, pieces};
+use duffos_disks::{Change, Known, Name, Piece, Wish, Writing, can, is_not_ours, is_the_word, pieces};
 use duffos_fs::VolumeKind;
 use duffos_fs::probe::Content;
 use duffos_lang::said;
@@ -64,6 +64,35 @@ fn everybody_sees_the_same_pieces() {
     assert_eq!(all[0].owner, Owner::Efi);
     assert_eq!(english(&all[0].name), "EFI partition");
     assert!(all.iter().any(|piece| piece.owner == Owner::Windows && matches!(piece.name, Name::Own(_))), "{:?}", lines(&all));
+}
+
+#[test]
+fn what_is_not_ours_is_known_before_the_disk_was_read() {
+    for disk in [windows(16, 14, 512), linux(24)] {
+        let view = look_at(&disk);
+        // As the system tells everybody of them: it knows what is there, and not whose.
+        let of = |part: &duffos_setup::Part| Known {
+            partition: part.number,
+            run: part.run,
+            content: part.content,
+            name: String::new(),
+            is_system: matches!(part.kind, duffos_setup::Kind::Efi(_)),
+            free_bytes: None,
+            state: None,
+        };
+        let known: Vec<Known> = view.parts.iter().map(of).collect();
+        let mut seen = 0;
+        for piece in pieces(disk.sectors, None, &known) {
+            let Some(why) = is_not_ours(&piece) else {
+                continue;
+            };
+            assert_eq!(can(&view, None, Wish::Format(piece.number.unwrap())), Err(why));
+            seen += 1;
+        }
+        assert!(seen >= 2, "{seen}");
+    }
+    let disk = stick(512);
+    assert!(pieces(disk.sectors, None, &known(&disk)).iter().all(|piece| is_not_ours(piece).is_none()));
 }
 
 #[test]

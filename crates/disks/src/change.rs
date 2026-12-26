@@ -8,7 +8,7 @@ use duffos_fs::gpt::Guid;
 use duffos_fs::probe::Content;
 use duffos_fs::{VolumeKind, duff, fat32};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say, tr};
-use duffos_setup::{Closed, DiskView, Kind, MIB, Part, ROOT_NAME, Refused, Run, Size, UNNAMED};
+use duffos_setup::{Closed, DiskView, Kind, MIB, Owner, Part, ROOT_NAME, Refused, Run, Size, UNNAMED};
 
 use crate::pieces::{Described, Piece};
 
@@ -152,6 +152,16 @@ pub fn can(view: &DiskView, refused: Option<Refused>, wish: Wish) -> Result<(), 
             if is_free && is_whole { Ok(()) } else { Err(Obstacle::NotFree) }
         }
         Wish::Table => Ok(()),
+    }
+}
+
+/// Why a piece is not formatted, as far as everybody can know it who has not read the disk.
+/// Nobody is asked for a password only to hear that. The last word has [`can`].
+pub fn is_not_ours(piece: &Piece) -> Option<Obstacle> {
+    match piece.owner {
+        Owner::Efi => Some(Obstacle::Starts),
+        Owner::Windows | Owner::Linux => Some(Obstacle::Foreign),
+        Owner::Nobody | Owner::DuffOs | Owner::Other => None,
     }
 }
 

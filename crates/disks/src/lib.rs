@@ -33,7 +33,7 @@ mod image;
 mod pieces;
 mod work;
 
-pub use change::{Change, NewVolume, Obstacle, Plan, Wish, can, is_the_word, least_sectors, word};
+pub use change::{Change, NewVolume, Obstacle, Plan, Wish, can, is_not_ours, is_the_word, least_sectors, word};
 pub use failed::{Failed, Left, Why};
 pub use image::{Contents, Image, NoImage, Target, Writing, make_image, write_image};
 pub use pieces::{Known, Name, Piece, pieces};

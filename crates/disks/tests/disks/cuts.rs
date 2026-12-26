@@ -191,7 +191,6 @@ fn a_disk_that_fails_says_what_it_is_like_now() {
     let writes = events.iter().filter(|event| matches!(event, Event::Write { .. })).count();
     for at in 0..writes {
         let failed = change(&mut Recorder::failing(before.clone(), Fails::Removed(at)), &plan).unwrap_err();
-        assert_eq!(failed.left, if at == 0 { Left::Erased } else { failed.left });
-        assert_eq!(failed.left, Left::Erased);
+        assert_eq!(failed.left, Left::Erased, "{at}");
     }
 }
