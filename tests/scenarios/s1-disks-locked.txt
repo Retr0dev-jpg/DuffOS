@@ -17,6 +17,7 @@ wait-serial "[ WARN ] Disk 1 — its medium was changed; what was not written to
 wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk {n}, partition 1; " 20
 wait-serial "disks| disks: QEMU HARDDISK (128 MB) | Lab Card Reader 1 (64.0 MB)" 20
 key down
+wait-serial "disks| disk 1: 1 FIRST, FAT32, 62.0 MB, 61.0 MB, " 10
 wait-serial "disks| marked: FIRST [Format... | Delete... | Check... | Safely remove]" 10
 wait-idle
 shot s1-disks-locked-2
