@@ -23,6 +23,8 @@ wait-serial "setup| chosen: beside, " 20
 key ret
 wait-serial "setup| after: " 20
 key tab
+# Past the box for FAT32.
+key tab
 key tab
 key spc
 wait-serial "setup| box (x) Encrypt the new partition: nobody reads it without its password" 10
@@ -32,9 +34,11 @@ wait-idle
 shot i2-install-encrypted-it-01-ready
 key shift-tab
 key shift-tab
+key shift-tab
 key end
 wait-idle
 shot i2-install-encrypted-it-02-ready-end
+key tab
 key tab
 key tab
 key tab
@@ -120,5 +124,4 @@ reject-serial "kernel panic"
 host-on target
 host-same-outside "EFI system partition" "DuffOS"
 host-unlock "Perché-7-Quark"
-# As FAT32 has the name.
-host-absent "WELCOME TXT"
+host-absent "Backup keeps copies of your files"

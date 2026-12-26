@@ -18,7 +18,12 @@ wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 20
 key tab
 key tab
 key spc
+wait-serial "setup| box (x) Use FAT32, so that other systems can read the files" 10
+# No other system can read what is encrypted: one or the other.
+key tab
+key spc
 wait-serial "setup| box (x) Encrypt the disk: nobody reads it without its password, you included" 10
+wait-serial "setup| box ( ) Use FAT32, so that other systems can read the files" 10
 wait-serial "setup| plan: The new partition is encrypted. The computer asks for a password at every start, and without that or the recovery key nobody can read what is on it, you included." 10
 wait-serial "setup| after: new EFI partition 200 MB | new DuffOS {n} 398 MB" 10
 wait-idle
@@ -116,6 +121,5 @@ host-locked "Quark-7-Zebr"
 host-unlock "Quark-7-Zebra"
 host-file "/Home/raven.txt" "The raven has flown over the fence."
 host-absent "The raven has flown"
-# As FAT32 has the name.
-host-absent "WELCOME TXT"
+host-absent "Backup keeps copies of your files"
 host-absent "Quark-7-Zebra"
