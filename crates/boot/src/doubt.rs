@@ -55,7 +55,7 @@ impl Say for Doubt {
         match self {
             Doubt::Unsigned => say!(
                 to,
-                "Secure Boot is on, and nobody has signed this version: the computer will most likely refuse it at the next start, and go on with the one that runs now."
+                "Secure Boot is on, and this version is not signed for it: the computer will most likely refuse it at the next start, and go on with the one that runs now."
             ),
             Doubt::UnknownKey(Some(name)) => say!(
                 to,

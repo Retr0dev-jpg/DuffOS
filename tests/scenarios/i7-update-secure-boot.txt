@@ -14,7 +14,7 @@ wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
 line "/System/Apps/update.app /Home/unsigned.dsu"
 wait-serial ", signed by Test maker: {n} files, {n} MB." 60
-wait-serial "shell| Secure Boot is on, and nobody has signed this version: the computer will most likely refuse it at the next start, and go on with the one that runs now." 10
+wait-serial "shell| Secure Boot is on, and this version is not signed for it: the computer will most likely refuse it at the next start, and go on with the one that runs now." 10
 wait-serial "shell| Nothing was changed. With -f it is taken all the same." 10
 wait-serial "shell? /> " 20
 wait-idle
@@ -31,7 +31,7 @@ key ctrl-o
 wait-serial "picker| Open in /Home: " 10
 type "unsigned.dsu"
 key ret
-wait-serial "update| shows the question about {n:new}, which nobody has signed [Install | Cancel], keyboard on Cancel" 60
+wait-serial "update| shows the question about {n:new}, which is not signed for Secure Boot [Install | Cancel], keyboard on Cancel" 60
 wait-idle
 shot i7-update-secure-boot-2-unsigned
 key ret
