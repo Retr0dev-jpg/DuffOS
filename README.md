@@ -4,11 +4,12 @@ DuffOS is a minimal x86_64 desktop operating system written in Rust, from
 scratch. It boots through UEFI, shows a complete log of its boot, and starts a
 windowed desktop with a taskbar and its programs: a text editor (Notepad), a
 file explorer, a command prompt, a calculator, a player for music, a program
-for archives, one for pictures, one for PDF documents, a task manager, a
-program for the settings, one for disks, one that installs the system on a
-disk, one that brings it up to date and one that puts it right. The programs
-are files on the disk. They run outside the kernel, each in an address space of
-its own, and more of them can be installed from packages.
+for archives, one for pictures, one for PDF documents, one for a camera, a task
+manager, a program for the settings, one for disks, one that keeps copies of
+the files on another disk, one that installs the system on a disk, one that
+brings it up to date and one that puts it right. The programs are files on the
+disk. They run outside the kernel, each in an address space of its own, and more
+of them can be installed from packages.
 
 ![The DuffOS desktop](docs/desktop.png)
 
@@ -24,8 +25,10 @@ its own, and more of them can be installed from packages.
 * Installing the system: a program of the system puts DuffOS on a disk, from
   the ISO image, from a stick or from another disk: on the whole of it, beside
   Windows or Linux in the free room, or over a DuffOS that does not start any
-  more. It says beforehand what it will do and writes nowhere else. **It has
-  never run on a real computer** (see [Installing DuffOS](#installing-duffos)).
+  more. It says beforehand what it will do and writes nowhere else. The first
+  time the new system starts, a guide asks for the language, the keyboard, the
+  place, who uses the computer, and what it is called. **It has never run on a
+  real computer** (see [Installing DuffOS](#installing-duffos)).
 * Recovery: a start with one window that goes back to the version before, has
   the disk checked, puts the settings back, takes a program off, or writes anew
   what the computer starts DuffOS with (see [Recovery](#recovery)).
@@ -50,19 +53,25 @@ its own, and more of them can be installed from packages.
   out (see **Sticks and other disks** in [Using DuffOS](#using-duffos)).
 * Disks: a program that divides disks, formats partitions, writes an image to a
   stick and makes one of a disk (see [Disks](#disks)).
+* Backup: once a day the files of a user are copied to another disk or a stick,
+  with older states of them, and each state can be looked through like a folder.
+  What is on that disk is **not encrypted** (see [Backup](#backup)).
 * Input: keyboard and mouse, USB or PS/2, and tablets and touch screens on
   USB. The keyboard has seven layouts (US, US International, UK, Italian,
   German, French, Spanish), and System+Space changes between two of them.
 * USB: a driver for xHCI controllers, written here like everything else, for
   keyboards, mice, tablets, disks, and headsets and loudspeakers, in the
-  sockets of the computer and behind hubs. A program of the system can drive a
-  device of another kind itself, and the one that prints does so with a
-  printer.
+  sockets of the computer and behind hubs. A program can drive a device of
+  another kind itself, if it is allowed to: the one that prints does so with a
+  printer, and *Camera* with a camera. A sign in the taskbar says as long as a
+  program has a camera, and which one it is. **No picture of a real camera has
+  been seen yet** (see [Camera](#camera)).
 * Graphics: the UEFI linear framebuffer, drawn by the CPU: a font with
   smooth edges, rounded corners, soft shadows, icons made of simple shapes,
   in a light theme or a dark one, with seven colours to choose the accent
-  from. The size of the screen is chosen at boot: the screen's own where
-  the firmware knows it, or the one set in Settings.
+  from. Only what looks different than before is painted, and nothing that
+  something else covers. The size of the screen is chosen at boot: the screen's
+  own where the firmware knows it, or the one set in Settings.
 * Desktop: windows that move, resize, minimize and maximize, and take halves
   and quarters of the screen; a taskbar with a menu of the programs, one
   button per program that shows small pictures of its windows, signs of the
@@ -328,7 +337,7 @@ sectors. DuffOS itself reads and writes such a disk.
 
 ## The ISO image
 
-`cargo xtask iso` builds `build/duffos.iso`, a live medium of 52 MiB:
+`cargo xtask iso` builds `build/duffos.iso`, a live medium of 56 MiB:
 DuffOS starts from it on a machine without any disk, with the same desktop
 and the same files. The files are kept in memory. They can be changed like
 those on a disk, and the changes are gone when the machine is switched off
@@ -338,13 +347,16 @@ The kernel is the same file as on the disk image. It has no driver for
 optical drives and does not read ISO 9660; it does not need to, because the
 firmware can read the medium it started the kernel from:
 
-1. The ISO image carries a **boot volume**: a FAT32 file system of 52 MiB
+1. The ISO image carries a **boot volume**: a FAT32 file system of 56 MiB
    that the firmware finds through the El Torito boot catalog. On it are the
    kernel, as `\EFI\BOOT\BOOTX64.EFI`, and one more file,
    `\DUFFOS\LIVE.IMG`.
-2. `LIVE.IMG` is a small **disk image** (42 MiB) of the kind DuffOS always
-   uses: a GUID partition table with one partition named `DuffOS` (40 MiB,
-   FAT32, filled from `rootfs/`).
+2. `LIVE.IMG` is a small **disk image** (46 MiB) of the kind DuffOS always
+   uses: a GUID partition table with one partition named `DuffOS` (44 MiB,
+   FAT32, filled from `rootfs/`). Some 5 MiB of it are free for what somebody
+   saves there. It cannot be much larger, because all of it is in memory: with
+   48 MiB, a computer with 128 MiB of memory had none left for the icons of the
+   desktop.
 3. Before the kernel ends the firmware's boot services, it asks the
    firmware for that file on the volume it was started from. If the file is
    there, it is read into memory. A disk image built by `cargo xtask image`
@@ -354,13 +366,12 @@ firmware can read the medium it started the kernel from:
    partition table is read, the partition named `DuffOS` is mounted as `/`.
 
 The image is read into pieces of 1 MiB rather than into one block: on a
-machine with 128 MiB of RAM the firmware has 80 MiB free, but no single
-free block of 42 MiB. Next to the image the kernel wants 16 MiB left for
-itself and refuses to load it otherwise, with a log line that says how much
-is missing; the system then starts without a file system. With QEMU's
-firmware, which keeps about 47 MiB for itself, that puts the limit at
-106 MiB of RAM. **128 MiB or more** is what the text file on the ISO asks
-for.
+machine with 128 MiB of RAM there are 78 MiB free, but no single free block of
+46 MiB. Next to the image the kernel wants 16 MiB left for itself and refuses
+to load it otherwise, with a log line that says how much there is and how much
+it takes; the system then starts without a file system. With QEMU's firmware,
+which leaves all but some 50 MiB, that puts the limit at 112 MiB of RAM: 110
+are not enough. **128 MiB or more** is what the text file on the ISO asks for.
 
 What is in the file, in sectors of 2048 bytes:
 
@@ -1007,13 +1018,15 @@ copy of everything on it. In which order it is best tried is in
    that cannot be gone is grey and says why.
 4. *Ready to install* shows a picture of the disk as it will be, and below it a
    sentence for everything that will be done. What is lost comes first, in red.
-   Nothing has been written until here, and *Cancel* ends the program. Two boxes
-   are here: *Take my files and settings along*, and *Use FAT32, so that other
+   Nothing has been written until here, and *Cancel* ends the program. The boxes
+   are here: *Take my files and settings along*, below it *And the accounts of all
+   users, with their files* where there are such, and *Use FAT32, so that other
    systems can read the files* (see "What is on the new disk" below).
 5. While it works, a bar shows how far it is, and one can go on in other
    windows. *Cancel* stops it, after a question, until the files that start
    DuffOS are written; from there on it goes to its end.
-6. *DuffOS is installed*: take the medium out, and *Restart now*.
+6. *DuffOS is installed*: take the medium out, and *Restart now*. The new system
+   begins with a few questions (see [The first start](#the-first-start)).
 
 | Way | What it does |
 |---|---|
@@ -1043,6 +1056,16 @@ the files in `/Home`, the installed programs and the registry of the one that
 runs. It is ticked when DuffOS runs from a disk, and not when it runs from the
 medium. The language, the keyboard and the time zone go along in any case, so
 whoever has read all this in Italian gets a system in Italian.
+
+On a computer that has [users](#users) *my* means the one who is signed in: his
+files and what he has set go along, and are those of the whole computer on the
+new system, for that has no accounts yet. The plan says so ("The accounts are not
+taken along: the new DuffOS asks at its first start who uses it."). A second box
+is below the first one then, and is never ticked beforehand: *And the accounts of
+all users, with their files*. With it the new system has the same users, who sign
+in with their passwords as before, and each has his files, his settings and his
+Recycle Bin. What the system keeps closed, keys and passwords for something else,
+stays behind in any case, since the new disk can be read in any computer.
 
 **What is never touched.** Before the last "yes" nothing is written anywhere.
 Then the program gets from the kernel the right to write to just those sectors
@@ -1082,8 +1105,10 @@ disk, the plan says which one, and nothing is done.
 
 Windows must not be asleep while DuffOS is installed beside it. With its fast
 start it is, after every *Shut down*: start it once more and choose *Restart*
-there. It keeps the local time in the clock of the computer, and where the
-program finds a Windows on any disk, the new DuffOS reads the clock like that.
+there. It keeps the local time in the clock of the computer and changes it twice
+a year; where the program finds a Windows on any disk, the new DuffOS takes that
+clock as the time of the place, in summer too (see [The network](#the-network)).
+No real Windows has stood beside it, so this is reckoned and not tried.
 
 **When something goes wrong.** Beside another system the partition table is
 written after the files, so until then a power cut leaves the disk as it was,
@@ -1096,9 +1121,8 @@ is in the log, a line for each step.
 
 **On a computer that has [users](#users)** the system asks for an administrator
 as soon as the program starts, for it has to look at the disks ("Look at the
-disks, and install DuffOS on one"). What goes along then are the files of the
-one who is signed in and the settings of the computer, and neither what he has
-set for himself nor the other users.
+disks, and install DuffOS on one"). So whoever has come as far as the box for the
+accounts of all users may read their files.
 
 **Secure Boot.** The plan says how it stands: whether the firmware asks for
 signatures, and whether what is installed has one. If it does and nobody has
@@ -1106,12 +1130,58 @@ signed this DuffOS, the computer will not start it until Secure Boot is off,
 and the plan says that too. A certificate that the medium has goes along, as
 `\EFI\DUFFOS\duffos.cer` (see [docs/SECURE-BOOT.md](docs/SECURE-BOOT.md)).
 
-**What it does not do yet.** Nothing on the new volume is encrypted. The new
-system greets nobody and asks nothing: it starts as the image does, without
-users.
+**What it does not do yet.** Nothing on the new volume is encrypted.
 
 How the computer starts afterwards is in [Starting an installed
 system](#starting-an-installed-system).
+
+### The first start
+
+A DuffOS that has just been installed knows nothing about the one who uses it, so
+it asks. A window with the title *Welcome* (the program `welcome.app`) opens in the
+middle of the screen **before the icons of the desktop show**, and has a page for
+each question:
+
+| Page | What it asks |
+|---|---|
+| *Welcome to DuffOS* | the language; the window speaks it at once, and the keyboard that goes with it is proposed |
+| *Which keyboard do you have?* | the layout, with a field below the list that shows what the keys type |
+| *Where are you?* | the place, or *Automatic*, with the time that the clock will show (see [The network](#the-network)) |
+| *Who uses this computer?* | *I want an account*, with a name, a picture, and the password, for which the system asks in a panel of its own; or *Go on without an account*. The first user is an administrator |
+| *What is this computer called?* | its name on the network; from *Anna* it makes `anna-duffos` |
+| *Light or dark?* | the look of the windows |
+| *DuffOS is ready.* | shows what was chosen, and has the button **Start** |
+
+*Back*, *Next* and *Later* always stand in the same place, and dots say which page
+it is. Every answer holds as soon as its page is left, and all of it can be changed
+in Settings afterwards.
+
+***Later* asks again at the next start.** So does the Escape key, so does the
+button that closes the window, and so does a computer that is switched off in the
+middle: what was chosen until then stays, and an account that was made is there.
+Its user signs in, and the guide goes on for him without the page about the user.
+Only *Start* on the last page ends the asking for good. Whatever becomes of the
+guide, the icons of the desktop come when it has ended.
+
+**Who is asked, and who is not.** *Install DuffOS* leaves a wish behind on the new
+disk, and nothing else does:
+
+| What was taken along | What the guide asks |
+|---|---|
+| nothing, or the files of a system that runs from the medium | everything |
+| the files and settings of one user of several | only who uses the computer |
+| the accounts of all users, or everything of a computer without accounts | nothing: whoever set that up has answered already |
+
+So an image and a live medium ask nothing, and neither does a system that was
+there before and is brought up to date. On a computer with users the guide opens
+for an administrator only, once he has signed in, since what it asks concerns the
+whole computer; in safe mode it does not open. The wish is the key `system/first
+start` of the registry. The program is no entry of the Menu. Whoever starts it
+from `/System/Apps` goes through the same pages, without the one about the user if
+there are accounts.
+
+If the disk is full, the guide says on the page what could not be written down; the
+answer holds until the computer is switched off, and the next start asks again.
 
 ## Using DuffOS
 
@@ -1121,7 +1191,9 @@ system starts no program by itself. The Menu and the icons open them.
 
 ![The desktop as the system starts: seven icons and no window](docs/desktop-start.png)
 
-On a computer that has [users](#users) somebody signs in before that.
+On a computer that has [users](#users) somebody signs in before that, and on one
+that DuffOS was installed on a moment ago a guide asks a few questions first (see
+[The first start](#the-first-start)).
 
 (If the desktop does not come, or cannot be read, there are starts for that: see
 [Safe mode](#safe-mode) and [Recovery](#recovery) below.)
@@ -1130,14 +1202,16 @@ A little later, with a File Explorer, a Command Prompt and Notepad open:
 
 ![The DuffOS desktop with a File Explorer, a Command Prompt and a Notepad](docs/desktop.png)
 
-The Menu has eleven programs of the system: **Notepad**, **File Explorer**,
-**Command Prompt**, **Calculator**, **Player**, **Settings**, **Task Manager**,
-**Registry Editor**, **Disks** (see [Disks](#disks)), **Install DuffOS** (see
-[Installing DuffOS](#installing-duffos)) and **Programs and Updates** (see
-[Programs and Updates](#programs-and-updates)). Three more come with a file:
-**Archive** opens when an archive is opened, **Pictures** with a picture, and the
-**PDF Viewer** with a PDF document. **Recovery** comes with a start that was asked
-for it. Each runs in a window of its own. Player and those from Settings on have
+The Menu has thirteen programs of the system: **Notepad**, **File Explorer**,
+**Command Prompt**, **Calculator**, **Player**, **Camera** (see
+[Camera](#camera)), **Settings**, **Task Manager**, **Registry Editor**,
+**Disks** (see [Disks](#disks)), **Backup** (see [Backup](#backup)), **Install
+DuffOS** (see [Installing DuffOS](#installing-duffos)) and **Programs and
+Updates** (see [Programs and Updates](#programs-and-updates)). Three more come
+with a file: **Archive** opens when an archive is opened, **Pictures** with a
+picture, and the **PDF Viewer** with a PDF document. **Recovery** comes with a
+start that was asked for it, and **Welcome** with the first one. Each runs in a
+window of its own. Player, Camera and those from Settings on have
 one window each, and opening one again brings that window to the front, with the
 file if it was opened with one; the others can be open several times. Twelve
 programs with a window can be open at once. More programs
@@ -1170,10 +1244,9 @@ snap to the edges of the screen*. The keys always do it.
 
 * **Menu**, at the left end (or the Windows key, pressed and let go alone, or
   Ctrl+Esc): opens the programs (Notepad, File Explorer, Command Prompt,
-  Calculator and Player, then the programs that were installed, then Settings,
-  Task Manager, Registry Editor, Disks, Install DuffOS and Programs and
-  Updates), and restarts or shuts down
-  the computer. On a computer with [users](#users) it also locks the screen and
+  Calculator, Player and Camera, then the programs that were installed, then
+  Settings, Task Manager, Registry Editor, Disks, Backup, Install DuffOS and
+  Programs and Updates), and restarts or shuts down the computer. On a computer with [users](#users) it also locks the screen and
   signs out. While it is open it stays as it is when a setting changes that it
   does not show; it closes when what it lists changes, such as its programs or
   the language.
@@ -1215,6 +1288,10 @@ snap to the edges of the screen*. The keys always do it.
   FR, ES), left of the other signs, and only while there is another layout to
   change to. A click changes to it, as the Windows key with the space bar
   does (see **The keyboard** below).
+* A red camera, left of all the others, as long as any program has a camera. The
+  pointer resting on it, or a click, says which one ("The camera is on: Camera").
+  The system puts it there, and no program can cover it or take it away (see
+  [Camera](#camera)).
 * The clock, with the date, at the right end. A click on it opens the list
   of the notifications. *Settings* can leave the date out. On a network with
   a time server it shows the time of that server (see [The
@@ -2163,13 +2240,13 @@ wrapped again at the new width.
 | Desktop | the icons on the desktop, on or off; the colour of the desktop: Mist, Sand, Sage, Lilac or Slate; **Put the standard icons back**, for those of the seven icons of a new desktop that are gone |
 | Taskbar | one button for all windows of a program, or one for each window; the date beside the clock, or the time alone; whether windows that are dragged to an edge of the screen take a half or a quarter of it |
 | Keyboard | the shortcuts beside the items of a menu (*Ctrl+V* beside *Paste*), shown or not: one switch for the menus of the system and of every program. The layouts, up to five: **Add...**, **Remove**, and **Up**, which takes one towards the top, where it is in use; and a field to try the keys in |
-| Network | three groups, from the top down. *Connection*: the state with the speed of the cable, the adapter, its MAC address. *Address*: the switch "Address from a DHCP server"; the address, the mask, the gateway and the name server; the lease, with **Renew** beside it. With the switch off the four values become four fields in the same places and **Renew** becomes **Apply**. *This computer*: its name, and the time from the network, on or off. What the page did, or why it could not, is said beside the button of the address, or beside the heading *This computer* |
+| Network | three groups, from the top down. *Connection*: the state with the speed of the cable, the adapter, its MAC address. *Address*: the switch "Address from a DHCP server"; the address, the mask, the gateway and the name server; the lease, with **Renew** beside it. With the switch off the four values become four fields in the same places and **Renew** becomes **Apply**. *This computer*: its name, and the time from the network, on or off. What the page did, or why it could not, is said beside the button of the address, or beside the heading *This computer*. In a window that is too low for the three groups the page scrolls, with the wheel, its bar and the Tab key |
 | Apps | the programs that were installed; **Uninstall** takes one off the system, and says beforehand which others need it; **Put on the desktop** makes a shortcut to it |
 | About | the version of DuffOS, the processor, how many processors there are and are in use, the memory, the disk, the screen, and how long the system has been running. Where a version of DuffOS came after another one, also the version before, and the last one that did not get to the desktop. How it stands with Secure Boot, and who has signed this kernel, if somebody has. On a computer with more than one processor, **Processors...** chooses how many of them DuffOS uses. On one with a partition for [swap](#swap) the page says how much of it is free, and **Swap...** turns it off and on |
 | Appearance | light or dark, and the colour that stands out: Blue, Teal, Green, Violet, Rose, Amber or Graphite |
 | Language | the languages the system has texts in, and how each of them writes a date, a time and a number. The window speaks a new language at once, and asks in it whether to take the keyboard that goes with it |
 | Notifications | *Do not disturb*: what is told goes only to the list above the clock |
-| Date and time | the time from the network, on or off. With it off there are fields for the date and the time, and **Set** writes what they hold into the clock of the computer. The time zone: one from a list, or *Automatic*, which is the one the clock of the computer stands in |
+| Date and time | the time from the network, on or off. With it off there are fields for the date and the time, and **Set** writes what they hold into the clock of the computer. The time zone is chosen by a place, from a list of 54 lines ("Rome, Paris, Berlin, Madrid"), and the page says when the clocks are changed there next; or it is *Automatic*, which is the one the clock of the computer stands in |
 | Power | what the computer has of this: the battery, with how full it is, how long it lasts and how much it still holds of what it once did; the brightness of the screen; what the power button does, and closing the lid; the per cent beside the sign of the battery; the temperature. A computer on a desk has the line for the button only |
 | Sound | how loud it is and whether anything is heard; what the sound comes out of, *Automatic* or one of the outputs, with a word about those that nothing is plugged into; and **Test**, a tone at the left and one at the right |
 | Printers | the printers there are, *Save as PDF* first: **Add a printer...** by its address, **Remove**, **Use as standard**, **Print a test page**; and the paper that is in them (see **Printing** above). Those on a USB cable come and go by themselves |
@@ -2213,9 +2290,13 @@ about every time if whoever is signed in is no administrator. On *Permissions*
 each user switches for himself, and with the box *For everybody on this computer*
 an administrator does it for all.
 
-DuffOS knows no rules for summer time. With a zone from the list, whoever
-lives where the clocks are changed takes the next one for the summer; the
-page says so. *Automatic* goes by the clock of the computer, in summer too.
+**Summer time** comes and goes by itself, with a place: at the second of the
+change the clock goes on by an hour, or back. The list has no search, and whoever
+does not find his town takes one that has the same time. A zone that was chosen
+before DuffOS knew any of this, `+01:00` for example, is left exactly as it was,
+the same all year, because it can be Rome and it can be Lagos; the page says so
+("Always +01:00. For summer time choose a place."). *Automatic* goes by the clock
+of the computer, in summer too. More of it is in [The network](#the-network).
 
 **Task Manager**
 
@@ -2309,13 +2390,15 @@ the field stays.
 
 ### Programs
 
-A program is a file whose name ends with `.app`. The eleven in the Menu are in
-`/System/Apps`, and so are nine that are not in it: Archive, Pictures, the PDF
+A program is a file whose name ends with `.app`. The thirteen in the Menu are in
+`/System/Apps`, and so are ten that are not in it: Archive, Pictures, the PDF
 Viewer and the Installer, which open with a file, Desktop, which draws the
 icons of the desktop, Message, which shows in a window of its own what the
 Desktop has to say or to ask, and the panel in which a file is chosen for
 another program, Print, which brings a document to a printer,
-[Recovery](#recovery), and one without a window, `curl.app`, the command `curl`.
+[Recovery](#recovery), Welcome, the guide of [the first
+start](#the-first-start), and one without a window, `curl.app`, the command
+`curl`.
 Any other program runs from wherever its file is: a double click in the File
 Explorer starts it, and so does its path at the Command Prompt. It may do what
 it has asked for and the user has allowed (see [Permissions of
@@ -2494,7 +2577,9 @@ the folder `DuffOS Apps`.
 
 ### Permissions of programs
 
-A program of the system may do what whoever uses it may do. **Any other program,
+A program of the system may do what whoever uses it may do, but for two that are
+held to what they need because they read what strangers send: `curl` to the
+network, and *Camera* to cameras and the folder Pictures. **Any other program,
 installed or simply started from its file, is held to what it asks for and the
 user has allowed.** Without asking it has:
 
@@ -2517,7 +2602,7 @@ For more it has to name in its file what it needs, and the user has to allow it:
 | `network-listen` | accept connections from the network |
 | `programs` | start other programs |
 | `printer` | use a printer on the USB directly. To have the system print something takes none |
-| `camera`, `usb` | use a camera; another device on the USB. The system gives no program a camera yet |
+| `camera`, `usb` | use a camera; another device on the USB. As long as a program has a camera, the taskbar has a red sign that says which one it is (see [Camera](#camera)) |
 | `microphone` | hear what is said in the room. DuffOS does not record sound yet |
 
 **With a package that the Installer installs this is settled by *Install*.** Any
@@ -2535,6 +2620,10 @@ or ends as its maker has thought of it.
   changes it is another one, and is asked about again. Only the next version of a
   signed program keeps what was said, if it comes from the same maker, and so does
   one that is installed over an older one.
+* **What is taken back holds at once**, also for a device on the USB that a program
+  has open: the system looks at every call. A camera is switched off when the program
+  asks for its next picture; one that asks for nothing any more keeps it, with the
+  sign in the taskbar, until it ends.
 * A program from before 0.7.0 does not say what it needs. It is asked about, or
   shown by the Installer, with the four that it could do then: all files, the
   network, connections from it, other programs.
@@ -2586,7 +2675,11 @@ network](#a-catalogue-on-the-network)).
 * **Updates** names the version that runs and the one before. A file with a new
   version (`DuffOS-<version>.dsu`) is opened with *From a file...*, dropped on the
   window or opened in the File Explorer; the window says what it is, when it was
-  made and by whom, and what it costs if the version before has to make room.
+  made and by whom, and what it costs if the version before has to make room. On a
+  computer with Secure Boot it also says whether the new version may be refused at the
+  next start: most likely, if nobody has signed its kernel for that, and perhaps, if
+  it is signed with another key than the one that runs. The keyboard is on *Cancel*
+  then.
   *Install* writes it beside the one that runs. *Cancel* stops that, and nothing of
   it stays, until the next start is being prepared. Then there are *Restart now*
   and *Later*. What the next start does with it is in [Starting an installed
@@ -2638,8 +2731,8 @@ is as before.
 | remove one | *Remove...*, with *Keep files* or *Delete files*. The only administrator cannot be removed while there are others, nor somebody who is signed in, unless it is the only user |
 | have the screen lock | *Lock after...*: 5, 10 or 30 minutes, or never; *Lock now* |
 
-There is no first start yet that asks who somebody is: a new system has no
-users.
+After an installation the guide of [the first start](#the-first-start) offers to
+make the first user, with the same questions. An image and a live system have none.
 
 **Where the files are:**
 
@@ -2698,6 +2791,8 @@ the program goes on where it was.
 | *Recovery* | for everything that changes something |
 | the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened; when the rights of such a file are to be changed; and before a disk is repaired |
 | the Registry Editor | when a key of everybody's is changed |
+| *Backup* | before the files of all users are backed up or put back, and before the settings of the computer are put back. One's own files take none |
+| *Welcome* | before it changes something of the computer, such as its name, and only if there is a user. Whoever has just made the first one there has given his password a moment ago and is not asked again |
 | the Command Prompt | for `uninstall`; for anything else only if one asks for it, with the command `admin` |
 
 * **The yes is for this one program, until it ends.** It is not asked again,
@@ -2712,14 +2807,15 @@ the program goes on where it was.
   change a file of the system, change a copy and move it there with the File
   Explorer.
 * Nobody is asked for a stick that is plugged in or taken out, for the printer
-  on a cable, for the volume and for the brightness.
+  on a cable, for a camera in the program *Camera*, for the volume and for the
+  brightness.
 * A program that is not of the system cannot ask.
 
 **What is each one's own, and what is everybody's:**
 
 | | |
 |---|---|
-| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry, and what they may do; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, and the per cent beside the battery. What a user has not set is as the computer has it |
+| each one's own | the home folder and the Recycle Bin; which program opens which files; what the programs keep in the registry, and what they may do; and of the settings the colours and the theme, the desktop, the taskbar, the keyboard, the mouse, the language, the notifications, what is heard and how loud, the per cent beside the battery, and what is backed up, where to and how often. What a user has not set is as the computer has it |
 | everybody's: it needs an administrator | the size of the screen, the network, the clock, the number of processors, swap, what the power button and the lid do, what the next start does, the printers; the programs that are installed, and the version of the system; every file that is in no home, but for `/tmp`; disks as such, and with them *Install DuffOS*, *Disks* and the repair of a stick; the users themselves. A user can change his own name, picture and password without one |
 
 Everybody can switch the computer off, restart it and choose the brightness of
@@ -2755,7 +2851,9 @@ others can do with it.
 out, reads and changes everything on it, the registry and what the programs keep
 there included. Nobody can bring back a password that is forgotten; if it is that
 of the only administrator, there is no way yet to give him another one, but his
-files can still be copied from the installation medium. The log is one for all. It
+files can still be copied from the installation medium. A [backup](#backup) on a
+stick is not encrypted either: in DuffOS nobody gets at that of another user, and
+on another computer everybody does. The log is one for all. It
 names the programs that were started and who has allowed what, and of the files of
 a user it says only that they are "a file of a user". Safe mode and
 [Recovery](#recovery) ask for the password like any other start.
@@ -2775,7 +2873,7 @@ key is a path of names, a value is a text, a number, yes or no, or a list
 
 | Branch | What it holds |
 |--------|---------------|
-| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), whether there is swap (`system/memory/swap`), where new versions come from (`system/update/...`), what programs may do for everybody (`system/permissions/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
+| `system/...` | what Settings shows (`system/desktop/colour`, `system/taskbar/date`, `system/display/screen size`, `system/keyboard/shortcut hints`, `system/keyboard/layout`), the look (`system/appearance/theme`, `system/appearance/accent`), the language and the scale (`system/language`, `system/display/scale`), the mouse (`system/mouse/speed`, `system/mouse/left-handed`), whether windows take places at the edges and whether notifications come up (`system/windows/snap`, `system/notifications/show`), how many processors are used (`system/processors/use`), what the power button and the lid do and how bright the screen is (`system/power/...`), how loud everything is and what it comes out of (`system/sound/...`), the settings of the network (`system/network/...`, see [The network](#the-network)), the printers (`system/printers/...`), whether disks that are plugged in are opened (`system/storage/open removable disks`), whether there is swap (`system/memory/swap`), what is known of the clock of the computer (`system/clock/...`), what is backed up (`system/backup/...`), what the first start has still to ask (`system/first start`), where new versions come from (`system/update/...`), what programs may do for everybody (`system/permissions/...`), the programs of the Menu (`system/programs/<name> = <path of the file>`) and what was installed (`system/installed/<name>/...`, with the key of its maker and what it needs) |
 | `types/...` | which program opens the files of an ending (`types/txt/program = notepad`) |
 | `apps/<name>/...` | what a program keeps for itself; no other program reads or writes it but those of the system, and uninstalling the program removes it |
 | `user/...` | what the user has said about programs (`user/permissions/...`, see [Permissions of programs](#permissions-of-programs)); and on a computer with [users](#users) what he has set for himself, under the name it has in `system/` (`user/desktop/colour`), and after how many minutes the screen locks (`user/security/lock after`) |
@@ -2837,6 +2935,36 @@ And these are those of [Programs and Updates](#programs-and-updates):
 | `system/update/check` | whether the computer looks for new versions once a day: `yes` or `no` | `no` |
 | `apps/update/last check`, `last catalogue`, `told` | when there was a catalogue last, in UTC; the date of the newest one, for none that is older is used; and the versions the user was told of. With users each has his own | |
 
+What [Backup](#backup) keeps. On a computer with users each has his own, under
+`user/backup/`, and those here are for the backup of all of them:
+
+| Key | What it holds | When nothing is set |
+|-----|---------------|---------------------|
+| `system/backup/target` | the top of the volume that the backups are on: `/Volumes/STICK` | there is no backup |
+| `system/backup/every` | how often one is made by itself: `day`, `week`, `month` or `never` | `day` |
+| `system/backup/folders` | the folders that are backed up, as a list | the home folder |
+| `system/backup/id`, `name` | the number by which the backups of this computer are known again, whatever the volume is called; and what the computer is called among them, if that is not its name | |
+| `system/backup/last`, `told` | when the last one was made, and what the user was told of one that could not be made | |
+
+What *Camera* keeps:
+
+| Key | What it holds | When nothing is set |
+|-----|---------------|---------------------|
+| `apps/camera/camera` | the camera that was used last, by its maker, its product, its interface and its port: `1209:0020:1 5` | the first one there is |
+| `apps/camera/size` | how large its picture is to be: `640x480` | one of about that size in which the picture moves |
+| `apps/camera/mirror` | whether the window shows it like in a mirror: `yes` or `no`. A file never has it like that | `yes` |
+
+And three that nobody has to set. The first is written by *Install DuffOS* alone
+and says what [the first start](#the-first-start) is to ask, `everything` or `user`;
+the word `pending`, which *Install DuffOS* wrote before there was a guide, asks
+nothing. The other two are about the clock (see [The network](#the-network)):
+
+| Key | What it holds |
+|-----|---------------|
+| `system/first start` | what the guide has still to ask. It takes the key away on its last page |
+| `system/clock/hardware` | `local`, where another system looks after the clock of the computer. *Install DuffOS* writes it beside a Windows |
+| `system/clock/ahead` | what the clock of the computer is ahead of universal time, as `+01:00`. The system writes it by itself |
+
 The printers, which the page *Printers* writes, are numbered from 1 to 50:
 
 | Key | What it holds |
@@ -2897,9 +3025,10 @@ volume, the [choices of a start](#safe-mode), stands in a file of its own
 it is on the desktop), `Documents` and `Pictures` and a few files to try things on;
 `/Home/.profile`, which is not there until somebody writes it, is for the Command
 Prompt. `/readme.txt` and the texts in `/docs` (`desktop.txt`, `notepad.txt`,
-`explorer.txt`, `archive.txt`, `pictures.txt`, `player.txt`, `pdf.txt`,
-`calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`, `disks.txt`,
-`install.txt`, `update.txt`) describe the system from the inside, and `/samples` has
+`explorer.txt`, `archive.txt`, `pictures.txt`, `camera.txt`, `player.txt`,
+`pdf.txt`, `calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`,
+`disks.txt`, `backup.txt`, `install.txt`, `update.txt`) describe the system from the
+inside, and `/samples` has
 files for the commands of the Command Prompt, seven programs and the two packages.
 `/Volumes` is there while a stick or another disk is open, and has a folder for
 each; it is on no disk itself, and nothing else can be put there. `/System/Apps`
@@ -3004,7 +3133,8 @@ In safe mode this is different, and everything else is as always:
 | Sound | not started: no device for it is touched, on a USB cable neither. A program that plays goes on as if it were heard |
 | Menu | the programs of the system alone. What was installed can still be started from the File Explorer and at the prompt; what it has no permission for yet it does not get, for nobody is asked |
 | Swap | not used |
-| USB devices for programs | none is given to a program, so no printer on a cable is in the list |
+| USB devices for programs | none is given to a program, so no printer on a cable is in the list, and there is no camera |
+| Backup | none is made by itself. The program can be opened, and puts back what one chooses |
 | Keyboard | the layouts that were chosen, and the American one besides, in case the wrong layout is what went wrong: System+Space changes to it where no other was chosen, and otherwise it stands in the list on the page *Keyboard* of Settings. What is changed with the key is not kept |
 | Taskbar | the words *Safe mode* beside the clock |
 | Tables of the firmware | the programs in them are not run (see [Drivers and services](#drivers-and-services)). An adapter or a controller that can only interrupt by a line is looked at a hundred times a second instead. The power button works, and does what was chosen for it; nothing else that the firmware reports is listened to, the lid included, and there is no battery, no brightness and no temperature |
@@ -3029,7 +3159,7 @@ starts another one for it.
 |---|---|---|
 | Go back to DuffOS 0.6.0 | the version before is used again, for good; the one that runs stays, and the same way leads back | there is none; the system runs from a medium or from an image without the boot manager |
 | Check the disk | the next start looks through the whole volume of the system and puts it in order; a notification says what was found, and so does `/System/Logs/check.txt`. `reboot check` is the same | the system runs from memory |
-| Put the settings back | the settings of the computer, and of whoever is signed in, are those of a new one. The old files go into a folder `old` beside them. What stays: the programs that were installed, the language, the keyboard, the time zone | never |
+| Put the settings back | the settings of the computer, and of whoever is signed in, are those of a new one. The old files go into a folder `old` beside them. What stays: the programs that were installed, the language, the keyboard, the time zone and what is known of the clock, where the backups are, and what the first start has still to ask | never |
 | Take a program off | one that was installed from a package goes, with its icon | none was installed |
 | Repair the start | what the computer starts DuffOS with is written again where it is missing, damaged or cannot be read: the kernels, the boot manager, the boot record and the entry in the firmware | the system runs from a medium or from an image without the boot manager |
 | Look at the last failure | shows the report of it (see [The log](#the-log)) | there is no report |
@@ -3151,6 +3281,7 @@ DuffOS 0.8.0 is ready. It is used from the next start.
   on working, and if the power goes, nothing has happened. The next start tries
   it, as above.
 * If the kernel of the version before has to go so that the new one has room,
+  or if Secure Boot is on and nobody has signed the kernel of the new one for it,
   it says so and does nothing without `-f`; in the window it is said before
   *Install* is pressed.
 * On a computer with [users](#users) it has an administrator asked.
@@ -3314,6 +3445,68 @@ What it does not do: make a partition larger or smaller, say how healthy a disk 
 or make an image of the disk DuffOS runs from, which changes while it is read. **No
 real disk was ever divided with it.** `/docs/disks.txt` says the same for the user.
 
+### Backup
+
+A program of the Menu that copies the files of a user to another disk, a second one
+in the computer or a stick, and brings them back. One chooses the disk behind
+*Disk* and presses **Back up now**; from then on a backup is made by itself every
+day. Each is complete, and takes only the room of what has changed since the one
+before: contents that are there already are not written again.
+
+| What | How it is |
+|---|---|
+| what is backed up | all of the home folder, or the folders that are chosen behind *Folders*, on any disk. The settings and the list of the programs that were installed always go with them. The Recycle Bin, the caches of the programs and the system itself never do |
+| what is left out on purpose | everything that is a password or a key, by its place in the registry and by the word in its name, and what the user has allowed to programs: they ask again |
+| when | every day, every week, every month, or only when one starts it. One that is due begins a few seconds after somebody has signed in, as soon as its disk is plugged in, or when a new day begins, and takes the time that the other programs leave. A notice says what has come of it; if the disk is not there it says so, once |
+| what is kept | every backup of the last seven days, the last one of each week for eight weeks, and the last one of each month before that |
+| where | in the folder `DuffOS Backup` of the disk, one below it for each computer, by its name. Any disk that DuffOS can write to will do. The one the system runs from can be chosen after a question: that helps when a file was deleted by mistake, and not when the disk breaks |
+
+**To get something back**, a backup in the list is opened with Enter or two clicks
+and looked at like a folder. *Restore...* puts the marked file or folder back where
+it was, or into a folder that one chooses; *Restore everything...* does it with
+all of it, and with the settings if one wants that. A file that is there with other
+contents is never replaced without a question: *Replace*, *Skip*, *Keep both* or
+*Cancel*, with the size and the time of both. One that is the same is not touched.
+What is put back has the time of now as that of its last change, because a program
+cannot set another one. Where the files have owners and rights (see
+[Users](#users)), a file gets its rights back, also from a stick with FAT32, and
+belongs to the user whose folder it is put into, whoever does it.
+
+**Check...** reads every backup from its beginning to its end and says which file of
+which backup is damaged. The next one copies anew what is still there on the
+computer.
+
+* **Whoever holds the disk can read the backups.** They are not encrypted, and the
+  window says so. The files are packed with gzip in pieces that are called by the
+  sum of what is in them, and the text files in `snapshots` say which piece belongs
+  to which file, so that they can be put together on any computer, without DuffOS.
+* On a computer with [users](#users) each backs up his own files, and **nobody gets
+  at the backups of somebody else through DuffOS**, on a stick with FAT32 neither;
+  on another computer they are open to everybody. An administrator can choose *The
+  files of all users* behind *Whose*: all home folders and the settings of the
+  computer. Such a backup is made when he starts it, and not by itself, because
+  nobody would be there to be asked.
+* **If the power goes or the stick is pulled out in the middle**, the older backups
+  are as they were, and the next one goes on from there. If the disk is full, the
+  window says so; it does not delete older backups to make room. For a disk that
+  only DuffOS has to read DuffFS is the better choice: a power cut can cost the end
+  of a folder on FAT32.
+* A damaged disk is backed up as far as it can be read. The result says that files
+  can be missing, and no older backup is thinned out then.
+* The first backup of thousands of small files takes long: 4,000 took some five
+  minutes in an emulator, where the next one, with nothing changed, took four
+  seconds.
+* At the prompt it is `/System/Apps/backup.app`, with `--now`, `--list`, `--check`
+  and `--restore <backup or last> <path> [<folder>]`. It asks nothing there, and
+  leaves a file as it is that is there already.
+
+What it does not do: encrypt; bring back the time of a file; show all older states
+of one file together, for the backups are opened one after the other; keep a copy of
+the system or of a whole disk, for which there is *Make an image of this disk...* in
+[Disks](#disks). In [safe mode](#safe-mode) none begins by itself. **It has never
+run on a real computer or a real stick.** `/docs/backup.txt` says the same for the
+user.
+
 ### Swap
 
 What programs have in memory and have not used for a while can go to the disk, so
@@ -3388,6 +3581,8 @@ has its line then.
 [  OK  ] Set the clock from the network (10.77.0.1: 2026-12-10 20:41:07 UTC; zone +01:00 by the clock of the computer)
 ```
 
+With a place chosen the last line ends with `zone +01:00 as set for Rome`.
+
 Every adapter interrupts when a frame has come in: those on PCI Express and
 inside a chipset with a message of their own (MSI or MSI-X), and the others by
 a line. These are the ones for the PCI bus (82540EM, 82545EM and the 8139C+)
@@ -3422,14 +3617,42 @@ be an address is passed over with a warning that names it.
 the one set by hand. **The time** is asked from a time server (SNTP):
 the one the registry names, else the one the DHCP server names, else
 `pool.ntp.org`. An answer sets the clock the taskbar shows and the dates
-files get; the clock of the computer itself is not written. That clock
-is taken to show the time of the place, as before, so the zone is what
-lies between it and the time of the network, to the quarter of an hour
-(the registry can say another). The server is asked again every six
-hours. If none answers, the log warns once, the clock goes on from what
-it has, and the asking is repeated every five minutes. With the switch
+files get; the clock of the computer itself is not written. The server is asked
+again every six hours. If none answers, the log warns once, the clock goes on from
+what it has, and the asking is repeated every five minutes. With the switch
 in Settings off, the clock of the computer is all there is, and *Set* on the
 page *Date and time* writes it.
+
+**The zone and summer time.** What the clock shows for a time of the network is
+said by the place that is chosen, in the guide of [the first
+start](#the-first-start) or on the page *Date and time* of Settings:
+
+* **A place** has its zone and the rules by which the clocks are changed there. At
+  the second of a change the clock of the taskbar, the dates of files, the log and
+  `date` go by the new time, and the log says so: `The clocks have changed in Rome:
+  they are +02:00 from universal time now, +01:00 before`. There are 54 lines of
+  places, 22 of them with such changes, by ten rules: Europe, North America, Chile,
+  Egypt, Lebanon, Israel, Australia, Lord Howe Island, New Zealand and the Chatham
+  Islands. Until 2040 all of them were compared with the time zone database that
+  other systems have, in its version 2026f. The rules are part of the system: **if
+  a country makes other ones, it takes a newer DuffOS.**
+* **Automatic**, which is what the images have, takes the clock of the computer to
+  show the time of the place, so the zone is what lies between it and the time of
+  the network, to the quarter of an hour. There are no rules then: whoever changes
+  the clock of the computer has changed the time.
+* **A number**, `+01:00`, holds all year. It was all there was before there were
+  places, and whoever has one keeps it until he chooses a place.
+
+*The clock of the computer is not written for a change.* With a place the system
+remembers what that clock is ahead of universal time (`system/clock/ahead`) and
+reckons with it, so a computer that was off in that night is right, and one that is
+switched off in the middle does not do it twice. **Windows on the same computer**
+does change that clock, twice a year, and keeps it on the time of the place; where
+*Install DuffOS* finds one, it notes that down (`system/clock/hardware = local`),
+and DuffOS takes the clock as it is. One case is left open: a virtual machine that
+sets its clock at each start to the time of the computer around it is an hour off
+after a change, if a place is chosen and there is no network. *Automatic* is right
+for it.
 
 **Where the network shows:**
 
@@ -3465,7 +3688,7 @@ use: its one other machine is 10.77.0.1 and knows the names that end in
 | `system/network/computer name` | the name the DHCP server is told: letters, digits and `-`, 63 at most | `duffos` |
 | `system/network/time from the network` | `yes` or `no` | `yes` |
 | `system/network/time server` | the name or the address of a time server, or `automatic` | `automatic` |
-| `system/network/time zone` | `automatic`, or what the clock is ahead of UTC, as `+01:00` | `automatic` |
+| `system/network/time zone` | `automatic`; or a place, such as `Rome`, with its summer time (other places of the same line do as well, `Berlin` for example); or what the clock is ahead of UTC all year, as `+01:00` | `automatic` |
 
 **For programs**, the SDK has the module `duffos_sdk::net`: how the
 network stands, the addresses of a name, an echo request, and sockets
@@ -3599,6 +3822,56 @@ have, for the low tones; a codec that stays silent until it is told something
 only its maker knows; on USB, devices that want the computer to find out how
 fast they are from what they record (they play, and click now and then), and
 MIDI.
+
+### Camera
+
+*Camera*, in the Menu, shows what a camera on the USB sees, and takes pictures. The
+camera is on as long as the window is there, and closing the window switches it off.
+
+**Which cameras.** Those that follow the rules for video on the USB ("UVC", versions
+1.0 to 1.5), as nearly all do that need no program from their maker, those in most
+notebooks among them. DuffOS reads the pictures of three kinds that such cameras
+send: YUY2, NV12 and MJPEG. One that sends nothing but H.264 or H.265 it cannot
+read, and says so. **It was only ever tried with a camera that the build tool
+plays**: no picture of a real one has been seen yet (see [Real
+hardware](#real-hardware)).
+
+| Key | What it does |
+|-----|--------------|
+| Space, Enter | takes a picture |
+| M | shows it like in a mirror, or not |
+| +, - | a larger picture, a smaller one, among the sizes that the camera has |
+| C | the next camera, if there are several |
+| F10, or the right mouse button | the menu, with the cameras, the sizes and the mirror |
+
+A picture is a PNG file in the folder Pictures, with the date and the time in its
+name (`Camera 2026-12-22 14.03.11.png`). The window shows everything like in a
+mirror, because that is how most people know themselves; the file never is like
+that, so a sheet of paper that is held up can be read in it. Below the picture are
+the name of the camera, the size, and how many pictures it sends in a second. When
+there is no picture the window says why: none is connected, it was pulled out,
+another program has it, what it sends arrives damaged, it sends nothing.
+
+**Who sees the user.** As long as any program has a camera there is **a red sign in
+the taskbar**, left of all the others, and the pointer resting on it or a click says
+which program that is. The system puts it there and asks no program about it. No
+window lies over the taskbar, menus open above it while the sign is there, and where
+one reaches it all the same the sign is painted once more on top. A program goes on
+while the screen is locked: then the sign and the names are at the upper right. The
+log has a line whenever a program opens a camera and when it lets go of it, and
+nothing about the pictures. A camera is switched off when its program ends, however
+that happens.
+
+**Which program may have one.** Camera is one of the system and is held to cameras
+and the folder Pictures. Any other program has to name the word `camera` in its
+file, and the system asks the user before it gets one (see [Permissions of
+programs](#permissions-of-programs)). What was allowed can be taken back in
+Settings, and the program gets no picture from then on; its camera is switched off
+as soon as it asks for the next one.
+
+What it does not do: film, record what is said, change how bright or how sharp the
+picture is (the camera decides that by itself), or share one camera between two
+programs. In [safe mode](#safe-mode) there is none.
 
 ## The log
 
@@ -5316,7 +5589,7 @@ Physical memory:
 * Memory the firmware used for its boot services is left alone, not
   reclaimed. That costs about 50 MiB under OVMF and keeps the kernel clear
   of firmware bugs in that area.
-* The disk image of a live system (42 MiB, see
+* The disk image of a live system (46 MiB, see
   [The ISO image](#the-iso-image)) lies in memory the firmware set aside
   for the kernel at its request, in 42 pieces of 1 MiB wherever the
   firmware had room. The frame allocator never hands that memory out; the
@@ -6014,7 +6287,7 @@ Where the task left a choice, the simplest option that meets it was taken.
   about a hundred lines stands in for the disk. The partition table code,
   the FAT32 driver and the programs run unchanged, the kernel file is the
   same for the disk and for the ISO, and the files can be changed. The
-  price is memory, 42 MiB of it, and that changes do not last.
+  price is memory, 46 MiB of it, and that changes do not last.
 * **The ISO image is written by the build tool.** ISO 9660 with an El
   Torito boot entry for UEFI is a few hundred lines when there are three
   files and no directories; writing it here keeps the build free of an
