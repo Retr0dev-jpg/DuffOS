@@ -71,6 +71,12 @@ const VERSION_64: u16 = 45;
 /// The attribute that MS-DOS has for a folder.
 const FOLDER_ATTRIBUTE: u32 = 0x10;
 
+/// The number of Unix among the systems. Its attributes are in the upper half:
+/// what a thing is, and who may do what with it.
+const UNIX: u8 = 3;
+const UNIX_FILE: u32 = 0o100_644 << 16;
+const UNIX_FOLDER: u32 = 0o040_755 << 16;
+
 /// What the directory says about something that means nothing here, and something
 /// to others. It goes along when the thing is taken over into another archive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -332,6 +332,15 @@ fn what_others_say_about_a_file_is_taken_over() {
     assert_eq!((new[directory + 5], u16_at(&new, directory + 8), u32_at(&new, directory + 38)), (3, HOW_PACKED | UTF_8, 0o100_644 << 16));
 }
 
+/// The `unzip` of Ubuntu reads names as they were meant only if they do not come
+/// from MS-DOS. Then the rights have to be there, or nobody may read the files.
+#[test]
+fn what_is_written_here_is_said_to_come_from_unix() {
+    let new = written(&[("caff\u{e8}", Some(b"x")), ("in", None)]);
+    let said: Vec<_> = entries(&new).unwrap().iter().map(|entry| (entry.along.system, entry.along.attributes)).collect();
+    assert_eq!(said, [(3, 0o100_644 << 16), (3, 0o040_755 << 16 | FOLDER_ATTRIBUTE)]);
+}
+
 /// The files behind four gigabytes, whose places have no room in 32 bits.
 #[test]
 fn an_archive_may_be_longer_than_32_bits_say() {
