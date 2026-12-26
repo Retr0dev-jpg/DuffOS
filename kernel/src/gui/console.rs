@@ -1,17 +1,24 @@
 //! Full-screen text console on the framebuffer.
 //!
 //! The console shows the kernel log while the system boots and again while it
-//! shuts down. It keeps no text of its own: when it takes over the screen it
+//! shuts down. It keeps no log of its own: when it takes over the screen it
 //! redraws itself from the kernel log ring buffer.
+//!
+//! What it remembers are the letters on the screen ([`Lines`]): a screen that is full moves
+//! up by one line for each new one, and nothing may be read from the screen for that
+//! ([`duffos_gfx::screen`]). Until there is a heap for them ([`remember`]) a full screen begins
+//! again at the top.
 //!
 //! The log has the console in its hands, and draws a line with it when it shows
 //! the line elsewhere too ([`klog`]). Drawing one takes long when everything
 //! above has to move up, so it is not done under a lock that masks interrupts.
 
-use crate::drivers::framebuffer::{Color, FramebufferInfo};
-use crate::klog::{self, Level};
+use duffos_gfx::screen::Screen;
+use duffos_gfx::scroll::Lines;
 
-use super::canvas::Canvas;
+use crate::drivers::framebuffer::{Color, FramebufferInfo};
+use crate::klog::{self, Level, log_warn};
+
 use super::font::{CELL_H, CELL_W, TextStyle};
 
 /// Blank border around the text area, in pixels.
@@ -25,132 +32,84 @@ const FAILED: Color = Color::hex(0xF04040);
 const WARN: Color = Color::hex(0xE0C020);
 const INFO: Color = Color::hex(0x50A0F0);
 
-struct Styles {
-    text: TextStyle,
-    bracket: TextStyle,
-    ok: TextStyle,
-    failed: TextStyle,
-    warn: TextStyle,
-    info: TextStyle,
-}
+/// The colours of the letters. A letter is remembered with the number of its colour.
+const COLORS: [Color; 6] = [TEXT, BRACKET, OK, FAILED, WARN, INFO];
 
-impl Styles {
-    fn new() -> Self {
-        Self {
-            text: TextStyle::new(TEXT, BACKGROUND),
-            bracket: TextStyle::new(BRACKET, BACKGROUND),
-            ok: TextStyle::new(OK, BACKGROUND),
-            failed: TextStyle::new(FAILED, BACKGROUND),
-            warn: TextStyle::new(WARN, BACKGROUND),
-            info: TextStyle::new(INFO, BACKGROUND),
-        }
-    }
-
-    fn for_level(&self, level: Level) -> &TextStyle {
-        match level {
-            Level::Ok => &self.ok,
-            Level::Failed => &self.failed,
-            Level::Warn => &self.warn,
-            Level::Info => &self.info,
-        }
+/// The number of the colour of the letter that is number `index` in a line. The status tag is
+/// eight characters: "[", six of status, "]".
+fn color_of(level: Option<Level>, index: usize) -> u8 {
+    match (level, index) {
+        (Some(_), 0 | 7) => 1,
+        (Some(Level::Ok), 1..=6) => 2,
+        (Some(Level::Failed), 1..=6) => 3,
+        (Some(Level::Warn), 1..=6) => 4,
+        (Some(Level::Info), 1..=6) => 5,
+        _ => 0,
     }
 }
 
 struct BootConsole {
     fb: FramebufferInfo,
-    cols: usize,
-    rows: usize,
-    /// Row where the next line is drawn; equals `rows` when the screen is full.
-    next_row: usize,
+    lines: Lines,
     active: bool,
-    styles: Styles,
+    styles: [TextStyle; COLORS.len()],
 }
 
 impl BootConsole {
     fn new(fb: FramebufferInfo) -> Self {
+        let columns = (fb.width.saturating_sub(2 * MARGIN) / CELL_W).max(1);
+        let rows = (fb.height.saturating_sub(2 * MARGIN) / CELL_H).max(1);
         Self {
             fb,
-            cols: (fb.width.saturating_sub(2 * MARGIN) / CELL_W).max(1),
-            rows: (fb.height.saturating_sub(2 * MARGIN) / CELL_H).max(1),
-            next_row: 0,
+            lines: Lines::new(columns, rows),
             active: false,
-            styles: Styles::new(),
+            styles: COLORS.map(|color| TextStyle::new(color, BACKGROUND)),
         }
     }
 
-    /// Canvas over the text area of the framebuffer (inside the margin).
+    /// The screen, and what draws one letter on it at a column and a row.
     ///
-    /// Takes the individual fields instead of `&mut self` so that callers can
-    /// keep borrowing the styles while drawing.
-    fn text_area(fb: &FramebufferInfo, cols: usize, rows: usize) -> Canvas<'_> {
-        let width = cols * CELL_W;
-        let height = rows * CELL_H;
-        if width + MARGIN > fb.width || height + MARGIN > fb.height {
-            // Degenerate framebuffer smaller than one cell: draw nothing.
-            // SAFETY: a zero-sized canvas never touches memory.
-            return unsafe { Canvas::from_raw(fb.base as *mut u32, 0, 0, fb.stride) };
+    /// Takes the fields one by one instead of `&mut self`, so that the letters can be changed
+    /// meanwhile.
+    fn drawer(fb: &FramebufferInfo, styles: &[TextStyle; COLORS.len()]) -> impl FnMut(usize, usize, char, u8) {
+        // SAFETY: the framebuffer is `stride * height` pixels of memory that only the console
+        // draws to while it is active, and the log has the console to itself while it draws.
+        let mut screen = unsafe { Screen::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) };
+        move |column, row, ch, style| {
+            let (x, y) = (MARGIN + column * CELL_W, MARGIN + row * CELL_H);
+            screen.draw_char(x as i32, y as i32, ch, &styles[style as usize]);
         }
-        let offset = MARGIN * fb.stride + MARGIN;
-        // SAFETY: the framebuffer is `stride * height` pixels of memory that
-        // only the console draws to while it is active, and the text area lies
-        // inside it. The log has the console to itself while it draws.
-        unsafe { Canvas::from_raw((fb.base as *mut u32).add(offset), width, height, fb.stride) }
     }
 
     fn clear(&mut self) {
-        let background = self.styles.text.background();
-        // SAFETY: the whole framebuffer belongs to the console while active.
-        let mut screen = unsafe {
-            Canvas::from_raw(
-                self.fb.base as *mut u32,
-                self.fb.width,
-                self.fb.height,
-                self.fb.stride,
-            )
-        };
-        screen.clear(background);
-        self.next_row = 0;
+        let fb = &self.fb;
+        // SAFETY: as in `drawer`.
+        let mut screen = unsafe { Screen::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) };
+        screen.clear(BACKGROUND.to_native());
+        self.lines.clear();
     }
 
     /// Draws one log line, wrapping at the right edge and scrolling as needed.
     fn draw_line(&mut self, line: &str) {
         let level = Level::from_line(line);
+        let mut draw = Self::drawer(&self.fb, &self.styles);
         let mut column = 0;
-        let mut row = self.take_row();
+        let mut row = self.lines.take_row(&mut draw);
         for (index, ch) in line.chars().enumerate() {
-            if column == self.cols {
+            if column == self.lines.columns() {
                 column = 0;
-                row = self.take_row();
+                row = self.lines.take_row(&mut draw);
             }
-            // The status tag is eight characters: "[", six of status, "]".
-            let style = match (level, index) {
-                (Some(_), 0 | 7) => &self.styles.bracket,
-                (Some(level), 1..=6) => self.styles.for_level(level),
-                _ => &self.styles.text,
-            };
-            let (x, y) = ((column * CELL_W) as i32, (row * CELL_H) as i32);
-            Self::text_area(&self.fb, self.cols, self.rows).draw_char(x, y, ch, style);
+            self.lines.put(column, row, ch, color_of(level, index), &mut draw);
             column += 1;
         }
-    }
-
-    /// Returns the row to draw on next, scrolling the screen if it is full.
-    fn take_row(&mut self) -> usize {
-        if self.next_row >= self.rows {
-            let background = self.styles.text.background();
-            Self::text_area(&self.fb, self.cols, self.rows).scroll_up(CELL_H, background);
-            self.next_row = self.rows - 1;
-        }
-        let row = self.next_row;
-        self.next_row += 1;
-        row
     }
 
     /// Clears the screen and draws the most recent log lines. Those that have
     /// not been shown yet follow when the log goes on showing them.
     fn redraw_from_log(&mut self) {
         self.clear();
-        klog::for_last_shown(self.rows, |line| self.draw_line(line));
+        klog::for_last_shown(self.lines.rows(), |line| self.draw_line(line));
     }
 }
 
@@ -179,8 +138,26 @@ pub fn init(fb: FramebufferInfo) -> (usize, usize) {
         let console = place.0.insert(BootConsole::new(fb));
         console.active = true;
         console.redraw_from_log();
-        (console.cols, console.rows)
+        (console.lines.columns(), console.lines.rows())
     })
+}
+
+/// Gives the console memory for the letters on the screen, once there is a heap.
+pub fn remember() {
+    // The memory is taken before the console: whoever shows a line must not wait for it.
+    let Some((columns, rows)) = klog::with_console(|place| place.0.as_ref().map(|console| (console.lines.columns(), console.lines.rows()))) else {
+        return;
+    };
+    let Some(cells) = Lines::room(columns, rows) else {
+        log_warn!("Boot console — there is no memory for {columns}x{rows} characters, a full screen begins again at the top");
+        return;
+    };
+    klog::with_console(|place| {
+        if let Some(console) = place.0.as_mut() {
+            console.lines.remember(cells);
+            console.redraw_from_log();
+        }
+    });
 }
 
 /// Hands the screen to the desktop: the console stops drawing.

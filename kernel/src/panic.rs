@@ -24,12 +24,14 @@ use core::fmt::{self, Write};
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use duffos_gfx::screen;
+
 use crate::arch::interrupts::{self, InterruptFrame, vector};
 use crate::arch::percpu::{self, PerCpu, State};
 use crate::arch::{apic, cpu, gate, gdt};
 use crate::drivers::framebuffer::{self, Color, FramebufferInfo};
 use crate::drivers::{hda, serial};
-use crate::gui::canvas::{Canvas, Rect};
+use crate::gui::canvas::Rect;
 use crate::gui::font::{CELL_H, CELL_W, TextStyle};
 use crate::mm::{image, paging, stacks};
 use crate::sync::{self, HardwareCell};
@@ -194,11 +196,11 @@ struct Screen {
 }
 
 impl Screen {
-    fn canvas(fb: &FramebufferInfo) -> Canvas<'_> {
+    fn pixels(fb: &FramebufferInfo) -> screen::Screen<'_> {
         // SAFETY: the framebuffer description was validated at boot. The
         // panic handler runs with interrupts masked and never returns, so
         // nothing else draws any more.
-        unsafe { Canvas::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) }
+        unsafe { screen::Screen::from_raw(fb.base as *mut u32, fb.width, fb.height, fb.stride) }
     }
 
     fn put_line(&mut self, text: &str) {
@@ -213,7 +215,7 @@ impl Screen {
             }
             let x = MARGIN + column * CELL_W;
             let y = MARGIN + self.row * CELL_H;
-            Self::canvas(&self.fb).draw_char(x as i32, y as i32, ch, &self.style);
+            Self::pixels(&self.fb).draw_char(x as i32, y as i32, ch, &self.style);
             column += 1;
         }
         self.row += 1;
@@ -229,12 +231,12 @@ impl Report {
         klog::show_rest_in_emergency();
         serial::emergency_write("\n");
         let screen = framebuffer::info().map(|fb| {
-            let mut canvas = Screen::canvas(&fb);
-            canvas.clear(BACKGROUND.to_native());
+            let mut pixels = Screen::pixels(&fb);
+            pixels.clear(BACKGROUND.to_native());
             let title = TextStyle::new(TITLE_TEXT, TITLE_BACKGROUND);
             let bar = Rect::new(0, 0, fb.width as i32, (CELL_H + 12) as i32);
-            canvas.fill_rect(bar, TITLE_BACKGROUND.to_native());
-            canvas.draw_text(MARGIN as i32, 6, "DuffOS kernel panic", &title);
+            pixels.fill_rect(bar, TITLE_BACKGROUND.to_native());
+            pixels.draw_text(MARGIN as i32, 6, "DuffOS kernel panic", &title);
             Screen {
                 fb,
                 columns: (fb.width.saturating_sub(2 * MARGIN) / CELL_W).max(1),

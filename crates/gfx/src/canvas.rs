@@ -243,33 +243,6 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Moves the contents of the canvas up by `rows` pixel rows and fills the
-    /// vacated area at the bottom with `fill`.
-    pub fn scroll_up(&mut self, rows: usize, fill: u32) {
-        if rows >= self.height {
-            self.clear(fill);
-            return;
-        }
-        for y in 0..self.height - rows {
-            // SAFETY: both rows lie inside the canvas and are distinct rows,
-            // so the `width`-pixel ranges do not overlap.
-            unsafe {
-                core::ptr::copy_nonoverlapping(
-                    self.pixels.add((y + rows) * self.stride),
-                    self.pixels.add(y * self.stride),
-                    self.width,
-                );
-            }
-        }
-        let vacated = Rect::new(
-            0,
-            (self.height - rows) as i32,
-            self.width as i32,
-            rows as i32,
-        );
-        self.fill_rect(vacated, fill);
-    }
-
     // --- Smooth shapes ----------------------------------------------------
     //
     // Everything below mixes colours with what is already on the canvas, so

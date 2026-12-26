@@ -27,6 +27,8 @@
 //!   panel is made of.
 //! * [`scene`]: things that lie over each other, painted with as little work as they need: what
 //!   [`damage`] says has to be painted, below the [`pointer`] of the mouse.
+//! * [`screen`]: the memory of the screen, which is only written to, and [`scroll`]: lines of
+//!   text that move up on it all the same.
 //! * [`frame`]: what the desktop puts around the picture of a window.
 //! * [`window`]: what happens to a window, as its program is told, and how
 //!   that crosses the border between the kernel and a program.
@@ -58,6 +60,8 @@ pub mod painter;
 pub mod pointer;
 pub mod resize;
 pub mod scene;
+pub mod screen;
+pub mod scroll;
 pub mod theme;
 pub mod view;
 pub mod window;

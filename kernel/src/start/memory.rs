@@ -3,6 +3,7 @@
 use super::{Handoff, boot_halt};
 use crate::drivers::framebuffer;
 use crate::firmware;
+use crate::gui::console;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::memmap::PAGE_SIZE;
 use crate::mm::{self, heap, keeper, large, paging, phys};
@@ -110,6 +111,7 @@ pub fn set_up_memory(handoff: &Handoff) {
             boot_halt("a working heap");
         }
     }
+    console::remember();
     match large::self_test() {
         Ok(()) => log_ok!(
             "Verified large pieces of memory (pages of their own from {} KiB on at {:#x}, which come back)",
