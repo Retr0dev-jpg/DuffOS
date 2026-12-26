@@ -1722,7 +1722,7 @@ What the button does can be chosen on the page *Power* of Settings, and so can
 what closing the lid of a laptop does; the registry has both, in
 `system/power/power button` and `system/power/lid`. *Shut down* and *Nothing*
 are what there is. If nothing was chosen, the button shuts the computer down and
-the lid does nothing: DuffOS cannot put a computer to sleep yet, and whoever
+the lid does nothing: DuffOS cannot put a computer to sleep, and whoever
 closes a laptop for a moment does not want everything gone. Either way the log
 says that the button was pressed or the lid was closed. A button that is there
 to put the computer to sleep only has its line in the log.
@@ -2053,7 +2053,7 @@ and Player says that nobody hears it.
 
 What it does not do: `.m4a`, `.aac`, `.wma` and `.opus`; lists that are kept in
 a file; changing what a file says about itself; an equalizer. It has one window,
-and it does not keep a computer awake, which nothing sends to sleep yet.
+and it does not keep a computer awake, which nothing sends to sleep.
 `/docs/player.txt` has its keys.
 
 **Calculator**
@@ -2988,7 +2988,7 @@ The desktop, the taskbar and the windows follow at once, and so does every
 program that is open. A program that was built for an older DuffOS knows only
 the light theme: what it shows stays light, in a frame that follows the theme.
 
-One more key is kept and handed to the programs, and nothing follows it yet:
+One more key is kept and handed to the programs, and nothing follows it:
 `system/display/scale` (`100`, `125`, `150`, `200` or `automatic`), how
 large everything is to be drawn.
 
@@ -7351,7 +7351,7 @@ decided in it:
   down, which the board sees to by itself. A press before the desktop is there
   counts for nothing.
 * **Closing the lid does nothing unless somebody wants it to.** What it does on
-  other systems is to put the computer to sleep, and DuffOS cannot do that yet.
+  other systems is to put the computer to sleep, and DuffOS cannot do that.
 * **Whatever the firmware does without an end gets one.** Nobody here has seen
   the tables of a real computer, and one mistake in them could keep a processor
   busy for ever. So an event, a method, the interrupt line and the embedded
@@ -7429,7 +7429,7 @@ itself when memory runs out. What was decided in it:
   of Settings and the prompt say the same words, out of one crate.
 * **What is shown is what the computer has.** No sign without a battery, no
   brightness without a place for a battery or a lid, on the page *Power* no line
-  that would stay empty. And no word about sleep anywhere, until there is some.
+  that would stay empty. And no word about sleep anywhere, because there is none.
 * **A version is everything that belongs to it, and what users have made belongs
   to none.** The kernel of one version with the programs of another is a system
   nobody has tried. So programs, texts and fonts change places with the kernel,
