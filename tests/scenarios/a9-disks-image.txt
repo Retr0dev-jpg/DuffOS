@@ -10,6 +10,10 @@ usb-plug target
 wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
 usb-plug target2
 wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 2, partition 1; " 30
+# A file that somebody fetches is called so until it is whole. It is not touched by the image
+# that is made beside it.
+line "echo of Anna > /Home/Documents/stick.img.part"
+wait-serial "shell? /> " 20
 line "/System/Apps/disks.app"
 wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (48.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
 key down
@@ -148,7 +152,8 @@ line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
-host-missing "/Home/Documents/stick.img.part"
+host-file "/Home/Documents/stick.img.part" "of Anna"
+host-missing "/Home/Documents/stick.img.part2"
 host-table target2 "2 partitions" "1 \"STICK\"" "2 \"Behind it\""
 host-verify target2 "STICK"
 host-on target2 "STICK"

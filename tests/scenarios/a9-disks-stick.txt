@@ -92,6 +92,8 @@ type "erase"
 key ret
 wait-serial "[  OK  ] Made a new partition table on disk 1, with one partition with FAT32" 60
 wait-serial "[  OK  ] Opened FAT32 volume \"LARGE\" as /Volumes/LARGE (disk 1, partition 1; " 20
+# The window does not close before it has heard that nothing is written any more.
+wait-serial "disks| says: The disk has its new partition table." 10
 key alt-f4
 wait-serial "disks| closed" 10
 line "echo Hello Bruno > /Volumes/LARGE/hello.txt; eject LARGE"

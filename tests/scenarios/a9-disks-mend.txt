@@ -1,0 +1,90 @@
+# The first copy of the partition table of a stick is damaged, as it is when the power goes
+# while it is written. What is on the stick can be used, and Disks does not offer to erase it:
+# it says what is wrong and makes that copy again from the second one. The volumes stay open
+# meanwhile. Afterwards the disk can be changed like any other. Another stick shows the same
+# in Italian on the smallest screen: the three buttons and what is said have to fit.
+option features test-mirror,small-screen,start-windows
+option target-disk 96 fat32:STICK+duff:Data usb later
+option target-disk 48 fat32:FOTO usb later
+option zero-sector 1 target
+option zero-sector 1 target2
+wait-serial "shell? /> " 180
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 30
+wait-serial "| QEMU QEMU HARDDISK (96.0 MB)" 20
+key down
+wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
+wait-serial "disks| marked: STICK [Repair the table... | Check... | Safely remove] The first copy of the partition table is damaged. It can be repaired from the second one, and nothing is lost." 10
+wait-idle
+shot a9-disks-mend-01-damaged
+key shift-f10
+wait-serial "disks| menu: Repair the table... | New partition table... | Write an image to this disk... | Make an image of this disk... | Safely remove" 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "dialog| Repair the partition table?: Repair the partition table of QEMU QEMU HARDDISK (96.0 MB)? The partitions that are shown here stay, with everything on them. [Repair | Cancel]" 10
+wait-idle
+shot a9-disks-mend-02-question
+key ret
+wait-serial "[ INFO ] Repairing the partition table of disk 1" 20
+wait-serial "[  OK  ] Repaired the partition table of disk 1" 30
+wait-serial "disks| says: The partition table is repaired." 10
+wait-serial "disks| marked: STICK [Format... | Delete... | Check... | Safely remove] The partition table is repaired." 10
+reject-serial "Closed /Volumes"
+wait-idle
+shot a9-disks-mend-03-repaired
+key delete
+wait-serial "dialog| Delete this partition?: Delete partition 1 \"STICK\" (47.0 MB) of " 10
+key left
+key ret
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "[  OK  ] Deleted partition 1 of disk 1" 30
+wait-serial "disks| disk 1: - free, -, " 10
+wait-serial "| 2 Data, DuffFS, " 5
+key alt-f4
+wait-serial "disks| closed" 10
+line "eject Data"
+wait-serial "shell| Data can be taken out now." 20
+usb-unplug target
+wait-serial "was removed: QEMU USB HARDDRIVE" 20
+
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+screen 640 480
+# The pointer would be on the menu, and the keys would go on from there.
+mouse-to 100 300
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+usb-plug target2
+wait-serial "| QEMU QEMU HARDDISK (48,0 MB)" 30
+key down
+wait-serial "disks| marked: FOTO [Ripara la tabella... | Controlla... | Rimozione sicura] La prima copia della tabella delle partizioni è danneggiata. Si può riparare con la seconda, senza perdere niente." 10
+# The notices are in front of the buttons.
+wait-serial "desktop| notices on the screen: none" 30
+wait-idle
+shot a9-disks-mend-04-italian
+key shift-tab
+key shift-f10
+wait-serial "disks| menu: Ripara la tabella... | " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "dialog| Riparare la tabella delle partizioni?: Riparare la tabella delle partizioni di QEMU QEMU HARDDISK (48,0 MB)? Le partizioni mostrate qui restano, con tutto quello che contengono. [Ripara | Annulla]" 10
+wait-idle
+shot a9-disks-mend-05-italian
+key esc
+wait-serial "dialog| answer: " 10
+key alt-f4
+wait-serial "disks| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "1 partition" "2 \"Data\""
+host-verify target
+host-on target "Data"
+host-file "/hello.txt" "Hello from Data."
