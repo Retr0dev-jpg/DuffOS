@@ -18,6 +18,12 @@
 //! counted all at once ([`Ticks::go_on`]). When the timer is to come for a tick that
 //! somebody waits for is worked out from the counter as well ([`Ticks::begin_of`]). So the
 //! ticks begin at the same moments as if it had never stopped.
+//!
+//! The clock is then as good as the speed of the counter is known. At the start there is time
+//! for a short look at it only, and one thousandth is more than a minute in a day. So it is
+//! measured again while the system runs, for some seconds ([`Long`]). After that the clock goes
+//! by the counter alone ([`Ticks::go_by`]), and it does not matter any more how exact the
+//! timer is.
 
 /// Ticks that are made up for at once, at most. A machine whose counter has gone
 /// further than that between two interrupts has not lost them: it stood still as a
@@ -54,6 +60,91 @@ impl Counted {
     }
 }
 
+/// A look at two clocks at one moment: at the counter, and at another one between two looks at
+/// the counter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub before: u64,
+    pub other: u32,
+    pub after: u64,
+}
+
+impl Look {
+    /// The counter may have been anywhere in between.
+    pub fn doubt(&self) -> u64 {
+        self.after.wrapping_sub(self.before)
+    }
+
+    fn middle(&self) -> u64 {
+        self.before.wrapping_add(self.doubt() / 2)
+    }
+}
+
+/// Measures the speed of the counter by another clock, over so long a time that it does not matter
+/// how exact the moments of the looks are. Somebody has to look now and then meanwhile, for the
+/// other clock begins anew after a few seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Long {
+    /// Steps of the other clock in a second, and the greatest number it shows.
+    hz: u64,
+    most: u32,
+    first: Look,
+    last: Look,
+    /// Steps of the other clock from the first look to the last.
+    gone: u64,
+}
+
+impl Long {
+    /// For how many seconds is measured at least.
+    pub const SECONDS: u64 = 10;
+    /// The doubt about the two moments is to be no more than one of so many parts of the time.
+    /// That is less than a second in a day, and no quartz is better.
+    const PARTS: u64 = 100_000;
+
+    pub fn new(hz: u64, most: u32, first: Look) -> Self {
+        Self { hz: hz.max(1), most, first, last: first, gone: 0 }
+    }
+
+    /// Another look. `about` is how many steps the counter makes in a second, as far as is
+    /// known. Returns how many it makes, once that is sure.
+    pub fn look(&mut self, look: Look, about: u64) -> Option<u64> {
+        let since = u128::from(look.before.wrapping_sub(self.last.after));
+        let round = u128::from(self.most) + 1;
+        if since * u128::from(self.hz) * 2 > round * u128::from(about) {
+            // The other clock may have gone round, and nobody knows how often.
+            *self = Self::new(self.hz, self.most, look);
+            return None;
+        }
+        self.gone += u64::from(look.other.wrapping_sub(self.last.other) & self.most);
+        self.last = look;
+        let steps = look.middle().wrapping_sub(self.first.middle());
+        let doubt = self.first.doubt().saturating_add(look.doubt());
+        if self.gone < Self::SECONDS * self.hz || doubt > steps / Self::PARTS {
+            return None;
+        }
+        u64::try_from(u128::from(steps) * u128::from(self.hz) / u128::from(self.gone)).ok()
+    }
+}
+
+/// The pace of the timer as it is found again and again. One result can be wrong, because somebody
+/// was held up in the middle; two that say the same are right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found(u64);
+
+impl Found {
+    /// Nothing has been found yet.
+    pub const NOTHING: Self = Self(0);
+
+    /// The pace is taken to be `now`, and `found` has been found. Returns the pace to go on
+    /// with, if that is another one.
+    pub fn another(&mut self, found: u64, now: u64) -> Option<u64> {
+        let is_near = |one: u64, other: u64, part: u64| one.abs_diff(other) <= one.max(other) / part;
+        let before = core::mem::replace(&mut self.0, found);
+        // A processor that rests deeply takes a moment to wake, and that is no reason.
+        (is_near(found, before, 200) && !is_near(found, now, 100)).then_some(found)
+    }
+}
+
 /// How many ticks have begun when the counter says `now`, if the one with the number zero
 /// began at `zero` ([`Ticks::begin_of`]) and each takes `length` steps.
 pub fn begun(now: u64, zero: u64, length: u64) -> u64 {
@@ -77,6 +168,8 @@ pub struct Ticks {
     /// Ticks that were made up for, less the interrupts that came after all. No
     /// more than [`MOST_AT_ONCE`]: most of them never come.
     ahead: i64,
+    /// The counter alone says how far the clock is, and not how often the timer comes.
+    goes_by_counter: bool,
 }
 
 impl Ticks {
@@ -88,7 +181,17 @@ impl Ticks {
             seen: now,
             left: 0,
             ahead: 0,
+            goes_by_counter: false,
         }
+    }
+
+    /// From now on the clock goes by the counter alone, which makes `length` steps in a tick.
+    /// Only for one that always goes at the same speed.
+    pub fn go_by(&mut self, length: u64) {
+        let begun = Self::new(length, self.seen);
+        // As far into the tick as before.
+        let left = i128::from(self.left) * i128::from(begun.length) / i128::from(self.length);
+        *self = Self { left: left as i64, ahead: self.ahead, goes_by_counter: true, ..begun };
     }
 
     /// The timer interrupts while the counter says `now`. Returns how many ticks
@@ -96,7 +199,8 @@ impl Ticks {
     /// the tick of this one has been made up for.
     ///
     /// All in all that is never less than one for each interrupt, whatever the
-    /// counter says. An old processor may stop it to save energy.
+    /// counter says. An old processor may stop it to save energy. Not so if the clock goes
+    /// by the counter alone ([`Self::go_by`]).
     pub fn interrupt(&mut self, now: u64) -> u64 {
         let length = self.length as i64;
         // A counter that goes back counts as one that has stood still.
@@ -110,7 +214,8 @@ impl Ticks {
         let whole = (self.left / length).max(0);
         // One that is due comes a little early now and then.
         let nearly = self.left >= length - length / 4;
-        let ticks = if whole == 0 && (nearly || self.ahead == 0) { 1 } else { whole };
+        let is_one = nearly || self.ahead == 0 && !self.goes_by_counter;
+        let ticks = if whole == 0 && is_one { 1 } else { whole };
         self.ahead = (self.ahead + ticks - 1).min(MOST_AT_ONCE);
         self.left = (self.left - ticks * length).max(-length);
         ticks as u64
@@ -378,6 +483,74 @@ mod tests {
             let time = clock.now / LENGTH;
             assert!(clock.counted.abs_diff(time) <= 1, "{} at {time}", clock.counted);
         }
+    }
+
+    #[test]
+    fn a_timer_does_not_make_the_clock_faster_that_goes_by_the_counter() {
+        // It comes ten times where it should come nine times, and the other way round.
+        for hundredths in [90, 110] {
+            let mut clock = Clock::new(0);
+            clock.interrupt(100);
+            clock.ticks.go_by(LENGTH);
+            for _ in 0..10_000 {
+                clock.interrupt(hundredths);
+                assert!(clock.counted.abs_diff(clock.now / LENGTH) <= 1, "{} at {}", clock.counted, clock.now);
+            }
+        }
+    }
+
+    #[test]
+    fn a_new_length_counts_from_where_the_clock_is() {
+        let mut ticks = Ticks::new(LENGTH, 0);
+        assert_eq!(ticks.interrupt(LENGTH + LENGTH / 2), 1);
+        ticks.go_by(LENGTH * 2);
+        assert_eq!(ticks.to_next(), LENGTH);
+        assert_eq!(ticks.interrupt(LENGTH * 5 / 2), 1);
+        assert_eq!(ticks.interrupt(LENGTH * 9 / 2), 1);
+    }
+
+    #[test]
+    fn the_speed_of_the_counter_over_a_long_time() {
+        const HZ: u64 = 3_579_545;
+        const SPEED: u64 = 2_100_000_000;
+        // What the two say after so many microseconds, and how long the look has taken.
+        let look = |us: u64, takes_us: u64| Look {
+            before: 77 + us * 2_100,
+            other: ((us + takes_us / 2) * HZ / 1_000_000) as u32 & 0x00FF_FFFF,
+            after: 77 + (us + takes_us) * 2_100,
+        };
+        // It is taken for a third too slow or too fast at first.
+        for about in [SPEED * 2 / 3, SPEED, SPEED * 4 / 3] {
+            let mut long = Long::new(HZ, 0x00FF_FFFF, look(500, 4));
+            for second in 1..10 {
+                assert_eq!(long.look(look(500 + second * 1_000_000, 900), about), None);
+            }
+            // Somebody was held up at the last look. The next one will do.
+            assert_eq!(long.look(look(10_100_000, 900), about), None);
+            let found = long.look(look(11_100_000, 4), about).unwrap();
+            assert!(found.abs_diff(SPEED) < SPEED / 1_000_000, "{found}");
+        }
+        // Nobody has looked for so long that the other clock may have gone round.
+        let mut long = Long::new(HZ, 0x00FF_FFFF, look(0, 4));
+        for ms in [1_000, 6_000, 7_000, 8_000, 9_000, 10_000, 11_000, 12_000, 13_000, 14_000, 15_000] {
+            assert_eq!(long.look(look(ms * 1_000, 4), SPEED), None, "{ms}");
+        }
+        let found = long.look(look(16_100_000, 4), SPEED).unwrap();
+        assert!(found.abs_diff(SPEED) < SPEED / 1_000_000, "{found}");
+    }
+
+    #[test]
+    fn the_pace_of_the_timer_is_another_one_if_two_results_say_so() {
+        let mut found = Found::NOTHING;
+        // It is right, and one result is not. Then it takes a little time to wake, always.
+        for one in [625_000, 625_010, 700_000, 624_990, 622_000, 622_100] {
+            assert_eq!(found.another(one, 625_000), None);
+        }
+        // It was wrong from the start.
+        assert_eq!(found.another(624_990, 678_920), Some(624_990));
+        assert_eq!(found.another(800_000, 624_990), None);
+        assert_eq!(found.another(625_300, 624_990), None);
+        assert_eq!(found.another(0, 0), None);
     }
 
     #[test]

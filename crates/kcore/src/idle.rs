@@ -100,6 +100,8 @@ pub struct Abilities {
     pub timer_goes_on: bool,
     /// So does its time-stamp counter, and always at the same speed.
     pub counter_goes_on: bool,
+    /// It is one of a virtual machine, and says so.
+    pub is_virtual: bool,
 }
 
 impl Abilities {
@@ -112,13 +114,15 @@ impl Abilities {
         let features = known(1).ecx;
         let steady = last_extended >= EXTENDED + 7 && cpuid(EXTENDED + 7, 0).edx & 1 << 8 != 0;
         let mwait = features & 1 << 3 != 0;
+        let is_virtual = features & 1 << 31 != 0;
         Self {
             mwait,
             kinds: if mwait { known(5).edx } else { 0 },
             timer_goes_on: known(6).eax & 1 << 2 != 0,
             // Whoever runs virtual machines keeps the counter of theirs even, and says so for
             // no processor of an older kind.
-            counter_goes_on: steady || features & 1 << 31 != 0,
+            counter_goes_on: steady || is_virtual,
+            is_virtual,
         }
     }
 

@@ -489,7 +489,7 @@ pub mod test {
     }
 
     /// What the time-stamp counter says, in milliseconds: they go on as fast as those of the
-    /// clock, whatever that does.
+    /// clock, whatever that does. [`Error::Busy`] while the speed of the counter is measured.
     pub fn counter_ms() -> Result<u64, Error> {
         ask(test::PROCESSORS, test::PROCESSORS_COUNTER, 0)
     }

@@ -26,6 +26,11 @@
 //! worked out from the time-stamp counter, which goes at the same speed all the time where this is
 //! done at all ([`let_the_tick_stop`]).
 //!
+//! That speed was measured at the start, for a moment, and somebody may have held up the
+//! system then. So it is measured once more, for some seconds, against a clock of the board
+//! ([`measure_on`]). From then on the clock goes by the counter alone. And whenever the timer has
+//! stood still for a while, what it has counted meanwhile says how fast it is ([`rest_ends`]).
+//!
 //! Some have to be looked at with every tick: a device that does not interrupt, a key that is
 //! held down and repeats. As long as there is one of them the clock ticks on
 //! ([`who_wants_the_tick`]). A driver that wants to look at something now and then only waits
@@ -34,16 +39,17 @@
 use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use duffos_kcore::acpi::Fadt;
+use duffos_kcore::acpi::{AddressSpace, Fadt, GenericAddress};
 use duffos_kcore::deadline::{self, Span};
-use duffos_kcore::ticks::{self as counting, Counted, Ticks};
+use duffos_kcore::ticks::{self as counting, Counted, Found, Long, Look, Ticks};
 
-use crate::acpi::registers;
+use crate::acpi::{self, registers};
 use crate::arch::cpu::IrqGuard;
 use crate::arch::interrupts::{self, InterruptFrame, TIMER_VECTOR};
 use crate::arch::{apic, cpu, idle, percpu, pit};
 use crate::arch::percpu::PerCpu;
 use crate::drivers::usb;
+use crate::klog::{log_info, log_warn};
 use crate::mm::tlb;
 use crate::sync::SpinLock;
 use crate::{net, random, task};
@@ -71,6 +77,16 @@ static COUNT: SpinLock<Option<Ticks>> = SpinLock::new("ticks", None);
 static TSC_HZ: AtomicU64 = AtomicU64::new(0);
 /// What the timer of the local APIC counts down from in a tick.
 static TICK_COUNT: AtomicU32 = AtomicU32::new(0);
+/// Steps of the time-stamp counter in a tick: the clock goes by them.
+static TICK_STEPS: AtomicU64 = AtomicU64::new(0);
+
+/// The speed of the counter is being measured over a longer time.
+static LONG: SpinLock<Option<Long>> = SpinLock::new("long-measurement", None);
+/// The tick for the next look for that. One that never comes if there is nothing to look at.
+static LOOK_AT: AtomicU64 = AtomicU64::new(u64::MAX);
+/// The clocks are looked at so many times at once, and the look with the least doubt counts.
+const LOOKS: usize = 3;
+
 /// How many ticks the clock can be without its timer, since the last one that it had.
 const MOST_WITHOUT: u64 = TICK_HZ;
 /// Stopping the timer is not worth it for fewer than this.
@@ -85,6 +101,12 @@ static CAN_STOP: AtomicBool = AtomicBool::new(false);
 static ZERO_BEGAN: AtomicU64 = AtomicU64::new(0);
 /// The tick for which it comes then.
 static COMES_FOR: AtomicU64 = AtomicU64::new(0);
+/// When the timer of the clock was set to come once for that, by the time-stamp counter, and
+/// after how many counts.
+static SET_AT: AtomicU64 = AtomicU64::new(0);
+static SET_TO: AtomicU32 = AtomicU32::new(0);
+/// What was found out about its pace. For the first processor alone.
+static PACE: SpinLock<Found> = SpinLock::new("timer-pace", Found::NOTHING);
 /// It has been set to come once, for the next tick, and ticks from there on.
 static COMES_ONCE: AtomicBool = AtomicBool::new(false);
 /// The last tick with which the timer has come.
@@ -294,6 +316,9 @@ fn on_tick(_frame: &mut InterruptFrame) {
     let passed = COUNT.lock().as_mut().map_or(1, |count| count.interrupt(stamp()));
     let now = TICKS.fetch_add(passed, Ordering::Relaxed) + passed;
     LAST.store(now, Ordering::Relaxed);
+    if now >= LOOK_AT.load(Ordering::Relaxed) {
+        measure_on(now);
+    }
     random::stir(random::Event::Tick);
     // USB keys that are held down repeat, and controllers that cannot
     // interrupt are looked at. That comes first, because the scheduler may
@@ -313,7 +338,72 @@ pub fn let_the_tick_stop() -> Result<(), &'static str> {
         return Err("the time-stamp counter does not always go at one speed");
     }
     CAN_STOP.store(true, Ordering::Relaxed);
+    if let Some((_, most)) = pm_timer()
+        && let Some(first) = look_at_both()
+    {
+        *LONG.lock() = Some(Long::new(PM_TIMER_HZ, most, first));
+        LOOK_AT.store(ticks() + TICK_HZ, Ordering::Release);
+    }
     who_wants_the_tick().map_or(Ok(()), Err)
+}
+
+/// The timer of the power management, and the greatest number it shows. Only if it has a
+/// port, as on every PC: that can be read at any time.
+fn pm_timer() -> Option<(&'static GenericAddress, u32)> {
+    let fadt = acpi::get()?.fadt.as_ref()?;
+    let register = fadt.pm_timer.as_ref().filter(|register| register.space == AddressSpace::Io)?;
+    Some((register, if fadt.pm_timer_32bit { u32::MAX } else { 0x00FF_FFFF }))
+}
+
+/// Looks at that timer and at the time-stamp counter.
+fn look_at_both() -> Option<Look> {
+    let (register, _) = pm_timer()?;
+    let _irq = IrqGuard::new();
+    let look = |_| {
+        let before = stamp();
+        let other = registers::read32(register)?;
+        Some(Look { before, other, after: stamp() })
+    };
+    (0..LOOKS).filter_map(look).min_by_key(Look::doubt)
+}
+
+/// One look more for the speed of the counter, at the tick `now`. Once that is known the clock
+/// goes by it.
+fn measure_on(now: u64) {
+    LOOK_AT.store(now + TICK_HZ, Ordering::Relaxed);
+    let at_first = tsc_hz();
+    let Some(look) = look_at_both() else { return };
+    let Some(hz) = LONG.lock().as_mut().and_then(|long| long.look(look, at_first)) else { return };
+    LOOK_AT.store(u64::MAX, Ordering::Relaxed);
+    // A virtual machine is held up for as long as the other programs of the computer want. On a
+    // real one nothing explains so much: one of the clocks is not what it should be.
+    if hz.abs_diff(at_first) > at_first / 10 && !idle::abilities().is_virtual {
+        log_warn!(
+            "Clock — by the ACPI PM timer the time-stamp counter makes {} MHz, and {} were measured at the start; it goes on as before",
+            hz / 1_000_000,
+            at_first / 1_000_000
+        );
+        *LONG.lock() = None;
+        return;
+    }
+    let steps = hz / TICK_HZ;
+    if let Some(count) = COUNT.lock().as_mut() {
+        count.go_by(steps);
+    }
+    TICK_STEPS.store(steps, Ordering::Release);
+    if hz.abs_diff(at_first) > at_first / 1000 {
+        log_info!(
+            "Clock — the time-stamp counter makes {} MHz, and not {}, as was measured at the start",
+            hz / 1_000_000,
+            at_first / 1_000_000
+        );
+    }
+}
+
+/// How many steps the time-stamp counter makes in a second, if the clock goes by it alone.
+pub fn exact_hz() -> Option<u64> {
+    let is_known = LOOK_AT.load(Ordering::Relaxed) == u64::MAX && LONG.lock().is_some();
+    is_known.then(|| TICK_STEPS.load(Ordering::Relaxed) * TICK_HZ)
 }
 
 /// Who has to be looked at with every tick now, and why, if there is somebody.
@@ -332,8 +422,8 @@ fn who_wants_the_tick() -> Option<&'static str> {
 /// So many steps of the time-stamp counter as counts of the timer: rather one too many, for
 /// who comes too early has to come again.
 fn counts_of(steps: u64) -> u32 {
-    let in_a_tick = tsc_hz() / TICK_HZ;
-    let counts = steps.saturating_mul(TICK_COUNT.load(Ordering::Relaxed).into()) / in_a_tick.max(1) + 1;
+    let in_a_tick = TICK_STEPS.load(Ordering::Relaxed).max(1);
+    let counts = steps.saturating_mul(TICK_COUNT.load(Ordering::Relaxed).into()) / in_a_tick + 1;
     u32::try_from(counts).unwrap_or(u32::MAX)
 }
 
@@ -365,7 +455,30 @@ pub fn rest_begins(cpu: &PerCpu) {
     COMES_FOR.store(until, Ordering::Relaxed);
     // One step more or less is nothing, and zero stands for a clock that ticks.
     ZERO_BEGAN.store(zero | 1, Ordering::Release);
-    apic::timer_start_once(counts_of((due.wrapping_sub(stamp()) as i64).max(0) as u64));
+    let now = stamp();
+    let counts = counts_of((due.wrapping_sub(now) as i64).max(0) as u64);
+    apic::timer_start_once(counts);
+    SET_AT.store(now, Ordering::Relaxed);
+    SET_TO.store(counts, Ordering::Relaxed);
+}
+
+/// The timer of the clock has counted since it was set to come once, and says how fast it is.
+/// It was measured at the start for a moment only, and somebody waits too long for a timer that
+/// is slower than it was taken for.
+fn put_pace_right() {
+    let counts = u64::from(SET_TO.load(Ordering::Relaxed).saturating_sub(apic::timer_left()));
+    let steps = stamp().saturating_sub(SET_AT.load(Ordering::Relaxed));
+    let in_a_tick = TICK_STEPS.load(Ordering::Relaxed);
+    // A few microseconds go by between two looks. In ten ticks that is nothing.
+    if steps < in_a_tick * 10 {
+        return;
+    }
+    let found = u128::from(counts) * u128::from(in_a_tick) / u128::from(steps);
+    let before = TICK_COUNT.load(Ordering::Relaxed);
+    let another = PACE.lock().another(found as u64, before.into());
+    if let Some(another) = another.and_then(|another| u32::try_from(another).ok()) {
+        TICK_COUNT.store(another, Ordering::Release);
+    }
 }
 
 /// The rest of this processor, whose record is `cpu`, is over: its timer ticks again, if it did
@@ -378,6 +491,7 @@ pub fn rest_ends(cpu: &PerCpu) {
         start_on_this_cpu();
         return;
     }
+    put_pace_right();
     let counted = TICKS.load(Ordering::Relaxed);
     let most = COMES_FOR.load(Ordering::Relaxed).saturating_sub(counted);
     let (passed, to_next) = match COUNT.lock().as_mut() {
@@ -401,6 +515,7 @@ pub fn interrupt_count() -> u64 {
 pub fn start(calibration: &Calibration) {
     TSC_HZ.store(calibration.tsc_hz, Ordering::Release);
     TICK_COUNT.store((calibration.apic_timer_hz / TICK_HZ) as u32, Ordering::Release);
+    TICK_STEPS.store(calibration.tsc_hz / TICK_HZ, Ordering::Release);
     *COUNT.lock() = Some(Ticks::new(calibration.tsc_hz / TICK_HZ, stamp()));
     interrupts::register_handler(TIMER_VECTOR, on_tick);
     start_on_this_cpu();
@@ -439,7 +554,16 @@ pub fn ticks() -> u64 {
         return counted;
     }
     // The last one may have been counted a moment before it began.
-    counted.max(counting::begun(stamp(), zero, tsc_hz() / TICK_HZ))
+    counted.max(counting::begun(stamp(), zero, TICK_STEPS.load(Ordering::Acquire)))
+}
+
+/// What the time-stamp counter says, in milliseconds, at the speed by which the clock goes.
+/// `None` while that is being measured, for afterwards it is another one.
+#[cfg(feature = "crash-test")]
+pub fn counter_ms() -> Option<u64> {
+    let steps = TICK_STEPS.load(Ordering::Acquire).max(1);
+    let is_measured = LOOK_AT.load(Ordering::Relaxed) == u64::MAX;
+    is_measured.then(|| (u128::from(stamp()) * u128::from(MS_PER_TICK) / u128::from(steps)) as u64)
 }
 
 /// Increments of the time-stamp counter in a second, as measured at boot.

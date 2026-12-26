@@ -193,10 +193,11 @@ pub fn log_stop() {
         let seconds = milliseconds / 1000;
         let _ = write!(told, "{}{seconds} s in C{}", if told.is_empty() { "" } else { ", " }, rest.depth);
     }
-    let interrupts = time::interrupt_count();
-    log_ok!(
-        "Stopped processor power management (since boot all processors together have rested {told}; their timers have interrupted {interrupts} times)"
-    );
+    let _ = write!(told, "; their timers have interrupted {} times", time::interrupt_count());
+    if let Some(hz) = time::exact_hz() {
+        let _ = write!(told, "; the clock went by a counter of {}.{:03} MHz", hz / 1_000_000, hz / 1000 % 1000);
+    }
+    log_ok!("Stopped processor power management (since boot all processors together have rested {told})");
 }
 
 /// For test builds: no emulator has a processor that chooses its speed.

@@ -390,5 +390,6 @@ pub mod test {
     /// For [`PROCESSORS`]: answers how often the timers of all of them have interrupted.
     pub const PROCESSORS_TIMERS: u64 = 1;
     /// For [`PROCESSORS`]: answers what the time-stamp counter says, in milliseconds.
+    /// [`crate::Error::Busy`] while its speed is still being measured.
     pub const PROCESSORS_COUNTER: u64 = 2;
 }

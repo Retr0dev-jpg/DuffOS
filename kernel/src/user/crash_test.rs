@@ -102,7 +102,7 @@ pub fn call(process: &Process, what: u64, a: u64, b: u64) -> Result<u64, Error> 
                 Ok(0)
             }
             test::PROCESSORS_TIMERS => Ok(time::interrupt_count()),
-            test::PROCESSORS_COUNTER => Ok(time::microseconds(time::stamp()) / 1000),
+            test::PROCESSORS_COUNTER => time::counter_ms().ok_or(Error::Busy),
             _ => Err(Error::BadArgument),
         },
         test::POWER_CUT => {
