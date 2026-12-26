@@ -1,10 +1,13 @@
 # A boot record that says nothing any more, and Recovery chosen where the boot manager asks
-# what to start, on the smallest screen and in Italian. It makes the record anew and writes the
-# boot manager again. Everything is done with the mouse here. The pictures are there to be
-# looked at: no text may be cut off.
+# what to start, on the smallest screen and in Italian. The disk refuses the boot manager the
+# new record (the firmware tries it a second time by itself), so the damaged one is still
+# there. The next start cannot be asked for anything then, and the panel says what to do
+# first. Recovery makes the record anew, and the start after that asks nothing. Everything is
+# done with the mouse here. The pictures are there to be looked at: no text may be cut off.
 option media target
 option target-disk 600 setup
 option boot-files damaged-record
+option disk-fault write:2 record
 option start-settings "language = it" "screen size = 640x480"
 option add-file tests/files/registry-it.txt /System/Registry/system.txt
 option features test-mirror,start-windows,small-screen
@@ -17,14 +20,16 @@ wait-serial " > Ripristino" 10
 sleep 1000
 shot i3-recovery-record-1-choices
 key ret
+wait-serial "The boot record cannot be written (" 10
 wait-serial "Starting DuffOS {n} (duffos manager safe recovery" 30
 wait-serial "[ INFO ] Recovery is opened in place of the icons of the desktop" 120
 wait-serial "recovery| lines: " 60
 wait-idle
 shot i3-recovery-record-2
+wait-log "[ WARN ] Boot record (disk 0, partition 1) — " 40
 mouse-to 300 155
 mouse-click
-wait-serial "dialog| Controlla il disco: " 20
+wait-serial "dialog| Controlla il disco: Non si può chiederlo al prossimo avvio: questo computer non lo offre (il registro di avvio non si può leggere; al prossimo avvio verrà chiesto che cosa fare). Prima ripara l'avvio. [OK]" 20
 wait-idle
 shot i3-recovery-record-3-check
 key esc
@@ -43,15 +48,18 @@ wait-idle
 shot i3-recovery-record-5-start
 key ret
 wait-serial "[ INFO ] Repairing what the computer starts DuffOS with" 20
-wait-serial "[  OK  ] Repaired the start. " 120
-wait-serial "dialog| Ripara l'avvio: " 10
+wait-serial "[  OK  ] Repaired the start. The boot record was made anew. DuffOS {n} is the version that is used from now on." 120
+wait-serial "dialog| Ripara l'avvio: Il registro di avvio è stato rifatto. D'ora in poi la versione in uso è DuffOS {n}." 10
 wait-idle
 shot i3-recovery-record-6-repaired
 key ret
 wait-serial "dialog| answer: OK" 10
-mouse-to 573 397
+mouse-to 481 397
 mouse-click
+wait-serial "DuffOS boot manager {n}" 90
+wait-serial "Starting DuffOS {n} (duffos manager root=" 30
+wait-serial "[  OK  ] This start counts as good (" 240
+line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
-reject-serial "[ WARN ]"
 reject-serial "kernel panic"
