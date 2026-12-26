@@ -51,6 +51,8 @@ shot i2-install-beside-05-rest-of-the-plan
 reject-serial "[ INFO ] Installing DuffOS"
 key tab
 key tab
+# Past the box for an encrypted disk.
+key tab
 key tab
 key ret
 wait-serial "[ INFO ] Installing DuffOS {n} on disk 1 (beside what is there, {n} MB)" 20
