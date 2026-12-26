@@ -1,0 +1,162 @@
+# The window Programs and Updates of somebody who is no administrator. It opens without a
+# question and says what everybody may know: the version that runs, and the one before once
+# this start has proved itself. Only when he wants a change an administrator is asked, once for
+# all there is to do: with the file of an update when it is known which version that is, and
+# before he is asked whether he wants to go back. A no changes nothing. The log, which everybody
+# can read, does not say what his file is called.
+option media target
+option target-disk 700 setup
+option update-file test-maker /samples/next.dsu test-mirror,crash-test
+option features test-mirror,crash-test,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "shell? /> " 20
+line "crash users create standard Bruno"
+wait-serial "guard| administrator: Command Prompt (Create the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+sleep 1500
+key ret
+key ret
+wait-serial "[  OK  ] Created the user Bruno (standard user)" 30
+wait-serial "shell? /> " 20
+line "crash users sign out"
+wait-serial "guard| sign in: Anna, field empty" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "echo bruno was here > /Home/Documents/letter.txt; cp /samples/next.dsu /Home/quince.dsu"
+wait-serial "shell? /> " 120
+
+line "exit"
+wait-serial "desktop| focus desktop" 20
+
+key ctrl-esc
+wait-serial "| Install DuffOS | Programs and Updates | Lock | Sign out | Restart | Shut down" 10
+key up
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Programs and Updates" 10
+wait-serial "update| versions: runs {n:old}, before none, next none" 30
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+wait-idle
+shot s5-admin-updates-01-window
+reject-serial "guard| administrator: Programs and Updates"
+
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "quince.dsu"
+key ret
+wait-serial "guard| administrator: Programs and Updates (Update to DuffOS {n:new}), Anna, field empty" 60
+wait-idle
+shot s5-admin-updates-02-allow
+sleep 1500
+key esc
+wait-serial "update| not as administrator: " 20
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+
+key ret
+wait-serial "picker| Open in /Home: " 10
+type "quince.dsu"
+key ret
+wait-serial "guard| administrator: Programs and Updates (Update to DuffOS {n:new}), Anna, field empty" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Update to DuffOS {n:new})" 30
+wait-serial "update| versions: runs {n:old}, before none, next {n:old}" 30
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 90
+wait-idle
+shot s5-admin-updates-03-question
+key ret
+wait-serial "update| pressed Install" 10
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on Later" 10
+key left
+wait-serial "keyboard on Restart now" 10
+key ret
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 90
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 120
+wait-serial "guard| sign in: Bruno" 60
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 60
+sleep 1500
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+
+# There is no version to go back to on DuffFS, see i4-updates.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key up
+key up
+key ret
+on-duff wait-serial "update| versions: runs {n:new}, before none, next none" 30
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:old}, next none" 30
+on-fat32 wait-serial "update| shows the versions [Go back... | From a file...], keyboard on From a file..." 10
+on-fat32 wait-idle
+on-fat32 shot s5-admin-updates-04-before
+on-fat32 key tab
+on-fat32 wait-serial "keyboard on Go back..." 10
+on-fat32 key ret
+on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
+on-fat32 sleep 1500
+on-fat32 key esc
+on-fat32 wait-serial "update| not as administrator: " 20
+on-fat32 sleep 1500
+on-fat32 key ret
+on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
+on-fat32 sleep 1500
+on-fat32 line "Quark-7-Zebra"
+on-fat32 wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Go back to DuffOS {n:old})" 30
+on-fat32 wait-serial "dialog| Go back to DuffOS {n:old}?: From the next start on DuffOS {n:old} is used, with the programs that came with it. " 20
+on-fat32 wait-idle
+on-fat32 key ret
+on-fat32 wait-serial "[  OK  ] DuffOS {n:old} is used again from the next start on; {n:new} stays for going back" 20
+on-fat32 wait-serial "update| versions: runs {n:new}, before {n:new}, next {n:old}" 20
+on-fat32 wait-idle
+on-fat32 shot s5-admin-updates-05-goes-back
+key alt-f4
+wait-serial "desktop| focus desktop" 20
+
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "dmesg | grep -ci quince"
+wait-serial "shell| 0" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

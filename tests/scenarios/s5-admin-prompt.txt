@@ -90,10 +90,10 @@ line "/System/Apps/update.app /Home/quinces.dsu"
 wait-serial "shell| /Home/quinces.dsu cannot be taken: /Home/quinces.dsu cannot be read: no such file or folder." 20
 wait-log "[ WARN ] Update — a file of a user was not taken: it cannot be read: no such file or folder" 10
 wait-serial "shell? /> " 20
-reject-serial "guard| administrator: Update"
+reject-serial "guard| administrator: Programs and Updates"
 
 line "/System/Apps/update.app /Home/quince.dsu"
-wait-serial "guard| administrator: Update (Update to DuffOS {n:new}), Anna, field empty" 60
+wait-serial "guard| administrator: Programs and Updates (Update to DuffOS {n:new}), Anna, field empty" 60
 wait-idle
 shot s5-admin-prompt-02-update
 sleep 1500
@@ -105,10 +105,10 @@ line "ls /System/Versions | wc -l"
 wait-serial "shell| 1" 20
 wait-serial "shell? /> " 20
 line "/System/Apps/update.app /Home/quince.dsu"
-wait-serial "guard| administrator: Update (Update to DuffOS {n:new}), Anna, field empty" 60
+wait-serial "guard| administrator: Programs and Updates (Update to DuffOS {n:new}), Anna, field empty" 60
 sleep 1500
 line "Quark-7-Zebra"
-wait-serial "[ INFO ] Update has administrator rights (allowed by Anna: Update to DuffOS {n:new})" 30
+wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Update to DuffOS {n:new})" 30
 wait-serial "shell| DuffOS {n:new} of 20" 60
 wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
 wait-serial "shell| DuffOS {n:new} is ready. It is used from the next start." 20
