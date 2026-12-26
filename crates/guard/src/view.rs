@@ -37,6 +37,8 @@ pub const KEPT: &str = "/System/Users";
 /// The names in the folder of a user in [`KEPT`].
 pub const KEPT_BIN: &str = "Recycle";
 pub const KEPT_REGISTRY: &str = "Registry";
+/// The folders on the disk that are only there where there are accounts.
+pub const FOLDERS_OF_USERS: [&str; 2] = [HOMES, KEPT];
 
 /// The home folder of a user, on the disk.
 pub fn home_of(folder: &str) -> String {
@@ -68,11 +70,22 @@ pub(crate) fn below<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
     Some(rest)
 }
 
+/// What is left of `path` below a folder where a repair of the volume has put what had lost its
+/// own: `/Recovered`, or `/Recovered 2` of the next repair. Otherwise like [`below`].
+pub(crate) fn below_recovered(path: &str) -> Option<&str> {
+    let inside = path.strip_prefix(path::SEPARATOR)?;
+    let (name, rest) = inside.split_at(inside.find(path::SEPARATOR).unwrap_or(inside.len()));
+    path::is_recovered(name).then_some(rest)
+}
+
 /// Whether a file is a user's by its path on the disk alone, where nobody knows who uses the
-/// computer: before the users are read, and on a volume that is from another computer. The two
-/// folders are only there where there are accounts.
-pub fn is_of_a_user(disk_path: &str) -> bool {
-    [HOMES, KEPT].iter().any(|folder| below(disk_path, folder).is_some_and(|rest| !rest.is_empty()))
+/// computer: before the users are read, and on a volume that is from another computer. If the
+/// volume `has_users`, one of the [`FOLDERS_OF_USERS`], that goes for what a repair has found
+/// without a folder as well.
+pub fn is_of_a_user(disk_path: &str, has_users: bool) -> bool {
+    let recovered = below_recovered(disk_path).filter(|_| has_users);
+    let mut inside = FOLDERS_OF_USERS.iter().filter_map(|folder| below(disk_path, folder)).chain(recovered);
+    inside.any(|rest| !rest.is_empty())
 }
 
 /// Whose files are shown.
@@ -121,10 +134,11 @@ impl View {
 
     /// Whether what the file at `path` is called, a normalized path as it is shown, is one
     /// user's own affair: it lies in his home folder, or in that of somebody else, or in the
-    /// bin. The log, which everybody can read, does not name such a file. On a computer without
-    /// accounts there is nobody else who could read it.
+    /// bin, or was found without a folder by a repair. The log, which everybody can read, does not
+    /// name such a file. On a computer without accounts there is nobody else who could read it.
     pub fn is_private(&self, path: &str) -> bool {
-        self.accounts && [HOME, HOMES, BIN, KEPT].iter().any(|folder| below(path, folder).is_some_and(|rest| !rest.is_empty()))
+        let mut inside = [HOME, HOMES, BIN, KEPT].iter().filter_map(|folder| below(path, folder)).chain(below_recovered(path));
+        self.accounts && inside.any(|rest| !rest.is_empty())
     }
 
     /// Where the home folder is on the disk, if there is one.

@@ -199,6 +199,11 @@ kind of signature, by which DuffOS itself knows who may update it and which has 
 do with the firmware: "Keys of whoever publishes DuffOS" in the README says how that key is
 made and where the source has to name it.
 
+**Repairing the start keeps to the key as well.** *Repair the start* in Recovery writes the
+kernels and the boot manager anew from the disk, with their signatures. With Secure Boot on
+it refuses files that are signed with another key than those the computer has started, and
+says so, because the firmware would refuse them.
+
 ## Getting back
 
 * **To what was before**: *Restore Factory Keys* (*Install Default Secure Boot Keys*, *Reset

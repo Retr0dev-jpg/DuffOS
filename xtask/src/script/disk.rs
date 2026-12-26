@@ -973,15 +973,16 @@ pub(super) fn look_at_what_is_left(runner: &Runner, options: &ScriptOptions) -> 
             .map_err(|error| format!("what the machine left on the disk {name:?} is not in order: {error}"))
     };
     let DiskOptions { newer, zero_sectors, .. } = &options.disk;
-    let is_damaged = !zero_sectors.is_empty() || newer.is_some();
+    let media = options.config.disks.media;
+    let first = options.disk.targets.first().filter(|_| media == Media::Target);
+    let is_damaged = !zero_sectors.is_empty() || newer.is_some() || first.is_some_and(|disk| !disk.zero_sectors.is_empty());
     let kind = options.root_is_on();
     // With FAT32 there is a system on other disks that is not the one that has run, or
     // that is not complete: one on a live medium, one that is just being installed.
-    let media = options.config.disks.media;
     let is_that_of_the_machine = kind == VolumeKind::Duff || media == Media::Disk;
     // Another system may be all that there is on the disk the machine started from.
     let is_of_another = |disk: &Further| disk.contents.has_other_system() && !disk.contents.is_duffos();
-    let may_have_none = media == Media::Target && options.disk.targets.first().is_some_and(is_of_another);
+    let may_have_none = first.is_some_and(is_of_another);
     if is_that_of_the_machine
         && !is_damaged
         && let Some((name, file)) = runner.disks.disks.first()

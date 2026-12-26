@@ -45,20 +45,35 @@ fn files_belong_to_whoever_is_signed_in() {
 #[test]
 fn what_the_files_of_a_user_are_called_is_not_for_everybody() {
     let anna = View::of_user(1, "anna");
-    let own = ["/Home/letter.txt", "/home/Documents/a", "/Users/bruno/b", "/System/Recycle/7/c", "/System/Users/2/Recycle/d"];
+    let own = [
+        "/Home/letter.txt",
+        "/home/Documents/a",
+        "/Users/bruno/b",
+        "/System/Recycle/7/c",
+        "/System/Users/2/Recycle/d",
+        "/Recovered/e",
+        "/recovered 2/folder 17/f",
+    ];
     for view in [&anna, &View::of_nobody()] {
         assert!(own.iter().all(|path| view.is_private(path) && duffos_explorer::is_private(path)));
-        for path in ["/", "/Home", "/Users", "/System/Apps/notepad.app", "/Apps/clock/clock.app", "/samples/a", "/Homer/a"] {
+        for path in ["/", "/Home", "/Users", "/System/Apps/notepad.app", "/Apps/clock/clock.app", "/samples/a", "/Homer/a", "/Recovered 2", "/Recovered b/a"] {
             assert!(!view.is_private(path) && !duffos_explorer::is_private(path), "{path}");
         }
     }
     assert!(!own.iter().any(|path| View::without_accounts().is_private(path)));
     // On the disk these folders are only there with accounts, and /Home without them.
     for path in ["/Users/bruno/b", "/users/Anna", "/System/Users/2/Recycle/d"] {
-        assert!(is_of_a_user(path), "{path}");
+        assert!(is_of_a_user(path, false) && is_of_a_user(path, true), "{path}");
     }
     for path in ["/", "/Home/letter.txt", "/Users", "/System/Users", "/System/Recycle/7/c", "/System/Apps/notepad.app"] {
-        assert!(!is_of_a_user(path), "{path}");
+        assert!(!is_of_a_user(path, false) && !is_of_a_user(path, true), "{path}");
+    }
+    // What a repair has found without a folder may be anybody's where there are users.
+    for path in ["/Recovered/folder 17/letter.txt", "/recovered 2/letter.txt"] {
+        assert!(!is_of_a_user(path, false) && is_of_a_user(path, true), "{path}");
+    }
+    for path in ["/Recovered", "/Recovered 2", "/Recovered letters/a", "/Recovered 2 b/a", "/2/a", "/a/Recovered/b"] {
+        assert!(!is_of_a_user(path, true), "{path}");
     }
 }
 

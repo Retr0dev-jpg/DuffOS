@@ -317,14 +317,15 @@ impl Desktop {
         }
     }
 
-    /// Counts the presses that follow each other quickly on the same thing.
+    /// Counts the presses that follow each other quickly on the same thing. What counts is when
+    /// they came: if the desktop has drawn a large window between the two, they were still quick.
     pub(super) fn count_click(&mut self, hit: Hit) -> u8 {
         let (x, y) = self.pointer;
-        let now = time::ticks();
+        let came = self.came;
         let count = match &self.last_click {
             Some(last)
                 if last.hit == hit
-                    && now.saturating_sub(last.tick) <= DOUBLE_CLICK_TICKS
+                    && came.saturating_sub(last.tick) <= DOUBLE_CLICK_TICKS
                     && (last.x - x).abs() <= DOUBLE_CLICK_DISTANCE
                     && (last.y - y).abs() <= DOUBLE_CLICK_DISTANCE
                     && last.count < 3 =>
@@ -337,7 +338,7 @@ impl Desktop {
             hit,
             x,
             y,
-            tick: now,
+            tick: came,
             count,
         });
         count

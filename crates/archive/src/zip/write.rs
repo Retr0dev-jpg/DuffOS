@@ -97,9 +97,11 @@ impl<'a> Writer<'a> {
         self.held.check(&name)?;
         Ok(Written {
             name,
-            // MS-DOS, which has little to say about a file.
-            system: 0,
-            attributes: if is_dir { FOLDER_ATTRIBUTE } else { 0 },
+            // Not MS-DOS, although it would have less to say: the `unzip` of
+            // Ubuntu takes the names of everything from there for those of an old
+            // PC, even if they are marked as UTF-8.
+            system: UNIX,
+            attributes: if is_dir { UNIX_FOLDER | FOLDER_ATTRIBUTE } else { UNIX_FILE },
             flags: UTF_8,
             method: Method::Stored.number(),
             time: to_dos(time),

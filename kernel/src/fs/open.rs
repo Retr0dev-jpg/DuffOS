@@ -15,8 +15,8 @@ use duffos_fs::block::Partition;
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
-use duffos_fs::{FsError, path};
-use duffos_guard::view::is_of_a_user;
+use duffos_fs::{FileSystem, FsError, path};
+use duffos_guard::view::{FOLDERS_OF_USERS, is_of_a_user};
 
 use super::AnyVolume;
 use crate::drivers::disk::DiskRef;
@@ -144,8 +144,14 @@ fn log_fat32_check(report: &CheckReport, called: Called<'_>) {
     );
 }
 
-/// Says in the log what the repair of a FAT32 volume has done.
-pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
+/// Whether there are, or were, accounts on the computer whose volume this is.
+pub fn has_users(volume: &mut (impl FileSystem + ?Sized)) -> bool {
+    FOLDERS_OF_USERS.iter().any(|folder| volume.metadata(folder).is_ok())
+}
+
+/// Says in the log what the repair of a FAT32 volume has done. If the volume [`has_users`]
+/// their files are not named.
+pub fn log_fat32_repair(repair: &Repair, called: Called<'_>, has_users: bool) {
     log_ok!(
         "Repaired {} ({} files, {} folders; {} shortened, {} lost, {} copied, {} moved to {}, {} renamed)",
         called.inside,
@@ -158,11 +164,11 @@ pub fn log_fat32_repair(repair: &Repair, called: Called<'_>) {
         repair.folder.as_deref().unwrap_or("/Recovered"),
         repair.renamed.count
     );
-    log_paths(&repair.shortened, SHORTENED);
-    log_paths(&repair.lost, LOST);
-    log_paths(&repair.copied, "had a part in common with another file; one of the two is damaged");
-    log_paths(&repair.recovered, RECOVERED);
-    log_paths(&repair.renamed, RENAMED);
+    log_paths(&repair.shortened, SHORTENED, has_users);
+    log_paths(&repair.lost, LOST, has_users);
+    log_paths(&repair.copied, "had a part in common with another file; one of the two is damaged", has_users);
+    log_paths(&repair.recovered, RECOVERED, has_users);
+    log_paths(&repair.renamed, RENAMED, has_users);
 }
 
 /// What the report of a repair is called, in the folder with what was lost. The name is the
@@ -223,8 +229,9 @@ pub fn log_superblock(called: Called<'_>) {
     log_warn!("{} — one of its two superblocks was damaged; it was written again from the other one", called.first);
 }
 
-/// Says in the log what a check has found and a repair has done.
-pub fn log_findings(findings: &Findings, called: Called<'_>) {
+/// Says in the log what a check has found and a repair has done. If the volume [`has_users`]
+/// their files are not named.
+pub fn log_findings(findings: &Findings, called: Called<'_>, has_users: bool) {
     let report = match findings {
         Findings::Fat32(report) => {
             if let Some(rescue) = &report.rescue {
@@ -237,7 +244,7 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
                 report_rescue(rescue, called);
             }
             return match repair {
-                Ok(repair) if *is_repaired => log_fat32_repair(repair, called),
+                Ok(repair) if *is_repaired => log_fat32_repair(repair, called, has_users),
                 Ok(repair) => log_warn!(
                     "{} check — it is damaged ({damage}); a repair would shorten {} files, lose something in {} folders, copy {}, move {} things to {} and rename {}",
                     called.first,
@@ -275,18 +282,18 @@ pub fn log_findings(findings: &Findings, called: Called<'_>) {
         report.recovered.count,
         report.renamed.count
     );
-    log_paths(&report.shortened, SHORTENED);
-    log_paths(&report.lost, LOST);
-    log_paths(&report.recovered, RECOVERED);
-    log_paths(&report.renamed, RENAMED);
+    log_paths(&report.shortened, SHORTENED, has_users);
+    log_paths(&report.lost, LOST, has_users);
+    log_paths(&report.recovered, RECOVERED, has_users);
+    log_paths(&report.renamed, RENAMED, has_users);
 }
 
 /// Names in the log what a repair has done something to.
-fn log_paths(paths: &Paths, what: &str) {
+fn log_paths(paths: &Paths, what: &str, has_users: bool) {
     let named = paths.first.len().min(MOST_PATHS);
     for path in &paths.first[..named] {
         // Everybody can read the log.
-        let path = if is_of_a_user(path) { "a file of a user" } else { path.as_str() };
+        let path = if is_of_a_user(path, has_users) { "a file of a user" } else { path.as_str() };
         log_warn!("Repaired: {path} {what}");
     }
     // Of some it is not known what they were called.

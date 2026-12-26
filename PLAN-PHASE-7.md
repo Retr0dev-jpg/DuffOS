@@ -343,11 +343,11 @@ the work has to end early, it ends after a whole wave.**
 
 **This table was overtaken on 23 December 2026, during wave 3.** Some points
 of the list rest for now, and what is done in part is finished before anything
-new is begun. The waves that hold from then on, with the steps that rest, are
-in `PROGRESS.md`, under "The order from here on (phase 7)". The steps and their
-numbers are the same; the last wave is the ninth there, so where this file
-says "wave 11", that one is meant. The table stays as the record of the first
-order.
+new is begun. On 26 December the browser was dropped, and what is left got its
+order. The waves that hold, with the steps that rest, are in `PROGRESS.md`,
+under "The order from here on (phase 7)". The steps and their numbers are the
+same, and the last wave is the eleventh there too. The table stays as the
+record of the first order.
 
 | Wave | Steps | What there is at the end |
 |---|---|---|
@@ -508,7 +508,7 @@ about something that is not there would have to be kept as well.
 | Step | What becomes of it | Why |
 |---|---|---|
 | 7.16 Wi-Fi | a line in the log and in Settings that names the adapter; network adapters on USB instead (7.14) | there is no adapter it could be tried with, and the adapters want files of their makers that are not free to pass on. It stays open |
-| 9.36 a browser (a port of NetSurf), 9.35 sockets for C | not in this round | the port alone is larger than any wave here, and nothing else would use 9.35 |
+| 9.36 a browser (a port of NetSurf), 9.35 sockets for C | dropped on 26 December 2026 | the port alone is larger than any wave here, and nothing else would use 9.35 |
 | 3.21 Bluetooth Low Energy | optional, last | many keyboards and mice of today need it, so it is the first thing to add afterwards; nothing here can play one |
 | 5.16 a kernel that moves itself | not built | it would hide the kernel by 12 to 18 bits at most and touches the first instructions of every start |
 | 4.20 tagged address spaces (PCID) | not before 5.15 has been measured on a real computer | the emulator has none: it could be neither run nor measured |

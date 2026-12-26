@@ -270,7 +270,7 @@ fn repair_fat32(volume: &mut Fat32<Device>, damage: &'static str, language: Lang
     if was_cut_off {
         hear(CUT_OFF);
     }
-    open::log_fat32_repair(&repair, open::ROOT);
+    open::log_fat32_repair(&repair, open::ROOT, open::has_users(volume));
     if repair.shortened.count + repair.lost.count + repair.copied.count > 0 {
         hear(SOME_LOST);
     }
@@ -349,7 +349,7 @@ fn repair(volume: &mut Duff<Device>, why: Option<&str>) -> bool {
     let (lost, recovered) = (report.shortened.count + report.lost.count, report.recovered.count);
     let found_nothing = report.damage.is_none();
     let findings = Findings::Duff { report, is_repaired: true };
-    open::log_findings(&findings, open::ROOT);
+    open::log_findings(&findings, open::ROOT, open::has_users(volume));
     if is_check_wanted() {
         note(Ok(findings));
     }
