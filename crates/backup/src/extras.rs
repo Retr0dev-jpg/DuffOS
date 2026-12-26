@@ -21,11 +21,12 @@ use duffos_registry::{Line, Value, key, programs, split_line};
 pub const SETTINGS: &str = "settings.txt";
 pub const PROGRAMS: &str = "programs.txt";
 
-/// Words in a key that say that the value is nobody's business. No program of DuffOS keeps such a
-/// thing outside of the branch `secret`; this is for the ones that are installed.
+/// Words in a key that say that the value is nobody's business, also where there are several of
+/// them (`keys`, `hashes`). No program of DuffOS keeps such a thing outside of the branch
+/// `secret`; this is for the ones that are installed.
 const SECRET_WORDS: [&str; 13] = [
-    "credential", "credentials", "hash", "key", "keys", "passcode", "passphrase", "password", "passwords", "pin", "secret",
-    "secrets", "token",
+    "apikey", "credential", "hash", "key", "passcode", "passphrase", "passwd", "password", "pin", "privatekey", "pwd", "secret",
+    "token",
 ];
 
 /// Where the values are that say what backups there are, and that are about this computer as it is
@@ -35,19 +36,37 @@ const OF_THE_MOMENT: [&str; 7] = [
     programs::BRANCH,
     LAST_USER,
     "system/backup/last",
-    "system/backup/told it is missing",
+    "system/backup/told",
     "user/backup/last",
-    "user/backup/told it is missing",
+    "user/backup/told",
 ];
+
+/// Whether a word, in whatever letters, is one of [`SECRET_WORDS`].
+fn is_secret(word: &str) -> bool {
+    let word = word.to_ascii_lowercase();
+    SECRET_WORDS.iter().any(|secret| matches!(word.strip_prefix(secret), Some("" | "s" | "es")))
+}
+
+/// The words that a name is made of: `api-key`, `api key` and `apiKey` have the same two.
+fn words(name: &str) -> impl Iterator<Item = &str> {
+    name.split(|letter: char| !letter.is_ascii_alphanumeric()).flat_map(|part| {
+        let mut rest = part;
+        core::iter::from_fn(move || {
+            let begins = |(at, pair): (usize, &[u8])| (pair[0].is_ascii_lowercase() && pair[1].is_ascii_uppercase()).then_some(at + 1);
+            let end = rest.as_bytes().windows(2).enumerate().find_map(begins).unwrap_or(rest.len());
+            let (word, behind) = rest.split_at(end);
+            rest = behind;
+            (!word.is_empty()).then_some(word)
+        })
+    })
+}
 
 /// Whether the value at a key goes into a backup.
 pub fn is_kept(key: &str) -> bool {
     let mut names = key.split(key::SEPARATOR);
     let branch = names.next().unwrap_or_default();
     let is_branch = [key::SYSTEM, key::USER, key::TYPES, key::APPS].iter().any(|kept| key::same(branch, kept));
-    let mut words = names.flat_map(|name| name.split(|letter: char| !letter.is_ascii_alphanumeric()));
-    let is_secret = words.any(|word| SECRET_WORDS.iter().any(|secret| word.eq_ignore_ascii_case(secret)));
-    is_branch && !is_secret && !OF_THE_MOMENT.iter().any(|folder| key::is_under(&key::lower(key), folder))
+    is_branch && !names.flat_map(words).any(is_secret) && !OF_THE_MOMENT.iter().any(|folder| key::is_under(&key::lower(key), folder))
 }
 
 /// The settings as they go into a backup: a line `key = value` for each, as in the registry.
@@ -69,6 +88,9 @@ pub fn read_settings(text: &str) -> Vec<(String, Value)> {
     text.lines().filter_map(value).filter(|(key, _)| is_kept(key)).collect()
 }
 
+/// What the list of the programs begins with.
+const PROGRAMS_HEAD: &str = "# The programs that were installed when the backup was made. They are not in it.";
+
 /// A program that was installed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Program {
@@ -80,7 +102,7 @@ pub struct Program {
 
 /// The list of the programs as it goes into a backup: `Peek 1.2 (peek)`.
 pub fn programs_text(programs: &[Program]) -> String {
-    let mut text = String::from("# The programs that were installed when the backup was made. They are not in it.\n");
+    let mut text = format!("{PROGRAMS_HEAD}\n");
     for Program { id, title } in programs {
         text.push_str(&format!("{} ({id})\n", title.replace(char::is_control, " ")));
     }
@@ -93,7 +115,8 @@ pub fn read_programs(text: &str) -> Vec<Program> {
         let (title, id) = line.trim().strip_suffix(')')?.rsplit_once(" (")?;
         Some(Program { id: id.into(), title: title.into() })
     };
-    text.lines().filter(|line| !line.starts_with('#')).filter_map(program).collect()
+    // The first line says what the text is. Another one can begin with the same sign: a program may be called so.
+    text.lines().skip_while(|line| *line == PROGRAMS_HEAD).filter_map(program).collect()
 }
 
 #[cfg(test)]
@@ -111,6 +134,8 @@ mod tests {
             // Whole words count.
             "user/keyboard/layout",
             "apps/mail/keyboard",
+            "apps/mail/keyboardLayout",
+            "apps/maze/spinning",
             "system/backup/target",
         ] {
             assert!(is_kept(kept), "{kept}");
@@ -123,6 +148,10 @@ mod tests {
             "apps/mail/api-key",
             "apps/keys/one",
             "apps/bank/pin",
+            "apps/bank/pins",
+            "apps/sync/hashes",
+            "apps/sync/accessToken",
+            "apps/sync/apikey",
             "system/wifi/home/passphrase",
             "nonsense/colour",
         ] {
@@ -155,7 +184,7 @@ mod tests {
 
     #[test]
     fn the_list_of_the_programs_comes_back() {
-        let programs = [("peek", "Peek 1.2"), ("maze", "Maze (old) 0.1")].map(|(id, title)| Program { id: id.into(), title: title.into() });
+        let programs = [("peek", "Peek 1.2"), ("first", "#1 of all 1.0"), ("maze", "Maze (old) 0.1")].map(|(id, title)| Program { id: id.into(), title: title.into() });
         let text = programs_text(&programs);
         assert_eq!(text.lines().last(), Some("Maze (old) 0.1 (maze)"));
         assert_eq!(read_programs(&text), programs);

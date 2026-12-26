@@ -26,6 +26,7 @@ use duffos_registry::system::{BACKUP_EVERY, BACKUP_FOLDERS, BACKUP_ID, BACKUP_NA
 use duffos_registry::{Value, key};
 
 use crate::keep::seconds;
+use crate::plan::{is_left_out, is_same_name};
 use crate::store::{FOLDER, folder_name};
 
 /// The home folder of whoever is signed in.
@@ -36,9 +37,10 @@ const USERS: &str = "Users";
 /// The folder of the system. Its files come from the installation; what the system keeps in there
 /// about the computer and its users is none of a backup.
 const SYSTEM: &str = "/System";
-/// What is never backed up with a folder that it is in: other volumes, which can be chosen by
-/// themselves, and what is only there for a while.
-const NEVER: [&str; 3] = [SYSTEM, "/Volumes", "/tmp"];
+/// Where the other volumes are. Each of them can be chosen by itself.
+const VOLUMES: &str = "/Volumes";
+/// What is only there for a while.
+const TEMPORARY: &str = "/tmp";
 /// What is not backed up of a home folder: what programs can fetch or make again, and what they
 /// have laid down there for a moment.
 const PASSING: [&str; 4] = ["AppData/*/cache", "AppData/archive", "AppData/print", "AppData/backup"];
@@ -46,7 +48,7 @@ const PASSING: [&str; 4] = ["AppData/*/cache", "AppData/archive", "AppData/print
 /// What is remembered of the last backup, beside the choice. It is not a choice, so a user
 /// does not have it from the computer.
 const LAST: &str = "system/backup/last";
-const TOLD: &str = "system/backup/told it is missing";
+const TOLD: &str = "system/backup/told";
 
 const DAY: i64 = 24 * 60 * 60;
 
@@ -95,13 +97,36 @@ impl Every {
     }
 }
 
+/// Why a backup that is due cannot be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Obstacle {
+    /// The disk is not there. The backup is made when it comes.
+    Missing,
+    /// It is there and of no use as it is: somebody has to do something about it.
+    Unusable,
+}
+
+impl Obstacle {
+    /// The word for it in the registry.
+    fn word(self) -> &'static str {
+        match self {
+            Obstacle::Missing => "missing",
+            Obstacle::Unusable => "unusable",
+        }
+    }
+
+    fn of(word: &str) -> Option<Self> {
+        [Obstacle::Missing, Obstacle::Unusable].into_iter().find(|obstacle| obstacle.word() == word)
+    }
+}
+
 /// What is to be done today without being asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Today {
     Nothing,
     BackUp,
-    /// One is due, and the disk for it is not there: that is said once.
-    SayItIsMissing,
+    /// One is due and cannot be made. That is said once, and not each day.
+    Say(Obstacle),
 }
 
 /// What somebody has chosen, and what is remembered of the last backup.
@@ -118,8 +143,10 @@ pub struct Choice {
     pub id: Option<String>,
     /// When the last backup was made.
     pub last: Option<Timestamp>,
-    /// Whether it was said that the disk is not there.
-    pub is_told: bool,
+    /// What was said since then about why the next one cannot be made. Something else is
+    /// said all the same: whoever was told that the backup is made as soon as the disk is there
+    /// has to hear it if that is not so.
+    pub told: Option<Obstacle>,
 }
 
 impl Scope {
@@ -144,16 +171,46 @@ impl Scope {
     /// The folders to back up: `chosen` ones, or what is backed up when nobody has chosen.
     pub fn paths(&self, chosen: &[String]) -> Vec<String> {
         let usual = if *self == Scope::Everybody { HOMES } else { HOME };
-        let folders: Vec<String> = chosen.iter().filter(|folder| may_be_chosen(folder)).cloned().collect();
+        let folders: Vec<String> = chosen.iter().filter(|folder| self.may_choose(folder)).cloned().collect();
         if folders.is_empty() || *self == Scope::Everybody { [usual.into()].into() } else { folders }
     }
 
-    /// What is left out of them ([`crate::What::without`]).
-    pub fn without(&self, target: &str) -> Vec<String> {
-        let homes: &[&str] = if *self == Scope::Everybody { &["/Users/*"] } else { &[HOME] };
-        let of_homes = homes.iter().flat_map(|home| PASSING.iter().chain([&FOLDER]).map(move |inside| path::join(home, inside)));
-        let backups = path::join(target, FOLDER);
-        NEVER.iter().map(|folder| String::from(*folder)).chain([backups]).chain(of_homes).collect()
+    /// What is left out of the folders in `paths` ([`crate::What::without`]).
+    pub fn without(&self, target: &str, paths: &[String]) -> Vec<String> {
+        let home = if *self == Scope::Everybody { "/Users/*" } else { HOME };
+        let mut without: Vec<String> = [SYSTEM, VOLUMES, TEMPORARY].map(String::from).into();
+        without.extend([path::join(target, FOLDER), path::join(home, FOLDER)]);
+        if matches!(self, Scope::Own(_)) {
+            // Those of the others cannot be read, and his own is `/Home`.
+            without.push(HOMES.into());
+        }
+        // Whoever has chosen one of these by itself wants to have it: without it he would have
+        // a backup with nothing in it.
+        let is_wanted = |passing: &String| !paths.iter().any(|path| is_left_out(path, core::slice::from_ref(passing)));
+        without.extend(PASSING.iter().map(|passing| path::join(home, passing)).filter(is_wanted));
+        without
+    }
+
+    /// The folders as they are written down, if nobody has chosen any. A user has to say
+    /// so if the computer has some for whoever says nothing.
+    fn usual_folders(&self) -> Option<Value> {
+        matches!(self, Scope::Own(_)).then(|| Value::List([HOME.into()].into()))
+    }
+
+    /// Whether this folder can be chosen to have it backed up: not what belongs to the system or
+    /// is only there for a while, nor backups, nor all other volumes or all users at once.
+    pub fn may_choose(&self, folder: &str) -> bool {
+        let names: Vec<&str> = path::components(folder).collect();
+        let is_at = |place: usize, name: &str| names.get(place).is_some_and(|there| is_same_name(there, name.trim_start_matches('/')));
+        if is_at(0, SYSTEM) || is_at(0, TEMPORARY) {
+            return false;
+        }
+        if names.len() == 1 && (is_at(0, VOLUMES) || is_at(0, HOMES) && matches!(self, Scope::Own(_))) {
+            return false;
+        }
+        // Backups are at the top of a volume, or of a home folder.
+        let above = if is_at(0, VOLUMES) || is_at(0, HOMES) { 2 } else { usize::from(is_at(0, HOME)) };
+        !is_at(0, FOLDER) && !is_at(above, FOLDER)
     }
 
     /// The branches of the registry that belong to these files.
@@ -164,12 +221,6 @@ impl Scope {
             Scope::Everybody => &[key::SYSTEM],
         }
     }
-}
-
-/// Whether somebody can choose this folder to have it backed up.
-pub fn may_be_chosen(folder: &str) -> bool {
-    let mut names = path::components(folder);
-    names.next().is_none_or(|first| !first.eq_ignore_ascii_case(SYSTEM.trim_start_matches(path::SEPARATOR)))
 }
 
 impl Choice {
@@ -185,6 +236,7 @@ impl Choice {
             target: text(chosen(BACKUP_TARGET)).map(|target| path::normalize(path::ROOT, &target)),
             every: every.and_then(|word| Every::ALL.into_iter().find(|every| every.word() == word)).unwrap_or_default(),
             folders: match chosen(BACKUP_FOLDERS) {
+                usual if usual == scope.usual_folders().as_ref() => Vec::new(),
                 Some(Value::List(folders)) => folders.clone(),
                 Some(one) => text(Some(one)).into_iter().collect(),
                 None => Vec::new(),
@@ -192,7 +244,7 @@ impl Choice {
             name: text(chosen(BACKUP_NAME)),
             id: text(chosen(BACKUP_ID)),
             last: text(own(LAST)).and_then(|text| time_of(&text)),
-            is_told: own(TOLD).and_then(Value::as_yes_no) == Some(true),
+            told: text(own(TOLD)).and_then(|word| Obstacle::of(&word)),
         }
     }
 
@@ -204,11 +256,11 @@ impl Choice {
             [
                 (BACKUP_TARGET, text(&choice.target)),
                 (BACKUP_EVERY, Some(Value::from(choice.every.word()))),
-                (BACKUP_FOLDERS, (!choice.folders.is_empty()).then(|| Value::List(choice.folders.clone()))),
+                (BACKUP_FOLDERS, if choice.folders.is_empty() { scope.usual_folders() } else { Some(Value::List(choice.folders.clone())) }),
                 (BACKUP_NAME, text(&choice.name)),
                 (BACKUP_ID, text(&choice.id)),
                 (LAST, choice.last.map(|last| Value::from(clock(last).as_str()))),
-                (TOLD, choice.is_told.then_some(Value::YesNo(true))),
+                (TOLD, choice.told.map(|obstacle| Value::from(obstacle.word()))),
             ]
         };
         let changed = values(self).into_iter().zip(values(before)).filter(|(new, old)| new != old);
@@ -233,17 +285,16 @@ impl Choice {
         u32::try_from(left).ok()
     }
 
-    /// What is to be done today without being asked for. `is_there` says whether the disk with
-    /// the backups can be used; it is only asked if that matters.
-    pub fn today(&self, now: Timestamp, is_there: impl FnOnce() -> bool) -> Today {
+    /// What is to be done today without being asked for. `obstacle` says what is in the way of a
+    /// backup; it is only asked if that matters.
+    pub fn today(&self, now: Timestamp, obstacle: impl FnOnce() -> Option<Obstacle>) -> Today {
         if self.target.is_none() || !self.is_due(now) {
-            Today::Nothing
-        } else if is_there() {
-            Today::BackUp
-        } else if self.is_told {
-            Today::Nothing
-        } else {
-            Today::SayItIsMissing
+            return Today::Nothing;
+        }
+        match obstacle() {
+            None => Today::BackUp,
+            told if told == self.told => Today::Nothing,
+            Some(obstacle) => Today::Say(obstacle),
         }
     }
 }
@@ -335,13 +386,48 @@ mod tests {
         assert_eq!(anna().paths(&chosen), ["/Home/Documents", "/", "/Volumes/DATA"]);
         // A backup with nothing in it would look like a good one.
         assert_eq!(anna().paths(&["/System".into()]), ["/Home"]);
-        assert!(!may_be_chosen("/System") && may_be_chosen("/Systems") && may_be_chosen("/Home/System"));
 
-        let own = anna().without("/Volumes/STICK");
+        let is_without = |scope: &Scope, target, path: &str| scope.without(target, &none).iter().any(|without| without == path);
         for path in ["/System", "/Volumes", "/tmp", "/Volumes/STICK/DuffOS Backup", "/Home/AppData/*/cache", "/Home/DuffOS Backup"] {
-            assert!(own.iter().any(|without| without == path), "{path}");
+            assert!(is_without(&anna(), "/Volumes/STICK", path) && is_without(&Scope::Computer, "/Volumes/STICK", path), "{path}");
         }
-        assert!(Scope::Everybody.without("/").iter().any(|without| without == "/Users/*/AppData/*/cache"));
+        assert!(is_without(&Scope::Everybody, "/", "/Users/*/AppData/*/cache"));
+        // Whoever has chosen everything cannot read the homes of the others.
+        assert_eq!([anna(), Scope::Computer, Scope::Everybody].map(|scope| is_without(&scope, "/", "/Users")), [true, false, false]);
+    }
+
+    #[test]
+    fn what_is_chosen_is_in_the_backup() {
+        for folder in ["/", "/Systems", "/Home/System", "/Home/tmp", "/Volumes/STICK", "/Users/anna", "/Volumes/DuffOS Backup", "/Home/AppData/print"] {
+            assert!(anna().may_choose(folder), "{folder}");
+            // Nobody finds an empty backup who has chosen something.
+            let chosen = [String::from(folder)];
+            assert!(!is_left_out(folder, &anna().without("/Volumes/STICK", &chosen)), "{folder}");
+        }
+        for folder in [
+            "/system/Apps", "/tmp", "/tmp/new", "/Volumes", "/Users", "/DuffOS Backup", "/Home/duffos backup/desk", "/Volumes/STICK/DuffOS Backup",
+            "/Users/anna/DuffOS Backup",
+        ] {
+            assert!(!anna().may_choose(folder), "{folder}");
+        }
+        assert!(Scope::Computer.may_choose("/Users"));
+        // What is chosen beside it is left out as ever.
+        let without = anna().without("/", &["/Home/AppData/print".into()]);
+        assert!(is_left_out("/Home/AppData/archive", &without) && is_left_out("/Home/AppData/Peek/cache", &without));
+    }
+
+    #[test]
+    fn a_user_can_go_back_to_all_of_his_home() {
+        let mut values = entries(&[("system/backup/folders", "[/Projects]")]);
+        let before = Choice::read(&values, &anna());
+        assert_eq!(before.folders, ["/Projects"]);
+        let after = Choice { folders: Vec::new(), ..before.clone() };
+        for (key, value) in after.changes(&before, &anna()) {
+            values.push((key, value.unwrap()));
+        }
+        assert_eq!(Choice::read(&values, &anna()), after);
+        // On a computer without users there is nothing behind the value that goes.
+        assert_eq!(after.changes(&before, &Scope::Computer), [("system/backup/folders".into(), None)]);
     }
 
     #[test]
@@ -351,16 +437,17 @@ mod tests {
             ("system/backup/every", "week"),
             ("system/backup/folders", "[/Home/Documents, /Projects]"),
             ("system/backup/last", "2026-12-20 10:00:00"),
-            ("system/backup/told it is missing", "yes"),
+            ("system/backup/told", "missing"),
             ("system/backup/name", "2001"),
         ]);
         let computer = Choice::read(&values, &Scope::Computer);
         assert_eq!(computer.target.as_deref(), Some("/Volumes/STICK"));
-        assert_eq!((computer.every, computer.last, computer.is_told), (Every::Week, Some(at("2026-12-20 10:00:00")), true));
+        let expected = (Every::Week, Some(at("2026-12-20 10:00:00")), Some(Obstacle::Missing));
+        assert_eq!((computer.every, computer.last, computer.told), expected);
         assert_eq!(computer.name.as_deref(), Some("2001"));
         assert_eq!(computer.folders, ["/Home/Documents", "/Projects"]);
         // The last backup of the computer is none of the user.
-        assert_eq!(Choice::read(&values, &anna()), Choice { last: None, is_told: false, ..computer.clone() });
+        assert_eq!(Choice::read(&values, &anna()), Choice { last: None, told: None, ..computer.clone() });
 
         values.extend(entries(&[("user/backup/target", "/Volumes/MINE"), ("user/backup/last", "2026-12-24 09:00:00")]));
         let own = Choice::read(&values, &anna());
@@ -374,24 +461,24 @@ mod tests {
             ("system/backup/target", "\"\""),
             ("system/backup/every", "always"),
             ("system/backup/last", "2026-02-30 10:00:00"),
-            ("system/backup/told it is missing", "7"),
+            ("system/backup/told", "7"),
         ]);
         assert_eq!(Choice::read(&values, &Scope::Computer), Choice::default());
     }
 
     #[test]
     fn only_what_has_changed_is_written() {
-        let before = Choice { target: Some("/Volumes/STICK".into()), is_told: true, ..Choice::default() };
+        let before = Choice { target: Some("/Volumes/STICK".into()), told: Some(Obstacle::Unusable), ..Choice::default() };
         assert_eq!(before.changes(&before, &anna()), []);
         let after = Choice {
             last: Some(at("2026-12-24 09:05:07")),
             folders: ["/Home/Documents".into(), "/a, b".into()].into(),
-            is_told: false,
+            told: None,
             ..before.clone()
         };
         let changes = after.changes(&before, &anna());
         let keys: Vec<_> = changes.iter().map(|(key, value)| (key.as_str(), value.is_some())).collect();
-        assert_eq!(keys, [("user/backup/folders", true), ("user/backup/last", true), ("user/backup/told it is missing", false)]);
+        assert_eq!(keys, [("user/backup/folders", true), ("user/backup/last", true), ("user/backup/told", false)]);
         for (common, _) in after.changes(&Choice { every: Every::Never, ..Choice::default() }, &Scope::Computer) {
             assert_eq!(key::normalize(&common).as_deref(), Ok(common.as_str()));
         }
@@ -422,13 +509,19 @@ mod tests {
     }
 
     #[test]
-    fn that_the_disk_is_not_there_is_said_once() {
+    fn what_is_in_the_way_is_said_once() {
         let now = at("2026-12-24 09:00:00");
         let mut choice = Choice { target: Some("/Volumes/STICK".into()), ..Choice::default() };
-        assert_eq!(choice.today(now, || true), Today::BackUp);
-        assert_eq!(choice.today(now, || false), Today::SayItIsMissing);
-        choice.is_told = true;
-        assert_eq!([choice.today(now, || false), choice.today(now, || true)], [Today::Nothing, Today::BackUp]);
+        let today = |choice: &Choice, obstacle| choice.today(now, || obstacle);
+        let (missing, unusable) = (Some(Obstacle::Missing), Some(Obstacle::Unusable));
+        assert_eq!(today(&choice, None), Today::BackUp);
+        assert_eq!(today(&choice, missing), Today::Say(Obstacle::Missing));
+        choice.told = missing;
+        assert_eq!([today(&choice, missing), today(&choice, None)], [Today::Nothing, Today::BackUp]);
+        // Somebody was told that it is made when the disk comes. It has come, and it is not.
+        assert_eq!(today(&choice, unusable), Today::Say(Obstacle::Unusable));
+        choice.told = unusable;
+        assert_eq!(today(&choice, unusable), Today::Nothing);
         choice.last = Some(now);
         assert_eq!(choice.today(now, || panic!("nobody wants to know")), Today::Nothing);
         assert_eq!(Choice::default().today(now, || panic!("nobody wants to know")), Today::Nothing);

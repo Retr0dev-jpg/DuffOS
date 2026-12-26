@@ -101,7 +101,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 
-pub use choice::{Choice, Every, Identity, Scope, Today, clock, may_be_chosen};
+pub use choice::{Choice, Every, Identity, Obstacle, Scope, Today, clock};
 pub use error::BackupError;
 pub use keep::keep;
 pub use lines::{Kind, Thing};

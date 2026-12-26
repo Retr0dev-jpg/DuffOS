@@ -46,13 +46,13 @@ pub(crate) struct Found {
 }
 
 /// Whether a volume takes the two names for the same.
-fn is_same_name(one: &str, other: &str) -> bool {
+pub(crate) fn is_same_name(one: &str, other: &str) -> bool {
     one.chars().flat_map(char::to_lowercase).eq(other.chars().flat_map(char::to_lowercase))
 }
 
 /// Whether something is left out. What is in a folder that is left out is not asked
 /// about, because nobody looks into that folder.
-fn is_left_out(path: &str, without: &[String]) -> bool {
+pub(crate) fn is_left_out(path: &str, without: &[String]) -> bool {
     without.iter().any(|pattern| {
         let (mut names, mut wanted) = (path::components(path), path::components(pattern));
         loop {
