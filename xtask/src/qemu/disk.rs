@@ -102,6 +102,8 @@ pub enum Bus {
     /// To a virtio controller of its own, which DuffOS has no driver for:
     /// to test how it copes with a disk like that.
     Virtio,
+    /// To nothing in QEMU: it is a card for the reader of the USB lab.
+    Card,
 }
 
 impl Bus {
@@ -290,7 +292,7 @@ impl Disks {
 
     /// The further disks that are there when the machine starts.
     fn at_first(&self) -> impl Iterator<Item = &Target> {
-        self.targets.iter().filter(|target| !target.comes_late)
+        self.targets.iter().filter(|target| !target.comes_late && target.bus != Bus::Card)
     }
 
     /// The file of the disk that hangs where a computer has its first one,
@@ -441,6 +443,7 @@ fn devices(drive: &str, name: &str, bus: Bus, port: usize, sector_bytes: u32) ->
         Bus::Sata => vec![format!("ide-hd,drive={drive},bus=ide.{port}")],
         Bus::Nvme => vec![format!("nvme,drive={drive},serial={drive}{sectors}")],
         Bus::Virtio => vec![format!("virtio-blk-pci,drive={drive}{sectors}")],
+        Bus::Card => return Err(format!("{name} is a card, and no device of QEMU").into()),
         Bus::Usb | Bus::Usb2 | Bus::UsbPort(_) => {
             let (id, port) = (usb::device_id(name), usb::on_port(bus.usb_port()));
             if sectors.is_empty() {
@@ -508,11 +511,13 @@ mod tests {
         let large = plug(&Target { sector_bytes: 4096, ..late.clone() }, None);
         assert!(large.contains("; device_add scsi-hd,bus=usb-target.0,drive=target,"), "{large}");
         assert!(large.ends_with("; qom-set /machine/peripheral/usb-target attached true"), "{large}");
-        // Nothing of it is there when the machine starts, and it takes no place.
-        let disks = Disks { targets: vec![late, target(1, Bus::Usb)], ..Disks::default() };
+        // Nothing of it is there when the machine starts, and it takes no place. Of a card
+        // QEMU knows nothing at all.
+        let disks = Disks { targets: vec![late, target(1, Bus::Usb), target(2, Bus::Card)], ..Disks::default() };
         assert_eq!(disks.on_usb(), (vec![None], false));
         let arguments = arguments(&disks).join(" ");
         assert!(!arguments.contains("target.img") && arguments.contains("target2.img"), "{arguments}");
+        assert!(!arguments.contains("target3") && !target(2, Bus::Card).is_on_usb(), "{arguments}");
     }
 
     #[test]

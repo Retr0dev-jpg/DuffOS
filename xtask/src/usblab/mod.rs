@@ -18,6 +18,7 @@
 //! - [`headset`]: something that plays, and has a clock of its own;
 //! - [`camera`]: one of several cameras, which films bars and counts;
 //! - [`bluetooth`]: an adapter for Bluetooth, with keyboards, mice and strangers around it;
+//! - [`reader`]: a card reader, whose cards are further disks of the machine;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -40,6 +41,7 @@ mod keyboard;
 mod liar;
 mod printer;
 mod protocol;
+mod reader;
 mod touchpad;
 
 use std::collections::VecDeque;
@@ -57,6 +59,8 @@ use crate::{Output, Result};
 use descriptors::{Answer, Descriptors, REPORTS, Setup, Tables};
 use protocol::{Reader, Reply, Request};
 
+pub use reader::{Card, NAME as CARD_READER};
+
 /// A device that the lab plays.
 trait Device: Send {
     /// What it says about itself.
@@ -66,6 +70,9 @@ trait Device: Send {
     fn is_fast(&self) -> bool {
         false
     }
+
+    /// The cards of the scenario, for one that cards are put into.
+    fn has_cards(&mut self, _cards: &[Card]) {}
 
     /// It is plugged in: it knows nothing any more of what it was told before,
     /// and nobody touches it. `words` are those behind `plug`.
@@ -156,6 +163,7 @@ const DEVICES: &[Kind] = &[
     (headset::NAME, || Box::new(headset::Headset::new())),
     (camera::NAME, || Box::new(camera::Camera::new())),
     (bluetooth::NAME, || Box::new(bluetooth::Bluetooth::new())),
+    (reader::NAME, || Box::new(reader::Reader::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 
@@ -165,6 +173,9 @@ pub struct Wanted {
     name: &'static str,
     /// The words behind its name, for plugging it in.
     words: Vec<String>,
+    /// The cards that can be put into it. Where they are is known when the disks of the
+    /// machine are made.
+    pub cards: Vec<Card>,
 }
 
 impl Wanted {
@@ -175,7 +186,7 @@ impl Wanted {
             let known: Vec<&str> = DEVICES.iter().map(|(name, _)| *name).collect();
             format!("the USB lab has no {name:?}, only: {}", known.join(", "))
         })?;
-        let wanted = Self { name, words: words.to_vec() };
+        let wanted = Self { name, words: words.to_vec(), cards: Vec::new() };
         if wanted.is_there_from_the_start() {
             make().plug(words)?;
         }
@@ -184,7 +195,19 @@ impl Wanted {
 
     fn device(&self) -> Box<dyn Device> {
         let (_, make) = DEVICES.iter().find(|(known, _)| *known == self.name).expect("it is from the list");
-        make()
+        let mut device = make();
+        device.has_cards(&self.cards);
+        device
+    }
+
+    /// What it is, by the name scripts use.
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// The words behind its name.
+    pub fn words(&self) -> &[String] {
+        &self.words
     }
 
     /// Whether it is plugged in when the machine starts. A liar is not, unless
