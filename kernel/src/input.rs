@@ -75,7 +75,9 @@ impl Event {
 struct Queue {
     /// [`NOTHING`] where no event waits.
     events: [Event; CAPACITY],
-    /// Test builds only: when each of them came.
+    /// The tick at which each of them came.
+    ticks: [u64; CAPACITY],
+    /// Test builds only: when that was, more exactly.
     #[cfg(feature = "test-mirror")]
     came: [u64; CAPACITY],
     /// Index of the oldest event.
@@ -96,6 +98,7 @@ static QUEUE: SpinLock<Queue> = SpinLock::new(
     "input-queue",
     Queue {
         events: [NOTHING; CAPACITY],
+        ticks: [0; CAPACITY],
         #[cfg(feature = "test-mirror")]
         came: [0; CAPACITY],
         head: 0,
@@ -185,6 +188,7 @@ pub fn push(event: Event) {
             }
             let slot = (queue.head + queue.len) % CAPACITY;
             queue.events[slot] = event;
+            queue.ticks[slot] = time::ticks();
             #[cfg(feature = "test-mirror")]
             {
                 queue.came[slot] = crate::gui::timing::now();
@@ -202,18 +206,20 @@ pub fn push(event: Event) {
     }
 }
 
-/// Takes the oldest event out of the queue.
-pub fn pop() -> Option<Event> {
+/// Takes the oldest event out of the queue, with the tick at which it came: whoever takes it
+/// may have been busy since.
+pub fn pop() -> Option<(Event, u64)> {
     let mut queue = QUEUE.lock();
     if queue.len == 0 {
         return None;
     }
     let head = queue.head;
     let event = core::mem::replace(&mut queue.events[head], NOTHING);
+    let came = queue.ticks[head];
     #[cfg(feature = "test-mirror")]
     crate::gui::timing::looks_at(queue.came[head]);
     queue.head = (head + 1) % CAPACITY;
     queue.len -= 1;
-    Some(event)
+    Some((event, came))
 }
 

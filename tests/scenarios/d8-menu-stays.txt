@@ -35,7 +35,7 @@ line "ping -n 9 10.0.2.2"
 wait-serial "shell| Reply from 10.0.2.2" 20
 line "reg set system/taskbar/date = no"
 key ctrl-esc
-wait-serial "desktop| menu at 8 386: " 10
+wait-serial "desktop| menu at 8 358: " 10
 wait-serial "[  OK  ] Changed registry (system/taskbar/date = no; saved to /System/Registry/system.txt)" 30
 wait-idle
 key down

@@ -292,9 +292,11 @@ Programs:
   Ctrl+C ends a program that runs. A program that does something it is
   not allowed to is ended by the system, and the prompt says why.
 
-  The system knows Notepad, File Explorer, Command Prompt, Calculator,
-  Player, Settings, Task Manager, Registry Editor, Disks and Programs
-  and Updates. It knows another program once the registry names its
+  The system knows the programs of the Menu: Notepad, File Explorer,
+  Command Prompt, Calculator, Player, Settings, Task Manager, Registry
+  Editor, Disks, Install DuffOS and Programs and Updates. It knows
+  Recovery, Installer, Archive, Pictures and PDF Viewer too, which are
+  not in the Menu. It knows another program once the registry names its
   file under "system/programs/", with a name of your choice (small
   letters, digits and "-"):
 
