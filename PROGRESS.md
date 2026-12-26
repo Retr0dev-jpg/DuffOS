@@ -4442,7 +4442,7 @@ tagged.
 | 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, sticks that come and go, and all of them in the File Explorer; packages that say who has made them, and what they need; the file a new version comes in, and what the next start does; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has; the code of programs once in memory, and a library for what encrypts | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
 | 6, with what was left of 5 and with steps of 7 and 8. DuffFS as what a new image and a new installation have, owners and rights of files, a repair for FAT32; permissions of programs, asked by the system, said by the Installer and changed in Settings, and files that the user gives a program by pointing at them; the window *Programs and Updates*, with a catalogue on the network; *Recovery*, and a repair of the start; *Disks*; memory that is moved to the disk | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 6)" |
 | 7. A camera; the guided first start, with summer time; Backup; a desktop that paints only what has changed | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 7)" |
-| 8 to 11 | in work: an encrypted disk, Bluetooth and touchpads on the USB come next; then the touchpads of laptops and saving power; then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 8 to 11 | in work: an encrypted disk, Bluetooth and touchpads, on the USB and in laptops, come next; then saving power; then files that stay open, pipes and a C library; and the corrections of what was still open, as they are finished. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4659,8 +4659,8 @@ have written (10.28). The panel has a number of its own, 10.4, and so has the
 write protection, 10.3; they are built with the first two. Controllers that the
 firmware left asleep (10.7) are a correction by themselves, since sleep rests, and the
 contract with programs and what never ran in a machine (10.33) wait for the end. One
-came later: the scenarios about the least memory, whose amounts were measured with
-one firmware and fail with every other one (10.34).
+came later and is begun as well: the scenarios about the least memory, whose amounts
+were measured with one firmware and fail with every other one (10.34).
 
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
 which stays as the record of the first order and says that this one holds; the
@@ -4675,8 +4675,8 @@ steps and their numbers are the same. The last wave is 11, as in that table:
 | 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; 1.14; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17, 2.18 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, disks that come and go, and the File Explorer that shows them; signed packages, and what a package needs; the file of a new version, and what the next start does; printers and sound on a USB cable; what programs have in common once in memory |
 | 6 (done on 26 December 2026) | from wave 5: 1.15, 2.10, and what was left of 2.12; 5.9 to 5.11; 2.20, 2.24; from wave 7: 1.18, 1.20, 9.21, and with them and 2.18 what 2.19 asks for; from wave 8: 4.16 | DuffFS for everybody; owners and rights of files; volumes that are repaired; permissions; recovery; the window for updates, and a catalogue; disks that are divided and formatted; swap |
 | 7 (done on 26 December 2026) | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start, and summer time; backup; less painting |
-| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11; those of 10.1 to 10.34 that are reviewed by then | an encrypted disk; Bluetooth; touchpads on the USB; the first corrections |
-| 9 | 3.13; 6.12, 6.13; and of 10.1 to 10.34 what is reviewed by then | the touchpads of laptops; less power for a computer with little to do |
+| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; those of 10.1 to 10.34 that are reviewed by then | an encrypted disk; Bluetooth; touchpads, those on the USB and those of laptops; the first corrections |
+| 9 | 6.12, 6.13; and of 10.1 to 10.34 what is reviewed by then | less power for a computer with little to do; more corrections |
 | 10 | 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time) | files that stay open, pipes and jobs, and with them the first programs in C |
 | 11 | what is left of 10.1 to 10.34; 9.37; the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
@@ -9191,9 +9191,10 @@ the lines were put together on the published sixth wave.
   that user.
 * **No password and no key goes in**, by its place in the registry and by the word in
   its name.
-* **What is there can be read without DuffOS**: pieces packed with gzip, and lists that
-  are text. A scenario puts the files together again with `gzip` and `sha256sum`
-  alone. It is not encrypted, and the window says so.
+* **What is there can be read without DuffOS**: pieces as they were in the file, or
+  packed with gzip where that saves something, and lists that are text. A scenario
+  puts the files together again with `gzip` and `sha256sum` alone. It is not
+  encrypted, and the window says so.
 
 **Painting less** (8.20)
 
@@ -9213,7 +9214,7 @@ the lines were put together on the published sixth wave.
   | 40 letters in Notepad, and two changes of the window | 62,123,754 | 2,478,596 |
   | a moving picture of 200x200 for three seconds | 100,708,134 | 463,972 |
 
-  (Step 8.20 measured this. With three programs more in the Menu its row is 2,104,652
+  (Step 8.20 measured this. With two programs more in the Menu its row is 2,104,652
   today.)
 * **A test build can paint every picture twice** (`check-painting`), with as little
   work as it needs and all of it from the back to the front, and stops at the first
@@ -9225,7 +9226,7 @@ the lines were put together on the published sixth wave.
 key or not at all (`option update-file ... kernel-another`). `crash usb hold` takes any
 interface of a device, and `crash keys` says what was painted, also in `dmesg`.
 
-**The contract**: 138 calls are answered, one more than before: `USB_STREAM` (110).
+**The contract**: 138 calls are answered, one more than before: `USB_STREAM` (295).
 `ABI_VERSION` is still 1.
 
 **New keys of the registry**: `system/backup/...` and the same for each user,
@@ -9245,8 +9246,8 @@ only `bluetooth` has no use yet.
 **Scenarios**: 811, of which 48 are new: 19 for Backup, six for the camera, ten for the
 guide, four for what goes along with an installation, three for Secure Boot and an
 update, two for summer time, two for painting, one for the page *Network* and one for
-the room on a live system. 55 older ones were changed, nearly all because the Menu has
-two rows more.
+the room on a live system. 55 older ones were changed, most of them because the Menu
+has two rows more.
 
 ## Decisions that depart from the plan (phase 7, wave 7)
 
@@ -9356,7 +9357,7 @@ On the merged source, with the sixth wave as it was published:
 | `cargo xtask build`, with all programs | passes |
 | `cargo xtask words` | 3,396 texts, Italian complete |
 | Clippy, the eight calls of the CI and one more with `check-painting` | passes |
-| the tests of the build tool | pass; those of the parts that had met in a conflict were still running when this was written |
+| the tests of the build tool, and those of the eight crates around what had met in a conflict | pass (1,860) |
 | the 48 new scenarios with one processor, and one more that one of them goes on from | 49 pass |
 | 34 scenarios with four processors, those of the conflicts and those whose Menu has changed | 34 pass |
 | older ones around users, permissions, USB and sound with four, and some of the new ones with every picture compared | still running when this was written |
@@ -9380,15 +9381,16 @@ Run along the way, on the parts, and not again on the merged source:
   review 57 together with four, of which one was run again because QEMU had ended by
   itself. All 616 changes of the clocks until 2040 against the time zone database,
   second by second around each; the long tests of the installer.
-* **Backup**: 18 scenarios with one processor and with four, and eight of them once more
-  with DuffFS on the computer; the 31 whose Menu had changed. 4,000 small files with
-  512 MiB of memory: 20 MiB for Backup, 286 seconds for the first backup and four for
-  the second with one processor of the emulator, 483 and five with four.
+* **Backup**: 18 scenarios with one processor and with four; with DuffFS on the computer
+  the first 14 of them, and seven after the review; the 31 whose Menu had changed.
+  4,000 small files with 512 MiB of memory: 20 MiB for Backup, 286 seconds for the
+  first backup and four for the second with one processor of the emulator, 483 and
+  five with four.
 * **Painting**: 960,000 pictures of desks that were put together by chance, painted in
   both ways, and in the machine every picture of 23 scenarios and of six more in the
   review: no pixel different. 210,000 pictures and windows against the code of
   before: none different. Each of five mistakes that were put in on purpose was found.
-  50 older scenarios with one processor, eleven with four.
+  50 scenarios with one processor, the two new ones among them, and eleven with four.
 * **The pictures of the new scenarios were looked at**, in both languages and both
   themes where they have them.
 
