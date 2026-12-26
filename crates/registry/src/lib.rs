@@ -31,6 +31,7 @@
 extern crate alloc;
 
 pub mod clock;
+pub mod first_start;
 pub mod key;
 pub mod network;
 pub mod old_settings;

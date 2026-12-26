@@ -35,7 +35,7 @@ use crate::registry;
 use crate::rights;
 use crate::user::Process;
 use crate::user::syscall::failed;
-use crate::{password, settings};
+use crate::{first_start, password, settings};
 
 /// What an administrator is asked for, with the name of the user it is about.
 enum Wish<'a> {
@@ -222,6 +222,9 @@ fn create_first(process: &Process, users: &mut Users, new: New) -> Result<u16, E
     // passwords.
     set_delay(number, Delay::default());
     log_ok!("Created the user {name} (administrator, the first one, signed in): this computer has accounts from now on");
+    if first_start::asks_in(process) {
+        process.allow(number);
+    }
     // The settings that only a user has hold now.
     settings::refresh();
     Ok(number)

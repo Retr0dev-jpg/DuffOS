@@ -78,6 +78,10 @@ const RECOVERED: &str = "/Recovered";
 const VOLUMES: &str = "/Volumes";
 /// The program that prints.
 const PRINT: &str = "/System/Apps/print.app";
+/// The guide of the first start, and what it keeps for the whole computer: that it is still to
+/// be gone through.
+const WELCOME: &str = "/System/Apps/welcome.app";
+const FIRST_START: &str = "system/first start";
 /// What the registry has about the printers.
 const PRINTERS: &str = "system/printers";
 /// What that program is told to have it find out which printer is at an address.
@@ -459,16 +463,21 @@ pub fn key(asker: &Asker<'_>, id: Option<&str>, key: &str, need: Need) -> Verdic
 }
 
 /// Whether the program of the system at `program`, a path as it is shown, keeps
-/// something at `key` that is for the whole computer without an administrator:
-/// the one that prints writes down who a printer is that was plugged in.
+/// something at `key` that is for the whole computer without an administrator.
 ///
-/// Whoever has plugged it in wants to print, and need not be asked: the printer
-/// says itself what is written, and not the person who sits there. Who adds,
-/// removes or chooses a printer in Settings is asked like for everything else.
+/// The one that prints writes down who a printer is that was plugged in. Whoever
+/// has plugged it in wants to print, and need not be asked: the printer says itself
+/// what is written, and not the person who sits there. Who adds, removes or chooses a
+/// printer in Settings is asked like for everything else.
+///
+/// The guide of the first start writes down that it was gone through. Nothing about
+/// the computer changes with it but that nobody is asked again.
 pub fn is_its_task(program: &str, key: &str) -> bool {
-    let mut names = key.split('/').map(str::trim);
-    let is_about_printers = PRINTERS.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)));
-    is_about_printers && below(program, PRINT) == Some("")
+    let is_below = |branch: &str| {
+        let mut names = key.split('/').map(str::trim);
+        branch.split('/').all(|name| names.next().is_some_and(|typed| typed.eq_ignore_ascii_case(name)))
+    };
+    (is_below(PRINTERS) && below(program, PRINT) == Some("")) || (is_below(FIRST_START) && below(program, WELCOME) == Some(""))
 }
 
 #[cfg(test)]

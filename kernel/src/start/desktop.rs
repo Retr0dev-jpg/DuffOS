@@ -18,7 +18,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, crash, fs, input, next_start, settings, users, versions};
+use crate::{acpi, crash, first_start, fs, input, next_start, settings, users, versions};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -119,6 +119,9 @@ const FIRST_FOLDER: &str = "/Home";
 enum AtStart {
     /// Nothing: the user opens what they want, from the Menu or an icon.
     Nothing,
+    /// The guide of the first start, on a computer DuffOS has just been
+    /// installed on ([`first_start`]).
+    Guide,
     /// The Command Prompt that the kernel carries. Without a volume there
     /// is no file to start a program from, and no other way to look around.
     CarriedPrompt,
@@ -129,8 +132,8 @@ enum AtStart {
 }
 
 impl AtStart {
-    /// What this kernel opens. `is_somebody_in` says whether there is anybody whose windows they
-    /// would be.
+    /// What this kernel opens; the guide is open then already. `is_somebody_in` says whether
+    /// there is anybody whose windows they would be.
     fn choose(is_somebody_in: bool) -> AtStart {
         if !is_somebody_in {
             AtStart::Nothing
@@ -139,6 +142,8 @@ impl AtStart {
             AtStart::Nothing
         } else if cfg!(feature = "start-windows") {
             AtStart::TwoWindows
+        } else if first_start::open_guide() {
+            AtStart::Guide
         } else if fs::is_mounted() {
             AtStart::Nothing
         } else {
@@ -240,6 +245,8 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
         AtStart::Nothing => {
             log_info!("No program is opened at the start; the Menu and the icons of the desktop open them");
         }
+        // It has said so itself.
+        AtStart::Guide => {}
         AtStart::CarriedPrompt => {
             log_info!(
                 "There is no volume to start a program from; the Command Prompt that the kernel carries is opened"
@@ -254,7 +261,8 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
     }
     // The window that is added last is in front and has the keyboard: the
     // command prompt, so that typing works from the start.
-    if at_start != AtStart::Nothing && apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
+    let has_prompt = matches!(at_start, AtStart::CarriedPrompt | AtStart::TwoWindows);
+    if has_prompt && apps::launch_own_at(programs::PROMPT, None, prompt_place).is_ok() {
         log_info!("The command prompt shows {columns}x{rows} characters");
     }
 
@@ -302,7 +310,7 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
                 // the others; what goes wrong with it is in the log.
                 if !fs::is_mounted() {
                     log_info!("There is no volume to start the Desktop from; the desktop has no icons");
-                } else if users::programs_may_run() {
+                } else if at_start != AtStart::Guide && users::programs_may_run() {
                     apps::start_first();
                 }
                 if boot::safe_mode() {

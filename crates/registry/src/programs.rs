@@ -14,7 +14,8 @@
 //! start its own programs. Some of them are not in the Menu: the
 //! Installer, Archive, Pictures and the PDF Viewer, which are started by opening
 //! a file; the Desktop, which the system starts itself and which draws the icons on the
-//! background; and Message, which other programs start when they have
+//! background; Welcome, which the system starts on a computer that DuffOS has just been
+//! installed on; and Message, which other programs start when they have
 //! something to ask. Every key adds a program behind them, and such a
 //! program is in the Menu. What a program is called and which picture stands
 //! for it is not stored here: the file of the program says so itself, in its
@@ -54,6 +55,7 @@ pub const ARCHIVE: &str = "archive";
 pub const PICTURES: &str = "pictures";
 pub const PDF: &str = "pdf";
 pub const RECOVERY: &str = "recovery";
+pub const WELCOME: &str = "welcome";
 
 /// The picture of Programs and Updates, and that of the files it opens: something that
 /// comes down onto the disk.
@@ -84,7 +86,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 19] = [
+pub const SYSTEM: [OfTheSystem; 20] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -258,6 +260,15 @@ pub const SYSTEM: [OfTheSystem; 19] = [
         tool: true,
         menu: false,
     },
+    OfTheSystem {
+        id: WELCOME,
+        file: "/System/Apps/welcome.app",
+        name: "Welcome",
+        icon: "logo",
+        single: true,
+        tool: true,
+        menu: false,
+    },
 ];
 
 /// The program of the system with this id, if it is one.
@@ -385,6 +396,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
             ]
         );
         assert!(
@@ -445,6 +457,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
                 "clock",
                 "peek"
             ]
@@ -486,6 +499,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
             ]
         );
         assert_eq!(known[0].file, "/System/Apps/notepad.app");
@@ -529,6 +543,7 @@ mod tests {
                 "pictures",
                 "pdf",
                 "recovery",
+                "welcome",
                 "fine"
             ]
         );

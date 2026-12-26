@@ -6,6 +6,13 @@ At the start
   The desktop shows its icons and the taskbar, and no window. The Menu
   and the icons open what you want to work with.
 
+  The first time on a computer that DuffOS was installed on, a window
+  comes before them and asks what there is to choose: the language, the
+  keyboard, the place, who uses the computer and what it is called, light
+  or dark. "Later" is an answer to all of it: the next start asks again,
+  and what you have chosen so far stays. With accounts only an
+  administrator is asked. Everything is in Settings as well.
+
 Windows
 
   drag the title bar           move the window

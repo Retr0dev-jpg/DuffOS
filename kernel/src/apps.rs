@@ -52,7 +52,7 @@ use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::swap;
 use crate::mm::user::UserMapError;
-use crate::{fs, registry, settings, users};
+use crate::{first_start, fs, registry, settings, users};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
@@ -966,10 +966,15 @@ pub fn reap() {
         // its task is over in a moment.
         let backdrop = program.is_backdrop();
         let was_recovery = boot::recovery() && own(programs::RECOVERY).is_some_and(|own| own.file == program.identity.file);
+        let had_the_screen = first_start::has_ended(&program.identity.file);
         clean_up(program, 1000);
         // The icons of the desktop are not to go because their program did.
-        if backdrop && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() {
-            restart_backdrop();
+        if (backdrop || had_the_screen) && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() {
+            if had_the_screen {
+                start_backdrop();
+            } else {
+                restart_backdrop();
+            }
         }
         if was_recovery && !CLOSED.load(Ordering::Acquire) && users::programs_may_run() && !has_backdrop() {
             log_info!("Recovery was closed, and the system goes on in safe mode");

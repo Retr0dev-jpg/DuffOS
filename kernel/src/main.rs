@@ -23,6 +23,7 @@ mod display;
 mod drivers;
 mod esp;
 mod firmware;
+mod first_start;
 mod fs;
 mod gui;
 mod input;

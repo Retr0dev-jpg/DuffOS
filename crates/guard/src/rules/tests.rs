@@ -827,6 +827,18 @@ fn a_printer_that_was_plugged_in_is_kept_without_a_question() {
 }
 
 #[test]
+fn the_guide_of_the_first_start_ends_without_a_question() {
+    let welcome = "/System/Apps/welcome.app";
+    assert!(is_its_task(welcome, "system/first start") && is_its_task("/system/apps/WELCOME.APP", "System/First Start"));
+    for other in ["/System/Apps/print.app", "/System/Apps/settings.app", "/Apps/welcome.app", "/System/Apps/welcome.app/x", ""] {
+        assert!(!is_its_task(other, "system/first start"), "{other}");
+    }
+    for key in ["system", "system/first", "system/first starts", "system/printers", "user/first start", ""] {
+        assert!(!is_its_task(welcome, key), "{key}");
+    }
+}
+
+#[test]
 fn a_program_has_the_keys_of_its_own() {
     let anna = View::of_user(1, "anna");
     // system administrator files none: to read, to write.

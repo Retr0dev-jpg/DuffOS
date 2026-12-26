@@ -23,7 +23,7 @@ use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, installer, lang, power, registry, settings, time, user};
+use crate::{clipboard, first_start, installer, lang, power, registry, settings, time, user};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
@@ -143,7 +143,7 @@ fn enter(number: u16) -> bool {
     };
     log_ok!("Signed in {} ({kind}; home {})", user.name, home_of(&user.folder));
     if is_running {
-        apps::start_first();
+        first_start::greet();
     }
     true
 }
