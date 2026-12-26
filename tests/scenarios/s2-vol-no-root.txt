@@ -2,7 +2,7 @@
 # others. The prompt that the kernel carries can open them, and what is on one can be
 # copied to the other: with such a computer that is what somebody wants first.
 option file-system fat32
-option features test-mirror
+option features test-mirror,crash-test
 option zero-sector 83976
 option zero-sector 85331
 option disk-bus sata
@@ -26,16 +26,16 @@ wait-serial "<DIR>  Data" 20
 wait-serial "<DIR>  STICK" 20
 wait-serial "shell| Dear Anna, this one is from Bruno." 20
 wait-serial "shell? /> " 20
-# A program that starts the prompt gets the copy that the kernel carries as well.
-line "/System/Apps/prompt.app -c 'echo from the copy'"
-wait-log "[ WARN ] Starting /System/Apps/prompt.app — no file system is mounted; the copy of it that the kernel carries is started in its place" 20
-wait-serial "shell| from the copy" 20
-wait-serial "shell? /> " 20
+# A program that starts the prompt gets the copy that the kernel carries, as the desktop did.
+line "crash detached /System/Apps/prompt.app -c exit"
+wait-serial "[  OK  ] Stopped command prompt (window 2)" 30
+wait-serial "desktop| focus 1 Command Prompt" 10
 line "shutdown"
 wait-log "[  OK  ] Closed /Volumes/Data (volume marked clean)" 60
 wait-log "[  OK  ] Closed /Volumes/STICK (" 10
 wait-exit 60
 expect-serial "[ INFO ] No file system is mounted"
+reject-serial "shell| crash detached:"
 reject-serial "kernel panic"
 host-on target2
 host-file "/Copy/anna.txt" "Dear Anna"
