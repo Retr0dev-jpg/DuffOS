@@ -1,7 +1,6 @@
 # Updates that are not taken: one whose signature is wrong, and one that somebody has signed
 # who does not make DuffOS. Each is refused in words, nothing is written, and the next start
-# is the same as before. Then in Italian. (A third update would not fit on the medium that
-# the disk is made from.)
+# is the same as before. Then in Italian.
 option media target
 option target-disk 600 setup
 option update-file test-maker /Home/wrong.dsu test-mirror,start-windows wrong-signature

@@ -122,6 +122,14 @@ impl Layout {
         layout.ok_or_else(|| format!("there is no disk image for sectors of {sector_bytes} bytes").into())
     }
 
+    /// This one, with a larger data partition if so many bytes are added to it that the usual
+    /// one has no room for them: a scenario with two updates of the system has two systems more
+    /// to carry. An image that nothing is added to is what it is everywhere.
+    fn with_room_for(self, bytes: u64) -> Self {
+        let more = bytes.saturating_sub(ADDED_BYTES).div_ceil(MIB * SECTOR);
+        Self { data_sectors: self.data_sectors + more * MIB, ..self }
+    }
+
     /// First sector of the DuffOS data partition.
     const fn data_start(self) -> u64 {
         ESP_START + self.esp_sectors
@@ -132,6 +140,9 @@ impl Layout {
     }
 }
 
+/// So much can be added to an image without its being larger for that: one update of the
+/// system, and small things.
+const ADDED_BYTES: u64 = 32 * MIB * SECTOR;
 /// Size of the data partition of the live image. It is held in memory, so it
 /// is only as large as FAT32 needs it to be, with some room for files.
 pub const LIVE_DATA_SECTORS: u64 = 40 * MIB;
@@ -401,6 +412,17 @@ pub struct Added {
     pub users: Users,
 }
 
+impl Added {
+    /// How long the files are, all together.
+    fn bytes(&self) -> Result<u64> {
+        let mut bytes = 0;
+        for AddedFile { file, .. } in &self.files {
+            bytes += fs::metadata(file).map_err(|error| format!("{}: {error}", file.display()))?.len();
+        }
+        Ok(bytes)
+    }
+}
+
 impl Contents<'_> {
     /// What of all that belongs to the version, at the place where a volume keeps it for a
     /// version that does not run: the files it is started with, the programs, the libraries,
@@ -551,7 +573,7 @@ fn write_disk<W: Write + Seek>(out: &mut W, disk: Disk, partitions: &[(Partition
 
 /// Builds the complete disk image.
 pub fn build_image(kernel_efi: &Path, contents: &Contents<'_>, made_for: MadeFor, out: &Path) -> Result<()> {
-    let layout = Layout::of(made_for.sector_bytes)?;
+    let layout = Layout::of(made_for.sector_bytes)?.with_room_for(contents.added.bytes()?);
     let sector_bytes = made_for.sector_bytes;
     let esp = boot_volume(kernel_efi, contents, layout.esp_sectors, sector_bytes, &[])?;
     let data = data_volume(contents, layout.data_sectors, made_for, false)?;
@@ -682,6 +704,12 @@ mod tests {
             let error = volume_with(&[added(&numbers, "/samples/hello.txt/more")]).unwrap_err().to_string();
             assert!(error.starts_with("cannot put ") && error.contains(" as /samples/hello.txt/more: "), "{error}");
         }
+    }
+
+    #[test]
+    fn an_image_is_larger_for_what_the_usual_one_has_no_room_for() {
+        let mib_with = |bytes| Layout::USUAL.with_room_for(bytes).image_sectors() / MIB;
+        assert_eq!([0, ADDED_BYTES, ADDED_BYTES + 1, 2 * ADDED_BYTES].map(mib_with), [128, 128, 129, 160]);
     }
 
     #[test]
