@@ -125,6 +125,6 @@ In the registry
   system/update/source           the address of the folder with the
                                  catalogue; nothing is asked for without it
   system/update/check            yes: look once a day
-  system/update/last check       when there was a catalogue last, in UTC
-  system/update/last catalogue   its date: none that is older is used
+  apps/update/last check         when there was a catalogue last, in UTC
+  apps/update/last catalogue     its date: none that is older is used
   apps/update/told               the versions you were told of

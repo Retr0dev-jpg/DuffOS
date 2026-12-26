@@ -1,8 +1,11 @@
 //! Where new versions come from, as the registry has it.
 //!
-//! Four values under `system/update`, for DuffOS and for the programs alike, and one
-//! that every user has for himself. `update.app` works with them; the program of the
-//! desktop looks at them to know when the daily check is due ([`is_due`]).
+//! `update.app` works with these values; the program of the desktop looks at them to know when
+//! the daily check is due ([`is_due`]). Two hold for the whole computer, for DuffOS and for the
+//! programs alike, and are below `system/update`. What was seen and told is below
+//! `apps/update`, where every user has values of his own: each of them is told of what is new,
+//! whether or not he may change something of the system, and nobody can hide it from the others
+//! with a date that is yet to come.
 
 use alloc::format;
 use alloc::string::String;
@@ -13,12 +16,12 @@ pub const SOURCE: &str = "system/update/source";
 /// Whether the computer looks for new versions once a day by itself: yes or no. It does
 /// not where nothing is set.
 pub const CHECK: &str = "system/update/check";
-/// When a catalogue was last fetched that could be used, in UTC: `2027-01-15 14:30`.
-pub const LAST_CHECK: &str = "system/update/last check";
-/// The date of the newest catalogue that was seen. None that is older is used.
-pub const LAST_CATALOGUE: &str = "system/update/last catalogue";
-/// The branch all of these are in.
+/// The branch of these two.
 pub const BRANCH: &str = "system/update";
+/// When a catalogue was last fetched that could be used, in UTC: `2027-01-15 14:30`.
+pub const LAST_CHECK: &str = "apps/update/last check";
+/// The date of the newest catalogue that was seen. None that is older is used.
+pub const LAST_CATALOGUE: &str = "apps/update/last catalogue";
 /// The new versions that the user was told of by a notification, so that nobody hears of
 /// one twice: `system 0.8.0, words 1.2.0`.
 pub const TOLD: &str = "apps/update/told";
@@ -53,7 +56,7 @@ mod tests {
         for name in [SOURCE, CHECK, LAST_CHECK, LAST_CATALOGUE, TOLD] {
             assert_eq!(key::normalize(name).as_deref(), Ok(name));
         }
-        for name in [SOURCE, CHECK, LAST_CHECK, LAST_CATALOGUE] {
+        for name in [SOURCE, CHECK] {
             assert!(key::is_under(name, BRANCH), "{name}");
         }
     }
