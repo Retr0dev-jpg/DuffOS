@@ -44,6 +44,8 @@ key ret
 wait-serial "guard| administrator: Disks (Look at the disks, and change what is on them), Anna, field empty" 30
 wait-idle
 shot a9-disks-accounts-02-asked
+# An answer that comes too early is not taken for one.
+sleep 1500
 key esc
 wait-serial "disks| no administrator has allowed it" 10
 wait-serial "disks| says: No administrator has allowed it." 10
