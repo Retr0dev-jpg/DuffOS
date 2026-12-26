@@ -781,11 +781,15 @@ fn add_first_settings(registry: &mut Registry, plan: &Plan) {
     if plan.local_clock {
         set(registry, clock::HARDWARE, clock::LOCAL);
     }
-    match first_start_of(plan) {
+    let put_off = registry.get(first_start::KEY).ok().flatten().and_then(|entry| FirstStart::read(Some(&entry.value)));
+    match (first_start_of(plan), put_off) {
         // He has put off everything there, not only this.
-        Some(FirstStart::User) if matches!(registry.get(first_start::KEY), Ok(Some(_))) => {}
-        Some(wish) => set(registry, first_start::KEY, wish.word()),
-        None => {}
+        (Some(FirstStart::User), Some(FirstStart::Everything)) | (None, Some(_)) => {}
+        (Some(wish), _) => set(registry, first_start::KEY, wish.word()),
+        // What an Install DuffOS of before the guide has left there.
+        (None, None) => {
+            let _ = registry.remove(first_start::KEY);
+        }
     }
 }
 

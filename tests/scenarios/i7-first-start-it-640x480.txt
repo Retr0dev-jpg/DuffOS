@@ -16,7 +16,7 @@ key ret
 wait-serial "shell? /> " 30
 line "reg set system/appearance/theme = dark"
 wait-serial "shell? /> " 20
-line "reg set \"system/first start\" = pending"
+line "reg set \"system/first start\" = everything"
 wait-serial "shell? /> " 20
 line "reboot"
 wait-serial "welcome| page 1 of 7, language: en of en it, keyboard on the languages" 180

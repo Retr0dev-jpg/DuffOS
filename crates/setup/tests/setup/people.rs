@@ -16,7 +16,7 @@ struct WithAccounts {
     view: View,
 }
 
-const LAST: &str = "language = de\nnetwork/time zone = Rome\nsecurity/last user = 1\nupdate/last check = 5\n# End of the branch.\n";
+const LAST: &str = "first start = pending\nlanguage = de\nnetwork/time zone = Rome\nsecurity/last user = 1\nupdate/last check = 5\n# End of the branch.\n";
 
 impl WithAccounts {
     fn new() -> Self {
@@ -129,7 +129,7 @@ fn a_new_beginning_speaks_the_language_of_the_one_who_installs() {
     assert_eq!(personal(&files), [""; 0]);
     let system = &files["/system/registry/system.txt"];
     let wanted =
-        ["clock/hardware = local", "first start = pending", "keyboard/layout = it", "language = it", "network/time zone = Rome"];
+        ["clock/hardware = local", "first start = everything", "keyboard/layout = it", "language = it", "network/time zone = Rome"];
     assert_eq!(values(system), wanted);
 }
 
@@ -156,17 +156,18 @@ fn everybody_can_be_taken_along() {
         ]
     );
     assert_eq!(files["/system/users/users.txt"], "the sum of a password");
-    // Nobody is asked anything: the system goes on as it is.
-    assert_eq!(values(&files["/system/registry/system.txt"])[1..], values(LAST));
+    // Nobody is asked anything: the system goes on as it is, without the word of an old Install
+    // DuffOS.
+    assert_eq!(values(&files["/system/registry/system.txt"])[1..], values(LAST)[1..]);
 }
 
 #[test]
 fn what_was_put_off_is_still_asked() {
     let mut computer = WithAccounts::new();
-    computer.disk.files.insert("/System/Registry/system.txt".into(), b"first start = pending\n# End of the branch.\n".to_vec());
+    computer.disk.files.insert("/System/Registry/system.txt".into(), b"first start = everything\n# End of the branch.\n".to_vec());
     let mut source = OneUser::new(&mut computer, "/System/Users/1/Registry".into());
     let (_, files) = installed(&mut source, true);
-    assert!(values(&files["/system/registry/system.txt"]).contains(&"first start = pending"));
+    assert!(values(&files["/system/registry/system.txt"]).contains(&"first start = everything"));
 }
 
 #[test]

@@ -92,5 +92,5 @@ reject-serial "[FAILED]"
 reject-serial "[ WARN ]"
 reject-serial "kernel panic"
 host-on target
-host-file "/System/Registry/system.txt" "first start = pending"
+host-file "/System/Registry/system.txt" "first start = everything"
 host-file "/System/Registry/system.txt" "network/time zone = London"

@@ -3,7 +3,7 @@
 # asks again, and nobody is held up there.
 option features test-mirror,start-windows
 wait-serial "shell? /> " 180
-line "reg set \"system/first start\" = pending"
+line "reg set \"system/first start\" = everything"
 wait-serial "shell? /> " 20
 line "/samples/faults.app fill /full.bin 0"
 wait-serial "faults: " 240
@@ -47,9 +47,9 @@ wait-idle
 shot i7-first-start-full-3-ready
 key ret
 wait-serial "welcome| closed" 10
-line "reg system/first start"
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
+host-file "/System/Registry/system.txt" "first start = everything"
