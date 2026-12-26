@@ -168,9 +168,9 @@ fn colour((width, height): (usize, usize), x: usize, y: usize, number: u32) -> [
 fn for_television([red, green, blue]: [u8; 3]) -> [u8; 3] {
     let [red, green, blue] = [red, green, blue].map(i32::from);
     [
-        (66 * red + 129 * green + 25 * blue + 128 >> 8) + 16,
-        (-38 * red - 74 * green + 112 * blue + 128 >> 8) + 128,
-        (112 * red - 94 * green - 18 * blue + 128 >> 8) + 128,
+        ((66 * red + 129 * green + 25 * blue + 128) >> 8) + 16,
+        ((-38 * red - 74 * green + 112 * blue + 128) >> 8) + 128,
+        ((112 * red - 94 * green - 18 * blue + 128) >> 8) + 128,
     ]
     .map(|value| value as u8)
 }
@@ -215,12 +215,15 @@ impl Bits {
     }
 }
 
+/// A word of a photograph: its bits, and how many there are.
+type Word = (u32, u32);
+
 /// A photograph of squares of eight pixels, each in one colour. As many cameras do, it leaves out the
 /// tables that everybody knows (ISO 10918-1, annex K).
 fn photograph(size: (usize, usize), number: u32) -> Vec<u8> {
     /// The words for how many bits a difference has: that of the brightness, and that of a colour. And the
     /// word for "nothing else in this square".
-    const WORDS: [([(u32, u32); 9], (u32, u32)); 2] = [
+    const WORDS: [([Word; 9], Word); 2] = [
         ([(0, 2), (2, 3), (3, 3), (4, 3), (5, 3), (6, 3), (14, 4), (30, 5), (62, 6)], (0b1010, 4)),
         ([(0, 2), (1, 2), (2, 2), (6, 3), (14, 4), (30, 5), (62, 6), (126, 7), (254, 8)], (0b00, 2)),
     ];
@@ -237,9 +240,9 @@ fn photograph(size: (usize, usize), number: u32) -> Vec<u8> {
             let [red, green, blue] = colour(size, x + 4, y + 4, number).map(i32::from);
             // With the whole range of a byte, as photographs have it.
             let values = [
-                (77 * red + 150 * green + 29 * blue + 128 >> 8) - 128,
-                -43 * red - 85 * green + 128 * blue + 128 >> 8,
-                128 * red - 107 * green - 21 * blue + 128 >> 8,
+                ((77 * red + 150 * green + 29 * blue + 128) >> 8) - 128,
+                (-43 * red - 85 * green + 128 * blue + 128) >> 8,
+                (128 * red - 107 * green - 21 * blue + 128) >> 8,
             ];
             for (part, value) in values.into_iter().enumerate() {
                 let (words, end) = &WORDS[part.min(1)];
@@ -409,7 +412,7 @@ impl Eye {
 
     /// Its endpoint has the number behind that of the interface.
     fn endpoint(&self) -> u8 {
-        0x80 | self.interface + 1
+        0x80 | (self.interface + 1)
     }
 
     /// What stands in the configuration about it: the interface that controls it, and the one for the

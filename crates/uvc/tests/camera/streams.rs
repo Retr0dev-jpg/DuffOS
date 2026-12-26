@@ -51,7 +51,13 @@ fn stream(pictures: &[Vec<u8>]) -> Vec<Vec<u8>> {
 
 /// Hands packets over, and returns the pictures that come out.
 fn received<'a>(assembler: &mut Assembler, packets: impl IntoIterator<Item = &'a Vec<u8>>) -> Vec<Vec<u8>> {
-    packets.into_iter().filter_map(|packet| assembler.packet(packet).then(|| assembler.picture().to_vec())).collect()
+    let mut pictures = Vec::new();
+    for packet in packets {
+        if assembler.packet(packet) {
+            pictures.push(assembler.picture().to_vec());
+        }
+    }
+    pictures
 }
 
 fn small() -> (Assembler, Vec<Vec<u8>>) {

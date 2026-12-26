@@ -36,7 +36,7 @@ fn a_photograph_is_packed() {
     // Soft from one side to the other, as walls are, with a little of what every camera adds.
     let wall = picture(640, 480, |x, y| {
         let grain = noise(x, y) & 0x0001_0101;
-        0xFF00_0000 | ((x / 4) << 16 | (y / 4) << 8 | (x + y) / 8) + grain
+        0xFF00_0000 | (((x / 4) << 16 | (y / 4) << 8 | ((x + y) / 8)) + grain)
     });
     let packed = check(&wall);
     assert!(packed < 640 * 480 * 3 / 4, "{packed} bytes");
