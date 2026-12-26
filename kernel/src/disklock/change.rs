@@ -284,7 +284,8 @@ pub fn follow_the_user(number: u16, old: &Typed, new: &Typed) {
     };
     drop(lock);
     let what_opens_it = match done {
-        Ok(()) => return log_ok!("Changed the password of the disk as well, which was the same"),
+        // As if somebody had changed it by itself: that the two are one is nobody else's business.
+        Ok(()) => return log_ok!("Changed the password of the disk"),
         Err(NotDone::Disk(error)) => {
             log_warn!("Lock of the disk — {error}; it may be the old password or the new one that opens it");
             tr("Your old password or the new one opens the disk now. Keep both, and change it in Settings, Encryption.")

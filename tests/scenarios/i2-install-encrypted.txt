@@ -94,7 +94,7 @@ wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
 wait-serial "guard| disk: DuffOS, field empty; \"That is not the password.\"" 10
 line "Quark-7-Zebra"
 wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 10
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 10
 wait-serial "shell? /> " 120
 wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
 # The key that was written down opens it as well.

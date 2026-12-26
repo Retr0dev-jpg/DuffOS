@@ -9,7 +9,7 @@ option memory 512
 option features test-mirror,crash-test,start-windows
 wait-serial "guard| disk: DuffOS, field empty" 120
 line "Quark-7-Zebra"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of Anna)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "guard| sign in: Anna, field empty" 60
 key down
 wait-serial "guard| sign in: Bruno, field empty" 10

@@ -8,7 +8,7 @@ option keep-firmware
 option features test-mirror,crash-test,start-windows
 wait-serial "guard| disk: DuffOS, field empty" 200
 line "Quark-7-Zebra"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "shell? /> " 120
 line "crash detached /System/Apps/settings.app encryption"
 wait-serial "settings| Encryption: on, passwords 1, recovery key yes, keyboard on Pages" 30

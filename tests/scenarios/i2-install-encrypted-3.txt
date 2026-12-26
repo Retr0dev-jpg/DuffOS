@@ -8,7 +8,7 @@ option keep-firmware
 option features test-mirror,crash-test,start-windows
 wait-serial "guard| disk: DuffOS, field empty" 200
 line "marble-stairs"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "shell? /> " 120
 line "crash detached /System/Apps/settings.app users"
 wait-serial "settings| Users: no accounts, keyboard on Pages" 30
@@ -30,7 +30,7 @@ wait-idle
 line "reboot"
 wait-serial "guard| disk: DuffOS, field empty" 200
 line "marble-stairs"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
 wait-serial "shell? /> " 120
 line "crash detached /System/Apps/settings.app users"
@@ -56,7 +56,7 @@ type "Slate-3-Panda"
 key tab
 line "Slate-3-Panda"
 wait-serial "[  OK  ] Changed the password of Anna" 60
-wait-log "[  OK  ] Changed the password of the disk as well, which was the same" 60
+wait-log "[  OK  ] Changed the password of the disk" 60
 wait-idle
 shot i2-install-encrypted-22-both
 key alt-f4
@@ -64,7 +64,7 @@ wait-idle
 line "reboot"
 wait-serial "guard| disk: DuffOS, field empty" 200
 line "Slate-3-Panda"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
 wait-serial "shell? /> " 120
 line "shutdown"

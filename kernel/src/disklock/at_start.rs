@@ -52,13 +52,13 @@ pub fn unlock_root(mut locked: Locked, settings: &StartSettings) -> Result<Devic
     let (opened, key) =
         known.or_else(|| ask(&mut locked, settings)).ok_or("it is encrypted and was not unlocked")?;
     let slot = locked.area.slots().find(|(number, _)| *number == opened.slot).map(|(_, slot)| slot);
-    match slot {
-        Some(Slot { kind: Kind::Password, user, name }) if user != 0 => {
-            log_ok!("Unlocked the disk (AES-256-XTS; password of {})", if name.is_empty() { "the first user" } else { name });
-            *UNLOCKED_BY.lock() = Some((user.into(), key.typed));
-        }
-        _ if key.kind == Kind::RecoveryKey => log_ok!("Unlocked the disk (AES-256-XTS; recovery key)"),
-        _ => log_ok!("Unlocked the disk (AES-256-XTS; password)"),
+    // Whose password it was is not said. Whoever reads the log would know from it that somebody has
+    // one password for both.
+    log_ok!("Unlocked the disk (AES-256-XTS; {})", if key.kind == Kind::RecoveryKey { "recovery key" } else { "password" });
+    if let Some(Slot { kind: Kind::Password, user, .. }) = slot
+        && user != 0
+    {
+        *UNLOCKED_BY.lock() = Some((user.into(), key.typed));
     }
     note_root(&opened.device);
     *LOCK.lock() = Some(locked);

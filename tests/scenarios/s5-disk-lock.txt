@@ -33,7 +33,7 @@ shot s5-disk-lock-2-wait
 wait-serial "guard| disk: DuffOS, field empty; \"La password non è giusta.\"" 60
 line "Perché-7-Quark"
 wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of Anna)" 10
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 10
 wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
 wait-serial "[  OK  ] Loaded users (2 users, 2 administrators)" 20
 wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60

@@ -28,7 +28,7 @@ wait-idle
 shot s5-disk-lock-fault-user
 line "shutdown"
 wait-exit 60
-reject-serial "Changed the password of the disk as well"
+reject-serial "Changed the password of the disk"
 reject-serial "marble"
 reject-serial "[FAILED]"
 reject-serial "kernel panic"

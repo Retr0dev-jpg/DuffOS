@@ -78,7 +78,7 @@ wait-serial "guard| disk: DuffOS, field empty" 120
 wait-idle
 shot i2-install-encrypted-it-08-first-start
 line "Perché-7-Quark"
-wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of the first user)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password)" 60
 wait-serial "shell? /> " 120
 # The page about it, and what it says of a new key.
 line "crash detached /System/Apps/settings.app encryption"
