@@ -20,11 +20,12 @@ use duffos_lang::{Word, locale, shown, tf, tr};
 
 use super::{PULLED_OUT, Volume, by_id};
 use crate::fs;
-use crate::fs::open::{Called, log_findings, report_of_repair};
+use crate::fs::open::{Called, has_users, log_findings, report_of_repair};
 use crate::klog::{log_fail, log_info, log_ok};
 use crate::lang;
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
+use crate::users;
 
 /// How long the task of the check before is waited for. It has nothing left to do by then.
 const TASK_END_MS: u64 = 1_000;
@@ -97,7 +98,7 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
                         }
                         _ => None,
                     };
-                    result.map(|findings| (findings, left))
+                    result.map(|findings| (findings, left, has_users(volume)))
                 });
                 // What could not be read is no damage if the disk was pulled out meanwhile.
                 let result = if volume.disk.is_gone() { Err(PULLED_OUT) } else { result };
@@ -109,8 +110,8 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
         }
     };
     match &result {
-        Some(Ok((findings, left))) => {
-            log_findings(findings, Called { first: &path, inside: &path });
+        Some(Ok((findings, left, has_users))) => {
+            log_findings(findings, Called { first: &path, inside: &path }, *has_users);
             if let Some(left) = left {
                 log_ok!("Wrote a report of the repair ({path}{left})");
             }
@@ -119,7 +120,7 @@ fn look_for_damage(volume: &Arc<Volume>, repair: bool) {
         None => log_info!("{path} was closed before the check of it has begun"),
     }
     *volume.report.lock() = result.map(|result| match result {
-        Ok((findings, left)) => Report { result: Ok(findings), left },
+        Ok((findings, left, _)) => Report { result: Ok(findings), left },
         Err(error) => Report { result: Err(error), left: None },
     });
     volume.is_busy.store(false, Ordering::Release);
@@ -208,7 +209,7 @@ impl Lines {
     /// Adds a line for each path, and one for how many more there are.
     fn add_paths(&mut self, paths: &Paths, line: fn(&str) -> String, more: impl Fn(u32) -> String) {
         for path in &paths.first {
-            let path = if self.hides_users && is_of_a_user(path) { tr("a file of a user") } else { path };
+            let path = if self.hides_users && is_of_a_user(path, users::has_accounts()) { tr("a file of a user") } else { path };
             self.add(&line(path));
         }
         match paths.count - paths.first.len() as u32 {

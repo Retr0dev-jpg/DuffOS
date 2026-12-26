@@ -26,7 +26,7 @@
 //! | System | the rest of `/System`, `/Apps` | read | read; change as administrator |
 //! | Bin | the user's Recycle Bin | read, with a permission | everything |
 //! | Home | the home folder of the user | with a permission | everything |
-//! | Other homes | everybody else's, and their bins; `/Recovered` | nothing | as administrator |
+//! | Other homes | everybody else's, and their bins; `/Recovered`, `/Recovered 2` | nothing | as administrator |
 //! | Open | `/`, `/docs`, `/samples`, `/readme.txt` | read | read; change as administrator |
 //! | Temporary | `/tmp` | everything | everything |
 //! | Volumes | `/Volumes` | with a permission | everything |
@@ -52,7 +52,7 @@ use duffos_lang::t;
 
 use crate::asks::{Asks, Rights, Word};
 use crate::grants::Grant;
-use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, View, below, same};
+use crate::view::{BIN, HOME, HOMES, KEPT, KEPT_BIN, View, below, below_recovered, same};
 
 /// The file the random numbers of the next start are made from.
 pub const RANDOM_SEED: &str = "/System/random seed";
@@ -72,8 +72,6 @@ const REGISTRY: &str = "/System/Registry";
 const OPEN: [&str; 3] = ["/docs", "/samples", "/readme.txt"];
 /// Where everybody may leave something for a while.
 const TEMPORARY: &str = "/tmp";
-/// Where the repair of a volume puts what has lost its folder: things of every user.
-const RECOVERED: &str = "/Recovered";
 /// Where the other volumes are.
 const VOLUMES: &str = "/Volumes";
 /// The program that prints.
@@ -147,9 +145,9 @@ pub fn zone(view: &View, path: &str) -> Zone {
         if is_a_bin { Zone::OtherHomes } else { Zone::Secret }
     } else if is_in(REGISTRY) {
         Zone::Secret
-    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || is_in(RECOVERED)) {
+    } else if view.has_accounts() && (is_in(HOMES) || is_in(HOME) || is_in(BIN) || below_recovered(path).is_some()) {
         // `/Home` and its bin are the folders of the first user, if they could not
-        // be moved to him.
+        // be moved to him. What a repair has found without a folder may be anybody's.
         Zone::OtherHomes
     } else if is_in(SYSTEM) || is_in(APPS) {
         Zone::System
