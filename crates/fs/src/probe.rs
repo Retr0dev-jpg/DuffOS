@@ -138,14 +138,22 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     if copy_of_fat32(device)?.is_some() {
         return Ok(Content::Fat32);
     }
-    // Whoever makes such a volume does not touch the last block. If the first sector cannot be
-    // read, nothing else says that what is in the last one is older.
-    if device.failed.is_some()
-        && sector_at(device, EXFAT_COPY)?.is_some_and(|copy| by_mark(&copy, sectors) == Some(Content::ExFat))
-    {
-        return Ok(Content::ExFat);
-    }
     let mut sector = [0u8; SECTOR_SIZE];
+    // Whoever makes such a volume does not touch what DuffOS has in the last block. If the first
+    // sector cannot be read, nothing else says that this is older.
+    if device.failed.is_some() {
+        if sector_at(device, EXFAT_COPY)?.is_some_and(|copy| by_mark(&copy, sectors) == Some(Content::ExFat)) {
+            return Ok(Content::ExFat);
+        }
+        // The copy of NTFS is in the very last sector. Where that is part of the last block, DuffOS
+        // writes over it along with the block, so whatever is still there came later.
+        if sectors > 0 && sectors.is_multiple_of(LAST_BLOCK_SECTORS) {
+            device.read(sectors - 1, &mut sector)?;
+            if by_mark(&sector, sectors) == Some(Content::Ntfs) {
+                return Ok(Content::Ntfs);
+            }
+        }
+    }
     if let Some(last_block) = last_block(sectors) {
         device.read(last_block, &mut sector)?;
         if sector.starts_with(ENCRYPTED_MARK) {
@@ -193,16 +201,18 @@ impl<D: BlockDevice> BlockDevice for Readable<'_, D> {
             Err(BlockError::DeviceError) => {}
             result => return result,
         }
-        self.failed = Some(BlockError::DeviceError);
         // The disk refuses all of it for one sector that is bad. The marks are not all in the
-        // same one.
+        // same one. It may also be able to all of a sudden: then nothing is missing.
         let each = self.native_sector_bytes() as usize;
         let is_one = buffer.len() <= each;
         for (sector, place) in buffer.chunks_mut(each).zip((lba..).step_by(each / SECTOR_SIZE)) {
             let read = if is_one { Err(BlockError::DeviceError) } else { self.device.read(place, sector) };
             match read {
                 Ok(()) => {}
-                Err(BlockError::DeviceError) => sector.fill(0),
+                Err(error @ BlockError::DeviceError) => {
+                    self.failed = Some(error);
+                    sector.fill(0);
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -584,6 +594,48 @@ mod tests {
         // As long as it can be read, it says itself what is there.
         let old_copy = [(4, &b"DUFFFS01"[..]), (12 * 512 + 3, b"EXFAT   ")];
         assert_eq!(seen(&old_copy), Content::Duff);
+    }
+
+    /// NTFS has its copy in the last sector, which is the end of the last block. Behind that block
+    /// it says nothing: nobody has to have written there since.
+    #[test]
+    fn the_copy_of_ntfs_counts_if_the_first_sector_cannot_be_read() {
+        let (end, ntfs) = (2499 * 4096, &b"NTFS    "[..]);
+        for (offset, older, content) in [(4, &b"DUFFFS01"[..], Content::Duff), (0, b"DUFFLOCK\x01", Content::Encrypted)] {
+            let marks = [(end + offset, older), (end + 7 * 512 + 3, ntfs)];
+            for unreadable in [&[0][..], &[0, 1, 2, 3, 4, 5, 6, 7]] {
+                assert_eq!(seen_on_a_worn(&marks, unreadable), Ok(Content::Ntfs));
+            }
+            let marks = [(end + offset, older), (end + 8 * 512 + 3, ntfs)];
+            let mut disk = Worn { disk: with(SECTORS + 1, &marks), unreadable: vec![0] };
+            assert_eq!(look(&mut disk), Ok(content));
+        }
+    }
+
+    /// A disk that refuses the first request and then does what it is told.
+    #[test]
+    fn a_disk_that_reads_in_the_end_hides_nothing() {
+        struct Slow(MemoryDisk, bool);
+        impl BlockDevice for Slow {
+            fn sector_count(&self) -> u64 {
+                self.0.sector_count()
+            }
+
+            fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+                if core::mem::replace(&mut self.1, false) { Err(BlockError::DeviceError) } else { self.0.read(lba, buffer) }
+            }
+
+            fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+                self.0.write(lba, data)
+            }
+
+            fn flush(&mut self) -> Result<(), BlockError> {
+                self.0.flush()
+            }
+        }
+        assert_eq!(look(&mut Slow(with(SECTORS, &[]), true)), Ok(Content::Empty));
+        assert_eq!(look(&mut Slow(with(SECTORS, &[(5000, &[1])]), true)), Ok(Content::Unknown));
+        assert_eq!(look(&mut Slow(with(SECTORS, &[(3, b"NTFS    ")]), true)), Ok(Content::Ntfs));
     }
 
     #[test]

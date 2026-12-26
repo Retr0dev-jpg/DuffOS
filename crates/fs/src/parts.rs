@@ -122,12 +122,17 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     Ok(if parts.is_empty() { whole } else { parts })
 }
 
-/// Whether the backup copy of a table is only what was there before. A disk that cannot read how
-/// it begins says nothing against the copy, which is whole.
+/// Whether the backup copy of a table is only what was there before. That a disk cannot read how
+/// it begins says nothing against the copy, which is whole. A volume that is known all the same,
+/// by its own copy, does.
 fn is_left_over<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
     match begins_with_something_else(device) {
+        Err(BlockError::DeviceError) => {}
+        result => return result,
+    }
+    match probe::look(device) {
         Err(BlockError::DeviceError) => Ok(false),
-        result => result,
+        result => Ok(!matches!(result?, Content::Unknown | Content::Empty)),
     }
 }
 
@@ -359,6 +364,17 @@ mod tests {
             assert_eq!(found, [(2048, Content::Fat32, "STICK".into(), false)], "{unreadable}");
         }
         assert_eq!(seen_on_a_worn(&disk, &[0]), [(0, Content::Unknown, "".into(), true)]);
+        // Whoever has made one volume of all of the disk has left the backup copy of the table
+        // that was there before.
+        let mut disk = MemoryDisk::new(SECTORS);
+        put_table(&mut disk, &[(Guid::DUFFOS_DATA, 2048, DUFF_SECTORS)]);
+        make_duff(&mut disk, 2048, DUFF_SECTORS, "Work of Anna");
+        let whole = SECTORS - 2048;
+        make_fat32(&mut disk, 0, whole, "STICK");
+        for unreadable in [&[][..], &[0]] {
+            let found = seen_on_a_worn(&disk, unreadable);
+            assert_eq!(found, [(0, Content::Fat32, if unreadable.is_empty() { "STICK" } else { "" }.into(), false)], "{unreadable:?}");
+        }
     }
 
     #[test]
