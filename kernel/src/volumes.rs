@@ -368,7 +368,13 @@ pub fn disk_came(disk: &DiskRef) {
             return;
         }
         match opened {
-            Ok(()) => volume.tell_that_it_came(),
+            Ok(()) => {
+                volume.tell_that_it_came();
+                // Whoever closes it takes that back, but only what was told by then.
+                if !volume.is_open() {
+                    desktop::withdraw_about(&volume.path());
+                }
+            }
             Err(FsError::Locked) => volume.tell_that_it_is_locked(),
             Err(error) => volume.tell_that_it_stays_closed(&error),
         }
@@ -459,6 +465,7 @@ fn disk_went(disk: &DiskRef) {
         (volumes, is_any_open)
     };
     fs::note_change();
+    volumes.iter().for_each(|volume| desktop::withdraw_about(&volume.path()));
     // Nobody has to say the password of something that is gone.
     guard::ask_whether_it_is_over();
     // Without the task there was no room for one more of them. Whoever uses a volume last

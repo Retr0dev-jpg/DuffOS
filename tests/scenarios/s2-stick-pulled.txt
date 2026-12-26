@@ -33,6 +33,7 @@ sleep 3000
 usb-unplug target
 wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 5
 wait-aside "disk error (device is no longer connected)" 5
+wait-aside "desktop| notice {n}: taken back" 10
 wait-log "[ WARN ] Volume STICK went with disk 1 while it was being changed; it will be checked when it comes back" 10
 wait-log "desktop| notice: STICK was taken out while it was being changed. What was saved on it last may be missing. It is checked when it is connected again." 10
 wait-log "[ INFO ] Volume Data went with disk 1; everything on it was written" 10

@@ -257,6 +257,10 @@ impl Volume {
             }
         }
         *mounted = None;
+        // While it is held nobody else has its name, and nobody tells of another one there.
+        if !is_the_end {
+            desktop::withdraw_about(&self.path());
+        }
         self.leave();
         Ok(())
     }
