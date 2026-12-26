@@ -59,15 +59,18 @@ backups are as they were, and the next one goes on from there. For a disk
 that only DuffOS has to read, the format DuffFS is the better choice (see
 disks.txt): FAT32 can lose the end of a folder in a power cut.
 
-Nothing in a backup is encrypted. Whoever has the disk can read it with any
+A backup itself is not encrypted. Whoever has the disk can read it with any
 computer: the files are in "DuffOS Backup", in pieces that are packed with
 gzip, and the lists in "snapshots" say which piece belongs to which file.
+On a disk that is encrypted (see disks.txt) nobody reads them without its
+password. While that disk is locked F5 asks for the password, and so does
+choosing it anew; a backup that is due is made as soon as it is open.
 
 With accounts
 
   Everybody backs up and restores his own files. Nobody gets at the backups
-  of somebody else through DuffOS, but on a stick anybody can read them on
-  another computer.
+  of somebody else through DuffOS, but on a stick that is not encrypted
+  anybody can read them on another computer.
   "The files of all users", behind "Whose", is for an administrator: all
   home folders and the settings of the computer. Such a backup is made when
   it is started, and not by itself.
