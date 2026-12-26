@@ -5,6 +5,8 @@
 //! and no clock. This is the task that gives it both. It takes what an adapter says out of its mailbox
 //! ([`Adapter`]), carries out what the crate wants, and hands on what comes of it:
 //!
+//! * reports of keyboards and mice go to the driver for those on USB ([`paired`]), which
+//!   makes the same of them as of its own,
 //! * the keys of paired devices go into the registry, below [`BONDS`],
 //! * how it stands is kept for the page in Settings ([`info`], [`list`]), which says what the user wants
 //!   ([`ask`]).
@@ -43,6 +45,7 @@ use duffos_registry::network::COMPUTER_NAME;
 use zeroize::Zeroize;
 
 use crate::drivers::usb::bluetooth::{Adapter, Said};
+use crate::drivers::usb::hid::paired;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{Mutex, Signal};
 use crate::task::{self, Level, TaskId};
@@ -121,6 +124,17 @@ pub fn look_again() {
 /// Called after every change to the settings.
 pub fn settings_changed() {
     SIGNAL.raise();
+}
+
+/// Whether a device that was paired may still come: there is an adapter, and the registry has the key of one.
+pub fn may_bring_a_keyboard() -> bool {
+    if TASK.lock().is_none() || !settings::get().bluetooth {
+        return false;
+    }
+    let mut kept = registry::list(BONDS).unwrap_or_default();
+    // The registry hands out copies. Nothing of a key is left in memory that is given back.
+    kept.iter_mut().for_each(|entry| entry.value.wipe());
+    !kept.is_empty()
 }
 
 /// Part of a shutdown, as long as the registry can be written to: the devices are told, and the
@@ -574,14 +588,20 @@ impl Used {
                 }
                 log_info!("Bluetooth {} was not paired: {why}", self.named(address));
             }
-            News::Connected { address, .. } => {
+            News::Connected { address, roles, .. } => {
                 self.called.take_if(|called| *called == address);
                 self.whys.remove(&address);
                 log_ok!("Connected Bluetooth {}", self.named(address));
+                let lights = paired::add(number_of(address), roles);
+                self.send(address, lights);
             }
-            // Nothing is made of it yet.
-            News::Report { mut bytes, .. } => bytes.zeroize(),
+            News::Report { address, mut bytes } => {
+                let lights = paired::report(number_of(address), &bytes);
+                bytes.zeroize();
+                self.send(address, lights);
+            }
             News::Lost { address, why } => {
+                paired::remove(number_of(address));
                 // Whoever ends it wanted that, or his battery to last: it is no trouble to tell of.
                 if !matches!(why, Why::ByUser | Why::Ended) {
                     self.whys.insert(address, why_number(why));
@@ -613,6 +633,13 @@ impl Used {
     fn ask_about(&mut self, address: Address, step: u8, number: u32) {
         self.pairing = Some(address);
         (self.step, self.why, self.number) = (step, abi::WHY_NOTHING, number);
+    }
+
+    /// Sends a keyboard the state of its lights, if there is something to be sent.
+    fn send(&mut self, address: Address, report: Option<Vec<u8>>) {
+        if let Some(report) = report {
+            self.order(Order::Send { address, report });
+        }
     }
 
     /// Where the key of a device is in the registry.
@@ -680,6 +707,7 @@ impl Used {
 
     /// Keeps nothing about a device any more.
     fn throw_away(&mut self, address: Address) {
+        paired::remove(number_of(address));
         self.called.take_if(|called| *called == address);
         self.whys.remove(&address);
         if let Some(key) = self.key_of(address)
@@ -712,10 +740,13 @@ impl Used {
         self.let_go("Bluetooth is off")
     }
 
-    /// Uses the adapter no more.
+    /// Uses the adapter no more, and lets go of what is held down on the devices behind it.
     fn let_go(self, why: &str) -> Adapter {
         for bond in self.host.bonds().filter(|bond| self.host.is_connected(bond.address)) {
             log_info!("Bluetooth {} is not connected any more: {why}", self.named(bond.address));
+        }
+        for bond in self.host.bonds() {
+            paired::remove(number_of(bond.address));
         }
         self.adapter
     }

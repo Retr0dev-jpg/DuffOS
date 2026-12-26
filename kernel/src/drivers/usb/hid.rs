@@ -20,6 +20,10 @@
 //!
 //! A USB keyboard does not repeat a key that is held down; the driver does
 //! that. Each keyboard keeps its own lock keys, as each has its own lights.
+//!
+//! What is connected by Bluetooth sends the same reports, and is looked after in [`paired`].
+
+pub mod paired;
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -215,6 +219,14 @@ impl KeyboardState {
         });
     }
 
+    /// Presses the key again that is held down, if it is time for that.
+    fn repeat(&mut self, now: u64) {
+        if let Some(usage) = self.typematic.due(now) {
+            self.layout.key_by_usage(usage, true).map(Event::Key).for_each(input::push);
+            input::push_special(&mut self.layout);
+        }
+    }
+
     /// The lights the keyboard has to be told to show, if they have changed.
     fn lights_to_show(&self) -> Option<u8> {
         let wanted = self.layout.leds();
@@ -246,6 +258,13 @@ impl MediaKeys {
                 Some(_) => self.typematic.change(Self::HELD, time::uptime_ms()),
                 None => self.typematic.stop(),
             }
+        }
+    }
+
+    /// The same for the key that is held down.
+    fn repeat(&mut self, now: u64) {
+        if self.typematic.due(now).is_some() {
+            self.held.map(Event::Control).into_iter().for_each(input::push);
         }
     }
 }
@@ -355,18 +374,14 @@ fn on_report(id: DeviceId, endpoint: u8, report: &[u8]) -> bool {
 pub fn repeat_keys() {
     let now = time::uptime_ms();
     for device in DEVICES.lock().iter_mut() {
-        if let Some(keyboard) = device.keyboard.as_mut()
-            && let Some(usage) = keyboard.typematic.due(now)
-        {
-            keyboard.layout.key_by_usage(usage, true).map(Event::Key).for_each(input::push);
-            input::push_special(&mut keyboard.layout);
+        if let Some(keyboard) = device.keyboard.as_mut() {
+            keyboard.repeat(now);
         }
-        if let Some(keys) = device.media_keys.as_mut()
-            && keys.typematic.due(now).is_some()
-        {
-            keys.held.map(Event::Control).into_iter().for_each(input::push);
+        if let Some(keys) = device.media_keys.as_mut() {
+            keys.repeat(now);
         }
     }
+    paired::repeat_keys();
 }
 
 /// How many keyboards are in use, and how many devices that move the pointer.

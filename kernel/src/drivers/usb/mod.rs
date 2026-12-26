@@ -26,7 +26,7 @@
 mod audio;
 pub mod bluetooth;
 mod class;
-mod hid;
+pub mod hid;
 mod hub;
 pub mod programs;
 mod storage;

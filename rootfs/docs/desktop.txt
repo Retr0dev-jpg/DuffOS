@@ -388,6 +388,8 @@ Settings
                           every one: see "What a program may do" in
                           programs.txt
   Users                   who uses the computer: see "Users" below
+  Bluetooth               keyboards and mice without a cable: see
+                          "Bluetooth" below
 
   What is set here is kept in the registry, under "system/"; the command
   "reg" of the Command Prompt shows and changes the same values (see
@@ -447,6 +449,45 @@ Users
   A password keeps others out of the running system. It does not keep
   anybody out of the disk, who starts the computer from another medium
   or takes the disk out.
+
+Bluetooth
+
+  Keyboards and mice without a cable work on a computer with an adapter
+  for Bluetooth. Settings, page "Bluetooth", looks for a minute for what
+  is near. A device that is new has to be told to show itself: most have
+  a button for it, which is held down until a light blinks.
+
+  Pair                    makes a device known to this computer. For a
+                          keyboard a number is shown, which is to be
+                          typed on it, with Enter at the end; one with a
+                          display shows a number itself, and it has to be
+                          the same. A mouse asks nothing
+  Connect, Disconnect     a device that is paired comes back by itself
+                          when it is used, so this is seldom needed
+  Remove                  this computer does not know it any more
+  Look again              looks for another minute
+  The switch at the top   off, nothing is connected and nobody can find
+                          the computer
+
+  Some keyboards can neither show a number nor take one. Then nobody can
+  tell whether it is yours or that of somebody nearby who pretends to be
+  it, and Settings asks whether you want it all the same.
+
+  A paired keyboard belongs to the computer and not to one user: it also
+  works for the password, before anybody has signed in and while the
+  screen is locked. Where there are users, an administrator has to allow
+  it when a device is paired or removed, and when Bluetooth is switched
+  on or off. It does not work before DuffOS runs, in the settings of the
+  computer itself or for the password of an encrypted disk, and not in
+  safe mode: keep a keyboard with a cable for that.
+
+  A device is paired with one adapter. With another one it has to be
+  paired again.
+
+  Not every adapter works: many need a file of their maker, which DuffOS
+  does not have, and the page says so. Devices that only speak Bluetooth
+  Low Energy are shown and cannot be paired yet. Headphones, telephones
+  and everything else that is no keyboard and no mouse cannot be used.
 
 Task Manager
 

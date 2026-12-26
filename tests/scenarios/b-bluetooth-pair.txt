@@ -1,0 +1,137 @@
+# A keyboard and a mouse by Bluetooth: they are found, paired in Settings, and used like any other.
+# The keyboard is asked for a number that only somebody who has it in his hands can type; the first
+# time it is the wrong one. What is typed on it comes with Shift, with keys that are held and with the
+# keys for the volume, and it shows the lights. Then the mouse, which has nothing to be asked for. One
+# is disconnected, connected again and removed, and what it was paired with is gone with it.
+#
+# The adapter and the two devices are played by the runner (xtask/src/usblab/bluetooth.rs).
+option features test-mirror,start-windows,crash-test
+option usb-lab bluetooth
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+expect-serial "[  OK  ] Detected USB device on port 5: Lab Bluetooth [1209:0030], full-speed, "
+wait-log "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)" 20
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+wait-serial "settings| Bluetooth: on yes, adapter On, " 20
+wait-serial "devices Lab Keyboard (Keyboard, Nearby) | Lab Mouse (Mouse, Nearby), marked Lab Keyboard, looking yes, keyboard on Pages; " 30
+wait-idle
+shot b-bluetooth-pair-01-found
+
+# The wrong number: it says so, and nothing is paired.
+key tab
+wait-serial "keyboard on Switch; " 10
+key tab
+wait-serial "keyboard on Devices; Lab Keyboard is near. Once it is paired, this computer can be used with it." 10
+key ret
+wait-serial "settings| pairing Lab Keyboard" 20
+wait-serial "dialog| Pair a device: Type " 20
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 10
+sleep 700
+shot b-bluetooth-pair-02-number
+usb-lab type-the-number 000000
+wait-usb "bluetooth: another number was typed on Lab Keyboard\n" 10
+wait-serial "[ INFO ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) was not paired: the number was not the right one, or it refuses" 20
+wait-serial "settings| not paired: WrongCode" 10
+wait-serial "dialog| Pair a device: Lab Keyboard was not paired: the number was not the right one, or it does not want to be paired. [OK]" 10
+wait-idle
+shot b-bluetooth-pair-03-wrong
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# The right one.
+key ret
+wait-serial " on Lab Keyboard, and then Enter. [Cancel]" 30
+usb-lab type-the-number
+wait-serial "[  OK  ] Paired Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "settings| paired Lab Keyboard" 10
+wait-log "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+wait-serial "devices Lab Keyboard (Keyboard, Connected) | Lab Mouse (Mouse, Nearby), marked Lab Keyboard, " 20
+wait-idle
+shot b-bluetooth-pair-04-paired
+
+# It works in Settings, where the keyboard is on the list.
+usb-lab key down
+wait-serial "marked Lab Mouse, " 10
+usb-lab key ret
+wait-serial "settings| pairing Lab Mouse" 20
+wait-serial "[  OK  ] Paired Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 20
+wait-log "[  OK  ] Connected Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 20
+wait-serial "devices Lab Keyboard (Keyboard, Connected) | Lab Mouse (Mouse, Connected), marked Lab Mouse, " 20
+wait-idle
+shot b-bluetooth-pair-05-both
+
+# Shift, a key that is held, and the lights.
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+wait-idle
+usb-lab type "echo Typed on it: \"8 & 9\"\n"
+wait-serial "shell! echo Typed on it: \"8 & 9\"\nshell| Typed on it: 8 & 9\nshell? /> " 20
+usb-lab type "echo "
+usb-lab key z down
+sleep 1500
+usb-lab key z up
+usb-lab key ret
+wait-serial "shell! echo zzz" 20
+wait-serial "shell? /> " 20
+usb-lab key caps_lock
+wait-usb "bluetooth: lights of Lab Keyboard: Num Lock, Caps Lock\n" 10
+usb-lab type "ECHO Upper"
+usb-lab key caps_lock
+wait-usb "bluetooth: lights of Lab Keyboard: Num Lock\n" 10
+usb-lab key ret
+wait-serial "shell! echo uPPER\nshell| uPPER\nshell? /> " 20
+usb-lab key volumeup
+wait-serial "desktop| key for the computer: VolumeUp" 10
+
+# The mouse: it moves the pointer, turns pages and clicks.
+usb-lab take mouse
+usb-lab move -30,-20
+usb-lab wheel 1
+wait-idle
+shot b-bluetooth-pair-06-pointer
+key alt-tab
+wait-serial "desktop| focus {n} Settings" 10
+
+# Disconnected, connected again, removed.
+key tab
+wait-serial "keyboard on Main; " 10
+key ret
+wait-serial "[ INFO ] Bluetooth mouse Lab Mouse (34:88:5D:00:00:02) is not connected any more: the user did not want it" 20
+wait-serial "Lab Mouse (Mouse, Away(None)), marked Lab Mouse, looking no, keyboard on Main; Lab Mouse is paired. It comes back by itself when it is used." 10
+wait-idle
+shot b-bluetooth-pair-07-disconnected
+key ret
+wait-serial "[  OK  ] Connected Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 20
+wait-serial "Lab Mouse (Mouse, Connected)" 10
+key tab
+wait-serial "keyboard on Remove; " 10
+key ret
+wait-serial "dialog| Remove a device: Remove Lab Mouse? This computer does not know it any more then, and it has to be paired again to be used here. [Remove | Cancel]" 10
+wait-idle
+shot b-bluetooth-pair-08-remove
+key ret
+wait-serial "[  OK  ] Removed Bluetooth mouse Lab Mouse (34:88:5D:00:00:02)" 20
+wait-serial "Lab Mouse (Mouse, Nearby), marked Lab Mouse, looking no, keyboard on Devices; Lab Mouse was removed." 10
+wait-idle
+shot b-bluetooth-pair-09-removed
+key home
+wait-serial "marked Lab Keyboard, " 10
+key delete
+wait-serial "dialog| Remove a device: Remove Lab Keyboard?" 10
+key ret
+wait-serial "[  OK  ] Removed Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20
+sleep 1000
+
+# Every key that the lab makes is "Do not tell anyo". Nobody has it any more: not the registry, which
+# had it in hexadecimal, and not the kernel.
+reject-memory "446f206e6f742074656c6c20616e796f"
+reject-memory "Do not tell anyo"
+reject-serial "446f206e"
+reject-serial "Do not tell"
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

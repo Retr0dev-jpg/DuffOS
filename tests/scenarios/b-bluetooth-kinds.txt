@@ -1,0 +1,175 @@
+# Devices by Bluetooth that are no ordinary keyboard: one that shows a number, which is compared; one
+# from before Bluetooth 2.1, for which the number is typed as well; one that can do neither, so that
+# nobody knows whose it is; headphones, a mouse that only speaks Low Energy, a keyboard that calls
+# itself a mouse, one that does not want to, one that says rubbish and one that falls silent.
+option features test-mirror,crash-test,start-windows
+option usb-lab bluetooth
+wait-serial "shell? /> " 120
+line "crash detached /System/Apps/settings.app bluetooth"
+wait-aside "shell? /> " 20
+usb-lab away mouse
+usb-lab away keyboard
+usb-lab near console
+wait-serial "marked Lab Console, looking yes, keyboard on Pages; " 40
+key tab
+key tab
+wait-serial "keyboard on Devices; " 10
+
+# It shows a number too, and somebody says that it is another one than he sees here. Enter alone means
+# that, for whoever has just pressed it has not looked yet.
+key ret
+wait-serial "dialog| Pair a device: Does Lab Console show the number " 30
+wait-serial "? [Yes | No]" 5
+usb-lab take console
+usb-lab show-the-number
+wait-usb "bluetooth: Lab Console shows " 5
+sleep 700
+shot b-bluetooth-kinds-01-compare
+key ret
+wait-serial "dialog| answer: No" 10
+wait-serial "[ INFO ] Bluetooth keyboard Lab Console (34:88:5D:00:00:03) was not paired: the user did not want it" 20
+wait-serial "Lab Console was not paired." 10
+# Now it is the same.
+key ret
+wait-serial "dialog| Pair a device: Does Lab Console show the number " 30
+wait-serial "? [Yes | No]" 5
+key left
+key ret
+wait-serial "[  OK  ] Paired Bluetooth keyboard Lab Console (34:88:5D:00:00:03)" 20
+wait-serial "Lab Console (Keyboard, Connected)" 20
+wait-serial "Lab Console was paired." 10
+
+# From before Bluetooth 2.1. The page looks no longer by itself once something was paired.
+usb-lab near old-keyboard
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "looking yes, keyboard on Devices; " 10
+wait-serial " | Old Keyboard (Keyboard, Nearby), marked Lab Console, " 40
+key down
+wait-serial "marked Old Keyboard, " 10
+key ret
+wait-serial "dialog| Pair a device: Type " 30
+wait-serial " on Old Keyboard, and then Enter. [Cancel]" 5
+usb-lab take old-keyboard
+usb-lab type-the-number
+wait-serial "[  OK  ] Paired Bluetooth keyboard Old Keyboard (34:88:5D:00:00:04)" 20
+wait-serial "Old Keyboard (Keyboard, Connected)" 20
+wait-serial "Old Keyboard was paired." 10
+
+# Nobody can say whose this one is, so Enter alone does not pair it.
+usb-lab away console
+usb-lab away old-keyboard
+usb-lab near plain-keyboard
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "looking yes, keyboard on Devices; " 10
+wait-serial " | Plain Keyboard (Keyboard, Nearby), marked Old Keyboard, " 60
+key end
+wait-serial "marked Plain Keyboard, " 10
+key ret
+wait-serial "dialog| Pair a device: Plain Keyboard can neither show a number nor take one. So nobody can tell" 30
+sleep 700
+shot b-bluetooth-kinds-02-unproven
+key ret
+wait-serial "dialog| answer: Cancel" 10
+wait-serial "Plain Keyboard was not paired." 10
+key ret
+wait-serial "dialog| Pair a device: Plain Keyboard can neither show a number nor take one. So nobody can tell" 30
+key left
+key ret
+wait-serial "dialog| answer: Pair" 10
+wait-serial "[  OK  ] Paired Bluetooth keyboard Plain Keyboard (34:88:5D:00:00:07)" 20
+wait-serial "Plain Keyboard (Keyboard, Connected)" 20
+wait-serial "Plain Keyboard was paired." 10
+
+# A mouse with keys: it is asked about like a keyboard, once it has said what it sends.
+usb-lab away plain-keyboard
+usb-lab near disguised
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "looking yes, keyboard on Devices; " 10
+wait-serial " | Nice Mouse (Mouse, Nearby), marked Plain Keyboard, " 60
+key end
+wait-serial "marked Nice Mouse, " 10
+key ret
+wait-serial "dialog| Pair a device: Nice Mouse can neither show a number nor take one. So nobody can tell" 30
+key ret
+wait-serial "Nice Mouse was not paired." 20
+
+# Those that are of no use here.
+usb-lab away disguised
+usb-lab near headphones
+usb-lab near small-mouse
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "looking yes, keyboard on Devices; " 10
+wait-serial "Lab Headphones (Other, Nearby)" 60
+wait-serial "Small Mouse (Mouse, LowEnergy)" 60
+key end
+wait-serial "marked Small Mouse, " 10
+wait-serial "Small Mouse only speaks Bluetooth Low Energy, which DuffOS does not know yet." 5
+wait-idle
+shot b-bluetooth-kinds-03-low-energy
+key ret
+key up
+wait-serial "marked Lab Headphones, " 10
+wait-serial "Lab Headphones does not say that it is a keyboard or a mouse. DuffOS can use nothing else by Bluetooth." 5
+key ret
+wait-serial "settings| not paired: NoInputDevice" 40
+wait-serial "dialog| Pair a device: Lab Headphones was not paired: it is neither a keyboard nor a mouse" 10
+wait-idle
+shot b-bluetooth-kinds-04-headphones
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# Those that do not behave, one after the other. The keyboard is there again.
+usb-lab away headphones
+usb-lab away small-mouse
+usb-lab refuses keyboard
+usb-lab near keyboard
+key shift-tab
+key shift-tab
+key shift-tab
+wait-serial "keyboard on Look; " 10
+key ret
+wait-serial "looking yes, keyboard on Devices; " 10
+wait-serial " | Plain Keyboard (Keyboard, Away(Some(Lost))) | Lab Keyboard (Keyboard, Nearby), marked " 60
+key home
+wait-serial "marked Lab Console, " 10
+key end
+wait-serial "marked Lab Keyboard, " 10
+key ret
+wait-serial "settings| not paired: Declined" 60
+wait-serial "it does not want to be paired. Most devices have a button that is to be held down first. [OK]" 10
+wait-idle
+shot b-bluetooth-kinds-05-declined
+key ret
+wait-serial "dialog| answer: OK" 10
+
+# One that was there a moment ago and is not any more.
+usb-lab good keyboard
+usb-lab away keyboard
+key ret
+wait-serial "settings| not paired: NoAnswer" 60
+wait-serial "Lab Keyboard was not paired: it does not answer. See that it is switched on and near. [OK]" 10
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-serial "[  OK  ] Stopped Bluetooth (no device was connected)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

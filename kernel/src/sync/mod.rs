@@ -76,7 +76,8 @@
 //!   (`bluetooth-task`, `bluetooth-adapters`).
 //! * Among the spin locks: a driver, what it keeps about keyboards and mice, the
 //!   queue it hands their input to, the scheduler (`usb`, `usb-input`,
-//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well). What an adapter for Bluetooth says is put away
+//!   `input-queue`, `scheduler`; `ps2` hands to the queue as well, and so does what is
+//!   connected by Bluetooth, `paired-input`). What an adapter for Bluetooth says is put away
 //!   (`bluetooth-mail`) with `usb` held. The threads of
 //!   a program (`program-threads`) before the scheduler, too: as long as nobody
 //!   changes them, the level of each is given to the right task. Its windows
@@ -155,7 +156,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 30] = [
+const RULES: [&[&str]; 31] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -184,6 +185,7 @@ const RULES: [&[&str]; 30] = [
     &["usb-setup", "usb-control"],
     &["usb", "usb-input", "input-queue", "scheduler"],
     &["usb", "bluetooth-mail"],
+    &["paired-input", "input-queue"],
     &["ps2", "input-queue"],
     &["program-threads", "program-windows", "scheduler"],
     &["interrupts", "io-apic"],

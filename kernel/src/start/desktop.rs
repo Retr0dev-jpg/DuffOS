@@ -18,7 +18,7 @@ use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
-use crate::{acpi, crash, first_start, fs, input, next_start, settings, users, versions};
+use crate::{acpi, bluetooth, crash, first_start, fs, input, next_start, settings, users, versions};
 
 /// Starts the keyboard and mouse drivers and the input subsystem that
 /// collects what they report.
@@ -97,7 +97,9 @@ pub fn start_input() {
         if mouse_runs { "yes" } else { "no" },
         input::CAPACITY
     );
-    if !keyboard_runs {
+    if !keyboard_runs && bluetooth::may_bring_a_keyboard() {
+        log_info!("There is no keyboard yet; one that was paired by Bluetooth may come");
+    } else if !keyboard_runs {
         log_warn!("Input — there is no keyboard; the command prompt cannot be typed into");
     }
 }
