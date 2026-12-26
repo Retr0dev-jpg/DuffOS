@@ -1,0 +1,60 @@
+# A reader with two slots. Each card is a disk of its own: what becomes of the one does not
+# touch the other, neither when it comes nor when it is changed while both are written to. When
+# the reader is pulled out both are gone, and back with it.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:FIRST card
+option target-disk 48 duff:SECOND card
+option target-disk 48 fat32:THIRD card
+option usb-lab card-reader target empty
+wait-serial "[  OK  ] Detected USB disk on port {n:port}, unit 1, as disk 1 (Lab Card Reader 1, 48.0 MiB, 98304 sectors)" 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o FIRST"
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 30
+wait-serial "shell? /> " 20
+usb-lab card target2 in 2
+wait-serial "[  OK  ] Detected USB disk on port {n:port}, unit 2, as disk 2 (Lab Card Reader 2, 48.0 MiB, 98304 sectors)" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk 2, partition 1; " 20
+
+usb-lab card target3 in 2 after 3 writes
+line "clear; cp -r /samples /Volumes/FIRST; cp -r /samples /Volumes/SECOND; sync /Volumes/SECOND; echo; echo all over"
+wait-usb "slot 2: target3 instead of target2" 60
+wait-aside "[ WARN ] Disk 2 — its medium was changed; what was not written to it yet is lost" 10
+wait-aside "disk error (device is no longer connected)" 10
+wait-log "[ WARN ] Volume SECOND went with disk 2 while it was being changed; it will be checked when it comes back" 10
+wait-aside "shell| all over\nshell? /> " 60
+wait-serial "[  OK  ] Opened FAT32 volume \"THIRD\" as /Volumes/THIRD (disk {n}, partition 1; " 20
+line "clear; echo kept > /Volumes/FIRST/kept.txt; sync /Volumes/FIRST; cat /Volumes/THIRD/hello.txt"
+wait-serial "shell| Hello from THIRD." 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s1-card-slots
+
+usb-lab unplug
+wait-aside "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 20
+wait-aside "[ INFO ] Volume THIRD went with disk " 10
+wait-aside " Volume FIRST went with disk 1" 10
+line "clear; ls /Volumes; disks"
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "    /\nshell? /> " 20
+usb-lab plug target target2
+wait-aside "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk " 60
+wait-aside "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk " 60
+line "clear; cat /Volumes/FIRST/kept.txt; check SECOND"
+wait-serial "shell| kept" 20
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped storage driver (3 disks)" 20
+wait-exit 60
+reject-serial "Disk 1 — its medium"
+reject-serial "[FAILED]"
+reject-serial "it is damaged"
+reject-serial "kernel panic"
+reject-usb "the first write to target3"
+host-on target
+host-file "/kept.txt" "kept"
+host-on target3
+host-same

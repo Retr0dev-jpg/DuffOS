@@ -1,0 +1,55 @@
+# A reader that does not know the question whether its cards are write-protected, with a card
+# in each of its two slots. The volumes are opened like any other, and the first write to each
+# is refused. What was to be saved is lost with that, and whoever wanted it hears why. From
+# then on the volume can only be read, the user is told so, and it can be ejected.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 fat32:FIRST card
+option target-disk 48 duff:SECOND card
+option usb-lab card-reader target target2 locked-silently
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "disks -o FIRST; disks -o SECOND"
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 30
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk 2, partition 1; " 30
+wait-serial "shell? /> " 20
+reject-serial "is write-protected"
+
+line "clear; echo new > /Volumes/FIRST/new.txt; cat /Volumes/FIRST/hello.txt; echo more > /Volumes/FIRST/new.txt"
+wait-usb "slot 1: a write to target is refused" 20
+wait-serial "[ INFO ] /Volumes/FIRST — its disk is write-protected: " 20
+wait-serial "[  OK  ] Opened FAT32 volume \"FIRST\" as /Volumes/FIRST (disk 1, partition 1; " 20
+wait-serial "shell| echo: /Volumes/FIRST/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "shell| Hello from FIRST." 20
+wait-serial "shell| echo: /Volumes/FIRST/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-log "desktop| notice: FIRST is write-protected. Your files can be read, but nothing can be saved on it." 10
+wait-serial "shell? /> " 20
+line "clear; echo new > /Volumes/SECOND/new.txt; ls /Volumes/SECOND; cat /Volumes/SECOND/hello.txt; disks"
+wait-usb "slot 2: a write to target2 is refused" 20
+wait-serial "[  OK  ] Opened DuffFS volume \"SECOND\" as /Volumes/SECOND (disk 2, partition 1; " 20
+wait-serial "shell| echo: /Volumes/SECOND/new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "shell| Hello from SECOND." 20
+wait-serial "/Volumes/FIRST (write-protected)" 20
+wait-serial "/Volumes/SECOND (write-protected)" 5
+wait-log "desktop| notice: SECOND is write-protected. Your files can be read, but nothing can be saved on it." 10
+wait-serial "shell? /> " 20
+wait-idle
+shot s1-card-locked-silently
+
+line "clear; eject FIRST SECOND"
+wait-serial "[  OK  ] Closed /Volumes/FIRST (nothing was changed on it)" 20
+wait-serial "shell| FIRST can be taken out now." 20
+wait-serial "[  OK  ] Closed /Volumes/SECOND (nothing was changed on it)" 20
+wait-serial "shell| SECOND can be taken out now." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "it is damaged"
+reject-serial "kernel panic"
+reject-usb "the first write to"
+host-on target
+host-same
+host-on target2
+host-same

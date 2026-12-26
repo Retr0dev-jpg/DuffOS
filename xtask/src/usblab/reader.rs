@@ -211,7 +211,7 @@ impl Reader {
             (Some(new), Some(old)) => format!("slot {}: {} instead of {}", index + 1, new.name, old.name),
             (Some(new), None) => format!("slot {}: {}", index + 1, new.name),
             (None, Some(old)) => format!("slot {}: {} was taken out", index + 1, old.name),
-            (None, None) => return Err(format!("no card is in slot {}", index + 1).into()),
+            (None, None) => format!("slot {}: nothing was in it", index + 1),
         });
         *slot = Slot { is_new: new.is_some(), card: new, ..Slot::default() };
         Ok(())
@@ -584,8 +584,9 @@ mod tests {
         assert_eq!(ask(&mut reader, 0, &[0x28, 0, 0, 0, 0, 7, 0, 0, 2, 0], 2 * SECTOR), None);
         assert_eq!(sense(&mut reader, 0), OUT_OF_RANGE);
         reader.order(&words("card out")).unwrap();
-        assert!(reader.order(&words("card out")).is_err() && reader.order(&words("card target3")).is_err());
-        assert_eq!(reader.said, ["slot 1: target", "slot 1: target was taken out"]);
+        reader.order(&words("card out")).unwrap();
+        assert!(reader.order(&words("card target3")).is_err());
+        assert_eq!(reader.said, ["slot 1: target", "slot 1: target was taken out", "slot 1: nothing was in it"]);
     }
 
     #[test]
