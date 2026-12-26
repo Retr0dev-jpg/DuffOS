@@ -179,6 +179,8 @@ pub enum FaultPlace {
     /// The first one of this file on the partition the firmware starts from, as the
     /// boot record.
     BootFile(&'static str),
+    /// One in the middle of the kernel of the version that is used.
+    UsedKernel,
 }
 
 /// A further disk of a machine. Its file is `<name>.img`.
@@ -316,6 +318,7 @@ impl Disks {
             FaultPlace::Free(sectors) => disks::first_free_sector(&disk()?, self.special_partition())? + sectors,
             FaultPlace::Swap(sectors) => disks::first_sector_of_swap(&disk()?)? + sectors,
             FaultPlace::BootFile(file) => disks::sector_of(&disk()?, file)?,
+            FaultPlace::UsedKernel => disks::sector_of_used_kernel(&disk()?)?,
         };
         fs::write(folder.join(FAULT_RULES), fault.rules(sector))?;
         Ok(())

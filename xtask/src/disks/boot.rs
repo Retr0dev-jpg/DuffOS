@@ -10,7 +10,7 @@ use std::path::Path;
 
 use duffos_boot::record::{Choice, Record};
 use duffos_boot::{update, volume};
-use duffos_fs::block::MemoryDisk;
+use duffos_fs::block::{MemoryDisk, SECTOR_SIZE};
 use duffos_fs::duff::Duff;
 use duffos_fs::fat32::Fat32;
 use duffos_fs::probe::{self, Content};
@@ -209,9 +209,8 @@ impl BootChange {
                 }
                 BootChange::NoRecord => Ok(volume.remove(volume::RECORD).map_err(|e| e.to_string())?),
                 BootChange::NoKernel => {
-                    let record = volume::read_record(volume).map_err(|e| e.to_string())?;
-                    let version = record.current().ok_or("the boot record names no version")?;
-                    Ok(volume.remove(&volume::kernel_path(version)).map_err(|e| e.to_string())?)
+                    let kernel = used_kernel(volume)?;
+                    Ok(volume.remove(&kernel).map_err(|e| e.to_string())?)
                 }
                 BootChange::Before => add_version_before(volume),
                 BootChange::OlderBefore => put_older_before(volume),
@@ -245,17 +244,48 @@ fn put_older_before(volume: &mut dyn FileSystem) -> Result<()> {
     Ok(volume::write_record(volume, &record).map_err(|e| e.to_string())?)
 }
 
+/// The kernel of the version that is used, on the EFI partition.
+fn used_kernel(volume: &mut dyn FileSystem) -> Result<String> {
+    let record = volume::read_record(volume).map_err(|e| e.to_string())?;
+    Ok(volume::kernel_path(record.current().ok_or("the boot record names no version")?))
+}
+
 /// The first sector of a disk that a file on its EFI partition is in: the boot record, or
 /// the settings for the start.
 pub fn sector_of(image: &Path, file: &str) -> Result<u64> {
+    sector_in(image, |_| Ok(file.into()), |_| 0)
+}
+
+/// One in the middle of the kernel of the version that is used. The firmware reads more
+/// than it is asked for, so one at its beginning or its end would hide other files too.
+pub fn sector_of_used_kernel(image: &Path) -> Result<u64> {
+    sector_in(image, used_kernel, |sectors| sectors / 2)
+}
+
+/// The sector of a disk with a certain one of a file on its EFI partition. `which` is told
+/// how many the file has.
+fn sector_in(
+    image: &Path,
+    file: impl FnOnce(&mut dyn FileSystem) -> Result<String>,
+    which: impl FnOnce(u64) -> u64,
+) -> Result<u64> {
     let efi = efi_partition(image)?;
     let bytes = ImageFile::open(image)?.contents(&efi)?;
-    let mut first = None;
+    let (mut runs, mut left, mut name) = (Vec::new(), 0, String::new());
     with_volume(bytes, |volume| {
-        first = volume.runs(file).map_err(|e| format!("{file}: {e}"))?.first().map(|(sector, _)| *sector);
+        name = file(volume)?;
+        runs = volume.runs(&name).map_err(|e| format!("{name}: {e}"))?;
+        left = which(volume.metadata(&name).map_err(|e| format!("{name}: {e}"))?.size.div_ceil(SECTOR_SIZE as u64));
         Ok(())
     })?;
-    Ok(efi.first_lba + first.ok_or_else(|| format!("{file} has no place on the disk"))?)
+    for (first, sectors) in runs {
+        let sectors = u64::from(sectors);
+        if left < sectors {
+            return Ok(efi.first_lba + first + left);
+        }
+        left -= sectors;
+    }
+    Err(format!("{name} has no place on the disk").into())
 }
 
 #[cfg(test)]
@@ -263,7 +293,7 @@ mod tests {
     use duffos_boot::record::RecordError;
     use duffos_boot::volume::NoRecord;
     use duffos_fs::VolumeKind;
-    use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
+    use duffos_fs::block::BlockDevice;
 
     use crate::image::MadeFor;
 
@@ -358,8 +388,14 @@ mod tests {
             assert!(kernels.contains(&OLDER.into()));
             // What the volume needs is said there still.
             assert_eq!(String::from_utf8_lossy(&record.bytes()).contains("\noldest = 0.0.1\n"), is_on_duff);
+            let mut sector = vec![0; SECTOR_SIZE];
+            file.read(sector_of_used_kernel(image).unwrap(), &mut sector).unwrap();
+            let kernel = read_guest_file(image, partition, &volume::kernel_path("0.0.1")).unwrap();
+            let mut pieces = kernel.chunks(SECTOR_SIZE).map(|piece| [piece, &[0; SECTOR_SIZE][piece.len()..]].concat());
+            assert!(pieces.any(|piece| piece == sector));
             BootChange::NoKernel.apply(image, nothing).unwrap();
             assert_eq!((boot_files(image).1.contains(&"0.0.1".into()), boot_files(image).1.len()), (false, 2));
+            assert!(sector_of_used_kernel(image).is_err());
             BootChange::DamagedRecord.apply(image, nothing).unwrap();
             assert_eq!(boot_files(image).0, Err(NoRecord::Contents(RecordError::Checksum)));
             BootChange::NoRecord.apply(image, nothing).unwrap();

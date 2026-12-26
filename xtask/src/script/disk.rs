@@ -67,12 +67,13 @@
 //!                               from the first page on that is moved to the disk (`option
 //!                               swap`, or a further disk with swap). With record it is
 //!                               the sector of the boot record, on a disk with the boot
-//!                               manager, and with start-settings or next-start that of
-//!                               the file that the option with this name puts there. A
-//!                               kind with a number, as "write:3", is for a disk that is
-//!                               all right again after so many requests have failed; the
-//!                               firmware and DuffOS ask several times before they give
-//!                               up.
+//!                               manager, with kernel one in the middle of the kernel of
+//!                               the version that is used there, and with start-settings
+//!                               or next-start that of the file that the option with this
+//!                               name puts there. A kind with a number, as "write:3", is
+//!                               for a disk that is all right again after so many requests
+//!                               have failed; the firmware and DuffOS ask several times
+//!                               before they give up.
 //!                               <disk> is a further disk that an `option target-disk`
 //!                               in front of this has given the machine: then it is
 //!                               about that one, and about the room of its first volume
@@ -463,6 +464,7 @@ fn disk_fault(options: &mut ScriptOptions, words: &Words) -> Result<()> {
         "record" => FaultPlace::BootFile(volume::RECORD),
         "start-settings" => FaultPlace::BootFile(volume::SETTINGS),
         "next-start" => FaultPlace::BootFile(volume::NEXT),
+        "kernel" => FaultPlace::UsedKernel,
         text => {
             let after = |begin: &str| text.strip_prefix(begin).map(str::parse).transpose();
             let not_a_number = |_| format!("{text:?} does not end with a number of sectors");
@@ -628,9 +630,10 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("a disk with another system (windows, linux) is made for sectors of 512 bytes".into());
     }
     let is_about_boot_files =
-        !disk.boot_changes.is_empty() || config.disks.fault.is_some_and(|fault| fault.place == FaultPlace::BootFile(volume::RECORD));
+        !disk.boot_changes.is_empty()
+            || config.disks.fault.is_some_and(|fault| matches!(fault.place, FaultPlace::BootFile(volume::RECORD) | FaultPlace::UsedKernel));
     if is_about_boot_files && !disk.targets.iter().any(|further| further.contents.has_boot_manager()) {
-        return Err("boot-files and disk-fault with record need a disk with the boot manager (setup)".into());
+        return Err("boot-files and disk-fault with record or kernel need a disk with the boot manager (setup)".into());
     }
     for (path, option) in [(volume::SETTINGS, "start-settings"), (volume::NEXT, "next-start")] {
         let is_there = disk.for_the_kernel.iter().any(|(there, _)| *there == path);
@@ -1199,7 +1202,9 @@ mod tests {
         assert!(with("option boot-files little-room\n").is_err());
         assert!(with("option boot-files\n").is_err());
         assert!(with("option boot-files other\n").is_err());
-        for wrong in ["option boot-files no-record\n", "option disk-fault write record\n"] {
+        let kernel = with("option disk-fault read kernel\n").unwrap().config.disks.fault;
+        assert_eq!(kernel, Some(DiskFault { write: false, times: None, place: FaultPlace::UsedKernel }));
+        for wrong in ["option boot-files no-record\n", "option disk-fault write record\n", "option disk-fault read kernel\n"] {
             assert!(parse(wrong).is_err(), "{wrong:?}");
             assert!(parse(&format!("option target-disk 160 installed\n{wrong}")).is_err(), "{wrong:?}");
         }

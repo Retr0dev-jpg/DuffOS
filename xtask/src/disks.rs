@@ -33,7 +33,7 @@ mod stick;
 mod table;
 mod windows;
 
-pub use boot::{BootChange, Update, sector_of};
+pub use boot::{BootChange, Update, sector_of, sector_of_used_kernel};
 pub use damage::{Damage, cut_repair_off as cut_fat32_repair_off};
 use files::Entry;
 pub use newer::{Newer, cut_repair_off, make_newer};
