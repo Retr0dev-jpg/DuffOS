@@ -22,6 +22,7 @@ key up
 key up
 key up
 key up
+key up
 key ret
 wait-serial "desktop| menu chose Backup" 10
 wait-serial "backup| main: Whose: My files / Disk: Not chosen yet / " 60

@@ -33,6 +33,7 @@ key up
 key up
 key up
 key up
+key up
 key ret
 wait-serial "desktop| menu chose Backup" 10
 wait-serial "backup| main: Di chi: I miei file / Disco: Non ancora scelto / Frequenza: Ogni giorno / Cartelle: Tutta la mia cartella Home / Non è ancora stato fatto nessun backup / Scegli il disco su cui salvare i backup." 60

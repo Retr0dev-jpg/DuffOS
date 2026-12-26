@@ -7,7 +7,8 @@ option target-disk 200 fat32:STICK
 option clock 2026-12-21 09:00:00
 wait-serial "shell? /> " 180
 key ctrl-esc
-wait-serial "| Registry Editor | Disks | Backup | Install DuffOS | Restart | Shut down" 10
+wait-serial "| Registry Editor | Disks | Backup | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+key up
 key up
 key up
 key up
