@@ -1,0 +1,81 @@
+# Phase 7, step 5.10: there are as many windows as there can be, and none is left for the panel in which the user would
+# choose a file. The program says so in its own window, where the user has asked for it, and goes on. When another
+# window is closed the panel is there.
+option features test-mirror,start-windows
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 3)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 4)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 5)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 6)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 7)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 8)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 9)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key ret
+wait-serial "Started notepad (window 10)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 11)" 20
+wait-serial "shell? /> " 20
+line "samples/peek.app"
+wait-serial "peek| shows nothing" 30
+wait-idle
+key ctrl-o
+wait-serial "dialog| Open: The panel for choosing a file cannot be shown: 12 windows are open already; close one first. [OK]" 20
+wait-idle
+shot s5-chooser-no-room
+key ret
+wait-serial "dialog| answer: OK" 10
+wait-idle
+# The Notepad behind the prompt goes, and there is room again.
+key-down alt
+key tab
+key tab
+key-up alt
+wait-serial "desktop| focus 10 " 10
+key alt-f4
+wait-serial "desktop| window 10 closed" 20
+wait-aside "desktop| focus 12 Peek" 10
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+key esc
+wait-serial "picker| chose nothing" 10
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

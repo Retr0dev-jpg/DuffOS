@@ -94,6 +94,8 @@
 # The system shows these two when the program is not one of its own.
 "{program} may use the file that you choose here, until it ends." = "{program} potrà usare il file che scegli qui finché non si chiude."
 "{program} may use the folder that you choose here, with all that is in it, until it ends." = "{program} potrà usare la cartella che scegli qui, con tutto il suo contenuto, finché non si chiude."
+# The program shows this one in its own window.
+"The panel for choosing a file cannot be shown: {why}." = "Non è possibile mostrare il pannello per scegliere un file: {why}."
 
 # --- Files and folders: the File Explorer and the Desktop -------------------------
 

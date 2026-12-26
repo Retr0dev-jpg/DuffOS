@@ -56,7 +56,8 @@ pub struct PickRequest {
     /// The address of a path: the folder that is shown first. An empty text stands
     /// for the home folder.
     pub folder: u64,
-    /// The address of the name that is offered for a file.
+    /// The address of the name that is offered for a file: a name alone. Of a path only
+    /// what is behind the last `/` is offered.
     pub name: u64,
     /// The lengths of the two.
     pub folder_len: u32,

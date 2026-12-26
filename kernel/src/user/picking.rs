@@ -16,6 +16,7 @@ use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use duffos_abi::{Error, PickRequest, pick};
+use duffos_fs::path;
 use duffos_registry::programs;
 
 use super::access::{Named, copy_in, path_in, text_in};
@@ -66,8 +67,10 @@ pub(super) fn begin(process: &Arc<Process>, request: u64, request_len: u64) -> R
     if folder.contains('\0') {
         return Err(Error::InvalidName);
     }
-    let name: String =
-        text_in(process, request.name, request.name_len.into())?.chars().filter(|character| !character.is_control()).collect();
+    let name = text_in(process, request.name, request.name_len.into())?;
+    // Only a name is offered. With a way in it ("letter.txt      /../diary.txt") the user could give another file than
+    // the one that he sees.
+    let name: String = name.rsplit(path::SEPARATOR).next().unwrap_or_default().chars().filter(|character| !character.is_control()).collect();
     // A program without a window can ask as well. The background of the screen has no window in front of it.
     let window = match process.windows.named(request.window.into()) {
         Err(Error::NoWindow) if request.window == 0 => None,

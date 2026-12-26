@@ -4,6 +4,7 @@
 //! ([`ChooserPanel`]), in a window in front of that of the program: what the user chooses there the program
 //! may use, and whatever else there is to be seen in the panel the program does not see.
 
+use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -11,7 +12,7 @@ use duffos_fs::{FsError, Metadata, path, sort_entries};
 use duffos_gfx::controls::{button_rects, dim};
 use duffos_lang::{shown, t, tf, tr, tr_name};
 
-use super::dialog::DIALOG_LINE;
+use super::dialog::{DIALOG_LINE, Dialog};
 use super::{
     CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, Scrollbar, TextField, Touch, button, explain,
     hand_back, icon_button, run_panel, wrap,
@@ -26,7 +27,7 @@ use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use crate::pick::{self, Wanted};
 use crate::volumes::{self, Asked, Volume};
-use crate::{env, files as fs, test_line};
+use crate::{env, files as fs, process, test_line, time};
 
 /// Height of a line of the list of a file picker.
 const PICK_ROW: i32 = 24;
@@ -35,9 +36,17 @@ const PICKER_HEIGHT: i32 = 400;
 /// How long the panel waits for an answer about the disks before it says that
 /// it does.
 const AT_ONCE_MS: u64 = 100;
-/// How often it looks from then on whether there is one, and how often a program looks
-/// whether the user has chosen in the panel of the system.
+/// How often it looks from then on whether there is one, and how long a program waits for
+/// something to happen to its window before it looks again whether the user has chosen in the
+/// panel of the system.
 const LOOK_MS: u64 = 50;
+/// How long the panel of the system is there before something can be chosen in it, in milliseconds. A program opens it
+/// when it likes, with a name in it that it likes: whoever was typing then has given it nothing. The time
+/// begins again with each key that comes too early.
+const TOO_EARLY_MS: u64 = 500;
+/// So many characters of what a program calls itself stand in the panel: it chooses its name itself, and a long one would
+/// take the room of everything else.
+const MOST_NAME: usize = 48;
 
 /// The buttons of a file picker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +77,8 @@ struct FilePicker {
     /// What the user is told in a window of the system that shows nothing else but this, in place
     /// of the title.
     words: Option<String>,
+    /// Since when it is shown, or since when the last key came that was too early.
+    since_ms: u64,
     lines: Vec<String>,
     folder: String,
     entries: Vec<Metadata>,
@@ -112,6 +123,7 @@ impl FilePicker {
             folders: wanted == Wanted::Folder,
             on_accept: false,
             words: None,
+            since_ms: 0,
             lines: Vec::new(),
             folder: String::new(),
             entries: Vec::new(),
@@ -146,11 +158,11 @@ impl FilePicker {
 
     /// What it is for, in English: [`tr`] has it for the user.
     fn title(&self) -> &'static str {
-        match (self.save, self.folders) {
-            (true, _) => t!("Save as"),
-            (_, true) => t!("Choose a folder"),
-            _ => t!("Open"),
-        }
+        title_of(match (self.save, self.folders) {
+            (true, _) => Wanted::Name,
+            (_, true) => Wanted::Folder,
+            _ => Wanted::File,
+        })
     }
 
     fn accept_label(&self) -> &'static str {
@@ -401,6 +413,19 @@ impl FilePicker {
         self.select(index);
     }
 
+    /// Takes this path as the one that was chosen, unless the panel has only just come in front of what
+    /// the user was doing.
+    fn choose(&mut self, path: String) -> Handled {
+        let now_ms = time::uptime_ms();
+        if self.words.is_some() && now_ms < self.since_ms + TOO_EARLY_MS {
+            self.since_ms = now_ms;
+            test_line!("picker", "too early for {path}");
+            return Handled::Changed;
+        }
+        self.result = Some(path);
+        Handled::Done
+    }
+
     /// The user is done choosing: opens the folder that is meant, or takes
     /// the file.
     fn accept(&mut self) -> Handled {
@@ -456,14 +481,10 @@ impl FilePicker {
                 self.name.set_text("");
                 Handled::Changed
             }
-            Ok(_) => {
-                self.result = Some(target);
-                Handled::Done
-            }
+            Ok(_) => self.choose(target),
             Err(FsError::NotFound) if self.save => {
                 if matches!(fs::metadata(path::parent(&target)), Ok(folder) if folder.is_dir) {
-                    self.result = Some(target);
-                    Handled::Done
+                    self.choose(target)
                 } else {
                     self.remark = tr("There is no such folder.").into();
                     Handled::Changed
@@ -486,10 +507,7 @@ impl FilePicker {
                 self.go_up();
                 Handled::Changed
             }
-            PickButton::Accept if self.folders && !self.at_the_top() => {
-                self.result = Some(self.folder_meant());
-                Handled::Done
-            }
+            PickButton::Accept if self.folders && !self.at_the_top() => self.choose(self.folder_meant()),
             PickButton::Accept => self.accept(),
             PickButton::Cancel => {
                 self.cancel();
@@ -829,6 +847,15 @@ impl Panel for FilePicker {
     }
 }
 
+/// What a panel is for in which this is chosen, in English.
+fn title_of(wanted: Wanted) -> &'static str {
+    match wanted {
+        Wanted::File => t!("Open"),
+        Wanted::Name => t!("Save as"),
+        Wanted::Folder => t!("Choose a folder"),
+    }
+}
+
 /// The names on the way to a folder as people read it, from the top: the
 /// computer, the volume if it is not the one of the system, and the folders.
 /// The folder the volumes are in is none of them.
@@ -902,10 +929,19 @@ fn choose_in_front(
     folder: &str,
     name: &str,
 ) -> Option<String> {
-    let panel = pick::begin(wanted, window.id(), folder, name).ok()?;
+    let panel = match pick::begin(wanted, window.id(), folder, name) {
+        Ok(panel) => panel,
+        Err(error) => {
+            // The user has asked for it, and would wonder why nothing happens.
+            let text = tf!("The panel for choosing a file cannot be shown: {why}.", why = process::describe(error));
+            Dialog::message(tr(title_of(wanted)), &text).warning().run(window, behind);
+            return None;
+        }
+    };
     window.set_cursor(Cursor::Arrow);
     // It writes the path, and then it ends.
     let mut path = Vec::new();
+    let mut piece = [0; 256];
     let mut for_later = Vec::new();
     let mut redraw = true;
     loop {
@@ -917,15 +953,13 @@ fn choose_in_front(
                 bounds
             });
         }
+        // First this, each time: there are programs with whose window something happens all the time.
+        match panel.read_output(&mut piece, 0) {
+            Ok(Some(count)) => path.extend_from_slice(&piece[..count]),
+            Ok(None) | Err(_) => break,
+        }
         redraw = match window.next_event_timeout(LOOK_MS) {
-            None => {
-                let mut piece = [0; 256];
-                match panel.read_output(&mut piece, 0) {
-                    Ok(Some(count)) => path.extend_from_slice(&piece[..count]),
-                    Ok(None) | Err(_) => break,
-                }
-                false
-            }
+            None => false,
             // The program deals with that, and the panel is in its way.
             Some(event @ (WindowEvent::Close | WindowEvent::CloseRequest)) => {
                 for_later.push(event);
@@ -956,6 +990,10 @@ impl ChooserPanel {
     pub fn new(program: &str, wanted: Wanted, folder: &str, name: &str) -> Self {
         let mut picker = FilePicker::new(wanted, folder, name);
         let program = tr_name(program);
+        let program = match program.char_indices().nth(MOST_NAME) {
+            Some((cut, _)) => format!("{}...", &program[..cut]),
+            None => String::from(program),
+        };
         picker.words = Some(match wanted {
             Wanted::File | Wanted::Name => {
                 tf!("{program} may use the file that you choose here, until it ends.", program = program)
@@ -980,6 +1018,7 @@ impl ChooserPanel {
     /// Lets the user choose. Returns the full path of what was chosen, or `None` if he thought better of it.
     pub fn run(&mut self, window: &Window) -> Option<String> {
         self.picker.result = None;
+        self.picker.since_ms = time::uptime_ms();
         run_panel(window, &mut |_| {}, &mut self.picker, false);
         test_line!("picker", "chose {}", self.picker.result.as_deref().unwrap_or("nothing"));
         self.picker.result.clone()

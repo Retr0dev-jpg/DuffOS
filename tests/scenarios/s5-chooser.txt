@@ -1,6 +1,7 @@
 # Phase 7, step 5.10: the user chooses a file for a program that has no permission. The panel belongs to the system
 # and lies in front of the window of the program, which sees nothing of it but the answer: the file is
 # its own until it ends, and the one beside it is not. A name to save under and a folder are chosen in the same way.
+# In the first half second the panel takes no answer: hence the "sleep" before each of them.
 # Everything here is done with the keyboard alone.
 option features test-mirror,start-windows
 wait-serial "shell? /> " 120
@@ -27,6 +28,7 @@ wait-serial "faults: choosing a name and a folder at once: a value makes no sens
 wait-serial "faults: a second panel beside the first: " 30
 wait-serial "picker| Open in /Home/Documents: " 30
 wait-idle
+sleep 1000
 type "Welcome.txt"
 key ret
 wait-serial "picker| not that one: The system protects this and does not allow it." 20
@@ -41,6 +43,7 @@ line "Home/mine.app choose open =/Home/Work"
 wait-serial "picker| Open in /Home/Work: 3 items" 60
 wait-idle
 shot s5-chooser-1-open
+sleep 1000
 type "a.txt"
 key ret
 wait-serial "picker| chose /Home/Work/a.txt" 10
@@ -56,6 +59,7 @@ wait-serial "shell? /> " 20
 line "Home/mine.app choose open =/Home"
 wait-serial "picker| Open in /Home: " 30
 wait-idle
+sleep 1000
 key end
 key home
 key down
@@ -75,6 +79,7 @@ line "Home/mine.app choose save =/Home/Work"
 wait-serial "picker| Save as in /Home/Work: 3 items" 30
 wait-idle
 shot s5-chooser-2-save
+sleep 1000
 key ctrl-a
 type "letter"
 key ret
@@ -95,6 +100,7 @@ wait-serial "shell? /> " 20
 line "Home/mine.app choose folder =/"
 wait-serial "picker| Choose a folder in /: " 30
 wait-idle
+sleep 1000
 key tab
 key ret
 wait-serial "picker| not that one: That cannot be done with the disk as a whole." 10
@@ -107,6 +113,7 @@ line "Home/mine.app choose folder =/Home/Work"
 wait-serial "picker| Choose a folder in /Home/Work: 1 items" 30
 wait-idle
 shot s5-chooser-4-folder
+sleep 1000
 key tab
 key ret
 wait-serial "picker| chose /Home/Work" 10
@@ -117,6 +124,18 @@ line "Home/mine.app given =/Home/Work"
 wait-serial "faults: /Home/Work: see no, read no, write no; beside it: the part no, the neighbour no" 20
 wait-serial "shell? /> " 20
 
+# Something happens to the window of this program all the time, and it learns what the user has chosen all the same.
+# The way before the name that it offers is left out: the panel says where the file goes.
+line "Home/mine.app choose-busy"
+wait-serial "picker| Save as in /Home/Work: " 30
+wait-idle
+shot s5-chooser-8-only-a-name
+sleep 1000
+key ret
+wait-serial "picker| chose /Home/Work/busy.txt" 10
+wait-serial "faults: /Home/Work/busy.txt: nothing yet: write yes, read yes; beside it: the part yes, the neighbour no" 20
+wait-serial "shell? /> " 20
+
 # When the program ends, the panel goes with it.
 line "Home/mine.app choose open"
 wait-aside "desktop| focus {n:panel} Message" 30
@@ -125,7 +144,8 @@ wait-idle
 key alt-tab
 wait-aside "desktop| focus 2" 10
 key ctrl-c
-wait-serial "desktop| window {n:panel} closed" 20
+# With several processors the prompt can be there first.
+wait-aside "desktop| window {n:panel} closed" 20
 wait-serial "shell? /> " 20
 
 # A program with a window, which nobody knows either. The panel lies in front of it, and has the keyboard as long as it
@@ -174,6 +194,8 @@ wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
 wait-exit 60
 host-file "/Home/Work/a.txt" "one\n"
 host-file "/Home/Work/letter.txt" "faults"
+host-file "/Home/Work/busy.txt" "faults"
+host-missing "/Home/Work/sub/busy.txt"
 reject-serial "(WRONG)"
 reject-serial "I WAS TOLD"
 reject-serial "[FAILED]"

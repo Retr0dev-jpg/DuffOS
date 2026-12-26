@@ -31,6 +31,8 @@ wait-serial "shell? /> " 20
 line "Home/mine.app choose folder =/"
 wait-serial "picker| Choose a folder in /: " 60
 wait-idle
+# In the first half second the panel takes no answer.
+sleep 1000
 key tab
 key ret
 wait-serial "picker| not that one: That cannot be done with the disk as a whole." 10
