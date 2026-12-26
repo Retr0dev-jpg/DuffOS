@@ -29,4 +29,5 @@ wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 12
 wait-serial "Powering off: entering ACPI sleep state S5" 120
 wait-exit 60
 reject-serial "NOT WHAT I LEFT"
+reject-serial "NOT AS I LEFT"
 reject-serial "kernel panic"

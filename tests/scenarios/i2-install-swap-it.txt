@@ -1,0 +1,25 @@
+# The plan of an installation that makes a partition for memory of programs, in Italian, on the smallest screen.
+# The pictures are there to be looked at: every sentence is whole.
+option media iso
+option target-disk 6144
+option features test-mirror,small-screen,start-windows
+wait-serial "shell? /> " 180
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/setup.app"
+wait-serial "setup| disks: QEMU HARDDISK (6,0 GB): " 60
+key ret
+wait-serial "setup| chosen: " 20
+key ret
+wait-serial "setup| plan: Viene creata una nuova partizione di 512 MB per la memoria che per un po' non viene usata." 20
+wait-serial "setup| after: " 10
+wait-idle
+shot i2-install-swap-it-1-plan
+key end
+wait-idle
+shot i2-install-swap-it-2-end
+quit
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

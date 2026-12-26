@@ -1,0 +1,29 @@
+# Memory of programs is moved to the disk on a processor that needs separate page tables. A page fault that ends well
+# is a way into the kernel and back that there was not before: the program goes on with its own tables and with all
+# its registers, and each processor has forgotten the pages that went, in both tables.
+option features test-mirror,crash-test,start-windows
+option cpu Haswell
+option qemu -smp 4
+option memory 96
+option swap 256
+wait-serial "[ INFO ] Programs run without the kernel in their page tables, but for {n} pages that lead into it" 120
+wait-serial "[  OK  ] Started swap (256.0 MiB, partition 3 of disk 0; " 120
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "crash detached /samples/faults.app pattern 76 2"
+wait-aside "faults| has 76 MiB" 240
+wait-serial "shell? /> " 60
+line "/samples/faults.app registers"
+wait-serial "times, and every register was what it had been." 240
+wait-serial "shell? /> " 60
+wait-log "faults| 2 rounds over 76 MiB, and every page was as I left it" 900
+line "shutdown"
+wait-serial "[  OK  ] Stopped swap ({n} KiB were moved out and {n} KiB back)" 60
+wait-exit 60
+reject-serial "Stopped swap (0 KiB"
+reject-serial "NOT WHAT I LEFT"
+reject-serial "NOT AS I LEFT"
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-swap image 1000
