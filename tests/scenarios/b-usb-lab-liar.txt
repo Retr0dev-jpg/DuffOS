@@ -53,6 +53,14 @@ wait-serial "[FAILED] USB device on port 5 — it has no configuration" 20
 usb-lab plug many-configurations
 wait-serial "[ INFO ] USB device on port 5 is not used: Lab Liar [1209:0003], full-speed, vendor-specific function" 20
 
+# A keyboard that is pulled out while the computer waits for its answer: it was told its
+# lights. That it is gone is all there is to say; nothing is wrong with the lights.
+usb-lab plug lights-ignored
+wait-serial "[  OK  ] Started USB keyboard driver for the device on port 5 (boot protocol, US layout)" 20
+wait-usb "liar: is told its lights, and says nothing"
+usb-lab unplug
+wait-serial "[ INFO ] USB device on port 5 was removed: Lab Liar [1209:0003], keyboard\n" 20
+
 # This one does not lie. What it can be used as is in its second configuration,
 # as with devices that begin with one for the driver of their maker.
 usb-lab plug second-configuration

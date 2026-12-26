@@ -21,6 +21,7 @@
 //! | `association` | 255 interfaces belong together, and one of them is there |
 //! | `no-configuration` | it has nothing that could be selected |
 //! | `many-configurations` | it has 255, with nothing in any that is of use |
+//! | `lights-ignored` | a keyboard that says nothing, not even no, when it is told its lights |
 //! | `second-configuration` | the keyboard is in the second one (no lie, but rare) |
 //! | `report-cut` | its report descriptor ends in the middle |
 //! | `report-beyond` | it says that the report descriptor has 4000 bytes, and sends all it has |
@@ -57,6 +58,8 @@ struct Story {
     report: Option<Vec<u8>>,
     /// Whether it takes the request for a protocol.
     has_protocols: bool,
+    /// Whether it leaves the request that sets its lights without an answer.
+    ignores_lights: bool,
     reports: Vec<Vec<u8>>,
 }
 
@@ -68,6 +71,7 @@ impl Story {
             configurations,
             report: None,
             has_protocols: true,
+            ignores_lights: false,
             reports: Vec::new(),
         }
     }
@@ -156,6 +160,7 @@ const LIES: &[Lie] = &[
     ("association", || Story::with(&[vec![8, 0x0B, 1, 255, CLASS_HID, 1, 1, 0], boot_keyboard(0, REPORTS)].concat())),
     ("no-configuration", || Story::of(Vec::new())),
     ("many-configurations", || Story::of(vec![configuration(1, 1, &of_the_maker()); 255])),
+    ("lights-ignored", || Story { ignores_lights: true, ..Story::with(&boot_keyboard(0, REPORTS)) }),
     ("second-configuration", || {
         Story::of(vec![configuration(1, 1, &of_the_maker()), configuration(7, 1, &boot_keyboard(0, REPORTS))])
     }),
@@ -217,6 +222,7 @@ const LIES: &[Lie] = &[
 pub struct Liar {
     descriptors: Descriptors,
     has_protocols: bool,
+    ignores_lights: bool,
     reports: Timetable<Vec<u8>>,
 }
 
@@ -232,6 +238,7 @@ impl Liar {
                 report: None,
             },
             has_protocols: false,
+            ignores_lights: false,
             reports: Timetable::new(),
         }
     }
@@ -252,6 +259,7 @@ impl Device for Liar {
         self.descriptors.configurations = story.configurations;
         self.descriptors.report = story.report;
         self.has_protocols = story.has_protocols;
+        self.ignores_lights = story.ignores_lights;
         self.reports.clear();
         story.reports.into_iter().for_each(|report| self.reports.push(REPORT_MS, report));
         Ok(())
@@ -259,8 +267,12 @@ impl Device for Liar {
 
     fn reset(&mut self) {}
 
-    fn control(&mut self, setup: Setup, _: &[u8], _: &mut Vec<String>) -> Answer {
+    fn control(&mut self, setup: Setup, _: &[u8], said: &mut Vec<String>) -> Answer {
         match setup.what() {
+            (0x21, 0x09) if self.ignores_lights => {
+                said.push("is told its lights, and says nothing".into());
+                Answer::Nothing
+            }
             // SET_REPORT and SET_IDLE.
             (0x21, 0x09 | 0x0A) => Answer::DONE,
             // SET_PROTOCOL.
@@ -328,6 +340,16 @@ mod tests {
                 assert!(tables.endpoints.iter().all(|endpoint| matches!(endpoint.kind, 0 | 255) || endpoint.interval > 0), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn only_one_keyboard_says_nothing_about_its_lights() {
+        let lights = Setup { request_type: 0x21, request: 0x09, value: 0x0200, index: 0, length: 1 };
+        let mut said = Vec::new();
+        assert_eq!(plugged("length-beyond").control(lights, &[2], &mut said), Answer::DONE);
+        assert!(said.is_empty());
+        assert_eq!(plugged("lights-ignored").control(lights, &[2], &mut said), Answer::Nothing);
+        assert_eq!(said, ["is told its lights, and says nothing"]);
     }
 
     #[test]

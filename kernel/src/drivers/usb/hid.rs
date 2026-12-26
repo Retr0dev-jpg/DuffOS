@@ -564,6 +564,9 @@ impl Function for Interface {
                 Err(UsbError::Stall) => {
                     log_info!("USB keyboard on port {place} has no lights for its lock keys (it refused to be told their state)");
                 }
+                // Unplugged before it answered, which says nothing about its lights; the device
+                // is taken out of use by the port scan.
+                Err(_) if !topology::is_still_there(place, device.hub) => {}
                 Err(error) => log_warn!("USB keyboard on port {place} — the lights of its lock keys cannot be set: {error}"),
             }
         }
