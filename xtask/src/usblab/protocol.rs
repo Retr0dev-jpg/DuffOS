@@ -60,6 +60,7 @@ const NAME_BYTES: usize = 64;
 /// How a request ended.
 const SUCCESS: u8 = 0;
 const CALLED_OFF: u8 = 1;
+const LOST: u8 = 3;
 const STALL: u8 = 4;
 /// The speeds of the devices: 12 Mbit/s, which is the most that keyboards and touchpads
 /// usually do, and 480.
@@ -151,6 +152,8 @@ pub enum Reply<'a> {
     Stream(u8),
     /// One of them, from the device.
     Packet(u8, &'a [u8]),
+    /// One of them was lost on the way.
+    LostPacket(u8),
 }
 
 /// Takes the packets of QEMU apart.
@@ -318,6 +321,7 @@ impl Reply<'_> {
                 body.extend(data);
                 (if matches!(self, Reply::Report(..)) { kind::INTERRUPT } else { kind::PACKET }, body)
             }
+            Reply::LostPacket(endpoint) => (kind::PACKET, vec![endpoint, LOST, 0, 0]),
             Reply::Stream(endpoint) => (kind::STREAM, vec![SUCCESS, endpoint]),
         }
     }

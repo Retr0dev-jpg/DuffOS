@@ -146,7 +146,7 @@ struct Filming {
     next: Instant,
     since: Instant,
     may_go: u32,
-    /// The packets of the picture that is under way, the next one last.
+    /// The packets of the picture that is under way, the next one last. One without bytes gets lost.
     packets: Vec<Vec<u8>>,
     /// The packets that were made, and the pictures.
     made: u32,
@@ -305,6 +305,7 @@ impl Filming {
             self.made += 1;
             if manner == Manner::Torn && self.made.is_multiple_of(50) {
                 is_torn = true;
+                self.packets.push(Vec::new());
                 continue;
             }
             let end = if index + 1 == count { END } else { 0 };
@@ -615,7 +616,8 @@ impl Device for Camera {
         let on = if eye.filming.is_none() { eye.switch_on(PIECE as usize, 0, now) } else { None };
         eye.go_on(now, manner, interval);
         let piece = eye.filming.as_mut().and_then(|filming| {
-            let mut piece = filming.packets.pop()?;
+            // There is nothing to be lost on the way here: a piece that is missing was not sent.
+            let mut piece = std::iter::from_fn(|| filming.packets.pop()).find(|piece| !piece.is_empty())?;
             // What there is no room for comes the next time.
             let rest = piece.split_off(piece.len().min(most));
             if !rest.is_empty() {
@@ -632,6 +634,10 @@ impl Device for Camera {
         let packet = filming.packets.pop()?;
         filming.may_go -= 1;
         Some(packet)
+    }
+
+    fn loses_packets(&self) -> bool {
+        self.manner == Manner::Torn
     }
 
     fn go_on(&mut self, now: Instant, said: &mut Vec<String>) {
@@ -813,7 +819,11 @@ mod tests {
                 now += Duration::from_millis(1);
                 camera.go_on(now, &mut Vec::new());
                 while let Some(packet) = camera.speak(EYE) {
-                    assembler.packet(&packet);
+                    if packet.is_empty() {
+                        assembler.lost();
+                    } else {
+                        assembler.packet(&packet);
+                    }
                 }
             }
             let (good, bad) = assembler.counts();

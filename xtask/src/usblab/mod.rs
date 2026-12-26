@@ -102,6 +102,12 @@ trait Device: Send {
         None
     }
 
+    /// Whether a packet of a stream without bytes is one that was lost on the way. For most devices
+    /// it is one that says that there is nothing to say.
+    fn loses_packets(&self) -> bool {
+        false
+    }
+
     /// The machine does not wait any more for these bytes to be taken, or for some to be given.
     /// Of the first QEMU tells it that they were taken, all of them. Whether that is worth a
     /// line in the lab's log.
@@ -515,7 +521,9 @@ impl Port {
     fn speak(&mut self) {
         for &endpoint in &self.streams {
             while let Some(packet) = self.device.speak(endpoint) {
-                Reply::Packet(endpoint, &packet).write(0, &mut self.out);
+                let is_lost = packet.is_empty() && self.device.loses_packets();
+                let reply = if is_lost { Reply::LostPacket(endpoint) } else { Reply::Packet(endpoint, &packet) };
+                reply.write(0, &mut self.out);
             }
         }
     }
