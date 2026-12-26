@@ -1,0 +1,12 @@
+[package]
+name = "duffos-uvc"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Cameras on the USB: what one says about itself, agreeing with it on a picture, and putting the pictures together again from what comes over the bus."
+
+[dependencies]
+# How a USB device describes itself, and the requests to one.
+duffos-kcore = { path = "../kcore" }
+# Most cameras send photographs: JPEG, one after the other.
+duffos-picture = { path = "../picture" }
