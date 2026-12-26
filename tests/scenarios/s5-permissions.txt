@@ -146,7 +146,7 @@ sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Refused Faults (program {n}): " 20
-wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 15 ways" 20
+wait-serial "faults: /Home/Documents/Welcome.txt is closed to me in 17 ways" 20
 wait-serial "shell? /> " 20
 line "reg user/permissions | grep /may | wc -l"
 wait-serial "shell| 1" 20
