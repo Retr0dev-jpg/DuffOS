@@ -1,0 +1,172 @@
+# Programs from the network, on the page Programs of Programs and Updates. The web server of
+# the lab has a folder with packages and a signed catalogue of them. At first the system has no
+# address, and says so. With one there is a list, with a box to search in it. A program is
+# installed from there, with a shortcut on the desktop. With a later catalogue there is a newer
+# version of it, and a program that needs that one: the question names it, and it comes with it.
+# "Update all" does the rest. What is fetched does not stay on the volume.
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/programs/clock-2.0.0.duff
+option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/programs/clock-2.1.0.duff
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/old.duff
+option package-that-needs /samples/curves.app lab:/duffos/programs/curves.duff clock >= 2.1.0
+option package-that-needs /samples/peek.app lab:/duffos/programs/peek.duff system >= 0.6.0
+option lab catalogue /duffos 2026-12-20 without clock-2.1.0.duff without curves.duff
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+
+# There is no address yet. Nothing is asked for, and both pages say what to do instead.
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-serial "update| shows the versions [], keyboard on nothing" 20
+wait-idle
+shot i5-catalogue-programs-01-no-address
+key ctrl-tab
+wait-serial "update| shows that there is no address of programs [], keyboard on nothing" 10
+wait-idle
+shot i5-catalogue-programs-02-no-address
+key alt-f4
+wait-aside "desktop| focus 2" 10
+reject-lab "web: 10.77.0.50 asked for"
+line "reg set system/update/source = http://updates.lab/duffos/"
+wait-serial "shell? /> " 20
+
+# With one, there is a list.
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows that it looks which programs there are [], keyboard on nothing" 20
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 2 programs)" 20
+wait-serial "update| catalogue: of 2026-12-20, DuffOS: nothing newer, programs: 2" 10
+wait-serial "update| shows the programs: clock 2.0.0 (new), peek 0.6.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+wait-idle
+shot i5-catalogue-programs-03-list
+type "tim"
+wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+type "x"
+wait-serial "update| shows the programs: none; marked nothing [Check now], keyboard on the search box" 10
+wait-idle
+shot i5-catalogue-programs-04-nothing-found
+key backspace
+wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock " 10
+wait-idle
+shot i5-catalogue-programs-05-found
+
+# No is an answer.
+key ret
+wait-serial "update| asks about clock 2.0.0" 10
+wait-serial "dialog| Install Clock 2.0.0?: " 10
+wait-idle
+shot i5-catalogue-programs-06-question
+key esc
+wait-serial "dialog| answer" 10
+key ret
+wait-serial "dialog| Install Clock 2.0.0?: " 10
+key ret
+wait-serial "update| fetches http://updates.lab/duffos/programs/clock-2.0.0.duff" 20
+wait-serial "update| installs clock 2.0.0" 20
+wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.0.0.duff), signed by Test maker" 30
+wait-serial "update| shows what came of it: installed (clock 2.0.0), not () [OK], keyboard on OK" 10
+wait-idle
+shot i5-catalogue-programs-07-installed
+key ret
+wait-serial "update| shows the programs: clock 2.0.0 (installed); marked clock [Check now], keyboard on the search box" 10
+key esc
+wait-serial "update| shows the programs: clock 2.0.0 (installed), peek 0.6.0 (new); marked clock [Check now], keyboard on the search box" 10
+wait-idle
+shot i5-catalogue-programs-08-list
+
+# A later catalogue has more.
+lab catalogue /duffos 2026-12-21 18:30
+key tab
+wait-serial "keyboard on the list" 10
+key tab
+wait-serial "keyboard on Check now" 10
+key ret
+wait-serial "update| pressed Check now" 10
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-21 18:30, 3 programs)" 20
+wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), curves 0.6.0 (new), peek 0.6.0 (new); marked clock [Check now | Update now | Update all], keyboard on Check now" 10
+wait-idle
+shot i5-catalogue-programs-09-newer
+# The other page says it too, and its button leads here.
+key ctrl-tab
+wait-serial "update| shows the versions [Update all | Look for new versions once a day | Check now], keyboard on Check now" 10
+wait-idle
+shot i5-catalogue-programs-10-page-updates
+key ctrl-tab
+wait-serial "keyboard on the search box" 10
+key down
+wait-serial "marked curves [Check now | Install | Update all]" 10
+key ret
+wait-serial "update| asks about clock 2.1.0, curves 0.6.0" 10
+wait-serial "dialog| Install Curves 0.6.0?: Curves needs Clock 2.1.0, which is installed with it. " 10
+wait-idle
+shot i5-catalogue-programs-11-needs
+# Without the shortcut on the desktop.
+key tab
+key tab
+key spc
+wait-idle
+key ret
+wait-serial "dialog| answer" 10
+wait-serial "update| installs clock 2.1.0" 30
+wait-serial "[  OK  ] Replaced Clock 2.0.0 with Clock 2.1.0 in /Apps/Clock (from http://updates.lab/duffos/programs/clock-2.1.0.duff), signed by Test maker" 30
+wait-serial "update| installs curves 0.6.0" 20
+wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from http://updates.lab/duffos/programs/curves.duff)" 30
+wait-serial "update| shows what came of it: installed (clock 2.1.0, curves 0.6.0), not () [OK], keyboard on OK" 10
+wait-idle
+shot i5-catalogue-programs-12-both
+key ret
+wait-serial "update| shows the programs: clock 2.1.0 (installed), curves 0.6.0 (installed), peek 0.6.0 (new); marked curves [Check now], keyboard on the search box" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# An older version again, from a file, and all is brought up to date from the page Updates.
+line "/System/Apps/installer.app /Home/old.duff"
+wait-serial "installer| asks: Replace Clock 2.1.0 with the older version 2.0.0? " 20
+key ret
+wait-serial "installer| says: Clock 2.0.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app"
+wait-serial "update| shows the versions [Update all | Look for new versions once a day | Check now], keyboard on Check now" 30
+key tab
+wait-serial "keyboard on Update all" 10
+key ret
+wait-serial "update| pressed Update all" 10
+wait-serial "update| asks about clock 2.1.0" 10
+wait-serial "dialog| Install the newer version?: Clock 2.1.0. " 10
+wait-idle
+shot i5-catalogue-programs-13-update-all
+key ret
+wait-serial "update| shows what came of it: installed (clock 2.1.0), not () [OK], keyboard on OK" 60
+wait-idle
+shot i5-catalogue-programs-14-up-to-date
+key ret
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# The programs run, the registry has when it was, and nothing that was fetched is left.
+line "reg apps/update"
+wait-serial "shell| apps/update/last catalogue = 2026-12-21 18:30" 10
+wait-serial "shell| apps/update/last check = 2026-12-22 12:" 10
+wait-serial "shell? /> " 10
+line "ls /Home/Desktop"
+wait-serial "shell? /> " 10
+expect-serial "Clock"
+line "ls /System/Installer"
+wait-serial "shell? /> " 10
+reject-serial "shell| download"
+line "/Apps/Curves/curves.app"
+wait-serial "Started curves (window {n}" 20
+# It never comes to rest.
+sleep 2000
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-missing "/System/Installer/download"

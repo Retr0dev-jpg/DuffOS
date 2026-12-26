@@ -1,0 +1,108 @@
+# A new version of DuffOS from the network, over HTTPS, on a system that is installed on a
+# disk. The page Updates says that there is one; it is fetched and taken with one question to
+# the user less than from a file, for what it is stands there before. A program of the same
+# catalogue needs the new version: it is refused with that reason, and installed once the new
+# version runs. Then DuffOS is up to date.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+option network lab
+option lab time 2026-12-22 12:00:00
+option add-file tests/certificates/root.der /System/Certificates/lab.der
+option lab https good
+option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff system >= 0.6.0.1
+option lab catalogue /duffos 2026-12-21
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reg set system/update/source = https://files.lab/duffos"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app"
+wait-serial "Started programs and updates (window 3)" 20
+wait-serial "[ INFO ] Asked files.lab for the catalogue (2026-12-21, 1 program)" 30
+wait-serial "update| catalogue: of 2026-12-21, DuffOS: {n:new}, programs: 1" 10
+wait-serial "update| shows the versions [Look for new versions once a day | From a file... | Install | Check now], keyboard on " 10
+wait-idle
+shot i5-catalogue-system-01-available
+
+# The program has to wait for it.
+key ctrl-tab
+wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
+key ret
+wait-serial "update| cannot install curves: Curves needs at least DuffOS {n:new}, and this is DuffOS {n:old}. Update DuffOS first." 10
+wait-serial "dialog| Curves cannot be installed: " 10
+wait-idle
+shot i5-catalogue-system-02-later
+key ret
+wait-serial "dialog| answer" 10
+key ctrl-tab
+wait-serial "update| shows the versions " 10
+
+# Stopped while it is fetched, nothing has happened.
+lab page /duffos/DuffOS-next.dsu stall 3000000
+key shift-tab
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "update| pressed Install" 10
+wait-serial "update| shows fetching {n:new} [Cancel], keyboard on Cancel" 10
+wait-serial "update| fetches https://files.lab/duffos/DuffOS-next.dsu" 10
+wait-lab "and silence after 3000000" 60
+wait-idle
+shot i5-catalogue-system-03-fetching
+# The other page can be looked at, and has nothing that could be begun.
+key ctrl-tab
+wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [], keyboard on the search box" 10
+wait-idle
+shot i5-catalogue-system-04-other-page
+key ctrl-tab
+wait-serial "update| shows fetching {n:new} [Cancel], keyboard on Cancel" 10
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — DuffOS {n:new} was not fetched: " 30
+wait-serial "update| shows the versions [Look for new versions once a day | From a file... | Install | Check now]" 10
+
+# Then it comes, and what was there already is not fetched twice.
+lab page /duffos/DuffOS-next.dsu stall 1000000000
+key shift-tab
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "update| shows fetching {n:new} [Cancel], keyboard on Cancel" 10
+wait-lab "asked for /duffos/DuffOS-next.dsu: 206, " 30
+wait-serial "update| shows taking {n:new} [Cancel], keyboard on Cancel" 120
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 120
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-serial "[Look for new versions once a day | From a file... | Restart now | Later], keyboard on Later" 10
+wait-idle
+shot i5-catalogue-system-05-ready
+key left
+wait-serial "keyboard on Restart now" 10
+key ret
+wait-serial "update| pressed Restart now" 10
+wait-serial "Starting DuffOS {n:new} (duffos manager trial={n:old} root=" 90
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] DuffOS {n:new} has proved itself and is used from now on; " 60
+
+# Now the program can be installed, and there is nothing newer.
+line "/System/Apps/update.app"
+wait-serial "update| catalogue: of 2026-12-21, DuffOS: nothing newer, programs: 1" 60
+wait-idle
+shot i5-catalogue-system-06-up-to-date
+key ctrl-tab
+wait-serial "update| shows the programs: curves 0.6.0 (new); marked curves [Check now | Install], keyboard on the search box" 10
+key ret
+wait-serial "dialog| Install Curves 0.6.0?: " 10
+key ret
+wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from https://files.lab/duffos/curves.duff)" 60
+wait-serial "update| shows what came of it: installed (curves 0.6.0), not () [OK], keyboard on OK" 10
+key ret
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Installer/download"
+host-missing "/System/Versions/{n:new}.new"

@@ -1,0 +1,192 @@
+# Programs and Updates with a catalogue, in Italian and on the smallest screen, in the light
+# theme and in the dark one: both pages, the search, the questions with their longest words,
+# what is fetched and what came of it, what is wrong with the catalogue, and the notice. The
+# pictures are there to be looked at: nothing may be cut off.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows,small-screen
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker /Home/old.duff
+option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/clock.duff
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock >= 2.1.0
+option package-that-needs /samples/peek.app lab:/duffos/peek.duff system >= 0.6.0.1
+option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
+option lab catalogue /duffos 2026-12-20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480" 20
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/installer.app /Home/old.duff"
+wait-serial "installer| asks: " 20
+key ret
+wait-serial "installer| says: " 30
+key ret
+wait-serial "shell? /> " 20
+
+# There is no address.
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows that there is no address of programs [], keyboard on nothing" 20
+wait-idle
+shot i5-catalogue-it-01-no-address
+key ctrl-tab
+wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
+wait-idle
+shot i5-catalogue-it-02-no-address
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+
+# There is one.
+line "/System/Apps/update.app"
+wait-serial "update| catalogue: of 2026-12-20, DuffOS: {n:new}, programs: 3" 30
+wait-serial "update| shows the versions [Update all | Look for new versions once a day | From a file... | Install | Check now], keyboard on Check now" 10
+wait-idle
+shot i5-catalogue-it-03-updates
+key ctrl-tab
+wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), " 10
+wait-idle
+shot i5-catalogue-it-04-programs
+type "pee"
+wait-serial "marked peek [Check now | Install | Update all], keyboard on the search box" 10
+key ret
+wait-serial "update| cannot install peek: Peek needs at least DuffOS " 10
+wait-idle
+shot i5-catalogue-it-05-later
+key ret
+wait-serial "dialog| answer" 10
+key esc
+type "curv"
+wait-serial "marked curves [Check now | Install | Update all], keyboard on the search box" 10
+key ret
+wait-serial "update| asks about " 10
+wait-idle
+shot i5-catalogue-it-06-needs
+key esc
+wait-serial "dialog| answer" 10
+key esc
+
+# Fetched, and stopped.
+lab page /duffos/DuffOS-next.dsu stall 3000000
+key ctrl-tab
+wait-serial "update| shows the versions " 10
+key shift-tab
+key ret
+wait-serial "update| shows fetching " 10
+wait-lab "and silence after 3000000" 60
+key alt-f4
+wait-serial "dialog| " 10
+wait-idle
+shot i5-catalogue-it-07-closing
+key esc
+wait-serial "dialog| answer" 10
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "was not fetched: " 30
+
+# The bar, and what the other page says meanwhile. Ctrl+C is for the text in a window and does
+# not end the fetching beside it. The network gives up on the silent server in the end, and
+# whoever looks at the other page then is told so.
+key shift-tab
+key ret
+wait-serial "update| shows fetching " 10
+wait-lab "and silence after 3000000" 60
+key ctrl-c
+key ctrl-c
+key ctrl-c
+wait-idle
+shot i5-catalogue-it-08-fetching
+key ctrl-tab
+wait-idle
+shot i5-catalogue-it-09-other-page
+wait-serial "[ WARN ] Update — DuffOS {n:new} was not fetched: " 60
+wait-serial "desktop| notice from Programs and Updates: " 10
+wait-idle
+shot i5-catalogue-it-10-told
+key ctrl-tab
+wait-serial "update| shows what went wrong: " 10
+wait-idle
+shot i5-catalogue-it-11-not-fetched
+key esc
+
+# What came of it, in the dark theme.
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+# More programs than the list has room for: the registry says that they are installed.
+line "for n in 1 2 3 4 5 6 7 8; do reg set system/installed/tool-$n/name = Programma dal nome molto lungo numero $n; done"
+wait-serial "shell? /> " 30
+line "for n in 1 2 3 4 5 6 7 8; do reg set system/installed/tool-$n/folder = /Apps/Tool $n; reg set system/installed/tool-$n/version = 1.0.$n; done"
+wait-serial "shell? /> " 30
+line "/System/Apps/update.app"
+wait-serial "update| shows the versions [Update all | Look for new versions once a day | From a file... | Install | Check now], keyboard on Check now" 30
+wait-idle
+shot i5-catalogue-it-12-dark-updates
+key ctrl-tab
+wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available), " 10
+key tab
+key pgdn
+wait-serial "marked tool-3 " 10
+key pgdn
+wait-serial "marked tool-8 " 10
+wait-idle
+shot i5-catalogue-it-13-dark-programs
+key home
+wait-serial "marked clock " 10
+lab page /duffos/curves.duff spoil
+type "curv"
+wait-serial "marked curves " 10
+key ret
+wait-serial "update| asks about " 10
+key ret
+wait-serial "update| shows what came of it: installed (), not (curves 0.6.0: " 60
+wait-idle
+shot i5-catalogue-it-14-dark-wrong
+key ret
+key esc
+key tab
+key tab
+key left
+wait-serial "keyboard on Update all" 10
+key ret
+wait-serial "update| asks about clock 2.1.0" 10
+wait-idle
+shot i5-catalogue-it-15-dark-update-all
+key ret
+wait-serial "update| shows what came of it: installed (clock 2.1.0), not () [OK], keyboard on OK" 60
+wait-idle
+shot i5-catalogue-it-16-dark-up-to-date
+key ret
+# The byte is again what it was, for no catalogue is made of a damaged package.
+lab page /duffos/curves.duff spoil
+lab catalogue /duffos 2026-12-19
+key tab
+key tab
+wait-serial "keyboard on Check now" 10
+key ret
+wait-serial "update| catalogue: The catalogue is of 2026-12-19, and there was one of 2026-12-20 already. It is not used." 30
+wait-idle
+shot i5-catalogue-it-17-dark-older
+key ctrl-tab
+wait-idle
+shot i5-catalogue-it-18-dark-older
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# The notice, and the line at the prompt.
+lab catalogue /duffos 2026-12-21
+line "/System/Apps/update.app --check"
+wait-serial "shell| " 60
+wait-serial "shell? /> " 20
+wait-idle
+shot i5-catalogue-it-19-dark-notice
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

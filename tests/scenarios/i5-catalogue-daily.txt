@@ -1,0 +1,111 @@
+# The computer looks for new versions once a day by itself, without a window: the program of
+# the desktop has Programs and Updates do it. The user hears of each version once, however
+# often there is a later catalogue with it. A click on the notice opens the page it is about.
+# Without a network nobody is asked, and as soon as there is one again it is made up for. Who
+# does not want it unticks the box.
+option media target
+option target-disk 600 setup
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.1.0.duff test-maker lab:/duffos/clock.duff
+option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,start-windows
+option lab catalogue /duffos 2026-12-20 without .dsu
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "/System/Apps/installer.app /samples/clock-2.0.0.duff"
+wait-serial "installer| asks: Install Clock 2.0.0? " 20
+key ret
+wait-serial "installer| says: Clock 2.0.0 is installed. " 30
+key ret
+wait-serial "shell? /> " 20
+
+# Nothing is asked for as long as nobody wants it. Then it does not take a day.
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+sleep 3000
+reject-lab "web: 10.77.0.50 asked for"
+line "reg set system/update/check = yes"
+wait-serial "desktop| the check for new versions is due" 30
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 1 program)" 60
+wait-serial "desktop| notice from Programs and Updates: Clock 2.1.0 is available. It can be installed in Programs and Updates." 20
+wait-idle
+shot i5-catalogue-daily-1-notice
+mouse-to 1000 700
+mouse-click
+wait-serial "Started programs and updates (window {n}" 20
+wait-serial "update| shows the programs: clock 2.0.0 (2.1.0 available); marked clock [Check now | Update now | Update all], keyboard on the search box" 30
+wait-idle
+shot i5-catalogue-daily-2-opened
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# A day later there is another catalogue, with the same version in it. Whoever switches the
+# check off and on again does not have to wait until it is looked again whether it is due.
+lab catalogue /duffos 2026-12-21 without .dsu
+line "reg set apps/update/last check = 2026-12-21 11:00"
+wait-serial "shell? /> " 20
+line "reg set system/update/check = no; reg set system/update/check = yes"
+wait-serial "desktop| the check for new versions is due" 30
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-21, 1 program)" 60
+wait-serial "update| has nothing new to tell (available: clock 2.1.0)" 20
+
+# Without a cable nobody is asked. With one again it is made up for, and now there is a new
+# DuffOS as well.
+lab catalogue /duffos 2026-12-22
+cable out
+wait-serial "network" 20
+line "reg set apps/update/last check = 2026-12-21 11:00"
+wait-serial "shell? /> " 20
+line "reg set system/update/check = no; reg set system/update/check = yes"
+wait-serial "shell? /> " 20
+sleep 3000
+line "reg apps/update/last check"
+wait-serial "shell| apps/update/last check = 2026-12-21 11:00" 10
+cable in
+wait-serial "desktop| the check for new versions is due" 90
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-22, 1 program)" 60
+wait-serial "desktop| notice from Programs and Updates: DuffOS {n:new} is available. Newer versions of programs: Clock 2.1.0." 20
+wait-idle
+shot i5-catalogue-daily-3-system
+line "reg apps/update"
+wait-serial "shell| apps/update/last catalogue = 2026-12-22" 10
+wait-serial "shell| apps/update/told = system {n:new}, clock 2.1.0" 10
+wait-serial "shell? /> " 20
+
+# Not any more.
+line "/System/Apps/update.app"
+wait-serial "update| shows the versions [Update all | Look for new versions once a day | From a file... | Install | Check now], keyboard on Check now" 30
+wait-idle
+shot i5-catalogue-daily-4-ticked
+key left
+key left
+key left
+wait-serial "keyboard on Look for new versions once a day" 10
+key ret
+wait-serial "update| pressed Look for new versions once a day" 10
+wait-idle
+shot i5-catalogue-daily-5-not-ticked
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "reg set apps/update/last check = 2026-12-20 11:00; reg set system/update/source = http://updates.lab/duffos/"
+wait-serial "shell? /> " 20
+sleep 3000
+line "reg apps/update/last check"
+wait-serial "shell| apps/update/last check = 2026-12-20 11:00" 10
+line "reg system/update/check"
+wait-serial "shell| system/update/check = no" 10
+wait-serial "shell? /> " 20
+
+# At the prompt it says what there is.
+line "/System/Apps/update.app --check"
+wait-serial "shell| DuffOS {n:new} is available. Newer versions of programs: Clock 2.1.0." 60
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+# There would be one for every time that somebody was asked in vain.
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

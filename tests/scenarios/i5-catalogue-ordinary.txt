@@ -1,0 +1,53 @@
+# An ordinary build of the system: there is no address of DuffOS yet and no key, and Programs
+# and Updates says so with words that make sense to a user. Nothing is asked for, by the window
+# or once a day. With an address of somebody else nothing is used, for no key is known that a
+# catalogue could be signed with. There are no lines for the test runner in such a build.
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option lab catalogue /duffos 2026-12-20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-log "Started desktop (1280x800, no window is open)" 120
+wait-idle
+key ctrl-esc
+wait-idle
+key up
+key up
+key up
+key ret
+wait-serial "Started programs and updates (window 1)" 20
+wait-idle
+shot i5-catalogue-ordinary-1-updates
+key ctrl-tab
+wait-idle
+shot i5-catalogue-ordinary-2-programs
+key alt-f4
+wait-idle
+key ctrl-esc
+wait-idle
+key down
+key down
+key down
+key ret
+wait-serial "Started command prompt (window 2)" 20
+wait-idle
+line "reg set system/update/check = yes"
+wait-idle
+sleep 25000
+reject-lab "web: 10.77.0.50 asked for"
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "[ WARN ] Update — no catalogue: This DuffOS knows no maker of a catalogue yet, so it uses none." 90
+wait-idle
+line "/System/Apps/update.app --programs"
+wait-serial "[ WARN ] Update — no catalogue: This DuffOS knows no maker of a catalogue yet, so it uses none." 30
+wait-idle
+shot i5-catalogue-ordinary-3-no-key
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-lab "web: 10.77.0.50 asked for"
+reject-serial "Test maker"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,164 @@
+# What can be wrong with a catalogue and with what it names. Each has its sentence in the
+# window and its line in the log, and nothing is installed: no network, a server that has no
+# such file, the page of a hotel in its place, one without an end, no signature, a wrong one,
+# that of somebody else, one that is older than the last; then a server that hangs up in the
+# middle of a package and one that falls silent, a package that is another one than the
+# catalogue says, one that has no end, and one that is not there.
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock
+option lab page /hotel/catalogue.txt redirect /welcome
+option lab file /welcome "<html><body>Welcome to the hotel! Please give the number of your room.</body></html>"
+option lab page /endless/catalogue.txt endless
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+
+# Nobody has put a catalogue there.
+line "/System/Apps/update.app --programs"
+wait-serial "[ WARN ] Update — no catalogue: The catalogue could not be fetched: updates.lab: " 30
+wait-serial "update| catalogue: The catalogue could not be fetched: updates.lab: " 10
+wait-serial "update| shows why there are no programs [Check now], keyboard on Check now" 10
+wait-idle
+shot i5-catalogue-wrong-01-not-there
+key ctrl-tab
+wait-serial "update| shows the versions [Look for new versions once a day | Check now], keyboard on Check now" 10
+wait-idle
+shot i5-catalogue-wrong-02-page-updates
+
+# It is signed by nobody, by somebody else, or wrongly.
+lab catalogue /duffos 2026-12-20 nobody
+key ret
+wait-serial "[ WARN ] Update — no catalogue: The catalogue is not from the maker of DuffOS and is not used." 30
+wait-serial "update| catalogue: The catalogue is not from the maker of DuffOS and is not used." 10
+lab catalogue /duffos 2026-12-20 eve
+key ret
+wait-serial "[ WARN ] Update — no catalogue: The catalogue is not from the maker of DuffOS and is not used." 30
+wait-serial "update| catalogue: The catalogue is not from the maker of DuffOS and is not used." 10
+wait-idle
+shot i5-catalogue-wrong-03-not-signed
+lab catalogue /duffos 2026-12-20 test-maker wrong-signature
+key ret
+wait-serial "[ WARN ] Update — no catalogue: The catalogue is not from the maker of DuffOS and is not used." 30
+wait-serial "update| catalogue: The catalogue is not from the maker of DuffOS and is not used." 10
+
+# A right one, and then an older one that is as right as it was.
+lab catalogue /duffos 2026-12-20
+key ret
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 2 programs)" 30
+wait-serial "update| catalogue: of 2026-12-20, " 10
+lab catalogue /duffos 2026-12-19
+key ret
+wait-serial "[ WARN ] Update — no catalogue: The catalogue is of 2026-12-19, and there was one of 2026-12-20 already. It is not used." 30
+wait-serial "update| catalogue: The catalogue is of 2026-12-19, and there was one of 2026-12-20 already. It is not used." 10
+wait-idle
+shot i5-catalogue-wrong-04-older
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# The page of a hotel, and something without an end.
+line "reg set system/update/source = http://updates.lab/hotel"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app"
+wait-serial "[ WARN ] Update — no catalogue: updates.lab answered with something that is no catalogue. " 30
+wait-serial "update| catalogue: updates.lab answered with something that is no catalogue. " 10
+wait-idle
+shot i5-catalogue-wrong-05-hotel
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "reg set system/update/source = http://updates.lab/endless"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --check"
+wait-serial "[ WARN ] Update — no catalogue: " 60
+wait-serial "shell| /System/Apps/update.app: ended with code 1" 10
+wait-serial "shell? /> " 20
+
+# The server hangs up in the middle of a package.
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+lab catalogue /duffos 2026-12-21
+lab page /duffos/clock.duff cut 20000
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); marked clock " 30
+key ret
+wait-serial "update| asks about clock 2.0.0" 10
+key ret
+wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the server closed the connection before the answer was whole" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab: the server closed the connection before the answer was whole) [Try again | OK], keyboard on Try again" 10
+wait-idle
+shot i5-catalogue-wrong-06-cut
+
+# It falls silent, and the connection stays. After half a minute it is given up: by the
+# connection or by whoever fetches, whichever is first, and each has its own words.
+lab page /duffos/clock.duff stall 40000
+key ret
+wait-serial "update| pressed Try again" 10
+wait-serial "update| asks about clock 2.0.0" 10
+key ret
+wait-lab "and silence after 40000" 30
+wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the " 90
+wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab: the " 10
+key esc
+
+# A file that is not what the catalogue says: as long as that one, but with another byte.
+lab page /duffos/clock.duff stall 1000000000
+lab page /duffos/clock.duff spoil
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); marked clock " 10
+key down
+key ret
+wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+key ret
+wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab sent something else than what the catalogue names" 30
+wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: updates.lab sent something else than what the catalogue names) [Try again | OK], keyboard on Try again" 10
+wait-idle
+shot i5-catalogue-wrong-07-another-file
+key esc
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+
+# One that has no end is not fetched for ever.
+lab page /duffos/clock.duff endless
+key ret
+wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+key ret
+wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab sent something else than what the catalogue names" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: " 10
+key esc
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+
+# It is not there any more.
+lab page /duffos/clock.duff redirect /nowhere
+key ret
+wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+key ret
+wait-serial "[ WARN ] Update — Clock 2.0.0 was not fetched: updates.lab: the server answered 404 Not Found" 60
+wait-serial "update| shows what came of it: installed (), not (clock 2.0.0: " 10
+key esc
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new); " 10
+
+# No network at all.
+cable out
+wait-serial "network" 20
+key ctrl-tab
+wait-serial "keyboard on Check now" 10
+key ret
+wait-serial "[ WARN ] Update — no catalogue: The catalogue could not be fetched: " 60
+wait-serial "update| catalogue: The catalogue could not be fetched: " 10
+wait-idle
+shot i5-catalogue-wrong-08-no-network
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "ls /Apps"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Installed Clock"
+reject-serial "Installed Curves"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Apps/Clock"
+host-missing "/System/Installer/download"
