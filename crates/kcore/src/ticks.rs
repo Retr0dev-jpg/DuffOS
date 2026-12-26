@@ -12,6 +12,12 @@
 //! time-stamp counter. Some of those interrupts may come after all: a virtual
 //! machine can let its timers go faster for a while, until they have caught up.
 //! They have been counted by then, and are not counted again.
+//!
+//! While nobody works the timer need not tick at all. The same counter says then how
+//! many ticks it would have been, at any moment ([`begun`]), and at the end they are
+//! counted all at once ([`Ticks::go_on`]). When the timer is to come for a tick that
+//! somebody waits for is worked out from the counter as well ([`Ticks::begin_of`]). So the
+//! ticks begin at the same moments as if it had never stopped.
 
 /// Ticks that are made up for at once, at most. A machine whose counter has gone
 /// further than that between two interrupts has not lost them: it stood still as a
@@ -46,6 +52,13 @@ impl Counted {
     pub fn is_sure(&self) -> bool {
         self.doubt <= self.steps / 500
     }
+}
+
+/// How many ticks have begun when the counter says `now`, if the one with the number zero
+/// began at `zero` ([`Ticks::begin_of`]) and each takes `length` steps.
+pub fn begun(now: u64, zero: u64, length: u64) -> u64 {
+    // A counter that has not come so far yet has not begun anything.
+    (now.wrapping_sub(zero) as i64).max(0) as u64 / length.max(1)
 }
 
 /// What the clock knows from one interrupt to the next.
@@ -101,6 +114,40 @@ impl Ticks {
         self.ahead = (self.ahead + ticks - 1).min(MOST_AT_ONCE);
         self.left = (self.left - ticks * length).max(-length);
         ticks as u64
+    }
+
+    /// What the counter says when the tick with the number `tick` begins, if `counted` have
+    /// been counted so far. The number may be one that has gone by.
+    pub fn begin_of(&self, tick: u64, counted: u64) -> u64 {
+        let further = tick.wrapping_sub(counted).wrapping_mul(self.length);
+        self.seen.wrapping_sub(self.left as u64).wrapping_add(further)
+    }
+
+    /// The timer ticks again while the counter says `now`. It had been stopped, with the wish
+    /// to be woken after `most` ticks at the latest. Returns how many the clock goes on: those
+    /// that have begun meanwhile.
+    ///
+    /// The interrupt that was wished for, or one that had been waiting when the timer was
+    /// stopped, may still come. It is for none but those.
+    pub fn go_on(&mut self, now: u64, most: u64) -> u64 {
+        let length = self.length as i64;
+        let passed = (now.wrapping_sub(self.seen) as i64).max(0);
+        self.seen = now;
+        self.ahead = self.ahead.max(1);
+        if passed > MOST_AT_ONCE * length {
+            // The machine as a whole stood still.
+            self.left = 0;
+            return most;
+        }
+        self.left += passed;
+        let ticks = (self.left / length).max(0);
+        self.left -= ticks * length;
+        ticks as u64
+    }
+
+    /// Steps of the counter up to the beginning of the next tick, as of the last interrupt.
+    pub fn to_next(&self) -> u64 {
+        (self.length as i64 - self.left).max(1) as u64
     }
 }
 
@@ -211,6 +258,125 @@ mod tests {
             now += (number >> 20) % (LENGTH / 4);
             counted += ticks.interrupt(now);
             assert!(counted.abs_diff(now / LENGTH) <= 1);
+        }
+    }
+
+    /// A clock whose timer is stopped now and then.
+    struct Clock {
+        ticks: Ticks,
+        counted: u64,
+        now: u64,
+    }
+
+    impl Clock {
+        fn new(now: u64) -> Self {
+            Self { ticks: Ticks::new(LENGTH, now), counted: 0, now }
+        }
+
+        /// The timer interrupts after so many hundredths of a tick.
+        fn interrupt(&mut self, after: u64) {
+            self.now += after * (LENGTH / 100);
+            self.counted += self.ticks.interrupt(self.now);
+        }
+
+        /// Nobody works for so many hundredths of a tick.
+        fn rest(&mut self, hundredths: u64) {
+            let zero = self.ticks.begin_of(0, self.counted);
+            self.now += hundredths * (LENGTH / 100);
+            let shown = begun(self.now, zero, LENGTH).max(self.counted);
+            self.counted += self.ticks.go_on(self.now, 100);
+            // What the clock has shown meanwhile is what it says now.
+            assert_eq!(self.counted, shown);
+        }
+    }
+
+    #[test]
+    fn a_rest_loses_no_tick_and_gives_none_away() {
+        let mut clock = Clock::new(5_000);
+        clock.interrupt(100);
+        clock.interrupt(100);
+        // Woken by a device after two ticks and a half. The timer comes at the next one.
+        clock.rest(250);
+        assert_eq!((clock.counted, clock.ticks.to_next()), (4, LENGTH / 2));
+        clock.interrupt(50);
+        assert_eq!((clock.counted, clock.ticks.to_next()), (5, LENGTH));
+        // Woken by the timer, which had been told to: its interrupt is for a tick that is counted.
+        clock.rest(700);
+        assert_eq!(clock.counted, 12);
+        clock.interrupt(0);
+        assert_eq!(clock.counted, 12);
+        clock.interrupt(100);
+        assert_eq!(clock.counted, 13);
+        // The timer was a little early. The tick is counted with its interrupt, and once.
+        clock.rest(498);
+        assert_eq!(clock.counted, 17);
+        clock.interrupt(0);
+        assert_eq!(clock.counted, 18);
+        clock.interrupt(2);
+        clock.interrupt(100);
+        assert_eq!(clock.counted, 19);
+        // A tick had been waiting when the timer was stopped.
+        clock.now += LENGTH;
+        clock.rest(0);
+        assert_eq!(clock.counted, 20);
+        clock.interrupt(0);
+        clock.interrupt(100);
+        assert_eq!(clock.counted, 21);
+    }
+
+    #[test]
+    fn the_moment_of_a_tick() {
+        let mut clock = Clock::new(1_000);
+        clock.interrupt(130);
+        assert_eq!(clock.counted, 1);
+        // It is where it would be if the timer had been on time.
+        assert_eq!(clock.ticks.begin_of(1, 1), 1_000 + LENGTH);
+        assert_eq!(clock.ticks.begin_of(11, 1), 1_000 + 11 * LENGTH);
+        assert_eq!(clock.ticks.to_next(), LENGTH / 100 * 70);
+        // One that is counted a little early begins when it is due.
+        let mut early = Clock::new(1_000);
+        early.interrupt(90);
+        assert_eq!((early.counted, early.ticks.begin_of(1, 1)), (1, 1_000 + LENGTH));
+        assert_eq!(begun(early.now, early.ticks.begin_of(0, 1), LENGTH), 0);
+        assert_eq!(begun(early.now + LENGTH / 10, early.ticks.begin_of(0, 1), LENGTH), 1);
+        // The counter goes round, and began before the clock did.
+        let round = Clock::new(u64::MAX - 5);
+        let zero = round.ticks.begin_of(0, 0);
+        assert_eq!(begun(round.now.wrapping_add(3 * LENGTH), zero, LENGTH), 3);
+    }
+
+    #[test]
+    fn a_machine_that_stood_still_while_it_rested_goes_on_where_it_wanted_to() {
+        let mut ticks = Ticks::new(LENGTH, 0);
+        assert_eq!(ticks.go_on(LENGTH * 5_000, 40), 40);
+        assert_eq!(ticks.interrupt(LENGTH * 5_000), 0);
+        assert_eq!(ticks.interrupt(LENGTH * 5_001), 1);
+        // A counter that goes back has stood still.
+        assert_eq!(ticks.go_on(7, 40), 0);
+        assert_eq!(ticks.interrupt(7 + LENGTH), 1);
+    }
+
+    #[test]
+    fn rests_of_all_lengths_leave_the_clock_as_far_as_the_time() {
+        let (mut clock, mut number) = (Clock::new(0), 1u64);
+        for _ in 0..20_000 {
+            number = number.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let next = clock.ticks.to_next().div_ceil(LENGTH / 100);
+            let some = number >> 33;
+            match number >> 62 {
+                0 => clock.interrupt(next),
+                // It is late, and some are lost.
+                1 => clock.interrupt(next + some % 300),
+                // Woken by something else.
+                2 => clock.rest(some % 10_000),
+                // The timer comes when it was told to, or a little beside that.
+                _ => {
+                    clock.rest((next + some % 100 * 100 + some % 7).saturating_sub(3));
+                    clock.interrupt((number >> 20) % 3);
+                }
+            }
+            let time = clock.now / LENGTH;
+            assert!(clock.counted.abs_diff(time) <= 1, "{} at {time}", clock.counted);
         }
     }
 
