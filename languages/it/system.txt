@@ -13,6 +13,7 @@
 
 # The keys that a menu names beside an item, as they are printed on the keyboard.
 "Enter" = "Invio"
+"Space" = "Spazio"
 "Shift" = "Maiusc"
 "Del" = "Canc"
 "Delete|key" = "Canc"

@@ -121,7 +121,9 @@ What a program may do
     programs         start other programs
     printer          use a printer on the USB directly. To have the
                      system print something takes no permission
-    camera, usb      use a camera, or another device on the USB
+    camera, usb      use a camera, or another device on the USB. While a
+                     program has a camera there is a sign for it in the
+                     taskbar; see camera.txt
     microphone       hear what is said in the room
 
   A file that you point at needs none of these: see "Files that you give a

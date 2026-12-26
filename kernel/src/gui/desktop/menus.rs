@@ -63,6 +63,7 @@ fn keys_in_words(keys: &str) -> String {
         .split('+')
         .map(|key| match key {
             "Enter" => tr("Enter"),
+            "Space" => tr("Space"),
             "Shift" => tr("Shift"),
             "Del" => tr("Del"),
             "Delete" => tr("Delete|key"),

@@ -1,0 +1,61 @@
+Camera
+======
+
+Camera shows what a camera on the USB sees, and takes pictures. It is in
+the Menu. A camera is on for as long as the window is there: closing the
+window switches it off.
+
+Below the picture are the name of the camera and how large its picture
+is; a button for the menu; and "Take a picture". A picture goes into the
+folder Pictures of your home folder, as a PNG file with the date and the
+time in its name. The program Pictures shows it; see pictures.txt.
+
+Keys
+
+  Space, Enter        take a picture
+  M                   show it like in a mirror, or not
+  +, -                a larger picture, a smaller one
+  C                   the next camera, if there are several
+  F10                 the menu, as the right mouse button opens it
+
+Most people know themselves from the mirror, so the window shows the
+picture like that. The file always has it as the camera sees it: what is
+written on a sheet of paper can be read in it.
+
+In the menu are the cameras that are plugged in, the sizes that the camera
+has, and the mirror. What you choose is remembered. A larger picture may
+come less often: over a slow cable there is no room for more.
+
+When there is no picture, the window says why
+
+  No camera is connected    plug one in; the picture comes by itself
+  it was pulled out         the same
+  it is in use by a         only one program can have a camera at a time.
+  program                   Close that one; the picture comes by itself
+  what it sends arrives     another cable, or a port of the computer in
+  damaged                   place of one of a hub, may help
+  it sends no picture       some have a cover or a switch
+  DuffOS cannot read it     it sends films only that are packed in a way
+                            that DuffOS does not know, H.264 for example
+
+Who sees you
+
+While any program has a camera, there is a red sign for it in the taskbar,
+beside the clock. Rest the pointer on it, or click it, and it says which
+program that is. The system puts the sign there and not the program, and
+no program can take it away. When a program covers the whole screen, the
+sign is in its upper right corner.
+
+A program that is not part of the system has to ask you before it gets a
+camera; see programs.txt, which also says how the answer is taken back.
+The camera is switched off at that moment. It is also switched off when
+the program ends, however that happens. The log ("dmesg") has a line for
+each time a camera is switched on or off, and by which program. It has
+nothing of the pictures.
+
+Which cameras
+
+Those that follow the rules for cameras on the USB ("UVC"), as nearly all
+do that need no program from their maker, and those that are built into
+most notebooks. How bright and how sharp the picture is, the camera decides
+by itself. A microphone in it is not used.

@@ -30,11 +30,11 @@ A window that holds work you have not saved asks before it closes.
 The taskbar
 
   Menu                    Notepad, File Explorer, Command Prompt,
-                          Calculator, Player and the programs that were
-                          installed (see programs.txt); Settings, Task
-                          Manager, Registry Editor, Disks, Install
-                          DuffOS, Programs and Updates (see update.txt);
-                          Restart, Shut down
+                          Calculator, Player, Camera and the programs
+                          that were installed (see programs.txt);
+                          Settings, Task Manager, Registry Editor,
+                          Disks, Install DuffOS, Programs and Updates
+                          (see update.txt); Restart, Shut down
   a button per program    click it to bring the window to the front;
                           click the button of the window in front to put
                           the window away
@@ -57,6 +57,9 @@ The taskbar
   the bell                there only while there are notifications that
                           left the screen and that you have not seen in
                           the list
+  the camera              there only while a program has a camera, in
+                          red; click it to see which program. No program
+                          can hide it; see camera.txt
 
 Notifications
 
@@ -429,8 +432,9 @@ Users
   can ask, and Notepad does not: to change a file of the system, copy
   it, and bring the copy there with the File Explorer.
 
-  A stick, and a printer on a USB cable, can be used by whoever plugs it
-  in, and nobody is asked.
+  A stick, and a printer or a camera on a USB cable, can be used by
+  whoever plugs it in, and nobody is asked. A program that is not part of
+  the system asks; see programs.txt.
 
   A password keeps others out of the running system. It does not keep
   anybody out of the disk, who starts the computer from another medium

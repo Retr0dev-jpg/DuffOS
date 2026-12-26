@@ -8,6 +8,7 @@
 "Command Prompt" = "Prompt dei comandi"
 "Calculator" = "Calcolatrice"
 "Player" = "Lettore"
+"Camera" = "Fotocamera"
 "Archive" = "Archivio"
 "Settings" = "Impostazioni"
 "Task Manager" = "Gestione attività"

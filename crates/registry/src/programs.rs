@@ -40,6 +40,7 @@ pub const EXPLORER: &str = "explorer";
 pub const PROMPT: &str = "prompt";
 pub const CALCULATOR: &str = "calc";
 pub const PLAYER: &str = "player";
+pub const CAMERA: &str = "camera";
 pub const SETTINGS: &str = "settings";
 pub const TASK_MANAGER: &str = "taskmgr";
 pub const REGISTRY_EDITOR: &str = "regedit";
@@ -83,7 +84,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 18] = [
+pub const SYSTEM: [OfTheSystem; 19] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -125,6 +126,15 @@ pub const SYSTEM: [OfTheSystem; 18] = [
         file: "/System/Apps/player.app",
         name: "Player",
         icon: "#6A50B0 block 4 4 56 56 12; #FFFFFF disc 22 44 7, disc 42 39 7, line 27 44 27 19 5, line 47 39 47 14 5, line 27 19 47 14 8",
+        single: true,
+        tool: false,
+        menu: true,
+    },
+    OfTheSystem {
+        id: CAMERA,
+        file: "/System/Apps/camera.app",
+        name: "Camera",
+        icon: "#C4572E block 4 4 56 56 12; #FFFFFF ring 32 27 14 5, disc 32 27 5, line 32 43 32 50 5, line 21 51 43 51 5",
         single: true,
         tool: false,
         menu: true,

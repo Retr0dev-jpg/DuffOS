@@ -17,7 +17,7 @@ expect-serial "Started registry (nothing is stored yet; the defaults are in use)
 # Settings, from the list of programs.
 mouse-to 45 779
 mouse-click
-wait-serial "desktop| menu at 8 358: Notepad | File Explorer | Command Prompt | Calculator | Player | Settings | Task Manager | Registry Editor | Disks | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+wait-serial "desktop| menu at 8 330: Notepad | File Explorer | Command Prompt | Calculator | Player | Camera | Settings | Task Manager | Registry Editor | Disks | Install DuffOS | Programs and Updates | Restart | Shut down" 10
 mouse-to 90 526
 mouse-click
 wait-serial "Started settings (window 3)" 10
