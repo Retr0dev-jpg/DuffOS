@@ -34,6 +34,9 @@ pub(super) const AREA: Area = Area {
         if words.name == "host-backup" && words.words.len() % 2 == 0 {
             return Err("each path in the backup needs the one of its original behind it".into());
         }
+        if words.words.iter().any(String::is_empty) {
+            return Err("nothing between two quotes is in everything".into());
+        }
         Ok(())
     },
 };
@@ -131,8 +134,8 @@ fn host_backup(runner: &mut Runner, words: &Words) -> Result<()> {
     };
     let there = backups.newest()?;
     let mut count = 0;
-    for pair in words.words[1..].chunks_exact(2) {
-        let (path, original) = (pair[0].trim_end_matches('/'), &pair[1]);
+    for [path, original] in words.words[1..].as_chunks().0 {
+        let path = path.trim_end_matches('/');
         let originals = disks::files_below(disk::file_of(runner, SYSTEM.0)?, SYSTEM.1, original)?;
         let copies = there.iter().filter_map(|(file, contents)| Some((file.strip_prefix(path)?.strip_prefix('/')?, contents)));
         let copies: BTreeMap<&str, &Vec<u8>> = copies.collect();
