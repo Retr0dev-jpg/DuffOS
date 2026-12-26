@@ -3,7 +3,7 @@ use std::cell::RefCell;
 use duffos_hid::samples::TOUCHPAD;
 
 use super::*;
-use crate::i2c_played::bench::Bench;
+use crate::i2c_played::bench::{Bench, Turns};
 use crate::i2c_played::{Habits, Pad, Played, Trouble};
 
 /// The register with the descriptor of the played device, and the one with its report descriptor.
@@ -22,9 +22,8 @@ fn missing() -> Pad {
 fn a_controller_is_got_ready() {
     let mut bench = Bench::new(Played::new(64, 32));
     let controller = bench.start(Reset::None, None).unwrap();
-    assert_eq!((controller.commands, controller.bytes), (64, 32));
     assert_eq!(controller.speed(), Speed::Fast);
-    assert!(controller.fits(32) && !controller.fits(33));
+    assert_eq!((controller.commands, controller.bytes), (64, 32));
     // Master, 400 kHz, may begin anew, and is no device itself.
     assert_eq!(bench.played.read(register::CONTROL), 0b110_0101);
     // The data stays for as long after what the devices say.
@@ -57,7 +56,7 @@ fn what_is_no_such_controller_is_not_used() {
     assert_eq!(start(Trouble::Stuck), Err(Unfit::Stuck));
     let said: Vec<String> = [Unfit::Asleep, Unfit::Unknown(0x1234_5678), Unfit::Stuck].iter().map(Unfit::to_string).collect();
     assert_eq!(said, [
-        "its registers do not answer; it has no power or no clock",
+        "its registers do not answer, so it has no power or no clock",
         "it is no DesignWare controller (its type is 0x12345678)",
         "it does not switch itself off",
     ]);
@@ -217,6 +216,7 @@ fn a_bus_that_hangs_is_given_up_and_can_be_used_when_it_is_free() {
     let mut bench = Bench::with_pad(pad());
     bench.played.get_mut().trouble = Trouble::Held;
     assert_eq!(bench.exchange_with(0x2C, &LONG, &mut read), Err(Fault::BusHeld));
+    assert!((100..150).contains(&bench.now_ms()), "{}", bench.now_ms());
     bench.played.get_mut().trouble = Trouble::HeldAfter(40);
     assert_eq!(bench.exchange_with(0x2C, &LONG, &mut read), Err(Fault::Late));
     bench.played.get_mut().trouble = Trouble::None;
@@ -246,24 +246,69 @@ fn a_controller_that_goes_away_is_noticed_everywhere() {
 }
 
 /// A controller that lets go of the bus by itself when no commands wait, because nobody came in
-/// time to give more.
+/// time to give more. What was read until then is not taken for all of it, and at the next
+/// attempt nobody is late.
 #[test]
-fn a_transfer_that_ends_too_early_is_not_taken_for_whole() {
-    struct Short(RefCell<Played>);
-    impl Registers for Short {
-        fn read(&self, register: usize) -> u32 {
-            let says = self.0.read(register);
-            if register == register::RAW_INTERRUPTS { says | event::STOP } else { says }
-        }
-        fn write(&self, register: usize, value: u32) {
-            self.0.write(register, value);
-        }
-    }
-    let short = Short(RefCell::new(Played::new(8, 8).with(pad())));
-    let controller = Controller::start(&short, Reset::None, Speed::Fast, None).unwrap();
+fn a_transfer_that_ends_too_early_is_carried_out_in_a_hurry() {
+    let played = RefCell::new(Played::new(8, 8).that_ends_when_empty().with(pad()));
+    let controller = Controller::start(&played, Reset::None, Speed::Fast, None).unwrap();
     let mut read = [0; 100];
-    let mut transfer = controller.begin(&short, 0x2C, &LONG, &mut read).unwrap();
-    assert_eq!(transfer.go_on(&short), Err(Fault::CutShort));
+    let mut transfer = controller.begin(&played, 0x2C, &LONG, &mut read).unwrap();
+    assert!(matches!(transfer.go_on(&played), Ok(Progress::Waits(_))));
+    while played.borrow_mut().go_on() {}
+    assert_eq!(transfer.go_on(&played), Err(Fault::CutShort));
+    stop(&played, false);
+
+    for (commands, bytes) in [(8, 8), (16, 64), (64, 16), (64, 64)] {
+        let mut bench = Bench::new(Played::new(commands, bytes).that_ends_when_empty().with(pad()));
+        bench.start(Reset::None, None).unwrap();
+        // Whoever is quick enough has no need to hurry.
+        read.fill(0);
+        bench.exchange_with(0x2C, &LONG, &mut read).unwrap();
+        assert_eq!((&read[..], bench.hurried), (&TOUCHPAD[..100], 0));
+        bench.is_late_by = 200;
+        read.fill(0);
+        bench.exchange_with(0x2C, &LONG, &mut read).unwrap();
+        assert_eq!(read, TOUCHPAD[..100]);
+        // Not for longer than something moves.
+        assert!((1..=102).contains(&bench.hurried), "{}", bench.hurried);
+        // What fits into the queues can wait for everybody.
+        bench.hurried = 0;
+        bench.exchange_with(0x2C, &DESCRIPTOR, &mut read[..6]).unwrap();
+        assert_eq!(bench.hurried, 0);
+        bench.assert_clean();
+    }
+}
+
+/// Nobody hurries for a device that hangs.
+#[test]
+fn a_hurry_ends_when_nothing_moves() {
+    let mut read = [0; 100];
+    let mut bench = Bench::new(Played::new(8, 8).that_ends_when_empty().with(pad()));
+    let controller = bench.start(Reset::None, None).unwrap();
+    bench.played.get_mut().trouble = Trouble::HeldAfter(40);
+    let Bench { played, now_us, hurried, .. } = &mut bench;
+    let mut turns = Turns { played, is_late_by: 0, others_ms: 0, hurried, now_us };
+    assert_eq!(controller.carry_out(played, &mut turns, 0x2C, &LONG, &mut read, true), Err(Fault::Late));
+    assert!(*hurried <= 42 + 3 * 1_000 / 23, "{hurried}");
+}
+
+/// The other tasks have a lot to do. The device can do nothing for that, and is not blamed for it.
+#[test]
+fn a_busy_computer_makes_no_transfer_late() {
+    let mut bench = Bench::new(Played::new(16, 8).with(pad()));
+    bench.others_ms = 90;
+    bench.start(Reset::None, None).unwrap();
+    let mut read = [0; 100];
+    bench.exchange_with(0x2C, &LONG, &mut read).unwrap();
+    assert_eq!(read, TOUCHPAD[..100]);
+    assert!(bench.now_ms() > 1_000);
+    // It is not for ever.
+    let mut bench = Bench::new(Played::new(1, 1).with(pad()));
+    bench.others_ms = 90;
+    bench.start(Reset::None, None).unwrap();
+    assert_eq!(bench.exchange_with(0x2C, &LONG, &mut read), Err(Fault::Late));
+    assert!((5_000..5_200).contains(&bench.now_ms()), "{}", bench.now_ms());
 }
 
 #[test]

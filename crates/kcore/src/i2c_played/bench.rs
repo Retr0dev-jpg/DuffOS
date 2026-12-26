@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 
 use super::{Hand, Pad, Played};
-use crate::designware::{Clock, Controller, Fault, Progress, Registers, Reset, Speed, Unfit, has_interrupted, let_interrupt, stop};
+use crate::designware::{Clock, Controller, Fault, Registers, Reset, Speed, Unfit, Wait, Waiter, has_interrupted, let_interrupt};
 use crate::i2c_hid::Bus;
 
 /// So long a byte takes on a bus of 400 kHz, in microseconds.
@@ -16,6 +16,10 @@ pub struct Bench {
     pub address: u16,
     /// So many bytes go over the wire before somebody looks at an interrupt.
     pub is_late_by: usize,
+    /// The other tasks take so long in between.
+    pub others_ms: u64,
+    /// How often somebody was in a hurry.
+    pub hurried: usize,
     pub now_us: u64,
     /// The computer is switched off at this time.
     pub ends_ms: u64,
@@ -33,7 +37,7 @@ impl Registers for RefCell<Played> {
 
 impl Bench {
     pub fn new(played: Played) -> Self {
-        Self { played: RefCell::new(played), controller: None, address: 0x2C, is_late_by: 0, now_us: 0, ends_ms: u64::MAX }
+        Self { played: RefCell::new(played), controller: None, address: 0x2C, is_late_by: 0, others_ms: 0, hurried: 0, now_us: 0, ends_ms: u64::MAX }
     }
 
     /// One with a single device, as every other test wants it.
@@ -49,39 +53,10 @@ impl Bench {
         Ok(controller)
     }
 
-    /// Lets bytes go over the wire until the controller interrupts. Returns whether it does.
-    fn wait(&mut self) -> bool {
-        let played = self.played.get_mut();
-        while !played.interrupts() {
-            if !played.go_on() {
-                return false;
-            }
-            self.now_us += BYTE_US;
-        }
-        for _ in 0..self.is_late_by {
-            played.go_on();
-        }
-        assert!(has_interrupted(&self.played));
-        assert!(!self.played.get_mut().interrupts(), "it interrupts although nobody lets it");
-        true
-    }
-
     pub fn exchange_with(&mut self, address: u16, write: &[u8], read: &mut [u8]) -> Result<(), Fault> {
-        let mut transfer = self.controller.unwrap().begin(&self.played, address, write, read)?;
-        let result = loop {
-            match transfer.go_on(&self.played) {
-                Ok(Progress::Done) => break Ok(()),
-                Ok(Progress::Waits(events)) => {
-                    let_interrupt(&self.played, events);
-                    if !self.wait() {
-                        break Err(transfer.too_late(&self.played));
-                    }
-                }
-                Err(fault) => break Err(fault),
-            }
-        };
-        stop(&self.played, result.is_ok());
-        result
+        let Self { played, controller, is_late_by, others_ms, hurried, now_us, .. } = self;
+        let mut turns = Turns { played, is_late_by: *is_late_by, others_ms: *others_ms, hurried, now_us };
+        controller.unwrap().exchange(played, &mut turns, address, write, read)
     }
 
     pub fn pad(&mut self) -> &mut Pad {
@@ -104,6 +79,51 @@ impl Bench {
         let played = self.played.get_mut();
         assert!(played.mistakes.is_empty(), "{:?}", played.mistakes);
         assert!(played.pads.iter().all(|pad| pad.confused == 0), "a device was told nonsense");
+    }
+}
+
+/// What happens between two looks at a transfer.
+pub struct Turns<'a> {
+    pub played: &'a RefCell<Played>,
+    pub is_late_by: usize,
+    pub others_ms: u64,
+    pub hurried: &'a mut usize,
+    pub now_us: &'a mut u64,
+}
+
+impl Waiter for Turns<'_> {
+    fn now_ms(&self) -> u64 {
+        *self.now_us / 1_000
+    }
+
+    /// Lets bytes go over the wire until the controller interrupts, or for a while if it does not.
+    fn wait(&mut self, wait: Wait) {
+        let mut go_on = || {
+            *self.now_us += BYTE_US;
+            self.played.borrow_mut().go_on()
+        };
+        let events = match wait {
+            Wait::Hurry => {
+                *self.hurried += 1;
+                go_on();
+                return;
+            }
+            Wait::For(events) => events,
+        };
+        let_interrupt(self.played, events);
+        while !self.played.borrow().interrupts() {
+            if !go_on() && !self.played.borrow().interrupts() {
+                // Nobody interrupts, so somebody looks after a while.
+                *self.now_us += 10_000;
+                return;
+            }
+        }
+        for _ in 0..self.is_late_by {
+            go_on();
+        }
+        *self.now_us += self.others_ms * 1_000;
+        assert!(has_interrupted(self.played));
+        assert!(!self.played.borrow().interrupts(), "it interrupts although nobody lets it");
     }
 }
 

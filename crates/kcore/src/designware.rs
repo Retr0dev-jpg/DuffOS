@@ -4,15 +4,21 @@
 //!
 //! I2C is a bus of two wires, one for the clock and one for the data. The controller
 //! says the address of a device and whether it wants to write or to read, the device
-//! acknowledges, and then the bytes go over the wire one after the other. A
-//! [`Transfer`] is what nearly every device wants: some bytes are written, which say
-//! what is meant, and without letting go of the bus some are read.
+//! acknowledges, and then the bytes go over the wire one after the other. What nearly
+//! every device wants is one transfer ([`Controller::exchange`]): some bytes are written,
+//! which say what is meant, and without letting go of the bus some are read.
 //!
 //! The driver puts one *command* for each byte into a queue of the controller and
 //! takes the bytes that were read out of another one. Both are short, and how short is
 //! up to the chipset, so a transfer is carried out bit by bit: [`Transfer::go_on`]
 //! does what can be done at this moment and says for what the next step has to wait.
-//! Nothing here waits by itself, but for a register that changes within a few clocks.
+//! How that is done is the business of the kernel ([`Waiter`]). Nothing here waits by
+//! itself, but for a register that changes within a few clocks.
+//!
+//! Some controllers hold the clock down when no command waits and the transfer is not
+//! over; others take that for its end. Which it is they do not say. So a transfer that
+//! ended too early because nobody came in time is carried out once more, by somebody who
+//! does not let go of it.
 //!
 //! **How fast the bus is** depends on the clock that the controller is given, and that
 //! is nowhere in its registers. Many tables of the firmware have the right numbers
@@ -132,6 +138,18 @@ const KNOWS_HOLD: u32 = 0x3131_312A;
 const LOOKS: usize = 1_000;
 /// The last bytes may be on their way into the queue when the end is reported.
 const LATE_LOOKS: usize = 100;
+
+/// A transfer is given up when nothing of it has moved for so long. A device may hold the
+/// clock while it thinks, and none needs a tenth of this.
+const STILL_MS: u64 = 100;
+/// So long one may take that does move, on a bus where every byte is held up or on a computer
+/// that has no time. The longest there is takes a tenth of a second.
+const MOST_MS: u64 = 5_000;
+/// So many times a transfer that ended too early is carried out in a hurry. Even
+/// then something else can come in between.
+const HURRIED: usize = 3;
+/// Whoever is in a hurry and sees nothing move for longer than this waits like others.
+const HURRY_MS: u64 = 2;
 
 /// What the user of a bus wants of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -321,7 +339,7 @@ pub enum Unfit {
 impl fmt::Display for Unfit {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Unfit::Asleep => f.write_str("its registers do not answer; it has no power or no clock"),
+            Unfit::Asleep => f.write_str("its registers do not answer, so it has no power or no clock"),
             Unfit::Unknown(says) => write!(f, "it is no DesignWare controller (its type is {says:#010x})"),
             Unfit::Stuck => f.write_str("it does not switch itself off"),
         }
@@ -443,11 +461,6 @@ impl Controller {
         self.speed
     }
 
-    /// Whether a transfer of so many bytes fits into the queues as a whole.
-    pub fn fits(&self, bytes: usize) -> bool {
-        bytes <= self.commands.min(self.bytes)
-    }
-
     /// Has the controller interrupt once, without a word on the bus: a controller that is
     /// switched on and has nothing to do wants commands.
     pub fn ask_for_interrupt(&self, registers: &impl Registers) {
@@ -455,10 +468,69 @@ impl Controller {
         let_interrupt(registers, event::WANTS_COMMANDS);
     }
 
-    /// Begins a transfer with the device at `address`: writes `write`, and then reads as
-    /// many bytes as there is room for in `read`. At least one of the two has something in
-    /// it. Whatever comes of the transfer, [`stop`] has to follow.
-    pub fn begin<'a>(
+    /// Writes to the device at `address`, and then reads as many bytes as there is room for in
+    /// `read`. At least one of the two has something in it. Returns when that is over, or
+    /// when nothing goes on any more.
+    pub fn exchange(
+        &self,
+        registers: &impl Registers,
+        waiter: &mut impl Waiter,
+        address: u16,
+        write: &[u8],
+        read: &mut [u8],
+    ) -> Result<(), Fault> {
+        let mut result = self.carry_out(registers, waiter, address, write, read, false);
+        for _ in 0..HURRIED {
+            if result != Err(Fault::CutShort) {
+                break;
+            }
+            result = self.carry_out(registers, waiter, address, write, read, true);
+        }
+        result
+    }
+
+    /// Carries a transfer out once.
+    ///
+    /// Whether it is late says what has moved, and not the clock alone: on a computer that has a
+    /// lot to do, whoever is to give the next commands can be kept from it for longer than all
+    /// of it would take, and the device can do nothing for that.
+    fn carry_out(
+        &self,
+        registers: &impl Registers,
+        waiter: &mut impl Waiter,
+        address: u16,
+        write: &[u8],
+        read: &mut [u8],
+        in_a_hurry: bool,
+    ) -> Result<(), Fault> {
+        let result = self.begin(registers, address, write, read).and_then(|mut transfer| {
+            let begun_ms = waiter.now_ms();
+            let (mut moved, mut moved_ms) = (0, begun_ms);
+            loop {
+                // In this order: what has moved while nobody looked is seen before it is late.
+                let now_ms = waiter.now_ms();
+                let Progress::Waits(events) = transfer.go_on(registers)? else {
+                    return Ok(());
+                };
+                let is_still = transfer.moved() == moved;
+                if !is_still {
+                    (moved, moved_ms) = (transfer.moved(), now_ms);
+                }
+                let still_ms = now_ms.saturating_sub(moved_ms);
+                if still_ms > STILL_MS || now_ms.saturating_sub(begun_ms) > MOST_MS {
+                    return Err(transfer.too_late(registers));
+                }
+                // Once the controller has all commands nothing gets lost however long nobody looks.
+                let is_urgent = in_a_hurry && !transfer.is_given() && still_ms <= HURRY_MS;
+                waiter.wait(if is_urgent { Wait::Hurry } else { Wait::For(events) });
+            }
+        });
+        stop(registers, result.is_ok());
+        result
+    }
+
+    /// Begins a transfer. Whatever comes of it, [`stop`] has to follow.
+    fn begin<'a>(
         &self,
         registers: &impl Registers,
         address: u16,
@@ -499,7 +571,7 @@ pub fn stop(registers: &impl Registers, is_over: bool) {
     registers.write(register::ENABLE, 0);
 }
 
-/// Has the controller interrupt when one of these events comes ([`Progress::Waits`]).
+/// Has the controller interrupt when one of these events comes ([`Wait`]).
 pub fn let_interrupt(registers: &impl Registers, events: u32) {
     registers.write(register::INTERRUPT_MASK, events);
 }
@@ -514,9 +586,27 @@ pub fn has_interrupted(registers: &impl Registers) -> bool {
     interrupted
 }
 
+/// How somebody waits until a transfer goes on. It does no harm to return too early.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait {
+    /// For one of these events ([`let_interrupt`]). Without an interrupt a hundredth of a
+    /// second is a good time.
+    For(u32),
+    /// Somebody was too late before. No other task is to have its turn now, and it is over
+    /// within some thousandths of a second.
+    Hurry,
+}
+
+/// Whoever carries a transfer out.
+pub trait Waiter {
+    /// The time in milliseconds, from any beginning.
+    fn now_ms(&self) -> u64;
+    fn wait(&mut self, wait: Wait);
+}
+
 /// How far a transfer has come.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Progress {
+enum Progress {
     Done,
     /// There is nothing to do before one of these events has come.
     Waits(u32),
@@ -524,7 +614,7 @@ pub enum Progress {
 
 /// A transfer that is under way.
 #[derive(Debug, PartialEq, Eq)]
-pub struct Transfer<'a> {
+struct Transfer<'a> {
     controller: Controller,
     address: u16,
     write: &'a [u8],
@@ -567,7 +657,7 @@ impl Transfer<'_> {
         let waiting = registers.read(register::COMMANDS_WAITING) as usize;
         for _ in waiting..self.controller.commands {
             // Not more than there is room for when it comes.
-            if self.given == self.commands() || self.under_way() == self.controller.bytes {
+            if self.is_given() || self.under_way() == self.controller.bytes {
                 break;
             }
             registers.write(register::DATA_COMMAND, self.command(self.given));
@@ -575,8 +665,18 @@ impl Transfer<'_> {
         }
     }
 
+    /// Whether the controller has all commands.
+    fn is_given(&self) -> bool {
+        self.given == self.commands()
+    }
+
+    /// It grows whenever something has gone over the bus.
+    fn moved(&self) -> usize {
+        self.given + self.taken
+    }
+
     /// Does what can be done now.
-    pub fn go_on(&mut self, registers: &impl Registers) -> Result<Progress, Fault> {
+    fn go_on(&mut self, registers: &impl Registers) -> Result<Progress, Fault> {
         let raised = registers.read(register::RAW_INTERRUPTS);
         if raised == NOBODY {
             return Err(Fault::Gone);
@@ -594,7 +694,7 @@ impl Transfer<'_> {
                 }
                 self.take(registers);
             }
-            let is_whole = self.given == self.commands() && self.taken == self.read.len();
+            let is_whole = self.is_given() && self.taken == self.read.len();
             return if is_whole { Ok(Progress::Done) } else { Err(Fault::CutShort) };
         }
         self.give(registers);
@@ -603,14 +703,14 @@ impl Transfer<'_> {
             events |= event::RECEIVED;
         }
         // If it is the bytes there is no room for, room for commands is no news.
-        if self.given < self.commands() && self.under_way() < self.controller.bytes {
+        if !self.is_given() && self.under_way() < self.controller.bytes {
             events |= event::WANTS_COMMANDS;
         }
         Ok(Progress::Waits(events))
     }
 
     /// What has gone wrong with a transfer that is not over in time.
-    pub fn too_late(&self, registers: &impl Registers) -> Fault {
+    fn too_late(&self, registers: &impl Registers) -> Fault {
         let waiting = registers.read(register::COMMANDS_WAITING);
         if waiting == NOBODY {
             Fault::Gone

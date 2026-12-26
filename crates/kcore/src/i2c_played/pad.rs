@@ -102,6 +102,8 @@ pub struct Pad {
     address: u16,
     report_descriptor: &'static [u8],
     pub habits: Habits,
+    /// It has no power at the moment.
+    pub is_dark: bool,
     is_on: bool,
     mode: u8,
     switches: u8,
@@ -123,6 +125,7 @@ impl Pad {
             address,
             report_descriptor,
             habits: Habits::default(),
+            is_dark: false,
             is_on: false,
             mode: 0,
             switches: 0,
@@ -197,7 +200,7 @@ impl Pad {
     /// Somebody says this address, at the beginning of a transfer or in the middle of one.
     /// Returns whether the device answers to it.
     pub(super) fn is_called(&mut self, address: u16, is_read: bool, is_new: bool) -> bool {
-        if address != self.address || self.habits.is_missing {
+        if address != self.address || self.habits.is_missing || self.is_dark {
             return false;
         }
         if is_new {

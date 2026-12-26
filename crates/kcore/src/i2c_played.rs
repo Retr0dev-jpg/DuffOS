@@ -75,6 +75,9 @@ pub struct Played {
     bytes: usize,
     pub trouble: Trouble,
     pub pads: Vec<Pad>,
+    /// It takes it for the end of a transfer when no command waits, and does not hold the clock until
+    /// there is one.
+    ends_when_empty: bool,
     /// It is held in a reset until it is let go through the register at this place.
     in_reset: Option<usize>,
     control: u32,
@@ -107,6 +110,7 @@ impl Played {
             bytes,
             trouble: Trouble::None,
             pads: Vec::new(),
+            ends_when_empty: false,
             in_reset: None,
             control: 0x7F,
             target: 0x55,
@@ -124,6 +128,12 @@ impl Played {
             gone_over: 0,
             mistakes: Vec::new(),
         }
+    }
+
+    /// One that waits for nobody.
+    pub fn that_ends_when_empty(mut self) -> Self {
+        self.ends_when_empty = true;
+        self
     }
 
     /// One that is held in the reset of a chipset from 2015 on.
@@ -266,7 +276,7 @@ impl Played {
     fn begin_anew(&mut self, at: usize) {
         let fresh = Self::new(self.commands, self.bytes);
         let (pads, mistakes) = (core::mem::take(&mut self.pads), core::mem::take(&mut self.mistakes));
-        *self = Self { in_reset: Some(at), trouble: self.trouble, pads, mistakes, ..fresh };
+        *self = Self { in_reset: Some(at), ends_when_empty: self.ends_when_empty, trouble: self.trouble, pads, mistakes, ..fresh };
     }
 
     fn command(&mut self, command: u32) {
@@ -338,6 +348,9 @@ impl Played {
             _ => {}
         }
         let Some(command) = self.waiting.pop_front() else {
+            if self.ends_when_empty && self.wire != Wire::Free {
+                self.end();
+            }
             return false;
         };
         let is_read = command & command::READ != 0;
