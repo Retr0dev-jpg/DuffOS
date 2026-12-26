@@ -25,8 +25,11 @@ pub const PARTITION_NAME: &str = "DuffOS swap";
 pub const PAGE_BYTES: usize = 4096;
 /// Sectors in a page.
 pub const PAGE_SECTORS: u64 = (PAGE_BYTES / SECTOR_SIZE) as u64;
+/// What the header of any version begins with, also of one to come: enough to say what is on a
+/// partition, and not to write there.
+pub(crate) const MARK_OF_ANY: &[u8] = b"DuffOS swap";
 /// What the header begins with; what follows up to [`PAGES_AT`] is zero.
-pub(crate) const MARK: &[u8] = b"DuffOS swap 1";
+const MARK: &[u8] = b"DuffOS swap 1";
 const PAGES_AT: usize = 16;
 const SUM_AT: usize = 24;
 const USED_BYTES: usize = 28;
@@ -139,6 +142,13 @@ mod tests {
             }
         }
         assert_eq!(look(&mut partition(&[], MIB)), Err(NotUsed::NoHeader));
+        // One of a version to come is known for what it is, and left alone.
+        let mut later = written;
+        later[MARK.len() - 1] = b'2';
+        let sum = crc32(&later[..SUM_AT]);
+        put_u32(&mut later, SUM_AT, sum);
+        assert_eq!(look(&mut partition(&later, MIB)), Err(NotUsed::NoHeader));
+        assert_eq!(probe::look(&mut partition(&later, MIB)), Ok(Content::Swap));
     }
 
     #[test]

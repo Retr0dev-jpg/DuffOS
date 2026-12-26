@@ -255,7 +255,7 @@ fn by_mark(head: &[u8], sectors: u64) -> Option<Content> {
         return Some(Content::Ext);
     }
     // Linux writes its mark at the end of the first page.
-    if has(head, 4086, b"SWAPSPACE2") || head.starts_with(swap::MARK) {
+    if has(head, 4086, b"SWAPSPACE2") || head.starts_with(swap::MARK_OF_ANY) {
         return Some(Content::Swap);
     }
     None
