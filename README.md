@@ -7309,9 +7309,10 @@ Programs and Updates with a catalogue:
 
 ## Dependencies
 
-The kernel has nine dependencies outside this repository: the five in this
-table before `libm`, and four that its users brought, which are in the table of
-`crates/secrets` further down. Two of the five, the font and `zeroize`, are in
+The kernel has ten dependencies outside this repository: the five in this
+table before `libm`, four that its users brought and one that swap brought,
+which are in the table under *Passwords, swap and encrypted disks* further
+down. Two of the five, the font and `zeroize`, are in
 every program with a window as well. One more is in programs only, those that
 say `float`, and the last three rows are in single programs. HTTPS and the PDF
 Viewer have tables of their own:
@@ -7347,13 +7348,14 @@ of `crates/gfx`, so the programs carry them too. They and the SDK have no other
 dependency outside this repository but `libm`, for the programs that ask for
 it, what archives, pictures, MP3 files and PDF documents take, for the programs
 that open them, what checks a signature, for those that have the feature
-`signatures` (the Installer and `update.app`), and what HTTPS takes, for the
-library `tls`: the stack and the cipher of the random numbers are in the kernel
-alone.
+`signatures` or `catalogue` (the Installer, `update.app` and `desktop.app`),
+and what HTTPS takes, for the library `tls`: the stack and the cipher of the
+random numbers are in the kernel alone.
 
 **HTTPS** (`crates/tls`) is the largest body of code from outside: 60 crates in
 the library that has it, all of them Rust, and none that runs a C compiler. A
-program that fetches something (`curl`, Print and `knock.app` so far) has the
+program that fetches something (`curl`, Print, Programs and Updates and
+`knock.app` so far) has the
 half of the crate that calls the library, and none of them. Those the library
 asks for by name are in this table; each is pinned to one version and comes
 without default features:
@@ -7394,20 +7396,22 @@ its library asks for by name:
 The fourteen fonts that a document may use without bringing them are those of
 PDFium, by Foxit, under a licence of the BSD kind.
 
-**Passwords and encrypted disks.** `crates/secrets` is in the kernel since
-there are users; the key of a disk, which is in it too, waits like
-`crates/crypt` for the encrypted disk (see [Workspace](#workspace)). Each of
+**Passwords, swap and encrypted disks.** `crates/secrets` is in the kernel since
+there are users, and `crates/crypt` since memory goes to the disk (see
+[Swap](#swap)). What the two have for a whole disk that is encrypted, its key
+and its header, waits for that disk (see [Workspace](#workspace)). Each of
 these is pinned to one version and comes without default features:
 
 | Crate | Used for | Why not written here |
 |-------|----------|----------------------|
 | [`argon2`](https://crates.io/crates/argon2) 0.6.0 and [`chacha20poly1305`](https://crates.io/crates/chacha20poly1305) 0.11.0, with [`base64ct`](https://crates.io/crates/base64ct) 1.8.3 (each MIT or Apache-2.0) and [`subtle`](https://crates.io/crates/subtle) 2.6.1 (BSD-3-Clause) | `crates/secrets`: a key made of a password (Argon2id), the key of a disk wrapped with it, the text that is kept of a password, two hashes compared in a time that does not say where they differ | a mistake in cryptography shows nowhere; these are the crates of the project RustCrypto and of those it builds on, and what comes out of them is held here against the examples of the standards |
-| [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
+| [`aes`](https://crates.io/crates/aes) 0.9.4 (MIT or Apache-2.0) | `crates/crypt`: the cipher of the pages in swap, and of an encrypted disk; the mode around it, XTS, is written here, because the crate for it hands over one block at a time and is four times slower | as above |
 
 `zeroize` is in both of them as well, and in `guard`; `miniz_oxide` is in
-`backup`, by way of `archive`. `setup`, `catalogue` and `bluetooth` have no
+`backup`, by way of `archive`. `setup`, `disks` and `bluetooth` have no
 dependency outside this repository, and neither have `hid`, `aml`, `audio` and
-`power`, which the kernel uses, and `calc`; `print` has only the font and
+`power`, which the kernel uses, and `calc`; `catalogue` has only what checks
+its signature, by way of `pack`, and `print` only the font and
 `zeroize`, by way of `gfx`. The ciphers are told, like `chacha20`, to use their
 forms without vector instructions, for the kernel and for programs
 (`.cargo/config.toml`); without that the compiler gives up on two of them. The
@@ -7430,7 +7434,7 @@ crate for the font files, and one more crate, on the host only:
 
 | Crate | Used for |
 |-------|----------|
-| [`fatfs`](https://crates.io/crates/fatfs) | formatting and filling the FAT32 file systems of the disk image and of the ISO image; reading the disk image back in test scenarios; cross-checking the kernel's FAT32 driver in its tests |
+| [`fatfs`](https://crates.io/crates/fatfs) | formatting and filling the FAT32 file systems of the build tool: the first partition of the disk image, the ISO image, and the volume of the system where `--file-system fat32` asks for it; reading them back in test scenarios; cross-checking the kernel's FAT32 driver in its tests |
 
 The small application that stands for another system in some scenarios
 (`tests/stand-in`) is built with `uefi`, like the kernel; it is in no image
@@ -7462,7 +7466,10 @@ here; the cipher is not.
 
 The CI uses nothing but GitHub's own actions (`checkout`, `cache`,
 `upload-artifact`, `download-artifact`) and programs of the runner: QEMU,
-OVMF, `zip`, and `fsck.vfat` for a second opinion on the file systems.
+OVMF, `zip`, and `fsck.vfat` for a second opinion on the file systems with
+FAT32. For DuffFS, which no other system knows, the second opinion is
+`duff-read` (`crates/fs/tests/duff_reader`), written from the document of the
+format by somebody who had not read the driver.
 
 ## Real hardware
 
@@ -7579,6 +7586,19 @@ until the word is taken out. A short list for the first try, and what to note
 down if something fails, is in
 [TESTING.md](TESTING.md#6-a-first-try-on-a-pc).
 
+**Another computer sees only the first partition of the stick**, the one the
+firmware reads. The second one, with the system and everybody's files, has
+[DuffFS](#dufffs) since version 0.7, which no other system reads. The log, for
+one, is there. There are three ways to what is on it: a DuffOS that copies it
+to another stick, with FAT32; `cargo xtask volume read` and `write`, which take
+the stick like an image; or an image that was made with
+`cargo xtask image --file-system fat32`, whose second partition shows as a drive
+elsewhere.
+
+**A DuffOS that runs writes a stick as well**: [Disks](#disks) writes an image,
+of DuffOS or of another system, compares what is on the stick with the file
+afterwards, and formats sticks for other systems.
+
 If the computer has DuffOS on its disk already, the one that was chosen in
 the boot menu runs, with its own files: the stick when it was started from
 the stick. (Up to 0.6 the files of the disk were used then; see "Which disk
@@ -7630,7 +7650,10 @@ How far each part could be run:
 | Counters of two processors that do not agree; the clock that makes up for lost ticks | tested on the build machine, and run in QEMU, whose counters agree. A computer whose time-stamp counter changes its speed was never seen |
 | The guards against processors that guess (Spectre and its relatives) | which processor needs what is tested on the build machine, with what the makers say about their models. QEMU offers nearly none of the registers for it, so **most of what is switched on was never switched on**; that the guards close anything has not been measured, which would take a real computer and an attack. Some hypervisors refuse such registers |
 | The careful way into the kernel, for processors that are open to Meltdown or need a guard on every way in | run in QEMU on processors of three kinds that need separate page tables (Nehalem, Haswell, Skylake), with one and with four: a program reads twelve parts of the kernel and finds no page where it needs none; tens of thousands of interrupts that nothing can mask came between nearly any two of its instructions; and each of six mistakes that were made in it on purpose was found. The guards on the way itself (IBRS, `verw`) were run with a test build only, which takes another register for the first and does nothing by the second. **Never run**: a real processor, and what it costs there; hardware virtualization |
-| The panel in which the system asks for passwords | run in QEMU with every question there is, in English and Italian, on the smallest screen, over programs that never rest, and before there is a desktop. Signing in, the lock, the changes to the users and the rights of an administrator go through it; what a program may do (step 5.9) was asked by test builds only |
+| The panel in which the system asks for passwords | run in QEMU with every question there is, in English and Italian, on the smallest screen, over programs that never rest, and before there is a desktop. Signing in, the lock, the changes to the users, the rights of an administrator and what a program may do go through it |
+| What a program may do, and the files the user points at | run in QEMU with samples that ask for one word, for several, for none and for more than they had: every call with a yes, with a no and without a question, a yes that is taken back while the program works, two users, a computer without accounts, safe mode; files that are opened, dropped, pasted and chosen in the panel of the system, with the mouse and the keys, on the smallest screen and in Italian. **Never run**: a printer, a USB device or a camera with a program that is not of the system. Nobody outside of this project has written a program that asks for anything |
+| Whose files are whose | run in QEMU on DuffFS, where each file has an owner and rights, and on FAT32, where the folder says it: two users, one of them an administrator, a computer without accounts, and a stick that comes from another computer. On the build machine every question was asked for every kind of file and of user. Another system does not ask at all |
+| Swap | run in QEMU, nearly always on SATA disks: more programs than there is memory for, a disk that refuses to write or to read a place, one that is slow, one that stops answering, a panic on the way, and a disk that was searched afterwards for what had been in memory. Encrypted and written, about 9 MiB went out in a second there, and all of that time is the cipher. **How fast it is on a real computer, and whether the desktop stays usable meanwhile, nobody knows** |
 | The registers of a program: AVX-512; the exception for a mistake in SSE | written, **never run**: QEMU emulates no AVX-512 and never raises that exception (`faults.app sse` is there for a real processor). Programs that calculate with SSE2 and AVX2 were run in QEMU (`curves.app`) |
 | Which disk the system was started from | run in QEMU with SATA, NVMe and USB disks, behind a hub too, and with copies of one disk. The way a real board, or VMware, names its disks was never seen; if the kernel does not know it, the log has it in full |
 | The boot manager, and going back to the version before | run in QEMU with OVMF, on disks that the build tool made: the first start, a new version that works, one that panics, one that resets the computer before its first line, one that stands still, a damaged record, a disk that refuses the write, and another system beside. **No real firmware** has ever had an entry made by it or started one; some of them sort their entries anew or forget them. The other system was a small program that plays one, never Windows. Since then *Install DuffOS* makes the entry on the running system, in the same firmware |
@@ -7650,8 +7673,9 @@ How far each part could be run:
 | Disks as such, for programs of the system | run in QEMU on SATA, NVMe and USB disks, also with sectors of 4096 bytes, one that is pulled out while it is written to, and a program that is ended while it writes. *Install DuffOS* writes with nothing else. **No real disk** was ever claimed |
 | DuffFS, the file system of our own | the driver, the check and the repair ran on the build machine with the power cut at every moment, requests that fail, and hundreds of thousands of volumes damaged at random, which a second reader looked at as well. The whole system ran on it in QEMU, on SATA, NVMe and USB disks, and the power was cut at every single write of whole sessions. **No real disk** ever had such a volume. What the journal is for, a disk with a cache of its own that writes in another order or lies about it, QEMU does not have |
 | Damaged partition tables, boot sectors and file allocation tables | run in QEMU with sectors that were filled with zeros, and on the build machine with thousands of volumes damaged at random, and the power cut at every moment of the repair. A real disk that loses sectors was **never** seen |
+| The repair of a damaged FAT32: folders, lost files, chains that cross | run in QEMU with volumes that were damaged on purpose, twice in a row, with a repair that was cut off, and with disks that do not write or do not read a sector, on which nothing is repaired and everything can still be copied; on the build machine with thousands damaged at random, the power cut at every write of the repair, and `fsck.vfat` as the judge of what comes out. **Never run**: a stick that a real computer has damaged, or one that Windows has repaired half |
 | Disks with sectors of 4096 bytes | run in QEMU on NVMe and USB, also with volumes that were made for the other size, and repaired; on SATA only with a controller made up for it, because QEMU has no such disk. A real one was **never** tried |
-| Installing DuffOS onto a disk | run in QEMU, from the ISO image and from a disk, onto SATA, NVMe and USB disks, also one with sectors of 4096 bytes: alone on a disk, beside another system, and as a repair; stopped, cut off while the files are copied, while the boot files are written and while a disk is erased, the disk pulled out in the middle, and somebody else at work on the same sectors. Where it went beside something, every sector outside the plan was compared afterwards. On the build machine the power was cut at every single write and the disk failed at every one, and Linux's programs find nothing wrong with the result. **The Windows and the Linux beside it were made for the tests**: their partitions and files, with a small program that plays the other system. **Never run**: a real Windows or Linux beside it, a real firmware that is to take the entry, a real disk. Try it first on a disk that may be lost ([TESTING.md](TESTING.md#6-a-first-try-on-a-pc)) |
+| Installing DuffOS onto a disk | run in QEMU, from the ISO image and from a disk, onto SATA, NVMe and USB disks, also one with sectors of 4096 bytes: alone on a disk, beside another system, and as a repair; stopped, cut off while the files are copied, while the boot files are written and while a disk is erased, the disk pulled out in the middle, and somebody else at work on the same sectors. Where it went beside something, every sector outside the plan was compared afterwards. The volume it makes has DuffFS since the sixth wave, with a partition for swap beside it; a disk with an older version is brought to the one of the medium, and one that is damaged is repaired first. On the build machine the power was cut at every single write and the disk failed at every one, and Linux's programs find nothing wrong with the result. **The Windows and the Linux beside it were made for the tests**: their partitions and files, with a small program that plays the other system. **Never run**: a real Windows or Linux beside it, a real firmware that is to take the entry, a real disk. Try it first on a disk that may be lost ([TESTING.md](TESTING.md#6-a-first-try-on-a-pc)) |
 | Users: signing in, the lock, signing out, a home for each, the page *Users*, an administrator who is asked | run in QEMU with one processor and with four, in English and Italian and on the smallest screen: the first user and the last one, wrong passwords over a restart, a lock with the memory full, two sessions one after the other and what is left between them, a damaged list, two programs that change the users at once, the power cut while the first one comes; one who is no administrator in each of the programs that ask, with yes and with no. **Nobody has lived with it**, on no real computer; and how long a password takes on one was not measured |
 | Volumes beside that of the system, and sticks that come and go | run in QEMU with disks of up to 1 GiB, FAT32 and DuffFS, with a GPT, an MBR and no table: pulled out while something is copied, two hundred times in and out, on a hub, while the computer is shut down, with a disk that fails or says nothing any more, damaged, and with tables and folders that mean harm; the power cut at every write with two volumes open; and with the mouse, opened, closed, checked, repaired and copied to in the File Explorer, and pulled out under the windows of five programs. **No stick from a shop was ever in it**, no card reader, no stick with a lock (which is noticed only when something is saved), no disk of today's size |
 | Signed packages | run in QEMU with the key of the tests: a maker who is known, one who is not, one who is trusted from then on, no signature, a wrong one, somebody else who wants to replace a program. On the build machine every bit of a key, a sum and a signature was changed, and signatures of OpenSSL were read. **There is no real key yet**, and the passphrase was never typed on Windows |
@@ -7669,7 +7693,10 @@ How far each part could be run:
 | Headsets and loudspeakers on a USB cable | heard in QEMU, from its loudspeaker (USB audio 1.0) and from a headset of the build tool: 1.0 and 2.0, a clock that is too fast and one that is too slow, 44,100 frames a second, a converter, one that says nonsense, one that stands still; plugged in and pulled out while something plays. On the build machine three devices with every byte of what they say about themselves changed. **No real device was ever heard.** Never run: one at 12 Mbit/s behind a hub for 480, as in nearly every docking station; a bus that has no room for it; USB 3 |
 | USB devices for programs | run in QEMU with a device that sends back what it gets, and with printers, all played by the build tool at the speed of USB 1: bytes both ways, a device that refuses, one that never answers, one that takes a part only, one with more interfaces than a program can have, one that is a keyboard as well, one that is pulled out in the middle, and a program that is ended with a transfer under way. **Never run**: a real device of any kind |
 | The PDF Viewer | run in QEMU with ten documents made for it: one of 26 pages, one of 2,000, one with a password, a plan, two that want all the memory or all the time there is, one with 400,000 letters in one place, three that are damaged or none, and with nine of those that its library is tested with: five were written by a browser, an office program and a library for reports, the others were put together for what those programs do not use. Its library met more than a hundred thousand documents that were damaged at random, on the build machine. **How fast it is was not measured** on DuffOS, and nobody has opened the documents he has at home with it |
-| Bluetooth, an encrypted disk, backups, a catalogue | the crates `bluetooth`, `crypt`, `backup` and `catalogue`: tested on the build machine, and **nothing in the running system calls them yet**, so nobody can make a backup with DuffOS or bring one back. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
+| Programs and Updates, and the catalogue | run in QEMU: versions from a file, with the disk that fails, the volume and the EFI partition full, stopped, closed in the middle, by keyboard and mouse, and the way back; and from a server that the build tool plays, over HTTP and HTTPS: programs and versions, one that hangs up, falls silent, sends something else or has a catalogue that is wrong, older or somebody else's, the check once a day. **There is no catalogue anywhere yet**: a real server, an address that leads to another one, a file of 23 MB over a slow line were never tried |
+| Recovery, and the repair of the start | run in QEMU with OVMF: a kernel that is gone, one in a sector that cannot be read, a boot record that is damaged or cannot be written, the power cut in the middle of the repair, settings that keep a computer from working, a list of users that nobody can read, Secure Boot with a key of the tests; on two sizes of the screen, in both languages. On the build machine the power was cut at every write. **Never on a real board**: what its firmware does with an entry that is written anew |
+| Disks | run in QEMU: a new disk with FAT32 and DuffFS, one beside Windows and Linux whose other sectors were compared afterwards, a stick that was open, one with sectors of 4096 bytes, images made and written, a partition table that is damaged, a stick pulled out at every moment that came to mind, and the disks that it refuses; Linux's programs find nothing wrong with the tables and the FAT32 volumes. The Windows and the Linux were made for the tests. **No real stick** was ever formatted or written: one that lies about its size, a slow card reader and a computer that starts from a stick written here are what to try |
+| Bluetooth, an encrypted disk, backups | the crates `bluetooth` and `backup`, and what `crypt` and `secrets` have for a whole disk: tested on the build machine, and **nothing in the running system calls them yet**, so nobody can make a backup with DuffOS or bring one back. The words of Bluetooth were written from memory and compared with a second writing of them, and no adapter was ever asked |
 | The network: a DHCP server that refuses a renewal, two name servers of which the first is silent, a time server whose answer is wrong (a "kiss of death", a clock that is not set), more than sixteen machines on the cable | the lines and the paths exist; the SNTP answers are tested on the build machine; on a machine **never run** |
 
 ### What is still missing
@@ -7691,10 +7718,10 @@ How far each part could be run:
 * Sound over the cable to a screen and from a microphone, and the amplifiers of
   laptops that only their makers know how to switch on.
 * The keys of DuffOS, without which no update can be taken and no package is
-  one of the project; and, after them, a window for updates and something that
-  fetches them.
-* A program that formats a stick or a disk, a way to type the password of one
-  that is encrypted, and exFAT, which large sticks come with.
+  one of the project; and an address with a catalogue behind it. What fetches
+  from there, and the window for it, exist and wait for the two.
+* A way to encrypt a disk and to type its password, and exFAT, which large
+  sticks come with.
 * Backups.
 * Printers on the network that are found by themselves.
 
@@ -7801,13 +7828,23 @@ In short:
   where that is there; what the start has to know, as one sector; printers
   behind a cable that answer late, never or with rubbish; and what a headset
   says about itself, with every byte changed, and how a clock that is not the
-  computer's is followed. The four crates that were written ahead and still
-  wait have 254 tests more: the examples of the standards for the ciphers of a
+  computer's is followed; and, with the sixth wave, FAT32 volumes that are
+  damaged at random, repaired, and looked at by `fsck.vfat` and by the driver;
+  who may do what with whose file, on both file systems, and that what is there
+  on a volume of DuffFS another reader finds as well; what every call asks before
+  it does something, for each kind of program and of user; the settings that say
+  what a program may do, over installations, updates and other users; where memory
+  lies on the disk, in 200,000 steps that are thrown with dice, on a disk that
+  fails; a repair of the start whose power is cut at every write; the plans of a
+  whole disk, a partition and an image, and that nothing outside of them is
+  written; and a catalogue cut at every place and changed at every byte. The four
+  crates that were written ahead of what uses them, of which two are in use now,
+  have 254 tests more: the examples of the standards for the ciphers of a
   disk, and all of them fed with damaged data. (`cargo test` counts 3588,
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 55 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 651 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: @S7ALL@ scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -8016,19 +8053,38 @@ In short:
   disk whose registry the firmware cannot read; programs that have their code
   in memory once and end in every way, and the library that encrypts, also
   gone, older and replaced while somebody has it; and DuffFS without memory in
-  the middle of its changes. Five hundred and forty-three of all run with a
+  the middle of its changes. @S7NEW@ more came with the sixth wave: programs
+  that ask before they do something, with yes, no and nobody there, held to it at
+  every call, in Italian and on the smallest screen; files that somebody opens
+  with a program, lets go on it, pastes or chooses in the panel of the system,
+  and those beside them, which it does not get; an installation that says what
+  the program asks for, and the page on which all of it is switched; whose a file
+  is, with two users on DuffFS, with one alone, and on FAT32; Programs and
+  Updates, from the file to the way back, stopped at every moment, without room
+  and on a disk that fails; a catalogue of programs and of versions from a server
+  that is good, slow, silent, wrong or somebody else's; Recovery on a computer
+  where nothing is broken and on ones where the kernel, the record of the start,
+  the settings or the list of users is; a FAT32 volume whose folders are
+  damaged, repaired twice, cut off, and on disks that do not read or write;
+  programs that have more memory together than there is, on a disk that is slow,
+  damaged or gone; DuffOS put on a disk with DuffFS and swap, over an older one
+  and over one that is damaged; and Disks: a new disk, one beside Windows and
+  Linux, sticks formatted, written, kept as a file and pulled out in the middle,
+  and those it does not touch. Nearly all of the older ones run on DuffFS since,
+  because that is what the image has. @S7OLD@ of all run with a
   test build that opens the two windows of the old start, so that they test
   what they tested. Several machines run at once, each in a folder of its own,
   and each can have several processors (`--smp 4`). How long all of them take
   is in [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at
   hand does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image
-  with its own partition table, ISO 9660 and FAT code and compares what it
-  finds with what was put in (the files of `rootfs/`, every program as it
-  was built, the four font files, and the seven shortcuts of a new desktop,
-  which the script writes out for itself), and `fsck.vfat` checks every FAT
-  file system: those the build tool made, and the one on the disk after
-  DuffOS has written to it.
+  with its own partition table, ISO 9660 and FAT code, and for DuffFS the program
+  `duff-read` does, which shares nothing with the driver. What they
+  find is compared with what was put in (the files of `rootfs/`, every program as
+  it was built, the four font files, and the seven shortcuts of a new desktop,
+  which the script writes out for itself), and each file system is checked, by
+  `fsck.vfat` or by `duff-read`: those the build tool made, and the one on the
+  disk after DuffOS has written to it.
 * The CI runs all of this on every push; see
   [Releases and CI](#releases-and-ci).
 
@@ -8163,8 +8219,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 
 * **Processors**: at most 64. All interrupts of devices go to the first one. Of
   the programs of the system only the PDF Viewer and Player have more than one
-  thread, Notepad while it prints, and Settings while it plays the test of the
-  sound; each of the others runs on one processor at a time. A program or a task
+  thread all the time, and Install DuffOS, Disks, Recovery, Programs and Updates,
+  Print, Notepad and Settings while they are at some longer work;
+  each of the others runs on one processor at a time. A program or a task
   is moved to any processor that is free, without regard to which cores are fast
   and which are slow, or which two are threads of one core. A processor with
   nothing to do is halted; nothing makes it use less power beyond that, and
@@ -8196,30 +8253,39 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   trusted does not belong on this system (see "Processors that guess" under
   [User space](#user-space)).
 * **Programs**: sixteen at once, twelve of them with a window, each with a
-  quarter of the machine's memory at most (127.5 MiB of 512). But for the one
+  quarter of the memory and the swap together at most (127.5 MiB of 512 without
+  swap) and never more than 4 GiB. But for the one
   that encrypts there are no shared libraries: every program carries its own
   copy of the SDK, the font and the controls, which is why the smallest one of
-  the system is a file of 149 KiB, the File Explorer one of 809 KiB and
-  Pictures one of a megabyte. That copy is in memory once if the same program
+  the system is a file of 143 KiB, the File Explorer one of 970 KiB and
+  Disks one of two megabytes. That copy is in memory once if the same program
   runs twice, and twice if two different ones do. A package cannot bring a
-  library along. The PDF Viewer is the largest, with 5.3 MB, two thirds of
+  library along. The PDF Viewer is the largest, with 5.2 MB, two thirds of
   which are program code; the fourteen fonts it brings are a quarter of a
-  megabyte. There are two kinds of programs, those in `/System/Apps` and all
-  others, and no finer permissions yet: any program may use the network, read
-  what is on the volume but for the registry, the users and what belongs to
-  another one, and change everything in the home of whoever is signed in;
-  without users also the rest outside `/System` and `/Apps`. The id a program
-  names is its own word; nothing keeps two files from naming the same one. The
+  megabyte. The
   system calls are a stable interface from version 0.7 on (see "The promise"
   under [User space](#user-space)); that covers a program that was built, not
   the functions of the SDK, which may change for whoever builds one again.
+* **Permissions**: they hold programs that did not come with the system; those in
+  `/System/Apps` may what the user may. The unit is the program, not the thing it
+  wants: `network` is every address and `files` every file of the user, and nothing
+  shows afterwards what a program has done with a yes. Who a program is, is known
+  by the key that signed it, or by the sum of its file where nobody has; the id it
+  names is its own word, so two programs without a signature that name the same
+  one share a folder in `AppData`. A permission counts for whoever may make a
+  request, not for what goes over it: a program with `network` can send away
+  whatever else it may read. What a program has shown or played before a no cannot be
+  taken back. A word that this DuffOS does not know gives nothing. And a program can
+  show the panel that chooses a file as often as it likes, one at a time.
 * **Installing**: a package is not compressed. It can be signed and need not
   be, and **DuffOS has no key yet**, so nothing says of any package that it is
   one of the project. A key that somebody else has got hold of cannot be called
   back: a maker who was trusted is trusted until his file in `/System/Keys` is
-  deleted. A package can say what it needs, and nothing fetches it: what is
-  missing has to be installed by hand before. No package comes from a network,
-  and there is one installation at a time. A DuffOS from before 0.7.0 that
+  deleted. What a package needs comes with it only from a
+  [catalogue](#programs-and-updates), and **there is no catalogue yet**; from a
+  file, what is missing has to be installed by hand before. The names and the
+  descriptions in a catalogue are in one language. There
+  is one installation at a time. A DuffOS from before 0.7.0 that
   somebody goes back to knows nothing of all this, and replaces a signed
   program without a question. A program that is replaced or taken off while it
   runs goes on running until it is closed, and what it stores in its branch of
@@ -8229,18 +8295,25 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   there has to be free room (512 MiB at least). Nothing is installed beside
   BitLocker, on a disk with a table of the older kind (MBR) or a damaged one,
   unless the whole disk is erased; a disk that Windows uses together with
-  others, and the medium the computer was started from, not at all. The volume
-  is FAT32; there is no choice of [DuffFS](#dufffs), no encryption, and no
-  partition for memory. If it is started from a Command Prompt, it ends with
+  others, and the medium the computer was started from, not at all. Nothing is
+  encrypted but [swap](#swap), whose partition cannot be left out or given
+  another size, and a DuffOS that was installed without one gets none later. A
+  volume cannot be turned from FAT32 into [DuffFS](#dufffs): whoever wants the
+  other one installs anew. If it is started from a Command Prompt, it ends with
   that window. The other system is started from the list of the boot manager or
   from the firmware; DuffOS has no icon for it.
 * **Users**: sixteen at most. **They hide nothing from somebody who has the
-  disk**: it is not encrypted, and another system reads all of it. The log is
+  disk**: it is not encrypted. With FAT32 every other system reads all of it, and
+  with DuffFS whoever has a program for it, for the format is written down for
+  everybody. There are no groups: a file has an owner, all the others, and what an
+  administrator may. The log is
   one for all, and says who signed in and when. One user is signed in at a
   time; there is no changing over to another one while the first one's programs
   stay. The number of attempts can be set back by whoever can write to the disk
   from elsewhere. A forgotten password can be changed by an administrator, and
-  by nobody if that was the only one. The yes of an administrator holds as long
+  by nobody if that was the only one: neither Recovery nor the installation medium
+  can do it, nor put a list of users right that cannot be read. The yes of an
+  administrator holds as long
   as the program runs, also when he has left the computer meanwhile; and what
   somebody deletes with it goes to his own Recycle Bin. The desktop, Notepad,
   Archive and Pictures do not ask for an administrator, they only say that one
@@ -8296,10 +8369,10 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   copies to the end what is let go on it. Searching looks at the folder that is
   shown, not at the ones inside it. A file of a kind no program is set for gets
   the list of the programs to choose from. There are no small pictures of the
-  files in place of their icons. A disk can be opened, closed, checked and,
-  with DuffFS, repaired there, and neither formatted nor given another name;
-  one that is encrypted cannot be opened. That of the system is not checked
-  while it runs.
+  files in place of their icons. A disk can be opened, closed, checked and
+  repaired there, and formatted in [Disks](#disks), which gives it a name then and
+  not afterwards; one that is encrypted cannot be opened. That of the system is
+  not checked while it runs, but at the next start if somebody asks for it.
 * **Calculator**: no units and no currencies. A result has 34 digits at most,
   in groups only in the mode *Programmer*.
 * **Player**: WAV, FLAC, MP3 and Ogg Vorbis, with 4,000 to 384,000 frames a
@@ -8395,25 +8468,24 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
 * **Disk errors** are reported and logged, and the port or the device is
   recovered, but nothing is retried and bad clusters are not marked in the
   FAT.
-* **Damaged volumes**: on FAT32, what is on the disk twice (the partition
-  table, the boot sector, the file allocation table) is put right from its
-  second copy, and what an unclean shutdown leaves behind is given back.
-  Nothing else is repaired. A folder that is damaged, or an allocation table of
-  which neither copy is whole, needs another system's tool; the volume is
-  refused, or stays marked as not clean. Damage in the middle of the allocation
-  table of a volume that is marked as clean shows only when something is read
-  there. (On [DuffFS](#dufffs) a start repairs the volume.)
-* **File system**: FAT32 (not FAT12, FAT16, exFAT or NTFS) and DuffFS. The
+* **Damaged volumes**: a start repairs either file system, and says afterwards what
+  it did, but not while it is at it: on a disk of 2 TiB with FAT32 it reads 3 GiB
+  for that. What has lost its folder is in `/Recovered`, with names like
+  `part-0001.bin` where nobody knows what it was. A volume whose root folder cannot
+  be found by either copy of the file allocation table is refused, and there is no
+  program that saves files from it. The contents of files have no sums on either:
+  a picture with a damaged piece in the middle is noticed by whoever looks at it. The
+  partition the firmware starts from is only put in order as after a power cut.
+  Damage in the middle of a volume that is marked as clean shows only when something
+  is read there, or when somebody has the volume checked.
+* **File system**: DuffFS and FAT32 (not FAT12, FAT16, exFAT or NTFS). The
   volume of the system is the one with the partition name `DuffOS` in a GPT;
   the others are found in a GPT, in the four entries of an MBR (not in its
   extended partition), or on a disk without a table. A file can have any name
   when it is created here that the layout of the keyboard can type; the Latin
-  letters of Europe are shown, and other characters as `?`. DuffFS, with a
-  journal, checksums and a repair of its own, has to be asked for when the
-  image is made, and what does not work on it yet is in [its section](#dufffs).
-  DuffOS can check a volume and repair one with DuffFS, and cannot make one;
-  the build machine can (`cargo xtask volume`). A stick with FAT32 that is
-  damaged can only be read. No volume can be made larger or smaller. Time
+  letters of Europe are shown, and other characters as `?`. What does not work on
+  DuffFS yet is in [its section](#dufffs); above all, no other system reads it. No
+  volume can be made larger or smaller. Time
   stamps are what the clock showed, in local time (see **Time** below). A power
   cut can lose what was changed in the last seconds, on either file system (see
   "What a power cut costs" under [Drivers and
@@ -8452,22 +8524,29 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   else, and not when it happens before the volume is mounted; a computer that
   stands still without such an error leaves nothing.
 * **The start**: the [boot manager](#starting-an-installed-system) is only on a
-  disk that DuffOS is installed on. Nothing fetches a new version, there is no
-  window that takes one, and as long as DuffOS has no key none can be taken at
-  all. One can go back to one version, the one before, and what the newer one
-  has written into the registry stays. From an image or a stick the choices of
+  disk that DuffOS is installed on. As long as DuffOS has no key no new version
+  can be taken at all, and nothing says where one could be fetched. One can go
+  back to one version, the one before, and what the newer one
+  has written into the registry stays; to one from before 0.7.0 not at all where
+  the volume has DuffFS. From an image or a stick the choices of
   a start (see [Safe mode](#safe-mode)) are shown by the kernel itself, so they
   cannot offer an earlier version of the system or another system, and a kernel
-  that does not start shows none. There is no program for putting things right:
-  safe mode is the usual system with less in it. A key that went down less than
+  that does not start shows none. [Recovery](#recovery) is a program of the system
+  on the disk: where neither version of it starts, the installation medium is what
+  is left. A key that went down less than
   half a second before somebody looks can be missed; `reboot choices` needs
   none. What the [next start](#the-next-start) does cannot be said from a live
-  medium, but for the settings of the computer. A check of the volume at the
-  next start cannot be asked for yet, nor can the program for putting things
-  right.
-* **Disks as such**: only *Install DuffOS* does anything with them. The sectors
-  that no mounted volume has, the partition table and the boot files among
+  medium, but for the settings of the computer. After a boot record had to be made
+  anew the list of the systems stands for five seconds at every start, and nothing
+  turns that off again.
+* **Disks as such**: *Install DuffOS*, *Disks*, *Recovery* and *Programs and
+  Updates* write to them, and no program that did not come with the system can. The
+  sectors that no mounted volume has, the partition table and the boot files among
   them, can be claimed also on the disk the system runs from.
+* **Disks** (the program): partitions keep their size, and nothing says how healthy a
+  disk is. One with a table of the older kind (MBR) can only be begun anew as a
+  whole. If the program is ended by force in the middle of its work, the volumes it
+  has closed for that stay closed until somebody opens them.
 * **Secure Boot**: nobody but the owner of a computer can sign DuffOS for it,
   and has to build it for that. Checked are the kernel and the boot manager,
   and nothing that is read after them: not the programs, not the registry, not
@@ -8482,7 +8561,9 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   not counted. Of a program that runs twice the first one has the code in its
   number, and the second one only what it has for itself. The tasks of the
   system cannot be ended.
-* **Memory**: there is no swap file. When the kernel has too little left it
+* **Memory**: [swap](#swap) is a partition, which only an installation on a disk
+  with room for it has; there is no file for it, and a stick, an image and a
+  virtual machine from a release have none. When the kernel has too little left it
   ends a program without asking it, and what is not saved in it is lost (see
   [Memory layout](#memory-layout)). Running out of memory is still a panic
   where a megabyte of small things is wanted at once in places that cannot
@@ -8519,7 +8600,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   than a quarter of the memory a program may have. While a command runs, at
   most 64 keys are kept. `cat file > file` empties the file, as in other
   shells. Whoever can write `/Home/.profile` has the prompt, a program of the
-  system, do what it says: every program of the same user can.
+  system, do what it says: every program can that may use all files of the user.
 * **Power**: the power button and the lid can shut the computer down or do
   nothing. DuffOS cannot put a computer to sleep or switch only the screen off,
   not even when nobody is there for hours, and it does not slow a processor down
@@ -8561,7 +8642,7 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   Wi-Fi, no adapter of another maker, none on the USB. Most of the adapters
   there is a driver for were never run (see [Real
   hardware](#real-hardware)). IPv4 only. No proxy, no browser, no shared
-  folders, no firewall, nothing that fetches or installs programs. One
+  folders, no firewall. One
   address; no routes beside the gateway. Names are asked anew every time
   (nothing remembers an answer), from two name servers at most. A program
   has eight sockets at most and all programs twenty-four; a listening socket
