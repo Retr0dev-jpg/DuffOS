@@ -60,8 +60,7 @@ wait-serial "dialog| answer: OK" 10
 key alt-f4
 wait-serial "desktop| focus 1" 10
 
-# The pointer stands where the Menu comes up, and would choose from it.
-mouse-to 600 20
+# The pointer lies where the Menu comes up. It has not moved since, so it chooses nothing there.
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up

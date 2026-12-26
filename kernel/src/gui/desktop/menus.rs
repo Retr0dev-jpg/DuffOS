@@ -95,6 +95,7 @@ impl Desktop {
             mirror!("menu at {} {}: {}", menu.rect.x, menu.rect.y, labels.join(" | "));
         }
         self.menu = Some((owner, menu));
+        self.menu_untouched = true;
         self.refresh_hover();
     }
 

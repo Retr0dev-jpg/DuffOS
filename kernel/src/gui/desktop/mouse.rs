@@ -122,7 +122,10 @@ impl Desktop {
         let (x, y) = self.pointer;
         let hit = match self.drag {
             // While something is being dragged, nothing else lights up.
-            Drag::None => self.hit(x, y),
+            Drag::None => match self.hit(x, y) {
+                Hit::Menu(_) | Hit::Submenu(_) if self.menu_untouched => Hit::Background,
+                hit => hit,
+            },
             Drag::Button(id, button) => match self.hit(x, y) {
                 hit @ Hit::TitleButton(other, same) if other == id && same == button => hit,
                 _ => Hit::Background,
@@ -235,6 +238,7 @@ impl Desktop {
         }
         self.add_damage(self.pointer_rect());
         self.pointer = (x, y);
+        self.menu_untouched = false;
         self.add_damage(self.pointer_rect());
         if self.guard.is_open() {
             self.guard_mouse(Press::Move);

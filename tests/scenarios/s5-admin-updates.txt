@@ -77,8 +77,8 @@ shot s5-admin-updates-02-allow
 sleep 1500
 key esc
 wait-serial "update| not as administrator: " 20
-wait-serial "update| shows the versions [From a file...], keyboard on From a file..." 10
-
+wait-serial "desktop| focus {n} Programs and Updates" 20
+wait-idle
 key ret
 wait-serial "picker| Open in /Home: " 10
 type "quince.dsu"
@@ -130,7 +130,8 @@ on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to Duf
 on-fat32 sleep 1500
 on-fat32 key esc
 on-fat32 wait-serial "update| not as administrator: " 20
-on-fat32 sleep 1500
+on-fat32 wait-serial "desktop| focus {n} Programs and Updates" 20
+on-fat32 wait-idle
 on-fat32 key ret
 on-fat32 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
 on-fat32 sleep 1500

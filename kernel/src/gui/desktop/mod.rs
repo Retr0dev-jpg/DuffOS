@@ -425,6 +425,9 @@ pub struct Desktop {
     /// The tick at which the pointer came to rest on an item of the menu
     /// that the menu open beside it does not belong to.
     menu_rest: Option<u64>,
+    /// The pointer has not moved since the menu came up. If it lies where the menu is, it has
+    /// chosen nothing there: the keys begin at the end of the menu, wherever the pointer was left.
+    menu_untouched: bool,
     /// The programs of the list of programs, as they were when it was last
     /// opened: what is chosen there is looked up here.
     listed: Vec<Arc<Identity>>,
@@ -513,6 +516,7 @@ impl Desktop {
             last_click: None,
             menu: None,
             menu_rest: None,
+            menu_untouched: false,
             listed: Vec::new(),
             toasts: Vec::new(),
             notices_held: false,
