@@ -1,0 +1,52 @@
+# The disk does not give out the sector with the boot record. The boot manager shows its list,
+# and what is chosen starts. (The kernel that lies right before the record the firmware does
+# not read either, for it asks the disk for more than it needs. The one of an update lies
+# elsewhere.) The next start cannot be asked for anything, and Recovery says what to do first.
+# This disk does not give out what was written there either, and Recovery says that instead of
+# promising a start that works.
+option media target
+option target-disk 600 setup
+option boot-files update test-mirror,start-windows
+option disk-fault read record
+option features test-mirror,start-windows
+wait-serial "The boot record cannot be read (" 60
+wait-serial "Showing the choices: the boot record does not say which version is used" 20
+wait-serial " > Start DuffOS" 10
+key down
+key down
+wait-serial " > Recovery" 10
+key ret
+wait-serial "Starting DuffOS {n} (duffos manager safe recovery" 30
+wait-serial "recovery| lines: " 180
+wait-log "[ WARN ] Boot record (disk 0, partition 1) — " 40
+wait-idle
+key down
+wait-serial "; keyboard on Check the disk" 10
+key ret
+wait-serial "dialog| Check the disk: The next start cannot be asked for that: this computer does not offer it (the boot record cannot be read; the next start asks what is to be done). Repair the start first. [OK]" 20
+wait-idle
+shot i3-recovery-unreadable-record-1-check
+key ret
+wait-serial "dialog| answer: OK" 10
+key down
+key down
+key down
+wait-serial "; keyboard on Repair the start" 10
+key ret
+wait-serial "dialog| Repair the start: What the computer starts" 10
+wait-idle
+key ret
+wait-serial "[ WARN ] The start was not repaired. The files that start DuffOS cannot be written: " 120
+wait-serial "dialog| Repair the start: " 10
+wait-idle
+shot i3-recovery-unreadable-record-2-repair
+key ret
+wait-serial "dialog| answer: OK" 10
+key tab
+key tab
+wait-serial "; keyboard on Shut down" 10
+key ret
+wait-exit 60
+reject-serial "Repaired the start"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

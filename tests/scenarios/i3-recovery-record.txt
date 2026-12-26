@@ -2,8 +2,9 @@
 # what to start, on the smallest screen and in Italian. The disk refuses the boot manager the
 # new record (the firmware tries it a second time by itself), so the damaged one is still
 # there. The next start cannot be asked for anything then, and the panel says what to do
-# first. Recovery makes the record anew, and the start after that asks nothing. Everything is
-# done with the mouse here. The pictures are there to be looked at: no text may be cut off.
+# first. Recovery makes the record anew. Whether there is another system on the computer went
+# with the old one, so the start after that shows the list for some seconds and goes on by
+# itself. Everything is done with the mouse here. The pictures are there to be looked at: no text may be cut off.
 option media target
 option target-disk 600 setup
 option boot-files damaged-record
@@ -57,6 +58,7 @@ wait-serial "dialog| answer: OK" 10
 mouse-to 481 397
 mouse-click
 wait-serial "DuffOS boot manager {n}" 90
+wait-serial "Showing the choices: they are shown at every start" 10
 wait-serial "Starting DuffOS {n} (duffos manager root=" 30
 wait-serial "[  OK  ] This start counts as good (" 240
 line "shutdown"

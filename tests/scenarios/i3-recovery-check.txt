@@ -22,4 +22,5 @@ line "shutdown"
 wait-exit 60
 reject-serial "[FAILED]"
 reject-serial "kernel panic"
-host-file "/System/Logs/check.txt" ""
+host-file "/System/Logs/check.txt" "Il controllo del disco ha trovato errori."
+host-file "/System/Logs/check.txt" "Le copie della tabella di allocazione dei file erano diverse; ora sono uguali."
