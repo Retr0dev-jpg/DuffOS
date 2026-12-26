@@ -1,0 +1,116 @@
+# Disks in Italian, in the dark, on the smallest screen, with the keyboard. The pictures are
+# there to be looked at: every sentence is whole, but for names and formats in the table, which
+# can end in dots. The word that is typed before a whole disk is erased is an Italian one.
+option features test-mirror,small-screen,start-windows
+option target-disk 900 linux
+option target-disk 96 mbr/fat32:FOTO+duff:Lavori usb
+wait-serial "shell? /> " 180
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key meta_l-d
+# The pointer would be on the Menu, and the keys would go on from there.
+mouse-to 420 380
+key ctrl-esc
+wait-serial " | Editor del Registro | Dischi | Installa DuffOS | Riavvia | Spegni" 10
+wait-idle
+shot a9-disks-it-01-menu
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Dischi" 10
+wait-serial "disks| disks: " 60
+wait-serial ", Esegue DuffOS" 10
+wait-idle
+shot a9-disks-it-02-system
+key down
+wait-serial "disks| disk 1: 1 partizione EFI, FAT32, " 10
+wait-idle
+shot a9-disks-it-03-linux
+key tab
+key tab
+key down
+wait-idle
+shot a9-disks-it-04-foreign
+key delete
+wait-serial "dialog| Eliminare questa partizione?: Eliminare la partizione 2 \"root\"" 10
+wait-idle
+shot a9-disks-it-05-delete
+key esc
+key end
+wait-serial "disks| marked: libero [Nuova...]" 10
+key shift-f10
+wait-serial "disks| menu: Nuova..." 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: DuffFS, \"\", " 10
+key up
+key tab
+type "un nome troppo lungo"
+wait-serial "disks| form: FAT32, \"un nome troppo lungo\", " 10
+wait-idle
+shot a9-disks-it-06-form
+key ctrl-a
+type "Foto"
+wait-idle
+shot a9-disks-it-07-form
+key ret
+wait-serial "disks| says: La nuova partizione" 90
+wait-idle
+shot a9-disks-it-08-made
+key shift-tab
+key shift-tab
+key end
+wait-serial "disks| disk 2: 1 FOTO, FAT32, " 10
+wait-idle
+shot a9-disks-it-09-mbr
+key shift-f10
+wait-serial "disks| menu: Nuova tabella delle partizioni... | Scrivi un'immagine su questo disco... | Crea un'immagine di questo disco... | Rimozione sicura" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-disks-it-10-menu
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+wait-idle
+shot a9-disks-it-11-table
+monitor "block_set_io_throttle target2 0 0 1000000 0 0 0"
+key tab
+type "Viaggio"
+key ret
+wait-serial "dialog| Creare una nuova tabella delle partizioni?: " 10
+wait-idle
+shot a9-disks-it-12-word
+type "erase"
+key ret
+wait-serial "Era un'altra parola. Per continuare scrivi cancella." 10
+wait-idle
+shot a9-disks-it-13-another
+type "cancella"
+key ret
+wait-serial "disks| step: Making the volume" 60
+sleep 300
+shot a9-disks-it-14-working
+monitor "block_set_io_throttle target2 0 0 0 0 0 0"
+wait-serial "disks| says: Il disco ha la sua nuova tabella delle partizioni." 90
+wait-serial "disks| disk 2: 1 VIAGGIO, FAT32, " 20
+wait-idle
+shot a9-disks-it-15-done
+key alt-f4
+wait-serial "disks| closed" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target2 "1 partition" "1 \"VIAGGIO\""
+host-verify target2 "VIAGGIO"

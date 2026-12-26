@@ -1,0 +1,125 @@
+# The stick is pulled out in the middle: while a partition is made on it, while an image is
+# written to it, and while somebody is thinking about a question. The program says what is so
+# now and goes on with the disks that are left. Whoever closes the window meanwhile is asked.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option target-disk 48 fat32:SOURCE
+wait-serial "shell? /> " 180
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+usb-plug target
+wait-serial "| QEMU QEMU HARDDISK (200 MB)" 30
+key end
+wait-serial "disks| disk 2: 1 STICK, FAT32, " 10
+monitor "block_set_io_throttle target 0 0 200000 0 0 0"
+key tab
+key ret
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+key tab
+type "Slow"
+key ret
+wait-serial "dialog| Make a new partition table?: " 10
+type "erase"
+key ret
+wait-serial "[ INFO ] Making a new partition table on disk 2, with one partition with FAT32" 20
+wait-serial "disks| step: Making the volume" 60
+key alt-f4
+wait-serial "disks| says: Do not turn the computer off." 10
+sleep 500
+shot a9-disks-pulled-01-working
+usb-unplug target
+wait-serial "[ WARN ] Disk 2 has no new partition table. " 60
+wait-serial "dialog| The partition table was not made: " 10
+wait-idle
+shot a9-disks-pulled-02-failed
+key ret
+wait-serial "disks| disk 0: " 20
+
+# It is there again: the old table is gone, and nothing pretends to be a new one.
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+usb-plug target
+wait-serial "| QEMU QEMU HARDDISK (200 MB)" 30
+key shift-tab
+key shift-tab
+key end
+wait-serial "disks| disk 2: - free, -, 200 MB, -, -" 10
+wait-idle
+shot a9-disks-pulled-03-again
+
+# The same with an image, which is made of the other disk first.
+key up
+wait-serial "disks| disk 1: 1 SOURCE, FAT32, " 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key ret
+wait-serial "picker| Save as in /Home/Documents: " 10
+key ctrl-a
+type "/Home/Documents/source.img"
+key ret
+wait-serial "[  OK  ] Made an image of disk 1 (48.0 MB)" 120
+wait-serial "disks| says: The image of the disk is made." 10
+key shift-tab
+key shift-tab
+key down
+wait-serial "disks| disk 2: - free, -, " 10
+monitor "block_set_io_throttle target 0 0 2000000 0 0 0"
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "picker| Open in /Home/Documents: " 10
+key ctrl-a
+type "/Home/Documents/source.img"
+key ret
+wait-serial "dialog| Write this image?: Write source.img (48.0 MB) to " 10
+type "erase"
+key ret
+wait-serial "disks| step: Writing the image" 30
+sleep 2000
+usb-unplug target
+wait-serial "[ WARN ] The image was not written to disk 2. " 60
+wait-serial "dialog| The image was not written: " 10
+wait-idle
+shot a9-disks-pulled-04-image
+key ret
+wait-serial "disks| disk 0: " 20
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+usb-plug target
+wait-serial "| QEMU QEMU HARDDISK (200 MB)" 30
+key shift-tab
+key shift-tab
+key end
+wait-serial "disks| disk 2: " 10
+
+# While somebody thinks about it.
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+usb-unplug target
+wait-serial "disks| says: The disk QEMU QEMU HARDDISK was taken out." 20
+wait-serial "disks| disk 0: " 20
+# The questions were about that disk, and are not about another one now.
+wait-serial "disks| marked: EFI partition [(Format...) | (Delete...) | (Check...)] The disk QEMU QEMU HARDDISK was taken out." 10
+wait-idle
+shot a9-disks-pulled-05-gone
+key alt-f4
+wait-serial "disks| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target2
+host-same

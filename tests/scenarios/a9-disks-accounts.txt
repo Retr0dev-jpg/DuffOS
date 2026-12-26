@@ -1,0 +1,94 @@
+# On a computer with accounts Bruno, who is no administrator, looks at the disks: everybody may
+# see which there are and what the system knows of the volumes. Before the first change an
+# administrator is asked. Without one nothing happens; with Anna's password the disks
+# themselves are read, which shows whose each partition is, and the yes holds for everything
+# that is done in the window.
+option target-disk 300 linux usb
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Disks" 10
+wait-serial "disks| disks: " 60
+reject-serial "guard| administrator: "
+key down
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | 2 " 10
+wait-serial "disks| marked: EFI partition [(Format...) | Delete... | (Check...) | Safely remove] The computer or another system can start from this partition." 5
+wait-idle
+shot a9-disks-accounts-01-everybody
+key tab
+key tab
+key end
+wait-serial "disks| marked: free [New... | Safely remove]" 10
+key shift-f10
+wait-serial "disks| menu: New... | Safely remove" 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "guard| administrator: Disks (Look at the disks, and change what is on them), Anna, field empty" 30
+wait-idle
+shot a9-disks-accounts-02-asked
+key esc
+wait-serial "disks| no administrator has allowed it" 10
+wait-serial "disks| says: No administrator has allowed it." 10
+key shift-f10
+wait-serial "disks| menu: New... | Safely remove" 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "guard| administrator: Disks (Look at the disks, and change what is on them), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Disks has administrator rights (allowed by Anna: Look at the disks, and change what is on them)" 30
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | 2 root, ext4, 48.0 MB, -, Cannot be read | - free, -, " 30
+wait-serial "disks| form: FAT32, \"\", " 10
+key down
+wait-serial "disks| form: DuffFS, \"\", " 10
+key tab
+type "Bruno"
+key ret
+wait-serial "[  OK  ] Made a partition of {n} MB with DuffFS on disk 1" 60
+wait-serial "[  OK  ] Opened DuffFS volume \"Bruno\" as /Volumes/Bruno (disk 1, partition 4; " 20
+wait-serial "disks| says: The new partition is made." 10
+wait-idle
+shot a9-disks-accounts-03-made
+
+# Without another question: it would stand there until somebody types a password.
+key delete
+wait-serial "dialog| Delete this partition?: Delete partition 4 \"Bruno\" (" 10
+key left
+key ret
+wait-serial "[  OK  ] Closed /Volumes/Bruno (volume marked clean)" 20
+wait-serial "[  OK  ] Deleted partition 4 of disk 1" 30
+wait-serial "disks| says: The partition is deleted." 10
+key alt-f4
+wait-serial "disks| closed" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "Quark"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table target "3 partitions"
+host-verify target
+host-on target
+host-same "root"
+host-same "home"

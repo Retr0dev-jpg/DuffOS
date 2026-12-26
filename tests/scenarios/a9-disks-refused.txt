@@ -1,0 +1,75 @@
+# What is never changed: a disk that Windows uses together with others, one with a volume that
+# is locked, more than the table of a disk with an MBR, one that another program is writing to,
+# and the one the computer was started from. The window says why, before anything is pressed.
+option media iso-as-disk
+option features test-mirror,crash-test,start-windows
+option target-disk 160 dynamic
+option target-disk 64 mbr
+option target-disk 64 locked usb
+option target-disk 200 usb
+wait-serial "shell? /> " 180
+line "crash disks hold 5 4096 8"
+wait-serial "shell| They are this program's until it ends." 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/disks.app"
+wait-serial "disks| disks: " 60
+# Disk 0 is the medium in the memory, which the program does not show.
+wait-serial "disks| disk 1: " 5
+wait-serial "] The computer was started from this disk." 5
+wait-idle
+shot a9-disks-refused-01-started-from
+key down
+wait-serial "] Windows uses it together with other disks." 10
+wait-idle
+shot a9-disks-refused-02-dynamic
+key down
+wait-serial "disks| disk 3: 1 " 10
+wait-serial "] The disk has a partition table of the older kind (MBR), which DuffOS cannot start from. Only a new partition table can be made on it." 5
+wait-idle
+shot a9-disks-refused-03-mbr
+key down
+wait-serial "disks| disk 4: 0 Disk 4, DuffFS, 64.0 MB, -, Locked" 10
+wait-idle
+shot a9-disks-refused-04-locked
+
+# Sectors 4096 to 4103 of the last disk are held by the prompt.
+key down
+wait-serial "disks| disk 5: - free, -, 200 MB, -, -" 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+key ret
+wait-serial "dialog| Make a new partition table?: " 10
+type "erase"
+key ret
+wait-serial "disks| refused: Command Prompt is using it" 10
+wait-serial "dialog| The disk cannot be changed now: " 10
+wait-idle
+shot a9-disks-refused-05-in-use
+key ret
+key alt-tab
+wait-serial "desktop| focus {n} Command Prompt" 10
+key alt-f4
+wait-serial "has given back sectors 4096 to 4103 of disk 5 (0 KiB written)" 20
+wait-serial "desktop| focus {n} Disks" 10
+key ret
+wait-serial "dialog| Make a new partition table?: " 10
+type "erase"
+key ret
+wait-serial "[  OK  ] Made a new partition table on disk 5, with one partition with FAT32" 60
+wait-serial "disks| disk 5: 1 Disk 5 partition 1, FAT32, " 20
+wait-idle
+shot a9-disks-refused-06-free
+quit
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same
+host-on target2
+host-same
+host-on target3
+host-same
+host-table target4 "1 partition"

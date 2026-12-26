@@ -1,0 +1,156 @@
+# An image is made of a stick, and written to another one, which is larger: afterwards that one
+# has the same on it, and the room behind it can be used. A file for the image cannot be on
+# the stick itself, and that a file does not look like an image is said in the question.
+# Stopping while an image is made leaves no file behind, and the window answers all the time.
+option features test-mirror,start-windows
+option target-disk 48 fat32:STICK usb later
+option target-disk 80 duff:Data usb later
+wait-serial "shell? /> " 180
+usb-plug target
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 30
+usb-plug target2
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 2, partition 1; " 30
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU QEMU HARDDISK (48.0 MB) | QEMU QEMU HARDDISK (80.0 MB)" 60
+key down
+wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
+
+# Slowly at first, to be stopped.
+monitor "block_set_io_throttle target 0 4000000 0 0 0 0"
+key shift-f10
+wait-serial "disks| menu: New partition table... | Write an image to this disk... | Make an image of this disk... | Safely remove" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key ret
+wait-serial "picker| Save as in /Home/Documents: " 10
+key ctrl-a
+type "/Volumes/STICK/stick.img"
+key ret
+wait-serial "dialog| The image was not made: The file would be on this very disk. Choose a folder on another one." 10
+key ret
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key ret
+wait-serial "picker| Save as in /Home/Documents: {n:items} items" 10
+wait-idle
+shot a9-disks-image-01-name
+key ctrl-a
+type "/Home/Documents/stick.img"
+key ret
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "[ INFO ] Making an image of disk 1 (48.0 MB)" 10
+sleep 2500
+shot a9-disks-image-02-reading
+key esc
+wait-serial "dialog| Stop now?: Nothing on the disk was changed, and what there is of the file is deleted. [Stop | Continue]" 10
+wait-idle
+shot a9-disks-image-03-stop
+key left
+key ret
+wait-serial "[  OK  ] Opened FAT32 volume \"STICK\" as /Volumes/STICK (disk 1, partition 1; " 20
+wait-serial "[ INFO ] No image was made of disk 1. " 20
+wait-serial "disks| says: It was stopped. " 10
+monitor "block_set_io_throttle target 0 0 0 0 0 0"
+
+# Now all of it. There are as many files as before, and nobody asks whether one is to be
+# replaced.
+key shift-tab
+key shift-tab
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key down
+key ret
+wait-serial "picker| Save as in /Home/Documents: {n:items} items" 10
+key ctrl-a
+type "/Home/Documents/stick.img"
+key ret
+wait-serial "[  OK  ] Made an image of disk 1 (48.0 MB)" 120
+wait-serial "disks| says: The image of the disk is made." 10
+
+# To the other one. First what does not go.
+key shift-tab
+key shift-tab
+key down
+wait-serial "disks| disk 2: 1 Data, DuffFS, " 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "picker| Open in /Home/Documents: " 10
+key ctrl-a
+type "/docs/archive.txt"
+key ret
+wait-serial "dialog| Write this image?: Write archive.txt ({n} KB) to QEMU QEMU HARDDISK (80.0 MB)? Everything on it is lost: Data (78.0 MB). " 10
+wait-serial "DuffOS does not know what is in this file. It may not be the image of a disk." 5
+wait-idle
+shot a9-disks-image-04-no-image
+key esc
+wait-serial "dialog| answer: Cancel" 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "picker| Open in /Home/Documents: " 10
+key ctrl-a
+type "/Home/Documents/stick.img"
+key ret
+wait-serial "dialog| Write this image?: Write stick.img (48.0 MB) to " 10
+type "erase"
+key ret
+wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "[ INFO ] Writing an image of 48.0 MB to disk 2" 10
+wait-serial "disks| step: Writing the image" 30
+wait-serial "disks| step: Comparing the disk with the image" 120
+wait-serial "disks| step: Finishing the disk" 120
+wait-serial "[  OK  ] Wrote an image of 48.0 MB to disk 2 and compared it" 30
+wait-serial "disks| says: The image is on the disk, and every byte of it was compared." 10
+wait-serial "disks| disk 2: 1 STICK 2, FAT32, " 20
+wait-serial " | - free, -, " 5
+wait-idle
+shot a9-disks-image-05-written
+
+# The disk is larger than the table of the image knows. The room behind it can be used, and
+# the second copy of the table goes to where it belongs.
+key end
+wait-serial "disks| marked: free [New... | Safely remove]" 10
+key shift-f10
+wait-serial "disks| menu: " 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\", " 10
+key down
+wait-serial "disks| form: DuffFS, \"\", " 10
+key tab
+type "Behind it"
+key ret
+wait-serial "[  OK  ] Made a partition of {n} MB with DuffFS on disk 2" 60
+wait-serial "disks| disk 2: 1 STICK 2, FAT32, " 20
+wait-serial " | 2 Behind it, DuffFS, " 5
+key alt-f4
+wait-serial "disks| closed" 10
+line "disks; ls /Volumes"
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Home/Documents/stick.img.part"
+host-table target2 "2 partitions" "1 \"STICK\"" "2 \"Behind it\""
+host-verify target2 "STICK"
+host-on target2 "STICK"
+host-file "/hello.txt" "Hello from STICK."
+host-file "/Letters/anna.txt" "Dear Anna"

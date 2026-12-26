@@ -1,0 +1,83 @@
+# A disk with Linux and one with Windows. Their partitions are shown by their names and cannot
+# be formatted; one is deleted behind a question that says what goes, a new one is made in the
+# free room, and every other sector of the disk stays what it was. The second disk is only
+# looked at.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 300 linux
+option target-disk 300 windows usb
+wait-serial "shell? /> " 180
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU HARDDISK ({n} MB) | QEMU HARDDISK (300 MB) | QEMU QEMU HARDDISK (300 MB)" 60
+key down
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | 2 root, ext4, 48.0 MB, -, Cannot be read | - free, -, " 10
+wait-serial "| 3 home, ext4, 24.0 MB, -, Cannot be read | - free, -, " 5
+wait-serial "disks| marked: EFI partition [(Format...) | Delete... | (Check...)] The computer or another system can start from this partition. It can be deleted, but not formatted." 5
+key tab
+key tab
+key down
+wait-serial "disks| marked: root [(Format...) | Delete... | (Check...)] This partition belongs to another system. It can be deleted, but not formatted." 10
+wait-idle
+shot a9-disks-beside-01-linux
+key delete
+wait-serial "dialog| Delete this partition?: Delete partition 2 \"root\" (48.0 MB) of QEMU HARDDISK (300 MB)? Everything on it is lost." 10
+wait-idle
+shot a9-disks-beside-02-delete
+key ret
+wait-serial "dialog| answer: Cancel" 10
+reject-serial "Deleting partition"
+key delete
+wait-serial "dialog| Delete this partition?: " 10
+key left
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "[ INFO ] Deleting partition 2 of disk 1" 10
+wait-serial "[  OK  ] Deleted partition 2 of disk 1" 30
+wait-serial "disks| says: The partition is deleted." 10
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | - free, -, " 10
+wait-serial "disks| marked: free [New...] The partition is deleted." 10
+wait-idle
+shot a9-disks-beside-03-deleted
+key shift-f10
+wait-serial "disks| menu: New..." 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: DuffFS, \"\", " 10
+key tab
+type "Between"
+wait-idle
+shot a9-disks-beside-04-new
+key ret
+wait-serial "[  OK  ] Made a partition of {n} MB with DuffFS on disk 1" 60
+wait-serial "[  OK  ] Opened DuffFS volume \"Between\" as /Volumes/Between (disk 1, partition 2; " 20
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | 2 Between, DuffFS, " 10
+
+# Windows.
+key shift-tab
+key shift-tab
+key down
+wait-serial "disks| disk 2: 1 EFI partition, FAT32, 100 MB, -, - " 10
+wait-serial "| 2 Microsoft reserved partition, None, 16.0 MB, -, - | 3 volume of Windows, NTFS, " 5
+wait-idle
+shot a9-disks-beside-05-windows
+key tab
+key tab
+key down
+wait-serial "disks| marked: " 10
+wait-idle
+shot a9-disks-beside-06-reserved
+key alt-f4
+wait-serial "disks| closed" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-table target "3 partitions" "1 \"EFI System Partition\"" "2 \"Between\"" "3 \"home\""
+host-verify target "EFI System Partition"
+host-on target
+host-same "EFI System Partition"
+host-same "home"
+host-same-files "EFI System Partition"
+host-on target2
+host-same

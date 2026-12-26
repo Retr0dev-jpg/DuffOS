@@ -1,0 +1,121 @@
+# A new disk is divided with Disks, from the Menu and with the keys only: a table without
+# partitions, one with FAT32, one with DuffFS in all of the room behind it. Both are open at
+# once, and files are put on them. Afterwards the programs of another system look at the table
+# and at the FAT32 volume.
+option features test-mirror,start-windows
+option target-disk 400 nvme
+wait-serial "shell? /> " 180
+key ctrl-esc
+wait-serial "| Registry Editor | Disks | Install DuffOS | Restart | Shut down" 10
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Disks" 10
+wait-serial "disks| disks: QEMU " 60
+wait-serial "disks| disk 0: 1 EFI partition, FAT32, " 5
+wait-serial "| 2 DUFFOS, " 5
+wait-serial ", Runs DuffOS" 5
+wait-serial "disks| marked: EFI partition [(Format...) | (Delete...) | (Check...)] DuffOS is running from this disk. It can be looked at, and nothing on it is changed." 5
+wait-idle
+shot a9-disks-new-01-system
+key down
+wait-serial "disks| disk 1: - free, -, 400 MB, -, -" 10
+wait-serial "disks| marked: free [New partition table...] " 5
+wait-idle
+shot a9-disks-new-02-empty
+
+# The whole disk: a word is asked for, and nothing else than the word will do.
+key tab
+key ret
+wait-serial "disks| menu: New partition table... | Write an image to this disk... | Make an image of this disk..." 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-disks-new-03-menu
+key down
+key ret
+wait-serial "disks| form: DuffFS, \"\"" 10
+key down
+wait-serial "disks| form: No partition yet, \"\"" 10
+wait-idle
+shot a9-disks-new-04-table
+key ret
+wait-serial "dialog| Make a new partition table?: Make a new partition table on QEMU NVMe Ctrl (400 MB)? There is nothing on it.  Type erase to go on." 10
+type "format"
+key ret
+wait-serial "That was another word. Type erase to go on." 10
+wait-idle
+shot a9-disks-new-05-word
+type "erase"
+key ret
+wait-serial "[ INFO ] Making a new partition table on disk 1, with no partition" 10
+wait-serial "[  OK  ] Made a new partition table on disk 1, with no partition" 30
+wait-serial "disks| says: The disk has its new partition table." 10
+wait-serial "disks| marked: free [New...]" 10
+
+# A partition with FAT32, which leaves room behind it.
+key tab
+key ret
+wait-serial "disks| form: DuffFS, \"\", 398 MB" 10
+key up
+wait-serial "disks| form: FAT32, \"\", 398 MB" 10
+key tab
+type "Letters, and more"
+wait-serial ": With FAT32 a name has at most 11 letters" 10
+wait-idle
+shot a9-disks-new-06-name
+key ctrl-a
+type "Letters"
+wait-serial "disks| form: FAT32, \"Letters\", 398 MB" 10
+key tab
+key home
+wait-serial "disks| form: FAT32, \"Letters\", {n} MB: FAT32 needs {n} MB on this disk." 10
+key end
+key pgdn
+wait-serial "disks| form: FAT32, \"Letters\", 272 MB" 10
+wait-idle
+shot a9-disks-new-07-size
+key ret
+wait-serial "[ INFO ] Making a partition of {n} MB with FAT32 on disk 1" 10
+wait-serial "disks| step: Making the volume" 20
+wait-serial "disks| step: Writing the partition table" 60
+wait-serial "[  OK  ] Made a partition of {n} MB with FAT32 on disk 1" 20
+wait-serial "[  OK  ] Opened FAT32 volume \"LETTERS\" as /Volumes/LETTERS (disk 1, partition 1; " 20
+wait-serial "disks| disk 1: 1 LETTERS, FAT32, " 10
+wait-serial ", Opened | - free, -, " 5
+
+# And one with DuffFS in what is left.
+key end
+wait-serial "disks| marked: free [New..." 10
+key shift-f10
+wait-serial "disks| menu: New..." 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: DuffFS, \"\", " 10
+key tab
+type "Work of Anna"
+key ret
+wait-serial "[  OK  ] Made a partition of {n} MB with DuffFS on disk 1" 60
+wait-serial "[  OK  ] Opened DuffFS volume \"Work of Anna\" as /Volumes/Work of Anna (disk 1, partition 2; " 20
+wait-serial "disks| disk 1: 1 LETTERS, FAT32, " 10
+wait-serial "| 2 Work of Anna, DuffFS, " 5
+wait-idle
+shot a9-disks-new-08-both
+key esc
+key alt-f4
+wait-serial "disks| closed" 10
+line "echo Dear Anna > /Volumes/LETTERS/anna.txt; cp -r /docs \"/Volumes/Work of Anna\"; ls /Volumes"
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "2 partitions" "1 \"LETTERS\" (basic data partition, " " from sector 2048 on)" "2 \"Work of Anna\" (DuffOS"
+host-verify target "LETTERS"
+host-on target "LETTERS"
+host-file "/anna.txt" "Dear Anna"
+host-on target "Work of Anna"
+host-file "/docs/disks.txt" "Disks shows the disks of the computer"

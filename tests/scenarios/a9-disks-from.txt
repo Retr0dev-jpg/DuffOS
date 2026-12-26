@@ -1,0 +1,81 @@
+# Disks is opened from the page "System" of Settings and from the menu of "Computer" in the
+# File Explorer, in the dark, with the mouse. There is one window of it, which comes to the
+# front when it is asked for again. A piece is marked in the bar and in the table, and the size
+# of a new partition is chosen by dragging.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 300 linux usb
+wait-serial "shell? /> " 180
+wait-log "explorer| /Home: 3 items" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "/System/Apps/settings.app system"
+wait-serial "settings| System: open disks yes, keyboard on Pages" 20
+key tab
+wait-serial "settings| System: open disks yes, keyboard on Switch(OpenDisks)" 10
+key tab
+wait-serial "settings| System: open disks yes, keyboard on Disks" 10
+wait-idle
+shot a9-disks-from-01-settings
+key ret
+wait-serial "desktop| focus 4 Disks" 60
+wait-serial "disks| disks: QEMU " 60
+wait-idle
+shot a9-disks-from-02-dark
+key alt-tab
+wait-serial "desktop| focus 3" 10
+key alt-f4
+wait-serial "desktop| window 3 closed" 10
+key meta_l-d
+key c
+wait-serial "desktop| icon Computer selected" 10
+key ret
+wait-serial "explorer| Computer: " 20
+wait-idle
+mouse-to 700 560
+mouse-right-click
+wait-serial "| Manage disks..." 10
+wait-idle
+shot a9-disks-from-03-explorer
+key up
+key ret
+wait-serial "desktop| focus 4 Disks" 10
+wait-idle
+shot a9-disks-from-04-in-front
+
+# With the mouse: the disk, a piece in the bar, one in the table with its menu, and a size.
+mouse-to 220 185
+mouse-click
+wait-serial "disks| disk 1: 1 EFI partition, FAT32, 64.0 MB, -, - | 2 root, ext4, 48.0 MB, " 10
+mouse-to 650 188
+mouse-click
+wait-serial "disks| marked: free [New... | Safely remove]" 10
+mouse-to 470 275
+mouse-right-click
+wait-serial "disks| marked: root [(Format...) | Delete... | (Check...) | Safely remove]" 10
+wait-serial "disks| menu: (Format...) | Delete... | (Check...) | Safely remove" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-disks-from-05-menu
+key esc
+mouse-to 655 188
+mouse-click
+wait-serial "disks| marked: free [New... | Safely remove]" 10
+mouse-to 727 643
+mouse-click
+wait-serial "disks| form: FAT32, \"\", {n} MB" 10
+wait-idle
+mouse-to 597 363
+mouse-drag-to 420 363
+wait-serial "disks| form: FAT32, \"\", {n} MB" 10
+wait-idle
+shot a9-disks-from-06-size
+mouse-to 860 643
+mouse-click
+wait-serial "disks| marked: free [New... | Safely remove]" 10
+quit
+reject-serial "guard| administrator: "
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same

@@ -1,0 +1,111 @@
+# A stick is plugged in while the window is open. What is on it is formatted although it is open
+# at that moment: the program closes it, and the window says of the new volume what is known. It
+# is looked at for errors, given another format, and taken out as it should be. The second one
+# has sectors of 4096 bytes and no table at all.
+option features test-mirror,start-windows
+option target-disk 96 fat32:STICK+duff:Data usb later
+option target-disk 600 usb 4096 later
+wait-serial "shell? /> " 180
+line "/System/Apps/disks.app"
+wait-serial "disks| disks: QEMU " 60
+usb-plug target
+wait-serial "[  OK  ] Opened DuffFS volume \"Data\" as /Volumes/Data (disk 1, partition 2; " 30
+wait-serial "| QEMU QEMU HARDDISK (96.0 MB)" 20
+key down
+wait-serial "disks| disk 1: 1 STICK, FAT32, " 10
+wait-serial "disks| marked: STICK [Format... | Delete... | Check... | Safely remove]" 10
+wait-idle
+shot a9-disks-stick-01-plugged
+key tab
+key tab
+key tab
+key ret
+wait-serial "disks| form: FAT32, \"STICK\"" 10
+key down
+wait-serial "disks| form: DuffFS, \"STICK\"" 10
+key tab
+type "Trip to Rome"
+wait-serial "disks| form: DuffFS, \"Trip to Rome\"" 10
+wait-idle
+shot a9-disks-stick-02-form
+key ret
+wait-serial "dialog| Format this partition?: Format partition 1 \"STICK\" (47.0 MB) of QEMU QEMU HARDDISK (96.0 MB)? Everything on it is lost." 10
+wait-idle
+shot a9-disks-stick-03-question
+key left
+key ret
+wait-serial "dialog| answer: Format" 10
+wait-serial "[  OK  ] Closed /Volumes/STICK (volume marked clean)" 20
+wait-serial "[ INFO ] Formatting partition 1 of disk 1 with DuffFS" 20
+wait-serial "[  OK  ] Formatted partition 1 of disk 1 with DuffFS" 60
+wait-serial "[  OK  ] Opened DuffFS volume \"Trip to Rome\" as /Volumes/Trip to Rome (disk 1, partition 1; " 20
+reject-serial "Closed /Volumes/Data"
+wait-serial "disks| says: The partition is formatted." 10
+wait-serial "disks| disk 1: 1 Trip to Rome, DuffFS, " 10
+wait-idle
+shot a9-disks-stick-04-formatted
+
+# The other volume is looked at, while the window waits.
+key down
+wait-serial "disks| marked: Data [Format... | Delete... | Check... | Safely remove]" 10
+key tab
+key right
+key right
+key ret
+wait-serial "dialog| Check Data for errors?: " 10
+key ret
+wait-serial "dialog| answer: Check" 10
+wait-aside "[ INFO ] Checking /Volumes/Data" 20
+wait-serial "dialog| Checking Data: You can go on with something else: this window says what was found when it is done." 20
+wait-serial "dialog| Check of Data: No errors were found (" 60
+wait-idle
+shot a9-disks-stick-05-checked
+key ret
+key right
+key ret
+wait-serial "[  OK  ] Closed /Volumes/Data (volume marked clean)" 20
+wait-serial "disks| says: The disk Trip to Rome was closed." 10
+wait-serial "disks| marked: EFI partition [(Format...) | (Delete...) | (Check...)] The disk Trip to Rome was closed." 10
+wait-idle
+shot a9-disks-stick-06-closed
+usb-unplug target
+wait-serial "was removed: QEMU USB HARDDRIVE" 20
+
+# No table: one volume after another in a table of its own.
+usb-plug target2
+wait-serial "| QEMU QEMU HARDDISK (600 MB)" 30
+key shift-tab
+key shift-tab
+key end
+wait-serial "disks| disk 1: - free, -, 600 MB, -, -" 10
+key shift-f10
+wait-serial "disks| menu: New partition table... | Write an image to this disk... | Make an image of this disk..." 10
+wait-serial "desktop| menu at " 10
+key down
+key ret
+wait-serial "disks| form: FAT32, \"\"" 10
+key tab
+type "Large"
+key ret
+wait-serial "dialog| Make a new partition table?: " 10
+type "erase"
+key ret
+wait-serial "[  OK  ] Made a new partition table on disk 1, with one partition with FAT32" 60
+wait-serial "[  OK  ] Opened FAT32 volume \"LARGE\" as /Volumes/LARGE (disk 1, partition 1; " 20
+key alt-f4
+wait-serial "disks| closed" 10
+line "echo Hello Bruno > /Volumes/LARGE/hello.txt; eject LARGE"
+wait-serial "shell| LARGE can be taken out now." 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-table target "2 partitions" "1 \"Trip to Rome\"" "2 \"Data\""
+host-verify target
+host-on target "Data"
+host-file "/hello.txt" "Hello from Data."
+host-table target2 "1 partition" "1 \"LARGE\" (basic data partition, 598.0 MiB from sector 2048 on)"
+host-verify target2 "LARGE"
+host-on target2 "LARGE"
+host-file "/hello.txt" "Hello Bruno"
