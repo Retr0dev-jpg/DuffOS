@@ -206,6 +206,12 @@ pub fn by_id(id: &str) -> Option<&'static Layout> {
     ALL.iter().find(|layout| layout.id.eq_ignore_ascii_case(id))
 }
 
+/// The layout that comes after this one where all of them are gone through.
+pub fn after(layout: &Layout) -> &'static Layout {
+    let place = ALL.iter().position(|other| other == layout).unwrap_or(0);
+    &ALL[(place + 1) % ALL.len()]
+}
+
 /// How many layouts there can be to change to.
 pub const MOST_OTHERS: usize = 4;
 /// How many the user can choose: those, and the one that is in use.
@@ -424,6 +430,16 @@ mod tests {
 
     fn choice(id: &str, others: &[&str]) -> Choice {
         Choice { layout: layout(id), others: Others::new(others.iter().map(|id| layout(id))).unwrap() }
+    }
+
+    #[test]
+    fn all_layouts_are_gone_through_one_after_the_other() {
+        let mut seen = vec![layout("it")];
+        while after(seen[seen.len() - 1]) != seen[0] {
+            seen.push(after(seen[seen.len() - 1]));
+        }
+        assert_eq!(seen.len(), ALL.len());
+        assert!(ALL.iter().all(|layout| seen.contains(&layout)));
     }
 
     #[test]
