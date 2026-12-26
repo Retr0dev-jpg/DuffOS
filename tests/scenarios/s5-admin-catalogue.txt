@@ -1,0 +1,128 @@
+# Programs and new versions from the network for somebody who is no administrator. The list is
+# for everybody. Before anything is fetched an administrator is asked, once for all there is to
+# do in the window; a no changes nothing. In a window that is opened later nobody has been asked
+# yet: it says of the new version that it can be had, because everybody may know that and not
+# that it waits for the next start already. Once an administrator has allowed it that is seen,
+# and nothing is fetched a second time.
+option media target
+option target-disk 700 setup
+option features test-mirror,crash-test,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option update-file test-maker lab:/duffos/DuffOS-next.dsu test-mirror,crash-test
+option lab catalogue /duffos 2026-12-20
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "reg set system/update/source = http://updates.lab/duffos"
+wait-serial "shell? /> " 20
+line "crash users create administrator Anna"
+wait-serial "guard| new password: Anna, field empty, field empty" 20
+sleep 1500
+type "Quark-7-Zebra"
+key tab
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Created the user Anna (administrator, the first one, signed in)" 60
+wait-serial "shell? /> " 20
+line "crash users create standard Bruno"
+wait-serial "guard| administrator: Command Prompt (Create the user Bruno), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "guard| new password: Bruno, field empty, field empty" 20
+sleep 1500
+key ret
+key ret
+wait-serial "[  OK  ] Created the user Bruno (standard user)" 30
+wait-serial "shell? /> " 20
+line "crash users sign out"
+wait-serial "guard| sign in: Anna, field empty" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# A program: what there is he sees without a question.
+line "/System/Apps/update.app --programs"
+wait-serial "[ INFO ] Asked updates.lab for the catalogue (2026-12-20, 1 program)" 30
+wait-serial "update| shows the programs: clock 2.0.0 (new); marked clock [Check now | Install], keyboard on the search box" 10
+reject-serial "guard| administrator: Programs and Updates"
+key ret
+wait-serial "dialog| Install Clock 2.0.0?: " 10
+key ret
+wait-serial "guard| administrator: Programs and Updates (Install Clock 2.0.0), Anna, field empty" 20
+wait-idle
+shot s5-admin-catalogue-01-allow
+sleep 1500
+key esc
+wait-serial "update| not as administrator: " 20
+wait-serial "desktop| focus {n} Programs and Updates" 20
+wait-idle
+reject-lab "asked for /duffos/clock.duff"
+key ret
+wait-serial "dialog| Install Clock 2.0.0?: " 10
+key ret
+wait-serial "guard| administrator: Programs and Updates (Install Clock 2.0.0), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Programs and Updates has administrator rights (allowed by Anna: Install Clock 2.0.0)" 30
+wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 60
+wait-serial "update| shows what came of it: installed (clock 2.0.0), not () [OK], keyboard on OK" 10
+wait-idle
+shot s5-admin-catalogue-02-installed
+key ret
+
+# The new version, without another question to an administrator.
+key ctrl-tab
+wait-serial "update| shows the versions [Look for new versions once a day | From a file... | Install | Check now], keyboard on Check now" 10
+key shift-tab
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "update| pressed Install" 10
+wait-serial "update| versions: runs {n:old}, before none, next {n:old}" 20
+wait-serial "update| fetches http://updates.lab/duffos/DuffOS-next.dsu" 20
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 20
+wait-serial "| Restart now | Later], keyboard on Later" 10
+key ret
+wait-aside "desktop| focus {n} Command Prompt" 10
+
+# In a window of its own nobody has been asked. The version waits, and he learns it with the
+# yes of an administrator.
+line "/System/Apps/update.app"
+wait-serial "update| versions: runs {n:old}, before none, next none" 30
+wait-serial "update| catalogue: of 2026-12-20, DuffOS: {n:new}, programs: 1" 30
+wait-serial "update| shows the versions [Look for new versions once a day | From a file... | Install | Check now], keyboard on Check now" 10
+wait-idle
+shot s5-admin-catalogue-03-may-be-had
+key shift-tab
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "guard| administrator: Programs and Updates (Update to DuffOS {n:new}), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "update| versions: runs {n:old}, before none, next {n:new}, waits {n:new}" 30
+wait-serial "update| shows the versions [Look for new versions once a day | From a file... | Restart now | Later], keyboard on " 10
+wait-idle
+shot s5-admin-catalogue-04-waits
+key alt-f4
+wait-aside "desktop| focus {n} Command Prompt" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-missing "/System/Installer/download"
