@@ -959,6 +959,18 @@ fn reports_that_come_late_and_all_at_once() {
     assert_eq!(hand.told(), [CLICK[0]]);
     hand.pass(300);
     assert_eq!(hand.told(), [CLICK[1]]);
+    // The finger comes back in time, and the system hears of it when the click is long over.
+    hand.put(1, 5_000, 3_000);
+    late(&mut hand, 7);
+    hand.finger(1).tip = false;
+    late(&mut hand, 10);
+    hand.now += 300;
+    hand.put(1, 5_000, 3_000);
+    late(&mut hand, 40);
+    assert_eq!(hand.told(), [CLICK[0]]);
+    hand.finger(1).tip = false;
+    late(&mut hand, 1);
+    assert_eq!(hand.told(), [CLICK[1]]);
     // A touch of half a second is none.
     hand.put(1, 5_000, 3_000);
     late(&mut hand, 60);

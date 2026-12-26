@@ -1,12 +1,12 @@
 //! The settings of the system, as the registry holds them.
 //!
 //! The kernel acts on some values of the branch `system`. They are in groups, each in a file of its
-//! own: the screen, the taskbar, the desktop, the menus and the keyboard, the mouse, the windows, the
-//! notices, what things look like, the language, the processors, the memory, the power, the sound, the
-//! disks, and Bluetooth. This module is where they are named, read into the one structure the kernel
-//! works with ([`Settings`]), and turned back into values when a setting changes. The kernel uses it to
-//! build its view of the branch, and the Settings program to show that view and to change it: both read
-//! the same values in the same way.
+//! own: the screen, the taskbar, the desktop, the menus and the keyboard, the mouse, the touchpad, the
+//! windows, the notices, what things look like, the language, the processors, the memory, the power, the
+//! sound, the disks, and Bluetooth. This module is where they are named, read into the one structure the
+//! kernel works with ([`Settings`]), and turned back into values when a setting changes. The kernel uses
+//! it to build its view of the branch, and the Settings program to show that view and to change it: both
+//! read the same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
@@ -43,6 +43,7 @@ mod processors;
 mod sound;
 mod storage;
 mod taskbar;
+mod touchpad;
 mod windows;
 
 use alloc::format;
@@ -50,8 +51,9 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+pub use duffos_kcore::mouse::Speed;
 pub use duffos_kcore::settings::{
-    AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme,
+    AUTOMATIC, Accent, Backdrop, DeviceName, Language, PowerAction, Scale, Settings, Sound, Theme, Touchpad,
 };
 
 use crate::{Value, key};
@@ -73,6 +75,7 @@ pub use security::*;
 pub use sound::*;
 pub use storage::*;
 pub use taskbar::*;
+pub use touchpad::*;
 pub use windows::*;
 
 /// One value of the branch, and how it goes into the settings and comes out
@@ -91,12 +94,13 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 15] = [
+const GROUPS: [&[Setting]; 16] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
     keyboard::SETTINGS,
     mouse::SETTINGS,
+    touchpad::SETTINGS,
     windows::SETTINGS,
     notifications::SETTINGS,
     appearance::SETTINGS,
@@ -114,7 +118,7 @@ fn all() -> impl Iterator<Item = &'static Setting> {
 }
 
 /// What each user has for himself, below the branch: folders of keys, and keys.
-const PERSONAL: [&str; 15] = [
+const PERSONAL: [&str; 16] = [
     "appearance",
     "backup/every",
     "backup/folders",
@@ -129,6 +133,7 @@ const PERSONAL: [&str; 15] = [
     "power/battery percentage",
     "sound",
     "taskbar",
+    "touchpad",
     "windows",
 ];
 
@@ -211,7 +216,6 @@ mod tests {
 
     use duffos_kcore::display::Size;
     use duffos_kcore::keyboard::layout::{Choice, Others, by_id};
-    use duffos_kcore::mouse::Speed;
 
     use super::*;
 
@@ -433,6 +437,7 @@ mod tests {
             show_notices: false,
             mouse_speed: Speed::FASTEST,
             left_handed: true,
+            touchpad: Touchpad { speed: Speed::SLOWEST, tap: false, natural: false, ignore_while_typing: false },
             scale: Scale::from_percent(125),
             theme: Theme::Dark,
             accent: Accent::Graphite,

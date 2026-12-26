@@ -203,8 +203,9 @@ struct Touch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Click {
     None,
-    /// The left button is down until this time, on the clock of the computer.
-    Until(u64),
+    /// The left button is down until this time, on the clock of the computer and on that of
+    /// the pad: the reports can be late, and a finger that has come back in time has done so.
+    Until { ms: u64, clock: u64 },
     /// A finger has come back, and the button is still down. What it does is not known yet.
     Again,
     /// It drags: the button is down until it is lifted.
@@ -279,8 +280,12 @@ impl Touchpad {
     /// The pad has looked. `now_ms` is the time of the computer, and `key_ms` when a key was
     /// last pressed that types something, if one was.
     pub fn frame(&mut self, frame: &Frame, now_ms: u64, key_ms: Option<u64>, out: &mut dyn FnMut(Action)) {
-        self.tick(now_ms, out);
         let passed = self.go_on(frame.scan, now_ms);
+        if let Click::Until { clock, .. } = self.click
+            && self.clock >= clock
+        {
+            self.end_click(out);
+        }
         let is_typing = self.preferences.ignore_while_typing && key_ms.is_some_and(|key| now_ms < key.saturating_add(TYPING_MS));
         if self.touch.is_some_and(|touch| self.clock - touch.since > TAP_MS * 10) {
             self.end_touch();
@@ -303,8 +308,8 @@ impl Touchpad {
     /// Time has passed. A click ends by that and not by a report: called about a hundred times
     /// a second while [`Touchpad::waits`].
     pub fn tick(&mut self, now_ms: u64, out: &mut dyn FnMut(Action)) {
-        if let Click::Until(end) = self.click
-            && now_ms >= end
+        if let Click::Until { ms, .. } = self.click
+            && now_ms >= ms
         {
             self.end_click(out);
         }
@@ -312,7 +317,7 @@ impl Touchpad {
 
     /// Whether something ends by itself soon, so that [`Touchpad::tick`] has to be called.
     pub fn waits(&self) -> bool {
-        matches!(self.click, Click::Until(_))
+        matches!(self.click, Click::Until { .. })
     }
 
     /// Lets go of what is down, for a pad that has gone. It begins anew afterwards.
@@ -461,9 +466,9 @@ impl Touchpad {
             }
         }
         match self.click {
-            Click::Until(_) if is_alone && !is_typing => self.click = Click::Again,
+            Click::Until { .. } if is_alone && !is_typing => self.click = Click::Again,
             // Two fingers do not drag, they scroll.
-            Click::Until(_) | Click::Again => self.end_click(out),
+            Click::Until { .. } | Click::Again => self.end_click(out),
             Click::None | Click::Drags => {}
         }
         if is_alone {
@@ -542,7 +547,7 @@ impl Touchpad {
         out(Action::Press(button));
         // Another finger that is still there would drag without wanting to.
         if button == button::LEFT && self.meant().next().is_none() {
-            self.click = Click::Until(self.last_ms + TAPPED_MS);
+            self.click = Click::Until { ms: self.last_ms + TAPPED_MS, clock: self.clock + TAPPED_MS * 10 };
         } else {
             out(Action::Release(button));
         }

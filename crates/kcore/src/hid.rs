@@ -23,6 +23,7 @@ pub const KEYBOARD_REPORT_BYTES: usize = 8;
 /// Shortest mouse report in the boot protocol; a mouse may send more.
 pub const MOUSE_REPORT_BYTES: usize = 3;
 
+const GET_REPORT: u8 = 0x01;
 const SET_REPORT: u8 = 0x09;
 const SET_IDLE: u8 = 0x0A;
 const SET_PROTOCOL: u8 = 0x0B;
@@ -71,6 +72,18 @@ pub const fn set_idle(interface: u8) -> Setup {
 pub const fn set_leds(interface: u8, report: u8, bytes: u16) -> Setup {
     // Report type 2 (output).
     Setup::class_interface(false, SET_REPORT, 0x0200 | report as u16, interface, bytes)
+}
+
+/// The request for a feature report: something that a device can say about itself or be told, and
+/// does not report by itself. `report` is its number, zero if its reports have none.
+pub const fn get_feature(interface: u8, report: u8, bytes: u16) -> Setup {
+    // Report type 3 (feature).
+    Setup::class_interface(true, GET_REPORT, 0x0300 | report as u16, interface, bytes)
+}
+
+/// The request that sends one.
+pub const fn set_feature(interface: u8, report: u8, bytes: u16) -> Setup {
+    Setup::class_interface(false, SET_REPORT, 0x0300 | report as u16, interface, bytes)
 }
 
 /// The LED byte of a USB keyboard for a combination of [`led`] bits.
@@ -296,6 +309,8 @@ mod tests {
         assert_eq!(set_idle(2).to_u64().to_le_bytes(), [0x21, 0x0A, 0, 0, 2, 0, 0, 0]);
         assert_eq!(set_leds(0, 0, 1).to_u64().to_le_bytes(), [0x21, 0x09, 0x00, 0x02, 0, 0, 1, 0]);
         assert_eq!(set_leds(1, 3, 2).to_u64().to_le_bytes(), [0x21, 0x09, 0x03, 0x02, 1, 0, 2, 0]);
+        assert_eq!(get_feature(1, 8, 257).to_u64().to_le_bytes(), [0xA1, 0x01, 0x08, 0x03, 1, 0, 1, 1]);
+        assert_eq!(set_feature(2, 3, 2).to_u64().to_le_bytes(), [0x21, 0x09, 0x03, 0x03, 2, 0, 2, 0]);
         assert_eq!(set_report_protocol(1).to_u64().to_le_bytes(), [0x21, 0x0B, 1, 0, 1, 0, 0, 0]);
         assert_eq!(get_report_descriptor(2, 0x0134).to_u64().to_le_bytes(), [0x81, 0x06, 0x00, 0x22, 2, 0, 0x34, 0x01]);
         assert_eq!(led_report(0), 0);

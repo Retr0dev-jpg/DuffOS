@@ -348,6 +348,19 @@ impl Sound {
     }
 }
 
+/// What a touchpad makes of the fingers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touchpad {
+    /// How far the pointer goes when a finger moves.
+    pub speed: Speed,
+    /// Touching the pad for a moment is a click.
+    pub tap: bool,
+    /// What is in a window goes the way two fingers go; if not, the view does.
+    pub natural: bool,
+    /// It does nothing while somebody types.
+    pub ignore_while_typing: bool,
+}
+
 /// Everything the user can set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -383,6 +396,7 @@ pub struct Settings {
     pub mouse_speed: Speed,
     /// The mouse lies in the left hand: its two buttons change places.
     pub left_handed: bool,
+    pub touchpad: Touchpad,
     /// Light or dark.
     pub theme: Theme,
     /// The colour that stands out.
@@ -428,6 +442,7 @@ impl Settings {
         show_notices: true,
         mouse_speed: Speed::AS_IT_COMES,
         left_handed: false,
+        touchpad: Touchpad { speed: Speed::AS_IT_COMES, tap: true, natural: true, ignore_while_typing: true },
         theme: Theme::Light,
         accent: Accent::Blue,
         language: Language::ENGLISH,
@@ -572,6 +587,8 @@ mod tests {
         assert!(defaults.open_removable_disks);
         assert_eq!((defaults.keyboard.layout.id, defaults.keyboard.next()), ("us", None));
         assert_eq!((defaults.mouse_speed, defaults.left_handed), (Speed::default(), false));
+        let Touchpad { speed, tap, natural, ignore_while_typing } = defaults.touchpad;
+        assert_eq!((speed, tap, natural, ignore_while_typing), (Speed::default(), true, true, true));
     }
 
     #[test]

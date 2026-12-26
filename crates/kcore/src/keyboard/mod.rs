@@ -73,6 +73,18 @@ pub struct KeyEvent {
 }
 
 impl KeyEvent {
+    /// Whether somebody writes with it, or goes through what is written: not a key that is held
+    /// for another one or for the mouse, and none that is there for a command.
+    pub fn is_typing(&self) -> bool {
+        let is_for_text = match self.key {
+            Key::Character(_) | Key::Enter | Key::Backspace | Key::Tab | Key::Insert | Key::Delete => true,
+            Key::Home | Key::End | Key::PageUp | Key::PageDown | Key::Up | Key::Down | Key::Left | Key::Right => true,
+            Key::Escape | Key::Function(_) | Key::PrintScreen | Key::Pause | Key::System => false,
+            Key::Shift | Key::Ctrl | Key::Alt | Key::CapsLock | Key::NumLock | Key::ScrollLock => false,
+        };
+        self.pressed && is_for_text && !self.modifiers.ctrl && !self.modifiers.alt
+    }
+
     /// Whether this is a press of the given letter together with Ctrl.
     pub fn is_ctrl(&self, letter: char) -> bool {
         self.pressed && self.modifiers.ctrl && !self.modifiers.alt && self.key == Key::Character(letter)
@@ -669,6 +681,19 @@ mod tests {
         assert!(!events[2].is_ctrl('a'), "Ctrl+Alt is not Ctrl");
         feed_all(&mut keyboard, &[0xE0, 0x9D, 0xE0, 0xB8]);
         assert_eq!(keyboard.modifiers(), Modifiers::default());
+    }
+
+    #[test]
+    fn what_is_typing() {
+        let types = |codes: &[u8]| feed_all(&mut Keyboard::new(), codes).iter().any(KeyEvent::is_typing);
+        // A letter, also a large one, a space, Enter, Backspace and an arrow.
+        for codes in [&[0x1E][..], &[0x2A, 0x1E], &[0x39], &[0x1C], &[0x0E], &[0xE0, 0x48]] {
+            assert!(types(codes), "{codes:X?}");
+        }
+        // Ctrl and Shift alone, letting go of a letter, Ctrl+C, Alt+F4, F5 and Caps Lock.
+        for codes in [&[0x1D][..], &[0x2A], &[0x9E], &[0x1D, 0x2E, 0xAE], &[0x38, 0x3E], &[0x3F], &[0x3A]] {
+            assert!(!types(codes), "{codes:X?}");
+        }
     }
 
     #[test]
