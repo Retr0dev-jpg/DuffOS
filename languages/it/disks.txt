@@ -4,10 +4,10 @@
 
 # --- Why something cannot be done -------------------------------------------------
 
-"{why} Only a new partition table can be made on it." = "{why} Vi si può creare solo una nuova tabella delle partizioni."
+"{why} Only a new partition table can be made on it." = "{why} Si può solo creare una nuova tabella."
 "The partition is not there any more." = "La partizione non c'è più."
-"The computer or another system can start from this partition. It is not formatted, only deleted." = "Il computer o un altro sistema può avviarsi da questa partizione. Non si può formattare, solo eliminare."
-"This partition belongs to another system. It is not formatted, only deleted." = "Questa partizione è di un altro sistema. Non si può formattare, solo eliminare."
+"The computer or another system can start from this partition. It can be deleted, but not formatted." = "Il computer o un altro sistema può avviarsi da questa partizione. Non si può formattare, solo eliminare."
+"This partition belongs to another system. It can be deleted, but not formatted." = "Questa partizione è di un altro sistema. Non si può formattare, solo eliminare."
 "{format} needs {needed} on this disk." = "Su questo disco {format} ha bisogno di {needed}."
 "{format} cannot be as large as that. Take the other format." = "{format} non può essere così grande. Scegli l'altro formato."
 "With FAT32 a name has at most 11 letters without accents, digits, blanks, - and _" = "Con FAT32 un nome ha al massimo 11 lettere senza accenti, cifre, spazi, - e _"

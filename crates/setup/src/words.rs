@@ -1,5 +1,6 @@
 //! What a person reads about disks: what is on one, and what was on it.
 
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
@@ -63,6 +64,10 @@ pub(crate) fn joined(items: Vec<Said>) -> Option<Said> {
 }
 
 /// "2 more partitions", behind something else.
+fn with_size(what: &impl Say, run: Run) -> Said {
+    said!("{what} ({size})", what = what, size = Size::of(run))
+}
+
 fn more(count: usize) -> Said {
     if count == 1 { said!("1 more partition") } else { said!("{count} more partitions", count = Plain(count)) }
 }
@@ -95,19 +100,35 @@ impl DiskView {
     /// What is gone when the disk is erased: the largest partitions, and how
     /// many more there are. `None` if there is nothing on it.
     pub fn losses(&self) -> Option<Said> {
+        self.losses_by_name(&|_| None)
+    }
+
+    /// The same for somebody who knows more of the volumes than what the partition table says:
+    /// `name_of` has the name of the one on the partition with this number, or with 0 of the
+    /// one that the disk is as a whole.
+    pub fn losses_by_name(&self, name_of: &dyn Fn(u32) -> Option<String>) -> Option<Said> {
         /// More than these say nothing to anybody.
         const NAMED: usize = 3;
         match self.division {
             Division::Undivided(Content::Empty) => return None,
             Division::Undivided(content @ Content::Unknown) => return Some(Said::of(&ContentName(content))),
-            Division::Undivided(content) => return Some(said!("one volume ({name})", name = ContentName(content))),
+            Division::Undivided(content) => {
+                let whole = Run { first: 0, sectors: self.sectors };
+                return Some(match name_of(0) {
+                    Some(name) => with_size(&Plain(name), whole),
+                    None => said!("one volume ({name})", name = ContentName(content)),
+                });
+            }
             // Nobody can say what they are, and all of it may still be there.
             Division::Damaged if self.parts.is_empty() => return Some(said!("partitions whose table is damaged")),
             _ => {}
         }
         let mut parts: Vec<&Part> = self.parts.iter().collect();
         parts.sort_by_key(|part| core::cmp::Reverse(part.run.sectors));
-        let mut words: Vec<Said> = parts.iter().take(NAMED).map(|part| part.in_words()).collect();
+        let in_words = |part: &&Part| {
+            name_of(part.number).map_or_else(|| part.in_words(), |name| with_size(&Plain(name), part.run))
+        };
+        let mut words: Vec<Said> = parts.iter().take(NAMED).map(in_words).collect();
         if parts.len() > NAMED {
             words.push(more(parts.len() - NAMED));
         }
@@ -118,7 +139,7 @@ impl DiskView {
 impl Part {
     /// What a person knows the partition by, and its size.
     pub fn in_words(&self) -> Said {
-        said!("{what} ({size})", what = self.name_in_words(), size = Size::of(self.run))
+        with_size(&self.name_in_words(), self.run)
     }
 
     /// The same without the size.

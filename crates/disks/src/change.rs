@@ -10,7 +10,7 @@ use duffos_fs::{VolumeKind, duff, fat32};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say, tr};
 use duffos_setup::{Closed, DiskView, Kind, MIB, Owner, Part, ROOT_NAME, Refused, Run, Size, UNNAMED};
 
-use crate::pieces::{Described, Piece};
+use crate::pieces::{Described, Name, Piece};
 
 /// The volume that a partition gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,10 +93,10 @@ impl Say for Obstacle {
             }
             Obstacle::NoPartition => say!(to, "The partition is not there any more."),
             Obstacle::Starts => {
-                say!(to, "The computer or another system can start from this partition. It is not formatted, only deleted.")
+                say!(to, "The computer or another system can start from this partition. It can be deleted, but not formatted.")
             }
             Obstacle::Foreign => {
-                say!(to, "This partition belongs to another system. It is not formatted, only deleted.")
+                say!(to, "This partition belongs to another system. It can be deleted, but not formatted.")
             }
             Obstacle::NotFree => say!(to, "That part of the disk is not free."),
             Obstacle::TooSmall { kind, needed } => {
@@ -290,11 +290,11 @@ impl Plan {
         matches!(self.change, Change::Table { .. })
     }
 
-    /// What a person is asked before it is done, with the disk by the name `disk` and
-    /// `piece` as it is seen. `None` where nothing is lost.
-    pub fn question(&self, disk: &str, piece: Option<&Piece>) -> Option<Said> {
+    /// What a person is asked before it is done, with the disk by the name `disk` and its
+    /// `pieces` as they are seen. `None` where nothing is lost.
+    pub fn question(&self, disk: &str, pieces: &[Piece]) -> Option<Said> {
         let named = |number: &u32| {
-            let words = piece.filter(|piece| piece.number == Some(*number)).map(Described);
+            let words = pieces.iter().find(|piece| piece.number == Some(*number)).map(Described);
             words.map_or_else(|| Said::of(&Plain(number)), |words| said!("{number} {what}", number = Plain(number), what = words))
         };
         match &self.change {
@@ -312,7 +312,7 @@ impl Plan {
             Change::Table { .. } => Some(said!(
                 "Make a new partition table on {disk}? {losses}",
                 disk = Plain(disk),
-                losses = losses(&self.view)
+                losses = losses(&self.view, pieces)
             )),
         }
     }
@@ -349,9 +349,18 @@ fn pool() -> Said {
     said!("Linux can use it together with others (RAID or LVM). What is on those can be lost as well.")
 }
 
-/// What is lost on a disk that is erased.
-pub(crate) fn losses(view: &DiskView) -> Said {
-    match view.losses() {
+/// What is lost on a disk that is erased. What people have files on is called there as it is
+/// in the list of its `pieces`: the table of an older disk has no names, nor has a disk that is
+/// one volume.
+pub(crate) fn losses(view: &DiskView, pieces: &[Piece]) -> Said {
+    let name_of = |number: u32| {
+        let piece = pieces.iter().find(|piece| piece.number == Some(number) && piece.owner == Owner::Other)?;
+        match &piece.name {
+            Name::Own(name) => Some(name.clone()),
+            Name::Words(_) => None,
+        }
+    };
+    match view.losses_by_name(&name_of) {
         Some(losses) => said!("Everything on it is lost: {losses}.", losses = losses),
         None => said!("There is nothing on it."),
     }

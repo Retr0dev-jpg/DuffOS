@@ -104,12 +104,14 @@ fn piece(stripe: Stripe, view: Option<&DiskView>, known: &[Known]) -> Piece {
         (None, Some(Division::Undivided(content))) => content,
         _ => known.map_or(Content::Unknown, |known| known.content),
     };
+    // That one has a password is said by its state.
+    let format = if content == Content::Encrypted { Content::Duff } else { content };
     Piece {
         number,
         run,
         owner,
         name: name_of(part, known).map_or(Name::Words(name), Name::Own),
-        format: number.map(|_| content.format_in_words()),
+        format: number.map(|_| format.format_in_words()),
         free_bytes: known.and_then(|known| known.free_bytes),
         state: known.and_then(|known| known.state.clone()),
     }

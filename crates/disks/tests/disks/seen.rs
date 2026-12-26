@@ -100,31 +100,75 @@ fn a_question_names_the_disk_and_what_is_lost() {
     let disk = stick(512);
     let view = look_at(&disk);
     let pieces = pieces(disk.sectors, Some(&view), &known(&disk));
-    let ask = |change: Change, piece: usize| {
-        plan(&disk, change).question("KINGSTON DataTraveler (4.0 GB)", pieces.get(piece)).map(|question| question.to_string())
+    let ask = |change: Change| {
+        plan(&disk, change).question("KINGSTON DataTraveler (4.0 GB)", &pieces).map(|question| question.to_string())
     };
     let new = || volume(VolumeKind::Fat32, "x");
     assert_eq!(
-        ask(Change::Format { number: 2, volume: new() }, 1).unwrap(),
+        ask(Change::Format { number: 2, volume: new() }).unwrap(),
         "Format partition 2 \"PHOTOS\" (600 MB) of KINGSTON DataTraveler (4.0 GB)? Everything on it is lost."
     );
     assert_eq!(
-        ask(Change::Delete { number: 3 }, 2).unwrap(),
+        ask(Change::Delete { number: 3 }).unwrap(),
         "Delete partition 3 \"THREE\" (300 MB) of KINGSTON DataTraveler (4.0 GB)? Everything on it is lost."
     );
     assert_eq!(
-        ask(Change::Table { volume: None }, 0).unwrap(),
-        "Make a new partition table on KINGSTON DataTraveler (4.0 GB)? Everything on it is lost: TWO (600 MB), ONE (400 MB), THREE (300 MB)."
+        ask(Change::Table { volume: None }).unwrap(),
+        "Make a new partition table on KINGSTON DataTraveler (4.0 GB)? Everything on it is lost: PHOTOS (600 MB), ONE (400 MB), THREE (300 MB)."
     );
     let run = Run { first: view.free[0].first, sectors: 100 * MIB };
-    assert_eq!(ask(Change::New { run, volume: new() }, 3), None);
+    assert_eq!(ask(Change::New { run, volume: new() }), None);
     assert!(plan(&disk, Change::Table { volume: None }).erases_the_disk());
     assert!(!plan(&disk, Change::Delete { number: 3 }).erases_the_disk());
 
     let writing = Writing::new(&view, None, (3 << 20, duffos_disks::Contents::Gpt(512))).unwrap();
     assert_eq!(
-        writing.question("KINGSTON", "live.img").to_string(),
-        "Write live.img (3.0 MB) to KINGSTON? Everything on it is lost: TWO (600 MB), ONE (400 MB), THREE (300 MB)."
+        writing.question("KINGSTON", "live.img", &pieces).to_string(),
+        "Write live.img (3.0 MB) to KINGSTON? Everything on it is lost: PHOTOS (600 MB), ONE (400 MB), THREE (300 MB)."
     );
     assert!(is_the_word("erase") && is_the_word(" Erase ") && !is_the_word("") && !is_the_word("eras"));
+}
+
+#[test]
+fn what_is_lost_has_the_name_that_people_know() {
+    let ask = |disk: &Contents, pieces: &[Piece]| {
+        plan(disk, Change::Table { volume: None }).question("KINGSTON", pieces).unwrap().to_string()
+    };
+    let volume = |partition: u32, run: Run, content: Content, name: &str| Known {
+        partition,
+        run,
+        content,
+        name: name.into(),
+        is_system: false,
+        free_bytes: None,
+        state: None,
+    };
+    // An older table has no names, and a disk that is one volume has no table.
+    let mut old = Contents::new(GIB, 512);
+    let mut sector = [0; 512];
+    let run = Run { first: MIB, sectors: 500 * MIB };
+    sector[450] = 0x0C;
+    sector[454..458].copy_from_slice(&(run.first as u32).to_le_bytes());
+    sector[458..462].copy_from_slice(&(run.sectors as u32).to_le_bytes());
+    sector[510..].copy_from_slice(&[0x55, 0xAA]);
+    old.put_sector(0, &sector);
+    scatter(&mut old, run.first, run.sectors);
+    let view = look_at(&old);
+    let seen = pieces(old.sectors, Some(&view), &[volume(1, run, Content::Fat32, "MUSIC")]);
+    let all = "Make a new partition table on KINGSTON? Everything on it is lost: ";
+    assert_eq!(ask(&old, &seen), format!("{all}MUSIC (500 MB)."));
+    assert_eq!(ask(&old, &[]), format!("{all}something that DuffOS does not know (500 MB)."));
+
+    let mut whole = Contents::new(GIB, 512);
+    duffos_fs::fat32::format(
+        &mut whole,
+        &duffos_fs::fat32::Format { label: "WHOLE", serial: 1, hidden_sectors: 0, cluster_bytes: None, made: NOW },
+        &mut |_, _| {},
+    )
+    .unwrap();
+    let view = look_at(&whole);
+    let known = [volume(0, Run { first: 0, sectors: whole.sectors }, Content::Fat32, "WHOLE")];
+    let seen = pieces(whole.sectors, Some(&view), &known);
+    assert_eq!(ask(&whole, &seen), format!("{all}WHOLE (1.0 GB)."));
+    assert_eq!(ask(&whole, &[]), format!("{all}one volume (FAT32)."));
 }

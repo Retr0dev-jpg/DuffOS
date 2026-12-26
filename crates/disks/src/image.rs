@@ -17,6 +17,7 @@ use duffos_setup::{DiskView, MIB, Refused, Run, Size, clear_ends};
 
 use crate::change::{Obstacle, losses};
 use crate::failed::{Failed, Left, Why};
+use crate::pieces::Piece;
 use crate::work::{Disk, PIECE, Step, Tools, guarded};
 
 /// A file with an image.
@@ -122,14 +123,14 @@ impl Writing {
     }
 
     /// What a person is asked, with the disk by the name `disk` and the image by that of its
-    /// file.
-    pub fn question(&self, disk: &str, file: &str) -> Said {
+    /// file. `pieces` are those of the disk as they are seen.
+    pub fn question(&self, disk: &str, file: &str, pieces: &[Piece]) -> Said {
         said!(
             "Write {file} ({size}) to {disk}? {losses}",
             file = Plain(file),
             size = Size(self.bytes),
             disk = Plain(disk),
-            losses = losses(&self.view)
+            losses = losses(&self.view, pieces)
         )
     }
 
