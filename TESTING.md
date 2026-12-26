@@ -2179,7 +2179,8 @@ Backup (a machine with a second disk, or a stick)
 - [ ] The clock set one day on, and a restart: a notice says that a backup was made.
       The same with the disk taken out: a notice says that it is not there, once.
 - [ ] The disk in another computer: in the folder `DuffOS Backup` the text files in
-      `snapshots` can be read, and the parts in `objects` are unpacked by `gzip`.
+      `snapshots` can be read, and those pieces in `objects` whose name ends with
+      `.gz` are unpacked by `gzip`. The others are as they were in the file.
 
 Disks (a machine with a second disk that may be lost)
 
