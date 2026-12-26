@@ -267,6 +267,8 @@ struct Used {
 fn run() {
     let Some(letters) = Adapter::room() else {
         log_warn!("Bluetooth — there is no memory for it; not used");
+        // The next adapter begins it again.
+        *TASK.lock() = None;
         return;
     };
     let mut keeper = Keeper { adapters: Vec::new(), used: None, letters, was_off: false };
