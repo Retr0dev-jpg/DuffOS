@@ -574,6 +574,28 @@ fn without_accounts_the_rules_are_what_they_were() {
 
 // --- Moving, starting, keys ------------------------------------------------------
 
+/// Who may do what with a file is for those to say who may make and delete it, but for what
+/// belongs to the system, and for the folder that is there for everybody.
+#[test]
+fn nobody_closes_what_is_there_for_all() {
+    let anna = View::of_user(1, "anna");
+    for who in ASKERS {
+        let asker = asker(who, &anna, &[]);
+        for path in ["/System", "/system/apps/Notepad.app", "/Apps/clock", RANDOM_SEED, REGISTRY, "/System/Users/2/Registry"] {
+            assert_eq!(rights(&asker, path), Verdict::No(RIGHTS_OF_THE_SYSTEM), "{who} {path}");
+        }
+        for path in ["/tmp/x.txt", "/tmp/a/b", "/Users/anna", "/Users/anna/notes.txt", "/Users/bruno/x", "/docs", "/x", "/Recovered/x"] {
+            assert_eq!(rights(&asker, path), file(&asker, path, Need::Change), "{who} {path}");
+        }
+    }
+    let of_tmp = |who, view: &View| match rights(&asker(who, view, &[]), "/TMP") {
+        Verdict::No(ONLY_THE_SYSTEM_DOES) => 'S',
+        verdict => letter(verdict),
+    };
+    assert_eq!(ASKERS.map(|who| of_tmp(who, &anna)), ['A', 'Y', 'S', 'S', 'S', 'S', 'S']);
+    assert_eq!(ASKERS.map(|who| of_tmp(who, &View::without_accounts())), ['Y', 'Y', 'S', 'S', 'S', 'S', 'S']);
+}
+
 #[test]
 fn both_ends_of_a_move_count() {
     let mut volume = volume(&WITH_USERS);

@@ -42,11 +42,11 @@ use core::cell::Cell;
 use duffos_abi::Error;
 use duffos_abi::user::NEEDS_ADMINISTRATOR;
 use duffos_fs::access::{Want, Who};
-use duffos_fs::{FsError, Metadata, path, words};
+use duffos_fs::{FsError, Metadata, path};
 use duffos_guard::asks::{Asks, Rights, Word};
 use duffos_guard::grants::{self, Grant};
 use duffos_guard::panel::{Answer, Question, Verdict as Judged};
-use duffos_guard::rules::{self, Asker, Handed, Need, Verdict, Zone};
+use duffos_guard::rules::{self, Asker, Handed, Need, Verdict};
 use duffos_guard::users::{Kind, User};
 use duffos_guard::view::View;
 use duffos_lang::{Say, Speaker, shown, tr_name};
@@ -144,16 +144,13 @@ impl<'a> Judge<'a> {
     }
 
     /// Where the file or folder is on the disk that the program has named, if it may say whose it
-    /// is and who may do what with it. The system's own are left as they are: closed to the others,
-    /// their programs would not start any more.
+    /// is and who may do what with it.
     pub fn to_be_given(&self, named: &Named) -> Result<String, FsError> {
-        let (path, verdict) = rules::place(&self.asker(), path::ROOT, named.shown(), Need::Change, look)?;
-        match rules::zone(self.view, &path) {
-            _ if path == path::ROOT => return Err(FsError::RootFolder),
-            Zone::Sealed | Zone::Secret | Zone::System => return Err(FsError::NotAllowed(words::RIGHTS_OF_THE_SYSTEM)),
-            _ => {}
+        let path = rules::resolve(self.view, &self.view.to_disk(named.shown()), look)?;
+        if path == path::ROOT {
+            return Err(FsError::RootFolder);
         }
-        self.go_on(verdict, named.shown())?;
+        self.go_on(rules::rights(&self.asker(), &path), named.shown())?;
         Ok(path)
     }
 

@@ -47,6 +47,7 @@ use alloc::string::String;
 use duffos_abi::user::NEEDS_ADMINISTRATOR;
 use duffos_fs::path::{self, LeadsTo};
 use duffos_fs::Metadata;
+use duffos_fs::words::RIGHTS_OF_THE_SYSTEM;
 use duffos_lang::t;
 
 use crate::asks::{Asks, Rights, Word};
@@ -319,6 +320,20 @@ pub fn file(asker: &Asker<'_>, path: &str, need: Need) -> Verdict {
         (Zone::Open | Zone::Elsewhere, Need::Write | Need::Change) if has_accounts => Verdict::No(NEEDS_ADMINISTRATOR),
         (_, Need::Read) => by_permission(asker, path, Word::FilesRead),
         _ => by_permission(asker, path, Word::Files),
+    }
+}
+
+/// Whether the program may say whose the file at `path` is, a disk path that was looked up, and
+/// who may do what with it. This is about the program: which user may, the volume says.
+///
+/// The system's own files are left as they are, closed to the others their programs would not
+/// start any more. And `/tmp` is there for everybody, whoever its number says it belongs to: it
+/// takes an administrator to close it, and not any program that this one user has started.
+pub fn rights(asker: &Asker<'_>, path: &str) -> Verdict {
+    match zone(asker.view, path) {
+        Zone::Sealed | Zone::Secret | Zone::System => Verdict::No(RIGHTS_OF_THE_SYSTEM),
+        Zone::Temporary if below(path, TEMPORARY) == Some("") => administrator(asker),
+        _ => file(asker, path, Need::Change),
     }
 }
 

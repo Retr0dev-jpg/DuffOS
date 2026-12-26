@@ -153,6 +153,10 @@ line "/tmp/shared/tool.app"
 wait-serial "shell| /tmp/shared/tool.app: only an administrator may do this" 20
 line "rights -a rw /tmp/shared/open.txt"
 wait-serial "shell| rights: /tmp/shared/open.txt: not allowed (only an administrator may do this)" 20
+# The disk says that /tmp is hers, because she was here first. It is there for everybody.
+line "rights /tmp; rights -a - /tmp"
+wait-serial "shell| rw rw  Anna              /tmp" 20
+wait-serial "shell| rights: /tmp: not allowed (only an administrator may do this)" 20
 wait-serial "shell? /> " 20
 # What she may take from there she does not get to see by that: not in her home folder, where all
 # is hers, not in the place of a file of hers, and not in the Recycle Bin.
@@ -245,6 +249,7 @@ host-rights "/System" "rw r- 0"
 host-rights "/Users/anna" "rw rw 1"
 host-rights "/Users/bruno" "rw rw 2"
 host-rights "/Users/bruno/Documents/plan.txt" "rw r- 2"
+host-rights "/tmp" "rw rw 1"
 host-rights "/tmp/shared/open.txt" "rw r- 2"
 host-rights "/tmp/shared/mine.txt" "r- -- 1"
 host-rights "/tmp/shared/closed" "rw -- 2"
