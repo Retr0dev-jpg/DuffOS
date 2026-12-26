@@ -55,7 +55,7 @@ use core::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE};
 use duffos_fs::block::{BlockError, Partition};
-use duffos_kcore::swap::{LOST, Marks, SlotMap};
+use duffos_kcore::swap::{LOST, Marks, Patience, SlotMap};
 
 use super::memmap::PAGE_SIZE;
 use super::{keeper, phys, user as programs};
@@ -78,8 +78,10 @@ const KEPT_SLOTS: u64 = 256;
 const LOOK_MS: u64 = 100;
 /// Time until the next look if no program had anything that could go.
 const REST_MS: u64 = 1_000;
-/// How long somebody who wants memory waits for the task without a single page going out.
-const PATIENCE_MS: u64 = 1_000;
+/// How long somebody who wants memory waits for the task without a single page going out for it. A disk that has
+/// stopped to save power takes seconds until it answers, and that is no reason to refuse memory for which there is
+/// room on it. So this is longer than a driver waits for its disk. If nothing could go, the task says so at once.
+const PATIENCE_MS: u64 = 12_000;
 /// How many rounds over the programs may go by without a page that could go. In the first the marks of
 /// the pages that were used are taken away.
 const ROUNDS: usize = 2;
@@ -102,6 +104,8 @@ static IS_OFF: AtomicBool = AtomicBool::new(false);
 /// How many pages went out and came back since the start.
 static MOVED_OUT: AtomicU64 = AtomicU64::new(0);
 static MOVED_IN: AtomicU64 = AtomicU64::new(0);
+/// How many of those that went out were moved by the task, for others than the program they belong to.
+static MOVED_FOR_OTHERS: AtomicU64 = AtomicU64::new(0);
 /// How many places the disk does not give back what was there from. Nobody gets them any more.
 static GIVEN_UP: AtomicU64 = AtomicU64::new(0);
 /// How many frames are set aside ([`Booked`]).
@@ -167,6 +171,7 @@ pub fn start(partition: Partition<DiskRef>, pages: u64, in_use: InUse) -> Result
     *DEVICE.lock() = Some(Device { pages: pages_on_disk, _in_use: in_use });
     let id = task::spawn_at("swap", Level::System, run).map_err(|error| {
         ROOM.store(0, Ordering::Release);
+        *SLOTS.lock() = None;
         *DEVICE.lock() = None;
         StartError::Task(error)
     })?;
@@ -463,8 +468,11 @@ fn move_out(turn: &mut u32) -> bool {
                 may_go_on = true;
                 break;
             };
-            has_moved |= swept.moved != 0;
-            may_go_on |= swept.moved != 0;
+            if swept.moved != 0 {
+                MOVED_FOR_OTHERS.fetch_add(swept.moved as u64, Ordering::AcqRel);
+                has_moved = true;
+                may_go_on = true;
+            }
             if STOP.load(Ordering::Acquire) || !is_on() || phys::frame_counts().0 >= enough() {
                 return may_go_on;
             }
@@ -478,15 +486,11 @@ fn move_out(turn: &mut u32) -> bool {
 }
 
 /// Somebody who wants memory for a program, and waits for the task to make room.
-pub(super) struct Waiting {
-    /// How many pages had gone, and how often there was none that could, when it looked the last time.
-    seen: Option<(u64, u64)>,
-    until: u64,
-}
+pub(super) struct Waiting(Patience);
 
 impl Waiting {
     pub(super) fn new() -> Self {
-        Self { seen: None, until: 0 }
+        Self(Patience::default())
     }
 
     /// Waits a moment. Returns whether it is worth looking for memory again: not if nothing has gone
@@ -499,19 +503,9 @@ impl Waiting {
             return false;
         }
         let now = time::ticks();
-        let (moved, fruitless) = (MOVED_OUT.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
-        match self.seen {
-            Some((before, _)) if before == moved => {
-                // A round that was under way already may have gone past what can go by now.
-                let is_in_vain = self.seen.is_some_and(|(_, before)| fruitless > before + 1);
-                if now >= self.until || is_in_vain {
-                    return false;
-                }
-            }
-            _ => {
-                self.seen = Some((moved, fruitless));
-                self.until = now + PATIENCE_MS.div_ceil(time::MS_PER_TICK);
-            }
+        let (moved, fruitless) = (MOVED_FOR_OTHERS.load(Ordering::Acquire), FRUITLESS.load(Ordering::Acquire));
+        if !self.0.lasts(now, PATIENCE_MS.div_ceil(time::MS_PER_TICK), moved, fruitless) {
+            return false;
         }
         let _passed_by = PassedBy::if_mine();
         task::wake(id);

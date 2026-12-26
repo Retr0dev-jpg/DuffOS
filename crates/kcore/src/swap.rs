@@ -147,6 +147,36 @@ impl Marks {
     }
 }
 
+/// How long somebody goes on waiting for memory that is to be moved out for him.
+///
+/// As long as that gets anywhere he waits. Only what is moved out for others counts for that. A program that
+/// exchanges pages of its own moves as many back in as it moves out, and may do so for hours. Whoever
+/// took that for progress would wait as long, for something that never comes.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Patience {
+    /// How many pages had gone, and how often there was none that could, when it looked the last time
+    /// that some had gone, or for the first time.
+    seen: Option<(u64, u64)>,
+    until: u64,
+}
+
+impl Patience {
+    /// Whether it is worth waiting a moment more. `moved` pages have been moved out for others so far, and
+    /// `fruitless` times there was none that could have been. Without a page going out it lasts `longest`
+    /// ticks, of which `now` is the present one.
+    pub fn lasts(&mut self, now: u64, longest: u64, moved: u64, fruitless: u64) -> bool {
+        match self.seen {
+            // A round that was under way already may have gone past what can go by now.
+            Some((before, vain)) if before == moved => now < self.until && fruitless <= vain + 1,
+            _ => {
+                self.seen = Some((moved, fruitless));
+                self.until = now + longest;
+                true
+            }
+        }
+    }
+}
+
 /// Which slots are free: one bit for each, over memory of the caller. A bit that is set is a slot
 /// that is taken.
 pub struct SlotMap<W> {
@@ -370,6 +400,30 @@ mod tests {
         // Before it is known how much is kept back nothing is moved.
         let never = usize::MAX;
         assert_eq!(Marks::new(never, 0), Marks { spare: never, low: never, high: never });
+    }
+
+    #[test]
+    fn whoever_waits_goes_on_as_long_as_pages_go_out_for_others() {
+        let mut patience = Patience::default();
+        // The first look is always worth it, whatever was before.
+        assert!(patience.lasts(1000, 100, 7, 40));
+        assert!(patience.lasts(1099, 100, 7, 40));
+        // Something has gone: from here on it lasts as long again.
+        assert!(patience.lasts(1100, 100, 8, 40));
+        assert!(patience.lasts(1199, 100, 8, 40));
+        assert!(!patience.lasts(1200, 100, 8, 40));
+
+        // Two rounds without a page that could go, the first of which may have been under way.
+        let mut patience = Patience::default();
+        assert!(patience.lasts(1000, 100, 7, 40));
+        assert!(patience.lasts(1001, 100, 7, 41));
+        assert!(!patience.lasts(1002, 100, 7, 42));
+        // Unless some have gone in between.
+        let mut patience = Patience::default();
+        assert!(patience.lasts(1000, 100, 7, 40));
+        assert!(patience.lasts(1001, 100, 9, 41));
+        assert!(patience.lasts(1002, 100, 9, 42));
+        assert!(!patience.lasts(1003, 100, 9, 43));
     }
 
     fn map(slots: u64) -> SlotMap<Vec<u64>> {

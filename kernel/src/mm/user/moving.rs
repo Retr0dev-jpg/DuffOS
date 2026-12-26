@@ -231,7 +231,8 @@ impl AddressSpace {
     /// further than for a new one. If it has given all but what stays with it and there is still none, it
     /// takes one of those that are kept back for the kernel, and does not wait: it has to give that one back
     /// for the next page, so all programs together take no more than one for each. Only close to the mark
-    /// at which a program has to go it waits for the task, and in the end until one has gone.
+    /// at which a program has to go, or if that one was set aside for somebody, it waits for the task, and
+    /// in the end until a program has gone.
     fn frame_for_return(&mut self) -> Option<u64> {
         loop {
             if let Some(frame) = alloc_user_frame_beyond_spare() {
@@ -242,17 +243,17 @@ impl AddressSpace {
             }
         }
         // As long as `more` frames could be taken before a program has to go.
-        let take = |more: usize| {
-            if keeper::is_short_after(more + swap::booked()) { None } else { phys::alloc_zeroed_frame() }
-        };
+        let take = |more: usize| if keeper::is_short_after(more) { None } else { phys::alloc_zeroed_frame() };
         let (mut waiting, mut request) = (Waiting::new(), Request::for_a_program());
         loop {
-            if let Some(frame) = take(kept_back() / 8) {
+            if let Some(frame) = take(kept_back() / 8 + swap::booked()) {
                 return Some(frame);
             }
             if !swap::is_resting() && waiting.wait_for_room() {
                 continue;
             }
+            // Somebody may have set more aside than there will ever be. He is refused in the end, and that is no
+            // reason to end a program for want of a page that it had already.
             if let Some(frame) = take(0) {
                 return Some(frame);
             }
