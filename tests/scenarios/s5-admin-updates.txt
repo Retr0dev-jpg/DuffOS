@@ -76,7 +76,7 @@ wait-idle
 shot s5-admin-updates-02-allow
 sleep 1500
 key esc
-wait-serial "update| not as administrator: " 20
+wait-aside "update| not as administrator: " 20
 wait-serial "desktop| focus {n} Programs and Updates" 20
 wait-idle
 key ret
@@ -127,7 +127,7 @@ key ret
 wait-serial "guard| administrator: Programs and Updates (Go back to DuffOS {n:old}), Anna, field empty" 20
 sleep 1500
 key esc
-wait-serial "update| not as administrator: " 20
+wait-aside "update| not as administrator: " 20
 wait-serial "desktop| focus {n} Programs and Updates" 20
 wait-idle
 key ret

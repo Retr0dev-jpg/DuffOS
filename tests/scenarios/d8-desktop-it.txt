@@ -63,6 +63,7 @@ wait-serial "icons| the name stays Nuova cartella" 10
 mouse-to 832 236
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key down

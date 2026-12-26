@@ -68,7 +68,7 @@ wait-idle
 shot s5-admin-catalogue-01-allow
 sleep 1500
 key esc
-wait-serial "update| not as administrator: " 20
+wait-aside "update| not as administrator: " 20
 wait-serial "desktop| focus {n} Programs and Updates" 20
 wait-idle
 reject-lab "asked for /duffos/clock.duff"
