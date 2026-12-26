@@ -94,6 +94,9 @@ pub enum Question {
     Disk { label: String },
     /// Its recovery key. Full.
     RecoveryKey,
+    /// What opens an encrypted volume beside that of the system, a stick for
+    /// example: its password, or its recovery key.
+    Volume { name: String, by_key: bool },
     /// Something that cannot be gone on from: the computer can be restarted or
     /// shut down. Full.
     Notice { heading: String, text: String },
@@ -125,7 +128,18 @@ impl Question {
 
     /// Whether the panel is all there is on the screen.
     pub fn is_full(&self) -> bool {
-        !matches!(self, Question::Elevate { .. } | Question::Permission { .. } | Question::NewPassword { .. })
+        !matches!(
+            self,
+            Question::Elevate { .. }
+                | Question::Permission { .. }
+                | Question::NewPassword { .. }
+                | Question::Volume { .. }
+        )
+    }
+
+    /// Whether what is to be typed is a recovery key.
+    fn wants_key(&self) -> bool {
+        matches!(self, Question::RecoveryKey | Question::Volume { by_key: true, .. })
     }
 
     /// The users one of whom is chosen on the panel.
@@ -147,7 +161,12 @@ pub struct Secret(Zeroizing<String>);
 impl Secret {
     fn of(field: &TextField) -> Self {
         // In one piece that never grows: what grows leaves a copy behind.
-        Self(Zeroizing::new(String::from(field.secret().unwrap_or_default())))
+        Self::from_text(field.secret().unwrap_or_default())
+    }
+
+    /// Something that was not typed but is to be tried like that.
+    pub fn from_text(text: &str) -> Self {
+        Self(Zeroizing::new(String::from(text)))
     }
 
     pub fn text(&self) -> &str {
@@ -171,13 +190,13 @@ pub enum Answer {
     /// This is to be the new password. Empty for none.
     NewPassword { old: Option<Secret>, new: Secret },
     Yes,
-    /// No, or what stands beside the answer that was asked for: the password in
-    /// place of the recovery key.
     No,
     Restart,
     ShutDown,
-    /// The recovery key is to be asked for in place of the password.
+    /// The recovery key is to be asked for in place of the password,
     UseRecoveryKey,
+    /// or the password in place of the recovery key.
+    UsePassword,
     /// Somebody else wants to use the computer.
     OtherUser,
 }
@@ -352,7 +371,7 @@ impl Panel {
     fn begin(&mut self) {
         let fields = match &self.question {
             Question::NewPassword { old, .. } => 2 + usize::from(*old),
-            Question::Disk { .. } | Question::RecoveryKey => 1,
+            Question::Disk { .. } | Question::RecoveryKey | Question::Volume { .. } => 1,
             Question::Permission { .. } | Question::Notice { .. } => 0,
             _ => usize::from(self.person().is_some_and(|user| user.has_password)),
         };
@@ -379,7 +398,7 @@ impl Panel {
         match self.question {
             // Each has a line above it that says what it is for.
             Question::NewPassword { .. } => "",
-            Question::RecoveryKey => tr("Recovery key"),
+            _ if self.question.wants_key() => tr("Recovery key"),
             _ => tr("Password"),
         }
     }
@@ -434,9 +453,10 @@ impl Panel {
         let user = self.user();
         self.wait(user, until_ms);
         self.empty_field(0);
-        self.say(match self.question {
-            Question::RecoveryKey => tr("That is not the recovery key."),
-            _ => tr("That is not the password."),
+        self.say(if self.question.wants_key() {
+            tr("That is not the recovery key.")
+        } else {
+            tr("That is not the password.")
         })
     }
 
@@ -688,9 +708,10 @@ impl Panel {
                 Button::Ok => return self.answer_new(),
                 Button::Allow if matches!(self.question, Question::Permission { .. }) => Answer::Yes,
                 Button::SignIn | Button::Unlock | Button::Allow => return self.answer_password(),
-                Button::Cancel | Button::Refuse | Button::Password => Answer::No,
+                Button::Cancel | Button::Refuse => Answer::No,
                 Button::ChangeUser => Answer::OtherUser,
                 Button::RecoveryKey => Answer::UseRecoveryKey,
+                Button::Password => Answer::UsePassword,
                 Button::Restart => Answer::Restart,
                 Button::ShutDown => Answer::ShutDown,
             },
@@ -701,16 +722,18 @@ impl Panel {
     fn answer_password(&mut self) -> Step {
         // Without anybody whose password it could be there is no answer. No list
         // of users is like that.
-        let asks_a_user = !matches!(self.question, Question::Disk { .. } | Question::RecoveryKey);
+        let asks_a_user =
+            !matches!(self.question, Question::Disk { .. } | Question::RecoveryKey | Question::Volume { .. });
         if asks_a_user && self.person().is_none() {
             return Step::Nothing;
         }
         let text = match self.fields.first() {
             // An Enter too many is not a wrong password.
             Some(field) if field.is_empty() => {
-                return self.say(match self.question {
-                    Question::RecoveryKey => tr("Type the recovery key first."),
-                    _ => tr("Type the password first."),
+                return self.say(if self.question.wants_key() {
+                    tr("Type the recovery key first.")
+                } else {
+                    tr("Type the password first.")
                 });
             }
             Some(field) => Secret::of(field),
@@ -805,6 +828,8 @@ impl Panel {
             Question::NewPassword { whose: Whose::Disk, .. } => String::from("new password: the disk"),
             Question::Disk { label } => format!("disk: {label}"),
             Question::RecoveryKey => String::from("recovery key"),
+            Question::Volume { name, by_key: false } => format!("volume: {name}"),
+            Question::Volume { name, by_key: true } => format!("volume: {name}, recovery key"),
             Question::Notice { heading, .. } => format!("notice: {heading}"),
         };
         for field in &self.fields {

@@ -41,6 +41,10 @@ fn elevate(who: Vec<PanelUser>) -> Question {
     Question::Elevate { program, reason, who, own: true, holds: true }
 }
 
+fn volume(by_key: bool) -> Question {
+    Question::Volume { name: "STICK".into(), by_key }
+}
+
 /// A question that has been on the screen for a while.
 fn asked(question: Question) -> Panel {
     let mut panel = Panel::new(question, SCREEN, 0);
@@ -467,7 +471,39 @@ fn a_recovery_key_is_shown_as_it_is_written_down() {
     assert_eq!(enter(&mut panel, "7h2kq m4x9t"), password(0, "7h2kq m4x9t"));
     panel.wrong(0);
     assert_eq!(panel.state(), "recovery key, field empty; \"That is not the recovery key.\"");
-    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::No));
+    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::UsePassword));
+}
+
+#[test]
+fn a_volume_is_opened_or_left_alone() {
+    let mut panel = asked(volume(false));
+    assert_eq!(panel.state(), "volume: STICK, field empty");
+    // It is no panel of its own: whoever does not want this has his windows behind it.
+    assert_eq!((panel.question().is_full(), press(&mut panel, Key::Escape)), (false, Step::Answered(Answer::No)));
+    assert_eq!(click(&mut panel, Part::Button(Button::Cancel)), Step::Answered(Answer::No));
+    assert_eq!(enter(&mut panel, "secret"), password(0, "secret"));
+    panel.wrong(LATER + 2000);
+    assert_eq!(panel.state(), "volume: STICK, field empty, 2 s to wait; \"That is not the password.\"");
+    assert_eq!(click(&mut panel, Part::Button(Button::RecoveryKey)), Step::Answered(Answer::UseRecoveryKey));
+
+    let mut panel = asked(volume(true));
+    assert!(panel.layout().iter().any(|item| item.what == What::Typed));
+    assert_eq!(press(&mut panel, Key::Enter), Step::Redraw);
+    assert_eq!(panel.state(), "volume: STICK, recovery key, field empty; \"Type the recovery key first.\"");
+    assert_eq!(enter(&mut panel, "7h2kq m4x9t"), password(0, "7h2kq m4x9t"));
+    assert_eq!(click(&mut panel, Part::Button(Button::Password)), Step::Answered(Answer::UsePassword));
+}
+
+/// The names of the buttons are longest in Italian. All of them are inside the panel, and none
+/// is over another one.
+#[test]
+fn three_buttons_have_room_beside_each_other() {
+    use duffos_gfx::controls::button_rects;
+    let panel = asked(volume(false));
+    let room = panel.area().w - 40;
+    for labels in [["Sblocca", "Usa la chiave di recupero", "Annulla"], ["Sblocca", "Usa la password", "Annulla"]] {
+        assert!(button_rects(&labels, room, 0)[0].x >= 0, "{labels:?}");
+    }
 }
 
 #[test]
@@ -603,7 +639,7 @@ fn a_key_that_is_held_answers_nothing() {
 #[test]
 fn whatever_happens_there_is_an_order_in_it() {
     let users = |count: usize| (0..count).map(|index| person(index as u16 + 1, "Anna", index % 3 != 1)).collect::<Vec<_>>();
-    let questions = |chance: &mut Chance| match chance.below(9) {
+    let questions = |chance: &mut Chance| match chance.below(10) {
         0 => Question::SignIn { users: users(1 + chance.below(16)), chosen: chance.below(20) },
         1 => Question::Unlock { user: users(2).remove(chance.below(2)) },
         2 => Question::Elevate {
@@ -618,6 +654,7 @@ fn whatever_happens_there_is_an_order_in_it() {
         5 => Question::NewPassword { whose: Whose::User("Anna".into()), old: chance.below(2) == 0 },
         6 => Question::Disk { label: "DuffOS".into() },
         7 => Question::RecoveryKey,
+        8 => volume(chance.below(2) == 0),
         _ => Question::users_damaged(),
     };
     const KEYS: [Key; 14] = [
@@ -673,10 +710,11 @@ fn whatever_happens_there_is_an_order_in_it() {
                 }
                 Answer::NewPassword { old, .. } => can_answer && old.is_some() == (panel.fields.len() == 3),
                 Answer::Yes => matches!(panel.question, Question::Permission { .. }),
-                Answer::No => !panel.question.is_full() || has(Button::Password),
+                Answer::No => !panel.question.is_full(),
                 Answer::Restart => has(Button::Restart),
                 Answer::ShutDown => has(Button::ShutDown),
                 Answer::UseRecoveryKey => has(Button::RecoveryKey),
+                Answer::UsePassword => has(Button::Password),
                 Answer::OtherUser => has(Button::ChangeUser),
             }, "{answer:?} to {:?}", panel.question);
         }
