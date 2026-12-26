@@ -151,7 +151,7 @@ fn a_duffos_that_is_there_can_be_repaired() {
 
     // A newer system can come to it, and that is said behind the plain repair and not
     // chosen for anybody.
-    let of = |version: &str| Ways::of(&look_at(&after), &wish(Way::Erase), Ok(&Medium::new(version).load(false)), &fat());
+    let of = |version: &str| Ways::of(&look_at(&after), &wish(Way::Erase), Ok(&Medium::new(version).load(false)), &ours());
     let mut newer = of("0.8.0");
     assert_eq!(possible(&newer), [What::Erase, What::Repair(5), What::Bring(5)]);
     let versions: Vec<_> = newer.choices().iter().map(|choice| choice.version.as_deref()).collect();

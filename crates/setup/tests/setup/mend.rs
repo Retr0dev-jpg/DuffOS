@@ -45,7 +45,7 @@ fn mended(disk: &Contents, root: u32, firmware: &mut Firmware) -> (Contents, Men
 fn alone() -> (Contents, Firmware) {
     let empty = Contents::new(8 * GIB, 512);
     let mut medium = Medium::new(VERSION);
-    let plan = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let plan = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &ours()).unwrap();
     let mut firmware = Firmware::default();
     let mut disk = installed(&empty, &plan, &mut medium, &mut firmware);
     change(&mut disk, 1, |efi| {
@@ -107,7 +107,7 @@ fn what_is_in_order_stays_as_it_is() {
     let (disk, mut firmware) = alone();
     let (after, done) = mended(&disk, 2, &mut firmware);
     assert!(done.was_in_order() && done.beyond.is_empty());
-    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&after, 1));
+    assert_eq!(files_on(&disk, 1), files_on(&after, 1));
 
     // A boot manager that is that of the version before is as good as the newer one, and may
     // be the only one that has started this computer yet.
@@ -115,7 +115,7 @@ fn what_is_in_order_stays_as_it_is() {
     change(&mut disk, 1, |efi| overwrite(efi, volume::WITHOUT_ENTRY, &manager(BEFORE)));
     let (after, done) = mended(&disk, 2, &mut firmware);
     assert!(done.was_in_order());
-    assert_eq!(files_by_fatfs(&after, 1)["/efi/boot/bootx64.efi"], manager(BEFORE));
+    assert_eq!(files_on(&after, 1)["/efi/boot/bootx64.efi"], manager(BEFORE));
     // One that nobody knows is damaged.
     change(&mut disk, 1, |efi| overwrite(efi, volume::WITHOUT_ENTRY, &manager("0.0.9")));
     let (after, done) = mended(&disk, 2, &mut firmware);
@@ -134,7 +134,7 @@ fn the_version_before_can_be_started_again_as_well() {
     });
     let (after, done) = mended(&disk, 2, &mut firmware);
     assert_eq!((done.kernels.as_slice(), done.record, done.manager), ([BEFORE.to_string()].as_slice(), false, false));
-    let files = files_by_fatfs(&after, 1);
+    let files = files_on(&after, 1);
     assert_eq!(files["/efi/duffos/kernel-0.6.0.efi"], kernel(BEFORE));
     change(&mut after.clone(), 1, |efi| {
         let record = volume::read_record(efi).unwrap();
@@ -175,7 +175,7 @@ fn what_is_not_touched() {
         let mut recorder = Recorder::new(disk.clone());
         let mut its_firmware = firmware.clone();
         let why = mend(&mut recorder, 2, medium, &mut its_firmware, signed_only).unwrap_err();
-        assert_eq!(files_by_fatfs(disk, 1), files_by_fatfs(&recorder.contents, 1), "{why:?}");
+        assert_eq!(files_on(disk, 1), files_on(&recorder.contents, 1), "{why:?}");
         assert_eq!(its_firmware.variables, firmware.variables, "{why:?}");
         why
     };
@@ -265,7 +265,7 @@ fn the_power_goes_during_a_repair_of_the_start() {
             assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()), "{index} {event} {lost:?}");
             assert_eq!(start(&after, None), Ok(VERSION.into()), "{index} {event} {lost:?}");
             // Without the record and without its kernel nobody knows of the version before.
-            let kept = files_by_fatfs(&after, 1).remove("/efi/duffos/kernel-0.6.0.efi");
+            let kept = files_on(&after, 1).remove("/efi/duffos/kernel-0.6.0.efi");
             assert_eq!(kept, (index < 2).then(|| kernel(BEFORE)), "{index} {event} {lost:?}");
             cuts += 1;
         });
@@ -336,5 +336,5 @@ fn a_medium_finds_nothing_left_to_do() {
     let plan = repair(&after, 5, None).unwrap();
     let mut recorder = Recorder::new(after.clone());
     install_on(&mut recorder, &plan, &mut duffos_setup::NoSource, &mut firmware).unwrap();
-    assert_eq!(files_by_fatfs(&after, 1), files_by_fatfs(&recorder.contents, 1));
+    assert_eq!(files_on(&after, 1), files_on(&recorder.contents, 1));
 }

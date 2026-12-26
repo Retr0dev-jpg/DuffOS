@@ -24,7 +24,7 @@ fn newer() -> Medium {
 }
 
 fn bringing(disk: &Contents, medium: &mut Medium) -> Result<Plan, Obstacle> {
-    plan(&look_at(disk), &wish(Way::Bring(5)), Some(&medium.load(false)), &fat())
+    plan(&look_at(disk), &wish(Way::Bring(5)), Some(&medium.load(false)), &ours())
 }
 
 fn bring(disk: &mut Recorder, medium: &mut Medium, firmware: &mut Firmware) -> Result<Done, Failed> {
@@ -110,7 +110,7 @@ fn the_newer_version_waits_beside_the_one_that_is_used() {
     // The one that is there is in order, and is the one to go back to.
     assert_eq!(start(&after, Some(&firmware)), Ok(VERSION.into()));
     others_are_untouched_beside_the_system(&disk, &after);
-    let (old, new) = (files_by_fatfs(&disk, 5), files_by_fatfs(&after, 5));
+    let (old, new) = (files_on(&disk, 5), files_on(&after, 5));
     assert_eq!(in_use(&old), in_use(&new));
     assert!(is_whole(&new, &medium));
     assert!(!new.keys().any(|path| path.contains(".new")));
@@ -128,7 +128,7 @@ fn the_newer_version_waits_beside_the_one_that_is_used() {
     // Somebody who does it once more gets the same.
     let mut recorder = Recorder::new(after);
     bring(&mut recorder, &mut medium, &mut firmware).unwrap_or_else(|failed| panic!("{failed}"));
-    let again = files_by_fatfs(&recorder.contents, 5);
+    let again = files_on(&recorder.contents, 5);
     assert!(is_whole(&again, &medium));
     assert_eq!(new.keys().collect::<Vec<_>>(), again.keys().collect::<Vec<_>>());
 }
@@ -156,7 +156,7 @@ fn the_power_goes_while_the_newer_version_is_brought() {
     });
     let mut recorder = Recorder::new(disk.clone());
     bring(&mut recorder, &mut medium, &mut firmware.clone()).unwrap();
-    let old = files_by_fatfs(&disk, 5);
+    let old = files_on(&disk, 5);
     let (mut cuts, mut tried) = (0, 0);
     let ways = [Lost::Nothing, Lost::Everything, Lost::One(0), Lost::Last, Lost::Some(1)];
     each_cut(&disk, &recorder.events, &ways, |event, lost, left| {
@@ -169,7 +169,7 @@ fn the_power_goes_while_the_newer_version_is_brought() {
         if is_tried || cuts % 9 == 0 {
             // The driver puts in order what the cut has left, as every start does.
             change(&mut left, 5, |root| assert_eq!(root.list("/System/Apps").unwrap().len(), 3));
-            let files = files_by_fatfs(&left, 5);
+            let files = files_on(&left, 5);
             let of_users = |files: &BTreeMap<String, Vec<u8>>| files.iter().filter(|(path, _)| path.starts_with("/home/") || path.starts_with("/system/registry/")).map(|(path, contents)| (path.clone(), contents.clone())).collect::<Vec<_>>();
             assert_eq!(of_users(&old), of_users(&files), "{event} {lost:?}");
             // It is only tried when it is whole.
@@ -179,7 +179,7 @@ fn the_power_goes_while_the_newer_version_is_brought() {
         if cuts % 41 == 0 {
             let mut recorder = Recorder::new(left);
             bring(&mut recorder, &mut medium, &mut firmware.clone()).unwrap_or_else(|failed| panic!("{event} {lost:?}: {failed}"));
-            let files = files_by_fatfs(&recorder.contents, 5);
+            let files = files_on(&recorder.contents, 5);
             assert!(is_whole(&files, &medium), "{event} {lost:?}");
             assert!(!files.keys().any(|path| path.contains(".new")), "{event} {lost:?}");
         }
@@ -195,7 +195,7 @@ fn when_it_cannot_be_brought() {
         assert_eq!(failed.left, Left::NothingNewer);
         assert!(failed.to_string().ends_with("The DuffOS that was on the disk is repaired and starts again. The newer version is not used."), "{failed}");
         assert_eq!(start(&recorder.contents, Some(&firmware)), Ok(VERSION.into()));
-        let files = files_by_fatfs(&recorder.contents, 5);
+        let files = files_on(&recorder.contents, 5);
         assert!(!files.keys().any(|path| path.starts_with("/system/versions/0.8.0")), "{failed}");
         failed.why
     };
