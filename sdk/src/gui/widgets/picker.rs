@@ -507,6 +507,8 @@ impl FilePicker {
                 self.go_up();
                 Handled::Changed
             }
+            // A folder that cannot be shown is none to choose.
+            PickButton::Accept if self.folders && !self.at_the_top() && self.problem.is_some() => Handled::Ignored,
             PickButton::Accept if self.folders && !self.at_the_top() => self.choose(self.folder_meant()),
             PickButton::Accept => self.accept(),
             PickButton::Cancel => {

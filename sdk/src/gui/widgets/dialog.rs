@@ -36,7 +36,7 @@ fn mark(ticked: bool) -> char {
     if ticked { 'x' } else { ' ' }
 }
 
-/// A panel that tells or asks the user something, with one to three
+/// A panel that tells or asks the user something, with one to four
 /// buttons to answer with, a text field if the answer is a text, and
 /// boxes to tick if there is something to say yes or no to besides. A text
 /// that is longer than the window is high is scrolled.
@@ -411,7 +411,9 @@ impl Dialog {
 
 impl Panel for Dialog {
     fn place(&mut self, client: Rect) {
-        let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH);
+        // The buttons end at the right, so the first one says how much room they take.
+        let buttons = button_rects(&self.labels(), 0, 0).first().map_or(0, |first| 2 * PANEL_INSET - first.x);
+        let width = (client.w - 2 * PANEL_MARGIN).clamp(200, DIALOG_WIDTH.max(buttons));
         let mut height = PANEL_INSET + CELL_H as i32 + 10;
         if self.bar.is_some() {
             height += 8 + BAR;
