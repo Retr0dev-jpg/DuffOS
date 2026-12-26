@@ -6,6 +6,7 @@
 use alloc::string::String;
 use core::fmt;
 
+use duffos_boot::signature;
 use duffos_lang::{Say, Speaker, say, t};
 pub use duffos_pack::system::{ENDING, Refusal, Stage, has_signature};
 use duffos_pack::PackError;
@@ -13,9 +14,9 @@ use duffos_pack::keys::Keyring;
 use duffos_pack::system::{self as pack, Halt, Head, Known, Updater};
 use duffos_pack::versions::KERNEL_FILE;
 
-use super::{NotEntered, enter_on, on_the_esp};
+use super::{Doubt, NotEntered, enter_on, on_the_esp};
 use crate::packages::{Failure, Here, failed, read_whole};
-use crate::{env, fs, system};
+use crate::{boot, env, fs, system};
 
 /// An update that can be taken, and what it costs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub struct Update {
     pub update: pack::Update,
     /// The version one could go back to until now, whose kernel has to make room.
     pub gives_up: Option<String>,
+    /// Why the computer may not start its kernel, with Secure Boot.
+    pub doubt: Option<Doubt>,
 }
 
 /// Why an update was not taken. The text reads on after a colon.
@@ -115,10 +118,24 @@ pub fn check_file(path: &str, progress: impl FnMut(&str, u64) -> bool) -> Result
         let kernel_bytes = files.iter().find(|file| file.name == KERNEL_FILE).map_or(0, |file| file.size);
         let plan =
             duffos_boot::update::prepare(volume, &system::version(), &description.version, kernel_bytes).map_err(NotEntered::from)?;
-        Ok(Update { update, gives_up: plan.gives_up })
+        Ok(Update { update, gives_up: plan.gives_up, doubt: None })
     })?;
     pack::check_files(&checked.update.head, read, progress)?;
-    Ok(checked)
+    let doubt = doubt_about(path, &checked.update.head);
+    Ok(Update { doubt, ..checked })
+}
+
+/// Whether the computer will start the kernel of an update that was found whole.
+fn doubt_about(path: &str, head: &Head) -> Option<Doubt> {
+    let secure_boot = boot::info().ok()?.secure_boot;
+    let kernel = head.files.iter().find(|file| file.name == KERNEL_FILE)?;
+    let read = |at: u64, into: &mut [u8]| {
+        let count = kernel.size.saturating_sub(at).min(into.len() as u64) as usize;
+        if read_whole(path, kernel.offset + at, &mut into[..count]) { Ok(count) } else { Err(()) }
+    };
+    // What cannot be read now cannot be taken either, and says so then.
+    let new = signature::signer(read).ok()?;
+    Doubt::about(secure_boot, boot::kernel_signer().ok().flatten().as_ref(), new.as_ref())
 }
 
 /// Takes the update in the file at `path`, which [`check_file`] found good: writes the

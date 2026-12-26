@@ -19,6 +19,7 @@
 //!   can read the volume of the system,
 //! * [`proof`]: when a start counts as good, and when a new version has had
 //!   its chance,
+//! * [`doubt`]: whether the computer will start a new kernel, with Secure Boot,
 //! * [`entry`]: the list of systems the firmware can start,
 //! * [`variables`]: which variables of the firmware a program may use for that,
 //! * [`runtime`]: what the memory of the firmware is used for when it is asked
@@ -37,6 +38,7 @@
 
 extern crate alloc;
 
+pub mod doubt;
 pub mod entry;
 pub mod manager;
 pub mod next;

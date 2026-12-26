@@ -25,7 +25,7 @@ pub use duffos_boot::entry::{self, LoadOption, Variables};
 pub use duffos_boot::next::NextStart;
 pub use duffos_boot::origin::HardDrive;
 pub use duffos_boot::secure::SecureBoot;
-use duffos_boot::signature;
+use duffos_boot::signature::{self, Signer};
 use duffos_boot::variables::MAX_BYTES;
 use duffos_fs::gpt::Guid;
 use duffos_lang::{Plain, Say, Speaker, shown};
@@ -159,9 +159,13 @@ pub fn set_next_start(next: Option<NextStart>) -> Result<(), Failure> {
 /// It is read from the place where the system keeps the files that start it. What the
 /// computer has started was a copy of those.
 pub fn signer() -> Result<Option<String>, Error> {
-    let kernel = versions::kept(&system::version(), "kernel.efi");
-    let signer = signature::signer(|at, into: &mut [u8]| fs::read_at(&kernel, at, into))?;
-    Ok(signer.map(|signer| signer.name.unwrap_or_else(|| "?".into())))
+    Ok(kernel_signer()?.map(|signer| signer.name.unwrap_or_else(|| "?".into())))
+}
+
+/// The same, with the certificate.
+pub(crate) fn kernel_signer() -> Result<Option<Signer>, Error> {
+    let kernel = versions::kept(&system::version(), versions::KERNEL_FILE);
+    signature::signer(|at, into: &mut [u8]| fs::read_at(&kernel, at, into))
 }
 
 /// Why a variable could not be read or written, or the next start cannot be asked for

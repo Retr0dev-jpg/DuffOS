@@ -1128,3 +1128,9 @@
 "These programs need one another, so that none of them can be installed: {names}." = "Questi programmi hanno bisogno l'uno dell'altro, quindi nessuno si può installare: {names}."
 "{program} needs at least DuffOS {needs}, and this is DuffOS {runs}. Update DuffOS first." = "A {program} serve almeno DuffOS {needs}, e questo è DuffOS {runs}. Prima aggiorna DuffOS."
 "{program} needs at least DuffOS {needs}, which is not there yet. This is DuffOS {runs}." = "A {program} serve almeno DuffOS {needs}, che non c'è ancora. Questo è DuffOS {runs}."
+
+# --- Whether the computer will start a new version, with Secure Boot ---------------
+
+"Secure Boot is on, and nobody has signed this version: the computer will most likely refuse it at the next start, and go on with the one that runs now." = "Secure Boot è attivo e nessuno ha firmato questa versione: al prossimo avvio il computer molto probabilmente la rifiuterà e continuerà con quella in uso adesso."
+"Secure Boot is on, and this version is signed with a key that this computer may not know (\"{name}\"). If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questa versione è firmata con una chiave che questo computer potrebbe non conoscere (\"{name}\"). In quel caso continua con quella in uso adesso."
+"Secure Boot is on, and this version is signed with a key that this computer may not know. If it does not, it goes on with the one that runs now." = "Secure Boot è attivo e questa versione è firmata con una chiave che questo computer potrebbe non conoscere. In quel caso continua con quella in uso adesso."
