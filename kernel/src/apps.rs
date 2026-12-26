@@ -1260,7 +1260,7 @@ pub fn end_session() {
             break;
         };
         program.tell_to_end();
-        // Nobody is left whose icons would have waited for it.
+        // One that is started by hand later is not the guide that the system has opened.
         first_start::has_ended(&program.identity.file);
         clean_up(program, STOP_TIMEOUT_MS);
     }

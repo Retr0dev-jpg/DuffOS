@@ -1,6 +1,6 @@
-# Whoever signs out in the middle of the guide of the first start has ended it. When Anna is back
-# she has her desktop, and a guide that she starts by hand is a program like any other: the icons
-# do not come a second time when it closes, and the next start asks again.
+# Anna signs out in the middle of the guide of the first start, which ends it. When she is back she
+# has her desktop, she can start the guide by hand and close it like any other program, and as
+# nothing was answered to its end the next start asks again.
 option features test-mirror
 option users Anna:Quark-7-Zebra
 option add-file tests/files/registry-first-start.txt /System/Registry/system.txt
