@@ -8,7 +8,7 @@ option disk-bus sata
 option target-disk 48 fat32:FIRST card
 option target-disk 48 duff:SECOND card
 option usb-lab card-reader
-wait-serial "[  OK  ] Detected USB device on port {n:port}: Lab Card Reader [1209:0020], high speed, mass storage" 120
+wait-serial "[  OK  ] Detected USB device on port {n:port}: Lab Card Reader [1209:0020], high-speed, mass storage" 120
 wait-serial "[ INFO ] USB storage device on port {n:port}: there is no medium in it; it is asked for one now and then" 120
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
@@ -23,6 +23,7 @@ wait-serial "desktop| notice: FIRST was opened. Click here to see what is on it.
 line "echo kept > /Volumes/FIRST/kept.txt; sync /Volumes/FIRST; cat /Volumes/FIRST/hello.txt"
 wait-serial "shell| Hello from FIRST." 30
 wait-serial "shell? /> " 20
+wait-log "fs| /Volumes/FIRST is marked as clean" 30
 wait-idle
 shot s1-card-1-came
 

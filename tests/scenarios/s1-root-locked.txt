@@ -1,0 +1,25 @@
+# DuffOS runs from a stick whose switch against writing is on. Everything can be started and
+# read, whoever wants to save something hears why that does not work, and the user is told so
+# once. Nothing gets to the stick, and nothing is said to have been saved.
+option features test-mirror,start-windows
+option disk-bus usb
+option disk-locked
+wait-serial "[ INFO ] Root file system — its disk is write-protected: it can be read, and what has to be put in order on it is so in memory alone" 60
+wait-serial "[ INFO ] The report of a panic will not be saved: nothing can be changed on /" 60
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+wait-log "desktop| notice: The disk is write-protected. Your files can be read, but nothing can be saved on it." 10
+line "cat samples/hello.txt; echo new > /new.txt; rm samples/hello.txt; disks"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell| echo: /new.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "shell| rm: samples/hello.txt: the volume can only be read (its disk is write-protected)" 20
+wait-serial "/ (write-protected)" 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s1-root-locked
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (nothing was changed on it)" 60
+wait-exit 60
+reject-serial "sense 7"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
