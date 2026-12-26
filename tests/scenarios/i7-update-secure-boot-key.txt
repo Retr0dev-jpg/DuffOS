@@ -1,0 +1,46 @@
+# Secure Boot is on, and the kernel of an update is signed with another key than the version that
+# runs. Whether the computer knows that key nobody can say, and that is what the question says
+# before anything is written. Here it does not know it: whoever takes the new version all the
+# same has the one from before again at the next start, and is told.
+option secure-boot
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/foreign.dsu test-mirror,start-windows kernel-another
+option features test-mirror,start-windows
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 240
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 60
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-log "update| shows the versions [From a file...], keyboard on From a file..." 20
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "foreign.dsu"
+key ret
+wait-serial "update| shows the question about {n:new}, signed with a key that may not be known [Install | Cancel], keyboard on Cancel" 60
+wait-idle
+shot i7-update-secure-boot-3-key
+key left
+wait-serial "keyboard on Install" 10
+key ret
+wait-serial "[  OK  ] Prepared DuffOS {n:new} ({n} files, {n} MB); it is tried at the next start" 240
+wait-serial "update| shows the versions [From a file... | Restart now | Later], keyboard on Later" 10
+key left
+wait-serial "keyboard on Restart now" 10
+key ret
+wait-serial "The firmware refused kernel-{n:new}.efi: its signature is not one it knows" 240
+wait-serial "Starting DuffOS {n:old} (duffos manager root=" 60
+wait-serial "[ WARN ] DuffOS {n:new} did not get to the desktop; the computer went back to {n:old}" 60
+wait-serial "shell? /> " 120
+wait-log "notice: DuffOS {n:new} did not get to the desktop. The computer went back to DuffOS {n:old}." 20
+line "shutdown"
+wait-exit 60
+reject-serial "DuffOS {n:new} (x86_64) is starting"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

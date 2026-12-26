@@ -1,0 +1,55 @@
+# Secure Boot is on, and two updates lie on the disk: one whose kernel nobody has signed, and one
+# with the key of the version that runs. The program that takes them says about the first one
+# before anything is written that the computer may refuse it: in the prompt, where it is not
+# taken without -f, and in its window, where the button that leaves it stands out. There is
+# nothing to say about the second.
+option secure-boot
+option media target
+option target-disk 600 setup
+option update-file test-maker /Home/unsigned.dsu test-mirror,start-windows kernel-none
+option update-file test-maker /Home/known.dsu test-mirror,start-windows
+option features test-mirror,start-windows
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 240
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+line "/System/Apps/update.app /Home/unsigned.dsu"
+wait-serial ", signed by Test maker: {n} files, {n} MB." 60
+wait-serial "shell| Secure Boot is on, and nobody has signed this version: the computer will most likely refuse it at the next start, and go on with the one that runs now." 10
+wait-serial "shell| Nothing was changed. With -f it is taken all the same." 10
+wait-serial "shell? /> " 20
+wait-idle
+shot i7-update-secure-boot-1-prompt
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-log "update| shows the versions [From a file...], keyboard on From a file..." 20
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "unsigned.dsu"
+key ret
+wait-serial "update| shows the question about {n:new}, which nobody has signed [Install | Cancel], keyboard on Cancel" 60
+wait-idle
+shot i7-update-secure-boot-2-unsigned
+key ret
+wait-serial "update| pressed Cancel" 10
+key ctrl-o
+wait-serial "picker| Open in /Home: " 10
+type "known.dsu"
+key ret
+wait-serial "update| shows the question about {n:new} [Install | Cancel], keyboard on Install" 60
+wait-idle
+key esc
+wait-serial "update| pressed Cancel" 10
+key alt-f4
+wait-idle
+line "ls /System/Versions | wc -l"
+wait-serial "shell| 1" 20
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
