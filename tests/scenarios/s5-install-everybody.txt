@@ -18,7 +18,7 @@ key down
 key down
 key ret
 wait-serial "shell? /> " 30
-line "echo Anna was here > /Home/Documents/letter.txt; reg set system/language = it"
+line "echo Anna was here > /Home/Documents/letter.txt; reg set user/appearance/theme = dark"
 wait-serial "shell? /> " 20
 line "/System/Apps/setup.app"
 wait-serial "guard| administrator: " 30
@@ -66,4 +66,5 @@ reject-serial "kernel panic"
 host-on target
 host-file "/Users/anna/Documents/letter.txt" "Anna was here"
 host-file "/System/Users/users.txt" "Bruno"
+host-file "/System/Users/1/Registry/user.txt" "theme = dark"
 host-missing "/System/Registry/secret.txt"
