@@ -1,0 +1,78 @@
+# An encrypted disk on a computer whose start knows no language and no layout yet: the question
+# comes in English and with the American layout, and the password was made with the Italian one. A
+# button in the field goes through the layouts. Then the recovery key opens the disk: half of it does
+# not, a sign that is in no such key is named, and small letters without lines are as good. It
+# belongs to nobody, so the system asks who uses the computer, as at every start. A stick that is
+# plugged in while the disk is locked is there afterwards.
+option users Anna:marble-stairs
+option encrypt Perché-7-Quark HPTMP-X9ZA6-J1VSY-MQJ0C-4E7PN-8F7X3-MVJW7-3571E
+option disk-bus sata
+option target-disk 64 duff:DATA usb later
+option features test-mirror,start-windows
+keyboard it
+wait-serial "[ INFO ] The disk is encrypted; waiting for its password" 120
+wait-serial "guard| disk: DuffOS, field empty" 20
+usb-plug target@1
+wait-idle
+shot s5-disk-lock-key-1-english
+line "Perché-7-Quark"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (1 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty; \"That is not the password.\"" 10
+# English (US), then US international, then the one of the United Kingdom, then Italian.
+key tab
+key ret
+key ret
+key ret
+wait-idle
+shot s5-disk-lock-key-2-layout
+key shift-tab
+line "Perché-7-Quarx"
+wait-serial "[ WARN ] Unlocking the disk — wrong password (2 in a row)" 60
+wait-serial "guard| disk: DuffOS, field empty" 10
+key tab
+key tab
+key tab
+key ret
+wait-serial "guard| recovery key, field empty" 10
+wait-idle
+shot s5-disk-lock-key-3-recovery
+line "HPTMP-X9ZA6-J1VSY-MQJ0C"
+wait-serial "guard| recovery key, field filled; \"These are 20 letters and digits. A key has 40.\"" 30
+wait-idle
+shot s5-disk-lock-key-4-half
+key ctrl-a
+type "hptmp x9za6 j1vsy mqj0c 4e7pn 8f7x3 mvjw7 3571e"
+wait-idle
+shot s5-disk-lock-key-5-typed
+key ret
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; recovery key)" 10
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (" 20
+wait-log "DATA" 60
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-idle
+shot s5-disk-lock-key-6-sign-in
+reject-memory "Perché-7-Quark"
+# The layout is the one of the registry from here on.
+keyboard us
+line "marble-stairs"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 60
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "ls /Volumes"
+wait-serial "shell| " 20
+wait-serial "DATA" 10
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "Quark"
+reject-serial "HPTMP"
+reject-serial "[FAILED]"
+host-absent "Welcome.txt"

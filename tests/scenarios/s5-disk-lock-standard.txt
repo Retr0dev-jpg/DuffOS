@@ -1,0 +1,80 @@
+# The password of the disk is another one than that of any account, so the system asks who uses the
+# computer after the disk was unlocked, and nobody has typed a wrong password by that. Bruno, who is
+# no administrator, sees in Settings that the disk is encrypted and has no recovery key. To change
+# what opens it an administrator has to allow it, each time, and whoever sits there has to know the
+# password of the disk as well. Leaving either question changes nothing.
+option users Anna:Maple-4-Otter Bruno:Walnut-9-Crane:standard
+option encrypt Quark-7-Zebra
+option memory 512
+option features test-mirror,crash-test,start-windows
+wait-serial "guard| disk: DuffOS, field empty" 120
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Unlocked the disk (AES-256-XTS; password of Anna)" 60
+wait-serial "guard| sign in: Anna, field empty" 60
+key down
+wait-serial "guard| sign in: Bruno, field empty" 10
+line "Walnut-9-Crane"
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+wait-serial "icons| /Home/Desktop: 7 icons" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "crash detached /System/Apps/settings.app encryption"
+wait-serial "settings| Encryption: on, passwords 1, recovery key no, keyboard on Pages" 30
+wait-idle
+shot s5-disk-lock-standard-1-page
+key tab
+wait-serial "keyboard on Password" 10
+key ret
+wait-serial "guard| administrator: Settings (Change the password of the disk), Anna, field empty" 20
+wait-idle
+shot s5-disk-lock-standard-2-administrator
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+sleep 1000
+key ret
+wait-serial "guard| administrator: Settings (Change the password of the disk), Anna, field empty" 20
+sleep 1500
+line "Maple-4-Otter"
+wait-serial "guard| new password: the disk, field empty, field empty, field empty" 30
+sleep 1500
+key esc
+wait-serial "guard| closed" 20
+wait-idle
+key tab
+wait-serial "keyboard on RecoveryKey" 10
+key ret
+wait-serial "settings| recovery key: {key:first}" 20
+wait-serial "recovery key no, a new one shows, keyboard on Written" 10
+key ret
+wait-serial "dialog| New recovery key: Type the key as you have written it down. [Continue | Cancel]" 10
+line "{key:first}"
+wait-serial "guard| administrator: Settings (Make a new recovery key for the disk), Anna, field empty" 20
+sleep 1500
+line "Maple-4-Otter"
+wait-serial "guard| new recovery key, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Changed the recovery key of the disk" 60
+wait-idle
+shot s5-disk-lock-standard-3-made
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Changed the password of the disk"
+reject-serial "Quark"
+reject-serial "Maple"
+reject-serial "Walnut"
+reject-serial "wrong password"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-unlock "Quark-7-Zebra"
+host-unlock "{key:first}"
