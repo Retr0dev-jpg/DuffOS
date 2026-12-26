@@ -247,7 +247,7 @@ impl Wire for Connection {
 /// before there is room for more. While it waits it asks `goes_on` a few times a second whether to
 /// go on. [`PatientWire`] says what else is different.
 pub fn patient(goes_on: impl FnMut() -> bool) -> impl Wire {
-    SecureWire::new(PatientWire::new(Sockets, goes_on), ThisComputer)
+    SecureWire::new(PatientWire::new(Sockets { beside: false }, goes_on), ThisComputer)
 }
 
 /// What the encryption needs of the system.
@@ -348,7 +348,7 @@ impl Network for Sockets {
     }
 
     fn flush(&mut self, socket: &mut Tcp, ms: u64) -> Result<(), WireError> {
-        socket.flush(ms).map_err(wire_error)
+        self.wait(ms, |ms| socket.flush(ms)).map_err(wire_error)
     }
 
     fn receive(&mut self, socket: &mut Tcp, buffer: &mut [u8], ms: u64) -> Result<usize, WireError> {

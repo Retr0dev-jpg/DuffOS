@@ -2286,7 +2286,7 @@ mod tests {
         // The stack asks a silent machine less and less often whether it has room, and is not to
         // take it as gone between two questions.
         for (number, minutes) in [(1, 1), (2, 5), (3, 180)] {
-            locked(&shared).take(Order::Paper(false));
+            locked(&shared).take(Order::Paper(false)).unwrap();
             let mut socket = tcp_socket();
             socket.set_keep_alive(None);
             socket.set_timeout(Some(PATIENCE));
@@ -2301,7 +2301,7 @@ mod tests {
                 (left.is_empty() && socket.send_queue() == 0).then_some(())
             };
             assert_eq!(guest.until(minutes * 60, &mut send), None);
-            locked(&shared).take(Order::Paper(true));
+            locked(&shared).take(Order::Paper(true)).unwrap();
             guest.until(70, &mut send).expect("the printer takes the rest");
             guest.sockets.get_mut::<tcp::Socket>(handle).close();
             guest.until(5, |_| locked(&shared).print.document(number.into()).map(|got| assert!(got == document))).expect("a document");
