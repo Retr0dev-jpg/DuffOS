@@ -16,6 +16,12 @@
 //!                               the volume: a package is made of it first. With build-<n> its file has
 //!                               that many bytes more behind its end, which nobody reads: another build of
 //!                               the program, which does the same
+//! option signed-package <program>.app <makers> <guest> [asks-<permissions>]  the program asks for these permissions
+//!                               only, with a + between them ("asks-files-read+network", "asks-nothing"). With
+//!                               asks-permissions its file does not say what it asks for, like those that were
+//!                               made before there were permissions
+//! option signed-package <program>.app <makers> <guest> [before-<permissions>]  the same, and its version is 0.0.0:
+//!                               the one before the program that is on the volume
 //! option package-that-needs <program> <guest> <needs>  the package of the program that is
 //!                               there as <program>, with this line `needs` in it, as in
 //!                               clock >= 2.1.0, system >= 0.6.0
@@ -39,6 +45,7 @@
 use std::fs;
 use std::path::Path;
 
+use duffos_exe::{MAX_NOTE_BYTES, read_note};
 use duffos_pack::needs::Need;
 use duffos_pack::sign::{block, sign, sign_package, sign_update};
 use duffos_pack::{Description, Kind, PackError, build, from_memory, host, read_head, system};
@@ -86,12 +93,21 @@ const SIGNERS: [(&str, Signer); 3] =
     [("test-maker", Signer::TestMaker), ("anna", Signer::Unknown(7)), ("eve", Signer::Unknown(9))];
 
 /// What is done to a package.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Change {
     Damage(Damage),
     /// The program in it has so many bytes more.
     Build(usize),
+    /// The program in it asks for this. Without a text its file does not say what.
+    Asks(Option<String>),
+    /// The same, and it is the version before.
+    Before(Option<String>),
 }
+
+/// What stands for a version whose file does not say what it asks for.
+const NOT_SAID: &str = "permissions";
+/// What stands in the place of who has signed it if nobody has.
+const NOBODY: &str = "nobody";
 
 /// What is wrong with a package.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,14 +181,22 @@ fn named<T: Copy>(list: &[(&str, T)], word: &str) -> Result<T> {
 }
 
 fn signed_package(options: &mut ScriptOptions, words: &Words) -> Result<()> {
-    let change = |word: &String| match word.strip_prefix("build-") {
-        Some(bytes) => Result::Ok(Change::Build(bytes.parse()?)),
-        None => Ok(Change::Damage(named(&DAMAGES, word)?)),
+    let permissions = |asks: &str| (asks != NOT_SAID).then(|| asks.replace('+', ", "));
+    let change = |word: &String| {
+        if let Some(bytes) = word.strip_prefix("build-") {
+            Result::Ok(Change::Build(bytes.parse()?))
+        } else if let Some(asks) = word.strip_prefix("asks-") {
+            Ok(Change::Asks(permissions(asks)))
+        } else if let Some(asks) = word.strip_prefix("before-") {
+            Ok(Change::Before(permissions(asks)))
+        } else {
+            Ok(Change::Damage(named(&DAMAGES, word)?))
+        }
     };
     let sample = names_in(words.text(0)?)?;
     let change = words.words.get(3).map(change).transpose()?;
-    if matches!(change, Some(Change::Build(_))) && !is_a_program(&sample) {
-        return Err("build-<n> is for a program (.app) that a package is made of".into());
+    if matches!(change, Some(Change::Build(_) | Change::Asks(_) | Change::Before(_))) && !is_a_program(&sample) {
+        return Err("build-<n>, asks-<permissions> and before-<permissions> are for a program (.app) that a package is made of".into());
     }
     options.packages.push(PackageToMake {
         place: Place::parse(words.text(2)?)?,
@@ -231,7 +255,7 @@ fn update_file(options: &mut ScriptOptions, words: &Words) -> Result<()> {
 
 /// The makers that a word names.
 fn signers(word: &str) -> Result<Vec<Signer>> {
-    if word == "nobody" {
+    if word == NOBODY {
         return Ok(Vec::new());
     }
     word.split('+').map(|signer| named(&SIGNERS, signer)).collect()
@@ -260,6 +284,40 @@ fn packed(program: &[u8], needs: &[Need], number: Option<u32>) -> Result<Vec<u8>
         description.name += &format!(" {number}");
     }
     Ok(build(&description, &[(&description.program, program)]).map_err(|error| error.to_string())?)
+}
+
+/// Has the file of a program say that it asks for `asks`, and that it is version 0.0.0 if it is to be the one
+/// `before`. The note stays as long as it was: what is left of its room are blanks, which nobody reads, and a text that
+/// needs more takes that of the icon.
+fn asking(program: &mut [u8], asks: Option<&str>, before: bool) -> Result<()> {
+    let mut room = vec![0; MAX_NOTE_BYTES];
+    let read = |offset: u64, into: &mut [u8]| {
+        let bytes = program.get(offset as usize..).and_then(|rest| rest.get(..into.len()));
+        bytes.map(|bytes| into.copy_from_slice(bytes)).is_some()
+    };
+    let note = read_note(program.len() as u64, read, &mut room).map_err(|error| format!("{error:?}"))?.text().to_owned();
+    let at = program.windows(note.len()).position(|bytes| bytes == note.as_bytes()).ok_or("the note is not in the file")?;
+    let mut lines: Vec<(&str, String)> = Vec::new();
+    for line in note.lines() {
+        let (key, value) = line.split_once(" = ").ok_or_else(|| format!("a line of the note is {line:?}"))?;
+        lines.push(match (key, asks) {
+            ("version", _) if before => (key, "0.0.0".into()),
+            ("asks", Some(asks)) => (key, asks.into()),
+            // Under this name nobody looks for it.
+            ("asks", None) => ("asked", String::new()),
+            _ => (key, value.into()),
+        });
+    }
+    let length = |lines: &[(&str, String)]| lines.iter().map(|(key, value)| key.len() + " = \n".len() + value.len()).sum::<usize>();
+    if length(&lines) > note.len() {
+        lines.retain(|(key, _)| *key != "icon");
+    }
+    let left = note.len().checked_sub(length(&lines)).ok_or("there is no room in the note for so many permissions")?;
+    let (_, asked) = lines.iter_mut().find(|(key, _)| key.starts_with("ask")).ok_or("the note does not say what it asks for")?;
+    asked.push_str(&" ".repeat(left));
+    let changed: String = lines.iter().map(|(key, value)| format!("{key} = {value}\n")).collect();
+    program[at..at + note.len()].copy_from_slice(changed.as_bytes());
+    Ok(())
 }
 
 /// Makes the packages for the volume in the folder of the machine. What an update starts with
@@ -309,8 +367,11 @@ fn bytes_of(how: &How, paths: &Paths, built: &Built, wanted: Wanted<'_>) -> Resu
     match how {
         How::Signed { sample: place, signers, change } => {
             let mut bytes = sample(place)?;
-            if let Some(Change::Build(more)) = *change {
-                bytes.resize(bytes.len() + more, 0);
+            match change {
+                Some(Change::Build(more)) => bytes.resize(bytes.len() + more, 0),
+                Some(Change::Asks(asks)) => asking(&mut bytes, asks.as_deref(), false)?,
+                Some(Change::Before(asks)) => asking(&mut bytes, asks.as_deref(), true)?,
+                Some(Change::Damage(_)) | None => {}
             }
             if is_a_program(place) {
                 bytes = packed(&bytes, &[], None)?;
@@ -393,6 +454,19 @@ mod tests {
         let options = options_of("option signed-package /samples/a.app eve /Home/a.duff build-2\n").unwrap();
         assert!(matches!(options.packages[0].how, How::Signed { change: Some(Change::Build(2)), .. }));
         assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff build-2\n").is_err());
+        let options = options_of(
+            "option signed-package /samples/a.app nobody /Home/a.duff before-files-read+network\n\
+             option signed-package /samples/a.app eve /Home/b.duff asks-permissions\n",
+        );
+        let how: Vec<String> = options.unwrap().packages.iter().map(|package| format!("{:?}", package.how)).collect();
+        assert_eq!(
+            how,
+            [
+                "Signed { sample: [\"samples\", \"a.app\"], signers: [], change: Some(Before(Some(\"files-read, network\"))) }",
+                "Signed { sample: [\"samples\", \"a.app\"], signers: [Unknown(9)], change: Some(Asks(None)) }"
+            ]
+        );
+        assert!(options_of("option signed-package /samples/a.duff eve /Home/a.duff before-nothing\n").is_err());
         for wrong in ["", "/a.duff", "/a.duff eve", "/a.duff bruno /b.duff", "/a.duff eve+ /b.duff", "/a.duff eve /b.duff old", "/a.app eve /b.duff build-x"] {
             assert!(options_of(&format!("option signed-package {wrong}")).is_err(), "{wrong}");
         }
@@ -457,6 +531,36 @@ mod tests {
         for wrong in ["", "test-maker", "bruno /a.dsu", "eve /a.dsu test-mirror longer"] {
             assert!(options_of(&format!("option update-file {wrong}")).is_err(), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_program_asks_for_what_the_script_says() {
+        const NOTE: &str = "abi = 1\nid = clock\nname = Clock\nversion = 1.2.0\nasks = files-read\nicon = #FFFFFF disc 32 32 6\nopens = *\n";
+        let mut program = vec![0; 0x4000];
+        let length = duffos_exe::build(&[0xC3], NOTE, &mut program).unwrap();
+        program.truncate(length);
+        let said = |program: &[u8]| {
+            let mut room = vec![0; MAX_NOTE_BYTES];
+            let read = |offset: u64, into: &mut [u8]| {
+                into.copy_from_slice(&program[offset as usize..][..into.len()]);
+                true
+            };
+            let note = read_note(program.len() as u64, read, &mut room).unwrap();
+            ["version", "asks", "icon", "opens"].map(|key| note.get(key).map(|value| value.trim().to_owned()))
+        };
+        let some = |text: &str| Some(text.to_owned());
+        let icon = some("#FFFFFF disc 32 32 6");
+        for (asks, before, now) in [
+            (Some("network"), true, [some("0.0.0"), some("network"), icon.clone(), some("*")]),
+            (Some("nothing"), false, [some("1.2.0"), some("nothing"), icon.clone(), some("*")]),
+            (None, true, [some("0.0.0"), None, icon, some("*")]),
+            (Some("files-read, network, camera"), false, [some("1.2.0"), some("files-read, network, camera"), None, some("*")]),
+        ] {
+            let mut program = program.clone();
+            asking(&mut program, asks, before).unwrap();
+            assert_eq!(said(&program), now);
+        }
+        assert!(asking(&mut program.clone(), Some("files, network, camera, microphone, usb, printer, programs"), false).is_err());
     }
 
     #[test]
