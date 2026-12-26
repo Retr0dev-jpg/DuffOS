@@ -45,7 +45,8 @@
 //!   before they come to that.
 //! * What is stored, from what it means to where it lies: the writing of the
 //!   registry (`registry-file`) before what is in it (`registry`), and before
-//!   that, too, the telling of what has changed in it (`settings-told`); a file
+//!   that, too, the telling of what has changed in it (`settings-told`, and `clock-settings`
+//!   for the zone of the clock); a file
 //!   system (`root-volume`) before a disk (`disk`), and the memory of a program
 //!   before that too. The same goes for the volumes beside that one (`volume`), of which
 //!   nobody has two at once, nor one together with the root; whoever finds out what is
@@ -159,6 +160,7 @@ const RULES: [&[&str]; 29] = [
     &["program-memory", "swap-slots"],
     &["registry-file", "registry"],
     &["settings-told", "registry"],
+    &["clock-settings", "registry"],
     &["registry-file", "root-volume", "disk", "nvme"],
     &["volume-look", "volume", "volume-table"],
     &["volume-look", "volume", "disk"],

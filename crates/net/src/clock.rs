@@ -12,6 +12,9 @@
 //! the computer is shown as it is. And where another system on the same computer
 //! keeps that clock on the time of the place, it does so in summer too
 //! ([`Clock::keeps_local`]).
+//!
+//! [`Keeper`] is that knowledge in the running system. It hears from several sides at
+//! once, and says what of it has to be stored for the next start.
 
 use core::fmt;
 
@@ -123,6 +126,82 @@ impl Clock {
             && let Some(ahead) = Zone::between(computer, utc)
         {
             self.ahead = Some(ahead);
+        }
+    }
+}
+
+/// The clock of the system that runs, which outlives a start only as far as it is stored.
+///
+/// Who sets the clock, who asks a time server and who changes the settings need not be
+/// the same. Each change here is one step from the clock as it is at that moment to the
+/// new one, for whoever has the keeper to himself: nobody comes back with a clock that he
+/// has taken away before, and that somebody else has changed meanwhile.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Keeper {
+    clock: Clock,
+    /// The settings have been read.
+    is_settled: bool,
+    /// What the clock of the computer is ahead is not stored as it is known here.
+    is_unsaved: bool,
+}
+
+impl Keeper {
+    pub const fn new() -> Self {
+        let clock = Clock { zone: TimeZone::Automatic, keeps_local: false, ahead: None };
+        Self { clock, is_settled: false, is_unsaved: false }
+    }
+
+    pub fn clock(&self) -> Clock {
+        self.clock
+    }
+
+    /// The settings were read: at the start, or since one of them was changed. `computer` is
+    /// what the clock of the computer shows, and `utc` the time as a time server has said it.
+    /// Another place leaves the clock as it stands, unless a time server knows better.
+    pub fn settings_are(&mut self, stored: Clock, computer: Option<i64>, utc: Option<i64>) {
+        let before = self.clock;
+        let has_moved = core::mem::replace(&mut self.is_settled, true) && stored.zone != before.zone;
+        // What is not stored yet is newer than what is.
+        let ahead = if self.is_unsaved { before.ahead } else { stored.ahead };
+        self.clock = Clock { ahead, ..stored };
+        if let Some(computer) = computer
+            && self.clock.is_reckoned()
+            && (has_moved || ahead.is_none())
+        {
+            match utc {
+                Some(utc) => self.clock.learn(computer, utc),
+                None => self.clock.make_it_show(before.read(computer).shown, computer),
+            }
+        }
+        self.is_unsaved |= self.clock.ahead.is_some() && self.clock.ahead != stored.ahead;
+    }
+
+    /// A time server says that it is `utc` while the clock of the computer shows `computer`.
+    pub fn learn(&mut self, computer: i64, utc: i64) {
+        self.change(|clock| clock.learn(computer, utc));
+    }
+
+    /// The user has set the clock of the computer to `shown`, which is what the clocks of
+    /// the place show.
+    pub fn set_by_hand(&mut self, shown: i64) {
+        self.change(|clock| clock.make_it_show(shown, shown));
+    }
+
+    fn change(&mut self, change: impl FnOnce(&mut Clock)) {
+        let known = self.clock.ahead;
+        change(&mut self.clock);
+        self.is_unsaved |= self.clock.ahead.is_some() && self.clock.ahead != known;
+    }
+
+    /// What the clock of the computer is ahead of universal time, if that has to be stored.
+    pub fn to_store(&self) -> Option<Zone> {
+        self.clock.ahead.filter(|_| self.is_unsaved)
+    }
+
+    /// `ahead` is stored now. Something else may have been found out since then.
+    pub fn stored(&mut self, ahead: Zone) {
+        if self.clock.ahead == Some(ahead) {
+            self.is_unsaved = false;
         }
     }
 }
@@ -243,5 +322,70 @@ mod tests {
         // A clock that is years off says nothing.
         clock.learn(utc - 40_000 * HOUR, utc);
         assert_eq!(clock.ahead, Some(Zone::UTC));
+    }
+
+    #[test]
+    fn what_is_found_out_is_stored_once() {
+        let winter = at(2027, 1, 15, 12);
+        let mut keeper = Keeper::new();
+        assert_eq!((keeper.clock(), keeper.to_store()), (Clock::default(), None));
+        // At the start: a place is chosen, and nobody has looked at the clock of the computer.
+        let rome = Clock { zone: place("Rome"), ..Clock::default() };
+        keeper.settings_are(rome, Some(winter), None);
+        assert_eq!(keeper.to_store(), Some(Zone(60)));
+        keeper.stored(Zone(60));
+        assert_eq!(keeper.to_store(), None);
+        // To store it is a change of the settings, too, and nothing follows from it.
+        keeper.settings_are(Clock { ahead: Some(Zone(60)), ..rome }, Some(winter), None);
+        assert_eq!((keeper.clock().ahead, keeper.to_store()), (Some(Zone(60)), None));
+        // The network says the same, and then something else.
+        keeper.learn(winter, winter - HOUR);
+        assert_eq!(keeper.to_store(), None);
+        keeper.learn(winter, winter);
+        assert_eq!(keeper.to_store(), Some(Zone::UTC));
+        // The user sets the clock while that is written down.
+        keeper.set_by_hand(winter);
+        keeper.stored(Zone::UTC);
+        assert_eq!(keeper.to_store(), Some(Zone(60)));
+    }
+
+    #[test]
+    fn settings_that_were_read_a_moment_too_early_undo_nothing() {
+        let winter = at(2027, 1, 15, 12);
+        let rome = Clock { zone: place("Rome"), ahead: Some(Zone(60)), ..Clock::default() };
+        let mut keeper = Keeper::new();
+        keeper.settings_are(rome, Some(winter), None);
+        assert_eq!(keeper.to_store(), None);
+        // Somebody changes the name of the computer, say, and before the settings are read to
+        // the end a time server answers.
+        keeper.learn(winter, winter);
+        keeper.settings_are(rome, Some(winter), Some(winter));
+        assert_eq!((keeper.clock().ahead, keeper.to_store()), (Some(Zone::UTC), Some(Zone::UTC)));
+        // And an answer never brings back the place from before.
+        keeper.settings_are(Clock { zone: place("Sydney"), ..rome }, Some(winter), Some(winter));
+        keeper.learn(winter + 20, winter);
+        assert_eq!(keeper.clock().zone, place("Sydney"));
+        assert_eq!(keeper.clock().read(winter).shown, winter + 11 * HOUR);
+    }
+
+    #[test]
+    fn a_place_that_is_chosen_leaves_the_clock_and_the_first_reading_does_not_move_it() {
+        let summer = at(2027, 7, 1, 12);
+        // It was set in winter: in summer the clocks of Rome show an hour more than the
+        // computer's own.
+        let rome = Clock { zone: place("Rome"), ahead: Some(Zone(60)), ..Clock::default() };
+        let mut keeper = Keeper::new();
+        keeper.settings_are(rome, Some(summer), None);
+        assert_eq!(keeper.clock().read(summer).shown, summer + HOUR);
+        keeper.settings_are(Clock { zone: place("New York"), ..rome }, Some(summer), None);
+        assert_eq!(keeper.clock().read(summer).shown, summer + HOUR);
+        assert_eq!(keeper.to_store(), Some(Zone(-300)));
+        // Without a clock in the computer there is nothing to reckon with.
+        let mut keeper = Keeper::new();
+        keeper.settings_are(Clock { ahead: None, ..rome }, None, None);
+        assert_eq!((keeper.clock().ahead, keeper.to_store()), (None, None));
+        // A zone that is no place needs nothing of all this.
+        keeper.settings_are(Clock { zone: TimeZone::Fixed(Zone(60)), ..rome }, Some(summer), None);
+        assert_eq!((keeper.clock().read(summer).shown, keeper.to_store()), (summer, None));
     }
 }

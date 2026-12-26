@@ -12,7 +12,7 @@
 //! computer that was off that night has the right time all the same, and one that
 //! was turned off in the middle of the change does not do it twice.
 
-use duffos_net::clock::{Clock, TimeZone};
+use duffos_net::clock::{Clock, Keeper, TimeZone};
 use duffos_net::places::Place;
 use duffos_net::time::Zone;
 use duffos_registry::clock as stored;
@@ -21,7 +21,7 @@ use duffos_registry::network;
 use super::clock;
 use crate::klog::log_info;
 use crate::registry;
-use crate::sync::SpinLock;
+use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
 
 const HOUR_S: i64 = 60 * 60;
@@ -38,43 +38,38 @@ struct Looked {
 }
 
 struct State {
-    clock: Clock,
-    /// The registry has been read.
-    settled: bool,
-    /// What the clock of the computer is ahead is not in the registry yet.
-    unsaved: bool,
+    keeper: Keeper,
     looked: Option<Looked>,
 }
 
 static STATE: SpinLock<State> = SpinLock::new(
     "clock-zone",
     State {
-        clock: Clock {
-            zone: TimeZone::Automatic,
-            keeps_local: false,
-            ahead: None,
-        },
-        settled: false,
-        unsaved: false,
+        keeper: Keeper::new(),
         looked: None,
     },
 );
 
+/// Held from the first value that is read to the clock that is made of them: of two changes
+/// at the same time, the clock with the older values could else be the one that stays.
+static SETTLING: Mutex<()> = Mutex::new("clock-settings", ());
+
 /// The zone that is chosen, and what is known about the clock of the computer.
 pub(super) fn now() -> Clock {
-    STATE.lock().clock
+    STATE.lock().keeper.clock()
 }
 
-/// Takes what somebody has found out about the clock of the computer, of which `known` was
-/// known before. It goes to the registry soon: whoever calls may hold what the disk needs.
-fn take(clock: Clock, known: Option<Zone>) {
-    let news = clock.ahead.is_some() && clock.ahead != known;
-    {
-        let mut state = STATE.lock();
-        state.clock = clock;
-        state.unsaved |= news;
-    }
-    if news {
+/// Has the keeper of the clock hear something. If something is due then, [`tick`] does it
+/// soon: whoever calls may hold what the disk needs.
+fn tell(news: impl FnOnce(&mut Keeper)) {
+    let due = |keeper: &Keeper| (keeper.clock().zone, keeper.to_store());
+    let is_due = {
+        let keeper = &mut STATE.lock().keeper;
+        let before = due(keeper);
+        news(keeper);
+        due(keeper) != before
+    };
+    if is_due {
         task::wake_soon(TaskId::KERNEL);
     }
 }
@@ -83,60 +78,38 @@ fn take(clock: Clock, known: Option<Zone>) {
 /// system's branch. Another place leaves the clock as it stands, unless the network
 /// says what time it is.
 pub fn settings_changed() {
+    let _settling = SETTLING.lock();
     let value = |key: &str| registry::read(key).ok().flatten();
-    let mut clock = stored::read(network::read(value).0.zone, value);
-    let stored = clock.ahead;
-    let (before, settled) = {
-        let mut state = STATE.lock();
-        if state.unsaved {
-            clock.ahead = state.clock.ahead;
-        }
-        (state.clock, core::mem::replace(&mut state.settled, true))
-    };
-    let moved = settled && clock.zone != before.zone;
-    if clock.is_reckoned()
-        && (moved || clock.ahead.is_none())
-        && let Some(computer) = clock::of_the_computer()
-    {
-        match clock::from_network() {
-            Some(utc) => clock.learn(computer, utc),
-            None => clock.make_it_show(before.read(computer).shown, computer),
-        }
-    }
-    take(clock, stored);
+    let stored = stored::read(network::read(value).0.zone, value);
+    // Nobody else needs to know what the clock of the computer shows.
+    let computer = if stored.is_reckoned() { clock::of_the_computer() } else { None };
+    let utc = clock::from_network();
+    tell(|keeper| keeper.settings_are(stored, computer, utc));
 }
 
 /// A time server says that it is `utc` while the clock of the computer shows `computer`.
 pub(super) fn learn(computer: i64, utc: i64) {
-    let mut clock = now();
-    let known = clock.ahead;
-    clock.learn(computer, utc);
-    take(clock, known);
+    tell(|keeper| keeper.learn(computer, utc));
 }
 
 /// The clock of the computer was set by hand to `shown`, which is what the clocks of the
 /// place show.
 pub(super) fn set_by_hand(shown: i64) {
-    let mut clock = now();
-    let known = clock.ahead;
-    clock.make_it_show(shown, shown);
-    take(clock, known);
+    tell(|keeper| keeper.set_by_hand(shown));
 }
 
 /// Does what is due: puts what was learnt into the registry, and says when the clocks
 /// have changed. Returns how long there is nothing more to do, in milliseconds. For the
 /// kernel's own task, which holds no lock then.
 pub fn tick() -> Option<u64> {
-    let (clock, unsaved) = {
-        let mut state = STATE.lock();
-        (state.clock, core::mem::take(&mut state.unsaved))
-    };
-    if unsaved && let Some(ahead) = clock.ahead {
+    let to_store = STATE.lock().keeper.to_store();
+    if let Some(ahead) = to_store {
         let (key, value) = stored::ahead_value(ahead);
         // What cannot be written is in use all the same, and the log has said so.
         let _ = registry::write(key, value);
+        STATE.lock().keeper.stored(ahead);
     }
-    let TimeZone::Place(place) = clock.zone else {
+    let TimeZone::Place(place) = now().zone else {
         STATE.lock().looked = None;
         return None;
     };
