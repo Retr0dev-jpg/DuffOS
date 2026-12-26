@@ -5,7 +5,7 @@
 //! The programs go on drawing meanwhile, and the settings can change. So a difference only
 //! counts if it is still there when nothing is left that the desktop has not looked at yet.
 
-use alloc::vec;
+use alloc::vec::Vec;
 use core::sync::atomic::Ordering;
 
 use duffos_gfx::scene::Layer;
@@ -24,7 +24,12 @@ const BETWEEN_MS: u64 = 2 * time::MS_PER_TICK;
 impl Desktop {
     pub(super) fn check_picture(&self, layers: &[Placed<'_>], picture: &Canvas<'_>) {
         let (width, height) = picture.size();
-        let mut plain = vec![0; width * height];
+        // Where a program has taken all there is, a picture is not compared.
+        let mut plain = Vec::new();
+        if plain.try_reserve_exact(width * height).is_err() {
+            return;
+        }
+        plain.resize(width * height, 0);
         let mut wrong = None;
         for _ in 0..TRIES {
             let mut canvas = Canvas::from_slice(&mut plain, width, height, width);
