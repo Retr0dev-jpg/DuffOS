@@ -1,0 +1,33 @@
+# The volume of the system is encrypted, part 2 of 3: the start after the panic finds the
+# report. One copy of the key area is damaged; the other one opens the volume, and both are in
+# order after that. At the end the key is forgotten.
+option keep-image
+option file-system duff
+option encrypt Quark-7-Zebra
+option zero-sector 83968
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,crash-test,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "[  OK  ] Repaired key area of \"DuffOS\" on disk 0 (its two copies were not the same)" 20
+wait-serial "[ WARN ] The last start ended with a fault of the system: crash requested at the command prompt; the report is /System/Logs/failure.txt" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: {n} items" 20
+line "cat \"/Home/Letter to Eve.txt\"; cat /System/Logs/failure.txt | wc -l"
+wait-serial "shell| The raven has flown over the fence." 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Stopped keeping room for the report of a panic" 20
+wait-serial "[  OK  ] Forgot the key of the disk" 20
+wait-serial "[  OK  ] Stopped storage driver (1 disk)" 20
+wait-serial " is starting" 60
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (" 120
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "shell? /> " 120
+line "shutdown"
+wait-serial "[  OK  ] Forgot the key of the disk" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "Quark-7-Zebra"
+host-file "/System/Logs/failure.txt" "Reason:   crash requested at the command prompt"
+host-absent "Reason:   crash requested at the command prompt"

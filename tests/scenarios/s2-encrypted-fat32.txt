@@ -1,0 +1,16 @@
+# An encrypted volume of the system with FAT32 on it: the cipher does not know which file system
+# is over it. Part 1 of 2: the kernel panics.
+option file-system fat32
+option encrypt Quark-7-Zebra
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,crash-test,test-unlock
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 120
+wait-serial "[  OK  ] Mounted FAT32 volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 512-byte clusters)" 20
+wait-serial "shell? /> " 120
+line "echo The raven has flown over the fence. > \"/Home/Letter to Eve.txt\""
+wait-serial "shell? /> " 20
+line "crash"
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+quit
+host-absent "The raven has flown"
+host-absent "Reason:   crash requested at the command prompt"

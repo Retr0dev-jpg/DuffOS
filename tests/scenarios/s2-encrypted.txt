@@ -1,0 +1,40 @@
+# The volume of the system is encrypted, part 1 of 3. The password comes from the file with the
+# options, which only this test build reads: what is asked for on the screen is in the
+# scenarios s5-disk-lock. Files are written, the system says what it has opened, and then the
+# kernel panics. Its report is on the disk, and nothing of all that can be read there: not the
+# files, not their names, not the log and not why it stopped.
+option file-system duff
+option encrypt Quark-7-Zebra
+option boot-options "unlock=Quark-7-Zebra"
+option features test-mirror,start-windows,crash-test,test-unlock
+wait-serial "[ INFO ] Disk 0 partition 2: DuffOS data partition \"DuffOS\", 86.0 MiB, first sector 83968" 120
+wait-serial "[  OK  ] Opened encrypted partition 2 of disk 0 (AES-256-XTS, pieces of 4096 bytes)" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (disk 0, partition 2; {n} MiB total, {n} MiB free, 4096-byte blocks)" 20
+wait-serial "[  OK  ] Started log on disk (/System/Logs/log.txt)" 20
+wait-serial "[  OK  ] Made room on the disk for the report of a panic (/System/Logs/failure.raw, 64 KiB from sector {n} of disk 0, encrypted)" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+line "echo The raven has flown over the fence. > \"/Home/Letter to Eve.txt\""
+wait-serial "shell? /> " 20
+line "/samples/faults.app replace"
+wait-serial "shell| faults: every answer was the expected one, and I am still here." 60
+wait-serial "shell? /> " 20
+line "disks; sync"
+wait-serial "shell| DUFFOS  DuffFS " 20
+wait-serial "shell? /> " 20
+line "crash"
+wait-serial "Reason:   crash requested at the command prompt" 20
+wait-serial "The report was saved; the next start puts it into /System/Logs/failure.txt." 60
+wait-serial "The system is halted. Power the machine off or reset it." 10
+reject-serial "Quark-7-Zebra"
+reject-serial "while handling a panic"
+quit
+host-file "/Home/Letter to Eve.txt" "The raven has flown over the fence."
+host-file "/System/Logs/failure.raw" "Reason:   crash requested at the command prompt"
+host-absent "The raven has flown"
+host-absent "Letter to Eve"
+host-absent "Reason:   crash requested at the command prompt"
+host-absent "Started log on disk (/System"
+host-absent "Welcome.txt"
+host-locked "Quark-7-Zebr"
+host-unlock "Quark-7-Zebra"
