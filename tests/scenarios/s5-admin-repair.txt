@@ -60,7 +60,7 @@ reject-serial "guard| administrator"
 key home
 wait-serial "selected DUFFOS" 10
 key alt-ret
-wait-serial "dialog| Properties: Name: DUFFOS Format: FAT32 Where: Disk 0, partition 2 Disk size: " 20
+wait-serial "dialog| Properties: Name: DUFFOS Format: DuffFS Where: Disk 0, partition 2 Disk size: " 20
 wait-idle
 shot s5-admin-repair-0-properties
 key ret
