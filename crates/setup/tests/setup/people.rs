@@ -26,6 +26,7 @@ impl WithAccounts {
         for (path, contents) in [
             ("/System/Registry/system.txt", LAST),
             ("/System/Registry/secret.txt", "wireless/Quark = strange\n# End of the branch.\n"),
+            ("/System/Registry/secret.new", "wireless/Quark = stran"),
             ("/System/Users/users.txt", "the sum of a password"),
             ("/System/Users/users.old", "the sum of a password"),
             ("/System/Users/1/Registry/user.txt", "keyboard/layout = it\nlanguage = it\npermissions/files/1/may = none\n# End of the branch.\n"),
@@ -174,7 +175,7 @@ fn who_has_never_set_anything_has_nothing_to_take_along() {
     computer.disk.files.retain(|path, _| !path.starts_with("/System/Users/1/Registry"));
     let mut source = OneUser::new(&mut computer, "/System/Users/1/Registry".into());
     let names = |entries: Vec<Metadata>| entries.into_iter().map(|entry| entry.name).collect::<Vec<_>>();
-    assert_eq!(names(source.list("/System/Registry").unwrap()), ["secret.txt", "system.txt"]);
+    assert_eq!(names(source.list("/System/Registry").unwrap()), ["secret.new", "secret.txt", "system.txt"]);
     assert_eq!(source.read("/System/Registry/user.txt", 0, &mut [0; 8]), Err(FsError::NotFound));
     let (_, files) = installed(&mut source, true);
     assert_eq!(personal(&files), ["/home/desktop/notepad.link", "/home/letter.txt", "/system/registry/user.txt"]);

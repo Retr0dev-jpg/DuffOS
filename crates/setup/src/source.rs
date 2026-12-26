@@ -118,7 +118,7 @@ pub fn version_file(version: &str, name: &str) -> String {
 /// firmware has done was done to the system that asked it. Keys and passwords
 /// for something else stay where the system keeps them closed: the new disk can be read
 /// in any computer. The icon of a live medium is for installing from there.
-const NEVER: [&str; 8] = [
+const NEVER: [&str; 9] = [
     "/System/Logs",
     "/System/Installer",
     "/System/Recycle",
@@ -126,6 +126,8 @@ const NEVER: [&str; 8] = [
     "/System/network secret",
     "/System/firmware.txt",
     "/System/Registry/secret.txt",
+    // The text that was to take its place, if that could not be written to its end.
+    "/System/Registry/secret.new",
     LIVE_ICON,
 ];
 /// The icon of the program that installs, which the desktop of a live medium has.
