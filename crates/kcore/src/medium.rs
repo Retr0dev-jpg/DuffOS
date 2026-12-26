@@ -11,7 +11,7 @@
 //! that was put back is another medium as well. Somebody may have written to it elsewhere
 //! meanwhile, and nothing on it says so.
 //!
-//! What to do next is decided here too ([`Unit::next`]), apart from how it is done.
+//! What to do next is decided here too ([`Unit::due`]), apart from how it is done.
 
 use crate::scsi::Sense;
 
@@ -114,7 +114,7 @@ impl Unit {
     }
 
     /// What there is to do now. To be asked again until it is nothing.
-    pub fn next(&mut self) -> Next {
+    pub fn due(&mut self) -> Next {
         if self.known != self.number {
             self.known = self.number;
             if core::mem::replace(&mut self.used_as, Use::Unknown) == Use::Disk {
@@ -125,7 +125,7 @@ impl Unit {
     }
 
     /// The medium with this number is a disk now. If it is not there any more by now,
-    /// [`Self::next`] says so.
+    /// [`Self::due`] says so.
     pub fn is_disk(&mut self, number: u32) {
         (self.known, self.used_as) = (number, Use::Disk);
     }
@@ -167,10 +167,10 @@ mod tests {
     fn in_use() -> (Unit, u32) {
         let mut unit = slot();
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
         let number = unit.number();
         unit.is_disk(number);
-        assert_eq!(unit.next(), Next::Wait);
+        assert_eq!(unit.due(), Next::Wait);
         (unit, number)
     }
 
@@ -179,15 +179,15 @@ mod tests {
         let mut unit = slot();
         for _ in 0..3 {
             assert!(!unit.hear(&sense(2, 0x3A)));
-            assert_eq!((unit.next(), unit.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
+            assert_eq!((unit.due(), unit.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
         }
         // It is put in, which the reader says first.
         assert!(!unit.hear(&sense(6, 0x28)));
-        assert_eq!(unit.next(), Next::Wait);
+        assert_eq!(unit.due(), Next::Wait);
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
         unit.is_disk(unit.number());
-        assert_eq!((unit.next(), unit.rests_ms()), (Next::Wait, Some(FULL_MS)));
+        assert_eq!((unit.due(), unit.rests_ms()), (Next::Wait, Some(FULL_MS)));
     }
 
     #[test]
@@ -195,13 +195,13 @@ mod tests {
         let (mut unit, number) = in_use();
         assert!(!unit.hear(&sense(2, 0x3A)));
         assert!(unit.number() != number && !unit.has_medium());
-        assert_eq!((unit.next(), unit.next()), (Next::Lost, Next::Wait));
+        assert_eq!((unit.due(), unit.due()), (Next::Lost, Next::Wait));
         // It is put back, and the reader has nothing more to say about that than that it is ready.
         let empty = unit.number();
         assert!(!unit.hear(&sense(2, 0x3A)));
         assert_eq!(unit.number(), empty);
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
     }
 
     #[test]
@@ -210,31 +210,31 @@ mod tests {
         // Between two commands: the reader says that there is a medium, and that it was changed.
         assert!(!unit.hear(&sense(6, 0x28)));
         assert_ne!(unit.number(), number);
-        assert_eq!(unit.next(), Next::Lost);
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Lost);
+        assert_eq!(unit.due(), Next::Look);
         let second = unit.number();
         // Again, while it is looked at.
         assert!(!unit.hear(&sense(6, 0x28)));
         unit.is_disk(second);
-        assert_eq!(unit.next(), Next::Lost);
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Lost);
+        assert_eq!(unit.due(), Next::Look);
     }
 
     #[test]
     fn what_is_of_no_use_is_looked_at_once() {
         let mut unit = slot();
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
         unit.is_of_no_use();
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Wait);
+        assert_eq!(unit.due(), Next::Wait);
         assert!(!unit.hear(&sense(6, 0x28)));
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
         // An empty slot that says it was ready is asked again and again.
         unit.has_no_sectors();
-        assert_eq!((unit.next(), unit.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
+        assert_eq!((unit.due(), unit.rests_ms()), (Next::Wait, Some(EMPTY_MS)));
         unit.is_ready();
-        assert_eq!(unit.next(), Next::Look);
+        assert_eq!(unit.due(), Next::Look);
     }
 
     #[test]
@@ -243,16 +243,16 @@ mod tests {
         // The device was reset; its settings are others; a sector is damaged; it is write-protected.
         assert!(unit.hear(&sense(6, 0x29)) && unit.hear(&sense(6, 0x2A)));
         assert!(!unit.hear(&sense(3, 0x11)) && !unit.hear(&sense(7, 0x27)));
-        assert_eq!((unit.number(), unit.next()), (number, Next::Wait));
+        assert_eq!((unit.number(), unit.due()), (number, Next::Wait));
 
         // A disk in a case: nobody takes its medium out, and nobody asks it about that.
         let mut disk = Unit::new();
         disk.is_ready();
         disk.is_disk(disk.number());
         assert!(disk.hear(&sense(6, 0x28)));
-        assert_eq!((disk.next(), disk.rests_ms()), (Next::Wait, None));
+        assert_eq!((disk.due(), disk.rests_ms()), (Next::Wait, None));
         // If it says that there is none, that is so.
         assert!(!disk.hear(&sense(2, 0x3A)));
-        assert_eq!((disk.next(), disk.rests_ms()), (Next::Lost, Some(EMPTY_MS)));
+        assert_eq!((disk.due(), disk.rests_ms()), (Next::Lost, Some(EMPTY_MS)));
     }
 }
