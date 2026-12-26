@@ -5,8 +5,9 @@
 //! picture of the program, and then in a list above the clock until the user
 //! clears it. A click on it brings the window of the program to the front; if
 //! the program has ended meanwhile, it is started again. What a program without
-//! a window has told is only put away by a click. Somebody who does not want to
-//! be disturbed finds it in the list only. So it is for what the user would want
+//! a window has told is only put away by a click, unless the program has said
+//! what it is to be started with ([`Notification::argument`]). Somebody who does
+//! not want to be disturbed finds it in the list only. So it is for what the user would want
 //! to know at that moment or later, and for nothing else: a program that tells
 //! too much at once is refused.
 
