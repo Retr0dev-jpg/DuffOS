@@ -42,8 +42,8 @@ mod host;
 mod l2cap;
 mod name;
 mod pieces;
-#[cfg(test)]
-mod played;
+#[cfg(any(test, feature = "played"))]
+pub mod played;
 mod sdp;
 #[cfg(test)]
 mod tests;

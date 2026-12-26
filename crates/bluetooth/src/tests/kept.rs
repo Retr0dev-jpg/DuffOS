@@ -123,7 +123,7 @@ fn damaged_records_do_no_harm() {
             }
             let at = dice.below(records.len());
             match dice.below(5) {
-                0 => records[at] = dice.next() as u8,
+                0 => records[at] = dice.roll() as u8,
                 1 => records[at] ^= 1 << dice.below(8),
                 2 => records.truncate(at + 1),
                 3 => drop(records.remove(at)),

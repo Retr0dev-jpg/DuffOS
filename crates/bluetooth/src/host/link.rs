@@ -14,6 +14,7 @@ use crate::hidp::{self, Protocol, Word};
 use crate::l2cap::{Channels, Happened, Service};
 use crate::sdp::{Question, Record, Step};
 
+use super::pairing::Verdict;
 use super::{Host, News, Out};
 
 /// The most devices that can be connected. The radio has no room for more.
@@ -104,6 +105,8 @@ pub enum Why {
     AlreadyPaired,
     /// There are as many devices as there can be.
     TooMany,
+    /// It only speaks Bluetooth Low Energy, which this computer does not.
+    LowEnergy,
     /// Something else, in the words of the adapter.
     Other(Status),
 }
@@ -149,6 +152,7 @@ impl fmt::Display for Why {
             Self::Busy => "another device is being paired",
             Self::AlreadyPaired => "it is paired already",
             Self::TooMany => "there are too many devices",
+            Self::LowEnergy => "it only speaks Bluetooth Low Energy",
             Self::Other(status) => return status.fmt(f),
         })
     }
@@ -170,6 +174,9 @@ pub(super) enum Stage {
     Measuring,
     /// The device is asked what it is.
     Asking,
+    /// The device is known, and the user is asked whether it is to be used although
+    /// nobody can say whether it is the right one.
+    Doubted,
     /// The two channels of a keyboard or a mouse come about, asked for by this end
     /// or by the device.
     Opening { by_us: bool },
@@ -255,6 +262,10 @@ pub(super) struct Known {
     pause: u64,
     /// Nothing is told about it before this time.
     told_until: u64,
+    /// The user has ended the connection and does not want it for now.
+    is_put_away: bool,
+    /// The user wants it now, and hears what becomes of that.
+    is_asked_for: bool,
 }
 
 impl Known {
@@ -264,6 +275,8 @@ impl Known {
             call_at: now,
             pause: FIRST_PAUSE_MS,
             told_until: 0,
+            is_put_away: false,
+            is_asked_for: false,
         }
     }
 }
@@ -343,15 +356,19 @@ impl Host {
         }
         // An adapter does one after the other: it cannot look for devices and call
         // one.
-        if self.is_busy_with_radio() || !self.has_room() || self.scan.is_next() {
+        if self.is_busy_with_radio() || !self.has_room() {
+            return;
+        }
+        if self.scan.is_next() && !self.known.iter().any(|known| known.is_asked_for) {
             return;
         }
         let is_due = |known: &&Known| {
-            !known.bond.record.calls_back && self.is_past(known.call_at) && self.link_to(known.bond.address).is_none()
+            let comes_by_itself = known.bond.record.calls_back || known.is_put_away;
+            (known.is_asked_for || !comes_by_itself && self.is_past(known.call_at)) && self.link_to(known.bond.address).is_none()
         };
-        // The one that has waited longest: the others may be away, and one of them is
-        // always due.
-        let next = self.known.iter().filter(is_due).min_by_key(|known| known.call_at);
+        // The one that the user wants, or else the one that has waited longest: the
+        // others may be away, and one of them is always due.
+        let next = self.known.iter().filter(is_due).min_by_key(|known| (!known.is_asked_for, known.call_at));
         if let Some(address) = next.map(|known| known.bond.address) {
             self.scan.put_off();
             self.call(address, Paging::default());
@@ -582,6 +599,7 @@ impl Host {
         if let Some(known) = self.known_mut(address) {
             known.pause = FIRST_PAUSE_MS;
             known.told_until = 0;
+            (known.is_put_away, known.is_asked_for) = (false, false);
         }
         self.news.push_back(News::Connected { address, protocol, roles });
     }
@@ -669,15 +687,52 @@ impl Host {
         }
     }
 
-    /// The device that is being paired has said what it is. It belongs to this
-    /// computer from now on.
+    /// The device that is being paired has said what it is.
     fn on_record(&mut self, index: usize, record: Record) {
-        let Some(bond) = self.finish_pairing(record) else {
+        match self.look_at(record) {
+            Verdict::Use => self.keep_new(index),
+            Verdict::Ask => {
+                self.set_stage(index, Stage::Doubted, PROVE_MS);
+                self.news.push_back(News::Unproven(self.links[index].address));
+            }
+            Verdict::Useless => self.leave(index, Why::NotUsable),
+        }
+    }
+
+    /// The device that is being paired is to be used.
+    pub(super) fn keep_new(&mut self, index: usize) {
+        let Some(bond) = self.finish_pairing() else {
             return self.leave(index, Why::NotUsable);
         };
         self.known.push(Known::new(bond.clone(), self.now));
         self.news.push_back(News::Paired(bond));
         self.open_channels(index);
+    }
+
+    /// Calls a paired device because the user wants it.
+    pub(super) fn connect(&mut self, address: Address) {
+        let is_there = self.link_to(address).is_some_and(|index| self.links[index].stage == Stage::Working);
+        let refusal = if !self.is_on() { Some(Why::AdapterOff) } else { None };
+        if let Some(known) = self.known_mut(address).filter(|_| !is_there) {
+            known.is_put_away = false;
+            known.is_asked_for = refusal.is_none();
+            if let Some(why) = refusal {
+                self.news.push_back(News::NotUsed { address, why });
+            } else {
+                self.break_off_scan();
+            }
+        }
+    }
+
+    /// Lets a paired device go because the user does not want it now.
+    pub(super) fn disconnect(&mut self, address: Address) {
+        if let Some(known) = self.known_mut(address) {
+            known.is_put_away = true;
+            known.is_asked_for = false;
+            if let Some(index) = self.link_to(address) {
+                self.leave(index, Why::ByUser);
+            }
+        }
     }
 
     /// Sends a report to a device, such as the lights of a keyboard.
@@ -741,9 +796,8 @@ impl Host {
             self.news.push_back(News::NotPaired { address, why });
         } else if stage == Stage::Working {
             self.news.push_back(News::Lost { address, why });
-        } else if why.is_to_be_told()
-            && let Some(known) = self.known_mut(address)
-            && known.told_until <= now
+        } else if let Some(known) = self.known_mut(address)
+            && (core::mem::take(&mut known.is_asked_for) || (why.is_to_be_told() && known.told_until <= now))
         {
             known.told_until = now.saturating_add(TOLD_FOR_MS);
             self.news.push_back(News::NotUsed { address, why });

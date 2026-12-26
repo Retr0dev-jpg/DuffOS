@@ -376,3 +376,84 @@ fn an_adapter_that_is_hasty() {
     world.wait_connected(&device);
     assert_eq!(world.adapter.far(device.address).unwrap().was_asked_for, [], "it has opened both channels itself");
 }
+
+/// A device that can type and has nothing to pair with: nobody can say whether it is
+/// the one that the user means. That holds for one that calls itself a mouse, too.
+fn doubtful() -> [Device; 3] {
+    let mut plain = keyboard();
+    plain.way = Way::Plain;
+    let mut false_mouse = mouse();
+    false_mouse.habits.records = plain.habits.records.clone();
+    let mut old = false_mouse.clone();
+    old.way = Way::FixedCode("0000");
+    [plain, false_mouse, old]
+}
+
+#[test]
+fn a_device_that_types_and_proves_nothing() {
+    for device in doubtful() {
+        let address = address_of(&device);
+        let mut world = World::on(Make::modern(), vec![device.clone()]);
+        world.pair(&device);
+        assert_eq!(world.wait_for(5000, |news| matches!(news, News::Unproven(_))), News::Unproven(address));
+        // Until the user has said yes nothing is kept, and nothing is read.
+        world.run(10_000);
+        assert!(!world.report(&device, &AN_A));
+        assert!(!world.has(|news| matches!(news, News::Paired(_) | News::Connected { .. })));
+        assert_eq!(world.host.bonds().count(), 0);
+        world.order(Order::Confirm(address));
+        world.wait_connected(&device);
+        assert!(world.report(&device, &AN_A));
+        // It is asked once and not every time it comes.
+        world.adapter.lose(device.address, 0x08);
+        world.run(100);
+        world.news.clear();
+        world.order(Order::Connect(address));
+        world.wait_connected(&device);
+        assert!(!world.has(|news| matches!(news, News::Unproven(_))));
+    }
+}
+
+#[test]
+fn a_device_that_proves_nothing_and_is_not_wanted() {
+    for device in doubtful() {
+        let address = address_of(&device);
+        let doubted = || {
+            let mut world = World::on(Make::modern(), vec![device.clone()]);
+            world.pair(&device);
+            world.wait_for(5000, |news| matches!(news, News::Unproven(_)));
+            world
+        };
+        let mut world = doubted();
+        world.order(Order::Refuse(address));
+        assert_eq!(failure(&mut world, 1000), Why::ByUser);
+        // A yes that comes after that is for nothing.
+        world.order(Order::Confirm(address));
+        world.run(6000);
+        assert!(!world.adapter.is_connected(device.address));
+        assert_eq!(world.host.bonds().count(), 0);
+        // Nobody says anything, or the device goes in the meantime.
+        assert_eq!(failure(&mut doubted(), 61_000), Why::NoAnswer);
+        let mut world = doubted();
+        world.adapter.lose(device.address, 0x08);
+        assert_eq!(failure(&mut world, 1000), Why::Lost);
+        // The encryption stops while the question is there.
+        let mut world = doubted();
+        let [low, high] = world.adapter.handle(device.address).to_le_bytes();
+        world.adapter.event_in(1, 0x08, &[0, low, high, 0]);
+        assert_eq!(failure(&mut world, 1000), Why::NotEncrypted);
+    }
+}
+
+/// Who has compared the number is not asked a second time, and neither is he who has
+/// typed a code.
+#[test]
+fn a_question_is_asked_once() {
+    for way in [Way::Compares, Way::Types, Way::TypedCode] {
+        let mut device = keyboard();
+        device.way = way;
+        let mut world = World::on(Make::modern(), vec![device.clone()]);
+        world.pair_well(&device);
+        assert!(!world.has(|news| matches!(news, News::Unproven(_))), "{way:?}");
+    }
+}

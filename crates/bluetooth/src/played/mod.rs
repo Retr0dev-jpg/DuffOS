@@ -66,6 +66,9 @@ pub struct Device {
     pub key_bytes: u8,
     pub habits: Habits,
     pub fault: Option<Fault>,
+    /// What it tells everybody over Bluetooth Low Energy, by itself and when it is
+    /// asked for more: pieces with a length and a type.
+    pub low_energy: Option<[Vec<u8>; 2]>,
 }
 
 impl Device {
@@ -91,6 +94,23 @@ impl Device {
                 ..Habits::default()
             },
             fault: None,
+            low_energy: None,
+        }
+    }
+
+    /// One that only speaks Bluetooth Low Energy. `looks` is the number of what it
+    /// says that it looks like.
+    pub fn low_energy(last: u8, looks: u16, name: &str) -> Self {
+        let [low, high] = looks.to_le_bytes();
+        // Its flags say that everybody may find it and that it knows nothing else;
+        // the service is the one of input devices.
+        let itself = [0x02, 0x01, 0x06, 0x03, 0x19, low, high, 0x03, 0x03, 0x12, 0x18].to_vec();
+        let more = [&[name.len() as u8 + 1, 0x09][..], name.as_bytes()].concat();
+        Self {
+            is_visible: false,
+            answers: false,
+            low_energy: Some([itself, more]),
+            ..Self::new(last, 0, name)
         }
     }
 }
@@ -107,7 +127,7 @@ pub enum Said {
 pub struct Dice(pub u64);
 
 impl Dice {
-    pub fn next(&mut self) -> u64 {
+    pub fn roll(&mut self) -> u64 {
         self.0 ^= self.0 >> 12;
         self.0 ^= self.0 << 25;
         self.0 ^= self.0 >> 27;
@@ -116,6 +136,6 @@ impl Dice {
 
     /// Below `end`, which is not zero.
     pub fn below(&mut self, end: usize) -> usize {
-        self.next() as usize % end
+        self.roll() as usize % end
     }
 }

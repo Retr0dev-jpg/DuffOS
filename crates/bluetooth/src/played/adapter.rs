@@ -40,8 +40,9 @@ pub struct Make {
 
 /// What a stick with a CSR8510 says that it can do.
 const FEATURES: u64 = 0x875B_FFDB_FE8F_FFFF;
-/// The same without telling strength, extended inquiry and simple pairing.
-const OLD_FEATURES: u64 = FEATURES & !(1 << 30 | 1 << 48 | 1 << 51);
+/// The same without telling strength, extended inquiry, simple pairing and Low
+/// Energy.
+const OLD_FEATURES: u64 = FEATURES & !(1 << 30 | 1 << 38 | 1 << 48 | 1 << 51);
 
 impl Make {
     /// Bluetooth 4.0, as a stick with a CSR8510 has it.
@@ -121,6 +122,9 @@ pub struct Adapter {
     pub heard: Vec<u16>,
     /// It is looking for devices until then.
     inquiry_until: u64,
+    /// It listens to devices that speak Bluetooth Low Energy, once it was told how.
+    is_listening: bool,
+    knows_how_to_listen: bool,
     /// What it was told to do.
     pub event_mask: u64,
     pub inquiry_mode: u8,
@@ -146,6 +150,8 @@ impl Adapter {
             due: Vec::new(),
             heard: Vec::new(),
             inquiry_until: 0,
+            is_listening: false,
+            knows_how_to_listen: false,
             event_mask: 0x1FFF_FFFF_FFFF,
             inquiry_mode: 0,
             simple_pairing: false,
@@ -237,6 +243,7 @@ impl Adapter {
             (0x0C03, []) => {
                 self.due.clear();
                 self.inquiry_until = 0;
+                (self.is_listening, self.knows_how_to_listen) = (false, false);
                 self.event_mask = 0x1FFF_FFFF_FFFF;
                 self.inquiry_mode = 0;
                 self.simple_pairing = false;
@@ -261,8 +268,9 @@ impl Adapter {
             (0x0C01, mask) => {
                 let mask = u64::from_le_bytes(mask.try_into().unwrap());
                 // Events that belong to something it cannot do: with the strength of a
-                // signal, with what a device says of itself, for simple pairing.
-                let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48)];
+                // signal, with what a device says of itself, for simple pairing, with
+                // Low Energy.
+                let later = [(30, 1 << 33), (48, 1 << 46), (51, 0x041F << 48), (38, 1 << 61)];
                 let is_known = later.iter().all(|&(ability, events)| self.make.features >> ability & 1 != 0 || mask & events == 0);
                 if is_known {
                     self.event_mask = mask;
@@ -299,6 +307,7 @@ impl Adapter {
                 if self.now < self.inquiry_until {
                     return self.begun(opcode, 0x0C);
                 }
+                assert!(!self.is_listening, "it listens to others");
                 self.begun(opcode, 0);
                 self.begin_inquiry(units);
             }
@@ -307,6 +316,22 @@ impl Adapter {
                 self.inquiry_until = 0;
                 self.due.retain(|(_, said)| !matches!(said, Said::Event(bytes) if matches!(bytes[0], 0x01 | 0x02 | 0x22 | 0x2F)));
                 self.complete(opcode, status, &[]);
+            }
+            // Listening to devices of the other kind: asking them, all the time, with
+            // its own address, and all of them.
+            (0x200B, [1, 0x60, 0, 0x60, 0, 0, 0]) if self.make.features >> 38 & 1 != 0 => {
+                let status = if self.is_listening { 0x0C } else { 0 };
+                self.knows_how_to_listen = true;
+                self.complete(opcode, status, &[]);
+            }
+            (0x200C, &[on @ 0..=1, 1]) if self.knows_how_to_listen => {
+                self.is_listening = on == 1;
+                self.complete(opcode, 0, &[]);
+                if self.is_listening {
+                    self.listen();
+                } else {
+                    self.due.retain(|(_, said)| !matches!(said, Said::Event(bytes) if bytes[0] == 0x3E));
+                }
             }
             // A name.
             (0x0419, &[a, b, c, d, e, f, _mode, 0, _, _]) => {
@@ -370,7 +395,7 @@ impl Adapter {
             // It calls a device.
             (0x0405, [0x18, 0xCC, _mode, 0, _, _, 0 | 1]) => {
                 assert_eq!(self.calling, None, "it calls one after the other");
-                assert!(self.now >= self.inquiry_until, "it looks for devices");
+                assert!(self.now >= self.inquiry_until && !self.is_listening, "it looks for devices");
                 self.begun(opcode, 0);
                 self.calling = Some(address);
                 match self.devices.iter().position(|device| device.address == address && device.is_there && device.answers) {
@@ -415,7 +440,7 @@ impl Adapter {
     /// who they are.
     fn on_reply(&mut self, line: usize, opcode: u16, rest: &[u8]) {
         let device = self.devices[self.lines[line].device].clone();
-        let number = (self.dice.next() % 1_000_000) as u32;
+        let number = (self.dice.roll() % 1_000_000) as u32;
         self.lines[line].number = number;
         let number = number.to_le_bytes();
         match (opcode, rest, device.way) {
@@ -469,7 +494,7 @@ impl Adapter {
 
     /// Both ends make a key.
     fn pair(&mut self, line: usize, kind: u8) {
-        let key = core::array::from_fn(|_| self.dice.next() as u8);
+        let key = core::array::from_fn(|_| self.dice.roll() as u8);
         let device = &mut self.devices[self.lines[line].device];
         device.key = Some(key);
         let address = device.address;
@@ -692,6 +717,18 @@ impl Adapter {
         self.event_in(length, 0x01, &[0]);
     }
 
+    /// Every device that speaks Low Energy says what it is, and is asked for more.
+    fn listen(&mut self) {
+        for (place, device) in self.devices.clone().iter().enumerate().filter(|(_, device)| device.is_there) {
+            let said = device.low_energy.iter().flatten();
+            for (more, content) in said.enumerate() {
+                let head = [2, 1, if more == 0 { 0 } else { 4 }, 0];
+                let parameters = [&head[..], &device.address, &[content.len() as u8], content, &[device.strength as u8]].concat();
+                self.event_in(100 + 40 * place as u64 + 10 * more as u64, 0x3E, &parameters);
+            }
+        }
+    }
+
     fn ask_name(&mut self, address: [u8; 6]) {
         match self.devices.iter().find(|device| device.address == address && device.is_there) {
             Some(device) => {
@@ -710,15 +747,15 @@ fn garble(out: &mut Vec<(u16, Vec<u8>)>, dice: &mut Dice, one_in: usize) {
         match dice.below(one_in) {
             0 if !content.is_empty() => {
                 let at = dice.below(content.len());
-                content[at] = dice.next() as u8;
+                content[at] = dice.roll() as u8;
             }
             1 if !content.is_empty() => {
                 let at = dice.below(content.len());
                 content[at] ^= 1 << dice.below(8);
             }
             2 => content.truncate(dice.below(content.len() + 1)),
-            3 => content.extend((0..dice.below(40)).map(|_| dice.next() as u8)),
-            4 => *channel = dice.next() as u16 & 0x7F,
+            3 => content.extend((0..dice.below(40)).map(|_| dice.roll() as u8)),
+            4 => *channel = dice.roll() as u16 & 0x7F,
             _ => {}
         }
     }

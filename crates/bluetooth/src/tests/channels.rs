@@ -326,7 +326,7 @@ fn signals_without_sense() {
             };
             if dice.below(30) == 0 {
                 let at = dice.below(signal.len());
-                signal[at] = dice.next() as u8;
+                signal[at] = dice.roll() as u8;
             }
             for what in channels.frame(1, signal) {
                 match what {

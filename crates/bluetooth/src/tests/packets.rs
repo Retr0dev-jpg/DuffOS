@@ -3,7 +3,7 @@
 use crate::address::Address;
 use crate::bond::LinkKey;
 use crate::class::{Class, Kind};
-use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Paging, Status, Version};
+use crate::hci::{self, Buffers, Command, Detail, Event, Features, Found, Heard, Paging, Status, Version};
 use crate::name;
 use crate::pieces::{Header, Pieces};
 
@@ -37,17 +37,22 @@ fn commands_as_they_are_sent() {
         (Command::Prove { handle: 0x47 }, &[0x11, 0x04, 2, 0x47, 0x00]),
         (Command::Encrypt { handle: 0x47 }, &[0x13, 0x04, 3, 0x47, 0x00, 1]),
         (Command::ReadKeySize { handle: 0x47 }, &[0x08, 0x14, 2, 0x47, 0x00]),
+        (Command::SetLowEnergySearch, &[0x0B, 0x20, 7, 1, 0x60, 0, 0x60, 0, 0, 0]),
+        (Command::SearchLowEnergy(true), &[0x0C, 0x20, 2, 1, 1]),
+        (Command::SearchLowEnergy(false), &[0x0C, 0x20, 2, 0, 1]),
     ] {
         assert_eq!(command.packet(), bytes, "{command:?}");
     }
     // Events 1 to 8, 14 to 16, 19, 22 to 24 for all; 34 with the strength of a signal;
-    // 47 with what a device says of itself; 49 to 53 and 59 for simple pairing.
+    // 47 with what a device says of itself; 49 to 53 and 59 for simple pairing; 62 for
+    // Low Energy.
     for (features, mask) in [
         (0, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x00, 0x00]),
         (1 << 30, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x00, 0x00, 0x00]),
         (1 << 48, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x40, 0x00, 0x00]),
         (1 << 51, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x1F, 0x04]),
-        (u64::MAX, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x40, 0x1F, 0x04]),
+        (1 << 38, [0xFF, 0xE0, 0xE4, 0x00, 0x00, 0x00, 0x00, 0x20]),
+        (u64::MAX, [0xFF, 0xE0, 0xE4, 0x00, 0x02, 0x40, 0x1F, 0x24]),
     ] {
         assert_eq!(Command::ChooseEvents(Features(features)).packet(), [&[0x01, 0x0C, 8], &mask[..]].concat());
     }
@@ -315,4 +320,36 @@ fn names_that_play_tricks() {
     }
     let long = clean("\u{1F600}".repeat(100).as_bytes()).unwrap();
     assert_eq!(long.chars().count(), 60);
+}
+
+/// What devices say to everybody over Low Energy.
+#[test]
+fn devices_that_were_heard() {
+    let heard = |about: &[u8], strength: u8| {
+        let head = [2, 1, 0, 1, 0x01, 0x00, 0x00, 0x5D, 0x88, 0x34, about.len() as u8];
+        match Event::read(0x3E, &[&head[..], about, &[strength]].concat()) {
+            Some(Event::Heard(mut all)) if all.len() == 1 => all.remove(0),
+            other => panic!("{other:?}"),
+        }
+    };
+    let read = heard(b"\x02\x01\x06\x03\x19\xC2\x03\x05\x09Mick", 0xC4);
+    let expected = Heard {
+        address: ADDRESS,
+        is_only_low_energy: true,
+        kind: Some(Kind::Mouse),
+        name: Some("Mick".into()),
+        strength: Some(-60),
+    };
+    assert_eq!(read, expected);
+    assert!(!heard(b"\x02\x01\x02", 0).is_only_low_energy);
+    assert_eq!(heard(b"", 127).strength, None, "it does not say");
+    // By its service, whatever else there is; what it looks like says more.
+    assert_eq!(heard(b"\x05\x02\x0F\x18\x12\x18", 0).kind, Some(Kind::OtherInput));
+    assert_eq!(heard(b"\x03\x03\x12\x18\x03\x19\xC1\x03", 0).kind, Some(Kind::Keyboard));
+    assert_eq!(heard(b"\x03\x03\x0F\x18\x03\x19\x00\x04", 0).kind, None);
+    // Something about a connection, and pieces that are none.
+    assert_eq!(Event::read(0x3E, &[1, 0, 0, 0]), None);
+    assert_eq!(Event::read(0x3E, &[2]), None);
+    assert_eq!(Event::read(0x3E, &[2, 9, 0, 1, 1, 2, 3]), Some(Event::Heard(Vec::new())));
+    assert_eq!(Event::read(0x3E, &[2, 1, 0, 1, 1, 0, 0, 0x5D, 0x88, 0x34, 200, 1, 2]), Some(Event::Heard(Vec::new())));
 }

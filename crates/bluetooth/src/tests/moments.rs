@@ -18,6 +18,9 @@ struct ByHand {
 const INQUIRY: u16 = 0x0401;
 const DISCONNECT: u16 = 0x0406;
 const RESET: u16 = 0x0C03;
+/// How devices that speak Low Energy are listened to, and that they are.
+const HOW_TO_LISTEN: u16 = 0x200B;
+const LISTEN: u16 = 0x200C;
 const KEY_SIZE: u16 = 0x1408;
 
 impl ByHand {
@@ -70,6 +73,13 @@ impl ByHand {
             self.answer(&command, 0);
         }
         told
+    }
+
+    /// The next command, which is done. Those behind it are not taken yet.
+    fn told_first(&mut self) -> u16 {
+        let command = self.next_command().unwrap();
+        self.answer(&command, 0);
+        u16::from_le_bytes([command[0], command[1]])
     }
 
     /// Lets time pass, a tenth of a second after the other.
@@ -360,6 +370,12 @@ fn a_search_word_by_word() {
     assert_eq!(world.news().len(), 5);
     world.event(0x01, &[&[0]]);
     world.run(300);
+    // Then come those that do not answer to an inquiry, for a while.
+    assert_eq!(world.told(), [HOW_TO_LISTEN, LISTEN]);
+    world.run(1400);
+    assert_eq!(world.told(), []);
+    world.run(100);
+    assert_eq!(world.told_first(), LISTEN);
     // The nearest first, and one after the other. The name of another one is
     // welcome, but is not what was asked for.
     for (last, other) in [(2, 3), (4, 3), (5, 3), (1, 3)] {
@@ -373,7 +389,9 @@ fn a_search_word_by_word() {
     world.run(9000);
     assert_eq!(world.told(), []);
     world.run(2000);
-    assert_eq!(world.told(), [0x0402, 0x0419]);
+    assert_eq!(world.told(), [0x0402, HOW_TO_LISTEN, LISTEN]);
+    world.run(1500);
+    assert_eq!(world.told(), [LISTEN, 0x0419]);
     // And the user has seen enough.
     world.host.order(Order::Stop, world.now);
     assert_eq!(world.told(), [0x041A]);
@@ -924,6 +942,9 @@ fn what_was_found_before() {
     }
     world.event(0x01, &[&[0]]);
     world.run(300);
+    world.told();
+    world.run(1500);
+    assert_eq!(world.told_first(), LISTEN);
     let command = world.next_command().unwrap();
     assert_eq!(command, [&[0x19, 0x04, 10], &mouse().address[..], &[1, 0, 2, 0x80]].concat());
     world.host.order(Order::Stop, world.now);
