@@ -4624,7 +4624,10 @@ and sticks that are locked against writing (10.2); the program Desktop, which
 reads and paints more than it has to (10.10); memory that the kernel wants at
 once, and a log that a program can fill (10.12); the clock, its alarms, and random
 numbers on a computer without a generator (10.27); and the licences of what others
-have written (10.28).
+have written (10.28). The panel has a number of its own, 10.4, and so has the
+write protection, 10.3; they are built with the first two. Controllers that the
+firmware left asleep (10.7) go with sleep, and the contract with programs and what
+never ran in a machine (10.33) wait for the end.
 
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
 which stays as the record of the first order and says that this one holds; the
@@ -4639,10 +4642,10 @@ steps and their numbers are the same. The last wave is 11, as in that table:
 | 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; 1.14; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17, 2.18 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, disks that come and go, and the File Explorer that shows them; signed packages, and what a package needs; the file of a new version, and what the next start does; printers and sound on a USB cable; what programs have in common once in memory |
 | 6 (done on 26 December 2026) | from wave 5: 1.15, 2.10, and what was left of 2.12; 5.9 to 5.11; 2.20, 2.24; from wave 7: 1.18, 1.20, 9.21, and with them and 2.18 what 2.19 asks for; from wave 8: 4.16 | DuffFS for everybody; owners and rights of files; volumes that are repaired; permissions; recovery; the window for updates, and a catalogue; disks that are divided and formatted; swap |
 | 7 | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start; backup; less painting |
-| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; 6.12 to 6.16, 9.10; 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time); 10.1, 10.2, 10.10, 10.12, 10.27, 10.28 | an encrypted disk; Bluetooth; the touchpads of laptops; less power for a computer with little to do, and sleep; open files, pipes and jobs, and with them the first programs in C; the corrections that are begun |
-| 9 | the rest of 10.3 to 10.33 | the other corrections |
+| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; 6.12 to 6.16, 9.10; 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time); 10.1 to 10.4, 10.7, 10.10, 10.12, 10.27, 10.28 | an encrypted disk; Bluetooth; the touchpads of laptops; less power for a computer with little to do, and sleep; open files, pipes and jobs, and with them the first programs in C; the corrections that are begun |
+| 9 | the rest of 10.5 to 10.32 | the other corrections |
 | 10 | 8.16 to 8.18; 8.14, 8.15, 8.19; 7.10 to 7.13; 7.16 | the size of the screen changed without a restart; scale and several screens; a firewall and IPv6; Wi-Fi |
-| 11 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
+| 11 | 9.37, 10.33, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
 Without a place in it yet are 9.7 (sounds of the system, and a page for them),
 9.8 (recording), 7.14 (network adapters on USB), 8.10 (a picture as the
@@ -8901,7 +8904,7 @@ did other work at the same time:
 | What | How it went |
 |---|---|
 | `cargo test` in both repositories | @HOST7@ |
-| Clippy with `-D warnings`: the calls of the CI, and those that it lacks as yet | pass |
+| Clippy with `-D warnings`: the eight calls that the CI makes since 26 December | pass |
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES7@ |
 | `cargo xtask words` | @WORDS7@ |
 
@@ -8948,6 +8951,10 @@ Run along the way, on the parts, and not again on the merged source:
   out and 744 back, every number still there; and what lies on the partition
   looks like chance in every one of its 4 KiB. One processor of the emulator
   moves 9 to 10 MiB a second, and all of that is the cipher.
+* **Clippy where the CI does not look yet**, each on the branch of the step that
+  changed it: the boot manager, the kernel with `next-version`, `fails-at-start`
+  and `ask-alone`, and the SDK with `signatures`, `catalogue` and `permissions`.
+  The programs with floating-point numbers are in none of the notes.
 * **When the lines were put together**: 343 scenarios, most of them with four
   processors and 36 with one, on what was there by then; every one passed the last
   time it ran. In the review of the whole 55 with four and 26 with one, all passed.
@@ -9002,12 +9009,14 @@ will be at the end of the phase.
 * **A list of users that cannot be read leaves the computer closed**, and nothing
   repairs it, neither the installation medium nor Recovery (see "For the user to
   say").
-* **The Menu does not scroll.** At 640x480 some twenty rows have room. With users
-  15 are taken, so with more than five or six installed programs the last rows,
-  *Shut down* among them, cannot be seen there.
+* **The Menu does not scroll.** At 640x480 there is room for 22 rows above the
+  taskbar and for 25 over it. With users 15 are taken, so with more than ten
+  installed programs the last rows, *Shut down* first of all, cannot be seen there.
+  (By the heights in the kernel; the scenario has three programs more.)
 * **Without a generator of random numbers a fast computer may have none for
-  programs** until somebody types or moves the mouse: the start reads a clock a
-  given number of times, and is through with it too soon. On GitHub four runs of
+  programs** until somebody types or moves the mouse, or the network brings enough:
+  the start looks at the moments at which a port of the board answers, a given
+  number of times at most, and is through with that too soon. On GitHub four runs of
   scenarios failed for that, and `n-random-seed` still can (10.27).
 * ***Programs and Updates* does not say what a program asks for** before it
   installs one from the network, as the Installer does with a package. The
@@ -9046,4 +9055,6 @@ will be at the end of the phase.
   programs with floating-point numbers, and the SDK with `signatures`, with
   `catalogue` and with `permissions`. And the workflow that releases a program
   builds it against DuffOS 0.6.0, which is too old for the programs of today. The
+  six jobs on Windows, which a push to `main` starts, are stopped after an hour, and
+  by the times of 0.6.0 they need that or a little more today; it was not tried. The
   user decides about those files.

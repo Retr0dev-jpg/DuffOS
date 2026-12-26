@@ -684,7 +684,7 @@ with the number of the area behind the letter:
 | `s5-users-moving`, `s5-users-at-once` | what others do in the half minute in which the files are on their way to the first user and back: a program that wants one of them, somebody who signs out or locks the screen; and two programs that change the users at the same moment |
 | `s5-users-copy`, `s5-users-damaged` | one copy of the list of users damaged, which is put right from the other; and both, which is never taken for a computer without users: the panel says that nobody can sign in and that the files are still there, and no key leads past it |
 | `s5-users-folder-lost` | a DuffFS volume that has lost the names in `/Users` and on Anna's desktop: the start repairs it before it asks who uses the computer |
-| `s5-recovered-users` | a FAT32 volume with users that is repaired for the second time: what has lost its folder is in `/Recovered 2`, and Bruno, who is no administrator, gets neither into that nor into the first `/Recovered`, with no command and no call (`faults.app reach`). The log says "a file of a user" for it. An administrator finds it, and the report |
+| `s5-recovered-users` | a FAT32 volume with users that is repaired for the second time: what has lost its folder is in `/Recovered 2`, and Bruno, who is no administrator, gets neither into that nor into the first `/Recovered`; for a file in the second no call helps either (`faults.app reach`). The log says "a file of a user" for it. An administrator finds it, and the report beside it says where it was |
 | `s5-permissions` | what a program may do that is not one of the system: the samples are not asked about; one with a byte more is a program nobody knows, and the user is asked the first time it wants something, for all it names. A no is kept like a yes; one that is taken back counts at once; what takes no permission always works, and what none leads to never does. On FAT32, with short names |
 | `s5-permissions-at-once` | two questions one after the other, two copies of a program with one, a question whose program is ended, three questions at most until the user starts something; and no program gets by way of another one what it may not do itself, not with the prompt either |
 | `s5-permissions-signed` | a program is that of its maker: the next version of a signed one keeps what was allowed, and one of the same name from somebody else has nothing of it |
@@ -1291,10 +1291,11 @@ that `scripts/apps-commit.txt` names, and it fails if they have no such
 commit. Rust is installed with three targets, `x86_64-unknown-uefi` for the
 kernel, `x86_64-unknown-none` for the programs, and
 `x86_64-unknown-linux-musl` for those with floating-point numbers. (Some calls
-of Clippy are not in the workflow yet and are made by hand: for the newer test
-features of the kernel, for the boot manager and the application that stands for
-another system, and for the programs with floating-point numbers, each for the
-target it is built for.)
+of Clippy are not in the workflow yet, and whoever changes what they are for makes
+them by hand: for the newer test features of the kernel, for the boot manager, the
+application that stands for another system and the programs with floating-point
+numbers, each for the target it is built for, and for the SDK with `signatures`,
+`catalogue` and `permissions`.)
 
 The first runs with the programs were on 7 December 2026: one on a
 branch made for trying the workflow, in both repositories, with seven
@@ -1352,15 +1353,17 @@ have not run in the CI with anything of phase 7. What was corrected has run by h
 only, and not there again.
 
 **`n-random-seed` can still fail there.** Without a generator the start reads a
-clock of the board a given number of times and counts how uneven the answers are. A
-fast computer is through with that before there is enough. Then the log warns, and a
-program that asks for random numbers gets none until keys, the mouse and the disk
-have brought the rest. That is what DuffOS does on such a computer today, and no
-fault of the scenario.
+port of the board, a given number of times at most, and counts how uneven the
+moments of its answers are. A fast computer is through with that before there is
+enough. Then the log warns, and a program that asks for random numbers gets none
+until keys, the mouse and what comes from the network have brought the rest. That is
+what DuffOS does on such a computer today, and no fault of the scenario.
 
 **The jobs on Windows** have run last on 11 December 2026, with the 144 scenarios of
-version 0.6.0: 24 for each job, in 10 to 17 minutes. Today each has 127 or 128, and
-is stopped after 60 minutes. A push to `main` has not been tried with that.
+version 0.6.0: 23 to 27 for each job, in 10 to 17 minutes. Today each has 122 to 135
+(those that go on with the disk of another stay together), and is stopped after 60
+minutes. At the half minute that each took then, that is an hour or a little more: a
+push to `main` would probably fail there. That is reckoned; it has not been tried.
 
 The release workflow (`release.yml`, for a tag) runs this CI too, with
 one difference: when the CI of a push to `main` has passed for the tagged

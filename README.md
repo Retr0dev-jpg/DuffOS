@@ -2520,8 +2520,9 @@ For more it has to name in its file what it needs, and the user has to allow it:
 | `camera`, `usb` | use a camera; another device on the USB. The system gives no program a camera yet |
 | `microphone` | hear what is said in the room. DuffOS does not record sound yet |
 
-**With a program that is installed this is settled by *Install*.** Any other one
-asks when it needs something: the first time it does something of that kind the
+**With a package that the Installer installs this is settled by *Install*.** Any
+other program, one that *Programs and Updates* has fetched as well, asks when it
+needs something: the first time it does something of that kind the
 screen goes dark and the system asks, "Peek wants to", with everything the program
 asks for, the file it was started from, and the maker, or that nobody has checked
 it. The program waits meanwhile. *Allow* holds now and whenever it is started;
@@ -2600,7 +2601,9 @@ network](#a-catalogue-on-the-network)).
   would be fetched, *installed*, or a newer version. *Install* and *Update now* are
   for the marked one, *Update all* for all that have a newer version. If a program
   needs others, the question names them, and they come with it. Everything is
-  fetched first and installed then.
+  fetched first and installed then. What a program wants to be allowed is not said
+  here, as the Installer says it of a package: the system asks when the program
+  needs it (see [Permissions of programs](#permissions-of-programs)).
 * **Look for new versions once a day** is a box, and it is not ticked. The computer
   looks while somebody uses it, says once for each version that it is there, and
   installs nothing by itself.
@@ -2912,11 +2915,12 @@ system](#starting-an-installed-system)), `/System/Logs` the log of this start an
 the two before it, the reports of a system that has failed (see [The log](#the-log))
 and that of a check that was asked for (`check.txt`), and `/Apps` (once something
 was installed) a folder for each installed program. `/Recovered` is there after a
-repair that has found something without a folder (`/Recovered 2` after the next one,
-if the first is still there); with [users](#users) only an administrator gets into
-it. `/Home/AppData` has a folder for each program that is not of the system and
-keeps files for itself. What such a program may read and change is in [Permissions
-of programs](#permissions-of-programs). It counts by whatever name a file is called:
+repair that has found something without a folder. The next repair puts more into it on
+DuffFS, and makes a `/Recovered 2` on FAT32 if the first is still there. With
+[users](#users) only an administrator gets into either. `/Home/AppData` has a folder
+for each program that is not of the system and keeps files for itself. What such a
+program may read and change is in [Permissions of
+programs](#permissions-of-programs). It counts by whatever name a file is called:
 on FAT32 a folder can have a short one beside its own (`/APPS~1`), and that is the
 same folder.
 
@@ -3243,7 +3247,8 @@ it in a notification once there is a desktop:
 volume, and if something on it is damaged it is put in order there and then: a
 file that leads nowhere ends before that, one of two that share a piece gets a
 copy, a folder that nothing leads to any more is in `/Recovered` with everything in
-it. A report in words, `/Recovered/report.txt`, says what became of what. If the
+it, or in `/Recovered 2` if there is one from an earlier repair. A report in words,
+`report.txt` in the same folder, says what became of what. If the
 power goes in the middle, the next start begins the repair again. The partition the
 firmware starts from is only put in order as after a power cut, for it may belong
 to another system too.
@@ -8376,10 +8381,11 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   inside the window they belong to, and while one waits for its answer the
   other windows of that program wait too. With a button for each window, those
   there is no room for have none, and Alt+Tab leads to them. A menu does not
-  scroll: at 640x480 some twenty rows of the Menu have room, and with more
-  programs than that the last ones, *Shut down* among them, cannot be seen. There
-  is one font, and one size of it is used on the screen. Of the look, the theme (light or
-  dark), the accent and the colour of the desktop can be changed; there is no
+  scroll. At 640x480 there is room for 25 rows of the Menu, over the taskbar too,
+  and 13 of them are taken, 15 with users: whoever installs more than twelve
+  programs, or ten, does not see the last ones, *Shut down* first of all. There is
+  one font, and one size of it is used on the screen. Of the look, the theme (light
+  or dark), the accent and the colour of the desktop can be changed; there is no
   wallpaper. The icons on the desktop stand in the cells of a grid, and nowhere
   between two cells. A window takes a half or a quarter of the screen, and no
   other part; two windows beside each other do not change their size together.
