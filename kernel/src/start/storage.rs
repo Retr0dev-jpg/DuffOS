@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
 use duffos_boot::settings::StartSettings;
-use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, BlockError, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::probe::{self, Content};
@@ -392,12 +392,29 @@ fn restore_partition_table(number: usize) -> bool {
     true
 }
 
-/// Opens the encrypted volume of the system, for which somebody has to type its password. If that
-/// does not work, the answer is why.
-fn unlock(number: usize, partition: &GptPartition, settings: &StartSettings) -> Result<Device, String> {
-    let disk = disk::open(number).ok_or("its disk is gone")?;
-    let locked = Locked::read(disk, partition.number, partition.first_lba, partition.sectors());
-    disklock::unlock_root(locked.map_err(|error| format!("{error}"))?, settings)
+/// The volume of the system as one that somebody has to unlock, if it is encrypted. `found` is
+/// what was seen in its partition.
+///
+/// That something else begins there is not the last word on a partition of this type and with this
+/// name. An encrypted volume has a second copy of its key area at the end, which stays there if a
+/// program for disks, or another system, writes to the beginning. Whoever has started DuffOS from
+/// this disk is asked for the password then. Nothing is written before he has typed it, so whoever
+/// has formatted the partition on purpose has lost nothing if he does not. All others who look at a
+/// partition go by its beginning.
+fn lock_of(number: usize, partition: &GptPartition, found: Result<Content, BlockError>) -> Result<Option<Locked>, FsError> {
+    let read = || {
+        let disk = disk::open(number).ok_or(FsError::Disk(BlockError::Removed))?;
+        Locked::read(disk, partition.number, partition.first_lba, partition.sectors())
+    };
+    match found {
+        Ok(Content::Encrypted) => read().map(Some),
+        Ok(content) if content != Content::Duff && partition.type_guid == Guid::DUFFOS_DATA => {
+            Ok(read().ok().inspect(|_| {
+                log_warn!("Root file system — its partition begins with something else ({content}); the copy of the key area at its end is used");
+            }))
+        }
+        _ => Ok(None),
+    }
 }
 
 /// Mounts the root file system, starts the file system service and with it the
@@ -419,24 +436,27 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
-    let device = if matches!(probe::look(&mut place), Ok(Content::Encrypted)) {
-        match unlock(number, &partition, settings) {
+    let not_opened = |error: FsError| {
+        log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
+        root::was_not_opened(error);
+        None
+    };
+    let found = probe::look(&mut place);
+    let device = match lock_of(number, &partition, found) {
+        Ok(None) => Device::Plain(place),
+        Ok(Some(locked)) => match disklock::unlock_root(locked, settings) {
             Ok(device) => device,
             Err(why) => {
                 log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);
                 return None;
             }
-        }
-    } else {
-        Device::Plain(place)
+        },
+        Err(error) => return not_opened(error),
     };
     let encryption = device.encryption();
     let opened = match root::open(device, partition.type_guid, first, settings.language) {
         Ok(opened) => opened,
-        Err(error) => {
-            log_fail!("Root file system (disk {number}, partition {}) — {error}", partition.number);
-            return None;
-        }
+        Err(error) => return not_opened(error),
     };
     // The table has led to a volume, so it is right. A disk that fails is not
     // written to more than it has to be.

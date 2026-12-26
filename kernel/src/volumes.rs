@@ -146,6 +146,8 @@ type Errand = Box<dyn FnOnce() + Send>;
 pub const PULLED_OUT: FsError = FsError::Disk(BlockError::Removed);
 
 impl Table {
+/// What comes of a volume that the disk cannot read the beginning of, nor a copy of that.
+const UNREADABLE: FsError = FsError::Disk(BlockError::DeviceError);
     /// Whether the volume is still one of those that there are.
     fn has(&self, volume: &Arc<Volume>) -> bool {
         self.volumes.iter().any(|known| Arc::ptr_eq(known, volume))
@@ -389,6 +391,10 @@ fn tell_that_nothing_can_be_opened(disk: &DiskRef, volumes: &[Arc<Volume>]) {
     let number = disk.number();
     let foreign = volumes.iter().find(|volume| !volume.part.is_system && volume.part.content.is_foreign());
     let (name, text) = match foreign {
+    if let Some(volume) = volumes.iter().find(|volume| volume.part.is_unreadable) {
+        log_warn!("Disk {number} — nothing on it can be opened: it cannot read what would say what is on partition {}", volume.part.partition);
+        return volume.tell_that_it_stays_closed(&UNREADABLE);
+    }
         Some(volume) => {
             let format = volume.part.content;
             log_info!("Disk {number}: nothing on it can be opened ({format})");
@@ -457,6 +463,9 @@ fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), F
     }
     if !volume.is_for_files() {
         return Err(FsError::Unsupported(words::FORMAT_NOT_READ));
+    if volume.part.is_unreadable {
+        return Err(UNREADABLE);
+    }
     }
     {
         // Whoever asks for the same volume meanwhile waits here, and finds it open. One that
