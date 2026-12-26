@@ -42,8 +42,10 @@ Commands:
   uninstall [-f] <program>...
                        take programs off the system that you have
                        installed, after a question that says which others
-                       need them. In a script nobody is asked: what others
-                       need stays, unless there is a -f
+                       need them. In a script there is no question: what
+                       others need stays, unless there is a -f. On a
+                       computer with users an administrator is asked in
+                       any case, and his yes holds as with "admin"
   reboot [safe | choices | previous | firmware]
                        restart the computer; the word is for the start
                        after that, and only for that one (see below)

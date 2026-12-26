@@ -49,8 +49,10 @@ Going back
   came with it. The one you have now stays on the disk in its place, so you
   can change your mind the same way, now or later.
 
-  To start it only once, hold F8 down while the computer starts and choose
-  it from the list.
+  To start it only once, type "reboot previous" in the Command Prompt or
+  choose it on the page "Start" of Settings. If the new one does not let you
+  get that far, hold F8 down while the computer starts and choose it from
+  the list.
 
   Only one earlier version stays. If the kernel of the one before has to go
   so that a new one has room, the window says so before you press
