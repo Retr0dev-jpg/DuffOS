@@ -11,6 +11,7 @@ use alloc::vec::Vec;
 
 use super::desktop;
 use super::icons::Icon;
+use crate::rights::files::HandedOn;
 use crate::sync::Mutex;
 
 /// Something that is carried.
@@ -19,6 +20,8 @@ pub struct Load {
     pub kind: u64,
     /// The text, or the paths, each ended by a zero byte.
     pub bytes: Vec<u8>,
+    /// Who has the files, if it is files.
+    pub by: HandedOn,
     /// What the desktop shows of it beside the pointer.
     pub icon: Icon,
     pub label: String,
@@ -35,6 +38,8 @@ struct Carried {
     load: Option<Load>,
     /// The window whose program may read it.
     reader: Option<u32>,
+    /// It was let go over that window.
+    is_let_go: bool,
 }
 
 static CARRIED: Mutex<Carried> = Mutex::new(
@@ -44,6 +49,7 @@ static CARRIED: Mutex<Carried> = Mutex::new(
         offered: None,
         load: None,
         reader: None,
+        is_let_go: false,
     },
 );
 
@@ -81,6 +87,7 @@ pub(super) fn take_up(window: u32) -> Option<(Icon, String)> {
     let shown = (load.icon, load.label.clone());
     carried.load = Some(load);
     carried.reader = None;
+    carried.is_let_go = false;
     Some(shown)
 }
 
@@ -88,6 +95,11 @@ pub(super) fn take_up(window: u32) -> Option<(Icon, String)> {
 /// the pointer is over, or the one it was let go over.
 pub(super) fn set_reader(window: Option<u32>) {
     CARRIED.lock().reader = window;
+}
+
+/// The user has let go what is carried over the window whose program may read it.
+pub(super) fn let_go() {
+    CARRIED.lock().is_let_go = true;
 }
 
 /// The drag is over and no window was given what was carried, or the
@@ -98,13 +110,12 @@ pub(super) fn forget() {
     carried.reader = None;
 }
 
-/// What is carried, as far as the program of `window` may know: the kind
-/// and the bytes, if the pointer is over that window with it or it was let
-/// go there.
-pub fn read<R>(window: u32, read: impl FnOnce(u64, &[u8]) -> R) -> Option<R> {
+/// What is carried, as far as the program of `window` may know: the pointer is over that window
+/// with it, or it was let go there, which is what `read` is told besides.
+pub fn read<R>(window: u32, read: impl FnOnce(&Load, bool) -> R) -> Option<R> {
     let carried = CARRIED.lock();
     if carried.reader != Some(window) {
         return None;
     }
-    carried.load.as_ref().map(|load| read(load.kind, &load.bytes))
+    carried.load.as_ref().map(|load| read(load, carried.is_let_go))
 }

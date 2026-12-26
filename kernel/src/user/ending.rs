@@ -11,7 +11,7 @@ use duffos_kcore::tasks::TaskSet;
 
 use super::fault::{self, Exception, Fault};
 use super::thread::{self, JOIN_TIMEOUT_MS, Thread};
-use super::{BY_TASK, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
+use super::{BY_TASK, Child, Ended, PROCESSES, Process, STOPPING, current_thread, disks, net, shortage, usb};
 use crate::arch::cpu;
 use crate::arch::interrupts::InterruptFrame;
 use crate::audio;
@@ -94,16 +94,18 @@ fn wind_up(process: &Process, ended: Ended) {
     // The programs it started go on without it; what they write is thrown
     // away from here on. If it did not end by itself, those whose writing
     // it was reading are ended too: it was the one to end them.
+    // Nobody needs a panel any more that was to say what the user chooses for it.
     let children = core::mem::take(&mut *process.children.lock()).held;
-    if !matches!(ended, Ended::Exited(_)) {
-        for child in children.iter().filter(|child| child.process.output.is_some() && child.ended().is_none()) {
-            log_info!(
-                "Ending {} (program {}), because the program that started it was ended",
-                child.process.name,
-                child.process.id
-            );
-            child.kill();
-        }
+    let is_read = |child: &&Child| child.process.output.is_some() && !matches!(ended, Ended::Exited(_));
+    let goes_too = |child: &&Child| (is_read(child) || child.process.picks_for.is_some()) && child.ended().is_none();
+    for child in children.iter().filter(goes_too) {
+        log_info!(
+            "Ending {} (program {}), because the program that started it {}",
+            child.process.name,
+            child.process.id,
+            if is_read(&child) { "was ended" } else { "has ended" }
+        );
+        child.kill();
     }
     drop(children);
     // What it had open on the network is closed, however it ended.

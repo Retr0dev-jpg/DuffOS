@@ -19,6 +19,7 @@ use duffos_kcore::threads::Threads;
 use duffos_lang::{Plain, Say, Speaker, say};
 
 use super::access::Named;
+use super::picking::Picking;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
 use super::thread::{self, FIRST};
 use super::windows::{self, Windows};
@@ -172,6 +173,7 @@ pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Resul
         quiet: false,
         place: Place::default(),
         sitting: Sitting::now(),
+        picks_for: None,
     };
     let result = start_file(path, arguments, folder, options);
     match &result {
@@ -196,15 +198,37 @@ pub fn start_placed(path: &str, arguments: &[u8], place: Place) -> Result<Option
         quiet: false,
         place,
         sitting: Sitting::now(),
+        picks_for: None,
     };
     let child = start_file(path, arguments, duffos_fs::path::ROOT, options)?;
     Ok(child.process.window_id())
 }
 
+/// Starts the program of the system in which the user chooses a file for another program, as `picking` says.
+/// Its window has a client area of `size`, and is in front of the one with the number `over`, if that is
+/// one.
+pub(super) fn start_chooser(
+    path: &str,
+    arguments: &[u8],
+    folder: &str,
+    picking: &Picking,
+    size: (usize, usize),
+    over: Option<u32>,
+) -> Result<Child, StartError> {
+    let options = Options {
+        capture: true,
+        quiet: false,
+        place: Place { size: Some(size), over, ..Place::default() },
+        sitting: Sitting::now(),
+        picks_for: Some(picking),
+    };
+    start_file(path, arguments, folder, options)
+}
+
 /// Starts the program in the file at `path`. If the file is the trouble
 /// (it cannot be read, or what is in it is no program) and the kernel
 /// carries a copy of that program, the copy is started in its place.
-fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options) -> Result<Child, StartError> {
+fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options<'_>) -> Result<Child, StartError> {
     // Asked for while somebody was on his way out it is nobody's program, also when the next one
     // is there by the time it was read.
     if !options.sitting.goes_on() {
@@ -223,7 +247,7 @@ fn start_file(path: &str, arguments: &[u8], folder: &str, options: Options) -> R
 
 /// How a program is started.
 #[derive(Clone, Copy)]
-pub(super) struct Options {
+pub(super) struct Options<'a> {
     /// Keep what the program writes.
     pub(super) capture: bool,
     /// Do not write its start and its end to the log.
@@ -232,6 +256,8 @@ pub(super) struct Options {
     pub(super) place: Place,
     /// When it was asked for: it is a program of whoever was signed in then.
     pub(super) sitting: Sitting,
+    /// It is the panel in which the user chooses a file for a program, which this names.
+    pub(super) picks_for: Option<&'a Picking>,
 }
 
 /// The first of the arguments a program is started with, if it has any.
@@ -252,6 +278,15 @@ fn may_be_told(argument: &str) -> bool {
         .is_ok_and(|file| rights::with_files(&starter.process, |judge| judge.handed_on(&file, Need::Read)).is_ok())
 }
 
+/// Gives the program with the window `id`, which runs already, what it is told to open this time: the
+/// user has named that as he does for one that starts.
+fn give_again(id: u32, argument: &str) {
+    let running = PROCESSES.lock().iter().find(|process| process.windows.has(id.into())).cloned();
+    if let (Some(running), Some(starter)) = (running, current_thread()) {
+        rights::files::name_at_start(&running, &starter.process, duffos_fs::path::ROOT, argument.as_bytes());
+    }
+}
+
 /// Starts the program whose executable is in `file`, which is of no use for
 /// another start afterwards (see [`loader::load`]).
 pub(super) fn start_image(
@@ -259,7 +294,7 @@ pub(super) fn start_image(
     path: &str,
     arguments: &[u8],
     folder: &str,
-    options: Options,
+    options: Options<'_>,
 ) -> Result<Child, StartError> {
     if STOPPING.load(Ordering::Acquire) {
         return Err(StartError::ShuttingDown);
@@ -290,6 +325,7 @@ pub(super) fn start_image(
             if let (Err(WindowError::AlreadyOpen(id)), Some(argument)) = (&window, first_argument(arguments))
                 && may_be_told(argument)
             {
+                give_again(*id, argument);
                 apps::ask_again(*id, argument);
             }
             Some(window.map_err(StartError::Window)?)
@@ -303,6 +339,10 @@ pub(super) fn start_image(
         _ => {}
     }
     if let Ok(child) = &started {
+        // A program that starts another one hands it what is named behind it.
+        if let Some(starter) = current_thread() {
+            rights::files::name_at_start(&child.process, &starter.process, folder, arguments);
+        }
         // Whoever ends the programs of a user that signs out has looked for this one before it
         // was there, or finds it now.
         if !options.sitting.goes_on() {
@@ -324,7 +364,7 @@ fn start_loaded(
     id: u32,
     path: &str,
     folder: &str,
-    options: Options,
+    options: Options<'_>,
     window: Option<Arc<Window>>,
 ) -> Result<Child, StartError> {
     let system = loaded.system;
@@ -351,6 +391,7 @@ fn start_loaded(
         system,
         standing: loaded.standing,
         allowed_by: AtomicU32::new(0),
+        picks_for: options.picks_for.cloned(),
         quiet: options.quiet,
         backdrop: loaded.window.is_some_and(|window| window.desktop),
         threads: SpinLock::new("program-threads", Threads::new(Level::Normal)),

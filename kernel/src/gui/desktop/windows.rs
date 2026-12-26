@@ -90,7 +90,7 @@ impl Managed {
     /// The number of the window it belongs to if it is a tool, and its own if not. All
     /// that have the same stand together, and come and go together.
     pub(super) fn main(&self) -> u32 {
-        self.window.tool_of().unwrap_or(self.id())
+        self.window.group()
     }
 
     pub(super) fn title_bar(&self) -> Rect {
@@ -220,11 +220,16 @@ impl Desktop {
     /// Brings a window to the front and back on the screen if it was
     /// minimized, and with it whatever belongs to it: its tools stay in front of
     /// it. The background stays behind everything: it is given the
-    /// keyboard.
+    /// keyboard. As long as a panel of the system waits in front of a window for what the
+    /// user chooses for its program, it is the panel that is given the keyboard.
     pub(super) fn activate(&mut self, id: u32) {
-        let Some(index) = self.index_of(id) else {
+        let Some(mut index) = self.index_of(id) else {
             return;
         };
+        let main = self.windows[index].main();
+        if let Some(panel) = self.windows.iter().position(|other| other.main() == main && other.window.is_panel()) {
+            index = panel;
+        }
         if self.windows[index].backdrop {
             self.desk_focus = true;
             return;
@@ -371,12 +376,18 @@ impl Desktop {
         true
     }
 
-    /// Where a tool goes: on the window it belongs to, below the title of that one.
+    /// Where a tool goes: on the window it belongs to, below the title of that one. A panel goes in the
+    /// middle of it.
     fn on_main(&self, window: &Window) -> Option<(i32, i32)> {
         let main = &self.windows[self.index_of(window.tool_of()?)?];
         let (width, height) = window.size();
         let (width, height) = frame_size(width, height);
         let work = self.work();
+        if window.is_panel() {
+            let middle = |from: i32, room: i32, size: usize| from + (room - size as i32) / 2;
+            let (x, y) = (middle(main.frame.x, main.frame.w, width), middle(main.frame.y, main.frame.h, height));
+            return Some((x.min(work.right() - width as i32).max(work.x), y.min(work.bottom() - height as i32).max(work.y)));
+        }
         // Each further one lets the title of the one before show.
         let step = self.windows.iter().filter(|other| other.window.tool_of() == window.tool_of()).count() as i32 * CASCADE_STEP;
         let x = main.frame.right() - width as i32 - TITLE_HEIGHT - step;

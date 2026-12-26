@@ -49,6 +49,37 @@ pub struct WindowSpec {
 // SAFETY: as above.
 unsafe impl Plain for WindowSpec {}
 
+/// What the user is to choose for a program, for [`crate::call::PICK_FILE`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PickRequest {
+    /// The address of a path: the folder that is shown first. An empty text stands
+    /// for the home folder.
+    pub folder: u64,
+    /// The address of the name that is offered for a file.
+    pub name: u64,
+    /// The lengths of the two.
+    pub folder_len: u32,
+    pub name_len: u32,
+    /// The window of the program that the panel is to be in front of; zero is its
+    /// main window.
+    pub window: u32,
+    /// [`pick::SAVE`], [`pick::FOLDER`], or neither: a file that is there.
+    pub flags: u32,
+}
+
+// SAFETY: as above.
+unsafe impl Plain for PickRequest {}
+
+/// What the user is to choose, among the flags of a [`PickRequest`].
+pub mod pick {
+    /// The name for a file that the program is going to write. There may be one of
+    /// that name already.
+    pub const SAVE: u32 = 1;
+    /// A folder.
+    pub const FOLDER: u32 = 2;
+}
+
 /// How the user wants things to look, as [`crate::call::APPEARANCE`] writes
 /// it. More may follow behind these fields one day: a program is given as much
 /// of it as it has room for.

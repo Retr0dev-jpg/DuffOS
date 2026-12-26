@@ -127,7 +127,7 @@ pub struct Named(String);
 impl Named {
     /// The one that `text` is, seen from `folder`: a path that does not begin at the root is read from
     /// there. Both are as programs know them.
-    pub(super) fn from(folder: &str, text: &str) -> Result<Self, Error> {
+    pub fn from(folder: &str, text: &str) -> Result<Self, Error> {
         if text.is_empty() {
             return Err(Error::InvalidName);
         }

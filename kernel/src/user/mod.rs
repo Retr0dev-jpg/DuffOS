@@ -61,6 +61,7 @@ mod level;
 mod library;
 pub mod loader;
 mod net;
+mod picking;
 mod process;
 mod rescue;
 mod selftest;

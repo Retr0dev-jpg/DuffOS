@@ -26,6 +26,7 @@ use super::icons::Icon;
 use super::menu::MenuItem;
 use super::theme;
 use crate::arch::cpu;
+use crate::clipboard;
 use crate::drivers::framebuffer::Color;
 use crate::klog::test_line;
 use crate::settings;
@@ -302,7 +303,8 @@ pub struct Window {
     inbox: SpinLock<Inbox>,
     /// What it shares with the other windows of its program.
     common: Arc<Common>,
-    /// The number of the main window of its program, if it is a tool of that one.
+    /// The number of the main window of its program, if it is a tool of that one. For a panel of
+    /// the system in which the user answers another program, that of a window of the other program.
     tool_of: Option<u32>,
     /// The program has closed it. (The main window goes with its program.)
     closed: AtomicBool,
@@ -315,6 +317,9 @@ pub struct Window {
     /// What the program says letting go would do with what is carried over
     /// the window: the place of an [`Effect`] in [`EFFECTS`].
     drop_answer: AtomicU8,
+    /// What was on the clipboard when the user last pasted into the window, as the clipboard
+    /// counts that, or zero.
+    pasted: AtomicU64,
     /// What the program was to open when it was started again while this
     /// window was there, until the program has asked for it.
     asked: Mutex<Option<String>>,
@@ -332,15 +337,19 @@ impl Window {
     /// Creates a window whose client area is `width` by `height` pixels,
     /// filled with `background`. Returns `None` if there is not enough memory
     /// for the pixels. Its title is the name of the program until the program
-    /// gives it another.
+    /// gives it another. If it is a panel of a window of another program, `panel_of`
+    /// is the number of that.
     pub fn new(
         program: &str,
         icon: Icon,
         size: (usize, usize),
         min_size: (usize, usize),
         background: Color,
+        panel_of: Option<u32>,
     ) -> Option<Arc<Self>> {
-        Self::make(next_id, program, icon, size, min_size, background).map(Arc::new)
+        let mut window = Self::make(next_id, program, icon, size, min_size, background)?;
+        window.tool_of = panel_of;
+        Some(Arc::new(window))
     }
 
     /// Creates another window for the program that has this one, in the same way.
@@ -409,6 +418,7 @@ impl Window {
             close: AtomicU8::new(CLOSE_IDLE),
             cursor: AtomicU8::new(0),
             drop_answer: AtomicU8::new(0),
+            pasted: AtomicU64::new(0),
             asked: Mutex::new("window-asked", None),
             look: AtomicU32::new(settings::appearance().changes),
             colours: AtomicU8::new(COLOURS_UNKNOWN),
@@ -425,6 +435,17 @@ impl Window {
     /// The number of the window it is a tool of, if it is one.
     pub(super) fn tool_of(&self) -> Option<u32> {
         self.tool_of
+    }
+
+    /// The number that it has in common with all windows that come and go with it: that of the window
+    /// it is a tool of, or its own.
+    pub fn group(&self) -> u32 {
+        self.tool_of.unwrap_or(self.id)
+    }
+
+    /// Whether it is a panel in front of a window of another program.
+    pub(super) fn is_panel(&self) -> bool {
+        self.is_main() && self.tool_of.is_some()
     }
 
     /// Whether it is the main window of its program.
@@ -595,6 +616,18 @@ impl Window {
     /// the program says otherwise, the window takes nothing.
     pub(super) fn forget_drop_answer(&self) {
         self.drop_answer.store(0, Ordering::Release);
+    }
+
+    /// The user has pressed a key that pastes, or has chosen something in a menu of the window: then
+    /// the program may have files that are on the clipboard now. What the items of its menus mean only the
+    /// program knows.
+    pub(super) fn may_paste(&self) {
+        self.pasted.store(clipboard::read(|_, change| change), Ordering::Release);
+    }
+
+    /// Whether the user has pasted what the clipboard holds since its change with this number.
+    pub fn has_pasted(&self, change: u64) -> bool {
+        self.pasted.load(Ordering::Acquire) == change
     }
 
     /// Gives the desktop access to the pixels.

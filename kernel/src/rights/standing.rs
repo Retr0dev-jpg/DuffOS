@@ -6,7 +6,8 @@
 //! what holds the program ([`Given`]): what it asks for in its note, and what of that the
 //! user has allowed. All programs that run and are the same one ([`Identity`]) have one of
 //! these together, so an answer to one of them is an answer to all, and at most one of them
-//! asks at a time.
+//! asks at a time. What the user points at for one of them, a file, is that one's alone
+//! ([`super::files`]).
 //!
 //! # What holds a program
 //!
@@ -53,6 +54,7 @@ use duffos_pack::sign::read_key;
 use duffos_pack::{Sha256, install, is_id, keys};
 use duffos_registry::{Value, programs};
 
+use super::files::FileGiven;
 use crate::gui::desktop::guard;
 use crate::gui::icons::Icon;
 use crate::installer::Kernel;
@@ -219,12 +221,28 @@ pub struct Starting<'a> {
     pub icon: &'a str,
 }
 
-/// What stands behind a program that runs.
-pub struct Standing {
-    /// What holds it. `None` for a program of the system that nothing holds.
+/// What holds a program that runs.
+pub struct Holders {
+    /// What it was given itself. `None` for a program of the system that nothing holds.
     own: Option<Arc<Given>>,
     /// What holds those that have started it, each program once.
     starters: Vec<Arc<Given>>,
+}
+
+impl Holders {
+    /// What the program may do at this moment.
+    pub(super) fn rights(&self) -> Rights {
+        let own = self.own.as_ref().map_or(Rights::of_system(None), |given| given.rights());
+        self.starters.iter().fold(own, |rights, starter| rights.under(starter.rights()))
+    }
+}
+
+/// What stands behind a program that runs.
+pub struct Standing {
+    /// What holds it. A file that it hands on by one of its permissions keeps this as well.
+    holders: Arc<Holders>,
+    /// The files that it was given since it runs.
+    files: Mutex<Vec<FileGiven>>,
     /// The id in its note is its own: no other program has it.
     has_own_id: bool,
     /// The folder it was installed in, if it was.
@@ -253,7 +271,7 @@ impl Standing {
             (Some(own), Some(installed))
         };
         let mut starters: Vec<Arc<Given>> = Vec::new();
-        for given in starter.into_iter().flat_map(|starter| starter.starters.iter().chain(&starter.own)) {
+        for given in starter.into_iter().flat_map(|starter| starter.holders.starters.iter().chain(&starter.holders.own)) {
             // What holds it anyway need not hold it twice.
             if !starters.iter().chain(&own).any(|other| Arc::ptr_eq(other, given)) {
                 starters.push(given.clone());
@@ -266,8 +284,8 @@ impl Standing {
         Ok(Arc::new(Self {
             has_own_id: installed.as_ref().is_some_and(|installed| here.is_some() || is_free(program.id, installed)),
             folder: here.map(|here| here.folder.clone()),
-            own,
-            starters,
+            holders: Arc::new(Holders { own, starters }),
+            files: Mutex::new("permissions-files", Vec::new()),
             icon: Icon::from_description(program.icon).unwrap_or(Icon::Program),
             asked: starter.map_or_else(Arc::default, |starter| starter.asked.clone()),
             told: Mutex::new("permissions-told", Vec::new()),
@@ -276,7 +294,7 @@ impl Standing {
 
     /// Whether nothing holds the program: it is one of the system that does what the user wants.
     pub fn is_free(&self) -> bool {
-        self.own.is_none() && self.starters.is_empty()
+        self.holders.own.is_none() && self.holders.starters.is_empty()
     }
 
     /// Whether the id in its note names something that is the program's own.
@@ -286,13 +304,37 @@ impl Standing {
 
     /// What the program may do at this moment.
     pub fn rights(&self) -> Rights {
-        let own = self.own.as_ref().map_or(Rights::of_system(None), |given| given.rights());
-        self.starters.iter().fold(own, |rights, starter| rights.under(starter.rights()))
+        self.holders.rights()
     }
 
-    /// The files the program has without asking.
+    /// What holds it, for a file that it hands on by one of its permissions.
+    pub(super) fn holders(&self) -> &Arc<Holders> {
+        &self.holders
+    }
+
+    /// The files the program has without a permission: those that are its own, and those it was given.
     pub fn grants(&self, process: &Process, view: &View) -> Vec<grants::Grant> {
-        if self.own.is_none() {
+        if self.is_free() {
+            return Vec::new();
+        }
+        let mut grants = self.own_files(process, view);
+        grants.extend(self.files_given().iter().filter_map(|file| file.grant(view)));
+        grants
+    }
+
+    /// The files that it was given since it runs.
+    pub(super) fn files_given(&self) -> Vec<FileGiven> {
+        self.files.lock().clone()
+    }
+
+    /// Gives it more files. Returns those that are new to it.
+    pub(super) fn give(&self, files: Vec<FileGiven>) -> Vec<FileGiven> {
+        super::files::enter(&mut self.files.lock(), files)
+    }
+
+    /// The files that are the program's own.
+    pub(super) fn own_files(&self, process: &Process, view: &View) -> Vec<grants::Grant> {
+        if self.holders.own.is_none() {
             // One of the system: its files are where everybody may read.
             return Vec::new();
         }
@@ -307,7 +349,7 @@ impl Standing {
     ///
     /// Not for the desktop's own task, which shows the question.
     pub fn ask(&self, process: &Process, asks: Asks) -> Result<(), &'static str> {
-        let Some(given) = &self.own else {
+        let Some(given) = &self.holders.own else {
             return Err(NOBODY_THERE);
         };
         let Who::Other { identity, .. } = &given.who else {

@@ -34,6 +34,13 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
     result.into()
 }
 
+/// Why a program does not start is more than a code can say: the whole
+/// sentence is kept for the program to ask for.
+fn refused(process: &Process, error: &user::StartError) -> Error {
+    process.set_detail(format_args!("{}", shown(error)));
+    error.to_abi()
+}
+
 fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_len: u64, flags: u64) -> Result<u64, Error> {
     use duffos_abi::{SPAWN_CAPTURE, SPAWN_DETACHED};
     // A program that is let go of has nobody to read what it writes.
@@ -46,12 +53,6 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
     let arguments = bytes_in(process, arguments, arguments_len, loader::MAX_ARGUMENT_BYTES)?;
     // Under whatever name it was asked for, it is the program it is.
     let path = rights::with_files(process, |judge| judge.start(&path, &arguments))?;
-    // Why a program does not start is more than a code can say: the whole
-    // sentence is kept for the program to ask for.
-    let refused = |error: user::StartError| {
-        process.set_detail(format_args!("{}", shown(&error)));
-        error.to_abi()
-    };
     let _turn = process.turn_at_long_data()?;
     if flags & SPAWN_DETACHED != 0 {
         return match user::start(&path, &arguments, false, &process.folder()) {
@@ -60,9 +61,17 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
             // A program with one window at most, which is open: it was
             // brought to the front, and that is what was wanted.
             Err(user::StartError::Window(WindowError::AlreadyOpen(_))) => Ok(0),
-            Err(error) => Err(refused(error)),
+            Err(error) => Err(refused(process, &error)),
         };
     }
+    // The new program starts in the folder this one is in.
+    let capture = flags & SPAWN_CAPTURE != 0;
+    hold(process, || user::start(&path, &arguments, capture, &process.folder()))
+}
+
+/// Starts a program that `process` holds from then on, until it has waited for its end. Answers the number of
+/// it. If it does not start, the whole sentence that says why is kept for `process` to ask for.
+pub(in crate::user) fn hold(process: &Process, start: impl FnOnce() -> Result<Child, user::StartError>) -> Result<u64, Error> {
     {
         // The place is taken before the program is started, which takes a while: other
         // threads may start some meanwhile.
@@ -74,8 +83,7 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
         children.held.try_reserve(more).map_err(|_| Error::NoMemory)?;
         children.starting = more;
     }
-    // The new program starts in the folder this one is in.
-    let started = user::start(&path, &arguments, flags & duffos_abi::SPAWN_CAPTURE != 0, &process.folder());
+    let started = start();
     let mut children = process.children.lock();
     children.starting -= 1;
     match started {
@@ -86,7 +94,7 @@ fn spawn(process: &Process, path: u64, path_len: u64, arguments: u64, arguments_
         }
         Err(error) => {
             drop(children);
-            Err(refused(error))
+            Err(refused(process, &error))
         }
     }
 }

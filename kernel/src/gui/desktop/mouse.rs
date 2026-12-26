@@ -869,6 +869,7 @@ impl Desktop {
                 Step::Drop { window, own } => {
                     mirror!("dropped on {}{}", self.name_of(window), if own { ", where it came from" } else { "" });
                     self.activate(window);
+                    carry::let_go();
                     self.send_carried(window, own, true);
                 }
                 Step::End { window, taken } => self.send_to(window, WindowEvent::DragEnd { taken }),

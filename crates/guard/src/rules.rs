@@ -165,7 +165,7 @@ pub fn zone(view: &View, path: &str) -> Zone {
 }
 
 /// Whether `path` is the folder of everything, or of all other volumes.
-pub(crate) fn holds_volumes(path: &str) -> bool {
+pub fn holds_volumes(path: &str) -> bool {
     [path::ROOT, VOLUMES].iter().any(|folder| below(path, folder) == Some(""))
 }
 

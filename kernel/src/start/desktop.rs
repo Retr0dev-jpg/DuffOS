@@ -223,11 +223,12 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
         size: None,
         at: Some(explorer_at),
         room: Some(room),
+        over: None,
     };
     let prompt_place = Place {
         size: Some(prompt_size),
         at: Some(prompt_at),
-        room: None,
+        ..Place::default()
     };
     // A program that cannot be started has said so in the log.
     let at_start = AtStart::choose(question.is_none());

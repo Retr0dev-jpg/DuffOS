@@ -540,6 +540,9 @@ pub struct Place {
     /// The most the client area may be, where the size is the program's
     /// own wish: a wish for more is cut down to this.
     pub room: Option<(usize, usize)>,
+    /// The number of a window of another program that this one is a panel of: it stays in front of
+    /// it.
+    pub over: Option<u32>,
 }
 
 impl Place {
@@ -696,7 +699,7 @@ pub fn open_window(
     programs.try_reserve(1).map_err(|_| WindowError::NoMemory)?;
     let size = place.size_for(size, min_size);
     let window =
-        Window::new(&program.title, program.icon, size, min_size, theme::SURFACE).ok_or(WindowError::NoMemory)?;
+        Window::new(&program.title, program.icon, size, min_size, theme::SURFACE, place.over).ok_or(WindowError::NoMemory)?;
     programs.push(Program {
         identity: Arc::new(program),
         runner: Runner::Starting,

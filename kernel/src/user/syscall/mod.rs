@@ -68,7 +68,9 @@ use duffos_abi::contract::LAST_CALL;
 use duffos_abi::{Error, call};
 
 pub use files::failed;
+pub(super) use basic::pipe_write;
 pub(super) use files::file_error;
+pub(super) use programs::hold;
 
 use super::ending::{Leaves, finish};
 use super::{Ended, Thread, current_thread};

@@ -6,6 +6,7 @@
 use alloc::string::String;
 
 use crate::klog::{MAX_LINE, test_line};
+use crate::rights::files::HandedOn;
 use crate::room::NoMemory;
 use crate::sync::Mutex;
 
@@ -18,10 +19,24 @@ pub enum Content {
     Text(String),
     /// Files and folders, as absolute paths with a zero behind each, and whether pasting
     /// moves them (they were cut) or copies them.
-    Files { paths: String, cut: bool },
+    /// `by` is who has put them there.
+    Files { paths: String, cut: bool, by: HandedOn },
 }
 
-static CONTENT: Mutex<Content> = Mutex::new("clipboard", Content::Empty);
+struct Clipboard {
+    content: Content,
+    /// Counts what was put here since the start.
+    changes: u64,
+}
+
+static CLIPBOARD: Mutex<Clipboard> = Mutex::new("clipboard", Clipboard { content: Content::Empty, changes: 0 });
+
+/// Puts something else on the clipboard. Returns what was there.
+fn put(content: Content) -> Content {
+    let mut clipboard = CLIPBOARD.lock();
+    clipboard.changes += 1;
+    core::mem::replace(&mut clipboard.content, content)
+}
 
 /// Puts text on the clipboard. Returns `false`, and leaves the clipboard as
 /// it is, if the text is longer than [`MAX_TEXT_BYTES`].
@@ -30,12 +45,12 @@ pub fn set_text(text: String) -> bool {
         return false;
     }
     test_line!("clipboard", "text {:?}", text.chars().take(120).collect::<String>());
-    *CONTENT.lock() = Content::Text(text);
+    put(Content::Text(text));
     true
 }
 
 /// Puts files and folders on the clipboard: their paths, with a zero between them.
-pub fn set_files(mut paths: String, cut: bool) -> Result<(), NoMemory> {
+pub fn set_files(mut paths: String, cut: bool, by: HandedOn) -> Result<(), NoMemory> {
     if !paths.is_empty() && !paths.ends_with('\0') {
         paths.try_reserve(1)?;
         paths.push('\0');
@@ -49,16 +64,17 @@ pub fn set_files(mut paths: String, cut: bool) -> Result<(), NoMemory> {
         if cut { "cut" } else { "copied" },
         paths.trim_end_matches('\0').chars().take(MAX_LINE).map(|ch| if ch == '\0' { ' ' } else { ch }).collect::<String>()
     );
-    *CONTENT.lock() = Content::Files { paths, cut };
+    put(Content::Files { paths, cut, by });
     Ok(())
 }
 
-/// Lets `look` see what the clipboard holds.
-pub fn read<R>(look: impl FnOnce(&Content) -> R) -> R {
-    look(&CONTENT.lock())
+/// Lets `look` see what the clipboard holds, and which of all the things that were put on it that is.
+pub fn read<R>(look: impl FnOnce(&Content, u64) -> R) -> R {
+    let clipboard = CLIPBOARD.lock();
+    look(&clipboard.content, clipboard.changes)
 }
 
 /// Empties the clipboard and returns what it held.
 pub fn take() -> Content {
-    core::mem::replace(&mut *CONTENT.lock(), Content::Empty)
+    put(Content::Empty)
 }

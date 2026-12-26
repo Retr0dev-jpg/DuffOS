@@ -28,10 +28,13 @@
 //! ([`Named`]) into the one on the disk, if the program may use that. After a question everything is
 //! done once more from the beginning, because by then the files may lie elsewhere.
 //!
+//! What the user has pointed at for the program needs no permission ([`files`]).
+//!
 //! What the program may do is one question, and what the user may whom it works for is another: the
 //! volume answers that one, if it keeps rights, for each file by itself. So whatever is done with a file for a
 //! program is done with the [`Judge::files`] of whoever is signed in, and both have to say yes.
 
+pub mod files;
 pub mod standing;
 
 use alloc::format;
@@ -76,6 +79,13 @@ impl<'a> Judge<'a> {
         let standing = process.standing();
         let (rights, grants) = (standing.rights(), standing.grants(process, view));
         Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+    }
+
+    /// One who knows what the user may do himself, with the programs of the system, where he gives
+    /// `process` something.
+    fn of_the_user(process: &'a Process, view: &'a View) -> Self {
+        let rights = Rights::of_system(None);
+        Self { process, view, rights, grants: Vec::new(), asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
     }
 
     fn asker(&self) -> Asker<'_> {
