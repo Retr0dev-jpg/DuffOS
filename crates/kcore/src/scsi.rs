@@ -328,6 +328,10 @@ pub struct Sense {
     pub qualifier: u8,
 }
 
+/// Additional sense codes: there may be another medium than before, and there is none.
+const MEDIUM_CHANGED: u8 = 0x28;
+const NO_MEDIUM: u8 = 0x3A;
+
 /// Sense keys.
 pub mod sense_key {
     pub const NO_SENSE: u8 = 0x0;
@@ -337,15 +341,22 @@ pub mod sense_key {
 }
 
 impl Sense {
-    /// Whether the device says that something about it changed (it was
-    /// reset, its medium was put in) and the command is to be sent again.
+    /// Whether the device says that something about it has happened since the last command,
+    /// which it has not carried out for that reason alone: it was reset, for one.
     pub fn is_unit_attention(&self) -> bool {
         self.key == sense_key::UNIT_ATTENTION
     }
 
-    /// Whether the device has no medium, like a card reader without a card.
+    /// Whether what has happened is that there may be another medium in it now. The command
+    /// was meant for the one before.
+    pub fn is_medium_changed(&self) -> bool {
+        self.is_unit_attention() && self.code == MEDIUM_CHANGED
+    }
+
+    /// Whether the device has no medium, like a card reader without a card. Some say that
+    /// this has happened, and others that it is so.
     pub fn is_no_medium(&self) -> bool {
-        self.key == sense_key::NOT_READY && self.code == 0x3A
+        matches!(self.key, sense_key::NOT_READY | sense_key::UNIT_ATTENTION) && self.code == NO_MEDIUM
     }
 
     /// What the sense key means.

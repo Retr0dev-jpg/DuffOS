@@ -20,6 +20,11 @@
 //!
 //! # When a disk is pulled out
 //!
+//! Or when its medium is, or was changed, or if another disk is in its place for whatever other
+//! reason: whoever finds that out calls [`disk_lost`]. What is there now is a new disk, and
+//! [`disk_came`] is for that one. The two know nothing of each other, even if both are the same
+//! card: somebody may have written to it elsewhere meanwhile.
+//!
 //! Its volumes are gone at that moment ([`disk_went`]): nobody finds them any more, and what
 //! is under way on them ends with an error. They are closed by the task `disks`, which also
 //! says whether everything was written. For a while a path to such a volume still says that
@@ -396,11 +401,22 @@ fn tell_that_nothing_can_be_opened(disk: &DiskRef, volumes: &[Arc<Volume>]) {
     });
 }
 
-/// A disk was pulled out, and was said to be gone ([`DiskRef::mark_gone`]). Its volumes are
+/// A disk is not there any more, or not the one that it was: every request to it fails from
+/// now on, and its volumes are gone when this comes back. `how` says in the log what has become of
+/// it. Whoever has the driver of the disk calls this, and must not wait for anybody: nor does this.
+pub fn disk_lost(disk: &DiskRef, how: &str) {
+    // Nothing is lost with one that was stopped before it was pulled out.
+    if disk.mark_gone() {
+        log_warn!("Disk {} — {how}; what was not written to it yet is lost", disk.number());
+    }
+    disk_went(disk);
+}
+
+/// A disk was said to be gone ([`DiskRef::mark_gone`]). Its volumes are
 /// not there any more when this comes back. For the task that looks after the USB ports,
 /// which must not wait: whoever is in the middle of something on such a volume is only told
 /// after this that it fails. So somebody else closes them.
-pub fn disk_went(disk: &DiskRef) {
+fn disk_went(disk: &DiskRef) {
     let (volumes, is_any_open) = {
         let mut table = TABLE.lock();
         table.forget(disk);
