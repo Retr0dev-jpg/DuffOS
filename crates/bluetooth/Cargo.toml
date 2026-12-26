@@ -13,3 +13,6 @@ played = []
 [dependencies]
 # What a keyboard or a mouse says about its reports, and how they are read.
 duffos-hid = { path = "../hid" }
+# Overwrites keys, and what is typed, when they are not needed any more: the compiler leaves
+# out plain writes to memory that nobody reads again. Pinned to one version.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

@@ -5,6 +5,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_hid::Role;
+use zeroize::Zeroizing;
 
 use crate::acl::{self, Frames};
 use crate::address::Address;
@@ -605,7 +606,7 @@ impl Host {
     }
 
     /// Takes a packet of data.
-    pub(super) fn on_packet(&mut self, packet: Vec<u8>) {
+    pub(super) fn on_packet(&mut self, packet: Zeroizing<Vec<u8>>) {
         let Some(read) = acl::read(&packet) else { return };
         let Some(index) = self.link_with(read.handle) else {
             // Perhaps it belongs to a connection that comes about right now.
@@ -631,7 +632,7 @@ impl Host {
 
     /// Takes what came for a connection before it was announced.
     fn on_early_packets(&mut self, handle: u16) {
-        let is_for_it = |packet: &Vec<u8>| acl::read(packet).is_some_and(|read| read.handle == handle);
+        let is_for_it = |packet: &Zeroizing<Vec<u8>>| acl::read(packet).is_some_and(|read| read.handle == handle);
         let (early, others) = core::mem::take(&mut self.early).into_iter().partition(is_for_it);
         self.early = others;
         Vec::into_iter(early).for_each(|packet| self.on_packet(packet));
@@ -678,6 +679,7 @@ impl Host {
                 }
             }
             (Stage::Working, Happened::Data(Service::Interrupt, content)) => {
+                let content = Zeroizing::new(content);
                 if let Some(report) = hidp::read_report(&content) {
                     let bytes = report.to_vec();
                     self.news.push_back(News::Report { address, bytes });

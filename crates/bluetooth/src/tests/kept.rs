@@ -2,12 +2,12 @@
 
 use duffos_hid::{KeyChange, KeyReader, Motion, PointerReader, Role};
 
-use super::{KEYBOARD, KEYS, POINTER};
+use super::KEYBOARD;
 use crate::address::Address;
 use crate::bond::{Bond, KeyKind, LinkKey};
 use crate::class::{Class, Kind};
 use crate::hidp::{self, Protocol, Word};
-use crate::played::Dice;
+use crate::played::{Dice, KEYS, POINTER};
 use crate::played::far::record as write;
 use crate::sdp::{MAX_DESCRIPTOR_BYTES, Question, Record, Step};
 
@@ -208,7 +208,7 @@ fn bond() -> Bond {
         address: Address::from_bytes([1, 0, 0, 0x5D, 0x88, 0x34]),
         name: Some("Tastatur von Jürgen".into()),
         class: Class(KEYBOARD),
-        key: LinkKey(core::array::from_fn(|index| index as u8 * 17)),
+        key: LinkKey::copy_of(&core::array::from_fn(|index| index as u8 * 17)),
         kind: KeyKind::Confirmed,
         record: record(),
     }

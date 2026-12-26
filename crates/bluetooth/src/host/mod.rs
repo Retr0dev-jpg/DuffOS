@@ -12,6 +12,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_hid::Role;
+use zeroize::Zeroizing;
 
 use crate::address::Address;
 use crate::bond::Bond;
@@ -226,7 +227,7 @@ pub struct Host {
     buffers: Buffers,
     room: usize,
     /// Data for connections that are not there yet.
-    early: Vec<Vec<u8>>,
+    early: Vec<Zeroizing<Vec<u8>>>,
 }
 
 impl Host {

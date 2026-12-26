@@ -1744,6 +1744,12 @@ fn control_in_turn(id: DeviceId, setup: Setup, out: &[u8], input: &mut [u8], lim
                     host.slot(id)?.control_data.read(0, &mut input[..copied]);
                     Ok(())
                 })?;
+            } else if setup.length > 0 {
+                // It may have been the key of a Bluetooth device, which nobody is to find here.
+                with_host(id.host, |host| {
+                    host.slot(id)?.control_data.clear(0, setup.length as usize);
+                    Ok(())
+                })?;
             }
             Ok(bytes)
         }

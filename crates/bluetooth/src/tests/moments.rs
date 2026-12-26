@@ -580,7 +580,7 @@ fn a_device_that_is_known_twice() {
     world.order(Order::Know(bonds[1].clone()));
     world.wait_connected(&device);
     assert_eq!(world.host.bonds().count(), 1);
-    assert_eq!(Some(world.host.bonds().next().unwrap().key.0), world.adapter.devices[0].key, "the newer key counts");
+    assert_eq!(Some(*world.host.bonds().next().unwrap().key.bytes()), world.adapter.devices[0].key, "the newer key counts");
 }
 
 /// The device has shown its key on a connection that it has encrypted already.
@@ -1038,7 +1038,7 @@ fn off_means_off() {
 fn half_a_packet_from_before() {
     let bonds = bonds();
     let mut world = World::on(Make::modern(), vec![keyboard()]);
-    world.adapter.devices[0].key = Some(bonds[0].key.0);
+    world.adapter.devices[0].key = Some(*bonds[0].key.bytes());
     world.order(Order::Know(bonds[0].clone()));
     world.host.data(&[0x47, 0x20, 200, 0, 1], world.now);
     world.adapter.event_in(1, 0x10, &[7]);

@@ -54,7 +54,7 @@ fn a_keyboard_comes_back_by_itself() {
     world.wait_connected(&device);
     assert!(!world.has(|news| matches!(news, News::Paired(_) | News::Confirm { .. } | News::Type { .. })));
     assert!(world.report(&device, &AN_A));
-    assert_eq!(world.adapter.devices[0].key, Some(bond.key.0));
+    assert_eq!(world.adapter.devices[0].key, Some(*bond.key.bytes()));
 
     // It goes to sleep by closing a channel, and comes back.
     world.news.clear();
@@ -162,7 +162,7 @@ fn somebody_with_the_address_of_a_keyboard() {
         world.run(1000);
         assert_eq!(world.news.len(), 2);
         // The real one still gets in.
-        world.adapter.devices[0].key = Some(bond.key.0);
+        world.adapter.devices[0].key = Some(*bond.key.bytes());
         assert!(world.adapter.call_from(device.address));
         world.wait_connected(&device);
         // After it was there, the other one is worth a word again.
@@ -231,7 +231,7 @@ fn a_key_that_was_changed() {
     world.news.clear();
     world.adapter.event_in(1, 0x18, &changed);
     world.run(100);
-    let key = LinkKey([1; 16]);
+    let key = LinkKey::copy_of(&[1; 16]);
     assert_eq!(world.news, [News::Paired(Bond { key, ..bond })]);
 }
 
@@ -316,7 +316,7 @@ fn as_many_as_the_radio_has_room_for() {
             ..away().2
         };
         world.order(Order::Know(bond.clone()));
-        world.adapter.devices.iter_mut().for_each(|device| device.key = Some(bond.key.0));
+        world.adapter.devices.iter_mut().for_each(|device| device.key = Some(*bond.key.bytes()));
     }
     world.run(100);
     for (index, device) in devices.iter().enumerate() {
@@ -395,7 +395,7 @@ fn mice(count: u8) -> (World, Vec<Device>) {
     let mice: Vec<Device> = (0..count)
         .map(|index| {
             let mut mouse = mouse.clone();
-            (mouse.address[1], mouse.key, mouse.is_there) = (index, Some(bond.key.0), index == count - 1);
+            (mouse.address[1], mouse.key, mouse.is_there) = (index, Some(*bond.key.bytes()), index == count - 1);
             mouse
         })
         .collect();

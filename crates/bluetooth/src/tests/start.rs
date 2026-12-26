@@ -434,3 +434,10 @@ fn something_else_while_it_listens() {
     assert!(world.adapter.heard.ends_with(&[0x200C, 0x200C, 0x0405]));
     world.wait_for(5000, |news| matches!(news, News::NotPaired { .. } | News::Unproven(_)));
 }
+
+/// The makers whose adapters wait for a file are the ones that have a name here.
+#[test]
+fn makers_have_names() {
+    assert_eq!((crate::maker_name(2), crate::maker_name(93)), (Some("Intel"), Some("Realtek")));
+    assert_eq!(crate::maker_name(0xFFFF), None);
+}

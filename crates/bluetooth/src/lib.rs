@@ -51,7 +51,7 @@ mod tests;
 pub use address::Address;
 pub use bond::{Bond, KeyKind, LinkKey};
 pub use class::{Class, Kind};
-pub use hci::{Status, Version};
+pub use hci::{Status, Version, maker_name};
 pub use hidp::Protocol;
 pub use host::{Adapter, Host, MAX_KNOWN, MAX_NEIGHBOURS, Neighbour, News, Order, Out, Trouble, Why};
 pub use sdp::Record;

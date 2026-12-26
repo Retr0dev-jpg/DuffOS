@@ -138,6 +138,9 @@ pub struct Adapter {
     called: Option<usize>,
     lines: Vec<Line>,
     next_handle: u16,
+    /// The key that the next pairing makes, for whoever wants to look where it goes. Otherwise it
+    /// is one by chance.
+    pub key: Option<[u8; 16]>,
     dice: Dice,
 }
 
@@ -163,6 +166,7 @@ impl Adapter {
             called: None,
             lines: Vec::new(),
             next_handle: 0x47,
+            key: None,
             dice: Dice(99),
         }
     }
@@ -494,7 +498,7 @@ impl Adapter {
 
     /// Both ends make a key.
     fn pair(&mut self, line: usize, kind: u8) {
-        let key = core::array::from_fn(|_| self.dice.roll() as u8);
+        let key = self.key.unwrap_or_else(|| core::array::from_fn(|_| self.dice.roll() as u8));
         let device = &mut self.devices[self.lines[line].device];
         device.key = Some(key);
         let address = device.address;
@@ -511,6 +515,17 @@ impl Adapter {
             _ => return self.proven(line, 0x05),
         };
         self.pair(line, kind);
+    }
+
+    /// The digits that are to be typed on a device, as the user reads them at the
+    /// computer. `None` if it is not being paired.
+    pub fn digits_for(&self, address: [u8; 6]) -> Option<Vec<u8>> {
+        let line = self.lines.iter().find(|line| self.address_of_device(line.device) == address)?;
+        match (&line.code, line.number) {
+            (Some(code), _) => Some(code.clone()),
+            (None, 0) => None,
+            (None, number) => Some(format!("{number:06}").into_bytes()),
+        }
     }
 
     fn address_of_device(&self, device: usize) -> [u8; 6] {
@@ -653,10 +668,9 @@ impl Adapter {
         let mut sent = Vec::new();
         for line in &mut self.lines {
             let garbles = match self.devices[line.device].fault {
-                // Some do it often, some rarely, so that they get further.
-                Some(Fault::Garbles { seed }) => {
+                Some(Fault::Garbles { seed, one_in }) => {
                     let dice = Dice(seed.wrapping_add(self.now).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
-                    Some((dice, [12, 50, 200][seed as usize / 2 % 3]))
+                    Some((dice, one_in))
                 }
                 _ => None,
             };

@@ -8,6 +8,8 @@
 
 use alloc::vec::Vec;
 
+use zeroize::Zeroize;
+
 use crate::bytes::Reader;
 
 /// The most bytes in a frame that is taken, without its header. It is what both
@@ -95,7 +97,8 @@ impl Frames {
             return None;
         }
         let content = self.0.split_off(FRAME_HEADER_BYTES);
-        self.0.clear();
+        // It may be what somebody has typed.
+        self.0.zeroize();
         Some((channel, content))
     }
 }

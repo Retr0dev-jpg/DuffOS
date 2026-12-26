@@ -52,7 +52,11 @@ fn garbling_devices(tries: u64, first: u64) -> [u64; 2] {
     for seed in first..first + tries {
         let mut device = if seed % 2 == 0 { keyboard() } else { mouse() };
         device.way = Way::Plain;
-        device.fault = Some(Fault::Garbles { seed });
+        // Some do it often, some rarely, so that they get further.
+        device.fault = Some(Fault::Garbles {
+            seed,
+            one_in: [12, 50, 200][seed as usize / 2 % 3],
+        });
         let mut world = World::on(Make::modern(), vec![device.clone()]);
         world.pair(&device);
         world.run(3000);

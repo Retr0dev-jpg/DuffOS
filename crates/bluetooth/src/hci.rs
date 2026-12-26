@@ -15,6 +15,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
 
+use zeroize::Zeroizing;
+
 use crate::address::Address;
 use crate::bond::LinkKey;
 use crate::bytes::Reader;
@@ -107,6 +109,20 @@ impl fmt::Display for Version {
             None => write!(f, "version {}", self.0),
         }
     }
+}
+
+/// The names of the companies that make most of the adapters there are, by their numbers.
+pub fn maker_name(maker: u16) -> Option<&'static str> {
+    Some(match maker {
+        2 => "Intel",
+        10 => "Cambridge Silicon Radio",
+        13 => "Texas Instruments",
+        15 => "Broadcom",
+        29 => "Qualcomm",
+        70 => "MediaTek",
+        93 => "Realtek",
+        _ => return None,
+    })
 }
 
 /// What an adapter can do, a bit for each thing.
@@ -376,7 +392,7 @@ impl Command {
             Self::Disconnect { handle } => [&handle.to_le_bytes()[..], &[Status::ENDED.0]].concat(),
             Self::Prove { handle } | Self::ReadKeySize { handle } => handle.to_le_bytes().to_vec(),
             Self::Encrypt { handle } => [&handle.to_le_bytes()[..], &[1]].concat(),
-            Self::Key { address, key } => [&address.to_bytes()[..], &key.0].concat(),
+            Self::Key { address, key } => [&address.to_bytes()[..], key.bytes()].concat(),
             Self::Code { address, digits } => {
                 let mut code = [0; MAX_CODE_BYTES];
                 let length = digits.len().min(code.len());
@@ -410,12 +426,10 @@ impl Command {
 
     /// The command as the adapter gets it.
     pub(crate) fn packet(&self) -> Vec<u8> {
-        let parameters = self.parameters();
+        let parameters = Zeroizing::new(self.parameters());
         let [low, high] = self.opcode().to_le_bytes();
         // The longest parameters are the name with 248 bytes.
-        let mut packet = vec![low, high, parameters.len() as u8];
-        packet.extend(parameters);
-        packet
+        [&[low, high, parameters.len() as u8], parameters.as_slice()].concat()
     }
 }
 
@@ -677,7 +691,7 @@ impl<'a> Event<'a> {
             event::CODE_WANTED => Self::CodeWanted(Address::from_bytes(reader.array()?)),
             event::NEW_KEY => Self::NewKey {
                 address: Address::from_bytes(reader.array()?),
-                key: LinkKey(reader.array()?),
+                key: LinkKey::copy_of(reader.take(16)?.try_into().ok()?),
                 kind: reader.byte()?,
             },
             event::ABILITIES_WANTED => Self::AbilitiesWanted(Address::from_bytes(reader.array()?)),

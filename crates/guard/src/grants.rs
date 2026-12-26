@@ -83,7 +83,7 @@ impl Grant {
         match rules::zone(view, &self.path) {
             Zone::Home | Zone::Bin | Zone::Volumes | Zone::Elsewhere => true,
             Zone::Open => self.write,
-            Zone::Temporary | Zone::System | Zone::Sealed | Zone::Secret | Zone::OtherHomes => false,
+            Zone::Temporary | Zone::System | Zone::Sealed | Zone::Keys | Zone::Secret | Zone::OtherHomes => false,
         }
     }
 

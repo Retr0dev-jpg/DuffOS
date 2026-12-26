@@ -90,7 +90,7 @@ fn commands_about_a_device() {
     };
     let key = Command::Key {
         address,
-        key: LinkKey(core::array::from_fn(|index| index as u8)),
+        key: LinkKey::copy_of(&core::array::from_fn(|index| index as u8)),
     };
     let coded = [4, b'0', b'4', b'2', b'0', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     for (command, number, rest) in [
@@ -128,7 +128,7 @@ fn events_about_a_device() {
     let keyed = [&[7; 16][..], &[5]].concat();
     let new_key = Event::NewKey {
         address,
-        key: LinkKey([7; 16]),
+        key: LinkKey::copy_of(&[7; 16]),
         kind: 5,
     };
     let abilities = Event::Abilities {
@@ -175,10 +175,10 @@ fn nothing_is_kept_of_packets_that_were_taken_out() {
     let mut pieces = Pieces::new(Header::Event);
     for _ in 0..1000 {
         pieces.add(&[0x01, 1, 0, 0x01], 0);
-        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+        assert_eq!(*pieces.next().unwrap(), [0x01, 1, 0]);
         assert_eq!(pieces.next(), None);
         pieces.add(&[1, 0], 0);
-        assert_eq!(pieces.next().unwrap(), [0x01, 1, 0]);
+        assert_eq!(*pieces.next().unwrap(), [0x01, 1, 0]);
     }
     assert!(format!("{pieces:?}").len() < 200);
 }
@@ -194,7 +194,7 @@ fn how_much_room_there_is() {
 
 #[test]
 fn a_key_is_not_shown() {
-    assert_eq!(format!("{:?}", LinkKey([7; 16])), "LinkKey(..)");
+    assert_eq!(format!("{:?}", LinkKey::copy_of(&[7; 16])), "LinkKey(..)");
 }
 
 #[test]

@@ -13,6 +13,8 @@ duffos-abi = { path = "../crates/abi" }
 duffos-audio = { path = "../crates/audio" }
 # Runs the programs in the ACPI tables.
 duffos-aml = { path = "../crates/aml" }
+# What an adapter for Bluetooth is told, and what it and the devices behind it say.
+duffos-bluetooth = { path = "../crates/bluetooth" }
 duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.
@@ -41,6 +43,8 @@ duffos-net = { path = "../crates/net" }
 duffos-power = { path = "../crates/power" }
 # Random numbers: how they are made from what the kernel collects.
 duffos-random = { path = "../crates/random" }
+# Writes over what was typed on a keyboard, and over keys. The same version as in the crates.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }
 # The TCP/IP stack. Pinned to one version: the kernel reads frames with it,
 # and a change in it is a change to look at. No default features (they
 # bring `std`); the list is what DuffOS uses and nothing with floating point.

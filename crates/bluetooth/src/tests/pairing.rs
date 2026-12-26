@@ -35,7 +35,7 @@ fn a_mouse_that_has_nothing_to_pair_with() {
     let mut world = World::on(Make::modern(), vec![device.clone()]);
     let bond = world.pair_well(&device);
     assert_eq!((bond.address, bond.name.as_deref(), bond.kind), (address_of(&device), Some("Mouse"), KeyKind::Unconfirmed));
-    assert_eq!(Some(bond.key.0), world.adapter.devices[0].key);
+    assert_eq!(Some(*bond.key.bytes()), world.adapter.devices[0].key);
     assert!(!world.has(|news| matches!(news, News::Confirm { .. } | News::Type { .. })), "there is nothing to ask");
     let connected = News::Connected {
         address: bond.address,

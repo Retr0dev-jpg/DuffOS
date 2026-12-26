@@ -12,3 +12,6 @@ duffos-lang = { path = "../lang" }
 duffos-kcore = { path = "../kcore" }
 # Addresses and zones, for the settings of the network.
 duffos-net = { path = "../net" }
+# Overwrites what the branch `secret` had in it when it goes: the compiler leaves out plain
+# writes to memory that nobody reads again. Pinned to one version.
+zeroize = { version = "=1.9.2", default-features = false, features = ["alloc"] }

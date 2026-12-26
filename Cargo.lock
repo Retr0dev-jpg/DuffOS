@@ -420,6 +420,7 @@ name = "duffos-bluetooth"
 version = "0.6.0"
 dependencies = [
  "duffos-hid",
+ "zeroize",
 ]
 
 [[package]]
@@ -587,6 +588,7 @@ dependencies = [
  "duffos-abi",
  "duffos-aml",
  "duffos-audio",
+ "duffos-bluetooth",
  "duffos-boot",
  "duffos-bootui",
  "duffos-crypt",
@@ -606,6 +608,7 @@ dependencies = [
  "duffos-secrets",
  "smoltcp",
  "uefi",
+ "zeroize",
 ]
 
 [[package]]
@@ -707,6 +710,7 @@ dependencies = [
  "duffos-kcore",
  "duffos-lang",
  "duffos-net",
+ "zeroize",
 ]
 
 [[package]]
@@ -1903,6 +1907,7 @@ name = "xtask"
 version = "0.6.0"
 dependencies = [
  "duffos-audio",
+ "duffos-bluetooth",
  "duffos-boot",
  "duffos-catalogue",
  "duffos-desk",
