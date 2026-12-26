@@ -50,6 +50,8 @@ sleep 1500
 key ctrl-left
 wait-serial "player| playing /Home/Music/3-Evening.mp3, " 20
 wait-serial "player| file 3 of 5" 10
+# Long enough to be heard before the next one is chosen.
+sleep 500
 
 # A song that is long enough to go about in: chosen in the list, five seconds forward and
 # back, and with the mouse to another place, where it goes on.
