@@ -1337,7 +1337,7 @@ read* on one that is open; and *Being checked: 41%*, with a bar for the check.
 | take a stick out | the picture at the right edge of its card, or *Safely remove* in its menu; then wait for "STICK can be taken out now." | `eject STICK` |
 | see whether one is damaged | *Check...* in its menu. It says how far it is, and can be hidden meanwhile; nothing on the disk can be opened until it is done, and then what was found is said | `check STICK` |
 | repair one that has DuffFS | **Repair...**, which stands beside what the check has found | `check --repair STICK` |
-| know more about one | *Properties*, or Alt+Enter: the name, the format, where it is, how it stands, what it contains, its size and the room on it | `disks` |
+| know more about one | *Properties*, or Alt+Enter: the name, the format, where it is, how it stands, what it contains (unless there are files of other users on it), its size and the room on it | `disks` |
 | have nothing opened by itself | *Settings*, *System*, the switch *Open disks that are plugged in* | `reg set system/storage/open removable disks = no` |
 
 With the keyboard the arrow keys go from card to card, Enter opens one,
@@ -1369,8 +1369,9 @@ top of a disk as well.
 * A window that shows a stick goes back to the disks when the stick goes, and
   the line at its bottom says "The disk STICK was taken out." Notepad keeps the
   text, and saving says that the disk is not there and offers **Save as...**;
-  Pictures keeps the picture, and Archive its list. A shortcut to a file on the
-  stick says that the disk is not open, and works again when it is.
+  Pictures keeps the picture, and Archive its list. Player stops, and plays the
+  same list again when the stick is back. A shortcut to a file on the stick says
+  that the disk is not open, and works again when it is.
 * A volume with FAT32 that is damaged can be read and not written to: the check
   names what is wrong, and another system has to mend it. One with DuffFS keeps
   a journal and puts itself in order after a power cut. When it is repaired,

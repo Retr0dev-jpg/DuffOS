@@ -117,6 +117,13 @@ impl List {
         }
     }
 
+    /// Nothing is known any more of those that could not be played.
+    pub fn try_all_again(&mut self) {
+        for entry in &mut self.entries {
+            entry.is_bad = false;
+        }
+    }
+
     /// The one behind the one that is played, for whoever asks for it.
     pub fn next(&self) -> Option<usize> {
         let next = self.current.map_or(0, |at| at + 1);

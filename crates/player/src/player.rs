@@ -27,6 +27,10 @@ pub trait Files {
 
     /// Why the song that is read could not be read any further.
     fn why(&mut self, error: MediaError) -> Self::Why;
+
+    /// Whether that was the disk and not the song: it may be there again when the user asks
+    /// the next time, and all the others with it.
+    fn may_be_over(why: &Self::Why) -> bool;
 }
 
 /// Whether something is heard.
@@ -169,7 +173,9 @@ where
     }
 
     fn play_from(&mut self, at: usize, ms: u64) {
-        self.wrong = None;
+        if matches!(self.wrong.take(), Some(Wrong::File { why, .. }) if F::may_be_over(&why)) {
+            self.list.try_all_again();
+        }
         self.stop();
         self.songs.clear();
         self.list.go_to(at);

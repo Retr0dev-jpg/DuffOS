@@ -11,8 +11,11 @@ struct Disk {
     songs: BTreeMap<String, Song>,
     /// The next song that is asked for is called off.
     is_called_off: bool,
+    is_gone: bool,
     opened: Vec<String>,
 }
+
+const GONE: &str = "the disk is gone";
 
 impl Files for Disk {
     type Why = &'static str;
@@ -22,12 +25,19 @@ impl Files for Disk {
         if core::mem::take(&mut self.is_called_off) {
             return Err(None);
         }
+        if self.is_gone {
+            return Err(Some(GONE));
+        }
         let song = self.songs.get(path).ok_or(Some("there is no such song"))?;
         Ok(Box::new(song.clone()))
     }
 
     fn why(&mut self, _: MediaError) -> &'static str {
         "it breaks off"
+    }
+
+    fn may_be_over(why: &&'static str) -> bool {
+        *why == GONE
     }
 }
 
@@ -203,6 +213,30 @@ fn a_file_that_cannot_be_played() {
     player.play(1);
     pass(&mut player, &ear, 10);
     assert_eq!(seen(&mut player), ("y".into(), Now::Stopped, 0));
+}
+
+#[test]
+fn a_disk_that_goes_and_comes_back() {
+    let (mut player, ear) = player(disk(), &["a", "x", "b", "c"]);
+    player.play(0);
+    player.files.is_gone = true;
+    pass(&mut player, &ear, 210);
+    // The song is over, and none of the others is there.
+    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), file("c", GONE)));
+    assert_eq!([0, 1, 2, 3].map(|at| player.list().is_bad(at)), [false, true, true, true]);
+    // Whoever tries it too early is told, and has lost nothing.
+    player.toggle();
+    assert_eq!((seen(&mut player), player.shown().wrong), (("a".into(), Now::Stopped, 0), file("a", GONE)));
+    player.files.is_gone = false;
+    player.toggle();
+    pass(&mut player, &ear, 210);
+    // What could not be read for want of the disk follows again. The other one is missing still.
+    assert_eq!(seen(&mut player), ("b".into(), Now::Playing, 10));
+    assert_eq!([0, 1, 2, 3].map(|at| player.list().is_bad(at)), [false, true, false, false]);
+    // That one song is missing says nothing about the others: what is known of them stays.
+    player.play(1);
+    player.play(3);
+    assert!(player.list().is_bad(1));
 }
 
 #[test]

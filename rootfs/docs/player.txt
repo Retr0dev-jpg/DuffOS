@@ -49,6 +49,9 @@ over. A file that was cut off is played as far as it goes, and a damaged
 place in one is silent. Files that end with .m4a, .aac, .wma and .opus are
 kinds of sound that Player cannot play.
 
+If the disk is taken out that the files are on, the music stops and the list
+stays. Put it back and press Space.
+
 On a computer without a device for sound the time goes on, and Player says
 that nothing is heard. How loud everything is, and what it comes out of, is
 in the taskbar; see desktop.txt.
