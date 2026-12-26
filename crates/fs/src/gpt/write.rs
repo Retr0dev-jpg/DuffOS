@@ -98,7 +98,7 @@ impl From<BlockError> for RestoreError {
 /// gives a disk another kind of table, or makes one volume of all of it, may leave that
 /// copy where it is. The sectors of the primary one can belong to anything then, the
 /// program that starts the computer too.
-pub(crate) fn begins_with_something_else<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
+pub(super) fn begins_with_something_else<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
     let other_table = match mbr::read(device) {
         Ok(partitions) => {
             !partitions.is_empty() && partitions.iter().all(|partition| partition.kind != PartitionKind::PROTECTIVE)

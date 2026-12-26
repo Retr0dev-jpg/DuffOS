@@ -124,6 +124,23 @@ pub fn read<D: BlockDevice>(device: &mut D) -> Result<Vec<MbrPartition>, MbrErro
     Ok(partitions)
 }
 
+/// Whether the first sector of a disk stands in the way of a newer table behind it, one of
+/// GUIDs, although that is in order. A disk with such a table has an entry here that protects
+/// it from those who only know the older one. Where the sector is one for starting a computer
+/// or a volume and has none, somebody has divided the disk anew since, and the newer table is
+/// what he has left. Other systems see it the same way. A sector that cannot be read says
+/// nothing.
+pub fn contradicts_a_newer_one<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
+    let mut sector = [0u8; SECTOR_SIZE];
+    match device.read(0, &mut sector) {
+        Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error),
+        Err(_) => return Ok(false),
+        Ok(()) => {}
+    }
+    let protects = |entry: &[u8; ENTRY_SIZE]| entry[4] == PartitionKind::PROTECTIVE.0;
+    Ok(sector[510..] == [0x55, 0xAA] && !sector[ENTRIES..510].as_chunks().0.iter().any(protects))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,9 +217,29 @@ mod tests {
     }
 
     #[test]
+    fn a_newer_table_is_protected_or_was_left_behind() {
+        let contradicts = |sector: &[u8; SECTOR_SIZE]| {
+            let mut disk = MemoryDisk::new(DISK_SECTORS);
+            disk.write(0, sector).unwrap();
+            contradicts_a_newer_one(&mut disk).unwrap()
+        };
+        assert!(!contradicts(&table(&[(0, 0, 0xEE, 1, u32::MAX)])));
+        // Some disks have partitions of theirs in both, for a computer that only knows this one.
+        assert!(!contradicts(&table(&[(0, 0x80, 0x0C, 2048, 4096), (3, 0, 0xEE, 1, 2047)])));
+        assert!(contradicts(&table(&[(0, 0, 0x0C, 2048, 4096)])));
+        assert!(contradicts(&table(&[])), "nothing is on the disk any more");
+        // Nobody has written there since, but for the damage.
+        assert!(!contradicts(&[0; SECTOR_SIZE]));
+        assert!(!contradicts(&[0xFF; SECTOR_SIZE]));
+    }
+
+    #[test]
     fn disk_errors_are_passed_on() {
         let mut disk = MemoryDisk::new(DISK_SECTORS);
         disk.fail_with = Some(BlockError::Removed);
         assert_eq!(read(&mut disk), Err(MbrError::Disk(BlockError::Removed)));
+        assert_eq!(contradicts_a_newer_one(&mut disk), Err(BlockError::Removed));
+        disk.fail_with = Some(BlockError::DeviceError);
+        assert_eq!(contradicts_a_newer_one(&mut disk), Ok(false));
     }
 }

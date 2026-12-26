@@ -29,6 +29,9 @@ pub enum Layout {
     Gpt,
     /// In the table of older computers, as most sticks have it.
     Mbr,
+    /// In a GUID partition table, but another system has written one of the older kind into the
+    /// first sector since, with one partition for everything.
+    Redivided,
     /// There is no table: one volume is all of the disk.
     Whole,
 }
@@ -43,12 +46,13 @@ pub struct Volumes {
 
 impl Volumes {
     /// Reads what a script writes for them: `fat32:STICK`, `mbr/fat32:STICK+duff:DATA`,
-    /// `whole/fat32:`.
+    /// `whole/fat32:`, `redivided/fat32:BEFORE`.
     pub fn parse(word: &str) -> Option<Self> {
         let (layout, volumes) = match word.split_once('/') {
             Some(("gpt", rest)) => (Layout::Gpt, rest),
             Some(("mbr", rest)) => (Layout::Mbr, rest),
             Some(("whole", rest)) => (Layout::Whole, rest),
+            Some(("redivided", rest)) => (Layout::Redivided, rest),
             Some(_) => return None,
             None => (Layout::Gpt, word),
         };
@@ -59,7 +63,7 @@ impl Volumes {
         };
         let volumes: Vec<_> = volumes.split('+').map(volume).collect::<Option<_>>()?;
         let most = match layout {
-            Layout::Gpt | Layout::Mbr => 4,
+            Layout::Gpt | Layout::Mbr | Layout::Redivided => 4,
             Layout::Whole => 1,
         };
         (volumes.len() <= most).then_some(Self { layout, volumes })
@@ -116,7 +120,7 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
                 what.volumes.iter().zip(&places).map(|((volume, _), &first)| (kind(*volume), first, each)).collect();
             disk.write_changes(0, &mbr(&entries, sector_bytes))?;
         }
-        Layout::Gpt => {
+        Layout::Gpt | Layout::Redivided => {
             let mut table = Table::new(&disk, own_guid(DISK, index)).map_err(|e| e.to_string())?;
             for ((number, (kind, label)), &first_lba) in (1..).zip(&what.volumes).zip(&places) {
                 let mut unique_guid = own_guid(DISK, index);
@@ -129,6 +133,10 @@ pub fn make(file: &Path, index: usize, mib: u32, sector_bytes: u32, what: &Volum
             }
             table.write(&mut disk).map_err(|e| e.to_string())?;
         }
+    }
+    if what.layout == Layout::Redivided {
+        let all = disk.sector_count() - MIB_SECTORS;
+        disk.write_changes(0, &mbr(&[(OTHER, MIB_SECTORS, all)], sector_bytes))?;
     }
     for ((kind, label), first) in what.volumes.iter().zip(places) {
         disk.write_changes(first, &volume(*kind, each, sector_bytes, label)?)?;
@@ -216,6 +224,8 @@ mod tests {
     use duffos_fs::fat32::Fat32;
     use duffos_fs::parts::{self, Part};
     use duffos_fs::probe::Content;
+    use duffos_fs::words::TWO_TABLES;
+    use duffos_fs::{gpt, mbr};
     use duffos_fs::{FileSystem, FsError, Timestamp};
 
     use super::super::tests::Temporary;
@@ -265,6 +275,19 @@ mod tests {
             assert_eq!((parts[0].partition, parts[0].content, parts[0].label.as_str()), (0, content, "ALL"));
             assert_eq!(partition_named(&disk.0, "ALL").unwrap().first_lba, 0);
         }
+    }
+
+    /// What was there before is still where it was, for whoever believes the wrong table.
+    #[test]
+    fn a_disk_that_was_divided_anew_has_two_tables() {
+        let disk = Temporary::new("redivided");
+        make(&disk.0, 1, 48, 512, &Volumes::parse("redivided/fat32:BEFORE").unwrap()).unwrap();
+        let mut image = ImageFile::open(&disk.0).unwrap();
+        assert_eq!(parts::find(&mut image), Err(FsError::Unsupported(TWO_TABLES)));
+        let table = gpt::read(&mut image).unwrap();
+        assert!(!table.from_backup && table.is_left_over(&mut image).unwrap());
+        assert_eq!(table.partitions[0].name, "BEFORE");
+        assert_eq!(mbr::read(&mut image).unwrap().len(), 1);
     }
 
     #[test]

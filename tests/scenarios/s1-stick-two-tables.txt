@@ -1,0 +1,33 @@
+# A stick that another system has divided anew: a table of the older kind is in the first
+# sector, and the newer one from before is still behind it and in order. Whichever of the two
+# somebody believes, the volume of the other one may be in the way of what he writes. So
+# nothing is opened, the user is told why, and nothing on the stick changes. A disk like that
+# in the computer is not used either, although a volume on it is called like that of the system.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 48 redivided/fat32:BEFORE usb later
+option target-disk 48 redivided/fat32:DuffOS
+wait-serial "[ WARN ] Disk 1 is not used: its first sector is not that of its GUID partition table, so somebody has divided it anew" 60
+wait-serial "[  OK  ] The system was started from disk 0; its volume is used" 20
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "[ WARN ] Disk 2 — nobody can tell which volumes it has: unsupported volume (it has two partition tables that do not say the same)" 30
+wait-log "desktop| notice: QEMU QEMU HARDDISK cannot be opened: unsupported volume (it has two partition tables that do not say the same)." 10
+wait-idle
+shot s1-stick-two-tables
+line "ls /Volumes; disks"
+wait-serial "shell| ls: /Volumes: no such file or folder" 20
+wait-serial "    /\nshell? /> " 20
+usb-unplug target
+wait-serial "[ WARN ] Disk 2 — its USB device was removed; what was not written to it yet is lost" 10
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "Opened FAT32"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-same
+host-on target2
+host-same
