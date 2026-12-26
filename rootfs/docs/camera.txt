@@ -48,10 +48,12 @@ screen is locked: then the sign is in the upper right corner.
 
 A program that is not part of the system has to ask you before it gets a
 camera; see programs.txt, which also says how the answer is taken back.
-The camera is switched off at that moment. It is also switched off when
-the program ends, however that happens. The log ("dmesg") has a line for
-each time a camera is switched on or off, and by which program. It has
-nothing of the pictures.
+From that moment on it gets no picture any more, and the camera is
+switched off as soon as it asks for the next one. A program that does not
+ask any more keeps the camera, and the sign stays: end it in the Task
+Manager. When a program ends, however that happens, its camera is switched
+off. The log ("dmesg") has a line for each time a camera is switched on or
+off, and by which program. It has nothing of the pictures.
 
 Which cameras
 
