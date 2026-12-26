@@ -107,9 +107,11 @@ fn place_of(volume: &Volume) -> String {
     if let Some(progress) = volume.progress {
         return format!("{path} {}", tf!("(is being checked: {count} %)", count = progress / 10));
     }
-    match (volume.is_damaged, volume.is_read_only) {
-        (true, _) => format!("{path} {}", tr("(damaged)")),
-        (false, true) => format!("{path} {}", tr("(can only be read)")),
-        (false, false) => path.clone(),
-    }
+    let remark = match volume.is_read_only {
+        _ if volume.is_damaged => tr("(damaged)"),
+        true if volume.is_write_protected => tr("(write-protected)"),
+        true => tr("(can only be read)"),
+        false => return path.clone(),
+    };
+    format!("{path} {remark}")
 }

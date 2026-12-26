@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use duffos_boot::origin::{Candidate, Doubt, Origin, Root, SeenDisk, Why, choose_root};
 use duffos_boot::settings::StartSettings;
-use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
+use duffos_fs::block::{BlockDevice, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
 use duffos_fs::{FsError, VolumeKind, upkeep};
@@ -20,6 +20,7 @@ use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::fs::open;
 use crate::logfile::LogFile;
 use crate::util::Mib;
 use crate::{crash, fs, users};
@@ -406,7 +407,10 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     let (first, sectors) = (partition.first_lba, partition.sectors());
     let device = disk::open(number).and_then(|disk| {
         let in_use = disk.set_in_use(first, sectors)?;
-        Some((Partition::new(disk, first, sectors).ok()?, in_use))
+        if disk.is_write_protected() {
+            open::log_write_protection(open::ROOT);
+        }
+        Some((open::device(disk, first, sectors).ok()?, in_use))
     });
     let Some((device, in_use)) = device else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);

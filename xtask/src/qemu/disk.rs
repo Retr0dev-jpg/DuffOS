@@ -23,6 +23,8 @@ pub struct Disks {
     pub fault: Option<DiskFault>,
     /// Whether QEMU writes down what a disk is told to write.
     pub is_recorded: bool,
+    /// Whether the disk it starts from has its switch against writing on, as a stick can.
+    pub is_locked: bool,
     /// The further disk that this is about; without one it is the medium the system has its
     /// files on.
     pub special: Option<Special>,
@@ -38,6 +40,7 @@ impl Default for Disks {
             sector_bytes: USUAL_SECTOR_BYTES,
             fault: None,
             is_recorded: false,
+            is_locked: false,
             special: None,
             targets: Vec::new(),
         }
@@ -122,7 +125,7 @@ impl Bus {
         }
     }
 
-    fn is_usb(self) -> bool {
+    pub fn is_usb(self) -> bool {
         matches!(self, Bus::Usb | Bus::Usb2 | Bus::UsbPort(_))
     }
 
@@ -401,9 +404,13 @@ impl Disks {
         if let Some(file) = first {
             // What is written to the ISO image as a disk goes to a
             // temporary file.
-            let snapshot = if self.media == Media::IsoAsDisk { ",snapshot=on" } else { "" };
+            let how = match self.media {
+                _ if self.is_locked => ",readonly=on",
+                Media::IsoAsDisk => ",snapshot=on",
+                _ => "",
+            };
             add(
-                format!("id={FIRST_DRIVE},if=none{snapshot},{}", contents(file)),
+                format!("id={FIRST_DRIVE},if=none{how},{}", contents(file)),
                 devices(FIRST_DRIVE, usb::DISK, self.bus, 0, self.sector_bytes)?,
                 boot_order(),
             );
@@ -568,6 +575,8 @@ mod tests {
         for wrong in ["ide", "usb@", "usb@0", "sata@1", "usb2@1"] {
             assert_eq!(Bus::parse(wrong), None, "{wrong:?}");
         }
+        let locked = Disks { bus: Bus::Usb, is_locked: true, ..Disks::default() };
+        assert_eq!(arguments(&locked)[1], "id=disk0,if=none,readonly=on,format=raw,file=duffos.img");
         // Behind a hub.
         let disks = Disks { bus: Bus::parse("usb@1.3").unwrap(), ..Disks::default() };
         assert_eq!(arguments(&disks)[3], "usb-storage,id=usb-disk,drive=disk0,bus=xhci.0,port=1.3");

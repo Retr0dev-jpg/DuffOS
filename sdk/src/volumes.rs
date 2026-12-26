@@ -53,6 +53,8 @@ pub struct Volume {
     pub is_removable: bool,
     pub is_read_only: bool,
     pub is_damaged: bool,
+    /// Nothing can be written to its disk: there is a switch for that on the medium.
+    pub is_write_protected: bool,
     /// It wants its password.
     pub is_locked: bool,
     /// The computer starts from it, or another system keeps it for itself.
@@ -104,10 +106,11 @@ impl Volume {
             return Some(said!("Being checked: {percent}%", percent = Plain(progress / 10)));
         }
         if self.path.is_some() {
-            return match (self.is_damaged, self.is_read_only) {
-                (true, _) => Some(said!("Damaged: can only be read")),
-                (false, true) => Some(said!("Can only be read")),
-                (false, false) => None,
+            return match self.is_read_only {
+                _ if self.is_damaged => Some(said!("Damaged: can only be read")),
+                true if self.is_write_protected => Some(said!("Write-protected")),
+                true => Some(said!("Can only be read")),
+                false => None,
             };
         }
         Some(match self.content {
@@ -241,6 +244,7 @@ pub fn parse(mut bytes: &[u8]) -> Vec<Volume> {
             is_removable: has(abi::REMOVABLE),
             is_read_only: has(abi::READ_ONLY),
             is_damaged: has(abi::DAMAGED),
+            is_write_protected: has(abi::WRITE_PROTECTED),
             is_locked: has(abi::LOCKED),
             is_system: has(abi::SYSTEM),
             progress: has(abi::BUSY).then_some(record.progress),
@@ -407,6 +411,8 @@ mod tests {
             (abi::FAT32, abi::REMOVABLE, Some("Not opened")),
             (abi::DUFF, abi::OPEN | abi::READ_ONLY, Some("Can only be read")),
             (abi::DUFF, abi::OPEN | abi::READ_ONLY | abi::DAMAGED, Some("Damaged: can only be read")),
+            (abi::FAT32, abi::OPEN | abi::READ_ONLY | abi::WRITE_PROTECTED, Some("Write-protected")),
+            (abi::FAT32, abi::WRITE_PROTECTED, Some("Not opened")),
             (abi::DUFF, abi::OPEN | abi::DAMAGED | abi::BUSY, Some("Being checked: 25%")),
             (abi::ENCRYPTED_DUFF, 0, Some("Locked")),
             (abi::DUFF, abi::LOCKED, Some("Locked")),

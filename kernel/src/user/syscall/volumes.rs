@@ -116,6 +116,7 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         (info.progress.is_some(), abi::BUSY),
         (info.is_system, abi::SYSTEM),
         (is_encrypted, abi::ENCRYPTED),
+        (info.is_write_protected, abi::WRITE_PROTECTED),
     ];
     let path = info.path.as_deref().unwrap_or("");
     let header = VolumeRecord {
@@ -154,6 +155,7 @@ fn root() -> Result<Info, FsError> {
         name: info.label,
         path: Some("/".into()),
         is_removable: disk::open(number).is_some_and(|disk| disk.can_be_taken_out()),
+        is_write_protected: disk::open(number).is_some_and(|disk| disk.is_write_protected()),
         is_system: false,
         is_read_only: health.read_only.is_some(),
         // FAT32 has the mark also while it is changed.

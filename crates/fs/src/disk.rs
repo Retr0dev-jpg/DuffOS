@@ -19,6 +19,13 @@ pub trait Disk: BlockDevice + Send {
     /// disk that is busy.
     fn about(&self) -> About;
 
+    /// Whether nothing can be written to the medium, because its switch says so. This is asked
+    /// once as well. A disk that finds out later answers a write with
+    /// [`BlockError::WriteProtected`].
+    fn is_write_protected(&self) -> bool {
+        false
+    }
+
     /// Makes the disk safe to reset or to switch off: its write cache is
     /// committed and, with `power_off`, it is told that the power is about
     /// to go away. The disk is not used again afterwards.
@@ -66,6 +73,10 @@ pub trait Disk: BlockDevice + Send {
 impl<D: Disk> Disk for Whole<D> {
     fn about(&self) -> About {
         self.inner().about()
+    }
+
+    fn is_write_protected(&self) -> bool {
+        self.inner().is_write_protected()
     }
 
     fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
@@ -247,7 +258,7 @@ mod tests {
         assert_eq!(disk.1, 1);
         assert_eq!(disk.resume(false), Ok(()));
         assert_eq!(disk.resume(true), Err(BlockError::Unsupported));
-        assert!(!disk.emergency());
+        assert!(!disk.emergency() && !disk.is_write_protected());
         // Nobody may believe that it is safe if it is not.
         disk.0.fail_with = Some(BlockError::Timeout);
         assert_eq!(disk.suspend(), Err(BlockError::Timeout));
@@ -285,6 +296,10 @@ mod tests {
             About { model: "Able".into(), ..About::default() }
         }
 
+        fn is_write_protected(&self) -> bool {
+            true
+        }
+
         fn stop(&mut self, power_off: bool) -> Result<&'static str, BlockError> {
             self.1.push(if power_off { "stop, power off" } else { "stop" });
             Ok("stopped in its own way")
@@ -311,6 +326,7 @@ mod tests {
         let able = Able(MemoryDisk::new(64).with_sectors_of(4096), Vec::new());
         let mut disk: Box<dyn Disk> = Box::new(Whole::new(able).unwrap());
         assert_eq!(disk.about().model, "Able");
+        assert!(disk.is_write_protected());
         assert_eq!((disk.sector_count(), disk.native_sector_bytes()), (64, 4096));
         assert!(disk.emergency());
         assert_eq!(disk.suspend(), Ok(()));

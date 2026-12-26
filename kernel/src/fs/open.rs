@@ -11,10 +11,11 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 
-use duffos_fs::block::Partition;
+use duffos_fs::block::{BlockError, Partition};
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
+use duffos_fs::shelter::Sheltered;
 use duffos_fs::{FsError, path};
 use duffos_guard::view::is_of_a_user;
 
@@ -22,8 +23,15 @@ use super::AnyVolume;
 use crate::drivers::disk::DiskRef;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 
-/// Where a volume is: a part of a disk.
-pub type Device = Partition<DiskRef>;
+/// Where a volume is: a part of a disk. If that is write-protected, what opening the volume
+/// puts in order is so in memory alone.
+pub type Device = Sheltered<Partition<DiskRef>>;
+
+/// The part of a disk that begins at the sector `first`, for a volume.
+pub fn device(disk: DiskRef, first: u64, sectors: u64) -> Result<Device, BlockError> {
+    let is_write_protected = disk.is_write_protected();
+    Ok(Sheltered::new(Partition::new(disk, first, sectors)?, is_write_protected))
+}
 
 /// So many of the paths that a repair is about are in the log, of each kind.
 const MOST_PATHS: usize = 10;
@@ -32,6 +40,14 @@ const SHORTENED: &str = "was damaged and has lost its end";
 const LOST: &str = "has lost something that was in it";
 const RECOVERED: &str = "has lost its folder";
 const RENAMED: &str = "has another name now";
+
+/// Says in the log what is so on a disk that is write-protected, before anything on it is opened.
+pub fn log_write_protection(called: Called<'_>) {
+    log_info!(
+        "{} — its disk is write-protected: it can be read, and what has to be put in order on it is so in memory alone",
+        called.first
+    );
+}
 
 /// What the log calls a volume, at the beginning of a sentence and inside of one.
 #[derive(Clone, Copy)]

@@ -273,10 +273,11 @@ impl Device {
         let comma = if which.is_empty() { "" } else { "," };
         log_ok!("Detected USB disk on port {}{which}{comma} as {}", self.place, disk.description());
         log_info!(
-            "Disk {}: revision {}, {}",
+            "Disk {}: revision {}, {}{}",
             disk.number(),
             info.revision,
-            if info.removable { "removable medium" } else { "fixed medium" }
+            if info.removable { "removable medium" } else { "fixed medium" },
+            if info.is_write_protected { ", write-protected" } else { "" }
         );
         Ok(Some(disk))
     }

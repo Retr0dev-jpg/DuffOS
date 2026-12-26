@@ -29,7 +29,7 @@ use duffos_fs::duff::Duff;
 use duffos_fs::fat32::{Fat32, Repair, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, probe};
+use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, probe, words};
 use duffos_guard::view::{HOMES, KEPT, KEPT_REGISTRY};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, locale, shown, tf, tr};
@@ -144,6 +144,9 @@ pub fn tell_the_user() {
         (tr("The disk was made by a newer version of DuffOS"), String::from(read_only))
     } else if has(DAMAGED) {
         (tr("The disk is damaged"), format!("{read_only} {}", tr("Copy them to another disk.")))
+    } else if fs::only_to_read() == Some(words::WRITE_PROTECTED) {
+        // What was repaired is so in memory alone.
+        (tr("The disk is write-protected"), String::from(read_only))
     } else if has(REPAIRED | SOME_LOST | RECOVERED | CUT_OFF | RENAMED) {
         let (folder, report) = RECOVERED_IN.lock().take().unwrap_or((String::from("/Recovered"), None));
         let report = report.unwrap_or_else(|| String::from(LOG));

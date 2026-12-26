@@ -27,8 +27,8 @@ use core::fmt;
 use duffos_fs::block::BlockError;
 use duffos_kcore::medium::Unit;
 use duffos_kcore::scsi::{
-    self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus, SENSE_BYTES,
-    Sense, StatusError,
+    self, CAPACITY_10_BYTES, CAPACITY_16_BYTES, CBW_BYTES, CSW_BYTES, Capacity, Command, CommandStatus, MODE_BYTES,
+    SENSE_BYTES, Sense, StatusError,
 };
 use duffos_kcore::usb::Speed;
 
@@ -109,6 +109,7 @@ impl Failure {
         match self {
             Failure::Usb(UsbError::Removed) => BlockError::Removed,
             Failure::Usb(UsbError::Timeout) => BlockError::Timeout,
+            Failure::Sense(sense) if sense.is_write_protected() => BlockError::WriteProtected,
             _ => BlockError::DeviceError,
         }
     }
@@ -307,5 +308,14 @@ impl Line {
         let mut long = [0u8; CAPACITY_16_BYTES];
         self.data.read(0, &mut long);
         scsi::parse_capacity_16(&long[..bytes.min(CAPACITY_16_BYTES)]).ok_or(Failure::Short)
+    }
+
+    /// Asks a unit whether its medium is write-protected. Not every device knows the question, and
+    /// then it is not, as far as anybody can tell before something is written to it.
+    pub fn is_write_protected(&mut self, unit: usize) -> bool {
+        let bytes = self.command(unit, &Command::mode_sense(), IO_TIMEOUT_MS).unwrap_or(0);
+        let mut raw = [0u8; MODE_BYTES];
+        self.data.read(0, &mut raw);
+        scsi::parse_write_protection(&raw[..bytes.min(MODE_BYTES)]).unwrap_or(false)
     }
 }

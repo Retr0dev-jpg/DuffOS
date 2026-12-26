@@ -61,6 +61,7 @@ pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         match look(device, part) {
             // What cannot be read is no reason to leave out the others.
             Ok(()) | Err(BlockError::DeviceError | BlockError::OutOfRange | BlockError::Unsupported) => {}
+            Err(BlockError::WriteProtected) => {}
             Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error.into()),
         }
     }

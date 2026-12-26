@@ -249,6 +249,7 @@
 "(cannot be opened)" = "(non si può aprire)"
 "(is being checked: {count} %)" = "(controllo in corso: {count}%)"
 "(damaged)" = "(danneggiato)"
+"(write-protected)" = "(protetto da scrittura)"
 "(can only be read)" = "(di sola lettura)"
 "missing name of a volume" = "manca il nome di un volume"
 "there is no such volume" = "questo volume non esiste"

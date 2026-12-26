@@ -23,6 +23,8 @@ pub mod volume {
     pub const SYSTEM: u32 = 1 << 7;
     /// What is on it is encrypted.
     pub const ENCRYPTED: u32 = 1 << 8;
+    /// Its disk is write-protected. If it is open it is [`READ_ONLY`] as well.
+    pub const WRITE_PROTECTED: u32 = 1 << 9;
 
     /// What is on a volume ([`crate::VolumeRecord::content`]): something without a mark
     /// that DuffOS knows, or nothing.

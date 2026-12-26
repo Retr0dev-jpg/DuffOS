@@ -4,21 +4,26 @@
 use alloc::boxed::Box;
 use alloc::string::String;
 
-use duffos_fs::FsError;
 use duffos_fs::block::BlockError;
-use duffos_fs::path;
 use duffos_fs::upkeep::{self, Due, Room, Upkeep};
+use duffos_fs::{FsError, Health, path, words};
 
 use super::{AnyVolume, open};
 use crate::drivers::disk::InUse;
 use crate::klog::{log_info, log_warn, test_line};
 use crate::time;
 
+/// What a change is refused with if the disk of the volume is write-protected.
+pub const WRITE_PROTECTED: FsError = FsError::ReadOnly(words::WRITE_PROTECTED);
+
 /// An open volume and what goes with it.
 pub struct Mounted {
     pub volume: Box<AnyVolume>,
     /// Keeps the sectors of the volume from being used by anybody else.
-    _in_use: InUse,
+    in_use: InUse,
+    /// Whether the disk had said that it is write-protected when the volume was opened: then
+    /// nothing that the file system writes gets there ([`open::Device`]).
+    pub is_sheltered: bool,
     /// Where its files are.
     path: String,
     upkeep: Upkeep,
@@ -50,12 +55,14 @@ impl Mounted {
         // What a check at the start has put right goes to the medium like any
         // change, and the volume is clean from then on.
         let health = volume.health();
-        if health.marked || health.unsynced {
+        let is_sheltered = in_use.is_write_protected();
+        if !is_sheltered && (health.marked || health.unsynced) {
             upkeep.changed(time::uptime_ms());
         }
         Self {
             volume,
-            _in_use: in_use,
+            in_use,
+            is_sheltered,
             path: path.into(),
             upkeep,
             room: Room::new(),
@@ -69,6 +76,22 @@ impl Mounted {
     /// What the log calls it at the beginning of a line.
     fn name(&self) -> &str {
         if self.path == path::ROOT { open::ROOT.first } else { &self.path }
+    }
+
+    /// Whether nothing can be written to its disk, which can also be found out later.
+    pub fn is_write_protected(&self) -> bool {
+        self.in_use.is_write_protected()
+    }
+
+    /// How the volume is doing on its disk. If that is write-protected nothing can be changed
+    /// on it, whatever the file system thinks, and nothing that was changed is missing there.
+    pub fn health(&self) -> Health {
+        let health = self.volume.health();
+        if !self.is_write_protected() {
+            return health;
+        }
+        let read_only = health.read_only.or(Some(words::WRITE_PROTECTED));
+        Health { read_only, unsynced: health.unsynced && !self.is_sheltered, ..health }
     }
 
     /// Whether damage was found on the volume that nobody was told of yet.
@@ -97,16 +120,22 @@ impl Mounted {
         (f(&mut *self.volume), self.has_bad_news())
     }
 
-    /// Lets `f` change something. Also says whether whoever looks after the volume has
-    /// to be woken for it.
-    pub fn change<R>(&mut self, f: impl FnOnce(&mut AnyVolume) -> R) -> (R, bool) {
+    /// Lets `f` change something, unless the disk of the volume is write-protected. Also says
+    /// whether whoever looks after the volume has to be woken for it.
+    pub fn change<T>(&mut self, f: impl FnOnce(&mut AnyVolume) -> Result<T, FsError>) -> (Result<T, FsError>, bool) {
+        if self.is_write_protected() { (Err(WRITE_PROTECTED), false) } else { self.look_into(f) }
+    }
+
+    /// The same for the check of a volume, which can change something, and is of use also where
+    /// none of that gets to the disk.
+    pub fn look_into<R>(&mut self, f: impl FnOnce(&mut AnyVolume) -> R) -> (R, bool) {
         let was_marked = self.volume.health().marked;
         let result = f(&mut *self.volume);
         let health = self.volume.health();
         let mut wake = self.has_bad_news();
         // One that failed may have got no further than the mark, which
         // is on the medium at once and has to go again.
-        if health.unsynced || health.marked != was_marked {
+        if !self.is_sheltered && (health.unsynced || health.marked != was_marked) {
             let now = time::uptime_ms();
             wake |= self.upkeep.changed(now);
             // Between changes that follow one another closely `look_after` may
@@ -137,7 +166,8 @@ impl Mounted {
                 }
             }
             // That the disk was removed, and what it means, the log says already.
-            Err(FsError::Disk(BlockError::Removed)) => self.upkeep.abandoned(),
+            // Neither does it take anything if it turns out to be write-protected.
+            Err(FsError::Disk(BlockError::Removed | BlockError::WriteProtected)) => self.upkeep.abandoned(),
             Err(error) => {
                 if self.upkeep.failed(time::uptime_ms()) {
                     log_warn!(

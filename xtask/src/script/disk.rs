@@ -81,6 +81,8 @@
 //!                               system is told to write, or that further one, and when
 //!                               it is told to empty its cache, for `host-cuts`. Not
 //!                               with `disk-fault`, and not with the ISO image
+//! option disk-locked            the switch of the disk with the system is on, as a stick
+//!                               can have one: nothing can be written to it. Only on USB
 //! option disk-size <MiB>        make the disk larger than the disk image, which then
 //!                               fills only its start: what a disk or a stick is
 //!                               like after the image has been written to it
@@ -280,6 +282,7 @@ pub(super) const AREA: Area = Area {
         ("damage", damage),
         ("disk-fault", disk_fault),
         ("record-writes", record_writes),
+        ("disk-locked", disk_locked),
         ("disk-size", disk_size),
         ("zero-sector", zero_sector),
         ("add-file", add_file),
@@ -491,6 +494,11 @@ fn record_writes(options: &mut ScriptOptions, words: &Words) -> Result<()> {
     name_special(options, words, 0)
 }
 
+fn disk_locked(options: &mut ScriptOptions, _: &Words) -> Result<()> {
+    options.config.disks.is_locked = true;
+    Ok(())
+}
+
 /// Reads the further disk that an option is about, if it names one.
 fn further_disk(options: &ScriptOptions, words: &Words, at: usize) -> Result<Option<usize>> {
     let Some(name) = words.words.get(at) else { return Ok(None) };
@@ -616,6 +624,9 @@ fn check_options(options: &ScriptOptions) -> Result<()> {
         return Err("sector-size is about the disk image (media disk or iso+disk)".into());
     }
     let is_a_disk = config.disks.special.is_some() || media.has_disk_image() || media == Media::Target;
+    if config.disks.is_locked && !config.disks.bus.is_usb() {
+        return Err("only a disk on USB can be locked".into());
+    }
     if config.disks.is_recorded && (config.disks.fault.is_some() || !is_a_disk) {
         return Err("record-writes is about a disk with a volume, and one without a disk-fault".into());
     }
@@ -1284,6 +1295,7 @@ mod tests {
             "host-synced /tmp/a.txt a\n",
             "option record-writes\noption disk-fault read 5\n",
             "option media iso\noption record-writes\n",
+            "option disk-locked\n",
             "option newer-volume unreadable\n",
             "option file-system fat32\noption newer-volume unreadable\n",
             "option repair-cut-off\n",

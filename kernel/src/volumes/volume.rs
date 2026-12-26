@@ -7,7 +7,7 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_desk::notices::Kind;
-use duffos_fs::block::{BlockError, Partition, SECTOR_SIZE};
+use duffos_fs::block::{BlockError, SECTOR_SIZE};
 use duffos_fs::parts::Part;
 use duffos_fs::probe::Content;
 use duffos_fs::upkeep::Upkeep;
@@ -18,7 +18,7 @@ use super::check::Report;
 use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, wake_task};
 use crate::drivers::disk::DiskRef;
 use crate::fs::open::{self as opening, Called};
-use crate::fs::{self, BUSY_MS, Done, Mounted};
+use crate::fs::{self, BUSY_MS, Done, Mounted, WRITE_PROTECTED};
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::{Mutex, MutexGuard, SpinLock};
@@ -67,6 +67,8 @@ pub struct Info {
     pub is_system: bool,
     pub is_read_only: bool,
     pub is_damaged: bool,
+    /// Nothing can be written to its disk.
+    pub is_write_protected: bool,
     /// How far a check of it is, while there is one.
     pub progress: Option<u32>,
     pub total_bytes: u64,
@@ -129,11 +131,25 @@ impl Volume {
 
     /// Opens what is on the disk.
     pub(super) fn mount(&self) -> Result<Mounted, FsError> {
+        let was_known = self.disk.is_write_protected();
+        let opened = self.open_on_disk();
+        if was_known || !self.disk.is_write_protected() {
+            return opened;
+        }
+        // The disk has said that only now, when something was to be put in order on it.
+        drop(opened);
+        self.open_on_disk()
+    }
+
+    fn open_on_disk(&self) -> Result<Mounted, FsError> {
         let (number, part) = (self.disk.number(), &self.part);
         let in_use = self.disk.set_in_use(part.first, part.sectors).ok_or(FsError::InUse)?;
-        let device = Partition::new(self.disk.clone(), part.first, part.sectors)?;
         let path = self.path();
         let called = Called { first: &path, inside: &path };
+        if self.disk.is_write_protected() {
+            opening::log_write_protection(called);
+        }
+        let device = opening::device(self.disk.clone(), part.first, part.sectors)?;
         let (mut volume, name, units) = if part.content == Content::Duff {
             let volume = opening::open_duff(device, called)?;
             // What could not be read is no damage if the disk was pulled out meanwhile.
@@ -196,7 +212,7 @@ impl Volume {
         let result = open.volume.unmount().map_err(|error| if self.disk.is_gone() { PULLED_OUT } else { error });
         match result {
             Ok(()) => {
-                let health = open.volume.health();
+                let health = open.health();
                 if health.marked {
                     log_warn!("Closed {path} — the volume stays marked for checking");
                 } else {
@@ -210,6 +226,9 @@ impl Volume {
             }
             Err(FsError::Disk(BlockError::Removed)) => {
                 log_warn!("Closed {path}, whose disk was removed; what was changed last may not be on it");
+            }
+            Err(FsError::Disk(BlockError::WriteProtected)) => {
+                log_warn!("Closed {path}, whose disk is write-protected; what was changed last is not on it");
             }
             Err(error) if is_the_end => {
                 log_fail!("Closing {path} — {error}; what was changed last may not be on it");
@@ -251,7 +270,7 @@ impl Volume {
             return;
         };
         let (name, number) = (&self.name, self.disk.number());
-        let health = open.volume.health();
+        let health = open.health();
         // One that cannot be changed may have the mark for another reason.
         let is_marked = health.marked && health.read_only.is_none();
         if !health.unsynced && !is_marked {
@@ -275,6 +294,8 @@ impl Volume {
         let facts = *self.facts.lock();
         let (kind, text) = if facts.is_damaged {
             (Kind::Warning, tr("It is damaged: your files can be read, but nothing can be saved on it."))
+        } else if self.disk.is_write_protected() {
+            (Kind::Warning, tr("It is write-protected: your files can be read, but nothing can be saved on it."))
         } else if facts.is_read_only {
             (Kind::Warning, tr("Your files can be read, but nothing can be saved on it."))
         } else {
@@ -287,6 +308,31 @@ impl Volume {
     /// Tells the user that a disk was plugged in and this volume on it could not be opened.
     pub(super) fn tell_that_it_stays_closed(&self, error: &FsError) {
         desktop::notice(&tf!("{name} cannot be opened: {error}.", name = self.name, error = shown(error)));
+    }
+
+    /// A disk may say only when something is written to it that it is write-protected. What the
+    /// file system has in memory by then is on no disk. So the volume is opened once more, to be
+    /// read, and the user is told.
+    fn open_anew_if_protected(&self, mounted: &mut Option<Mounted>) {
+        if !mounted.as_ref().is_some_and(|open| open.is_write_protected() && !open.is_sheltered) || self.disk.is_gone() {
+            return;
+        }
+        // Its sectors are free for that only when nobody has them.
+        *mounted = None;
+        match self.mount() {
+            Ok(opened) => {
+                *mounted = Some(opened);
+                let title = tf!("{name} is write-protected", name = self.name);
+                let text = tr("Your files can be read, but nothing can be saved on it.");
+                desktop::notify_with_folder(Kind::Problem, Notification { title: &title, text }, self.path());
+            }
+            Err(error) => {
+                self.leave();
+                log_warn!("{} was not opened again: {error}", self.path());
+                self.tell_that_it_stays_closed(&error);
+            }
+        }
+        fs::note_change();
     }
 
     /// Lets `f` read something on the volume.
@@ -330,20 +376,26 @@ impl Volume {
         // It may have been closed since the path has led to it.
         let closed = if self.disk.is_gone() { PULLED_OUT } else { FsError::NotFound };
         let (result, wake) = f(mounted.as_mut().ok_or(closed)?);
+        self.open_anew_if_protected(&mut mounted);
         drop(mounted);
         if wake {
             wake_task();
         }
         // If the disk goes in the middle of it that is why it fails, whatever the file system
         // took it for: what it cannot read may look like damage to it.
-        result.map_err(|error| if self.disk.is_gone() { PULLED_OUT } else { error })
+        result.map_err(|error| match error {
+            _ if self.disk.is_gone() => PULLED_OUT,
+            FsError::Disk(BlockError::WriteProtected) => WRITE_PROTECTED,
+            error => error,
+        })
     }
 
     /// Keeps what can be told about the volume while somebody else uses it.
     pub(super) fn note_facts(&self, mounted: &mut Mounted) {
-        let health = mounted.volume.health();
         let mut facts = *self.facts.lock();
-        facts.is_read_only = health.read_only.is_some();
+        facts.is_read_only = mounted.health().read_only.is_some();
+        // Whether its disk takes anything has nothing to do with this.
+        let health = mounted.volume.health();
         facts.is_damaged = match mounted.volume.kind() {
             // It says on the disk that it needs a check. If it was made by a newer version it
             // can only be read as well, and nothing is wrong with it.
@@ -375,6 +427,7 @@ impl Volume {
             is_system: self.part.is_system,
             is_read_only: facts.is_read_only,
             is_damaged: facts.is_damaged,
+            is_write_protected: self.disk.is_write_protected(),
             progress: self.is_busy().then(|| self.progress.load(Ordering::Relaxed)),
             total_bytes: if self.is_open() { facts.total_bytes } else { self.part.sectors * SECTOR_SIZE as u64 },
             free_bytes: facts.free_bytes,
@@ -390,8 +443,10 @@ impl Volume {
             let Some(mut mounted) = self.mounted.try_lock() else {
                 return Some(BUSY_MS);
             };
-            let mounted = mounted.as_mut()?;
-            (mounted.look_after(), mounted.take_bad_news())
+            let open = mounted.as_mut()?;
+            let found = (open.look_after(), open.take_bad_news());
+            self.open_anew_if_protected(&mut mounted);
+            found
         };
         // What a disk that is gone could not say any more is no damage.
         if let Some(damage) = news

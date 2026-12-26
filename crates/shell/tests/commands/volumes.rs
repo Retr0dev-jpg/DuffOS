@@ -19,6 +19,7 @@ struct Two {
     checking: u32,
     report: Option<String>,
     is_damaged: bool,
+    is_write_protected: bool,
     /// The stick is pulled out before the next check of it is over.
     is_pulled_out: bool,
     /// What was asked for.
@@ -35,6 +36,7 @@ impl Two {
             checking: 0,
             report: None,
             is_damaged: false,
+            is_write_protected: false,
             is_pulled_out: false,
             calls: Vec::new(),
         }
@@ -149,6 +151,7 @@ impl Env for Two {
             is_removable: id == 7,
             is_read_only: false,
             is_damaged: false,
+            is_write_protected: false,
             is_system: false,
             progress: None,
         };
@@ -156,6 +159,8 @@ impl Env for Two {
         if !self.is_gone {
             volumes.push(Volume {
                 is_damaged: self.is_damaged,
+                is_read_only: self.is_write_protected,
+                is_write_protected: self.is_write_protected,
                 progress: (self.checking > 0).then(|| 1000 - self.checking * 100),
                 ..volume(7, "STICK", self.is_open.then_some(STICK), Content::Fat32)
             });
@@ -250,6 +255,8 @@ fn the_volumes_are_listed_and_opened() {
     assert!(two.run(&mut shell, "disks").contains("/Volumes/STICK (damaged)\n"));
     two.checking = 5;
     assert!(two.run(&mut shell, "disks").contains("/Volumes/STICK (is being checked: 50 %)\n"));
+    (two.is_damaged, two.is_write_protected, two.checking) = (false, true, 0);
+    assert!(two.run(&mut shell, "disks").contains("/Volumes/STICK (write-protected)\n"));
 }
 
 #[test]

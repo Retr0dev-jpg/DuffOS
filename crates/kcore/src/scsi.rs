@@ -44,6 +44,11 @@ pub const SENSE_BYTES: usize = 18;
 pub const CAPACITY_10_BYTES: usize = 8;
 /// Length of the data READ CAPACITY (16) is asked for.
 pub const CAPACITY_16_BYTES: usize = 32;
+/// The beginning of the answer to MODE SENSE, which is all that is read of it, and as many
+/// bytes as are asked for: other systems ask sticks for so many, and there are some that get lost
+/// over any other number.
+pub const MODE_BYTES: usize = 4;
+const ALL_MODES_BYTES: u8 = 192;
 
 /// Most sectors one READ (10) or WRITE (10) command can move.
 pub const MAX_TRANSFER_SECTORS: u32 = 0xFFFF;
@@ -96,6 +101,12 @@ impl Command {
     /// Asks what kind of device this is and what it is called.
     pub fn inquiry() -> Self {
         Self::new(&[0x12, 0, 0, 0, INQUIRY_BYTES as u8, 0], INQUIRY_BYTES as u32, true)
+    }
+
+    /// Asks for everything that is set on the device. Its beginning says whether the medium is
+    /// write-protected ([`parse_write_protection`]).
+    pub fn mode_sense() -> Self {
+        Self::new(&[0x1A, 0, 0x3F, 0, ALL_MODES_BYTES, 0], ALL_MODES_BYTES as u32, true)
     }
 
     /// Asks for the size of the medium, in a form that holds up to 2 TiB.
@@ -318,6 +329,12 @@ pub fn parse_capacity_16(data: &[u8]) -> Option<Capacity> {
     })
 }
 
+/// Whether the medium is write-protected, as MODE SENSE says it. `None` if the answer is too
+/// short to say that.
+pub fn parse_write_protection(data: &[u8]) -> Option<bool> {
+    (data.len() >= MODE_BYTES).then(|| data[2] & 0x80 != 0)
+}
+
 /// Why a command failed, as REQUEST SENSE reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Sense {
@@ -331,6 +348,10 @@ pub struct Sense {
 /// Additional sense codes: there may be another medium than before, and there is none.
 const MEDIUM_CHANGED: u8 = 0x28;
 const NO_MEDIUM: u8 = 0x3A;
+/// And two that come with [`sense_key::DATA_PROTECT`] and are about a device that wants a
+/// password first.
+const ACCESS_DENIED: u8 = 0x20;
+const SECURITY: u8 = 0x74;
 
 /// Sense keys.
 pub mod sense_key {
@@ -338,6 +359,7 @@ pub mod sense_key {
     pub const NOT_READY: u8 = 0x2;
     pub const MEDIUM_ERROR: u8 = 0x3;
     pub const UNIT_ATTENTION: u8 = 0x6;
+    pub const DATA_PROTECT: u8 = 0x7;
 }
 
 impl Sense {
@@ -359,6 +381,12 @@ impl Sense {
         matches!(self.key, sense_key::NOT_READY | sense_key::UNIT_ATTENTION) && self.code == NO_MEDIUM
     }
 
+    /// Whether the medium cannot be written to, because its switch says so or the device has
+    /// decided it: some sticks do that when their memory is worn out.
+    pub fn is_write_protected(&self) -> bool {
+        self.key == sense_key::DATA_PROTECT && !matches!(self.code, ACCESS_DENIED | SECURITY)
+    }
+
     /// What the sense key means.
     pub fn key_name(&self) -> &'static str {
         match self.key {
@@ -369,7 +397,7 @@ impl Sense {
             0x4 => "hardware error",
             0x5 => "illegal request",
             sense_key::UNIT_ATTENTION => "unit attention",
-            0x7 => "write protected",
+            sense_key::DATA_PROTECT => "write protected",
             0x8 => "blank check",
             0xB => "command aborted",
             0xD => "volume overflow",
@@ -449,6 +477,18 @@ mod tests {
         let command = Command::write(0x0102_0304_0506_0708, 0xFFFF, 512);
         assert_eq!(command.block(), [0x8A, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0xFF, 0xFF, 0, 0]);
         assert_eq!(command.data_bytes, 0xFFFF * 512);
+    }
+
+    #[test]
+    fn write_protection() {
+        let command = Command::mode_sense();
+        assert_eq!(command.block(), [0x1A, 0, 0x3F, 0, 192, 0]);
+        assert_eq!((command.data_bytes, command.to_host), (192, true));
+        // The length of the rest, the kind of medium, what is set, and more that nobody reads.
+        assert_eq!(parse_write_protection(&[0x03, 0, 0x80, 0]), Some(true));
+        assert_eq!(parse_write_protection(&[0x23, 0, 0x90, 8, 1, 2, 3]), Some(true));
+        assert_eq!(parse_write_protection(&[0x03, 0, 0x10, 0]), Some(false));
+        assert_eq!(parse_write_protection(&[0x03, 0, 0x80]), None);
     }
 
     #[test]
@@ -573,13 +613,24 @@ mod tests {
         data[0] = 0x70;
         data[2] = 0x06;
         data[12] = 0x29;
-        assert!(parse_sense(&data).unwrap().is_unit_attention());
+        let sense = parse_sense(&data).unwrap();
+        assert!(sense.is_unit_attention() && !sense.is_medium_changed() && !sense.is_no_medium());
         // No medium.
         data[2] = 0x02;
         data[12] = 0x3A;
         let sense = parse_sense(&data).unwrap();
         assert!(sense.is_no_medium());
         assert_eq!(format!("{sense}"), "not ready (sense 2/3a/00)");
+        // Some say that of a card that was taken out as something that has just happened.
+        let since = |key, code| Sense { key, code, qualifier: 0 };
+        assert!(since(6, 0x3A).is_no_medium() && !since(6, 0x3A).is_medium_changed());
+        // The command was for another card.
+        assert!(since(6, 0x28).is_medium_changed() && !since(6, 0x28).is_no_medium());
+        assert!(!since(2, 0x28).is_medium_changed() && !since(3, 0x3A).is_no_medium());
+        // The switch of a card, and a stick that wants a password.
+        assert!(since(7, 0x27).is_write_protected() && since(7, 0).is_write_protected());
+        assert!(!since(7, 0x20).is_write_protected() && !since(7, 0x74).is_write_protected());
+        assert!(!since(5, 0x27).is_write_protected());
 
         // Descriptor format.
         assert_eq!(parse_sense(&[0x72, 0x05, 0x20, 0x00, 0, 0, 0, 0]), Some(Sense { key: 5, code: 0x20, qualifier: 0 }));
