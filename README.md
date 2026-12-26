@@ -1020,8 +1020,8 @@ copy of everything on it. In which order it is best tried is in
    sentence for everything that will be done. What is lost comes first, in red.
    Nothing has been written until here, and *Cancel* ends the program. The boxes
    are here: *Take my files and settings along*, below it *And the accounts of all
-   users, with their files* where there are such, and *Use FAT32, so that other
-   systems can read the files* (see "What is on the new disk" below).
+   users, with their files* where others use the computer as well, and *Use FAT32,
+   so that other systems can read the files* (see "What is on the new disk" below).
 5. While it works, a bar shows how far it is, and one can go on in other
    windows. *Cancel* stops it, after a question, until the files that start
    DuffOS are written; from there on it goes to its end.
@@ -1060,12 +1060,13 @@ whoever has read all this in Italian gets a system in Italian.
 On a computer that has [users](#users) *my* means the one who is signed in: his
 files and what he has set go along, and are those of the whole computer on the
 new system, for that has no accounts yet. The plan says so ("The accounts are not
-taken along: the new DuffOS asks at its first start who uses it."). A second box
-is below the first one then, and is never ticked beforehand: *And the accounts of
-all users, with their files*. With it the new system has the same users, who sign
-in with their passwords as before, and each has his files, his settings and his
-Recycle Bin. What the system keeps closed, keys and passwords for something else,
-stays behind in any case, since the new disk can be read in any computer.
+taken along: the new DuffOS asks at its first start who uses it."). If others use
+the computer as well, there is a second box below the first one as long as that is
+ticked: *And the accounts of all users, with their files*. It is never ticked
+beforehand. With it the new system has the same users, who sign in with their
+passwords as before, and each has his files, his settings and his Recycle Bin. What
+the system keeps closed, keys and passwords for something else, stays behind in any
+case, since the new disk can be read in any computer.
 
 **What is never touched.** Before the last "yes" nothing is written anywhere.
 Then the program gets from the kernel the right to write to just those sectors
@@ -1169,8 +1170,11 @@ disk, and nothing else does:
 | What was taken along | What the guide asks |
 |---|---|
 | nothing, or the files of a system that runs from the medium | everything |
-| the files and settings of one user of several | only who uses the computer |
+| the files and settings of the one who is signed in, on a computer with users | only who uses the computer |
 | the accounts of all users, or everything of a computer without accounts | nothing: whoever set that up has answered already |
+
+Where the old system had still something to ask, because somebody had said *Later*
+there, that goes along with the settings, and the new one asks it.
 
 So an image and a live medium ask nothing, and neither does a system that was
 there before and is brought up to date. On a computer with users the guide opens
@@ -3459,7 +3463,7 @@ before: contents that are there already are not written again.
 | what is left out on purpose | everything that is a password or a key, by its place in the registry and by the word in its name, and what the user has allowed to programs: they ask again |
 | when | every day, every week, every month, or only when one starts it. One that is due begins a few seconds after somebody has signed in, as soon as its disk is plugged in, or when a new day begins, and takes the time that the other programs leave. A notice says what has come of it; if the disk is not there it says so, once |
 | what is kept | every backup of the last seven days, the last one of each week for eight weeks, and the last one of each month before that |
-| where | in the folder `DuffOS Backup` of the disk, one below it for each computer, by its name. Any disk that DuffOS can write to will do. The one the system runs from can be chosen after a question: that helps when a file was deleted by mistake, and not when the disk breaks |
+| where | in the folder `DuffOS Backup` of the disk, one below it for each computer, by its name, and with [users](#users) one below that for each of them. Any disk that DuffOS can write to will do. The one the system runs from can be chosen after a question: that helps when a file was deleted by mistake, and not when the disk breaks. There a user has the folder in his home folder |
 
 **To get something back**, a backup in the list is opened with Enter or two clicks
 and looked at like a folder. *Restore...* puts the marked file or folder back where
@@ -3477,10 +3481,10 @@ which backup is damaged. The next one copies anew what is still there on the
 computer.
 
 * **Whoever holds the disk can read the backups.** They are not encrypted, and the
-  window says so. The files are packed with gzip in pieces, each called by the sum of
-  what is in it, in the folder `objects`; the text files in `snapshots` say which
-  piece belongs to which file. So they can be put together on any computer, without
-  DuffOS.
+  window says so. The files are in the folder `objects`, in pieces of 16 MiB at most,
+  each called by the sum of what is in it; one that gets smaller by it is packed with
+  gzip, and its name ends with `.gz`. The text files in `snapshots` say which piece
+  belongs to which file. So they can be put together on any computer, without DuffOS.
 * On a computer with [users](#users) each backs up his own files, and **nobody gets
   at the backups of somebody else through DuffOS**, on a stick with FAT32 neither;
   on another computer they are open to everybody. An administrator can choose *The
@@ -5674,7 +5678,7 @@ Physical memory:
   of firmware bugs in that area.
 * The disk image of a live system (46 MiB, see
   [The ISO image](#the-iso-image)) lies in memory the firmware set aside
-  for the kernel at its request, in 42 pieces of 1 MiB wherever the
+  for the kernel at its request, in 46 pieces of 1 MiB wherever the
   firmware had room. The frame allocator never hands that memory out; the
   RAM disk driver is its only user.
 * The memory of the firmware's runtime services can only be read. While
