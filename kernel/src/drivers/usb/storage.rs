@@ -311,7 +311,7 @@ impl Device {
         loop {
             let (next, has_medium) = {
                 let unit = &mut self.line.lock().units[unit];
-                (unit.next(), unit.has_medium())
+                (unit.due(), unit.has_medium())
             };
             match next {
                 Next::Wait => return self.line.lock().units[unit].rests_ms(),
