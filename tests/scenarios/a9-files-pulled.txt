@@ -1,0 +1,89 @@
+# Step 9.24: a stick is pulled out while programs have files on it open. Whatever they want of
+# them is answered at once, with the reason, and closing them is no error. When the stick is back
+# its files can be opened again, and what was open has nothing to do with them. The same in the
+# middle of a write.
+option features test-mirror,crash-test,start-windows
+option disk-bus sata
+option target-disk 96 fat32:STICK+duff:Data usb later
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 30
+line "crash files hold /Volumes/STICK/hello.txt"
+wait-serial "shell| /Volumes/STICK/hello.txt is open." 20
+wait-serial "shell? /> " 20
+line "crash files read"
+wait-serial "shell| It says " 10
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] Volume STICK went with disk 1; everything on it was written" 20
+line "crash files read"
+wait-serial "shell| crash files: disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+line "crash files hold /Volumes/STICK/hello.txt"
+wait-serial "shell| crash files: disk error (device is no longer connected)" 10
+wait-serial "shell? /> " 20
+line "crash files read"
+wait-serial "shell| There is none." 10
+wait-serial "shell? /> " 20
+line "eject STICK"
+wait-serial "shell| eject: STICK: there is no such volume" 10
+wait-serial "shell? /> " 20
+
+# What is held while the stick goes and comes back is a file of the one that is gone.
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 60
+line "crash files hold /Volumes/Data/hello.txt"
+wait-serial "shell| /Volumes/Data/hello.txt is open." 20
+wait-serial "shell? /> " 20
+usb-unplug target
+wait-serial "[ INFO ] Volume Data went with disk 1; everything on it was written" 20
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 60
+line "crash files read"
+wait-serial "shell| crash files: disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 20
+line "cat /Volumes/Data/hello.txt; eject Data"
+wait-serial "shell| Data is closed." 20
+wait-serial "shell? /> " 20
+line "crash files free"
+wait-serial "shell| It is closed." 20
+wait-serial "shell? /> " 20
+
+# In the middle of a write, on both.
+line "disks -o Data; echo kept > /Volumes/STICK/kept.txt; echo kept > /Volumes/Data/kept.txt; sync /Volumes/STICK; sync /Volumes/Data"
+wait-serial "shell? /> " 60
+monitor "block_set_io_throttle target 0 0 262144 0 0 0"
+line "/samples/faults.app files writes /Volumes/STICK/long.bin"
+sleep 4000
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 10
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 30
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 120
+monitor "block_set_io_throttle target 0 0 262144 0 0 0"
+line "/samples/faults.app files writes /Volumes/Data/long.bin"
+sleep 4000
+usb-unplug target
+wait-serial "[ WARN ] Disk 1 — its USB device was removed; what was not written to it yet is lost" 10
+wait-serial "disk error (device is no longer connected)" 20
+wait-serial "shell? /> " 30
+usb-plug target
+wait-serial "desktop| notice: Data was opened. " 120
+line "clear; cat /Volumes/STICK/kept.txt /Volumes/Data/kept.txt; check STICK; check Data"
+wait-serial "shell| kept\nshell| kept" 20
+wait-serial "shell| No errors were found" 60
+wait-serial "shell| No errors were found" 60
+wait-serial "shell? /> " 60
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "is damaged"
+reject-serial "device did not respond"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-file "/kept.txt" "kept"
+host-on target Data
+host-file "/kept.txt" "kept"
