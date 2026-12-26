@@ -121,8 +121,9 @@ shot a9-backup-choices-09-delete
 key left
 key ret
 wait-serial "[  OK  ] Removed 1 backups, {n} KB" 30
-wait-serial "backup| says: The backup was deleted. That gives " 10
+wait-serial "/ There is no backup any more / The next one is made in 7 days." 10
 wait-serial "backup| backups: 0 [(Check...) | (Restore...) | Back up now]" 10
+wait-serial "backup| says: The backup was deleted. That gives " 10
 key alt-f4
 wait-serial "backup| closed" 10
 line "reg system/desktop/colour"
