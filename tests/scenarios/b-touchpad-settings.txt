@@ -126,8 +126,12 @@ usb-lab tap
 wait-serial "desktop| press Left at 928 780: Taskbar" 10
 key-up a
 
-# Pulled out, and plugged in again, while the page shows.
+# Pulled out, and plugged in again, while the page shows. The keyboard was on a switch that is
+# there no more, also if the window hears of it because it has come to the front again.
 usb-lab unplug
+wait-aside "[ INFO ] USB device on port 6 was removed: Lab Touchpad [1209:0002], touchpad" 20
+key alt-tab
+key alt-tab
 wait-serial "settings| Mouse and touchpad: speed 5, left-handed no, no touchpad, keyboard on MouseSpeed" 10
 wait-idle
 shot b-touchpad-settings-2-none
