@@ -42,6 +42,8 @@ wait-serial "setup| plan: The files and settings of all users are taken along, a
 wait-serial "setup| after: " 10
 wait-idle
 shot s5-install-everybody-2-all
+# Past the box for the file system.
+key tab
 key tab
 key spc
 wait-serial "setup| box (x) I understand that everything on this disk is erased" 10

@@ -1,4 +1,4 @@
-# The page with the plan has three boxes where an administrator installs over a whole disk: in
+# The page with the plan has four boxes where an administrator installs over a whole disk: in
 # Italian, on the smallest screen, there is room for them and for the plan above them.
 option target-disk 700
 option features test-mirror,small-screen

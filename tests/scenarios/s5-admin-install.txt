@@ -43,7 +43,8 @@ wait-serial "setup| plan: The accounts are not taken along: the new DuffOS asks 
 wait-serial "setup| after: " 10
 wait-idle
 shot s5-admin-install-01-ready
-# Behind the box for his own things is the one for those of all users, which stays empty.
+# Behind the box for his own things are the one for those of all users and the one for the file
+# system, which stay empty.
 key tab
 key tab
 key tab

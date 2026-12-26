@@ -295,10 +295,10 @@ Programs:
   The system knows the programs of the Menu: Notepad, File Explorer,
   Command Prompt, Calculator, Player, Camera, Settings, Task Manager,
   Registry Editor, Disks, Install DuffOS and Programs and Updates. It
-  knows Recovery, Installer, Archive, Pictures and PDF Viewer too, which
-  are not in the Menu. It knows another program once the registry names
-  its file under "system/programs/", with a name of your choice (small
-  letters, digits and "-"):
+  knows Recovery, Welcome, Installer, Archive, Pictures and PDF Viewer
+  too, which are not in the Menu. It knows another program once the
+  registry names its file under "system/programs/", with a name of your
+  choice (small letters, digits and "-"):
 
   reg set system/programs/peek = /samples/peek.app
 
