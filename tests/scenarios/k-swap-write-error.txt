@@ -14,7 +14,7 @@ wait-aside "faults| has 8 MiB" 60
 wait-serial "shell? /> " 20
 line "crash detached /samples/faults.app pattern 76 4"
 wait-log "[ WARN ] Swap — a part of the memory of a program could not be written: device reported an error; nothing more is moved there" 240
-wait-log "[  OK  ] Stopped Faults (program 11" 120
+wait-log "[  OK  ] Stopped Faults (program {n}, " 120
 mouse-to 325 194
 mouse-click
 wait-log "explorer| /Home: 3 items, selected Pictures" 60

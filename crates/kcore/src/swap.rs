@@ -266,7 +266,9 @@ mod tests {
     fn a_page_comes_back_as_it_went() {
         for slot in [0, 1, 2, 511, 0x1234_5678, MOST_SLOTS - 1, LOST] {
             for is_empty in [false, true] {
-                for rights in [WRITABLE | USER | NO_EXECUTE, WRITABLE | USER, USER] {
+                for bits in 0..8 {
+                    let given = |bit: u64, right| if bits & bit != 0 { right } else { 0 };
+                    let rights = given(1, WRITABLE) | given(2, USER) | given(4, NO_EXECUTE);
                     let frame = 0x000F_ABCD_1234_5000;
                     let entry = encode(slot, is_empty, frame | rights | PRESENT | ACCESSED | 1 << 6);
                     assert_eq!(decode(entry), Some(Away { slot, is_empty, rights }));
