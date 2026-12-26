@@ -23,10 +23,15 @@ const NAME: &str = "at work";
 /// Whether another program than `own` is installing something. `runs` says whether there
 /// is a program with a number.
 pub fn is_at_work(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
-    if system.find(TURN)? != Some(false) {
+    is_of_another(system, TURN, own, runs)
+}
+
+/// Whether a file has the number of another program that runs. One that is not there has none.
+fn is_of_another(system: &mut impl System, file: &str, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
+    if system.find(file)? != Some(false) {
         return Ok(false);
     }
-    let bytes = system.read(TURN)?;
+    let bytes = system.read(file)?;
     let number = core::str::from_utf8(&bytes).ok().and_then(|text| text.trim().parse().ok());
     Ok(number.is_some_and(|number| number != own && runs(number)))
 }
@@ -34,11 +39,9 @@ pub fn is_at_work(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool
 /// Takes the turn for the program with the number `own`. `false` if another one has it.
 pub fn take_turn(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
     ensure_folder(system, WORK)?;
-    if is_at_work(system, own, runs)? {
+    if is_at_work(system, own, &runs)? || !clear_the_way(system, own, &runs)? {
         return Ok(false);
     }
-    // What is there belongs to a program that has ended.
-    remove_tree(system, TURN, 0)?;
     // The file gets its name when the number is in it, and only one can get it: whoever
     // reads it finds a whole number, and two at once do not both have the turn.
     let beside = format!("{WORK}/{NAME} {own}.txt");
@@ -46,6 +49,28 @@ pub fn take_turn(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool)
     let Err(why) = system.rename(&beside, TURN) else { return Ok(true) };
     system.remove(&beside)?;
     if system.find(TURN)?.is_some() { Ok(false) } else { Err(why) }
+}
+
+/// Takes away the turn of a program that has ended. Two programs can be about to do that at
+/// once, and the first one can have the turn already when the second one comes to it. So the
+/// file is moved aside and looked at there: if it belongs to somebody after all, it goes back,
+/// and the answer is `false`.
+pub(super) fn clear_the_way(system: &mut impl System, own: u32, runs: impl Fn(u32) -> bool) -> Result<bool, Failure> {
+    if system.find(TURN)?.is_none() {
+        return Ok(true);
+    }
+    let aside = format!("{WORK}/{NAME} before {own}.txt");
+    remove_tree(system, &aside, 0)?;
+    if let Err(why) = system.rename(TURN, &aside) {
+        // The other one was faster with that as well.
+        return if system.find(TURN)?.is_some() { Err(why) } else { Ok(false) };
+    }
+    if is_of_another(system, &aside, own, runs)? {
+        system.rename(&aside, TURN)?;
+        return Ok(false);
+    }
+    remove_tree(system, &aside, 0)?;
+    Ok(true)
 }
 
 /// Gives the turn back.

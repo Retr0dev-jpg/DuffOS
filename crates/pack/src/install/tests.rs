@@ -1341,6 +1341,11 @@ fn one_program_at_a_time_installs() {
     put_on(&mut fake, &clock_1()).unwrap();
     recover(&mut fake).unwrap();
     assert!(is_at_work(&mut fake, 8, all_run).unwrap());
+    // Two see at once that a program has ended without giving it back. When the second one
+    // clears that away, the first one has the turn already, and keeps it.
+    let nodes = fake.nodes.clone();
+    assert!(!turn::clear_the_way(&mut fake, 8, all_run).unwrap());
+    assert_eq!(fake.nodes, nodes);
     // What is no number is nobody.
     fake.write(turn::TURN, b"somebody", false).unwrap();
     assert!(!is_at_work(&mut fake, 8, all_run).unwrap());
