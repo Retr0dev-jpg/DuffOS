@@ -1627,7 +1627,8 @@ says that the button was pressed or the lid was closed. A button that is there
 to put the computer to sleep only has its line in the log.
 
 On a computer with [users](#users) *Lock* and *Sign out* are above the two in
-the Menu. The Windows key with L locks the screen.
+the Menu. The Windows key with L locks the screen. If the Menu has more rows
+than the screen has room for, they are closer together.
 
 Two things shut the computer down by themselves, a battery that is nearly empty
 and too much heat: see the next section.
@@ -5065,6 +5066,7 @@ test fails, user space stays closed and the log says why.
   desktop. A program only names the items; the desktop follows the pointer
   and the keys and sends the choice back as an event. That is why they all
   look and behave the same and can reach beyond the edge of their window,
+  why the rows of a menu that is too long for the screen are closer together,
   and why one setting (`system/keyboard/shortcut hints`) takes the keys
   named beside the items out of the menus of every program at once.
 * **Clipboard**: one for the whole system. It holds either text or the
@@ -5610,7 +5612,7 @@ changed:
 [ INFO ] No battery found; the computer runs from its plug
 ...
 [  OK  ] Started languages (English)
-[  OK  ] Drew the icons of the desktop (190 pictures of 16 and 20 pixels)
+[  OK  ] Drew the icons of the desktop (202 pictures of 16 and 20 pixels)
 [  OK  ] Started clipboard (empty)
 [  OK  ] Started program manager (Notepad, File Explorer, Command Prompt, Calculator, Player, Settings, Task Manager, Registry Editor, Disks, Install DuffOS, Programs and Updates; up to 12 windows)
 [ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them
@@ -7846,7 +7848,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 55 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: @S7ALL@ scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 761 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -8055,28 +8057,29 @@ In short:
   disk whose registry the firmware cannot read; programs that have their code
   in memory once and end in every way, and the library that encrypts, also
   gone, older and replaced while somebody has it; and DuffFS without memory in
-  the middle of its changes. @S7NEW@ more came with the sixth wave: programs
-  that ask before they do something, with yes, no and nobody there, held to it at
-  every call, in Italian and on the smallest screen; files that somebody opens
-  with a program, lets go on it, pastes or chooses in the panel of the system,
-  and those beside them, which it does not get; an installation that says what
-  the program asks for, and the page on which all of it is switched; whose a file
-  is, with two users on DuffFS, with one alone, and on FAT32; Programs and
-  Updates, from the file to the way back, stopped at every moment, without room
-  and on a disk that fails; a catalogue of programs and of versions from a server
-  that is good, slow, silent, wrong or somebody else's; Recovery on a computer
-  where nothing is broken and on ones where the kernel, the record of the start,
-  the settings or the list of users is; a FAT32 volume whose folders are
-  damaged, repaired twice, cut off, and on disks that do not read or write;
-  programs that have more memory together than there is, on a disk that is slow,
-  damaged or gone; DuffOS put on a disk with DuffFS and swap, over an older one
-  and over one that is damaged; and Disks: a new disk, one beside Windows and
-  Linux, sticks formatted, written, kept as a file and pulled out in the middle,
-  and those it does not touch. Nearly all of the older ones run on DuffFS since,
-  because that is what the image has. @S7OLD@ of all run with a
-  test build that opens the two windows of the old start, so that they test
-  what they tested. Several machines run at once, each in a folder of its own,
-  and each can have several processors (`--smp 4`). How long all of them take
+  the middle of its changes. A hundred and ten more came with the sixth wave:
+  programs that ask before they do something, with yes, no and nobody there,
+  held to it at every call, in Italian and on the smallest screen; files that
+  somebody opens with a program, lets go on it, pastes or chooses in the panel
+  of the system, and those beside them, which it does not get; an installation
+  that says what the program asks for, and the page on which all of it is
+  switched; whose a file is, with two users on DuffFS, with one alone, and on
+  FAT32; Programs and Updates, from the file to the way back, stopped at every
+  moment, without room and on a disk that fails; a catalogue of programs and of
+  versions from a server that is good, slow, silent, wrong or somebody else's;
+  Recovery on a computer where nothing is broken and on ones where the kernel,
+  the record of the start, the settings or the list of users is; a FAT32 volume
+  whose folders are damaged, repaired twice, cut off, and on disks that do not
+  read or write; programs that have more memory together than there is, on a
+  disk that is slow, damaged or gone; DuffOS put on a disk with DuffFS and
+  swap, over an older one and over one that is damaged; and Disks: a new disk,
+  one beside Windows and Linux, sticks formatted, written, kept as a file and
+  pulled out in the middle, and those it does not touch. Nearly all of the
+  older ones run on DuffFS since, because that is what the image has. Six
+  hundred and forty of all run with a test build that opens the two windows of
+  the old start, so that they test what they tested. Several machines run at
+  once, each in a folder of its own, and each can have several processors
+  (`--smp 4`). How long all of them take
   is in [PROGRESS.md](PROGRESS.md). A scenario that needs something the QEMU at
   hand does not have is skipped, and the reason is printed.
 * `scripts/check-images.sh`: Linux reads the disk image and the ISO image

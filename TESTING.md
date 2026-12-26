@@ -169,7 +169,7 @@ has a folder of its own, `build/machines/<number>/`, with its disk image, its
 ISO image, the variables of its firmware and its serial log; when only one
 machine runs, that folder is `build/` itself, as before, so that what a
 scenario left on `build/duffos.img` can be looked at afterwards (section 3).
-The @S7KEEP@ scenarios that go on with the disks of the one before them (`option
+The 81 scenarios that go on with the disks of the one before them (`option
 keep-image`: most of the `-2` ones, `m4-power-loss-3` and `i1-panic-7` among
 them) run right after it, on the same machine. With several machines the lines
 of a scenario are printed together when it has ended, the lab's among them;
@@ -209,7 +209,7 @@ a normal build:
 | `stream-test` | plays numbered packets to a USB loudspeaker and asks a USB network adapter for frames, to run the streams of the USB driver before there is a driver for either |
 | `stand-in-guards` | takes the processor for one that offers IBRS, IBPB, STIBP and `verw`, which no processor of QEMU does without KVM, and another register for the one that IBRS and STIBP are in: so it can be seen that it is right on every way into the kernel and out of it |
 | `ask-alone` | asks for the password of a disk before the desktop starts, as an encrypted disk will; the right one is always the same (`kernel/src/gui/desktop/guard/trial.rs`) |
-| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (@S7OLD2@ of the @S7ALL@); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
+| `start-windows` | opens a File Explorer and a Command Prompt at the start, as the system did by itself up to 0.4. The scenarios that were written against those two windows carry it, and so do most of the new ones, which need a prompt to type into (640 of the 761); the scenarios of phase 5 (`p5-*`) do not, and start with no window, as the system of a user does. In such a build the Desktop is started after the two, as program 9 |
 
 The command `crash` has more words for what programs could do to the kernel
 and to the disks (the heads of `prompt/src/crash.rs` and `disks.rs` in
@@ -573,7 +573,8 @@ with the number of the area behind the letter:
 | `k-memory-refused-duff` | the same with the system on a DuffFS volume, whose driver asks for memory in the middle of its changes: a file is there whole or not at all, the volume is never said to be damaged, and the build machine finds on it in the end what was written |
 | `k-shared` | what never changes in a program is in memory once: copies of Faults that end by themselves, by a mistake and by force while the first one uses the same pages; two that start at the same moment; three programs one after the other in the same file; one that shares nothing; what a copy takes, and how long it takes to start; two Notepads, and what the Task Manager says of them |
 | `k-shared-memory` | the memory runs out at every page in turn that the start of a copy needs, on a computer with 96 MB, and nothing is lost |
-| `k-shared-keeper` | the memory runs out with two Pictures open and a Notepad, which has less than the first of them: Notepad goes, because the code of the two Pictures would stay; once one of those has been closed, the other one goes before a Notepad that is as large as the first one was |
+| `k-shared-keeper` | the memory runs out with two Pictures open and a Notepad, which has less than the first of them: Notepad goes, because the code of the two Pictures would stay |
+| `k-shared-keeper-last` | the same with one of the two Pictures closed before: the other one goes before the Notepad, for all that it has would come back now |
 | `k-swap` | three programs with twice the memory there is (`option swap`): what they have not used goes to the disk and comes back, and every page is what it was. The Task Manager shows it, and the disk has nothing on it but noise afterwards (`host-swap`) |
 | `k-swap-way`, `k-swap-slow` | the same on a processor that needs separate page tables; and on a slow disk, where one program waits for its pages and the pointer, the windows and the prompt do not |
 | `k-swap-short`, `k-swap-too-large` | the kernel takes the memory itself, more than programs can make room for, and those that are left go on with a few pages each; and a program that is larger than what others can give back, which is answered after a moment |
@@ -723,6 +724,7 @@ with the number of the area behind the letter:
 | `d8-language-it` | the desktop in Italian: `reg set system/language = it` with windows open, and the Menu, the titles, the menus, the date, the notices and what the library draws for the programs follow at once; a program without a window, and one that brings its own texts; a language that is not there and a file with a line that says nothing; a restart, which comes up in Italian. The pictures are to be looked at: no text may be cut off |
 | `d8-snap`, `d8-snap-640x480` | windows in halves, quarters and the whole screen, dragged to the edges and with the system key and the arrows; the outline on the way; dragged away, the size from before; `system/windows/snap` off; the system key with D, and alone for the Menu; on the smallest screen a window that cannot become as small as its quarter |
 | `d8-notify`, `d8-notify-640x480` | notifications of the system and of programs: three at a time, gone after eight seconds and not under the pointer, a problem that stays; the bell and the list with their keys; a click that brings the window, or starts the program again; the sixth within ten seconds refused; "Do not disturb"; on the smallest screen no more than there is room for |
+| `d8-menu-640x480` | the Menu on the smallest screen, on a computer with users and then with three programs more: its items are closer together, all of them can be seen above the taskbar, and the mouse chooses the last one, *Shut down* |
 | `d8-menu-stays` | the Menu is open while something changes: it stays, with its mark, when it would show the same, and goes when a program is added or the language changes |
 | `d8-layout-it`, `d8-layout-it-usb` | the Italian layout on a PS/2 keyboard and on a USB one: set at the prompt, counting from the next key on, there again after a restart, and for a keyboard that is plugged in later; every character a command needs, those with AltGr too, and a file with an accented letter in its name |
 | `d8-layout-change` | two layouts and the change from one to the other in the middle of a line, with System+Space and with the sign in the taskbar; US International, whose accents wait for their letter |
@@ -1206,7 +1208,7 @@ is in `PROGRESS.md`.
 
 The 26 of its second part, the 61 of the first part of the fourth wave, the 54
 of the second, the 76 of the first and the 123 of the second part of the
-fifth, and the @S7NEW2@ of the sixth, with which there are @S7ALL@, are there too.
+fifth, and the 110 of the sixth, with which there are 761, are there too.
 
 The `m9-usb-*` scenarios name the ports their devices are found on, which
 follows from how QEMU's `qemu-xhci` controller is built: four sockets, each
@@ -3268,7 +3270,7 @@ it gets, and then go on without it.
   the keyboard. The click on the sign of the taskbar is in two
   scenarios.
 - What came with phase 7 anywhere but under Linux with QEMU 8.2.2 and 10.1.0:
-  its @S7P7@ scenarios have not run under Windows, with QEMU 11.1 or in the CI,
+  its 617 scenarios have not run under Windows, with QEMU 11.1 or in the CI,
   and nothing of phase 7 has been started in VMware. The Windows job of the CI
   runs every file in `tests/scenarios`, so it will run them;
   `i6-secure-boot-unsigned` is skipped there, because the keys for tests are

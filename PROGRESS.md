@@ -8649,11 +8649,12 @@ Apps` the libraries `drives` and `check`. None is from outside. Of those
 written ahead `catalogue` and `crypt` have their use now, and `backup` and
 `bluetooth` have none yet.
 
-**Scenarios**: @S7ALL@, of which @S7NEW2@ are new: 25 for Programs and Updates
-and its catalogue, 15 for Recovery, 19 for permissions and what the user gives
-a program, 13 for swap, ten for *Disks* and one for its neighbour in the File
+**Scenarios**: 761, of which 110 are new: 25 for Programs and Updates and its
+catalogue, 15 for Recovery, 19 for permissions and what the user gives a
+program, 13 for swap, ten for *Disks* and one for its neighbour in the File
 Explorer, eight for the installer, nine for FAT32 and its versions, three for
-rights, two for users who are no administrators, one for Player, and two that
+rights, two for users who are no administrators, one for Player, one for the
+Menu on the smallest screen, one that was half of an older one, and two that
 the reviews of the union before have brought. 95 older ones were changed, most
 of them because the Menu has two rows more or because DuffFS says another
 sentence than FAT32.
@@ -8838,7 +8839,9 @@ Found when the lines were put together:
   where it was 34. None of them cost a file of the backup before.
 * **The Menu is two rows longer**, and so every scenario that clicks into it
   had to be looked at; two lines that had each made it one longer met without a
-  conflict, as one row instead of two.
+  conflict, as one row instead of two. On a computer with users it reached over
+  the taskbar at 640x480, and with one program more *Shut down* was cut off.
+  The rows of a menu that is too long for the screen are closer together now.
 * **Limits of time were too short on a busy computer**: a start of a program
   reads the sum of its file now, and one scenario starts a hundred.
 
@@ -8855,7 +8858,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES7@ |
 | `cargo xtask words` | @WORDS7@ |
 
-The whole suite of @S7ALL@ scenarios:
+The whole suite of 761 scenarios:
 
 | Processors in each machine | Passed | Failed | Left out |
 |---|---|---|---|
