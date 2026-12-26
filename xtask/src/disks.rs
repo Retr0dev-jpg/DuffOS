@@ -152,15 +152,20 @@ pub trait Sources {
     fn stand_in(&self) -> Result<Vec<u8>>;
 }
 
+/// What opens a volume of the system that is to be encrypted, and whose password it is.
+pub type Encryption<'a> = Option<(&'a Secrets, Whose<'a>)>;
+
 /// Makes the file of the further disk with this index, counted from 0, of
 /// `mib` MiB. The file system it is made for is that of the system, if it holds
-/// one.
+/// one. The `encryption` is for one that is installed; a copy of the disk image is
+/// encrypted afterwards ([`encrypt`]).
 pub fn make(
     file: &Path,
     index: usize,
     mib: u32,
     contents: &Contents,
     made_for: MadeFor,
+    encryption: Encryption<'_>,
     sources: &impl Sources,
 ) -> Result<()> {
     let sector_bytes = made_for.sector_bytes;
@@ -188,8 +193,8 @@ pub fn make(
         Contents::Windows => windows::make(file, index, mib, &sources.stand_in()?),
         &Contents::WindowsBut(state) => windows::make_with(state, file, index, mib, &sources.stand_in()?),
         Contents::Linux => linux::make(file, index, mib, &sources.stand_in()?),
-        Contents::Setup => setup::make(file, index, mib, made_for, false, sources),
-        Contents::WindowsAndSetup => setup::make(file, index, mib, made_for, true, sources),
+        Contents::Setup => setup::make(file, index, mib, made_for, false, encryption, sources),
+        Contents::WindowsAndSetup => setup::make(file, index, mib, made_for, true, encryption, sources),
         Contents::Volumes(volumes) => stick::make(file, index, mib, sector_bytes, volumes),
         Contents::Locked => Ok(new_file(file, mib)?.write_all(b"DUFFLOCK\x01")?),
         Contents::Swap => make_swap(file, index, mib),
@@ -814,7 +819,7 @@ pub(crate) mod tests {
     fn a_further_disk_is_empty_or_that_of_an_older_computer() {
         let disk = Temporary::new("further");
         let image = &disk.0;
-        make(image, 0, 3, &Contents::Mbr, USUAL, &NothingBuilt).unwrap();
+        make(image, 0, 3, &Contents::Mbr, USUAL, None, &NothingBuilt).unwrap();
         let bytes = fs::read(image).unwrap();
         assert_eq!(bytes.len(), 3 * MIB as usize);
         assert_eq!(bytes[510..512], [0x55, 0xAA]);
@@ -827,11 +832,11 @@ pub(crate) mod tests {
         assert!(list_guest_dir(image, "DuffOS", "/").is_err());
 
         // What was there before is gone from an empty one.
-        make(image, 1, 1, &Contents::Empty, USUAL, &NothingBuilt).unwrap();
+        make(image, 1, 1, &Contents::Empty, USUAL, None, &NothingBuilt).unwrap();
         assert_eq!(fs::read(image).unwrap(), vec![0; MIB as usize]);
 
         // The same partition in larger sectors.
-        make(image, 0, 3, &Contents::Mbr, LARGE, &NothingBuilt).unwrap();
+        make(image, 0, 3, &Contents::Mbr, LARGE, None, &NothingBuilt).unwrap();
         let bytes = fs::read(image).unwrap();
         assert_eq!(bytes[446 + 8..446 + 12], 256u32.to_le_bytes());
         assert_eq!(bytes[446 + 12..446 + 16], 512u32.to_le_bytes());
@@ -840,8 +845,8 @@ pub(crate) mod tests {
     #[test]
     fn a_disk_the_system_was_installed_on_is_not_a_copy_of_the_disk_image() {
         let (copy, installed) = (Temporary::new("copy"), Temporary::new("installed"));
-        make(&copy.0, 0, 160, &Contents::System, USUAL, &Small).unwrap();
-        make(&installed.0, 1, 160, &Contents::Installed, USUAL, &Small).unwrap();
+        make(&copy.0, 0, 160, &Contents::System, USUAL, None, &Small).unwrap();
+        make(&installed.0, 1, 160, &Contents::Installed, USUAL, None, &Small).unwrap();
         let (copied, own) = (table_of(&copy.0).unwrap(), table_of(&installed.0).unwrap());
         let guids = |table: &gpt::Gpt| -> Vec<String> {
             let partitions = table.partitions.iter().map(|partition| partition.unique_guid.to_string());
@@ -867,7 +872,7 @@ pub(crate) mod tests {
     fn the_system_goes_on_a_disk_with_large_sectors() {
         let (disk, kept) = (Temporary::new("large"), Temporary::new("large-kept"));
         let image = &disk.0;
-        make(image, 0, 600, &Contents::Installed, LARGE, &Small).unwrap();
+        make(image, 0, 600, &Contents::Installed, LARGE, None, &Small).unwrap();
         // Both copies of the table are in order, and count in those sectors.
         assert_eq!(table_of(image).unwrap().sector_bytes, 4096);
         assert_eq!(
@@ -897,10 +902,10 @@ pub(crate) mod tests {
 
         // An image for the usual sectors is another one, and there is none for any
         // other size; the one that plays Windows is for the usual ones only.
-        make(&kept.0, 0, 128, &Contents::System, USUAL, &Small).unwrap();
+        make(&kept.0, 0, 128, &Contents::System, USUAL, None, &Small).unwrap();
         assert_eq!(table_of(&kept.0).unwrap().sector_bytes, 512);
-        assert!(make(&kept.0, 0, 600, &Contents::System, MadeFor { sector_bytes: 2048, ..USUAL }, &Small).is_err());
-        assert!(make(&kept.0, 0, 600, &Contents::Windows, LARGE, &Small).is_err());
+        assert!(make(&kept.0, 0, 600, &Contents::System, MadeFor { sector_bytes: 2048, ..USUAL }, None, &Small).is_err());
+        assert!(make(&kept.0, 0, 600, &Contents::Windows, LARGE, None, &Small).is_err());
     }
 
     #[test]
@@ -912,7 +917,7 @@ pub(crate) mod tests {
         };
         // Behind the others, which are where they always are.
         let image = Temporary::new("swap");
-        make(&image.0, 0, 152, &Contents::System, MadeFor { swap_mib: 24, ..USUAL }, &Small).unwrap();
+        make(&image.0, 0, 152, &Contents::System, MadeFor { swap_mib: 24, ..USUAL }, None, &Small).unwrap();
         let described = describe(&image.0).unwrap();
         let expected = "3 partitions\n\
              1 \"EFI System\" (EFI system partition, 40.0 MiB from sector 2048 on)\n\
@@ -921,7 +926,7 @@ pub(crate) mod tests {
         assert!(described.starts_with(expected), "{described}");
         assert_eq!(pages(&image.0, 260_096), Ok(24 * 256 - 1));
         // Alone on a disk of its own.
-        make(&image.0, 1, 16, &Contents::Swap, USUAL, &NothingBuilt).unwrap();
+        make(&image.0, 1, 16, &Contents::Swap, USUAL, None, &NothingBuilt).unwrap();
         let described = describe(&image.0).unwrap();
         assert!(described.contains("1 \"DuffOS swap\" (DuffOS swap partition, 14.0 MiB from sector 2048 on)"), "{described}");
         assert_eq!(pages(&image.0, 2048), Ok(14 * 256 - 1));
@@ -945,7 +950,7 @@ pub(crate) mod tests {
         for (made_for, mib, data) in [(USUAL, 160, "86.0"), (MadeFor { sector_bytes: 4096, ..USUAL }, 560, "264.0")] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
-            make(image, 0, mib, &Contents::Installed, made_for, &Small).unwrap();
+            make(image, 0, mib, &Contents::Installed, made_for, None, &Small).unwrap();
             assert!(describe(image).unwrap().contains(&format!("\"DuffOS\" (DuffOS data partition, {data} MiB ")));
             let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
             assert!(partition.first_lba.is_multiple_of(8));
@@ -970,7 +975,7 @@ pub(crate) mod tests {
     fn a_duff_volume_can_say_that_a_repair_of_it_was_cut_off() {
         let disk = Temporary::new("cut-off");
         let image = &disk.0;
-        make(image, 0, 160, &Contents::Installed, USUAL, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, USUAL, None, &Small).unwrap();
         assert_eq!(cut_repair_off(image).unwrap().len(), 2);
         let volume = load_partition(image, SYSTEM_PARTITION).unwrap();
         let mut volume = Duff::mount(MemoryDisk::from_vec(volume), || Timestamp::EPOCH).unwrap();
@@ -979,7 +984,7 @@ pub(crate) mod tests {
         assert_eq!(volume.check(true, &mut |_| {}).unwrap().damage, None);
         assert!(!volume.is_in_repair() && volume.wants_repair().is_none());
         // FAT32 has nothing that could say so.
-        make(image, 0, 160, &Contents::Installed, ON_FAT32, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, ON_FAT32, None, &Small).unwrap();
         assert!(cut_repair_off(image).is_err());
     }
 
@@ -987,7 +992,7 @@ pub(crate) mod tests {
     fn a_duff_volume_that_a_machine_leaves_has_to_be_in_order() {
         let disk = Temporary::new("in-order");
         let image = &disk.0;
-        make(image, 0, 160, &Contents::Installed, USUAL, &Small).unwrap();
+        make(image, 0, 160, &Contents::Installed, USUAL, None, &Small).unwrap();
         cuts::is_in_order(image, SYSTEM_PARTITION, VolumeKind::Duff).unwrap();
         assert!(cuts::is_in_order(image, "Data", VolumeKind::Duff).is_err());
         // The map of the blocks: it has a sum, and nothing needs it to read a file.
@@ -1003,7 +1008,7 @@ pub(crate) mod tests {
         for (made_for, mib) in [(USUAL, 161), (MadeFor { sector_bytes: 4096, ..USUAL }, 561)] {
             let disk = Temporary::new(&format!("duff-{mib}"));
             let image = &disk.0;
-            make(image, 0, mib, &Contents::Installed, made_for, &Small).unwrap();
+            make(image, 0, mib, &Contents::Installed, made_for, None, &Small).unwrap();
             let partition = partition_named(image, SYSTEM_PARTITION).unwrap();
             // Behind the first free sector is nothing but the copy of the superblock.
             let free = first_free_sector(image, SYSTEM_PARTITION).unwrap();
@@ -1018,7 +1023,7 @@ pub(crate) mod tests {
     fn what_the_kernel_is_told_is_on_the_volume_the_firmware_starts_from() {
         let disk = Temporary::new("told");
         let image = &disk.0;
-        make(image, 0, 128, &Contents::System, USUAL, &Small).unwrap();
+        make(image, 0, 128, &Contents::System, USUAL, None, &Small).unwrap();
         for text in ["safe root=D0FF05DA-5C02-4D1F-8103-445546464F53", "choices"] {
             let changed = write_for_the_kernel(image, &[boot_options(text)]).unwrap();
             assert!(!changed.is_empty());
@@ -1031,7 +1036,7 @@ pub(crate) mod tests {
         assert_eq!(read_guest_file(image, "EFI System", "/EFI/BOOT/BOOTX64.EFI").unwrap(), fs::read(kernel()).unwrap());
         assert!(!has_guest_path(image, "DuffOS", "/DUFFOS").unwrap());
 
-        make(image, 0, 3, &Contents::Mbr, USUAL, &NothingBuilt).unwrap();
+        make(image, 0, 3, &Contents::Mbr, USUAL, None, &NothingBuilt).unwrap();
         assert!(write_for_the_kernel(image, &[boot_options("safe")]).is_err());
     }
 
@@ -1039,7 +1044,7 @@ pub(crate) mod tests {
     fn telling_the_kernel_something_hides_nothing_that_was_written_before() {
         let disk = Temporary::new("told-later");
         let (image, original) = (&disk.0, Original::of(&disk.0));
-        make(image, 0, 128, &Contents::System, USUAL, &Small).unwrap();
+        make(image, 0, 128, &Contents::System, USUAL, None, &Small).unwrap();
         original.take(image).unwrap();
         // The last sector of the EFI partition, which no file is in, was
         // written to by the machine that had the disk before.

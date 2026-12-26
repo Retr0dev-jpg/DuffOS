@@ -9,13 +9,14 @@
 //! All of the memory is looked through, whatever it is used for and whether it is
 //! used at all, for the bytes of the text and for its characters one by one: in a list,
 //! or in one key after the other, as a queue has them that nobody has wiped. {n} is no
-//! number here.
+//! number here; `{n:<name>}` and `{key:<name>}` are what a text had there that was waited for.
 
 use std::fs;
 use std::path::Path;
 
 use crate::Result;
 
+use super::expect::with_numbers;
 use super::{Area, Runner, Words};
 
 pub(super) const AREA: Area = Area {
@@ -90,7 +91,8 @@ fn around(memory: &[u8], at: usize) -> String {
 
 /// The places of the text that the step names, each with what lies around it.
 fn look(runner: &mut Runner, words: &Words) -> Result<Vec<String>> {
-    let text = wanted(words.text(0)?)?;
+    let text = with_numbers(words.text(0)?, &runner.numbers)?;
+    wanted(&text)?;
     let answer = runner.qmp.hmp("info memory_size_summary")?;
     let size = answer.split("base memory: ").nth(1).map(|rest| rest.chars().take_while(char::is_ascii_digit).collect::<String>());
     let size: u64 = size.and_then(|digits| digits.parse().ok()).ok_or("QEMU does not say how much memory there is")?;
@@ -103,7 +105,7 @@ fn look(runner: &mut Runner, words: &Words) -> Result<Vec<String>> {
     // It is as large as all of the memory, and nobody needs it any more.
     let _ = fs::remove_file(&file);
     let memory = memory?;
-    Ok(places(&memory, text).into_iter().map(|at| format!("at {at:#x}: {}", around(&memory, at))).collect())
+    Ok(places(&memory, &text).into_iter().map(|at| format!("at {at:#x}: {}", around(&memory, at))).collect())
 }
 
 fn read_memory(runner: &mut Runner, file: &Path, size: u64) -> Result<Vec<u8>> {

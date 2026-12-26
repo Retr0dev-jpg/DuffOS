@@ -34,8 +34,8 @@
 //!                               scenario that does not say it itself; one that is about
 //!                               one of the two says it
 //! option encrypt <password> [<key>]  have the volume of the system encrypted, on the disk image and
-//!                               on the further disks that hold the system as the disk image
-//!                               has it (system, installed): this password opens it, and if
+//!                               on the further disks that hold the system (one with setup
+//!                               is installed as an encrypted one): this password opens it, and if
 //!                               it is said this recovery key. With `option users` it is the
 //!                               password of the first of them. The
 //!                               volume is a MiB smaller then. The runner knows its key, so
@@ -733,12 +733,10 @@ pub(super) fn prepare(
     let DiskOptions { added, damages, for_the_kernel, targets, boot_changes, secrets, .. } = &options.disk;
     let is_encrypted = secrets.is_some();
     let owner = added.users.iter().next().map(|user| (user.number as u8, user.name.clone()));
+    let encryption = secrets.as_ref().map(|secrets| (secrets, owner.as_ref().map(|(number, name)| (*number, name.as_str()))));
     // Once: a disk that is kept is encrypted already.
-    let encrypt = |file: &Path| match secrets {
-        Some(secrets) => {
-            let whose = owner.as_ref().map(|(number, name)| (*number, name.as_str()));
-            disks::encrypt(file, SYSTEM_PARTITION, secrets, whose).map(drop)
-        }
+    let encrypt = |file: &Path| match encryption {
+        Some((secrets, whose)) => disks::encrypt(file, SYSTEM_PARTITION, secrets, whose).map(drop),
         None => Ok(()),
     };
     let wanted = options.wanted();
@@ -790,7 +788,7 @@ pub(super) fn prepare(
         let file = folder.join(target.file());
         let made_for = MadeFor { sector_bytes, file_system, swap_mib: 0, is_encrypted };
         let make = || {
-            disks::make(&file, index, mib, contents, made_for, &sources)?;
+            disks::make(&file, index, mib, contents, made_for, encryption, &sources)?;
             if contents.is_a_copy() { encrypt(&file) } else { Ok(()) }
         };
         let told = if contents.is_duffos() { for_the_kernel.as_slice() } else { &[] };

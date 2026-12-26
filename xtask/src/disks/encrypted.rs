@@ -13,9 +13,10 @@ use std::sync::{Mutex, PoisonError};
 use duffos_crypt::Encrypted;
 use duffos_fs::block::{BlockDevice, MemoryDisk, SECTOR_SIZE};
 use duffos_fs::probe::{self, Content};
-use duffos_secrets::keyarea::{AREA_BYTES, COPIES, DATA_START, KeyArea, Kind, SLOT_RANDOM, Slot};
+use duffos_secrets::keyarea::{AREA_BYTES, COPIES, DATA_START, KeyArea, Kind, SLOT_RANDOM, Slot, VolumeKey};
 use duffos_secrets::password::{Block, STEPS, Strength};
 use duffos_secrets::recovery;
+use duffos_setup::Lock;
 
 use crate::Result;
 
@@ -86,10 +87,40 @@ fn random<const LENGTH: usize>() -> [u8; LENGTH] {
 pub fn encrypt(partition: &mut [u8], label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<()> {
     // A piece at the end that is no whole unit stays as it is: the volume does not use it.
     let end = partition.len() as u64 / 4096 * 4096;
+    let (mut area, key) = new_area(end - DATA_START, label, secrets, whose)?;
+    let mut data = key.volume_of_data(MemoryDisk::new((end - DATA_START) / SECTOR_SIZE as u64))?;
+    data.write(0, &partition[key.range()]).map_err(|e| e.to_string())?;
+    let mut raw = vec![0; key.range().len()];
+    data.into_inner().read(0, &mut raw).map_err(|e| e.to_string())?;
+    partition[key.range()].copy_from_slice(&raw);
+    partition[..DATA_START as usize].fill(0);
+    area.write(|at, copy| {
+        partition[at as usize..][..AREA_BYTES].copy_from_slice(copy);
+        Ok::<_, String>(())
+    })
+    .map_err(Into::into)
+}
+
+/// What the installation needs for a volume of `length` bytes that is encrypted, with a slot for
+/// each of the `secrets`.
+pub fn lock(length: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<Lock> {
+    let (mut area, key) = new_area(length, label, secrets, whose)?;
+    let mut copy = [0; AREA_BYTES];
+    area.write(|_, bytes| {
+        copy = *bytes;
+        Ok::<_, String>(())
+    })?;
+    let mut bytes = VolumeKey::empty();
+    bytes.copy_from_slice(&key.bytes);
+    Lock::new(bytes, &copy).map_err(|e| e.to_string().into())
+}
+
+/// A key for a volume of `length` bytes, and the key area with a slot for each of the `secrets`.
+fn new_area(length: u64, label: &str, secrets: &Secrets, whose: Whose<'_>) -> Result<(KeyArea, Key)> {
     let (number, bytes) = (random::<16>(), random::<64>());
-    let mut area = KeyArea::new(number, DATA_START..end).map_err(|e| e.to_string())?;
+    let mut area = KeyArea::new(number, DATA_START..DATA_START + length).map_err(|e| e.to_string())?;
     area.set_label(label);
-    let mut key = duffos_secrets::keyarea::VolumeKey::empty();
+    let mut key = VolumeKey::empty();
     key.copy_from_slice(&bytes);
     let mut memory = vec![Block::default(); STRENGTH.memory_bytes() / size_of::<Block>()];
     let mut add = |slot, secret: &[u8]| {
@@ -102,19 +133,9 @@ pub fn encrypt(partition: &mut [u8], label: &str, secrets: &Secrets, whose: Whos
         add(Slot { kind: Kind::RecoveryKey, user: 0, name: "" }, &bytes[..])?;
     }
 
-    let key = Key { bytes, data: area.data() };
-    let mut data = key.volume_of_data(MemoryDisk::new((end - DATA_START) / SECTOR_SIZE as u64))?;
-    data.write(0, &partition[key.range()]).map_err(|e| e.to_string())?;
-    let mut raw = vec![0; key.range().len()];
-    data.into_inner().read(0, &mut raw).map_err(|e| e.to_string())?;
-    partition[key.range()].copy_from_slice(&raw);
-    partition[..DATA_START as usize].fill(0);
-    area.write(|at, copy| {
-        partition[at as usize..][..AREA_BYTES].copy_from_slice(copy);
-        Ok::<_, String>(())
-    })?;
     keep(number, bytes);
-    Ok(())
+    let data = area.data();
+    Ok((area, Key { bytes, data }))
 }
 
 fn keep(number: Number, key: [u8; 64]) {
@@ -224,7 +245,9 @@ mod tests {
     fn a_password_opens_what_somebody_else_has_encrypted() {
         let mut encrypted = partition();
         encrypt(&mut encrypted, "LETTERS", &secrets(), Some((1, "Anna"))).unwrap();
-        KEYS.lock().unwrap().clear();
+        // Only this one: other tests have keys of their own there.
+        let area = area_of(&mut MemoryDisk::from_vec(encrypted.clone())).unwrap().unwrap();
+        KEYS.lock().unwrap().remove(&area.volume());
         assert!(decrypted(encrypted.clone()).unwrap_err().to_string().contains("nobody has said its password"));
         let mut disk = MemoryDisk::from_vec(encrypted.clone());
         assert!(!unlock(&mut disk, "eight crows").unwrap());
