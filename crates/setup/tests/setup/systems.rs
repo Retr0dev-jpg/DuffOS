@@ -477,8 +477,9 @@ impl Source for Medium {
     /// The system belongs to itself and everybody may read it; what people have
     /// is theirs alone.
     fn access(&mut self, path: &str) -> Option<Access> {
-        let is_theirs = ["/Home", "/System/Users/anna"].iter().any(|folder| path.starts_with(folder));
-        self.has_owners.then_some(if is_theirs { Access { owner: 1, mode: 3 } } else { Access { owner: 0, mode: 7 } })
+        let whose = [("/Home", 1), ("/System/Users/anna", 1), ("/Users/anna", 1), ("/Users/bruno", 2)];
+        let of = whose.iter().find(|(folder, _)| path.starts_with(folder)).map(|(_, user)| Access { owner: *user, mode: 3 });
+        self.has_owners.then_some(of.unwrap_or(Access { owner: 0, mode: 7 }))
     }
 }
 

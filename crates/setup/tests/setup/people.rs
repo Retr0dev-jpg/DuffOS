@@ -120,6 +120,19 @@ fn the_one_who_installs_takes_what_is_his_along() {
 }
 
 #[test]
+fn on_the_new_system_his_files_are_those_of_the_first_user() {
+    let mut computer = WithAccounts::new();
+    computer.view = View::of_user(2, "bruno");
+    let owner = |source: &mut dyn Source, path: &str| source.access(path).map(|access| (access.owner, access.mode));
+    assert_eq!(owner(&mut computer, "/Home/diary.txt"), Some((2, 3)));
+    let mut one = OneUser::new(&mut computer, "/System/Users/2/Registry".into());
+    assert_eq!(owner(&mut one, "/Home/diary.txt"), Some((1, 3)));
+    assert_eq!(owner(&mut one, "/System/Apps/notepad.app"), Some((0, 7)));
+    // Where the accounts go along the numbers mean the same people.
+    assert_eq!(owner(&mut AllUsers::new(&mut computer), "/Home/diary.txt"), Some((2, 3)));
+}
+
+#[test]
 fn a_new_beginning_speaks_the_language_of_the_one_who_installs() {
     let mut computer = WithAccounts::new();
     let mut source = OneUser::new(&mut computer, "/System/Users/1/Registry".into());

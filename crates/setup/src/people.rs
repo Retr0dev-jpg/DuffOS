@@ -12,6 +12,7 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use duffos_fs::access::{FIRST_USER, SYSTEM};
 use duffos_fs::{Access, FsError, Metadata};
 use duffos_registry::{Entry, Registry, key, system};
 
@@ -83,8 +84,11 @@ impl Source for OneUser<'_> {
         self.system.read(&self.place(path), at, into)
     }
 
+    /// The numbers of the users do not go along: on the new system they begin anew. What kept his
+    /// here would be somebody else's there, as soon as so many have an account.
     fn access(&mut self, path: &str) -> Option<Access> {
-        self.system.access(&self.place(path))
+        let access = self.system.access(&self.place(path))?;
+        Some(if access.owner == SYSTEM { access } else { Access { owner: FIRST_USER, ..access } })
     }
 
     fn people(&self) -> People {
