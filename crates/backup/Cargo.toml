@@ -14,6 +14,8 @@ duffos-pack = { path = "../pack" }
 duffos-archive = { path = "../archive" }
 # A free name beside one that is taken.
 duffos-explorer = { path = "../explorer" }
+# The settings that are backed up, and what was chosen about backups.
+duffos-registry = { path = "../registry" }
 # Dates as seconds, and the numbers of days.
 duffos-net = { path = "../net" }
 # The words of the errors.

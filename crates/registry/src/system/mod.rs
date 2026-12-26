@@ -28,6 +28,7 @@
 //! are not among these: they are in [`crate::network`].)
 
 mod appearance;
+mod backup;
 mod desktop;
 pub mod security;
 mod display;
@@ -56,6 +57,7 @@ use crate::{Value, key};
 
 // The keys, for those who read or write a single one.
 pub use appearance::*;
+pub use backup::*;
 pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
@@ -109,8 +111,13 @@ fn all() -> impl Iterator<Item = &'static Setting> {
 }
 
 /// What each user has for himself, below the branch: folders of keys, and keys.
-const PERSONAL: [&str; 10] = [
+const PERSONAL: [&str; 15] = [
     "appearance",
+    "backup/every",
+    "backup/folders",
+    "backup/id",
+    "backup/name",
+    "backup/target",
     "desktop",
     "keyboard",
     "language",
@@ -290,7 +297,11 @@ mod tests {
         // The names of folders are whole names, and written in any way.
         assert_eq!(personal("System/Mouse/Speed").as_deref(), Some("user/Mouse/Speed"));
         assert_eq!(personal("system/appearance/wallpaper").as_deref(), Some("user/appearance/wallpaper"));
-        for other in ["system/mousepad", "system/network/address", "types/mouse/speed", "system", "user/mouse/speed"] {
+        for key in [BACKUP_TARGET, BACKUP_EVERY, BACKUP_FOLDERS, BACKUP_NAME, BACKUP_ID] {
+            assert_eq!(personal(key), Some(key.replacen("system/", "user/", 1)));
+        }
+        // When the computer was last backed up is no choice of anybody.
+        for other in ["system/backup/last", "system/mousepad", "system/network/address", "types/mouse/speed", "system", "user/mouse/speed"] {
             assert_eq!(personal(other), None, "{other}");
         }
         for other in ["user/security/lock after", "user/update/last check", "system/mouse/speed", "user"] {

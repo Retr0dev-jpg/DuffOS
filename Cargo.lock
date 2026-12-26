@@ -412,6 +412,7 @@ dependencies = [
  "duffos-lang",
  "duffos-net",
  "duffos-pack",
+ "duffos-registry",
 ]
 
 [[package]]
