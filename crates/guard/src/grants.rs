@@ -87,6 +87,11 @@ impl Grant {
         }
     }
 
+    /// Whether it is about the very file or folder at `path`, and not about what is in it or beside it.
+    pub fn is_for(&self, path: &str) -> bool {
+        below(path, &self.path) == Some("")
+    }
+
     /// Whether this one says yes to everything that `other` says yes to.
     pub fn holds(&self, other: &Grant) -> bool {
         (self.tree || !other.tree) && self.covers(&other.path, if other.write { Need::Write } else { Need::Read })

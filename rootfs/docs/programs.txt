@@ -187,7 +187,8 @@ Files that you give a program
   The program may read the file then, and change it if you may do that
   yourself. If it is a folder, all that is in it goes with it. If you
   choose or type a name that there is not yet, the program may make a file
-  or a folder of that name. All this ends when the program ends.
+  or a folder of that name, and what it puts into that folder is its own
+  as well. All this ends when the program ends.
 
   The panel is not a part of the program but one of the system. It says so
   at the top: "<program> may use the file that you choose here, until it

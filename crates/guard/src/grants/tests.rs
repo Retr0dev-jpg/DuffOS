@@ -63,6 +63,18 @@ fn a_file_is_written_beside_itself_first() {
 }
 
 #[test]
+fn a_grant_is_for_one_file_or_folder() {
+    for is_tree in [false, true] {
+        let given = grant("/Home/New", is_tree, true);
+        for (path, is_it) in
+            [("/Home/New", true), ("/home/new", true), ("/Home/New.part", false), ("/Home/New/a", false), ("/Home", false)]
+        {
+            assert_eq!(given.is_for(path), is_it, "{path}");
+        }
+    }
+}
+
+#[test]
 fn nobody_gives_more_than_he_has() {
     let anna = View::of_user(1, "anna");
     let system = asker(None, &anna, &[]);

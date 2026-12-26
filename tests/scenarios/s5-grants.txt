@@ -1,7 +1,7 @@
 # Phase 7, step 5.10: a file that the user points at he gives. Here he names it behind the name of a program that
 # nobody knows and that has no permission: it may use that file and nothing beside it, until it ends. The same
-# holds for a folder with all that is in it, and for a name that nothing has yet. What a program has by its own
-# permission it can hand on, and the other one has it as long as the permission lasts.
+# holds for a folder with all that is in it, and for a name that nothing has yet, be it for a file or for a folder.
+# What a program has by its own permission it can hand on, and the other one has it as long as the permission lasts.
 option features test-mirror,start-windows
 option network lab
 option lab file /page.txt "A page from the lab.\n"
@@ -59,6 +59,11 @@ wait-serial "shell? /Home/Work> " 20
 line "../mine.app given new.txt Nowhere/new.txt"
 wait-serial "faults: new.txt: nothing yet: write yes, read yes; beside it: the part yes, the neighbour no" 30
 wait-serial "faults: Nowhere/new.txt: see no, read no, write no; beside it: the part no, the neighbour no" 20
+wait-serial "shell? /Home/Work> " 20
+# It may as well make a folder of that name, and what it puts into it is its own.
+line "../mine.app makes made"
+wait-serial "faults: I make the folder made: yes, and a file in it: yes" 30
+wait-serial "faults: made: a folder: list yes, write yes, a file in it yes; beside it: the part no, the neighbour no" 20
 wait-serial "shell? /Home/Work> " 20
 line "cat new.txt"
 wait-serial "shell| faults" 20
@@ -135,6 +140,7 @@ wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
 wait-exit 60
 host-file "/Home/Work/a.txt" "one\n"
 host-file "/Home/Work/new.txt" "faults"
+host-file "/Home/Work/made/neighbour.txt" "made"
 host-missing "/Home/Work/a.txt.part"
 reject-serial "WENT WRONG"
 reject-serial "[FAILED]"

@@ -350,6 +350,12 @@ impl Standing {
         super::files::enter(&mut self.files.lock(), files)
     }
 
+    /// The program has made a folder at `path`, a shown path. If that is a name that it was given when nothing was
+    /// there, it has what comes into the folder too: it could put nothing into it otherwise.
+    pub fn has_made_folder(&self, path: &str) {
+        self.files.lock().iter_mut().for_each(|file| file.is_folder_now(path));
+    }
+
     /// The files that are the program's own.
     pub(super) fn own_files(&self, process: &Process, view: &View) -> Vec<grants::Grant> {
         if self.holders.own.is_none() {

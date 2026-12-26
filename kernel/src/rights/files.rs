@@ -11,7 +11,8 @@
 //! | chooses a file in the panel of the system | he has chosen | [`choose`] |
 //!
 //! A folder is given with all that is in it. A name in a folder that is there, but which nothing has
-//! yet, is given as well: the program may make a file of that name, or a folder, and nothing beside it.
+//! yet, is given as well: the program may make a file of that name, or a folder and what is to be in it, and nothing
+//! beside it.
 //!
 //! # Who gives
 //!
@@ -75,6 +76,17 @@ impl FileGiven {
         Some(Grant { write: grant.write && self.write, ..grant })
     }
 
+    /// The same as it is shown.
+    fn as_shown(&self) -> Grant {
+        Grant { path: self.shown.clone(), tree: self.tree, write: self.write }
+    }
+
+    /// The program that has it has made a folder at `path`, a shown path: if that is this one, what is in it
+    /// belongs to it from now on.
+    pub(super) fn is_folder_now(&mut self, path: &str) {
+        self.tree |= self.write && self.as_shown().is_for(path);
+    }
+
     /// Whether whoever has this one need not have `other` as well.
     fn holds(&self, other: &Self) -> bool {
         let rests_on_as_much = match (&self.while_allowed, &other.while_allowed) {
@@ -82,8 +94,7 @@ impl FileGiven {
             (Some(one), Some(another)) => Arc::ptr_eq(one, another),
             (Some(_), None) => false,
         };
-        let grant = |file: &Self| Grant { path: file.shown.clone(), tree: file.tree, write: file.write };
-        rests_on_as_much && grant(self).holds(&grant(other))
+        rests_on_as_much && self.as_shown().holds(&other.as_shown())
     }
 }
 
