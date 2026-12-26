@@ -90,6 +90,10 @@ pub enum Obstacle {
     FileTooLarge(String),
     /// The name of this file or folder is too long for the file system.
     NameTooLong(String),
+    /// This file or folder has a name that the system gives to none.
+    Misnamed(String),
+    /// There is more in this folder than one can have with FAT32.
+    Overfull(String),
     /// There is no system to install from.
     NothingToInstall,
     /// There is no DuffOS on the partition.
@@ -150,6 +154,16 @@ impl Say for Obstacle {
             Obstacle::NameTooLong(path) => say!(
                 to,
                 "The name of {path} is too long for the new volume. Give it a shorter one, or choose FAT32.",
+                path = Plain(path)
+            ),
+            Obstacle::Misnamed(path) => say!(
+                to,
+                "DuffOS cannot copy {path}: another system has given it a name that DuffOS does not allow. Give it another one.",
+                path = Plain(path)
+            ),
+            Obstacle::Overfull(path) => say!(
+                to,
+                "There is more in {path} than a folder can have with FAT32. Move a part of it to another folder, or do not choose FAT32.",
                 path = Plain(path)
             ),
             Obstacle::NothingToInstall => say!(to, "There is no system to install from."),
@@ -340,8 +354,18 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
     }
     let load = load.ok_or(Obstacle::NothingToInstall)?;
     let root_type = volumes.partition_type(wish.kind).ok_or(Obstacle::NoSuchVolume)?;
-    if wish.kind == VolumeKind::Fat32 && load.largest.1 > u32::MAX as u64 {
-        return Err(Obstacle::FileTooLarge(load.largest.0.clone()));
+    // Whatever does not go onto the new volume has to be known now: when it is copied the disk
+    // is erased already.
+    if let Some(path) = &load.misnamed {
+        return Err(Obstacle::Misnamed(path.clone()));
+    }
+    if wish.kind == VolumeKind::Fat32 {
+        if load.largest.1 > u32::MAX as u64 {
+            return Err(Obstacle::FileTooLarge(load.largest.0.clone()));
+        }
+        if let Some(path) = &load.overfull {
+            return Err(Obstacle::Overfull(path.clone()));
+        }
     }
     // FAT32 counts the characters of a name and DuffFS its bytes, which are more in most
     // languages.

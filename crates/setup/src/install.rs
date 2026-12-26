@@ -98,20 +98,22 @@ impl Done {
     /// What the person who installed has to know.
     pub fn in_words(&self) -> Vec<Said> {
         let mut words = Vec::from([said!("DuffOS is on this disk now.")]);
+        // How the computer starts comes first: of the rest there can be more than a window has
+        // room for.
+        match &self.entry {
+            Entry::Made(_) => {}
+            Entry::Refused(why) => {
+                words.push(said!("The firmware did not take the entry that starts DuffOS: {why}.", why = Refusal(why)));
+            }
+            Entry::NotOffered => words.push(said!("The firmware has no entry for DuffOS yet.")),
+        }
+        if !matches!(self.entry, Entry::Made(_)) {
+            words.push(said!(
+                "If the computer does not start DuffOS by itself, choose \"Boot from file\" in the setup of the computer: {path}",
+                path = Plain(volume::firmware_path(BOOT_MANAGER))
+            ));
+        }
         words.extend(self.repaired.iter().flat_map(|repaired| repaired.in_words()));
-        let why = match &self.entry {
-            Entry::Made(_) => return words,
-            Entry::Refused(error) => Some(Refusal(error)),
-            Entry::NotOffered => None,
-        };
-        words.push(match why {
-            Some(why) => said!("The firmware did not take the entry that starts DuffOS: {why}.", why = why),
-            None => said!("The firmware has no entry for DuffOS yet."),
-        });
-        words.push(said!(
-            "If the computer does not start DuffOS by itself, choose \"Boot from file\" in the setup of the computer: {path}",
-            path = Plain(volume::firmware_path(BOOT_MANAGER))
-        ));
         words
     }
 }

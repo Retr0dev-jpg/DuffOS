@@ -522,6 +522,15 @@ pub fn slots_for(name: &str) -> usize {
     name.encode_utf16().count().div_ceil(LONG_UNITS) + 1
 }
 
+/// Whether one folder can have entries with all these names. Other file systems have no such
+/// limit, so it is to be asked before a folder of theirs is copied to a volume with FAT32.
+pub fn fit_in_a_folder<'a>(names: impl Iterator<Item = &'a str>) -> bool {
+    /// The entries that lead to the folder itself and to the one it is in.
+    const LINKS: usize = 2;
+    let slots = |name: &str| if name::as_short_name(name).is_some() { 1 } else { slots_for(name) };
+    LINKS + names.map(slots).sum::<usize>() <= MAX_SLOTS
+}
+
 /// The short name of the entry that leads from a folder to itself.
 const DOT: [u8; 11] = *b".          ";
 /// The short name of the entry that leads from a folder to its parent.

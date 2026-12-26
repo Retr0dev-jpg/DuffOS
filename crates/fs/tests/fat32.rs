@@ -31,7 +31,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
-use duffos_fs::fat32::Fat32;
+use duffos_fs::fat32::{Fat32, fit_in_a_folder};
 use duffos_fs::findings::Findings;
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
@@ -899,6 +899,25 @@ fn a_power_cut_while_overwriting_leaves_whole_sectors() {
         }
         check(&unmount(volume), Strictness::Clean);
     }
+}
+
+/// Whoever copies a folder from another file system asks first whether all of it fits. The
+/// answer is what comes of it.
+#[test]
+fn a_folder_takes_as_many_names_as_was_said_before() {
+    // The first ones take 21 entries each, the others one, and two are there already.
+    let long = (0..3120).map(|number| format!("{number:04}{}", "x".repeat(251)));
+    let mut names: Vec<String> = long.chain((0..14).map(|number| format!("{number}.txt"))).collect();
+    let mut volume = mount(format_with_fatfs(BIG_VOLUME_SECTORS));
+    volume.create_dir("/full").unwrap();
+    for name in &names {
+        volume.write(&format!("/full/{name}"), b"", WriteMode::Replace).unwrap();
+    }
+    assert!(fit_in_a_folder(names.iter().map(String::as_str)));
+    assert_eq!(volume.write("/full/one more.txt", b"", WriteMode::Replace), Err(FsError::NoSpace));
+    assert_eq!(volume.write("/full/14.txt", b"", WriteMode::Replace), Err(FsError::NoSpace));
+    names.push("14.txt".into());
+    assert!(!fit_in_a_folder(names.iter().map(String::as_str)));
 }
 
 #[test]

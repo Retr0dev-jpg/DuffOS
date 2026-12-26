@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use duffos_fs::block::SECTOR_SIZE;
-use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode, duff, path};
+use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, WriteMode, duff, fat32, name, path};
 use duffos_lang::{Plain, Say, Speaker, say};
 use duffos_pack::versions::{self, VERSION_FILE, VERSIONS};
 use duffos_pack::{Sha256, Sum};
@@ -245,6 +245,12 @@ pub struct Load {
     pub largest: (String, u64),
     /// The file or folder with the longest name, and how many bytes that has in UTF-8.
     pub longest: (String, usize),
+    /// A file or folder with a name that this system gives to none, such as one that begins
+    /// with a blank. Another system has made it on a volume with FAT32, and no new volume
+    /// takes it.
+    pub misnamed: Option<String>,
+    /// A folder with more in it than one can have on FAT32.
+    pub overfull: Option<String>,
     /// Bytes of the files that start it.
     pub boot: u64,
     /// Whose key these are signed with for Secure Boot, if it is one for all of them.
@@ -309,13 +315,25 @@ pub fn survey(source: &mut dyn Source, version: &str, along: bool) -> Result<Loa
         bytes: 0,
         largest: (String::new(), 0),
         longest: (String::new(), 0),
+        misnamed: None,
+        overfull: None,
         boot: boot.bytes(),
         signer: boot.signer(),
     };
+    // What is in a folder comes one after the other.
+    for inside in items.chunk_by(|one, next| path::parent(&one.path) == path::parent(&next.path)) {
+        let names = inside.iter().filter_map(|item| path::file_name(&item.path));
+        if load.overfull.is_none() && !fat32::fit_in_a_folder(names) {
+            load.overfull = Some(path::parent(&inside[0].path).into());
+        }
+    }
     for item in items {
-        let name = path::file_name(&item.path).unwrap_or_default().len();
-        if name > load.longest.1 {
-            load.longest = (item.path.clone(), name);
+        let name = path::file_name(&item.path).unwrap_or_default();
+        if load.misnamed.is_none() && name::validate(name).is_err() {
+            load.misnamed = Some(item.path.clone());
+        }
+        if name.len() > load.longest.1 {
+            load.longest = (item.path.clone(), name.len());
         }
         if item.is_dir {
             load.folders += 1;

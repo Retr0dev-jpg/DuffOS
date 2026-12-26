@@ -50,6 +50,8 @@
 "This DuffOS cannot make a volume of that kind." = "Questo DuffOS non sa creare un volume di quel tipo."
 "{path} is larger than 4 GB, which the new volume cannot hold." = "{path} è più grande di 4 GB, e il nuovo volume non può contenerlo."
 "The name of {path} is too long for the new volume. Give it a shorter one, or choose FAT32." = "Il nome di {path} è troppo lungo per il nuovo volume. Dagliene uno più corto, oppure scegli FAT32."
+"DuffOS cannot copy {path}: another system has given it a name that DuffOS does not allow. Give it another one." = "DuffOS non può copiare {path}: un altro sistema gli ha dato un nome che DuffOS non ammette. Dagliene un altro."
+"There is more in {path} than a folder can have with FAT32. Move a part of it to another folder, or do not choose FAT32." = "In {path} c'è più di quanto una cartella possa contenere con FAT32. Spostane una parte in un'altra cartella, oppure non scegliere FAT32."
 "There is no system to install from." = "Non c'è un sistema da cui installare."
 "There is no DuffOS on this partition." = "Su questa partizione non c'è DuffOS."
 "The DuffOS on this partition is encrypted." = "Il DuffOS su questa partizione è cifrato."

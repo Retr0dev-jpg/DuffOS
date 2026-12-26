@@ -648,6 +648,16 @@ fn why_something_cannot_be_done() {
         "The name of /Home/a letter is too long for the new volume. Give it a shorter one, or choose FAT32."
     );
     assert!(duffos_setup::plan(&look_at(&disk), &on_fat32, Some(&named), &ours()).is_ok());
+    let misnamed = duffos_setup::Load { misnamed: Some("/Home/ a".into()), ..load.clone() };
+    assert_eq!(
+        english(&refused(&disk, wish(Way::Beside(free)), Some(&misnamed))),
+        "DuffOS cannot copy /Home/ a: another system has given it a name that DuffOS does not allow. Give it another one."
+    );
+    let overfull = duffos_setup::Load { overfull: Some("/Home/Pictures".into()), ..load.clone() };
+    assert_eq!(
+        english(&refused(&disk, on_fat32, Some(&overfull))),
+        "There is more in /Home/Pictures than a folder can have with FAT32. Move a part of it to another folder, or do not choose FAT32."
+    );
     let just_fits = duffos_setup::Load { longest: ("/Home/a letter".into(), 255), ..load.clone() };
     assert!(duffos_setup::plan(&look_at(&disk), &wish(Way::Beside(free)), Some(&just_fits), &ours()).is_ok());
     let large = duffos_setup::Load { boot: 40 << 20, ..load.clone() };
@@ -908,6 +918,49 @@ fn names_that_the_new_volume_cannot_hold_are_found_before_anything_is_erased() {
         // Without what people have there is nothing with such a name.
         assert!(plan(&look_at(&empty), &erase(VolumeKind::Duff), Some(&medium.load(false)), &ours()).is_ok());
     }
+}
+
+/// Other systems put names on a volume with FAT32 that this one gives to nothing. It reads
+/// such a file, and writes none.
+#[test]
+fn names_that_no_new_volume_takes_are_found_before_anything_is_erased() {
+    let empty = Contents::new(8 * GIB, 512);
+    for (file, named) in [("/Home/ letter.txt", "/Home/ letter.txt"), ("/Home/ mine/letter.txt", "/Home/ mine")] {
+        let mut medium = Medium::new(VERSION);
+        medium.files.insert(file.into(), b"mine".to_vec());
+        let load = medium.load(true);
+        for kind in [VolumeKind::Duff, VolumeKind::Fat32] {
+            let refused = plan(&look_at(&empty), &Wish { kind, ..wish(Way::Erase) }, Some(&load), &ours());
+            assert_eq!(refused, Err(Obstacle::Misnamed(named.into())), "{kind:?}");
+        }
+        assert!(plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &ours()).is_ok());
+        // What becomes of the disk if nobody asks.
+        let unasked = duffos_setup::Load { misnamed: None, ..load };
+        let unasked = plan(&look_at(&empty), &wish(Way::Erase), Some(&unasked), &ours()).unwrap();
+        let failed = install_on(&mut Recorder::new(empty.clone()), &unasked, &mut medium, &mut Firmware::default()).unwrap_err();
+        assert_eq!((failed.why, failed.left), (Why::To(named.into(), FsError::InvalidName), Left::Erased));
+    }
+}
+
+/// A folder has no end on DuffFS, and one on FAT32: three entries for each of these names,
+/// and 65,536 of them at most.
+#[test]
+fn a_folder_that_is_too_full_for_fat32_is_found_before_anything_is_erased() {
+    let empty = Contents::new(64 * GIB, 512);
+    let on_fat32 = Wish { kind: VolumeKind::Fat32, ..wish(Way::Erase) };
+    let mut medium = Medium::new(VERSION);
+    // As many again elsewhere are in nobody's way.
+    for (folder, count) in [("2025", 21_844), ("2026", 21_844)] {
+        for number in 0..count {
+            medium.files.insert(format!("/Home/Pictures/{folder}/IMG_20261224_{number:06}.jpg"), Vec::new());
+        }
+    }
+    assert!(plan(&look_at(&empty), &on_fat32, Some(&medium.load(true)), &ours()).is_ok());
+    medium.files.insert("/Home/Pictures/2026/IMG_20261225_000000.jpg".into(), Vec::new());
+    let load = medium.load(true);
+    let refused = plan(&look_at(&empty), &on_fat32, Some(&load), &ours());
+    assert_eq!(refused, Err(Obstacle::Overfull("/Home/Pictures/2026".into())));
+    assert!(plan(&look_at(&empty), &wish(Way::Erase), Some(&load), &ours()).is_ok());
 }
 
 /// How many files a volume with DuffFS can have is settled when it is made. A disk that is
