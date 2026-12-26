@@ -478,13 +478,15 @@ Users
 An encrypted disk
 
   "Install DuffOS" can encrypt the partition that DuffOS and your files
-  are on: tick "Encrypt the disk" on the page that says what will happen.
-  It is done then or not at all; a disk that DuffOS is on already is not
-  encrypted later. From then on the computer asks for the password of the
-  disk at every start, before it reads anything of the system or of your
-  files, in your language and with your keyboard layout. A button in that
-  panel shows the layout and changes it. After three wrong passwords it
-  takes longer and longer until the next can be tried.
+  are on: tick "Encrypt the disk" on the page that says what will happen,
+  or "Encrypt the new partition" if other systems stay on the disk, which
+  are not encrypted by that. It is done then or not at all; a disk that
+  DuffOS is on already is not encrypted later. From then on the computer
+  asks for the password of the disk at every start, before it reads
+  anything of the system or of your files, in your language and with your
+  keyboard layout. A button in that panel shows the layout and changes it.
+  After three wrong passwords it takes longer and longer until the next can
+  be tried.
 
   The recovery key        40 letters and digits that open the disk, too.
                           They are shown once, and asked back, so that
@@ -498,8 +500,8 @@ An encrypted disk
                           it once: whoever has opened the disk with it is
                           signed in. When that user changes his own, that
                           of the disk goes with it
-  Settings, "Disk         another password, or another recovery key; then
-  encryption"             the one before opens the disk no more. Only an
+  Settings, "Encryption"  another password, or another recovery key; then
+                          the one before opens the disk no more. Only an
                           administrator can do it, with the password of
                           the disk or the recovery key
 
