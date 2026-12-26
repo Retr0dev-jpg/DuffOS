@@ -145,6 +145,9 @@ fn both_file_systems_do_on_it_what_they_do_on_a_plain_disk() {
         let data = FIRST * SECTOR_SIZE as u64..(FIRST + sectors) * SECTOR_SIZE as u64;
         let mut encrypted = Encrypted::open(below.clone(), &key(), data).unwrap();
         assert_eq!(encrypted.native_sector_bytes(), sector_bytes);
+        // Both begin with nothing but zeros. What nobody has ever written would be something else
+        // when it is decrypted.
+        encrypted.write(0, &vec![0; sectors as usize * SECTOR_SIZE]).unwrap();
         format(&mut plain.clone(), kind);
         format(&mut encrypted, kind);
         // A long write is told to the disk in several pieces when it is encrypted. That is so only
