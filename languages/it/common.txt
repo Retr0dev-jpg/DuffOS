@@ -88,6 +88,12 @@
 "{format}, with a password" = "{format}, con password"
 "Unknown" = "Sconosciuto"
 "None" = "Nessuno"
+"Choose a folder" = "Scegli una cartella"
+"Choose" = "Scegli"
+"There is no other folder in this one." = "In questa cartella non ci sono altre cartelle."
+# The system shows these two when the program is not one of its own.
+"{program} may use the file that you choose here, until it ends." = "{program} potrà usare il file che scegli qui finché non si chiude."
+"{program} may use the folder that you choose here, with all that is in it, until it ends." = "{program} potrà usare la cartella che scegli qui, con tutto il suo contenuto, finché non si chiude."
 
 # --- Files and folders: the File Explorer and the Desktop -------------------------
 

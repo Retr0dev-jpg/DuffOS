@@ -22,7 +22,7 @@ use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
 use crate::print::{AS_PDF, Lookout, Order, PROGRESS, Paper, Printer, Printers, Progress, Unfinished, printers};
-use crate::test_line;
+use crate::{env, test_line};
 
 /// Width of the panel that asks, where the window is wide enough for it.
 const PRINT_WIDTH: i32 = 460;
@@ -213,6 +213,13 @@ impl<'a> PrintPanel<'a> {
             let mut file = pick_file(window, behind, true, &self.folder, &name)?;
             if !file.to_ascii_lowercase().ends_with(".pdf") {
                 file.push_str(".pdf");
+                // The user has not chosen that one, so a program that is not of the system may not have it. He is
+                // asked again, with this name.
+                if !env::is_system() {
+                    name = String::from(path::file_name(&file).unwrap_or_default());
+                    self.folder = String::from(path::parent(&file));
+                    continue;
+                }
             }
             self.folder = String::from(path::parent(&file));
             name = String::from(path::file_name(&file).unwrap_or_default());

@@ -1,16 +1,20 @@
-//! The panel that lets the user choose a file, on any disk of the computer.
+//! The panel that lets the user choose a file or a folder, on any disk of the computer.
+//!
+//! A program of the system shows it in its own window. For any other one the system shows it
+//! ([`ChooserPanel`]), in a window in front of that of the program: what the user chooses there the program
+//! may use, and whatever else there is to be seen in the panel the program does not see.
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use duffos_fs::{FsError, Metadata, path, sort_entries};
-use duffos_gfx::controls::button_rects;
-use duffos_lang::{shown, t, tf, tr};
+use duffos_gfx::controls::{button_rects, dim};
+use duffos_lang::{shown, t, tf, tr, tr_name};
 
 use super::dialog::DIALOG_LINE;
 use super::{
     CELL, Edited, Handled, Look, MENU_ANSWER, PANEL_INSET, PANEL_MARGIN, Panel, Scrollbar, TextField, Touch, button, explain,
-    icon_button, run_panel, wrap,
+    hand_back, icon_button, run_panel, wrap,
 };
 use crate::gui::canvas::{Canvas, Rect};
 use crate::gui::font::{self, CELL_H, Weight};
@@ -20,16 +24,19 @@ use crate::gui::menu::MenuItem;
 use crate::gui::painter::{Painter, text_y};
 use crate::gui::theme;
 use crate::gui::window::{Cursor, MouseButton, Window, WindowEvent};
+use crate::pick::{self, Wanted};
 use crate::volumes::{self, Asked, Volume};
-use crate::{files as fs, test_line};
+use crate::{env, files as fs, test_line};
 
 /// Height of a line of the list of a file picker.
 const PICK_ROW: i32 = 24;
 const PICKER_WIDTH: i32 = 500;
 const PICKER_HEIGHT: i32 = 400;
 /// How long the panel waits for an answer about the disks before it says that
-/// it does, and how often it looks from then on whether there is one.
+/// it does.
 const AT_ONCE_MS: u64 = 100;
+/// How often it looks from then on whether there is one, and how often a program looks
+/// whether the user has chosen in the panel of the system.
 const LOOK_MS: u64 = 50;
 
 /// The buttons of a file picker.
@@ -54,6 +61,14 @@ struct FilePicker {
     save: bool,
     /// What the disk of the system is called.
     system: String,
+    /// It is a folder that is chosen, and there are only folders to be seen.
+    folders: bool,
+    /// The keyboard is on the button that takes the folder.
+    on_accept: bool,
+    /// What the user is told in a window of the system that shows nothing else but this, in place
+    /// of the title.
+    words: Option<String>,
+    lines: Vec<String>,
     folder: String,
     entries: Vec<Metadata>,
     /// The disks of the computer, while those are what the list shows, in the
@@ -69,6 +84,8 @@ struct FilePicker {
     /// What is wrong with the name that was typed, or with the disk that was
     /// chosen.
     remark: String,
+    /// The ending that a name gets which has none.
+    ending: Option<String>,
     scrollbar: Scrollbar,
     hovered: Option<PickButton>,
     pressed: Option<PickButton>,
@@ -79,7 +96,8 @@ struct FilePicker {
 }
 
 impl FilePicker {
-    fn new(save: bool, folder: &str, name: &str) -> Self {
+    fn new(wanted: Wanted, folder: &str, name: &str) -> Self {
+        let save = wanted == Wanted::Name;
         let mut field = TextField::new(if save { tr("Name of the file") } else { "" });
         field.set_text(name);
         // The part in front of the ending is what one most likely changes.
@@ -91,6 +109,10 @@ impl FilePicker {
         let mut picker = Self {
             save,
             system: volumes::title_of_root(),
+            folders: wanted == Wanted::Folder,
+            on_accept: false,
+            words: None,
+            lines: Vec::new(),
             folder: String::new(),
             entries: Vec::new(),
             disks: None,
@@ -100,6 +122,7 @@ impl FilePicker {
             top: 0,
             name: field,
             remark: String::new(),
+            ending: None,
             scrollbar: Scrollbar::new(true),
             hovered: None,
             pressed: None,
@@ -123,11 +146,19 @@ impl FilePicker {
 
     /// What it is for, in English: [`tr`] has it for the user.
     fn title(&self) -> &'static str {
-        if self.save { t!("Save as") } else { t!("Open") }
+        match (self.save, self.folders) {
+            (true, _) => t!("Save as"),
+            (_, true) => t!("Choose a folder"),
+            _ => t!("Open"),
+        }
     }
 
     fn accept_label(&self) -> &'static str {
-        if self.save { tr("Save") } else { tr("Open") }
+        match (self.save, self.folders) {
+            (true, _) => tr("Save"),
+            (_, true) => tr("Choose"),
+            _ => tr("Open"),
+        }
     }
 
     /// Shows another folder.
@@ -143,6 +174,7 @@ impl FilePicker {
             Ok(mut entries) => {
                 sort_entries(&mut entries);
                 volumes::hide_their_folder(&self.folder, &mut entries);
+                entries.retain(|entry| entry.is_dir || !self.folders);
                 self.entries = entries;
                 self.problem = None;
             }
@@ -152,6 +184,7 @@ impl FilePicker {
             }
         }
         self.selected = None;
+        self.on_accept = false;
         self.top = 0;
         self.remark.clear();
         test_line!("picker", "{} in {}: {} items", self.title(), self.folder, self.entries.len());
@@ -165,6 +198,7 @@ impl FilePicker {
         self.disks = Some(Vec::new());
         self.problem = Some(tr("Looking at the disks..."));
         self.selected = None;
+        self.on_accept = false;
         self.top = 0;
         self.remark.clear();
         let mut asked = Asked::send(|| volumes::list().map_err(fs::error), || {});
@@ -246,7 +280,7 @@ impl FilePicker {
         match button {
             PickButton::Up => Rect::new(
                 self.rect.x + PANEL_INSET,
-                self.rect.y + PANEL_INSET + CELL_H as i32 + 8,
+                self.rect.y + PANEL_INSET + self.head_height() + 8,
                 theme::CONTROL_HEIGHT,
                 theme::CONTROL_HEIGHT,
             ),
@@ -255,24 +289,53 @@ impl FilePicker {
         }
     }
 
+    /// Whether a point is on the field for the name, where there is one.
+    fn is_on_name(&self, x: i32, y: i32) -> bool {
+        !self.folders && self.name.contains(x, y)
+    }
+
     fn button_at(&self, x: i32, y: i32) -> Option<PickButton> {
         [PickButton::Up, PickButton::Accept, PickButton::Cancel]
             .into_iter()
             .find(|&button| self.button_rect(button).contains(x, y))
     }
 
+    /// The height of what stands above the way to the folder.
+    fn head_height(&self) -> i32 {
+        if self.words.is_some() { self.lines.len() as i32 * DIALOG_LINE } else { CELL_H as i32 }
+    }
+
+    /// The folder that is taken when it is a folder that is chosen: the one the list shows as
+    /// selected, or the one that is open.
+    fn folder_meant(&self) -> String {
+        match self.selected.and_then(|index| self.entries.get(index)) {
+            Some(entry) => path::join(&self.folder, &entry.name),
+            None => self.folder.clone(),
+        }
+    }
+
     fn at_the_top(&self) -> bool {
         self.disks.is_some()
     }
 
-    /// The way to what the list shows. Here as in the File Explorer the disk of
-    /// the system is on it by its name, since there are others next to it.
-    fn way(&self) -> String {
-        let mut way = way_to(&self.folder);
-        if !self.at_the_top() && path::volume_of(&self.folder).is_none() {
+    /// The way to a folder. Here as in the File Explorer the disk of the system is on it
+    /// by its name, since there are others next to it.
+    fn way(&self, folder: &str) -> String {
+        let mut way = way_to(folder);
+        if path::volume_of(folder).is_none() {
             way.insert(1, &self.system);
         }
         way.join(" > ")
+    }
+
+    /// The way to what the button takes when it is a folder that is chosen. Among the disks
+    /// it takes none yet, but shows what is on the one that is selected.
+    fn way_meant(&self) -> String {
+        if !self.at_the_top() {
+            return self.way(&self.folder_meant());
+        }
+        let disk = self.selected.and_then(|index| self.entries.get(index));
+        [tr("Computer")].into_iter().chain(disk.map(|disk| disk.name.as_str())).collect::<Vec<_>>().join(" > ")
     }
 
     fn go_up(&mut self) {
@@ -317,6 +380,7 @@ impl FilePicker {
         }
         let index = index.min(self.entries.len() - 1);
         self.selected = Some(index);
+        self.on_accept = false;
         if !self.entries[index].is_dir {
             let name = self.entries[index].name.clone();
             self.name.set_text(&name);
@@ -358,6 +422,12 @@ impl FilePicker {
             }
             return Handled::Changed;
         }
+        // Nothing is given away by a key that comes too late: where it is a folder that is
+        // chosen, only the button takes one.
+        if self.folders && selected_folder.is_none() {
+            self.on_accept = true;
+            return Handled::Changed;
+        }
         // With the keyboard in the list, a folder there is the one meant.
         if let Some(index) = selected_folder.filter(|_| !self.name.is_focused() || typed.is_empty()) {
             let folder = path::join(&self.folder, &self.entries[index].name);
@@ -373,7 +443,13 @@ impl FilePicker {
 
     /// Takes the file with this name, or shows the folder that has it.
     fn take(&mut self, typed: &str) -> Handled {
-        let target = path::normalize(&self.folder, typed);
+        let mut target = path::normalize(&self.folder, typed);
+        if let Some(ending) = self.ending.as_deref()
+            && !path::file_name(&target).unwrap_or_default().contains('.')
+            && !matches!(fs::metadata(&target), Ok(found) if found.is_dir)
+        {
+            target.push_str(ending);
+        }
         match fs::metadata(&target) {
             Ok(found) if found.is_dir => {
                 self.enter(&target);
@@ -410,6 +486,10 @@ impl FilePicker {
                 self.go_up();
                 Handled::Changed
             }
+            PickButton::Accept if self.folders && !self.at_the_top() => {
+                self.result = Some(self.folder_meant());
+                Handled::Done
+            }
             PickButton::Accept => self.accept(),
             PickButton::Cancel => {
                 self.cancel();
@@ -419,14 +499,16 @@ impl FilePicker {
     }
 
     fn key(&mut self, key: KeyEvent) -> Handled {
-        let in_list = !self.name.is_focused();
+        let in_list = self.folders || !self.name.is_focused();
         let rows = self.rows() as isize;
         match key.key {
             Key::Escape => {
                 self.cancel();
                 return Handled::Done;
             }
+            Key::Enter if self.on_accept => return self.press_button(PickButton::Accept),
             Key::Enter => return self.accept(),
+            Key::Tab if self.folders => self.on_accept = !self.on_accept,
             Key::Tab => self.name.set_focused(in_list),
             Key::Up if key.modifiers.alt => self.go_up(),
             Key::Up => self.move_selection(-1),
@@ -436,6 +518,8 @@ impl FilePicker {
             Key::Home if in_list => self.select(0),
             Key::End if in_list => self.select(usize::MAX),
             Key::Backspace if in_list => self.go_up(),
+            // There is no name to be typed.
+            _ if self.folders => return Handled::Ignored,
             _ => {
                 // Typing goes to the name, wherever the keyboard was.
                 if in_list && key.character.is_some_and(|ch| !ch.is_control()) && !key.modifiers.ctrl {
@@ -463,6 +547,10 @@ impl Panel for FilePicker {
             width,
             height,
         );
+        if let Some(words) = &self.words {
+            self.rect = client;
+            self.lines = wrap(words, ((client.w - 2 * PANEL_INSET) / CELL).max(1) as usize);
+        }
         let (left, right) = (self.rect.x + PANEL_INSET, self.rect.right() - PANEL_INSET);
         let buttons = self.button_rect(PickButton::Accept).y;
         let name = buttons - 12 - theme::CONTROL_HEIGHT;
@@ -484,9 +572,18 @@ impl Panel for FilePicker {
         self.rect
     }
 
+    fn fills(&self) -> bool {
+        self.words.is_some()
+    }
+
     fn paint(&self, painter: &mut Painter<'_, '_>) {
         let left = self.rect.x + PANEL_INSET;
-        painter.bold(left, self.rect.y + PANEL_INSET, tr(self.title()), theme::TEXT);
+        for (index, line) in self.lines.iter().enumerate() {
+            painter.text(left, self.rect.y + PANEL_INSET + index as i32 * DIALOG_LINE, line, theme::TEXT);
+        }
+        if self.words.is_none() {
+            painter.bold(left, self.rect.y + PANEL_INSET, tr(self.title()), theme::TEXT);
+        }
 
         // The folder and the way out of it.
         let up = self.button_rect(PickButton::Up);
@@ -495,8 +592,9 @@ impl Panel for FilePicker {
         icon_button(painter, up, Icon::Up, touch);
         let picture = if self.at_the_top() { Icon::Computer } else { Icon::Folder };
         painter.icon(picture, icons::SMALL, up.right() + 8, up.y + (up.h - icons::SMALL as i32) / 2, theme::TEXT);
+        let way = if self.at_the_top() { tr("Computer").into() } else { self.way(&self.folder) };
         let x = up.right() + 8 + icons::SMALL as i32 + 6;
-        painter.text_fitted(x, text_y(up), &self.way(), self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
+        painter.text_fitted(x, text_y(up), &way, self.rect.right() - PANEL_INSET - x, theme::TEXT, Weight::Regular);
 
         // The list.
         painter.panel(self.list, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
@@ -513,7 +611,8 @@ impl Panel for FilePicker {
             }
             let area = Rect::new(area.x, area.y, room, area.h);
             if self.selected == Some(index) {
-                let color = if self.name.is_focused() { theme::HOVER } else { theme::SELECTION };
+                let is_elsewhere = if self.folders { self.on_accept } else { self.name.is_focused() };
+                let color = if is_elsewhere { theme::HOVER } else { theme::SELECTION };
                 painter.round(area.inset(1), 4, color);
             } else if self.hovered_row == Some(index) {
                 painter.round(area.inset(1), 4, theme::HOVER);
@@ -541,7 +640,8 @@ impl Panel for FilePicker {
             }
         }
         if self.entries.is_empty() {
-            let words = self.problem.unwrap_or(tr("This folder is empty."));
+            let nothing = if self.folders { tr("There is no other folder in this one.") } else { tr("This folder is empty.") };
+            let words = self.problem.unwrap_or(nothing);
             for (index, line) in wrap(words, ((self.list.w - 24) / CELL).max(1) as usize).iter().enumerate() {
                 painter.text(
                     self.list.x + 12,
@@ -555,8 +655,16 @@ impl Panel for FilePicker {
 
         // The name and the buttons.
         let name = self.name.rect();
-        painter.text(left, text_y(name), tr("Name"), theme::TEXT_MUTED);
-        self.name.paint(painter);
+        if self.folders {
+            // What the button takes.
+            let label = tr("Folder");
+            painter.text(left, text_y(name), label, theme::TEXT_MUTED);
+            let x = left + font::text_width(label) + 10;
+            painter.text_fitted(x, text_y(name), &self.way_meant(), name.right() - x, theme::TEXT, Weight::Regular);
+        } else {
+            painter.text(left, text_y(name), tr("Name"), theme::TEXT_MUTED);
+            self.name.paint(painter);
+        }
         let accept = self.button_rect(PickButton::Accept);
         if !self.remark.is_empty() {
             // Beside the buttons there is room for two lines.
@@ -578,7 +686,8 @@ impl Panel for FilePicker {
             (PickButton::Accept, self.accept_label(), Look::Primary),
             (PickButton::Cancel, tr("Cancel"), Look::Plain),
         ] {
-            let touch = Touch::new(self.hovered == Some(which), self.pressed == Some(which));
+            let touch = Touch::new(self.hovered == Some(which), self.pressed == Some(which))
+                .focused(self.on_accept && which == PickButton::Accept);
             button(painter, self.button_rect(which), label, look, touch);
         }
     }
@@ -591,7 +700,7 @@ impl Panel for FilePicker {
                 self.set_scroll(top);
             }
             WindowEvent::MouseMove { x, y } => {
-                window.set_cursor(if self.name.contains(x, y) { Cursor::Text } else { Cursor::Arrow });
+                window.set_cursor(if self.is_on_name(x, y) { Cursor::Text } else { Cursor::Arrow });
                 if self.name.is_selecting() {
                     self.name.drag(x);
                 } else if let Some(top) = self.scrollbar.drag(x, y) {
@@ -615,7 +724,7 @@ impl Panel for FilePicker {
                 button: MouseButton::Right,
                 ..
             } => {
-                if self.name.contains(x, y) {
+                if self.is_on_name(x, y) {
                     self.name.set_focused(true);
                     window.popup_menu(x, y, self.name.menu_items());
                 } else {
@@ -642,7 +751,7 @@ impl Panel for FilePicker {
                 clicks,
                 modifiers,
             } => {
-                if self.name.contains(x, y) {
+                if self.is_on_name(x, y) {
                     self.name.set_focused(true);
                     self.name.press(x, clicks, modifiers.shift);
                 } else if self.scrollbar.contains(x, y) {
@@ -747,6 +856,10 @@ pub fn looks_like_text(name: &str) -> bool {
 /// can be named, and `name` is the name that is offered; without, the file
 /// has to exist. The panel starts in `folder`. Returns the full path of the
 /// file, or `None` if the user thought better of it.
+///
+/// A program that is not of the system may use this file from then on, and none that
+/// has another name: it writes to the path that it gets, as it is. A name without an ending has the
+/// one of the `name` that was offered.
 pub fn pick_file(
     window: &Window,
     behind: &mut dyn FnMut(&mut Canvas<'_>),
@@ -754,8 +867,126 @@ pub fn pick_file(
     folder: &str,
     name: &str,
 ) -> Option<String> {
-    let mut picker = FilePicker::new(save, folder, name);
+    choose(window, behind, if save { Wanted::Name } else { Wanted::File }, folder, name)
+}
+
+/// Lets the user choose a folder. The panel starts in `folder`. Returns the full path of the one that
+/// was chosen, or `None`. A program that is not of the system may use it with all that is in it from then
+/// on.
+pub fn pick_folder(window: &Window, behind: &mut dyn FnMut(&mut Canvas<'_>), folder: &str) -> Option<String> {
+    choose(window, behind, Wanted::Folder, folder, "")
+}
+
+fn choose(
+    window: &Window,
+    behind: &mut dyn FnMut(&mut Canvas<'_>),
+    wanted: Wanted,
+    folder: &str,
+    name: &str,
+) -> Option<String> {
+    if !env::is_system() {
+        return choose_in_front(window, behind, wanted, folder, name);
+    }
+    let mut picker = FilePicker::new(wanted, folder, name);
     run_panel(window, behind, &mut picker, false);
     test_line!("picker", "chose {}", picker.result.as_deref().unwrap_or("nothing"));
     picker.result
+}
+
+/// Has the system show the panel in front of the window, and waits for what the user chooses there. The window
+/// goes on showing what is `behind`.
+fn choose_in_front(
+    window: &Window,
+    behind: &mut dyn FnMut(&mut Canvas<'_>),
+    wanted: Wanted,
+    folder: &str,
+    name: &str,
+) -> Option<String> {
+    let panel = pick::begin(wanted, window.id(), folder, name).ok()?;
+    window.set_cursor(Cursor::Arrow);
+    // It writes the path, and then it ends.
+    let mut path = Vec::new();
+    let mut for_later = Vec::new();
+    let mut redraw = true;
+    loop {
+        if redraw {
+            window.draw(|canvas| {
+                behind(canvas);
+                let bounds = canvas.bounds();
+                dim(&mut Painter::new(canvas), bounds);
+                bounds
+            });
+        }
+        redraw = match window.next_event_timeout(LOOK_MS) {
+            None => {
+                let mut piece = [0; 256];
+                match panel.read_output(&mut piece, 0) {
+                    Ok(Some(count)) => path.extend_from_slice(&piece[..count]),
+                    Ok(None) | Err(_) => break,
+                }
+                false
+            }
+            // The program deals with that, and the panel is in its way.
+            Some(event @ (WindowEvent::Close | WindowEvent::CloseRequest)) => {
+                for_later.push(event);
+                path.clear();
+                let _ = panel.kill();
+                break;
+            }
+            Some(event @ (WindowEvent::Posted(_) | WindowEvent::Again)) => {
+                for_later.push(event);
+                false
+            }
+            Some(event) => event == WindowEvent::Resized,
+        };
+    }
+    let _ = panel.wait();
+    hand_back(window, for_later);
+    String::from_utf8(path).ok().filter(|path| !path.is_empty())
+}
+
+/// The panel in a window that has nothing else in it, for the program of the system that shows it for
+/// other programs.
+pub struct ChooserPanel {
+    picker: FilePicker,
+}
+
+impl ChooserPanel {
+    /// One for the program that is called `program`, as its file says it.
+    pub fn new(program: &str, wanted: Wanted, folder: &str, name: &str) -> Self {
+        let mut picker = FilePicker::new(wanted, folder, name);
+        let program = tr_name(program);
+        picker.words = Some(match wanted {
+            Wanted::File | Wanted::Name => {
+                tf!("{program} may use the file that you choose here, until it ends.", program = program)
+            }
+            Wanted::Folder => tf!(
+                "{program} may use the folder that you choose here, with all that is in it, until it ends.",
+                program = program
+            ),
+        });
+        picker.ending = match name.rfind('.') {
+            Some(dot) if dot > 0 && wanted == Wanted::Name => Some(String::from(&name[dot..])),
+            _ => None,
+        };
+        Self { picker }
+    }
+
+    /// What the panel is for, in the language in use.
+    pub fn title(&self) -> &'static str {
+        tr(self.picker.title())
+    }
+
+    /// Lets the user choose. Returns the full path of what was chosen, or `None` if he thought better of it.
+    pub fn run(&mut self, window: &Window) -> Option<String> {
+        self.picker.result = None;
+        run_panel(window, &mut |_| {}, &mut self.picker, false);
+        test_line!("picker", "chose {}", self.picker.result.as_deref().unwrap_or("nothing"));
+        self.picker.result.clone()
+    }
+
+    /// Says why what was chosen cannot be the one, for the next time the panel is shown.
+    pub fn refuse(&mut self, why: FsError) {
+        self.picker.remark = explain(why).into();
+    }
 }
