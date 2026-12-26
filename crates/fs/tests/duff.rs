@@ -1105,6 +1105,39 @@ fn a_folder_that_is_longer_than_any_can_be_is_damaged() {
     assert_eq!(with_blocks(most), (Some(folder), Ok(0)));
 }
 
+/// A disk with a sector that it cannot read until it is written again.
+struct Worn {
+    disk: MemoryDisk,
+    unreadable: Option<u64>,
+}
+
+impl Worn {
+    fn is_unreadable(&self, lba: u64, bytes: usize) -> bool {
+        self.unreadable.is_some_and(|sector| (lba..lba + (bytes / 512) as u64).contains(&sector))
+    }
+}
+
+impl BlockDevice for Worn {
+    fn sector_count(&self) -> u64 {
+        self.disk.sector_count()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        if self.is_unreadable(lba, buffer.len()) { Err(BlockError::DeviceError) } else { self.disk.read(lba, buffer) }
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        if self.is_unreadable(lba, data.len()) {
+            self.unreadable = None;
+        }
+        self.disk.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.disk.flush()
+    }
+}
+
 #[test]
 fn the_copy_of_the_superblock_is_used() {
     let base = volume_with_everything();
@@ -1119,6 +1152,12 @@ fn the_copy_of_the_superblock_is_used() {
         assert!(image[..BLOCK] == base[..BLOCK]);
         assert!(!mount(image).superblock_restored());
     }
+    // The disk cannot read the first one. It is written again.
+    let mut disk = Worn { disk: MemoryDisk::from_vec(base.clone()), unreadable: Some(3) };
+    let mut volume = Duff::mount(&mut disk, clock).unwrap();
+    assert!(volume.superblock_restored() && driver_tree(&mut volume) == tree);
+    volume.unmount().unwrap();
+    assert!(disk.unreadable.is_none() && disk.disk.as_slice()[..BLOCK] == base[..BLOCK]);
     // The second one is damaged.
     let mut image = base.clone();
     let last = image.len() - BLOCK;

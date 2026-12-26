@@ -1303,27 +1303,23 @@ fn a_disk_that_cannot_read_something_is_not_written_to() {
         let (disk, state) = bad_disk(&damaged, State { bad: [block].into(), ..State::default() });
         let mut volume = match Duff::mount(disk, clock) {
             Ok(volume) => volume,
-            Err(error) => {
-                // The first superblock has the size of the volume. Without it
-                // the disk is asked for the copy, but not after an error.
-                assert!(block <= 2 && error == FsError::Disk(BlockError::DeviceError), "{block}: {error}");
-                continue;
-            }
+            Err(error) => panic!("{block}: {error}"),
         };
         let told = state.borrow().told;
         let result = checked(&mut volume, false);
         assert_eq!(state.borrow().told, told, "a check writes to the disk");
-        // The journal is not needed for a look.
+        // The journal is not needed for a look, and of the superblocks one is enough.
+        let is_superblock = block == 0 || block as usize == damaged.bytes.len() / BLOCK - 1;
         let is_journal = (1..layout[1]).contains(&block);
-        if !is_journal {
+        if !is_journal && !is_superblock {
             assert_eq!(result, Err(FsError::Disk(BlockError::DeviceError)), "{block}");
             assert_eq!(checked(&mut volume, true), Err(FsError::Disk(BlockError::DeviceError)), "{block}");
             assert_eq!(state.borrow().told, told, "a repair writes to a disk that cannot be read");
             errors += 1;
             continue;
         }
-        // A repair gives up what cannot be read of the journal, and what is in
-        // its place then can be read.
+        // A repair gives up what cannot be read of the journal, and writes the
+        // superblock again. What is in its place then can be read.
         checked(&mut volume, true).unwrap();
         given_up += 1;
         assert!(state.borrow().bad.is_empty() && !volume.needs_check());

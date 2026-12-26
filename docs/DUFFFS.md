@@ -142,8 +142,11 @@ begins with another file system: that was made over this volume, and need not ha
 (The driver knows FAT, exFAT, NTFS, ext, swap, and what BitLocker, LUKS and DuffOS encrypt.)
 
 A writer that opens a volume puts back the one of the two that is damaged, with the sum for its
-number. If block 0 could not be read at all, the volume may be read by its copy, but nothing must be
-written. (The driver does not open it.)
+number. If the disk cannot read block 0 at all, the volume is opened by its copy in the same way, for
+the copy is there for that. Whoever does so has to look the more carefully for another file system,
+since its mark may be in the very sector that cannot be read: at what can be read of the block, and
+at the copies that others keep. Block 0 is written again then; most disks put a good sector in the
+place of the bad one.
 
 ### 3.2 Block map and node map
 

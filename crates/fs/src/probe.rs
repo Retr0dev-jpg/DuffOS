@@ -98,10 +98,10 @@ const PIECE_SECTORS: u64 = 4096 / SECTOR_SIZE as u64;
 /// first and the last block of the volume.
 const DUFF_MARK: &[u8] = b"DUFFFS01";
 const DUFF_MARK_OFFSET: usize = 4;
-const DUFF_BLOCK_SECTORS: u64 = 8;
-/// The mark of an encrypted volume, and where its second copy is.
+/// The mark of an encrypted volume. It has two copies as well, in the same places.
 const ENCRYPTED_MARK: &[u8] = b"DUFFLOCK";
-const ENCRYPTED_COPY: u64 = 512 * 1024 / SECTOR_SIZE as u64;
+/// What DuffOS keeps a second copy of is in the last whole one of these: 4096 bytes.
+const LAST_BLOCK_SECTORS: u64 = 8;
 /// Where the name of the volume is in it.
 const ENCRYPTED_LABEL: Range<usize> = 64..128;
 /// What a stick that BitLocker has encrypted carries inside a boot sector
@@ -113,6 +113,8 @@ const BITLOCKER_TO_GO_OFFSET: usize = 424;
 /// The sector of a FAT32 volume, counted in its own sectors, that holds the
 /// copy of the boot sector.
 const FAT32_COPY: u64 = 6;
+/// The same of an exFAT volume with the usual sectors of 512 bytes.
+const EXFAT_COPY: u64 = 12;
 
 /// Says what is on `device`. Fails only if the device does.
 ///
@@ -120,7 +122,12 @@ const FAT32_COPY: u64 = 6;
 /// of it. Such a copy can also be what an older volume has left where there
 /// is something else now that has no mark known here, so whoever puts the
 /// first sector back in its place has to look at more than the copy.
+///
+/// A place that the disk cannot read is one without a mark: that is what the
+/// second copies are for. It is an error only if nothing is found. Then nobody
+/// knows what is there, and least of all that it is nothing.
 pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
+    let device = &mut Readable { device, failed: None };
     let sectors = device.sector_count();
     let mut head = Head::read(device)?;
     if let Some(content) = by_mark(head.piece(), sectors) {
@@ -131,25 +138,84 @@ pub fn look<D: BlockDevice>(device: &mut D) -> Result<Content, BlockError> {
     if copy_of_fat32(device)?.is_some() {
         return Ok(Content::Fat32);
     }
+    // Whoever makes such a volume does not touch the last block. If the first sector cannot be
+    // read, nothing else says that what is in the last one is older.
+    if device.failed.is_some()
+        && sector_at(device, EXFAT_COPY)?.is_some_and(|copy| by_mark(&copy, sectors) == Some(Content::ExFat))
+    {
+        return Ok(Content::ExFat);
+    }
     let mut sector = [0u8; SECTOR_SIZE];
-    if sectors > ENCRYPTED_COPY {
-        device.read(ENCRYPTED_COPY, &mut sector)?;
+    if let Some(last_block) = last_block(sectors) {
+        device.read(last_block, &mut sector)?;
         if sector.starts_with(ENCRYPTED_MARK) {
             return Ok(Content::Encrypted);
         }
-    }
-    if let Some(last_block) = (sectors / DUFF_BLOCK_SECTORS).checked_sub(1) {
-        device.read(last_block * DUFF_BLOCK_SECTORS, &mut sector)?;
         if has(&sector, DUFF_MARK_OFFSET, DUFF_MARK) {
             return Ok(Content::Duff);
         }
     }
     let mut is_empty = sector.iter().all(|&byte| byte == 0);
-    while is_empty && !head.piece().is_empty() {
+    while is_empty && device.failed.is_none() && !head.piece().is_empty() {
         is_empty = head.piece().iter().all(|&byte| byte == 0);
         head.go_on(device)?;
     }
+    if let Some(error) = device.failed {
+        return Err(error);
+    }
     Ok(if is_empty { Content::Empty } else { Content::Unknown })
+}
+
+/// Where the second copies are that DuffOS makes, if there is room for one.
+fn last_block(sectors: u64) -> Option<u64> {
+    (sectors / LAST_BLOCK_SECTORS).checked_sub(1).map(|block| block * LAST_BLOCK_SECTORS)
+}
+
+/// A device with zeros wherever it cannot read what is there. Any other error is about the
+/// device and not about the place.
+struct Readable<'a, D> {
+    device: &'a mut D,
+    /// What it has said if there was such a place.
+    failed: Option<BlockError>,
+}
+
+impl<D: BlockDevice> BlockDevice for Readable<'_, D> {
+    fn sector_count(&self) -> u64 {
+        self.device.sector_count()
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        self.device.native_sector_bytes()
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        match self.device.read(lba, buffer) {
+            Err(BlockError::DeviceError) => {}
+            result => return result,
+        }
+        self.failed = Some(BlockError::DeviceError);
+        // The disk refuses all of it for one sector that is bad. The marks are not all in the
+        // same one.
+        let each = self.native_sector_bytes() as usize;
+        let is_one = buffer.len() <= each;
+        for (sector, place) in buffer.chunks_mut(each).zip((lba..).step_by(each / SECTOR_SIZE)) {
+            let read = if is_one { Err(BlockError::DeviceError) } else { self.device.read(place, sector) };
+            match read {
+                Ok(()) => {}
+                Err(BlockError::DeviceError) => sector.fill(0),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        self.device.write(lba, data)
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        self.device.flush()
+    }
 }
 
 /// The beginning of a device, piece by piece.
@@ -186,7 +252,8 @@ impl Head {
 /// What an encrypted volume is called: that stands in front of what is encrypted, where the
 /// password is asked for. `None` if it has no name, or none that can be read.
 pub(crate) fn label_of_encrypted<D: BlockDevice>(device: &mut D) -> Option<String> {
-    [0, ENCRYPTED_COPY].into_iter().find_map(|place| {
+    let copies = [Some(0), last_block(device.sector_count())];
+    copies.into_iter().flatten().find_map(|place| {
         let mut sector = [0u8; SECTOR_SIZE];
         device.read(place, &mut sector).ok()?;
         let label = sector.starts_with(ENCRYPTED_MARK).then(|| &sector[ENCRYPTED_LABEL])?;
@@ -195,11 +262,11 @@ pub(crate) fn label_of_encrypted<D: BlockDevice>(device: &mut D) -> Option<Strin
     })
 }
 
-/// Whether the first sector alone says that a volume begins there. If it does not, what
-/// [`look`] has found it by is further back, and may be older than the first sector.
+/// Whether the first sector alone says that a volume begins there. If it does not, or cannot be
+/// read, what [`look`] has found it by is further back, and may be older than the first sector.
 pub(crate) fn is_first_sector_marked<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
     let mut first = [0u8; SECTOR_SIZE];
-    device.read(0, &mut first)?;
+    Readable { device, failed: None }.read(0, &mut first)?;
     Ok(by_mark(&first, device.sector_count()).is_some())
 }
 
@@ -411,11 +478,14 @@ mod tests {
             assert_eq!(seen(&[info, (place * 2, &boot)]), Content::Unknown, "{sector_bytes}");
             assert_eq!(seen(&[(512, b"LABELONE"), (place, &boot)]), Content::Unknown, "{sector_bytes}");
         }
-        assert_eq!(seen(&[(512 * 1024, b"DUFFLOCK\x01")]), Content::Encrypted);
         // The last whole block of 4096 bytes: the partition has 20,000
         // sectors, which are 2,500 blocks.
-        assert_eq!(seen(&[(2499 * 4096 + 4, b"DUFFFS01")]), Content::Duff);
-        assert_eq!(look(&mut with(20_007, &[(2499 * 4096 + 4, b"DUFFFS01")])), Ok(Content::Duff));
+        for (offset, mark, content) in [(4, &b"DUFFFS01"[..], Content::Duff), (0, b"DUFFLOCK\x01", Content::Encrypted)] {
+            assert_eq!(seen(&[(2499 * 4096 + offset, mark)]), content);
+            assert_eq!(look(&mut with(20_007, &[(2499 * 4096 + offset, mark)])), Ok(content));
+            // Whoever has made something else of the partition may have left it there.
+            assert_eq!(seen(&[(3, b"NTFS    "), (2499 * 4096 + offset, mark)]), Content::Ntfs);
+        }
     }
 
     #[test]
@@ -469,6 +539,95 @@ mod tests {
         let mut disk = MemoryDisk::new(SECTORS);
         disk.fail_with = Some(BlockError::DeviceError);
         assert_eq!(look(&mut disk), Err(BlockError::DeviceError));
+    }
+
+    /// Looks at a disk that cannot read some of its sectors.
+    fn seen_on_a_worn(marks: &[(usize, &[u8])], unreadable: &[u64]) -> Result<Content, BlockError> {
+        look(&mut Worn { disk: with(SECTORS, marks), unreadable: unreadable.to_vec() })
+    }
+
+    #[test]
+    fn what_cannot_be_read_does_not_hide_what_can() {
+        let fat32 = bpb::tests::boot_sector(SECTORS as u32, 1);
+        let info = bpb::new_fs_info(u32::MAX, u32::MAX);
+        let end = 2499 * 4096;
+        // The first sector alone, all of the first 4096 bytes, or anything behind that.
+        let places: [&[u64]; 4] = [&[0], &[0, 1, 2, 3, 4, 5, 6, 7], &[3], &[8, 100, 255]];
+        for unreadable in places {
+            for (offset, mark, content) in [(4, &b"DUFFFS01"[..], Content::Duff), (0, b"DUFFLOCK\x01", Content::Encrypted)] {
+                let marks = [(offset, mark), (end + offset, mark)];
+                assert_eq!(seen_on_a_worn(&marks, unreadable), Ok(content), "{unreadable:?}");
+            }
+        }
+        // The copy of FAT32 is among them.
+        let marks: [(usize, &[u8]); 3] = [(0, &fat32), (512, &info), (6 * 512, &fat32)];
+        assert_eq!(seen_on_a_worn(&marks, &[0]), Ok(Content::Fat32));
+        // What has no second copy is known by its first sector, as long as that one is there.
+        assert_eq!(seen_on_a_worn(&[(3, b"NTFS    ")], &[7]), Ok(Content::Ntfs));
+        assert_eq!(seen_on_a_worn(&[(3, b"NTFS    ")], &[0]), Err(BlockError::DeviceError));
+    }
+
+    /// A volume that was made over one of DuffOS, and has left its last block alone, is not taken
+    /// for the older one.
+    #[test]
+    fn what_was_made_over_it_counts_also_if_the_first_sector_cannot_be_read() {
+        for (offset, mark, content) in [
+            (1080, &[0x53, 0xEF][..], Content::Ext),
+            (4086, b"SWAPSPACE2", Content::Swap),
+            (12 * 512 + 3, b"EXFAT   ", Content::ExFat),
+        ] {
+            for older in [&b"DUFFFS01"[..], b"DUFFLOCK\x01"] {
+                let end = 2499 * 4096 + if older.starts_with(b"DUFFFS") { 4 } else { 0 };
+                assert_eq!(seen_on_a_worn(&[(offset, mark), (end, older)], &[0]), Ok(content));
+            }
+        }
+        // As long as it can be read, it says itself what is there.
+        let old_copy = [(4, &b"DUFFFS01"[..]), (12 * 512 + 3, b"EXFAT   ")];
+        assert_eq!(seen(&old_copy), Content::Duff);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_not_empty() {
+        let last = SECTORS - 8;
+        for unreadable in [0, 7, 8, 255, last] {
+            assert_eq!(seen_on_a_worn(&[], &[unreadable]), Err(BlockError::DeviceError), "{unreadable}");
+        }
+        // Nor does anybody say that nothing is known there. Somebody would format it.
+        assert_eq!(seen_on_a_worn(&[(16 * 512, &[1])], &[last]), Err(BlockError::DeviceError));
+        // Nobody looks at these.
+        assert_eq!(seen_on_a_worn(&[], &[256, last - 1]), Ok(Content::Empty));
+    }
+
+    /// A disk that cannot read these sectors.
+    struct Worn {
+        disk: MemoryDisk,
+        unreadable: Vec<u64>,
+    }
+
+    impl BlockDevice for Worn {
+        fn sector_count(&self) -> u64 {
+            self.disk.sector_count()
+        }
+
+        fn native_sector_bytes(&self) -> u32 {
+            self.disk.native_sector_bytes()
+        }
+
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+            let asked = lba..lba + (buffer.len() / SECTOR_SIZE) as u64;
+            if self.unreadable.iter().any(|sector| asked.contains(sector)) {
+                return Err(BlockError::DeviceError);
+            }
+            self.disk.read(lba, buffer)
+        }
+
+        fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+            self.disk.write(lba, data)
+        }
+
+        fn flush(&mut self) -> Result<(), BlockError> {
+            self.disk.flush()
+        }
     }
 
     #[test]

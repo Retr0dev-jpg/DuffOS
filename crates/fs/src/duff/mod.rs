@@ -819,9 +819,11 @@ impl<D: BlockDevice> Duff<D> {
     }
 }
 
-/// Reads the superblock, or its copy where the first one is damaged. Also
-/// returns the number of the one that is to be written anew, and what has to be
-/// there: all that the other one has, also what this driver does not know of.
+/// Reads the superblock, or its copy where the first one is damaged, or the
+/// disk cannot read it. Also returns the number of the one that is to be
+/// written anew, and what has to be there: all that the other one has, also what
+/// this driver does not know of. A disk that takes that may have put a good
+/// sector in the place of the one it could not read.
 fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option<NumberedBlock>), FsError> {
     let room = device.sector_count() / BLOCK_SECTORS;
     // The least a volume has: its fixed blocks, the log, one block of each map
@@ -830,9 +832,9 @@ fn read_superblock<D: BlockDevice>(device: &mut D) -> Result<(Superblock, Option
         return Err(FsError::Unsupported("too small for a DuffFS volume"));
     }
     let mut block = empty_block()?;
-    device.read(0, &mut block[..])?;
-    match Superblock::parse(&block, SUPERBLOCK, room) {
-        Err(FsError::Corrupt(_)) => {}
+    let read = device.read(0, &mut block[..]).map_err(FsError::from);
+    match read.and_then(|()| Superblock::parse(&block, SUPERBLOCK, room)) {
+        Err(FsError::Corrupt(_) | FsError::Disk(BlockError::DeviceError)) => {}
         Err(error) => return Err(error),
         Ok(superblock) => {
             let last = superblock.layout.blocks - 1;

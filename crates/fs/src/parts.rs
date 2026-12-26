@@ -42,6 +42,9 @@ pub struct Part {
     pub first: u64,
     pub sectors: u64,
     pub content: Content,
+    /// Whether nobody knows what is in it because the disk cannot read the places that would say
+    /// it.
+    pub is_unreadable: bool,
     /// What the volume in it calls itself, if that can be told without opening it.
     pub label: String,
     /// Whether it is there for the start of the computer or for another system itself, and
@@ -56,8 +59,9 @@ pub fn find<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
     parts.truncate(MOST_PARTS);
     for part in &mut parts {
         match look(device, part) {
+            Ok(()) | Err(BlockError::OutOfRange | BlockError::Unsupported) => {}
             // What cannot be read is no reason to leave out the others.
-            Ok(()) | Err(BlockError::DeviceError | BlockError::OutOfRange | BlockError::Unsupported) => {}
+            Err(BlockError::DeviceError) => part.is_unreadable = true,
             Err(error @ (BlockError::Timeout | BlockError::Removed)) => return Err(error.into()),
         }
     }
@@ -71,13 +75,14 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         first,
         sectors,
         content: Content::Unknown,
+        is_unreadable: false,
         label: String::new(),
         is_system,
     };
     let whole = vec![new(0, 0, device.sector_count(), false)];
     match gpt::read(device) {
         // The backup copy can be what is left of an older table.
-        Ok(table) if !table.from_backup || !begins_with_something_else(device)? => {
+        Ok(table) if !table.from_backup || !is_left_over(device)? => {
             let is_system = |guid: Guid| [Guid::EFI_SYSTEM, RESERVED, RECOVERY].contains(&guid);
             let parts = table.partitions.iter();
             return Ok(parts
@@ -87,19 +92,25 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         Ok(_) | Err(GptError::NoTable) => {}
         // There is one, and it does not say where anything is.
         Err(GptError::Corrupt(_)) => return Ok(whole),
+        // Where a table would be the disk cannot read, and it has no copy: there may be a volume
+        // that has the whole disk.
+        Err(GptError::Disk(BlockError::DeviceError)) => {}
         Err(GptError::Disk(error)) => return Err(error.into()),
         Err(GptError::NoMemory) => return Err(FsError::NoMemory),
     }
     // The boot sector of a volume ends with the same mark as the older table. Some volumes
     // leave the first sector alone, and what stands behind it can be older than the table.
-    match probe::look(device)? {
-        Content::Unknown | Content::Empty | Content::Ext | Content::Swap => {}
-        _ if !probe::is_first_sector_marked(device)? => {}
-        _ => return Ok(whole),
+    match probe::look(device) {
+        // Nor does it speak against a table if something behind that cannot be read.
+        Ok(Content::Unknown | Content::Empty | Content::Ext | Content::Swap) | Err(BlockError::DeviceError) => {}
+        Err(error) => return Err(error.into()),
+        Ok(_) if !probe::is_first_sector_marked(device)? => {}
+        Ok(_) => return Ok(whole),
     }
     let table = match mbr::read(device) {
         Ok(table) => table,
-        Err(MbrError::NoTable | MbrError::Corrupt(_)) => return Ok(whole),
+        // A sector that cannot be read is no table either: what was found behind it counts.
+        Err(MbrError::NoTable | MbrError::Corrupt(_) | MbrError::Disk(BlockError::DeviceError)) => return Ok(whole),
         Err(MbrError::Disk(error)) => return Err(error.into()),
     };
     // One that is there for a table that is gone says nothing.
@@ -109,6 +120,15 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         .map(|part| new(part.number, part.first_lba, part.sectors, part.kind == PartitionKind::EFI_SYSTEM))
         .collect();
     Ok(if parts.is_empty() { whole } else { parts })
+}
+
+/// Whether the backup copy of a table is only what was there before. A disk that cannot read how
+/// it begins says nothing against the copy, which is whole.
+fn is_left_over<D: BlockDevice>(device: &mut D) -> Result<bool, BlockError> {
+    match begins_with_something_else(device) {
+        Err(BlockError::DeviceError) => Ok(false),
+        result => result,
+    }
 }
 
 /// Looks what is in a part.
@@ -240,8 +260,9 @@ mod tests {
     #[test]
     fn an_encrypted_volume_has_its_name_in_front_of_it() {
         let mut disk = MemoryDisk::new(SECTORS);
-        put_table(&mut disk, &[(Guid::DUFFOS_DATA, 2048, 4096), (Guid::DUFFOS_DATA, 8192, 4096)]);
-        let copies = [2048 * 512, (2048 + 1024) * 512, (8192 + 1024) * 512];
+        // The second one ends with sectors that are no whole block.
+        put_table(&mut disk, &[(Guid::DUFFOS_DATA, 2048, 4096), (Guid::DUFFOS_DATA, 8192, 4099)]);
+        let copies = [2048 * 512, (2048 + 4096 - 8) * 512, (8192 + 4096 - 8) * 512];
         for (at, label) in copies.into_iter().zip([&b"Anna's disk"[..], b"another one", &[b'x'; 64]]) {
             disk.as_mut_slice()[at..at + 9].copy_from_slice(b"DUFFLOCK\x01");
             disk.as_mut_slice()[at + 64..at + 64 + label.len()].copy_from_slice(label);
@@ -253,6 +274,91 @@ mod tests {
             (1, 2048, Content::Encrypted, "Anna's disk".into(), false),
             (2, 8192, Content::Encrypted, long, false),
         ]);
+    }
+
+    /// A disk that cannot read these sectors.
+    struct Worn(MemoryDisk, Vec<u64>);
+
+    impl BlockDevice for Worn {
+        fn sector_count(&self) -> u64 {
+            self.0.sector_count()
+        }
+
+        fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+            let asked = lba..lba + (buffer.len() / 512) as u64;
+            if self.1.iter().any(|sector| asked.contains(sector)) {
+                return Err(BlockError::DeviceError);
+            }
+            self.0.read(lba, buffer)
+        }
+
+        fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+            self.0.write(lba, data)
+        }
+
+        fn flush(&mut self) -> Result<(), BlockError> {
+            self.0.flush()
+        }
+    }
+
+    /// What is found on a disk that cannot read these sectors: where, what, its name, and
+    /// whether nobody knows.
+    fn seen_on_a_worn(disk: &MemoryDisk, unreadable: &[u64]) -> Vec<(u64, Content, String, bool)> {
+        let parts = find(&mut Worn(MemoryDisk::from_vec(disk.as_slice().to_vec()), unreadable.to_vec())).unwrap();
+        parts.into_iter().map(|part| (part.first, part.content, part.label, part.is_unreadable)).collect()
+    }
+
+    #[test]
+    fn a_sector_that_cannot_be_read_hides_no_volume() {
+        let mut disk = MemoryDisk::new(SECTORS);
+        let (duff, locked, other) = (2048, 2048 + DUFF_SECTORS, 8192 + DUFF_SECTORS);
+        put_table(&mut disk, &[
+            (Guid::DUFFOS_DATA, duff, DUFF_SECTORS),
+            (Guid::DUFFOS_DATA, locked, 4096),
+            (Guid::BASIC_DATA, other, 4096),
+        ]);
+        make_duff(&mut disk, duff, DUFF_SECTORS, "Work of Anna");
+        for block in [locked, locked + 4096 - 8] {
+            let at = block as usize * 512;
+            disk.as_mut_slice()[at..at + 9].copy_from_slice(b"DUFFLOCK\x01");
+            disk.as_mut_slice()[at + 64..at + 68].copy_from_slice(b"Anna");
+        }
+        let ntfs = other as usize * 512;
+        disk.as_mut_slice()[ntfs + 3..ntfs + 11].copy_from_slice(b"NTFS    ");
+        let all: Vec<(u64, Content, String, bool)> = vec![
+            (duff, Content::Duff, "Work of Anna".into(), false),
+            (locked, Content::Encrypted, "Anna".into(), false),
+            (other, Content::Ntfs, "".into(), false),
+        ];
+        // The first or the last sector of a volume that has it twice, and the table in front.
+        for unreadable in [duff, duff + DUFF_SECTORS - 8, locked, locked + 4096 - 8, 0, 1, 2] {
+            assert_eq!(seen_on_a_worn(&disk, &[unreadable]), all, "{unreadable}");
+        }
+        // Of the one that has it once nobody knows what it is, and the others are there.
+        let found = seen_on_a_worn(&disk, &[other]);
+        assert_eq!((&found[..2], &found[2]), (&all[..2], &(other, Content::Unknown, "".into(), true)));
+        // Without its table there is one part, of which nobody knows either.
+        let found = seen_on_a_worn(&disk, &[1, SECTORS - 1]);
+        assert_eq!(found, [(0, Content::Unknown, "".into(), true)]);
+    }
+
+    #[test]
+    fn a_volume_without_a_table_is_found_by_its_copy() {
+        let mut disk = MemoryDisk::new(SECTORS);
+        make_duff(&mut disk, 0, SECTORS, "Work of Anna");
+        for unreadable in [0, 1, 2, 7, SECTORS - 8, SECTORS - 1] {
+            let found = seen_on_a_worn(&disk, &[unreadable]);
+            assert_eq!(found, [(0, Content::Duff, "Work of Anna".into(), false)], "{unreadable}");
+        }
+        // A table of the older kind does not go with a sector behind it.
+        let mut disk = MemoryDisk::new(SECTORS);
+        put_old_table(&mut disk, &[(0x0B, 2048, FAT32_SECTORS as u32)]);
+        make_fat32(&mut disk, 2048, FAT32_SECTORS, "STICK");
+        for unreadable in [1, 3, 200] {
+            let found = seen_on_a_worn(&disk, &[unreadable]);
+            assert_eq!(found, [(2048, Content::Fat32, "STICK".into(), false)], "{unreadable}");
+        }
+        assert_eq!(seen_on_a_worn(&disk, &[0]), [(0, Content::Unknown, "".into(), true)]);
     }
 
     #[test]
