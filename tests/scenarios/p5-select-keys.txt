@@ -172,6 +172,7 @@ key esc
 wait-serial "desktop| no icon selected" 10
 key shift-f10
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key down

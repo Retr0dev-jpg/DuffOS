@@ -108,6 +108,7 @@ wait-serial "desktop| focus desktop" 10
 # first cell;
 key shift-f10
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key right
@@ -122,6 +123,7 @@ shot p5-places-by-name
 mouse-to 700 400
 mouse-right-click
 wait-serial "icons| menu of the desktop" 10
+wait-serial "desktop| menu at" 10
 key down
 key down
 key right

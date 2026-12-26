@@ -79,7 +79,7 @@ shot a9-archive-02-extracted
 key end
 wait-serial "selected photos.zip," 10
 key ret
-wait-serial "explorer| opened /Home/Work/photos.zip with /System/Apps/archive.app" 10
+wait-aside "explorer| opened /Home/Work/photos.zip with /System/Apps/archive.app" 10
 wait-serial "archive| /Home/Work/photos.zip, /: 4 items, selected nothing" 20
 wait-serial "archive| shows: Pictures, empty, letter.txt, noise.bin" 10
 wait-idle

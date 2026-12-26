@@ -34,8 +34,8 @@ wait-serial "explorer| Computer: 1 disk" 10
 sleep 1000
 shot s2-stick-window-1-gone
 usb-plug target
-wait-serial "desktop| notice: STICK was opened. " 30
-# With several processors the window can be faster than the notice.
+# The window and the notice are two programs, and either can be the faster one.
+wait-aside "desktop| notice: STICK was opened. " 30
 wait-aside "explorer| shows: DUFFOS, STICK, Data" 20
 sleep 1000
 shot s2-stick-window-2-back
