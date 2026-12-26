@@ -156,6 +156,9 @@ pub struct Recorder {
     pub contents: Contents,
     pub events: Vec<Event>,
     pub fails: Fails,
+    /// Sectors that cannot be read until something is written there, as those of a
+    /// medium that wears out: the disk takes another place for them then.
+    pub worn: Vec<u64>,
     writes: usize,
     flushes: usize,
 }
@@ -166,7 +169,7 @@ impl Recorder {
     }
 
     pub fn failing(contents: Contents, fails: Fails) -> Self {
-        Self { contents, events: Vec::new(), fails, writes: 0, flushes: 0 }
+        Self { contents, events: Vec::new(), fails, worn: Vec::new(), writes: 0, flushes: 0 }
     }
 
     pub fn writes(&self) -> usize {
@@ -203,6 +206,10 @@ impl BlockDevice for Recorder {
         if !matches!(self.fails, Fails::Once(_)) && self.writes > 0 {
             self.answer(self.writes - 1)?;
         }
+        let asked = lba..lba + (buffer.len() / SECTOR_SIZE) as u64;
+        if self.worn.iter().any(|sector| asked.contains(sector)) {
+            return Err(BlockError::DeviceError);
+        }
         self.contents.read(lba, buffer)
     }
 
@@ -222,6 +229,8 @@ impl BlockDevice for Recorder {
             }
             return answer;
         }
+        let written = lba..lba + (data.len() / SECTOR_SIZE) as u64;
+        self.worn.retain(|sector| !written.contains(sector));
         self.events.push(Event::Write { lba, data: data.into() });
         self.contents.write(lba, data)
     }

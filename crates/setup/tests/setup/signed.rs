@@ -15,7 +15,7 @@ const CERTIFICATE: &[u8] = include_bytes!("../../../../tests/secure-boot/test.ce
 const NAME: &str = "DuffOS TEST KEY, everybody has it";
 
 /// A system to install from whose boot files are signed.
-fn signed() -> Medium {
+pub fn signed() -> Medium {
     let mut medium = Medium::new(VERSION);
     let programs = [(KERNEL_FILE, "the kernel"), (MANAGER_FILE, "the boot manager")];
     for (name, what) in programs {

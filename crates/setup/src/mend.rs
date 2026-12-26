@@ -218,7 +218,9 @@ fn mend_files(
             record.current().is_some() && record.root().is_none_or(|root| root == running.root)
         }),
         Err(NoRecord::Contents(RecordError::Format(_))) => return Err(NotMended::LaterRecord),
-        Err(NoRecord::Contents(_) | NoRecord::File(FsError::NotFound | FsError::NotAFolder)) => None,
+        // One that the disk does not give out may be as good as ever, so the boot manager
+        // does not write over it by itself. But here somebody asks for a start that works.
+        Err(NoRecord::Contents(_) | NoRecord::File(FsError::NotFound | FsError::NotAFolder | FsError::Disk(_))) => None,
         Err(NoRecord::File(error)) => return Err(error.into()),
     };
     let is_new = found.is_none();
@@ -242,7 +244,11 @@ fn mend_files(
         }
     }
     let accepted = if running.signed_only {
-        let signer = signature::signer_on(volume, &volume::kernel_path(running.version))?;
+        let signer = match signature::signer_on(volume, &volume::kernel_path(running.version)) {
+            // It was read when the computer started. Now it is to be written again.
+            Err(FsError::Disk(_)) => None,
+            signer => signer?,
+        };
         Some(signer.map(|signer| signer.certificate))
     } else {
         None
@@ -320,7 +326,12 @@ fn mend_manager(volume: &mut dyn FileSystem, good: &[BootFiles], running: &str) 
         volume::write_program(volume, BOOT_MANAGER, &own.manager)?;
         is_written = true;
     }
-    if volume::without_entry(volume)? != WithoutEntry::Another && !is_known(volume, WITHOUT_ENTRY)? {
+    let whose = match volume::without_entry(volume) {
+        // One that cannot be read may be anybody's.
+        Err(FsError::Disk(_)) => WithoutEntry::Another,
+        whose => whose?,
+    };
+    if whose != WithoutEntry::Another && !is_known(volume, WITHOUT_ENTRY)? {
         volume::write_program(volume, WITHOUT_ENTRY, &own.manager)?;
         is_written = true;
     }

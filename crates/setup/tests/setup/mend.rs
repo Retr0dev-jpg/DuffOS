@@ -5,10 +5,13 @@
 use duffos_boot::volume;
 use duffos_fs::block::Partition;
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode};
-use duffos_setup::{Entry, Mended, NoBootFiles, NotMended, Running, Way, mend_start, plan};
+use duffos_setup::{
+    Entry, KERNEL_FILE, MANAGER_FILE, Mended, NoBootFiles, NotMended, Running, Way, mend_start, plan, version_file,
+};
 
 use super::disk::{Contents, Lost, Recorder, each_cut};
 use super::repairs::{both, change, repair};
+use super::signed::signed;
 use super::systems::*;
 use super::ways::others_are_untouched;
 
@@ -337,4 +340,80 @@ fn a_medium_finds_nothing_left_to_do() {
     let mut recorder = Recorder::new(after.clone());
     install_on(&mut recorder, &plan, &mut duffos_setup::NoSource, &mut firmware).unwrap();
     assert_eq!(files_on(&after, 1), files_on(&recorder.contents, 1));
+}
+
+/// The sector of the disk with byte `at` of a file on the EFI partition.
+fn sector_of(disk: &Contents, path: &str, at: usize) -> u64 {
+    let bytes = files_by_fatfs(disk, 1)[&path.to_lowercase()].clone();
+    let wanted: Vec<u8> = bytes[at..].iter().copied().chain([0; 512]).take(512).collect();
+    let part = partition(&mut disk.clone(), 1);
+    let mut found = (part.first_lba..=part.last_lba).filter(|lba| disk.sector(*lba)[..] == wanted[..]);
+    // The same boot manager lies there twice, and the one of the folder was written first.
+    found.nth(usize::from(path == volume::WITHOUT_ENTRY)).unwrap()
+}
+
+/// A disk wears out where it was written to, and the kernel is what lies there longest. A
+/// file that cannot be read is as good as none.
+#[test]
+fn what_the_disk_does_not_give_out_any_more_is_written_again() {
+    let (disk, firmware) = alone();
+    for (path, at, words) in [
+        (volume::kernel_path(VERSION).as_str(), 1024, "DuffOS 0.7.0 has its kernel again."),
+        (volume::BOOT_MANAGER, 512, "The program that starts DuffOS was written again."),
+        (volume::RECORD, 0, "The boot record was made anew. DuffOS 0.7.0 is the version that is used from now on."),
+        // Nobody can say whose it is, so it stays. The firmware has its entry for the other one.
+        (volume::WITHOUT_ENTRY, 512, "The files that start DuffOS were in order."),
+    ] {
+        let mut recorder = Recorder::new(disk.clone());
+        recorder.worn = vec![sector_of(&disk, path, at)];
+        let mut firmware = firmware.clone();
+        let done = mend(&mut recorder, 2, &mut kept(), &mut firmware, false).unwrap_or_else(|why| panic!("{path}: {}", english(&why)));
+        assert!(all_english(&done.in_words()).contains(words), "{path}: {}", all_english(&done.in_words()));
+        assert_eq!(start(&recorder.contents, Some(&firmware)), Ok(VERSION.into()), "{path}");
+    }
+}
+
+/// With Secure Boot on nothing is written that the firmware would refuse, and what it has
+/// started before is.
+#[test]
+fn signed_files_are_written_where_only_those_are_started() {
+    let empty = Contents::new(8 * GIB, 512);
+    let mut medium = signed();
+    let first = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(false)), &fat()).unwrap();
+    let mut firmware = Firmware::default();
+    let mut disk = installed(&empty, &first, &mut medium, &mut firmware);
+    // Its own kernel is there and says whose key the computer takes.
+    change(&mut disk, 1, |efi| efi.remove(volume::BOOT_MANAGER).unwrap());
+    let mut recorder = Recorder::new(disk.clone());
+    let done = mend(&mut recorder, 2, &mut medium, &mut firmware, true).unwrap_or_else(|why| panic!("{}", english(&why)));
+    assert!(done.manager && done.kernels.is_empty());
+    assert_eq!(files_by_fatfs(&recorder.contents, 1), {
+        let mut before = files_by_fatfs(&disk, 1);
+        before.insert("/efi/duffos/bootmgr.efi".into(), before["/efi/boot/bootx64.efi"].clone());
+        before
+    });
+    // It is gone, or cannot be read: then they have to be signed at all.
+    let own = volume::kernel_path(VERSION);
+    let mut without = disk.clone();
+    change(&mut without, 1, |efi| efi.remove(&own).unwrap());
+    let mut worn = Recorder::new(disk.clone());
+    worn.worn = vec![sector_of(&disk, &own, 0)];
+    for mut recorder in [Recorder::new(without), worn] {
+        let done = mend(&mut recorder, 2, &mut medium, &mut firmware, true).unwrap_or_else(|why| panic!("{}", english(&why)));
+        assert_eq!(done.kernels, [VERSION]);
+        assert_eq!(start(&recorder.contents, Some(&firmware)), Ok(VERSION.into()));
+    }
+    // What the system keeps is signed by somebody else than what the computer has started.
+    let mut others = signed();
+    let list = version_file(VERSION, duffos_pack::SUMS_FILE);
+    others.files.remove(&list);
+    for name in [KERNEL_FILE, MANAGER_FILE] {
+        let program = others.files.get_mut(&version_file(VERSION, name)).unwrap();
+        let name: Vec<usize> = program.windows(8).enumerate().filter(|(_, word)| *word == b"TEST KEY").map(|(at, _)| at).collect();
+        program[name[1]] ^= 0x20;
+    }
+    let mut recorder = Recorder::new(disk.clone());
+    let why = mend(&mut recorder, 2, &mut others, &mut firmware, true).unwrap_err();
+    assert_eq!(why, NotMended::Signature(VERSION.into()));
+    assert_eq!(files_by_fatfs(&disk, 1), files_by_fatfs(&recorder.contents, 1));
 }

@@ -328,11 +328,21 @@ fn put(volume: &mut dyn FileSystem, new: &str, path: &str, contents: &[u8]) -> R
 fn write_and_compare(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<(), ProgramError> {
     volume.write(path, contents, WriteMode::Replace)?;
     volume.sync()?;
-    if is_same(volume, path, contents)? { Ok(()) } else { Err(ProgramError::Differs) }
+    if compare(volume, path, contents)? { Ok(()) } else { Err(ProgramError::Differs) }
 }
 
-/// Whether a file has exactly these contents. `false` if there is none.
+/// Whether a file has exactly these contents. `false` if there is none, and also if the
+/// disk does not give out what is in it any more: that is as good as none, and whoever asks
+/// is about to write it again. If the disk is not there at all, he hears of it then.
 pub fn is_same(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<bool, FsError> {
+    match compare(volume, path, contents) {
+        Err(FsError::Disk(_)) => Ok(false),
+        compared => compared,
+    }
+}
+
+/// The same, with the error if the file cannot be read.
+fn compare(volume: &mut dyn FileSystem, path: &str, contents: &[u8]) -> Result<bool, FsError> {
     match volume.metadata(path) {
         Ok(found) if !found.is_dir && found.size == contents.len() as u64 => {}
         Ok(_) | Err(FsError::NotFound | FsError::NotAFolder) => return Ok(false),
