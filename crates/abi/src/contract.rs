@@ -362,6 +362,7 @@ pub const NUMBERS: &[Number] = numbers! {
     // Buses and devices.
     2 => [
         usb::FREE, usb::SYSTEM, usb::PROGRAM, usb::SPEED_LOW, usb::SPEED_FULL, usb::SPEED_HIGH, usb::SPEED_SUPER,
+        usb::PACKET_HEAD, usb::PACKET_WHOLE, usb::PACKET_LOST,
     ],
 };
 
