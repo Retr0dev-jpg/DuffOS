@@ -42,6 +42,9 @@ repeat 23
   key down
 end
 wait-serial "welcome| page 3 of 7, place: Rome, clock 2027-07-01 20:" 10
+# Nobody but the computer itself knows the time here, and the page says that it is this one.
+wait-idle
+shot i7-first-start-it-3-rome
 key ret
 wait-serial "[  OK  ] Changed registry (system/network/time zone = Rome; saved to /System/Registry/system.txt)" 10
 wait-serial "welcome| page 4 of 7, user: an account for \"\", picture 0, keyboard on the account" 10
