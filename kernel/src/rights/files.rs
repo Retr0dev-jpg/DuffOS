@@ -148,6 +148,10 @@ fn meant<'a>(judge: &Judge<'_>, folder: &str, words: impl Iterator<Item = &'a st
         if named.is == Is::New && !new_ones {
             continue;
         }
+        // Nor can anybody give what the volume keeps from him.
+        if [Want::Read, Want::Write].iter().all(|want| judge.may(&named.path, &[*want]).is_err()) {
+            continue;
+        }
         let opens = |file: &FileGiven| file.grant(judge.view).is_some_and(|grant| grant.opens_something(judge.view));
         found.extend(hand_on(judge, &named.path, named.is == Is::Folder).filter(opens));
     }
