@@ -577,20 +577,17 @@ impl Device for Touchpad {
     fn order(&mut self, words: &[String]) -> Result<()> {
         let is_to_lift = words.len() == 1 && words[0] == "lift";
         // Read in full first: an order that is wrong does nothing.
-        let gestures = if is_to_lift { Ok(Vec::new()) } else { words.split(|word| word == "then").map(Gesture::parse).collect::<Result<Vec<_>>>() }?;
+        let gestures = if is_to_lift { Vec::new() } else { words.split(|word| word == "then").map(Gesture::parse).collect::<Result<Vec<_>>>()? };
+        if gestures.iter().rev().skip(1).any(|gesture| gesture.stays) {
+            return Err("only the last fingers can stay".into());
+        }
         let mut frames = Vec::new();
-        match self.staying.take() {
+        if let Some(frame) = self.staying.take() {
             // Pressed or not, they go at once.
-            Some(frame) => {
-                let fingers = frame.fingers.iter().map(|finger| Finger { touches: false, ..*finger }).collect();
-                frames.push(Frame { fingers, pressed: false, after_ms: None });
-            }
-            None => {}
+            let fingers = frame.fingers.iter().map(|finger| Finger { touches: false, ..*finger }).collect();
+            frames.push(Frame { fingers, pressed: false, after_ms: None });
         }
         for gesture in gestures {
-            if self.staying.is_some() {
-                return Err("only the last fingers can stay".into());
-            }
             frames.extend(gesture.frames((!frames.is_empty()).then_some(BETWEEN_MS)));
             self.staying = frames.last().filter(|_| gesture.stays).cloned();
         }
