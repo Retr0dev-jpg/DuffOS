@@ -170,8 +170,13 @@ struct Finger {
     moved: Option<u64>,
     /// When it was last in a frame.
     seen: u64,
-    /// It is no finger, and does nothing until it is lifted.
+    /// It is no finger, and does nothing until it is lifted, or until the pad takes back that
+    /// it is none.
     is_palm: bool,
+    /// That it is none has the pad said, and not its width or its place.
+    is_doubted: bool,
+    /// When it came down.
+    landed: u64,
     /// It came while somebody typed, and does nothing as long as he does.
     waits: bool,
 }
@@ -350,12 +355,20 @@ impl Touchpad {
     fn see(&mut self, frame: &Frame, passed: u64, is_typing: bool, out: &mut dyn FnMut(Action)) {
         let mut seen = [false; MOST_FINGERS];
         let mut unknown = frame.contacts;
-        for place in &mut unknown {
+        // When each of them has come down.
+        let mut landed = [self.clock; MOST_FINGERS];
+        for (place, landed) in unknown.iter_mut().zip(&mut landed) {
             let Some(contact) = *place else {
                 continue;
             };
             let known = (0..MOST_FINGERS).find(|&index| !seen[index] && self.fingers[index].is_some_and(|finger| finger.id == contact.id));
             if let Some(index) = known {
+                // The pad has thought better of it: that is a finger that comes now.
+                let is_one = |finger: &mut Finger| finger.is_doubted && contact.tip && !is_palm(&contact);
+                if let Some(finger) = self.fingers[index].take_if(is_one) {
+                    *landed = finger.landed;
+                    continue;
+                }
                 seen[index] = true;
                 self.goes(index, &contact, passed, out);
                 *place = None;
@@ -385,8 +398,10 @@ impl Touchpad {
                 self.lift(index, out);
             }
         }
-        for contact in unknown.iter().flatten() {
-            self.land(contact, is_typing, out);
+        for (contact, landed) in unknown.iter().zip(landed) {
+            if let Some(contact) = contact {
+                self.land(contact, landed, is_typing, out);
+            }
         }
     }
 
@@ -420,7 +435,7 @@ impl Touchpad {
             return;
         }
         let is_far = at.from(finger.began).length() > TAP_WAY;
-        finger.is_palm = is_palm(contact);
+        (finger.is_palm, finger.is_doubted) = (is_palm(contact), !contact.confident);
         let is_palm = finger.is_palm;
         if is_far || is_palm {
             self.spoil_touch();
@@ -430,8 +445,9 @@ impl Touchpad {
         }
     }
 
-    /// Something new touches the pad.
-    fn land(&mut self, contact: &Contact, is_typing: bool, out: &mut dyn FnMut(Action)) {
+    /// Something new touches the pad. If the pad did not take it for a finger until now, it has
+    /// `landed` before.
+    fn land(&mut self, contact: &Contact, landed: u64, is_typing: bool, out: &mut dyn FnMut(Action)) {
         let Some(index) = self.fingers.iter().position(Option::is_none) else {
             return;
         };
@@ -439,18 +455,22 @@ impl Touchpad {
         let is_at_an_edge = contact.x < EDGE || contact.x > self.size.0.saturating_sub(EDGE);
         let is_palm = is_palm(contact) || is_typing && is_at_an_edge;
         let is_alone = self.meant().next().is_none();
+        // What has been there for longer is no click.
+        let is_late = clock - landed > TAP_MS * 10;
         self.fingers[index] = Some(Finger {
             id: contact.id,
             at,
             from: at,
             since: clock,
-            held: if self.preferences.tap { Held::Touched(clock + TAP_MS * 10) } else { Held::Free },
+            held: if self.preferences.tap && !is_late { Held::Touched(landed + TAP_MS * 10) } else { Held::Free },
             began: at,
             in_touch: !is_palm,
             rests_at: at,
             moved: Some(clock),
             seen: clock,
             is_palm,
+            is_doubted: !contact.confident,
+            landed,
             waits: is_typing,
         });
         if is_palm {
@@ -459,18 +479,18 @@ impl Touchpad {
         match &mut self.touch {
             Some(touch) => {
                 touch.fingers += 1;
-                touch.is_spoiled |= is_typing;
+                touch.is_spoiled |= is_typing || is_late;
             }
             None => {
                 for finger in self.fingers.iter_mut().flatten() {
                     finger.began = finger.at;
                 }
-                let is_spoiled = is_typing || self.pressed != 0 || self.click == Click::Drags;
+                let is_spoiled = is_typing || is_late || self.pressed != 0 || self.click == Click::Drags;
                 self.touch = Some(Touch { since: clock, fingers: 1, is_spoiled });
             }
         }
         match self.click {
-            Click::Until { .. } if is_alone && !is_typing => self.click = Click::Again,
+            Click::Until { .. } if is_alone && !is_typing && !is_late => self.click = Click::Again,
             // Two fingers do not drag, they scroll.
             Click::Until { .. } | Click::Again => self.end_click(out),
             Click::None | Click::Drags => {}

@@ -43,6 +43,8 @@ mod roles;
 pub mod samples;
 mod setup;
 #[cfg(test)]
+mod standard;
+#[cfg(test)]
 mod tests;
 mod touchpad;
 mod usage;
@@ -58,6 +60,6 @@ pub use keys::{KeyChange, KeyMap, KeyReader, LightReport};
 pub use place::Place;
 pub use pointer::{Motion, PointerChange, PointerMap, PointerReader};
 pub use roles::{Role, roles};
-pub use setup::{Features, PadFacts, PadKind, set_up};
+pub use setup::{Features, PadFacts, PadKind, is_set_up, set_up, set_up_screen};
 pub use touchpad::{Action, Preferences, Touchpad, button};
 pub use usage::{Usage, Usages};

@@ -17,8 +17,9 @@ use crate::descriptor::{Descriptor, FieldKind};
 use crate::frames::size_of;
 use crate::place::Place;
 
-/// The mode in which a touchpad says where the fingers are.
+/// The mode in which a touchpad says where the fingers are, and that of a touch screen.
 const MODE_TOUCHPAD: u32 = 3;
+const MODE_TOUCH_SCREEN: u32 = 2;
 
 /// The way to the feature reports of a device.
 pub trait Features {
@@ -111,6 +112,22 @@ pub fn set_up<F: Features>(descriptor: &Descriptor, map: &ContactMap, device: &m
         }
     }
     Ok(PadFacts { most_fingers, kind })
+}
+
+/// Whether a touchpad that was set up still is one. A device may begin anew by itself, and then it plays
+/// a mouse again. One that does not say in which mode it is, is believed to be.
+pub fn is_set_up<F: Features>(descriptor: &Descriptor, map: &ContactMap, device: &mut F) -> bool {
+    let mode = map.settings.input_mode.and_then(|place| place.read(&Reports { descriptor, device }.get(place.report)?));
+    mode.is_none_or(|mode| mode == i64::from(MODE_TOUCHPAD))
+}
+
+/// Tells a touch screen to be one, if it can be something else as well: some play a mouse until then.
+/// An error means that it did not take that and goes on as it is.
+pub fn set_up_screen<F: Features>(descriptor: &Descriptor, map: &ContactMap, device: &mut F) -> Result<(), F::Error> {
+    let Some(mode) = map.settings.input_mode else {
+        return Ok(());
+    };
+    Reports { descriptor, device }.set(mode.report, &[(mode, MODE_TOUCH_SCREEN)])
 }
 
 struct Reports<'a, F> {
@@ -239,6 +256,35 @@ mod tests {
         assert_eq!(pad.set_up(|_| ()), Ok(PadFacts { most_fingers: Some(5), kind: PadKind::Whole }));
         assert_eq!(pad.asked, [('?', 2), ('?', 2), ('?', 8), ('?', 3), ('!', 3), ('?', 4), ('!', 4)]);
         assert_eq!((pad.has(3), pad.has(4)), (&[3, 3][..], &[4, 0b11][..]));
+    }
+
+    #[test]
+    fn a_pad_that_has_begun_anew_is_noticed() {
+        let descriptor = parse(samples::TOUCHPAD).unwrap();
+        let find = |role| if let Role::Touchpad(map) = role { Some(map) } else { None };
+        let map = roles(&descriptor).into_iter().find_map(find).unwrap();
+        let mut pad = Pad::new();
+        assert!(!is_set_up(&descriptor, &map, &mut pad));
+        set_up(&descriptor, &map, &mut pad).unwrap();
+        assert!(is_set_up(&descriptor, &map, &mut pad));
+        // It says nothing about it.
+        pad.reports.clear();
+        assert!(is_set_up(&descriptor, &map, &mut pad));
+    }
+
+    #[test]
+    fn a_touch_screen_is_told_to_be_one() {
+        let descriptor = parse(samples::TOUCHPAD).unwrap();
+        let find = |role| if let Role::Touchpad(map) = role { Some(map) } else { None };
+        let mut map = roles(&descriptor).into_iter().find_map(find).unwrap();
+        let mut screen = Pad::new();
+        assert_eq!(set_up_screen(&descriptor, &map, &mut screen), Ok(()));
+        assert_eq!(screen.has(3), [3, 2]);
+        // Most have no mode, and are not asked for one.
+        map.settings = Default::default();
+        let mut screen = Pad::new();
+        assert_eq!(set_up_screen(&descriptor, &map, &mut screen), Ok(()));
+        assert_eq!(screen.asked, []);
     }
 
     #[test]

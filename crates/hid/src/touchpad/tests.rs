@@ -788,8 +788,9 @@ fn a_pad_that_gives_way_and_has_buttons_beside_it() {
 
 #[test]
 fn a_palm_does_nothing() {
-    let palms = [Contact { confident: false, width: 900, ..Contact::default() }, Contact { confident: true, width: 2_600, ..Contact::default() }];
-    for palm in palms {
+    let palms = [(false, 900), (true, 2_600)];
+    for (confident, width) in palms {
+        let palm = Contact { confident, width, ..Contact::default() };
         let mut hand = Hand::new();
         hand.fingers.push(Contact { id: 7, tip: true, x: 5_000, y: 5_000, ..palm });
         hand.look();
@@ -803,8 +804,8 @@ fn a_palm_does_nothing() {
         hand.down(1, 2_000, 3_000);
         hand.go(&[(1, 2_000, 0), (7, 2_000, 0)], 1_000);
         assert_eq!(hand.way(), (2_000 * 20 / 256, 0));
-        // It is one until it is lifted, whatever the pad thinks later.
-        (hand.finger(7).confident, hand.finger(7).width) = (true, 900);
+        // One that was too wide is one until it is lifted, whatever the pad thinks later.
+        (hand.finger(7).confident, hand.finger(7).width) = (confident, 900);
         hand.up(&[1]);
         hand.go(&[(7, 0, 2_000)], 200);
         hand.up(&[7]);
@@ -825,6 +826,37 @@ fn a_palm_does_nothing() {
     hand.up(&[1]);
     hand.pass(300);
     assert_eq!(hand.sorted().0, CLICK);
+}
+
+/// Since version 24H2 of Windows 11 a pad may take back that something is no finger, and each time that it
+/// is sure is a touch of its own, says Microsoft's description. A pad that is not sure at once is one that can be used.
+#[test]
+fn a_pad_that_changes_its_mind() {
+    let mut hand = Hand::new();
+    hand.fingers.push(Contact { id: 1, tip: true, confident: false, x: 5_000, y: 3_000, width: 900 });
+    hand.look();
+    hand.go(&[(1, -1_000, 0)], 80);
+    assert_eq!(hand.told(), []);
+    hand.finger(1).confident = true;
+    hand.look();
+    hand.go(&[(1, 1_000, 0)], 500);
+    assert_eq!(hand.way(), (1_000 * 20 / 256, 0));
+    // It is a palm once more, and a finger for a moment: it has been there for too long for a click.
+    hand.finger(1).confident = false;
+    hand.stay(100);
+    hand.finger(1).confident = true;
+    hand.stay(16);
+    hand.up(&[1]);
+    hand.pass(300);
+    assert_eq!(hand.told(), []);
+    // Two looks are not too long.
+    hand.fingers.push(Contact { id: 2, tip: true, confident: false, x: 5_000, y: 3_000, width: 900 });
+    hand.stay(16);
+    hand.finger(2).confident = true;
+    hand.stay(40);
+    hand.up(&[2]);
+    hand.pass(300);
+    assert_eq!(hand.told(), CLICK);
 }
 
 #[test]

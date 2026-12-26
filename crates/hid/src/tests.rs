@@ -128,13 +128,15 @@ fn damaged_reports_of_a_keyboard_change_nothing() {
     let mut reader = keys(samples::BOOT_KEYBOARD);
     assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]).len(), 2);
     // Too many keys at once: the keyboard says so in every place. The keys that
-    // were down stay down.
-    assert_eq!(typed(&mut reader, &[0x02, 0, 1, 1, 1, 1, 1, 1]), []);
-    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
-    // Every error counts, also in one place only and with keys beside it.
-    for error in 1..=3 {
+    // were down stay down, and Shift is held.
+    assert_eq!(typed(&mut reader, &[0x02, 0, 1, 1, 1, 1, 1, 1]), [(0xE1, true)]);
+    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), [(0xE1, false)]);
+    // Every error counts, also in one place only and with keys beside it. When the keyboard
+    // is broken nothing of it is believed.
+    for error in 2..=3 {
         assert_eq!(typed(&mut reader, &[0x02, 0, 0x04, error, 0x07, 0, 0, 0]), []);
     }
+    assert_eq!(typed(&mut reader, &[0, 0, 0x04, 1, 0x07, 0, 0, 0]), []);
     assert_eq!(typed(&mut reader, &[0, 0, 0x04, 0x05, 0, 0, 0, 0]), []);
     for length in 0..8 {
         assert_eq!(typed(&mut reader, &[0; 8][..length]), []);

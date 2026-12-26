@@ -687,7 +687,11 @@ impl Interface {
                     device.keyboard = Some(KeyboardState::new(Keys::Described(KeyReader::new(map)), self.lights.is_some()));
                 }
                 Role::Mouse(map) | Role::Tablet(map) => device.pointing.push(Pointing::Described(PointerReader::new(map))),
-                Role::TouchScreen(map) => device.pointing.push(Pointing::Touch(Box::new(TouchReader::new(map)))),
+                Role::TouchScreen(map) => {
+                    // One that does not take it is listened to all the same.
+                    let _ = duffos_hid::set_up_screen(&descriptor, &map, &mut Requests { id, interface: self.number });
+                    device.pointing.push(Pointing::Touch(Box::new(TouchReader::new(map))));
+                }
                 Role::Controls(map) => device.media_keys = Some(MediaKeys::new(ControlReader::new(map))),
                 Role::Touchpad(map) => pad = Some(map),
             }

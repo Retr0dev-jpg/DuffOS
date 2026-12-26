@@ -817,6 +817,32 @@ mod tests {
         }
     }
 
+    /// Table 10.1 of the HID Usage Tables 1.5: what stands on each key of an American keyboard, in the order
+    /// of the usages from 0x04 on.
+    #[test]
+    fn an_american_keyboard_types_what_the_usage_tables_say() {
+        let mut keyboard = layout_named("us");
+        let keys: Vec<u8> = (0x04..=0x27).chain(0x2C..=0x38).collect();
+        let small = r"abcdefghijklmnopqrstuvwxyz1234567890 -=[]\\;'`,./";
+        let large = r#"ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*() _+{}||:"~<>?"#;
+        assert_eq!(typed_by_usage(&mut keyboard, &keys), small);
+        assert_eq!(typed_with(&mut keyboard, &[0xE5], &keys), large);
+        // F1 to F12, and the number pad from its slash on, with Num Lock.
+        for (usage, number) in (0x3A..=0x45).zip(1..) {
+            assert_eq!(one(keyboard.key_by_usage(usage, true)).key, Key::Function(number));
+        }
+        assert_eq!(typed_by_usage(&mut keyboard, &(0x54..=0x57).chain(0x59..=0x63).collect::<Vec<_>>()), "/*-+1234567890.");
+        // The key beside the left Shift that this keyboard does not have, and Enter on the number pad.
+        assert_eq!(typed_by_usage(&mut keyboard, &[0x64]), "\\");
+        assert_eq!(one(keyboard.key_by_usage(0x58, true)).key, Key::Enter);
+        // In the footnotes: what the two keys that only others have are in other countries.
+        for (id, usage, characters) in [("uk", 0x32, "#~"), ("uk", 0x64, "\\|"), ("it", 0x64, "<>"), ("de", 0x64, "<>"), ("fr", 0x64, "<>"), ("es", 0x64, "<>")] {
+            let mut keyboard = layout_named(id);
+            let typed = [typed_by_usage(&mut keyboard, &[usage]), typed_with(&mut keyboard, &[0xE1], &[usage])].concat();
+            assert_eq!(typed, characters, "{id}");
+        }
+    }
+
     #[test]
     fn usages_of_keys_without_characters() {
         let mut keyboard = Keyboard::new();
