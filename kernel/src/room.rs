@@ -81,6 +81,22 @@ pub fn list<T>(count: usize) -> Result<Vec<T>, NoMemory> {
     Ok(list)
 }
 
+/// Puts one more thing into a list that grows with what somebody has installed, opened or plugged in.
+pub fn push<T>(list: &mut Vec<T>, thing: T) -> Result<(), NoMemory> {
+    list.try_reserve(1)?;
+    list.push(thing);
+    Ok(())
+}
+
+/// A list of these things, of which nobody knows beforehand how many there are.
+pub fn gather<T>(things: impl IntoIterator<Item = T>) -> Result<Vec<T>, NoMemory> {
+    let mut list = Vec::new();
+    for thing in things {
+        push(&mut list, thing)?;
+    }
+    Ok(list)
+}
+
 /// A text that becomes as long as it becomes. To write to it fails where there is no memory
 /// for more, and nowhere else.
 #[derive(Default)]
@@ -135,4 +151,20 @@ pub fn text_of(bytes: Vec<u8>) -> Result<String, NoMemory> {
             })
         })
     })
+}
+
+/// Things in a row with a sign between them, for a line in the log. It is put together where it is
+/// written, and needs no memory however many they are.
+pub struct Joined<F>(pub &'static str, pub F);
+
+impl<T: fmt::Display, I: Iterator<Item = T>, F: Fn() -> I> fmt::Display for Joined<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, thing) in (self.1)().enumerate() {
+            if index != 0 {
+                f.write_str(self.0)?;
+            }
+            write!(f, "{thing}")?;
+        }
+        Ok(())
+    }
 }

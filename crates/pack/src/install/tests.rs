@@ -449,6 +449,17 @@ fn a_package_is_installed_whole() {
 }
 
 #[test]
+fn what_is_installed_can_be_told_from_the_keys_alone() {
+    let mut fake = with_clock_1();
+    let mut clock = installed(&mut fake).remove(0);
+    clock.program.clear();
+    assert_eq!(described_in(fake.values(INSTALLED)).unwrap(), [clock]);
+    // One of which not everything is known is none.
+    fake.unset("system/installed/clock/folder").unwrap();
+    assert_eq!(described_in(fake.values(INSTALLED)).unwrap(), []);
+}
+
+#[test]
 fn a_newer_version_takes_the_place_of_the_older_one() {
     let mut fake = with_clock_1();
     let package = clock_2();

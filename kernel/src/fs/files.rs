@@ -17,6 +17,7 @@ use duffos_fs::name::names_equal;
 use duffos_fs::{Access, FsError, Metadata, VolumeKind, WriteMode, path, words};
 
 use super::{AnyVolume, modifying, not_a_volume, place_for_new, reading, IN_THE_FOLDER_OF_VOLUMES};
+use crate::room;
 use crate::volumes::{self, At, PULLED_OUT};
 
 /// The files of all volumes for this one.
@@ -80,12 +81,12 @@ impl Files<'_> {
     /// is at its top.
     pub fn list(&self, path: &str) -> Result<Vec<Metadata>, FsError> {
         if let At::Folder = volumes::find(path) {
-            return Ok(volumes::names().into_iter().map(folder).collect());
+            return Ok(room::gather(volumes::names()?.into_iter().map(folder))?);
         }
         let mut entries = self.read(path, Want::Read, |volume, path| volume.list(path))?;
         if path::components(path).next().is_none() && volumes::are_open() {
             entries.retain(|entry| !names_equal(&entry.name, volumes::FOLDER));
-            entries.push(folder(volumes::FOLDER.into()));
+            room::push(&mut entries, folder(volumes::FOLDER.into()))?;
         }
         Ok(entries)
     }

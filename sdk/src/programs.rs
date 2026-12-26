@@ -140,7 +140,8 @@ pub fn begins_like_one(start: &[u8]) -> bool {
 /// The programs the system knows, in the order of its Menu: its own, then
 /// those the registry names. Each with its id and the path of its file.
 pub fn known() -> Vec<Known> {
-    duffos_registry::programs::list(registry::list(BRANCH).unwrap_or_default()).0
+    let (known, _) = duffos_registry::programs::list(registry::list(BRANCH).unwrap_or_default()).unwrap_or_default();
+    known
 }
 
 /// The file of the program the system knows by this id.

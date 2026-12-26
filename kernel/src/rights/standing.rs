@@ -58,8 +58,9 @@ use duffos_registry::{Entry, Value, programs};
 use super::files::FileGiven;
 use crate::gui::desktop::guard;
 use crate::gui::icons::Icon;
-use crate::installer::Kernel;
 use crate::klog::log_info;
+use crate::mm::user::UserMapError;
+use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock};
 use crate::user::{Process, StartError};
 use crate::users::{self, Sitting};
@@ -80,6 +81,9 @@ const WAIT_STEP_MS: u64 = 20;
 const IN_SAFE_MODE: &str = t!("it needs a permission, and nobody is asked for one in safe mode");
 const NOBODY_THERE: &str = t!("it needs a permission, and nobody can be asked for it now");
 const ASKED_ENOUGH: &str = t!("it needs a permission, and has asked too often since it was started");
+
+/// What a start is refused with if there is no memory to find out what the program may do.
+const NO_MEMORY: StartError = StartError::Memory(UserMapError::OutOfMemory);
 
 /// Which program it is.
 #[derive(PartialEq, Eq)]
@@ -122,23 +126,25 @@ fn text_at(key: &str) -> Option<String> {
     }
 }
 
-/// The keys and texts that the registry has at and below a key.
-fn texts_below(key: &str) -> Vec<(String, String)> {
+/// The keys and texts that the registry has at and below a key. There are more of them the more is installed. Whoever
+/// gets none for want of memory must not go on as if there were none.
+fn texts_below(key: &str) -> Result<Vec<(String, String)>, NoMemory> {
     let texts = |entry: Entry| if let Value::Text(text) = entry.value { Some((entry.key, text)) } else { None };
-    registry::list(key).unwrap_or_default().into_iter().filter_map(texts).collect()
+    room::gather(registry::list(key).ok_or(NoMemory)?.into_iter().filter_map(texts))
 }
 
 /// Has the program that was installed as `file` go on with what the user has said for himself about the version
 /// before it there, if that was known by its file: what he has refused to it stays refused. The Installer
 /// does so for whoever has installed it. This is for everybody else, who comes to it later.
-fn take_over(identity: &Identity, file: &str) {
+fn take_over(identity: &Identity, file: &str) -> Result<(), NoMemory> {
     let from = matches!(identity, Identity::File(_)).then_some(file);
-    let held = texts_below(&records::all_of(Whose::User));
+    let held = texts_below(&records::all_of(Whose::User))?;
     if let Some(TakenOver { values, gone }) = records::taken_over(&[file], &identity.place(), from, &held) {
         // Without room for it the user has said nothing about this version, and what holds is what was said when it
         // was installed.
         let _ = registry::write_texts(values, &gone, "what the version before may do");
     }
+    Ok(())
 }
 
 impl Given {
@@ -195,7 +201,8 @@ impl Given {
         let before = identity.said_by(Whose::User, text_at);
         let all = before.map_or(answer, |before| before.then(answer));
         let values = identity.values(all, process.name(), process.file());
-        let gone = identity.to_forget(process.file(), &texts_below(&identity::files_of_user()));
+        // Without memory for the list nothing is forgotten this time. The next answer makes up for it.
+        let gone = identity.to_forget(process.file(), &texts_below(&identity::files_of_user()).unwrap_or_default());
         let kept = registry::write_texts(values, &gone, &format!("what {} may do", process.name()));
         let mut now = self.now.lock();
         if kept.is_err() {
@@ -281,9 +288,9 @@ impl Standing {
             let limit = || Given::to(Who::OfTheSystem(String::from(program.path)), rights.may);
             ((!rights.system).then(limit), None)
         } else {
-            let (identity, is_vouched, installed) = who_is(program);
+            let (identity, is_vouched, installed) = who_is(program).map_err(|NoMemory| NO_MEMORY)?;
             if identity::installed_as(&installed, program.path, program.id).is_some() {
-                take_over(&identity, program.path);
+                take_over(&identity, program.path).map_err(|NoMemory| NO_MEMORY)?;
             }
             let own = Given::to(Who::Other { identity, is_vouched }, Asks::of_note(program.asks));
             (Some(own), Some(installed))
@@ -340,22 +347,24 @@ impl Standing {
     }
 
     /// The files the program has without a permission: those that are its own, and those it was given.
-    pub fn grants(&self, process: &Process, view: &View) -> Vec<grants::Grant> {
+    pub fn grants(&self, process: &Process, view: &View) -> Result<Vec<grants::Grant>, NoMemory> {
         if self.is_free() {
-            return Vec::new();
+            return Ok(Vec::new());
         }
         let mut grants = self.own_files(process, view);
-        grants.extend(self.files_given().iter().filter_map(|file| file.grant(view)));
-        grants
+        for grant in self.files_given()?.iter().filter_map(|file| file.grant(view)) {
+            room::push(&mut grants, grant)?;
+        }
+        Ok(grants)
     }
 
     /// The files that it was given since it runs.
-    pub(super) fn files_given(&self) -> Vec<FileGiven> {
-        self.files.lock().clone()
+    pub(super) fn files_given(&self) -> Result<Vec<FileGiven>, NoMemory> {
+        room::gather(self.files.lock().iter().cloned())
     }
 
     /// Gives it more files. Returns those that are new to it.
-    pub(super) fn give(&self, files: Vec<FileGiven>) -> Vec<FileGiven> {
+    pub(super) fn give(&self, files: Vec<FileGiven>) -> Result<Vec<FileGiven>, NoMemory> {
         super::files::enter(&mut self.files.lock(), files)
     }
 
@@ -465,22 +474,21 @@ impl Standing {
 }
 
 /// Who a program is that is not of the system, whether it comes with it, and which programs were
-/// installed.
-fn who_is(program: &Starting<'_>) -> (Identity, bool, Vec<Installed>) {
-    let installed: Vec<Installed> = install::installed(&mut Kernel)
-        .into_iter()
-        .map(|program| Installed {
-            // One that nobody can read stands for no maker, like none at all.
-            key: program.key.as_deref().and_then(read_key),
-            id: program.id,
-            folder: program.folder,
-        })
-        .collect();
+/// installed. If there is no memory to know that, the program does not start: whoever took it for one of
+/// nobody would let it have what belongs to the one that is called so.
+fn who_is(program: &Starting<'_>) -> Result<(Identity, bool, Vec<Installed>), NoMemory> {
+    let installed = install::described_in(texts_below(install::INSTALLED)?)?;
+    let installed = room::gather(installed.into_iter().map(|program| Installed {
+        // One that nobody can read stands for no maker, like none at all.
+        key: program.key.as_deref().and_then(read_key),
+        id: program.id,
+        folder: program.folder,
+    }))?;
     let sum = Sha256::of(program.file);
     let is_vouched = VOUCHED.as_chunks::<32>().0.contains(&sum);
     let signed = identity::installed_as(&installed, program.path, program.id)
         .and_then(|here| Some(Identity::Signed { id: here.id.clone(), key: here.key? }));
-    (signed.unwrap_or(Identity::File(sum)), is_vouched, installed)
+    Ok((signed.unwrap_or(Identity::File(sum)), is_vouched, installed))
 }
 
 /// Whether no program of the system and none that was `installed` has this id: then a program that

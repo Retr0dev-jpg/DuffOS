@@ -64,9 +64,14 @@
 /// the automated tests can follow it. Every line starts with `desktop| `.
 #[cfg(feature = "test-mirror")]
 macro_rules! mirror {
-    ($($arg:tt)*) => {
-        crate::klog::show_aside(alloc::format!("desktop| {}", format_args!($($arg)*)))
-    };
+    ($($arg:tt)*) => {{
+        // Some of them have a word for every program that is installed. Where there is no memory for that, the line is
+        // missing, and the desktop goes on.
+        let words = format_args!($($arg)*);
+        if let Ok(line) = crate::room::text(|line| core::fmt::Write::write_fmt(line, format_args!("desktop| {words}"))) {
+            crate::klog::show_aside(line)
+        }
+    }};
 }
 #[cfg(not(feature = "test-mirror"))]
 macro_rules! mirror {
@@ -109,7 +114,7 @@ use duffos_kcore::mouse::{Buttons, Travel};
 use self::geometry::Hit;
 use self::guard::Guard;
 use self::history::History;
-use self::menus::MenuOwner;
+use self::menus::{MenuOwner, ProgramsMenu};
 use self::mouse::{Click, Drag, Shown};
 use self::notices::Toast;
 use self::paint::Pointer;
@@ -431,9 +436,8 @@ pub struct Desktop {
     /// The pointer has not moved since the menu came up. If it lies where the menu is, it has
     /// chosen nothing there: the keys begin at the end of the menu, wherever the pointer was left.
     menu_untouched: bool,
-    /// The programs of the list of programs, as they were when it was last
-    /// opened: what is chosen there is looked up here.
-    listed: Vec<Arc<Identity>>,
+    /// The Menu as it was made last: what is chosen there is looked up here.
+    programs_menu: ProgramsMenu,
     /// The notices on the screen, the oldest first.
     toasts: Vec<Toast>,
     /// The user has moved the pointer onto one of them: they stay. (One that
@@ -518,7 +522,7 @@ impl Desktop {
             menu: None,
             menu_rest: None,
             menu_untouched: false,
-            listed: Vec::new(),
+            programs_menu: ProgramsMenu::default(),
             toasts: Vec::new(),
             notices_held: false,
             history: None,
@@ -772,6 +776,7 @@ impl Desktop {
         self.dismiss_preview();
         if LANGUAGE_CHANGED.swap(false, Ordering::AcqRel) || before.shortcut_hints != self.settings.shortcut_hints {
             self.close_menu(None);
+            self.reword_programs_menu();
         }
         // The menu of the background says whether its icons show.
         if before.desktop_icons != self.settings.desktop_icons

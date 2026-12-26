@@ -24,6 +24,7 @@
 //! A value that names no program stays in the registry as it is and is
 //! passed over; [`list`] says which values those were.
 
+use alloc::collections::TryReserveError;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
@@ -344,7 +345,7 @@ fn id_of(key: &str) -> Option<String> {
 /// the values the registry holds under [`BRANCH`] with their whole keys.
 /// Of two keys for one id the first counts. Also returns the values that
 /// name no program.
-pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, Vec<Unusable>) {
+pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> Result<(Vec<Known>, Vec<Unusable>), TryReserveError> {
     let mut known: Vec<Known> = SYSTEM
         .iter()
         .map(|program| Known {
@@ -359,15 +360,19 @@ pub fn list(stored: impl IntoIterator<Item = (String, Value)>) -> (Vec<Known>, V
             .filter(|file| file.starts_with('/') && file.len() > 1);
         match (id_of(&key), file) {
             (Some(id), Some(file)) if !known.iter().any(|program| program.id == id) => {
+                known.try_reserve(1)?;
                 known.push(Known {
                     id,
                     file: String::from(file),
                 })
             }
-            _ => unusable.push(Unusable { key, value }),
+            _ => {
+                unusable.try_reserve(1)?;
+                unusable.push(Unusable { key, value })
+            }
         }
     }
-    (known, unusable)
+    Ok((known, unusable))
 }
 
 #[cfg(test)]
@@ -383,7 +388,7 @@ mod tests {
 
     #[test]
     fn nothing_stored_gives_the_programs_of_the_system_in_the_order_of_the_menu() {
-        let (known, unusable) = list(vec![]);
+        let (known, unusable) = list(vec![]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -445,7 +450,7 @@ mod tests {
                 "system/programs/Peek".to_string(),
                 Value::from("/samples/peek.app"),
             ),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -488,7 +493,7 @@ mod tests {
                 "system/programs/Notepad".to_string(),
                 Value::from("/Home/third.app"),
             ),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [
@@ -533,7 +538,7 @@ mod tests {
             ("system/programs/9lives".to_string(), Value::from("/a.app")),
             (key_of("fine"), Value::from("/a.app")),
             ("system/programs/FINE".to_string(), Value::from("/b.app")),
-        ]);
+        ]).unwrap();
         assert_eq!(
             ids(&known),
             [

@@ -237,7 +237,7 @@ fn clipboard_read(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64
         let bytes = bytes.map_err(|_| Error::NoMemory)?;
         if let Some(by) = files {
             let _turn = process.turn_at_long_data()?;
-            files::hand_over(process, text_of(&bytes), &by, "it was pasted into a window of the program");
+            files::hand_over(process, text_of(&bytes), &by, "it was pasted into a window of the program")?;
         }
         copy_out(process, buffer, &bytes)?;
     }
@@ -327,7 +327,7 @@ fn drag_read(process: &Process, window: u64, buffer: u64, buffer_len: u64) -> Re
         // On the way over the window nothing is given yet: the user may go on with them to another one.
         if let Some(by) = files {
             let _turn = process.turn_at_long_data()?;
-            files::hand_over(process, text_of(&bytes), &by, "it was let go over a window of the program");
+            files::hand_over(process, text_of(&bytes), &by, "it was let go over a window of the program")?;
         }
         copy_out(process, buffer, &bytes)?;
     }

@@ -153,7 +153,7 @@ pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u6
                 record.flags |= flag;
             }
         }
-        records.push(record);
+        room::push(&mut records, record).map_err(|_| Error::NoMemory)?;
     }
     let bytes = records_out(process, &records, buffer, buffer_len)?;
     if bytes <= buffer_len {

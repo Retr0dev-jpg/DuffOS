@@ -31,7 +31,7 @@
 //! [`open_backdrop`]). The system starts it with the desktop, and starts it
 //! again when it ends before the system does, a few times ([`reap`]).
 
-use alloc::string::{String, ToString};
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::fmt;
@@ -52,6 +52,7 @@ use crate::gui::window::{BACKDROP_ID, CloseAnswer, Window, WindowEvent};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::mm::swap;
 use crate::mm::user::UserMapError;
+use crate::room::{self, Joined, NoMemory};
 use crate::{first_start, fs, registry, settings, users};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
@@ -88,6 +89,8 @@ const BACKDROP_NAME: &str = "desktop icons";
 /// many times within [`RESTART_SPAN_MS`], and then no more.
 pub const MAX_RESTARTS: usize = 3;
 const RESTART_SPAN_MS: u64 = 60_000;
+/// How soon the programs of the Menu are listed again after there was no memory for that.
+const LIST_AGAIN_MS: u64 = 2_000;
 
 /// What the system knows of a program: what the note of its file says
 /// about it. Two of them are the same program if they are the same file.
@@ -395,7 +398,6 @@ static STARTED: AtomicUsize = AtomicUsize::new(0);
 static RESTARTS: Mutex<Vec<u64>> = Mutex::new("desktop-restarts", Vec::new());
 
 /// A program the Menu lists.
-#[derive(Clone)]
 pub struct Listed {
     /// The name the registry knows the program by.
     pub id: String,
@@ -411,7 +413,8 @@ struct Listing {
     /// What the registry named when the list was made, each with the
     /// stamp of its file; nothing before it was made for the first time.
     named: Option<Vec<(programs::Known, Stamp)>>,
-    programs: Vec<Listed>,
+    /// Whoever reads the list has it as it is: it is made anew only when it changes.
+    programs: Option<Arc<Vec<Listed>>>,
     /// What the log was last told about values that name no program, so
     /// that it is told once and not after every change.
     told: String,
@@ -421,7 +424,7 @@ static LISTING: Mutex<Listing> = Mutex::new(
     "listed-programs",
     Listing {
         named: None,
-        programs: Vec::new(),
+        programs: None,
         told: String::new(),
     },
 );
@@ -447,30 +450,34 @@ fn is_at_hand(file: &str) -> Result<(), StartError> {
 /// programs than it has: those of the system, and those a key names, each
 /// as the note of its file describes it. For the kernel's own task, which
 /// reads the files.
-pub fn refresh() {
-    if !LIST_STALE.swap(false, Ordering::AcqRel) {
-        return;
+///
+/// The more programs there are, the more memory that takes. If there is none, the list stays what it is.
+/// Returns after how many milliseconds this is to be tried again then.
+pub fn refresh() -> Option<u64> {
+    if !LIST_STALE.swap(false, Ordering::AcqRel) || make_list().is_ok() {
+        return None;
     }
-    let Some(stored) = registry::list(programs::BRANCH) else {
-        // The list stays what it is, and the next time there may be memory.
-        LIST_STALE.store(true, Ordering::Release);
-        return;
-    };
-    let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)));
+    LIST_STALE.store(true, Ordering::Release);
+    Some(LIST_AGAIN_MS)
+}
+
+fn make_list() -> Result<(), NoMemory> {
+    let stored = registry::list(programs::BRANCH).ok_or(NoMemory)?;
+    let (named, unusable) = programs::list(stored.into_iter().map(|entry| (entry.key, entry.value)))?;
     // A program of the system that is only there to open files of one kind
     // is not in the Menu, and in safe mode only those of the system are. The
     // others are held with the stamp of their files: a newer version that was
     // installed over an older one has the same path.
-    let named: Vec<(programs::Known, Stamp)> = named
+    let named = named
         .into_iter()
         .filter(|known| programs::of_the_system(&known.id).map_or(!boot::safe_mode(), |own| own.menu))
         .map(|known| {
             let found = is_at_hand(&known.file).ok().and_then(|()| users::on_disk(&known.file, fs::metadata).ok());
             let stamp = found.map(|found| (found.size, found.modified));
             (known, stamp)
-        })
-        .collect();
-    let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
+        });
+    let named: Vec<(programs::Known, Stamp)> = room::gather(named)?;
+    let unusable = room::text(|text| write!(text, "{}", Joined("; ", || unusable.iter())))?;
     let first = {
         let mut listing = LISTING.lock();
         if listing.told != unusable {
@@ -480,12 +487,12 @@ pub fn refresh() {
             listing.told = unusable;
         }
         if listing.named.as_ref() == Some(&named) {
-            return;
+            return Ok(());
         }
         listing.named.is_none()
     };
     // The files are read with the list let go of: the Menu opens meanwhile.
-    let mut listed = Vec::new();
+    let mut listed = room::list(named.len())?;
     for (known, _) in &named {
         let identity = is_at_hand(&known.file).and_then(|()| Identity::read(&known.file));
         let program = match (identity, programs::of_the_system(&known.id)) {
@@ -503,11 +510,11 @@ pub fn refresh() {
             program: Arc::new(program),
         });
     }
-    let names = listed.iter().map(|listed| listed.program.title()).collect::<Vec<_>>().join(", ");
+    let listed = Arc::new(listed);
     {
         let mut listing = LISTING.lock();
         listing.named = Some(named);
-        listing.programs = listed;
+        listing.programs = Some(listed.clone());
     }
     if first && boot::safe_mode() {
         log_info!("Programs that do not come with the system are not in the Menu (safe mode)");
@@ -515,20 +522,21 @@ pub fn refresh() {
     // Said when it is so, and not before: whoever reads it finds the new
     // programs in the Menu.
     if !first {
-        log_ok!("Changed the programs of the Menu ({names})");
+        log_ok!("Changed the programs of the Menu ({})", Joined(", ", || listed.iter().map(|listed| listed.program.title())));
     }
     desktop::programs_changed();
+    Ok(())
 }
 
 /// The programs the Menu lists: those of the system in their order, then
-/// the others in the order of their ids.
-pub fn listed() -> Vec<Listed> {
-    LISTING.lock().programs.clone()
+/// the others in the order of their ids. As long as they are the same ones, so is the list.
+pub fn listed() -> Arc<Vec<Listed>> {
+    LISTING.lock().programs.clone().unwrap_or_default()
 }
 
 /// The program of the system with this id.
 fn own(id: &str) -> Option<Arc<Identity>> {
-    let listed = LISTING.lock().programs.iter().find(|listed| listed.id == id).map(|listed| listed.program.clone());
+    let listed = listed().iter().find(|listed| listed.id == id).map(|listed| listed.program.clone());
     // Before the list was made, and for an id that is none of the list.
     listed.or_else(|| programs::of_the_system(id).map(|own| Arc::new(Identity::of_the_system(own))))
 }

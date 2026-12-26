@@ -18,6 +18,7 @@ use crate::duff;
 use crate::fat32::Fat32;
 use crate::gpt::{self, GptError, Guid, begins_with_something_else};
 use crate::mbr::{self, MbrError, PartitionKind};
+use crate::memory::list;
 use crate::name::{names_equal, validate};
 use crate::probe::{self, Content};
 
@@ -84,10 +85,9 @@ fn by_table<D: BlockDevice>(device: &mut D) -> Result<Vec<Part>, FsError> {
         // The backup copy can be what is left of an older table.
         Ok(table) if !table.from_backup || !is_left_over(device)? => {
             let is_system = |guid: Guid| [Guid::EFI_SYSTEM, RESERVED, RECOVERY].contains(&guid);
-            let parts = table.partitions.iter();
-            return Ok(parts
-                .map(|part| new(part.number, part.first_lba, part.sectors(), is_system(part.type_guid)))
-                .collect());
+            // As many as anybody looks at: a table can say that there are thousands.
+            let parts = table.partitions.iter().take(MOST_PARTS);
+            return list(parts.map(|part| new(part.number, part.first_lba, part.sectors(), is_system(part.type_guid))));
         }
         Ok(_) | Err(GptError::NoTable) => {}
         // There is one, and it does not say where anything is.

@@ -10,7 +10,6 @@
 
 use alloc::format;
 use alloc::string::{String, ToString};
-use alloc::vec;
 
 use duffos_bootui::words;
 use duffos_fs::{FileSystem, FsError};
@@ -20,7 +19,7 @@ use duffos_lang::{ENGLISH, Loaded, Locale, Moment, files};
 use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::Mutex;
-use crate::{fs, settings};
+use crate::{fs, room, settings};
 
 /// A file longer than this is none with texts, and is not read.
 const MAX_FILE_BYTES: u64 = 256 * 1024;
@@ -52,7 +51,7 @@ pub fn read_from(volume: &mut dyn FileSystem, language: Language) -> Option<Load
     }
     let read = |path: &str| {
         let size = volume.metadata(path).ok().map(|found| found.size).filter(|size| *size <= MAX_FILE_BYTES)?;
-        let mut text = vec![0; size as usize];
+        let mut text = room::zeros(size as usize).ok()?;
         let length = volume.read_at(path, 0, &mut text).ok()?;
         text.truncate(length);
         String::from_utf8(text).ok()

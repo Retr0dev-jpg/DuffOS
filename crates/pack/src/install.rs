@@ -69,6 +69,7 @@
 mod turn;
 
 use alloc::boxed::Box;
+use alloc::collections::TryReserveError;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -241,32 +242,8 @@ fn is_named(key: &str, branch: &str, name: &str) -> bool {
 /// The programs that are installed, in the order of their names. A program
 /// of which the registry does not say everything is not among them.
 pub fn installed(system: &mut impl System) -> Vec<Installed> {
-    let mut found: Vec<Installed> = Vec::new();
-    for (key, value) in system.values(INSTALLED) {
-        let Some((id, what)) = below(&key, INSTALLED).and_then(|rest| rest.split_once('/')) else {
-            continue;
-        };
-        let id = id.to_ascii_lowercase();
-        if !is_id(&id) {
-            continue;
-        }
-        let index = found.iter().position(|program| program.id == id).unwrap_or_else(|| {
-            found.push(Installed {
-                id: id.clone(),
-                ..Installed::default()
-            });
-            found.len() - 1
-        });
-        match what.to_ascii_lowercase().as_str() {
-            "name" => found[index].name = value,
-            "version" => found[index].version = value,
-            "folder" => found[index].folder = value,
-            "key" => found[index].key = Some(value),
-            "needs" => found[index].needs = value,
-            _ => {}
-        }
-    }
-    found.retain(|program| !program.name.is_empty() && !program.version.is_empty() && is_program_folder(&program.folder));
+    // A program that finds no memory is over, here as everywhere else.
+    let mut found = described_in(system.values(INSTALLED)).expect("no memory for the list of the programs");
     for program in &mut found {
         program.program = system.value(&programs::key_of(&program.id)).unwrap_or_default();
         // A value that is no text says all the same that the program was signed. It is
@@ -278,6 +255,42 @@ pub fn installed(system: &mut impl System) -> Vec<Installed> {
     }
     found.sort_by_key(|program| program.name.to_lowercase());
     found
+}
+
+/// The programs of which these `values` say everything that has to be known: the keys and texts below
+/// [`INSTALLED`]. What stands in other places is left open, and that is the file which the Menu starts.
+///
+/// It is an error if there is no memory for them. Nobody may take an empty list for an answer: what
+/// is in none was never installed, and its id is free for everybody.
+pub fn described_in(values: impl IntoIterator<Item = (String, String)>) -> Result<Vec<Installed>, TryReserveError> {
+    let mut found: Vec<Installed> = Vec::new();
+    for (key, value) in values {
+        let Some((id, what)) = below(&key, INSTALLED).and_then(|rest| rest.split_once('/')) else {
+            continue;
+        };
+        let id = id.to_ascii_lowercase();
+        if !is_id(&id) {
+            continue;
+        }
+        let index = match found.iter().position(|program| program.id == id) {
+            Some(index) => index,
+            None => {
+                found.try_reserve(1)?;
+                found.push(Installed { id, ..Installed::default() });
+                found.len() - 1
+            }
+        };
+        match what.to_ascii_lowercase().as_str() {
+            "name" => found[index].name = value,
+            "version" => found[index].version = value,
+            "folder" => found[index].folder = value,
+            "key" => found[index].key = Some(value),
+            "needs" => found[index].needs = value,
+            _ => {}
+        }
+    }
+    found.retain(|program| !program.name.is_empty() && !program.version.is_empty() && is_program_folder(&program.folder));
+    Ok(found)
 }
 
 // --- Checking ---------------------------------------------------------------------

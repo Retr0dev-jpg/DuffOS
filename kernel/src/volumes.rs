@@ -87,6 +87,7 @@ use crate::drivers::disk::{self, DiskRef, StopError};
 use crate::fs;
 use crate::gui::desktop::{self, Notification, guard};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::user::files;
@@ -220,15 +221,15 @@ pub fn are_open() -> bool {
 }
 
 /// The names of the volumes that are open.
-pub fn names() -> Vec<String> {
-    TABLE.lock().volumes.iter().filter(|volume| volume.is_open()).map(|volume| volume.name.clone()).collect()
+pub fn names() -> Result<Vec<String>, NoMemory> {
+    room::gather(TABLE.lock().volumes.iter().filter(|volume| volume.is_open()).map(|volume| volume.name.clone()))
 }
 
 /// The volumes there are, without the root. Looks at the disks that nobody has looked at yet.
-pub fn list() -> Vec<Info> {
+pub fn list() -> Result<Vec<Info>, NoMemory> {
     look();
-    let volumes = TABLE.lock().volumes.clone();
-    volumes.iter().map(|volume| volume.info()).collect()
+    let volumes = room::gather(TABLE.lock().volumes.iter().cloned())?;
+    room::gather(volumes.iter().map(|volume| volume.info()))
 }
 
 /// The volume with this number, if it is still what is on its disk.

@@ -156,7 +156,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         gui::desktop::guard::reap();
         users::session::serve();
         // The registry may name other programs for the Menu than before.
-        apps::refresh();
+        let programs = apps::refresh();
         gui::fonts::read_wanted();
         lang::refresh();
         gui::desktop::keep_answer();
@@ -180,7 +180,7 @@ fn look_after_the_system(desktop_task: Option<TaskId>, log_file: &mut Option<Log
         let log = log_file.as_mut().and_then(LogFile::tick);
         let firmware = firmware::tick();
         let ending = ending.then_some(apps::END_POLL_MS);
-        let next = [ending, sound, volume, log, firmware, proof, start_settings, clocks, numbers].into_iter().flatten().min();
+        let next = [programs, ending, sound, volume, log, firmware, proof, start_settings, clocks, numbers].into_iter().flatten().min();
         match next {
             Some(milliseconds) => task::wait_timeout(milliseconds),
             None => task::wait(),

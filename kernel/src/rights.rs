@@ -57,6 +57,7 @@ use duffos_lang::{Say, Speaker, shown, tr_name};
 use crate::fs;
 use crate::gui::desktop::guard;
 use crate::klog::log_info;
+use crate::room::NoMemory;
 use crate::user::{Named, Process};
 use crate::user::syscall::failed;
 use crate::users::{self, Checked};
@@ -75,10 +76,11 @@ pub struct Judge<'a> {
 }
 
 impl<'a> Judge<'a> {
-    fn new(process: &'a Process, view: &'a View) -> Self {
+    /// Fails if there is no memory for the files that the program was given: it can be given very many.
+    fn new(process: &'a Process, view: &'a View) -> Result<Self, NoMemory> {
         let standing = process.standing();
-        let (rights, grants) = (standing.rights(), standing.grants(process, view));
-        Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) }
+        let (rights, grants) = (standing.rights(), standing.grants(process, view)?);
+        Ok(Self { process, view, rights, grants, asks_first: Cell::new(Asks::NONE), refused: Cell::new(None) })
     }
 
     /// One who knows what the user may do himself, with the programs of the system, where he gives
@@ -240,7 +242,7 @@ pub fn with_files<T>(process: &Process, mut what: impl FnMut(&Judge<'_>) -> Resu
     loop {
         let (mut asks, mut refused) = (Asks::NONE, None);
         let result = users::with_view(&|| process.is_killed(), |view| {
-            let judge = Judge::new(process, view);
+            let judge = Judge::new(process, view)?;
             let result = what(&judge);
             (asks, refused) = (judge.asks_first.get(), judge.refused.take());
             result

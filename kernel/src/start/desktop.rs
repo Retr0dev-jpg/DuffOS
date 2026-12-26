@@ -18,6 +18,7 @@ use crate::drivers::{framebuffer, i2c, usb};
 use crate::gui::desktop::{self, Desktop};
 use crate::gui::{console, icons};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
+use crate::room::Joined;
 use crate::task::{self, Level, TaskId};
 use crate::time::{self, Deadline};
 use crate::{acpi, bluetooth, crash, first_start, fs, input, next_start, settings, users, versions};
@@ -222,10 +223,9 @@ pub fn start_desktop(question: Option<Question>) -> Option<TaskId> {
     // there are is in the registry.
     apps::refresh();
     let listed = apps::listed();
-    let names: Vec<&str> = listed.iter().map(|listed| listed.program.title()).collect();
     log_ok!(
         "Started program manager ({}; up to {} windows)",
-        names.join(", "),
+        Joined(", ", || listed.iter().map(|listed| listed.program.title())),
         apps::MAX_WINDOWS
     );
 

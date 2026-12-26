@@ -35,8 +35,7 @@
 //! ([`change_sound`]): it is louder at once, and the registry is told once when the user
 //! has found what he was looking for ([`keep_sound`]).
 
-use alloc::string::{String, ToString};
-use alloc::vec::Vec;
+use alloc::string::String;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use duffos_abi::Appearance;
@@ -50,6 +49,7 @@ use crate::acpi::devices;
 use crate::audio;
 use crate::gui::desktop;
 use crate::klog::{log_ok, log_warn};
+use crate::room::{self, Joined};
 use crate::sync::{Mutex, SpinLock};
 use crate::task::{self, TaskId};
 use crate::{bluetooth, boot, bootfile, economy, registry, time, touchpad};
@@ -298,8 +298,10 @@ pub fn refresh() {
     if other_layout {
         log_ok!("Set keyboard layout ({})", layout.name);
     }
-    let unusable = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-    if *told != unusable {
+    // Without memory for the text it is the same as before.
+    if let Ok(unusable) = room::text(|text| write!(text, "{}", Joined("; ", || unusable.iter())))
+        && *told != unusable
+    {
         if !unusable.is_empty() {
             log_warn!("Settings — {unusable}; what holds when nothing is set is in use instead");
         }

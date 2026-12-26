@@ -105,7 +105,8 @@ fn failed(process: &Process, failure: Failure) -> Error {
 
 /// The interfaces of the devices that are there. Anybody may know.
 pub(super) fn list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
-    records_out(process, &programs::list(), buffer, buffer_len)
+    let records = programs::list().map_err(|_| Error::NoMemory)?;
+    records_out(process, &records, buffer, buffer_len)
 }
 
 pub(super) fn open(process: &Process, device: u64, interface: u64) -> Result<u64, Error> {

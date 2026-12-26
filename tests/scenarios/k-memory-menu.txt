@@ -1,0 +1,57 @@
+# Step 10.12: 300 programs are installed, and then there is no memory for anything larger than a
+# page or two. The lists that the Menu is made of grow with every program, and each of them was asked for
+# in a way that cannot be refused: whoever opened the Menu stopped the system. Now it is made when
+# a program comes or goes, and opens as it was made last. A program that comes while
+# there is no memory for the lists is in the Menu as soon as there is.
+option features test-mirror,crash-test,start-windows
+option add-file tests/files/registry-many.txt /System/Registry/system.txt
+wait-serial "shell? /> " 200
+wait-log "[  OK  ] Started memory keeper (" 60
+wait-log "explorer| /Home: 3 items" 120
+key ctrl-esc
+wait-serial " | Hello | Hello | " 60
+wait-idle
+key esc
+wait-serial "desktop| menu closed" 20
+
+# Every request from the hundredth on.
+line "crash memory refuse 1000 100"
+wait-serial "larger ones have found no memory since the last time." 20
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial " | Hello | Hello | " 60
+wait-idle
+shot k-memory-menu
+key esc
+wait-serial "desktop| menu closed" 20
+line "reg set system/programs/peek = /samples/peek.app"
+wait-serial "shell? /> " 60
+sleep 5000
+key ctrl-esc
+wait-serial " | Hello | Hello | " 60
+key esc
+wait-serial "desktop| menu closed" 20
+# Now every other request, while programs come: the list is made anew each time, and has got some of
+# what it needs when there is no more.
+line "crash memory refuse 500"
+wait-serial "larger ones have found no memory since the last time." 60
+wait-serial "shell? /> " 20
+line "for n in 1 2 3 4 5 6 7 8 9 10; do reg set system/programs/x$n = /samples/hello.app; sleep 0.3; done"
+wait-serial "shell? /> " 200
+line "crash memory refuse 0"
+wait-serial "larger ones have found no memory since the last time." 60
+wait-serial "shell? /> " 20
+
+# There is memory again, and nobody has to say so.
+wait-log "[  OK  ] Changed the programs of the Menu (Notepad, File Explorer, " 60
+key ctrl-esc
+wait-serial " | Peek | " 60
+key down
+key ret
+wait-serial "desktop| menu chose Notepad" 20
+wait-log "notepad| title: Untitled - Notepad" 60
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

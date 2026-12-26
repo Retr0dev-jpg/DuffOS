@@ -258,7 +258,9 @@ fn read_file(volume: &mut (impl Volume + ?Sized), file: &str) -> Result<Vec<u8>,
     if found.is_dir || found.size > MAX_FILE_BYTES {
         return Err(Unread::Damage(Damage::NotWhole));
     }
-    let mut bytes = alloc::vec![0; found.size as usize];
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(found.size as usize).map_err(|_| Unread::Volume(FsError::NoMemory))?;
+    bytes.resize(found.size as usize, 0);
     let length = volume.read(file, &mut bytes).map_err(Unread::Volume)?;
     bytes.truncate(length);
     Ok(bytes)

@@ -26,7 +26,8 @@ use smoltcp::wire::{
 
 use super::{Lease, Net, kick, millis, sockets, with};
 use crate::klog::{log_info, log_ok, log_warn};
-use crate::{registry, room, task};
+use crate::room::{self, Joined};
+use crate::{registry, task};
 
 /// The DHCP option with the name of the computer.
 const OPTION_HOST_NAME: u8 = 12;
@@ -85,8 +86,10 @@ impl Net {
             // the address stays as it was.
             wanted.address = if first { Address::Automatic } else { self.settings.address };
         }
-        let words = unusable.iter().map(ToString::to_string).collect::<Vec<_>>().join("; ");
-        if words != self.told_unusable {
+        // Without memory for the text it is the same as before.
+        if let Ok(words) = room::text(|text| write!(text, "{}", Joined("; ", || unusable.iter())))
+            && words != self.told_unusable
+        {
             if !words.is_empty() {
                 let instead = match wanted.address {
                     Address::Manual(_) => "the address stays as it was, and for the rest what holds when nothing is set is in use",

@@ -614,7 +614,9 @@ fn take_in(place: Place, result: Result<Attached, AttachError>, records: &mut Ve
     let device = match result {
         Ok(mut device) => {
             device.announce();
-            programs::add(&device.info, &device.taken);
+            if programs::add(&device.info, &device.taken).is_err() {
+                log_warn!("USB device on port {place} — no program can use it: {}", UsbError::OutOfMemory);
+            }
             if !device.stays() {
                 // Nothing to drive: the slot goes back to the controller.
                 let _ = xhci::close_device(device.info.id);

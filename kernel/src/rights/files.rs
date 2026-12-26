@@ -40,7 +40,8 @@ use duffos_guard::view::View;
 
 use super::standing::Holders;
 use super::{Judge, look, with_files};
-use crate::klog::log_info;
+use crate::klog::{log_info, log_warn};
+use crate::room::{self, NoMemory};
 use crate::user::{Named, Process};
 use crate::users;
 
@@ -98,9 +99,11 @@ impl FileGiven {
     }
 }
 
-/// Enters `more` among the files that a program was given. Returns those that are new to it.
-pub(super) fn enter(files: &mut Vec<FileGiven>, more: Vec<FileGiven>) -> Vec<FileGiven> {
-    let mut new = Vec::new();
+/// Enters `more` among the files that a program was given. Returns those that are new to it. Without memory for
+/// them it is given none.
+pub(super) fn enter(files: &mut Vec<FileGiven>, more: Vec<FileGiven>) -> Result<Vec<FileGiven>, NoMemory> {
+    let mut new = room::list(more.len())?;
+    files.try_reserve(more.len())?;
     for file in more {
         if !files.iter().any(|held| held.holds(&file)) {
             files.retain(|held| !file.holds(held));
@@ -110,14 +113,14 @@ pub(super) fn enter(files: &mut Vec<FileGiven>, more: Vec<FileGiven>) -> Vec<Fil
     }
     let too_many = files.len().saturating_sub(MOST_FILES);
     files.drain(..too_many);
-    new
+    Ok(new)
 }
 
 /// What a program can hand on of the file at `path`, a disk path: what it may do with it itself. If it can do
 /// it in several ways, the one that lets others do the most, and of those one that needs no permission.
-fn hand_on(judge: &Judge<'_>, path: &str, tree: bool) -> Option<FileGiven> {
+fn hand_on(judge: &Judge<'_>, path: &str, tree: bool) -> Result<Option<FileGiven>, NoMemory> {
     if judge.rights.system {
-        return Grant::by(&judge.asker(), path, tree).map(|grant| FileGiven::new(judge.view, &grant, None));
+        return Ok(Grant::by(&judge.asker(), path, tree).map(|grant| FileGiven::new(judge.view, &grant, None)));
     }
     let standing = judge.process.standing();
     let nothing = Rights { system: false, may: Asks::NONE, unasked: Asks::NONE };
@@ -127,7 +130,7 @@ fn hand_on(judge: &Judge<'_>, path: &str, tree: bool) -> Option<FileGiven> {
     };
     let own = standing.own_files(judge.process, judge.view);
     let own = own.iter().filter_map(by_grant).map(|grant| (grant, None));
-    let given = standing.files_given();
+    let given = standing.files_given()?;
     let given = given.iter().filter_map(|file| Some((by_grant(&file.grant(judge.view)?)?, file.while_allowed.clone())));
     let allowed = Asker { grants: &[], ..judge.asker() };
     let allowed = Grant::by(&allowed, path, tree).map(|grant| (grant, Some(standing.holders().clone())));
@@ -141,12 +144,17 @@ fn hand_on(judge: &Judge<'_>, path: &str, tree: bool) -> Option<FileGiven> {
             best = Some((grant, while_allowed));
         }
     }
-    best.map(|(grant, while_allowed)| FileGiven::new(judge.view, &grant, while_allowed))
+    Ok(best.map(|(grant, while_allowed)| FileGiven::new(judge.view, &grant, while_allowed)))
 }
 
 /// What a program can hand on of the files that `words` mean, seen from `folder`, a shown path. Words that
 /// mean no file are left out, as is what every program may do anyway.
-fn meant<'a>(judge: &Judge<'_>, folder: &str, words: impl Iterator<Item = &'a str>, new_ones: bool) -> Vec<FileGiven> {
+fn meant<'a>(
+    judge: &Judge<'_>,
+    folder: &str,
+    words: impl Iterator<Item = &'a str>,
+    new_ones: bool,
+) -> Result<Vec<FileGiven>, NoMemory> {
     let mut found = Vec::new();
     for word in words {
         if found.len() == MOST_FILES || judge.process.is_killed() {
@@ -164,9 +172,11 @@ fn meant<'a>(judge: &Judge<'_>, folder: &str, words: impl Iterator<Item = &'a st
             continue;
         }
         let opens = |file: &FileGiven| file.grant(judge.view).is_some_and(|grant| grant.opens_something(judge.view));
-        found.extend(hand_on(judge, &named.path, named.is == Is::Folder).filter(opens));
+        if let Some(file) = hand_on(judge, &named.path, named.is == Is::Folder)?.filter(opens) {
+            room::push(&mut found, file)?;
+        }
     }
-    found
+    Ok(found)
 }
 
 /// Writes to the log which files a program was given.
@@ -194,12 +204,27 @@ pub fn name_at_start(to: &Process, starter: &Process, folder: &str, arguments: &
     // A word that is no text means no file.
     let words = || arguments.split(|byte| *byte == 0).filter_map(|word| core::str::from_utf8(word).ok());
     let files = users::with_view(&|| starter.is_killed(), |view| {
-        Ok(meant(&Judge::new(starter, view), folder, words(), true))
+        Ok(meant(&Judge::new(starter, view)?, folder, words(), true)?)
     });
-    // Nobody is told that a word could be the name of a file that there is not yet: most words could.
-    let is_there = |file: &FileGiven| users::on_disk(&file.shown, crate::fs::metadata).is_ok();
-    let new: Vec<FileGiven> = standing.give(files.unwrap_or_default()).into_iter().filter(is_there).collect();
-    tell(to, &new, "it was named when the program was started");
+    let new = match files {
+        Err(FsError::NoMemory) => Err(NoMemory),
+        // Whoever has started it is ending.
+        Err(_) => return,
+        Ok(files) => standing.give(files),
+    };
+    match new {
+        Ok(mut new) => {
+            // Nobody is told that a word could be the name of a file that there is not yet: most words could.
+            new.retain(|file| users::on_disk(&file.shown, crate::fs::metadata).is_ok());
+            tell(to, &new, "it was named when the program was started");
+        }
+        Err(NoMemory) => log_warn!(
+            "{} (program {}) — it is not given the files that are named behind its name: {}",
+            to.name(),
+            to.id(),
+            FsError::NoMemory
+        ),
+    }
 }
 
 /// What goes with files that lie on the clipboard, or that are carried from one window to another: who
@@ -235,9 +260,12 @@ pub fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<HandedO
         let named = Named::from(path::ROOT, path)?;
         with_files(process, |judge| {
             judge.handed_on(&named, need)?;
-            let one = meant(judge, path::ROOT, core::iter::once(named.shown()), false);
-            // As many as whoever gets them can keep.
-            files.extend(one.into_iter().take(MOST_FILES - files.len()));
+            for file in meant(judge, path::ROOT, core::iter::once(named.shown()), false)? {
+                // As many as whoever gets them can keep.
+                if files.len() < MOST_FILES {
+                    room::push(&mut files, file)?;
+                }
+            }
             Ok(())
         })?;
     }
@@ -245,21 +273,28 @@ pub fn may_hand_on(process: &Process, paths: &str, need: Need) -> Result<HandedO
 }
 
 /// Gives a program the files at `paths`, each ended by a zero byte, which the user has let go over a window
-/// of it or has pasted there: `how` says which, for the log. `by` was kept beside them.
-pub fn hand_over(to: &Process, paths: &str, by: &HandedOn, how: &str) {
+/// of it or has pasted there: `how` says which, for the log. `by` was kept beside them. Fails if there is no
+/// memory for them: then it has not got them, and may ask for them again.
+pub fn hand_over(to: &Process, paths: &str, by: &HandedOn, how: &str) -> Result<(), Error> {
     let standing = to.standing();
     if standing.is_free() {
-        return;
+        return Ok(());
     }
     let files = match by {
-        HandedOn::By(files) => files.to_vec(),
+        HandedOn::By(files) => room::gather(files.iter().cloned()).map_err(FsError::from),
         HandedOn::ByTheUser => users::with_view(&|| to.is_killed(), |view| {
             let judge = Judge::of_the_user(to, view);
-            Ok(meant(&judge, path::ROOT, paths.split('\0'), false))
-        })
-        .unwrap_or_default(),
+            Ok(meant(&judge, path::ROOT, paths.split('\0'), false)?)
+        }),
     };
-    tell(to, &standing.give(files), how);
+    let new = match files {
+        Err(FsError::NoMemory) => Err(NoMemory),
+        // The program is ending.
+        Err(_) => return Ok(()),
+        Ok(files) => standing.give(files),
+    };
+    tell(to, &new.map_err(|NoMemory| Error::NoMemory)?, how);
+    Ok(())
 }
 
 /// What the user is to choose in the panel of the system.
@@ -287,13 +322,14 @@ pub fn choose(to: &Process, chooser: &Process, named: &Named, wanted: Wanted) ->
         }
         // What the volume does not let the user do he cannot have done by a program either.
         judge.may(&path, &[if wanted == Wanted::Name { Want::Write } else { Want::Read }])?;
-        hand_on(judge, &path, wanted == Wanted::Folder).ok_or_else(|| {
+        hand_on(judge, &path, wanted == Wanted::Folder)?.ok_or_else(|| {
             if rules::holds_volumes(&path) { FsError::RootFolder } else { FsError::NotAllowed(HOLDS_SUCH_A_FILE) }
         })
     })?;
     // One that does what the user wants has no need of it.
     if !to.standing().is_free() {
-        tell(to, &to.standing().give(Vec::from([file])), "it was chosen for the program");
+        let new = to.standing().give(Vec::from([file])).map_err(|NoMemory| Error::NoMemory)?;
+        tell(to, &new, "it was chosen for the program");
     }
     Ok(())
 }

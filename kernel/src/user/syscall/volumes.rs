@@ -16,6 +16,7 @@ use super::Outcome;
 use super::files::{failed, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
+use crate::room::NoMemory;
 use crate::{disklock, fs, rights, users};
 use crate::user::Process;
 use crate::user::access::{copy_out, path_in, text_out, unused};
@@ -104,7 +105,7 @@ const _: () = {
 };
 
 /// Adds the record of a volume to `bytes`.
-fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
+fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) -> Result<(), NoMemory> {
     let is_open = info.path.is_some();
     let is_encrypted = info.is_encrypted || matches!(info.content, Content::BitLocker | Content::Luks);
     let flags = [
@@ -134,11 +135,14 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         name_len: info.name.len() as u16,
         path_len: path.len() as u16,
     };
-    let end = bytes.len() + VolumeRecord::record_len(info.name.len() + path.len());
+    let length = VolumeRecord::record_len(info.name.len() + path.len());
+    let end = bytes.len() + length;
+    bytes.try_reserve(length)?;
     bytes.extend_from_slice(duffos_abi::bytes_of(&header));
     bytes.extend_from_slice(info.name.as_bytes());
     bytes.extend_from_slice(path.as_bytes());
     bytes.resize(end, 0);
+    Ok(())
 }
 
 /// The volume that the system runs from. It is not in the table of the others.
@@ -180,15 +184,16 @@ fn hand_out(process: &Process, bytes: &[u8], buffer: u64, buffer_len: u64) -> Re
 
 fn volume_list(process: &Process, buffer: u64, buffer_len: u64) -> Result<u64, Error> {
     let known = disk::registered();
+    let no_memory = |NoMemory| Error::NoMemory;
     let mut bytes = Vec::new();
     match root() {
-        Ok(root) => push_record(&mut bytes, &root, true),
+        Ok(root) => push_record(&mut bytes, &root, true).map_err(no_memory)?,
         // If that one cannot be used, the others are all there is.
         Err(FsError::NotMounted) => {}
         Err(error) => return Err(failed(process, error)),
     }
-    for info in volumes::list() {
-        push_record(&mut bytes, &info, false);
+    for info in volumes::list().map_err(no_memory)? {
+        push_record(&mut bytes, &info, false).map_err(no_memory)?;
     }
     let length = hand_out(process, &bytes, buffer, buffer_len)?;
     if length <= buffer_len {
@@ -207,7 +212,7 @@ fn fs_volume(process: &Process, path: u64, path_len: u64, buffer: u64, buffer_le
         At::PulledOut => Err(volumes::PULLED_OUT),
     })?;
     let mut bytes = Vec::new();
-    push_record(&mut bytes, &info, is_root);
+    push_record(&mut bytes, &info, is_root).map_err(|NoMemory| Error::NoMemory)?;
     hand_out(process, &bytes, buffer, buffer_len)
 }
 
