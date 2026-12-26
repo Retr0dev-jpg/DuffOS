@@ -1,0 +1,39 @@
+# The sign that says who looks through the camera is to be seen whatever is on the screen: when the
+# screen is locked, which leaves nothing of the taskbar, it is in the upper right corner.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra
+option usb-lab camera
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key down
+key down
+key down
+key ret
+wait-aside "desktop| camera sign: The camera is on: Camera" 20
+wait-serial "camera| shows Lab Camera, 320 x 240" 60
+key meta_l-l
+wait-serial "[ INFO ] Locked the screen" 20
+wait-serial "guard| locked: Anna, field empty" 20
+sleep 1500
+shot b-camera-lock-1
+reject-serial "camera sign: gone"
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-aside "guard| closed" 20
+sleep 1000
+shot b-camera-lock-2
+key alt-f4
+wait-aside "desktop| camera sign: gone" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit

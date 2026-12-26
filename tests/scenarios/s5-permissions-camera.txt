@@ -1,0 +1,88 @@
+# The permission to use a camera. Camera itself is of the system and is not asked; a copy of it with one
+# more byte is a program that nobody knows, and does the same things. Refused, it gets no camera, and the
+# camera is not switched on. Allowed, it does, and the taskbar says so. When that is taken back while it
+# films, the camera goes off at once; and it goes off when the program is ended.
+option features test-mirror,crash-test,start-windows
+option usb-lab camera
+wait-serial "[  OK  ] Found a camera on USB port {n:port}: Lab Camera [1209:0020], full-speed" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (1280x800, 2 windows)" 20
+line "cp System/Apps/camera.app Home/mine.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/mine.app"
+wait-serial "shell? /> " 20
+line "crash detached /Home/mine.app"
+wait-serial "guard| permission: Camera (pictures, camera)\n" 60
+wait-idle
+shot s5-permissions-camera-1-asks
+sleep 1500
+key ret
+wait-aside "guard| closed" 20
+wait-serial "(the user has said no)" 20
+wait-serial "camera| Lab Camera cannot be switched on: not allowed" 20
+wait-idle
+shot s5-permissions-camera-2-refused
+# He has said no, and is not asked again.
+key ret
+sleep 1500
+reject-usb "camera: on"
+reject-serial "camera sign"
+reject-serial "has opened the camera"
+key alt-f4
+wait-aside "desktop| focus 2" 20
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-serial "shell? /> " 20
+
+line "crash detached /Home/mine.app"
+wait-serial "guard| permission: Camera (pictures, camera)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-serial "[ INFO ] Allowed Camera (program {n:mine}): " 20
+wait-aside "[ INFO ] Camera (program {n:mine}) has opened the camera on USB port {n:port}: Lab Camera" 20
+wait-aside "desktop| camera sign: The camera is on: Camera" 20
+wait-serial "camera| shows Lab Camera, 320 x 240" 20
+key spc
+wait-serial "camera| kept /Home/Pictures/Camera " 30
+
+# Taken back while it films.
+key alt-tab
+wait-aside "desktop| focus 2" 20
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
+line "reg rm ${answer%% =*}"
+wait-usb "camera: off after {n} pictures" 20
+wait-aside "[ INFO ] Camera (program {n:mine}) has let go of the camera on USB port {n:port}" 20
+wait-aside "desktop| camera sign: gone" 20
+wait-aside "camera| Lab Camera cannot be switched on: not allowed" 20
+wait-serial "shell? /> " 20
+
+# Tried again, it has to ask again.
+key alt-tab
+wait-serial "desktop| focus " 10
+key ret
+wait-serial "guard| permission: Camera (pictures, camera)\n" 60
+sleep 1500
+key tab
+key ret
+wait-aside "guard| closed" 20
+wait-aside "desktop| camera sign: The camera is on: Camera" 20
+wait-serial "camera| shows Lab Camera, 320 x 240" 30
+
+# Ended by force, it has no time to switch anything off.
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: " 20
+key down
+key down
+wait-serial "; on Camera (window {n}); keyboard on List" 10
+key delete
+wait-usb "camera: off after {n} pictures" 20
+wait-aside "[ INFO ] Camera (program {n:mine}) has let go of the camera on USB port {n:port}" 20
+wait-aside "desktop| camera sign: gone" 20
+wait-serial "at the request of the user" 20
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+quit
