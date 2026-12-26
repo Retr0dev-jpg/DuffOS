@@ -4,6 +4,7 @@
 //!   shows that folder by folder, as a file explorer wants it.
 //! * [`unpack`](unpack()) unpacks all of it, or some, into a folder.
 //! * [`pack`](pack()) makes an archive, or adds to one that is there.
+//! * [`Copies`] are the files that were opened out of one.
 //!
 //! An archive is only ever made beside its place, and put there when it is
 //! whole: whoever cancels, or runs out of room, has the old one as it was. The
@@ -27,12 +28,14 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use crate::{ArchiveError, Bytes, Stop, shown};
 
 mod contents;
+mod copies;
 mod pack;
 #[cfg(test)]
 mod tests;
 mod unpack;
 
 pub use contents::{Contents, Inside};
+pub use copies::{Copies, Own};
 pub use duffos_explorer::archives::Kind;
 pub use pack::pack;
 pub use unpack::{Unpacking, folder_for, unpack};
