@@ -5,6 +5,7 @@
 # --- Why something cannot be done -------------------------------------------------
 
 "{why} Only a new partition table can be made on it." = "{why} Si può solo creare una nuova tabella."
+"The first copy of the partition table is damaged. It can be repaired from the second one, and nothing is lost." = "La prima copia della tabella delle partizioni è danneggiata. Si può riparare con la seconda, senza perdere niente."
 "The partition is not there any more." = "La partizione non c'è più."
 "The computer or another system can start from this partition. It can be deleted, but not formatted." = "Il computer o un altro sistema può avviarsi da questa partizione. Non si può formattare, solo eliminare."
 "This partition belongs to another system. It can be deleted, but not formatted." = "Questa partizione è di un altro sistema. Non si può formattare, solo eliminare."
@@ -28,6 +29,7 @@
 "Format partition {partition} of {disk}? Everything on it is lost." = "Formattare la partizione {partition} di {disk}? Tutto quello che contiene va perso."
 "Delete partition {partition} of {disk}? Everything on it is lost." = "Eliminare la partizione {partition} di {disk}? Tutto quello che contiene va perso."
 "Make a new partition table on {disk}? {losses}" = "Creare una nuova tabella delle partizioni su {disk}? {losses}"
+"Repair the partition table of {disk}? The partitions that are shown here stay, with everything on them." = "Riparare la tabella delle partizioni di {disk}? Le partizioni mostrate qui restano, con tutto quello che contengono."
 "Write {file} ({size}) to {disk}? {losses}" = "Scrivere {file} ({size}) su {disk}? {losses}"
 "Everything on it is lost: {losses}." = "Tutto quello che contiene va perso: {losses}."
 
@@ -61,5 +63,6 @@
 "What was on the partition is gone, and it has no new volume yet. Format it again. The other partitions are as they were." = "Quello che era sulla partizione è andato perso, e non ha ancora un nuovo volume. Formattala di nuovo. Le altre partizioni sono come prima."
 "The partition has its new volume, with nothing on it. The partition table may still have the old name for it. The other partitions are as they were." = "La partizione ha il suo nuovo volume, vuoto. La tabella delle partizioni potrebbe avere ancora il vecchio nome. Le altre partizioni sono come prima."
 "The disk has the partition table from before or the new one. What is in the other partitions was not touched." = "Il disco ha la tabella delle partizioni di prima o quella nuova. Quello che è nelle altre partizioni non è stato toccato."
+"The partition table may still be damaged. Nothing on the partitions was changed." = "La tabella delle partizioni potrebbe essere ancora danneggiata. Sulle partizioni non è cambiato niente."
 "What was on the disk is gone, and it has no partition table. Make a new one." = "Quello che era sul disco è andato perso, e non c'è una tabella delle partizioni. Creane una nuova."
 "What was on the disk is gone, and only a part of the image is on it. Nothing starts from it. Write the image once more, or make a new partition table." = "Quello che era sul disco è andato perso, e c'è solo una parte dell'immagine. Da lì non si avvia niente. Scrivi di nuovo l'immagine, oppure crea una nuova tabella delle partizioni."

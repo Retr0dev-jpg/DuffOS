@@ -5,12 +5,12 @@
 //! and a partition that is new has a volume that is whole. And after any cut the same can
 //! be begun once more.
 
-use duffos_disks::{Change, Failed, Left, Plan, Why, carry_out};
+use duffos_disks::{Change, Failed, Left, Obstacle, Plan, Why, Wish, can, carry_out};
 use duffos_fs::VolumeKind;
-use duffos_fs::block::BlockError;
+use duffos_fs::block::{BlockDevice, BlockError};
 use duffos_fs::gpt::{self, GptPartition};
 use duffos_fs::probe::Content;
-use duffos_setup::{Division, MIB};
+use duffos_setup::{Closed, Division, MIB, Refused};
 
 use super::changes::{are_untouched, is_new, partitions, stick};
 use super::disk::{Contents, Event, Fails, Lost, Recorder, each_cut};
@@ -94,14 +94,66 @@ fn after_a_power_cut_the_same_can_be_begun_once_more() {
                 return;
             }
             // Only while the table is written can one of its copies be damaged. Then the disk
-            // says so, and the other one is what counts.
-            if view.closed.is_some() {
-                assert_eq!(view.division, Division::Damaged, "{event}");
-                return;
-            }
+            // says so, and the other one is what counts: from that it is put in order.
+            let medium = if view.closed.is_some() {
+                assert_eq!((view.division, view.can_mend_table()), (Division::Damaged, true), "{event}");
+                changed(&medium, Change::Mend)
+            } else {
+                medium
+            };
             let after = changed(&medium, wanted.clone());
             are_untouched(&before, &after, &[old[0].clone(), old[2].clone()]);
         });
+    }
+}
+
+#[test]
+fn a_table_that_was_cut_short_is_mended_whatever_happens() {
+    for (before, sector_bytes) in [(stick(512), 512), (stick(4096), 4096)] {
+        let old = partitions(&before);
+        let mut damaged = before.clone();
+        let header = sector_bytes as u64 / 512;
+        damaged.write(header, &vec![7; sector_bytes as usize]).unwrap();
+        // Nothing else can be done with it, but to erase it.
+        let view = look_at(&damaged);
+        assert!(view.can_mend_table());
+        for wish in [Wish::Delete(1), Wish::Format(1)] {
+            assert_eq!(can(&view, None, wish), Err(Obstacle::ToBeMended));
+        }
+        assert_eq!((can(&view, None, Wish::Mend), can(&view, None, Wish::Table)), (Ok(()), Ok(())));
+        assert_eq!(can(&view, Some(Refused::Running), Wish::Mend), Err(Obstacle::Refused(Refused::Running)));
+
+        let plan = plan(&damaged, Change::Mend);
+        let (whole, events) = events(&damaged, &plan);
+        // It has every byte that it had before the damage.
+        assert_eq!(before.differences(&whole, 0, whole.sectors), [0u64; 0]);
+        assert_eq!(look_at(&whole), look_at(&before));
+        let mut mended = 0;
+        each_cut(&damaged, &events, &WAYS, |event, lost, medium| {
+            assert_eq!(partitions(&medium), old, "{event} {lost:?}");
+            assert_eq!(before.differences(&medium, MIB, medium.sectors - 2 * MIB), [0u64; 0]);
+            let view = look_at(&medium);
+            assert!(view.closed.is_none() || view.can_mend_table(), "{event} {lost:?}: {:?}", view.closed);
+            mended += usize::from(view.closed.is_none());
+        });
+        assert!(mended > 0);
+        for at in 0..4 {
+            let mut disk = Recorder::failing(damaged.clone(), Fails::Removed(at));
+            let failed = change(&mut disk, &plan).unwrap_err();
+            assert_eq!(failed.left, if disk.writes() == 0 { Left::Untouched } else { Left::NotMended }, "{at}");
+        }
+    }
+    // One that is damaged in another way is not touched: without its first sector, with both
+    // copies gone, and with a table that was made on another disk.
+    let mut unprotected = stick(512);
+    unprotected.write(0, &[0; 1024]).unwrap();
+    let mut gone = stick(512);
+    gone.write(1, &[7; 512]).unwrap();
+    gone.write(gone.sectors - 1, &[7; 512]).unwrap();
+    for disk in [unprotected, gone] {
+        let view = look_at(&disk);
+        assert!(!view.can_mend_table());
+        assert_eq!(can(&view, None, Wish::Mend), Err(Obstacle::Closed(Closed::Damaged)));
     }
 }
 

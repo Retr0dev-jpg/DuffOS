@@ -17,7 +17,9 @@
 //! * A partition that a change is not about keeps every byte, and a write that would go to
 //!   it does not reach the disk, whatever mistake is behind it.
 //! * The partition table comes last, one copy after the other. A partition that is in it
-//!   and is new has a volume that is whole, with nothing in it.
+//!   and is new has a volume that is whole, with nothing in it. If the first copy is the one
+//!   that was cut short, it is made again from the second ([`Change::Mend`]): nobody has to
+//!   erase the disk for that.
 //! * A disk that gets a new table or an image has no table at all until everything else is
 //!   on it and was read back. Nobody takes half of an image for a disk that can be used.
 //! * Whoever hears that something went wrong hears as well what the disk is like now

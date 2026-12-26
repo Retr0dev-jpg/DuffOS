@@ -125,6 +125,7 @@ impl Work<'_, '_, '_> {
                     self.make(disk, run, volume)?;
                 }
             }
+            Change::Mend => *self.left = Left::NotMended,
         }
         (self.tools.say)(Step::Table, 0, 0);
         table.write(disk)?;
@@ -166,7 +167,8 @@ impl Work<'_, '_, '_> {
                     _ => Why::Changed,
                 })?;
             }
-            Change::Table { volume: None } => {}
+            // One that was read from its second copy is written with both.
+            Change::Table { volume: None } | Change::Mend => {}
         }
         Ok(table)
     }

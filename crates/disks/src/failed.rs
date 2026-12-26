@@ -53,6 +53,8 @@ pub enum Left {
     NotNamed,
     /// The table is the one from before or the new one.
     EitherTable,
+    /// The first copy of the table is damaged as before, or both are in order.
+    NotMended,
     /// There is nothing left on the disk, and no partition table.
     Erased,
     /// The same, with a part of an image somewhere on it.
@@ -100,6 +102,9 @@ impl Say for Left {
                 to,
                 "The disk has the partition table from before or the new one. What is in the other partitions was not touched."
             ),
+            Left::NotMended => {
+                say!(to, "The partition table may still be damaged. Nothing on the partitions was changed.")
+            }
             Left::Erased => {
                 say!(to, "What was on the disk is gone, and it has no partition table. Make a new one.")
             }

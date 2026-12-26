@@ -118,6 +118,10 @@ fn a_question_names_the_disk_and_what_is_lost() {
     );
     let run = Run { first: view.free[0].first, sectors: 100 * MIB };
     assert_eq!(ask(Change::New { run, volume: new() }), None);
+    assert_eq!(
+        ask(Change::Mend).unwrap(),
+        "Repair the partition table of KINGSTON DataTraveler (4.0 GB)? The partitions that are shown here stay, with everything on them."
+    );
     assert!(plan(&disk, Change::Table { volume: None }).erases_the_disk());
     assert!(!plan(&disk, Change::Delete { number: 3 }).erases_the_disk());
 

@@ -31,6 +31,8 @@ pub enum Change {
     New { run: Run, volume: NewVolume },
     /// The disk gets a new table, with one partition that takes all of it, or with none.
     Table { volume: Option<NewVolume> },
+    /// The first copy of the table is damaged, and is made again from the second one.
+    Mend,
 }
 
 /// The same as far as it is known before anybody has chosen a volume: for a button.
@@ -40,6 +42,7 @@ pub enum Wish {
     Delete(u32),
     New(Run),
     Table,
+    Mend,
 }
 
 impl Change {
@@ -49,6 +52,7 @@ impl Change {
             Change::Delete { number } => Wish::Delete(*number),
             Change::New { run, .. } => Wish::New(*run),
             Change::Table { .. } => Wish::Table,
+            Change::Mend => Wish::Mend,
         }
     }
 
@@ -56,7 +60,7 @@ impl Change {
         match self {
             Change::Format { volume, .. } | Change::New { volume, .. } => Some(volume),
             Change::Table { volume } => volume.as_ref(),
-            Change::Delete { .. } => None,
+            Change::Delete { .. } | Change::Mend => None,
         }
     }
 }
@@ -67,6 +71,8 @@ pub enum Obstacle {
     Refused(Refused),
     /// Its table cannot be changed, only be replaced.
     Closed(Closed),
+    /// Its table is damaged, and has to be put in order first ([`Change::Mend`]).
+    ToBeMended,
     /// There is no such partition.
     NoPartition,
     /// The computer or another system starts from it.
@@ -90,6 +96,9 @@ impl Say for Obstacle {
             Obstacle::Refused(why) => why.say(to),
             Obstacle::Closed(why) => {
                 say!(to, "{why} Only a new partition table can be made on it.", why = why)
+            }
+            Obstacle::ToBeMended => {
+                say!(to, "The first copy of the partition table is damaged. It can be repaired from the second one, and nothing is lost.")
             }
             Obstacle::NoPartition => say!(to, "The partition is not there any more."),
             Obstacle::Starts => {
@@ -135,6 +144,9 @@ pub fn can(view: &DiskView, refused: Option<Refused>, wish: Wish) -> Result<(), 
     if wish == Wish::Table {
         return Ok(());
     }
+    if view.can_mend_table() {
+        return if wish == Wish::Mend { Ok(()) } else { Err(Obstacle::ToBeMended) };
+    }
     if let Some(why) = view.closed {
         return Err(Obstacle::Closed(why));
     }
@@ -151,7 +163,8 @@ pub fn can(view: &DiskView, refused: Option<Refused>, wish: Wish) -> Result<(), 
             let is_whole = run.sectors > 0 && run.whole_mebibytes() == Some(run);
             if is_free && is_whole { Ok(()) } else { Err(Obstacle::NotFree) }
         }
-        Wish::Table => Ok(()),
+        // A table that is in order loses nothing when it is written once more.
+        Wish::Table | Wish::Mend => Ok(()),
     }
 }
 
@@ -251,7 +264,7 @@ impl Plan {
     }
 
     /// Where the partition is that the change is about. Of a disk that gets a new table it is
-    /// the one that takes all of it.
+    /// the one that takes all of it, and nothing if only the table is mended.
     pub(crate) fn run(&self) -> Run {
         match &self.change {
             Change::Format { number, .. } | Change::Delete { number } => {
@@ -261,6 +274,7 @@ impl Plan {
             Change::Table { .. } => Run::between(MIB, self.view.sectors.saturating_sub(BACKUP_SECTORS).max(MIB))
                 .whole_mebibytes()
                 .unwrap_or(Run { first: MIB, sectors: 0 }),
+            Change::Mend => Run { first: 0, sectors: 0 },
         }
     }
 
@@ -291,7 +305,8 @@ impl Plan {
     }
 
     /// What a person is asked before it is done, with the disk by the name `disk` and its
-    /// `pieces` as they are seen. `None` where nothing is lost.
+    /// `pieces` as they are seen. `None` where there is nothing to think about: whoever makes
+    /// something in free room loses nothing.
     pub fn question(&self, disk: &str, pieces: &[Piece]) -> Option<Said> {
         let named = |number: &u32| {
             let words = pieces.iter().find(|piece| piece.number == Some(*number)).map(Described);
@@ -313,6 +328,10 @@ impl Plan {
                 "Make a new partition table on {disk}? {losses}",
                 disk = Plain(disk),
                 losses = losses(&self.view, pieces)
+            )),
+            Change::Mend => Some(said!(
+                "Repair the partition table of {disk}? The partitions that are shown here stay, with everything on them.",
+                disk = Plain(disk)
             )),
         }
     }

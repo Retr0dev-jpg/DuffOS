@@ -34,10 +34,17 @@ What is done with a whole disk is behind the button "Whole disk"
 
 Everything that is lost is said before it is lost, with the name of the
 disk and its size. Before a whole disk is erased you type the word
-"erase". What is written is read back and compared. If the power goes in
-the middle, all other partitions are as they were; a disk that was to get
-a new table or an image can have nothing on it then, and is done once
-more.
+"erase". Images and partition tables are read back and compared. If the
+power goes in the middle, all other partitions are as they were; a disk
+that was to get a new table or an image can have nothing on it then, and
+is done once more.
+
+  Repair the table...               is there if the power has gone while
+                                    the table itself was written, or the
+                                    first of its two copies was damaged
+                                    in another way. The second one says
+                                    where everything is, and nothing is
+                                    lost
 
 What stays as it is
 

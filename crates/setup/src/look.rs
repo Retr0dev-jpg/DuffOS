@@ -77,6 +77,8 @@ pub struct DiskView {
     /// Whether the first of them is damaged and can be made again from the
     /// second.
     pub(crate) can_restore: bool,
+    /// Whether nothing else is wrong with the table than that.
+    can_mend: bool,
     /// The sum of what is in there. It is not for comparing disks with each
     /// other but for noticing that one has changed.
     sum: Sum,
@@ -252,6 +254,7 @@ pub fn look(disk: &mut dyn BlockDevice, volumes: &mut dyn Volumes) -> Result<Dis
         closed: None,
         table: [Run::between(0, edge), Run::between(sectors - edge, sectors)],
         can_restore: false,
+        can_mend: false,
         sum: [0; _],
     };
     divide(disk, &mut view)?;
@@ -321,6 +324,8 @@ fn divide(mut disk: &mut dyn BlockDevice, view: &mut DiskView) -> Result<(), Blo
                 // A partition lies where the first copy has to go.
                 Err(_) => false,
             };
+            let is_beside = matches!(older[..], [one] if one.kind == PartitionKind::PROTECTIVE);
+            view.can_mend = view.can_restore && is_beside && gpt.sector_bytes == view.sector_bytes;
             // Where the first copy ends is not known. It ends before the first
             // partition, and the second one begins behind the last.
             let [first, second] = &mut view.table;
@@ -638,6 +643,13 @@ impl DiskView {
         // Up to the first that overlaps, each ends where the next one begins or
         // before that.
         runs.windows(2).any(|pair| pair[0].end() > pair[1].first)
+    }
+
+    /// Whether the first copy of the partition table is damaged and nothing else is wrong with
+    /// it, as it is when the power goes while that copy is written. The second one says all
+    /// there is to know then, and with it the table can be put in order.
+    pub fn can_mend_table(&self) -> bool {
+        self.can_mend && self.closed == Some(Closed::Damaged)
     }
 
     /// Where the two copies of the partition table are written to. The first sector
