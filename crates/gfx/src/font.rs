@@ -72,6 +72,18 @@ pub fn rasterize_weight(ch: char, weight: Weight) -> CellBitmap {
 /// Rasterizes `ch` for a cell of `height` rows, which is one of
 /// [`HEIGHTS`], and `height / 2` columns: `cell` has a byte for each pixel.
 pub fn rasterize_at(ch: char, weight: Weight, height: usize, cell: &mut [u8]) {
+    if !rasterize_found(ch, weight, height, cell) {
+        draw('?', weight, height, cell);
+    }
+}
+
+/// Rasterizes `ch` into a cell bitmap as [`rasterize_weight`] does, if there is a picture of it.
+/// `false` if not: one may come with a font file.
+pub(crate) fn rasterize_known(ch: char, weight: Weight, cell: &mut CellBitmap) -> bool {
+    rasterize_found(ch, weight, CELL_H, cell)
+}
+
+fn rasterize_found(ch: char, weight: Weight, height: usize, cell: &mut [u8]) -> bool {
     // The two characters of Latin-1 that the font leaves out look like
     // others: they only say where a line may be broken, and where not. A
     // control character has no picture in any font, so no file is asked for
@@ -83,9 +95,7 @@ pub fn rasterize_at(ch: char, weight: Weight, height: usize, cell: &mut [u8]) {
         other => other,
     };
     cell.fill(0);
-    if !draw(ch, weight, height, cell) {
-        draw('?', weight, height, cell);
-    }
+    draw(ch, weight, height, cell)
 }
 
 /// Draws `ch` into an empty cell, from the first place that has it. `false`

@@ -14,6 +14,7 @@
 //!   of pixels, clipped to its bounds.
 //! * [`font`]: the one font, in two weights, and the files with the letters
 //!   that are not built in.
+//! * [`glyphs`]: finished letters, kept for the next time.
 //! * [`grid`]: the measures of a grid of characters, as a terminal shows.
 //! * [`painter`]: the canvas in the terms of the look: surfaces, lines,
 //!   shadows, text in the colours of [`theme`].
@@ -42,6 +43,7 @@ pub mod color;
 pub mod controls;
 mod extra;
 pub mod font;
+pub mod glyphs;
 pub mod grid;
 pub mod icons;
 pub mod inbox;
