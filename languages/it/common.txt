@@ -340,7 +340,6 @@
 "folder is too large" = "la cartella è troppo grande"
 "folder without an entry for its parent" = "la cartella non indica quella che la contiene"
 "a folder is inside itself" = "una cartella si trova dentro sé stessa"
-
 "a file has more clusters than its size needs" = "un file ha più cluster di quanti ne richiede la sua dimensione"
 "a folder does not end where its chain does" = "una cartella non finisce dove finisce la sua catena"
 "a folder does not say where it is" = "una cartella non indica dove si trova"
