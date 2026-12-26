@@ -580,6 +580,7 @@ impl Script {
         let mut script = Self::new(&[bond_of_the_keyboard()]);
         for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
             script.play(part);
+            assert_eq!(script.host.is_connecting(), ![OPENED_SECOND, LOST_AFTER].contains(&part), "{part}");
         }
         script.is_used();
         script
@@ -822,6 +823,7 @@ fn a_change_of_places_without_encryption() {
     });
     assert_eq!(script.news(), []);
     script.run(5000);
+    assert!(script.host.is_connecting());
     script.play(ENCRYPTION_IS_BACK);
     script.play(
         "
@@ -831,6 +833,7 @@ fn a_change_of_places_without_encryption() {
         ",
     );
     assert!(matches!(script.news()[..], [News::Report { .. }]));
+    assert!(!script.host.is_connecting());
     script.run(60_000);
     assert_eq!(script.news(), []);
     // The computer leads again, and with that the time is the usual one again.

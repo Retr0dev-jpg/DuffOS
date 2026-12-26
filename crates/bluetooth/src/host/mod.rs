@@ -191,7 +191,8 @@ struct Sent {
 /// After every call, whatever there is in [`Host::next_out`] and
 /// [`Host::next_news`] is to be taken out until nothing is left. The time counts in
 /// milliseconds from any beginning and never goes back. [`Host::tick`] is to be
-/// called about ten times a second.
+/// called about ten times a second while the adapter starts, something is looked for,
+/// paired or called, and while [`Host::is_connecting`]; once a second is enough otherwise.
 #[derive(Debug)]
 pub struct Host {
     /// How this computer calls itself.

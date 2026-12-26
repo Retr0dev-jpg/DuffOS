@@ -286,7 +286,8 @@ impl Keeper {
     fn is_at_work(&self) -> bool {
         let is_idle = |used: &Used| {
             let is_pairing = matches!(used.step, abi::PAIRING_BEGUN..=abi::PAIRING_UNPROVEN);
-            used.state == abi::ADAPTER_ON && !is_pairing && used.scan_until.is_none() && used.called.is_none()
+            let is_quiet = !is_pairing && used.scan_until.is_none() && !used.host.is_connecting();
+            used.state == abi::ADAPTER_ON && is_quiet && used.called.is_none()
         };
         self.used.as_ref().is_some_and(|used| !is_idle(used))
     }
@@ -675,7 +676,10 @@ impl Used {
             (self.step, self.why, self.number) = (abi::PAIRING_DONE, abi::WHY_NOTHING, 0);
             log_ok!("Paired Bluetooth {}", self.named(bond.address));
         }
-        let Some(key) = self.key_of(bond.address) else {
+        // The user can have removed it, or the device itself, since that was said. Its key must not
+        // come back then.
+        let is_known = self.host.bonds().any(|known| known.address == bond.address);
+        let Some(key) = self.key_of(bond.address).filter(|_| is_known) else {
             return;
         };
         let lines = bond.to_lines();

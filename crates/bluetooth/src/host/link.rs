@@ -337,6 +337,12 @@ impl Host {
         self.link_to(address).is_some_and(|index| self.links[index].stage == Stage::Working)
     }
 
+    /// Whether a connection comes about or goes, or is not encrypted for the moment. Much of
+    /// that is tried again after a fifth of a second.
+    pub fn is_connecting(&self) -> bool {
+        self.links.iter().any(|link| link.stage != Stage::Working || link.encrypted_by.is_some())
+    }
+
     pub(super) fn link_to(&self, address: Address) -> Option<usize> {
         self.links.iter().position(|link| link.address == address)
     }
