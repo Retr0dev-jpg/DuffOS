@@ -167,7 +167,12 @@ impl<D: BlockDevice> Duff<D> {
             if was_frozen {
                 self.heal_log()?;
             }
-            self.restore_superblock()?;
+            match self.restore_superblock() {
+                // One of the two is enough. That the place of the other one is lost keeps nobody
+                // from the volume, and the next one who opens it tries once more.
+                Ok(()) | Err(FsError::Disk(BlockError::DeviceError)) => {}
+                Err(error) => return Err(error),
+            }
             survey.give_back();
             progress.part(1000);
             self.mend(&mut survey, true, &mut progress)?;

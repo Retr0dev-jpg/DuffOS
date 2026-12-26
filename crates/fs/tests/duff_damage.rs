@@ -1198,6 +1198,8 @@ fn many_more_volumes_with_any_damage() {
 struct State {
     /// The blocks that cannot be read until they are written.
     bad: BTreeSet<u32>,
+    /// The blocks that can neither be read nor written any more.
+    dead: BTreeSet<u32>,
     /// The blocks that were read.
     read: BTreeSet<u32>,
     /// Writes and flushes since the last one that was to fail was set, and which
@@ -1244,7 +1246,7 @@ impl BlockDevice for Bad {
         }
         for block in Self::blocks(lba, buffer.len()) {
             state.read.insert(block);
-            if state.bad.contains(&block) {
+            if state.bad.contains(&block) || state.dead.contains(&block) {
                 return Err(BlockError::DeviceError);
             }
         }
@@ -1254,6 +1256,9 @@ impl BlockDevice for Bad {
     fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
         self.next()?;
         for block in Self::blocks(lba, data.len()) {
+            if self.state.borrow().dead.contains(&block) {
+                return Err(BlockError::DeviceError);
+            }
             self.state.borrow_mut().bad.remove(&block);
         }
         self.disk.write(lba, data)
@@ -1330,6 +1335,27 @@ fn a_disk_that_cannot_read_something_is_not_written_to() {
         check_image(volume.into_device().disk.as_slice()).unwrap();
     }
     assert!(errors > 60 && given_up > 0, "{errors} errors, {given_up} given up");
+}
+
+/// One of the two superblocks is where the disk can neither read nor write any more. The other one
+/// is enough for everything, and a check does not take that away.
+#[test]
+fn one_superblock_is_enough_if_the_other_cannot_be_written_again() {
+    let base = small_volume();
+    let last = (base.bytes.len() / BLOCK - 1) as u32;
+    for dead in [0, last] {
+        let (disk, _) = bad_disk(&base, State { dead: [dead].into(), ..State::default() });
+        let mut volume = Duff::mount(disk, clock).unwrap();
+        volume.write("/before", b"it works", REPLACE).unwrap();
+        assert_eq!(checked(&mut volume, false).unwrap().damage, Some("superblock"), "{dead}");
+        assert_eq!(checked(&mut volume, true).unwrap().damage, Some("superblock"), "{dead}");
+        volume.write("/after", b"it still works", REPLACE).unwrap();
+        volume.unmount().unwrap();
+        let mut volume = Duff::mount(volume.into_device(), clock).unwrap();
+        assert!(!volume.needs_check() && volume.wants_repair().is_none(), "{dead}");
+        volume.write("/later", b"and later", REPLACE).unwrap();
+        volume.unmount().unwrap();
+    }
 }
 
 /// That a volume needs a check is not forgotten with one header of the journal.
