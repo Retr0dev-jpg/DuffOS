@@ -9,6 +9,7 @@
 use duffos_kcore::usb::Setup;
 
 use crate::MOST_PIXELS;
+use crate::assemble::Pieces;
 use crate::describe::{Camera, Form, Mode, Setting};
 
 /// The requests of the class, and what they are about, in the upper half of the value.
@@ -45,12 +46,12 @@ pub trait Wire {
 }
 
 /// How the pictures come.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Way {
     /// In packets at a steady pace, in this setting.
     Packets(Setting),
-    /// Over the bulk endpoint with this address, in pieces of at most so many bytes.
-    Bulk { endpoint: u8, piece_bytes: usize },
+    /// Over the bulk endpoint, in packets that are longer than those of the bus.
+    Bulk(Pieces),
 }
 
 /// What was agreed on.
@@ -136,11 +137,8 @@ pub fn agree(camera: &Camera, mode: &Mode, wire: &mut dyn Wire) -> Result<Agreed
     });
     let packet_bytes = long(block, PACKET_BYTES);
     let way = match camera.bulk {
-        Some(endpoint) => Way::Bulk {
-            endpoint,
-            // One that does not say how long its pieces are sends a picture in one.
-            piece_bytes: if packet_bytes == 0 { usize::MAX } else { packet_bytes as usize },
-        },
+        // One that does not say how long its packets are sends a picture in one.
+        Some(bulk) => Way::Bulk(Pieces::new(bulk, if packet_bytes == 0 { usize::MAX } else { packet_bytes as usize })),
         // The smallest packets that are large enough: what is kept of the bus for this camera nobody
         // else has. If none are, the camera has miscounted, and the largest have to do.
         None => {

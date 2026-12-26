@@ -13,21 +13,25 @@
 use alloc::vec::Vec;
 
 use crate::agree::Agreed;
-use crate::describe::Form;
+use crate::describe::{Bulk, Form};
 
 /// The bits of the second byte.
 const PICTURE: u8 = 0x01;
 const END: u8 = 0x02;
 const MISTAKE: u8 = 0x40;
 
-/// How a photograph begins.
+/// How a photograph begins, and how it ends.
 const PHOTOGRAPH: [u8; 2] = [0xFF, 0xD8];
+pub(crate) const PHOTOGRAPH_ENDS: [u8; 2] = [0xFF, 0xD9];
 
 /// Puts the pictures of a camera together.
 pub struct Assembler {
     /// The most bytes of a picture, and whether it has to have exactly as many.
     most: usize,
     is_exact: bool,
+    /// Whether there was a photograph with the mark at its end. There are cameras that leave it out; from any
+    /// other one a photograph without it has lost its last packets.
+    has_ends: bool,
     /// The picture in the making, and the last one that was whole.
     bytes: Vec<u8>,
     whole: Vec<u8>,
@@ -51,6 +55,7 @@ impl Assembler {
         Self {
             most: agreed.picture_bytes,
             is_exact: agreed.mode.form != Form::Mjpeg,
+            has_ends: false,
             bytes: Vec::new(),
             whole: Vec::new(),
             has_begun: false,
@@ -118,7 +123,7 @@ impl Assembler {
     /// The picture in the making is over. Returns whether it is a whole one.
     fn finish(&mut self) -> bool {
         let is_whole = !core::mem::take(&mut self.is_spoiled)
-            && if self.is_exact { self.bytes.len() == self.most } else { self.bytes.starts_with(&PHOTOGRAPH) };
+            && if self.is_exact { self.bytes.len() == self.most } else { self.is_photograph() };
         if is_whole {
             core::mem::swap(&mut self.bytes, &mut self.whole);
             self.good += 1;
@@ -130,6 +135,13 @@ impl Assembler {
         is_whole
     }
 
+    /// Whether what has come is a photograph from its beginning to its end.
+    fn is_photograph(&mut self) -> bool {
+        let ends = has_end(&self.bytes);
+        self.has_ends |= ends;
+        self.bytes.starts_with(&PHOTOGRAPH) && ends == self.has_ends
+    }
+
     /// The last picture that was whole. Empty if there was none yet.
     pub fn picture(&self) -> &[u8] {
         &self.whole
@@ -139,6 +151,62 @@ impl Assembler {
     /// before anybody listened.
     pub fn counts(&self) -> (u64, u64) {
         (self.good, self.bad)
+    }
+}
+
+/// Whether a photograph has the mark at its end. There may be something behind it with which the camera fills
+/// up its packets.
+pub(crate) fn has_end(photograph: &[u8]) -> bool {
+    photograph.windows(2).rev().any(|two| two == PHOTOGRAPH_ENDS)
+}
+
+/// Where the packets of a camera with a bulk endpoint end. They are longer than those of the bus, of
+/// which each is made up, and longer than what is read at once. One that is not full ends with a packet of the
+/// bus that is not full either, so most of them end without anybody having to know how long they are.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pieces {
+    bulk: Bulk,
+    /// The most bytes of a packet of the camera.
+    most: usize,
+    /// How much has come of the one that has begun.
+    come: usize,
+}
+
+impl Pieces {
+    /// `most` is what the camera says that its packets have at the most.
+    pub fn new(bulk: Bulk, most: usize) -> Self {
+        Self { bulk, most: most.max(1), come: 0 }
+    }
+
+    /// The address of the endpoint.
+    pub fn endpoint(&self) -> u8 {
+        self.bulk.endpoint
+    }
+
+    /// The most bytes of a packet of the bus.
+    fn packet_bytes(&self) -> usize {
+        usize::from(self.bulk.packet_bytes).max(1)
+    }
+
+    /// How many bytes to read next, if there is room for so many. It is always a multiple of the packets of
+    /// the bus, because the device may send a whole one; so there has to be room for one.
+    pub fn to_read(&self, room: usize) -> usize {
+        let most = room - room % self.packet_bytes();
+        // At the end of one the camera has nothing more to say, and what comes next is another one.
+        (self.most - self.come).min(most).next_multiple_of(self.packet_bytes())
+    }
+
+    /// `asked` bytes were to be read, and `count` have come. `was_in_time` says whether the time for it was
+    /// not over by then: if it was, what comes next still belongs to this one. Returns whether a packet of
+    /// the camera ends here.
+    pub fn have_come(&mut self, asked: usize, count: usize, was_in_time: bool) -> bool {
+        self.come = self.come.saturating_add(count);
+        let is_short = count < asked && (was_in_time || !count.is_multiple_of(self.packet_bytes()));
+        let is_over = is_short || self.come >= self.most;
+        if is_over {
+            self.come = 0;
+        }
+        is_over
     }
 }
 

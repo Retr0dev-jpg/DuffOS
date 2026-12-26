@@ -204,6 +204,14 @@ pub struct Setting {
     pub packets_per_second: u32,
 }
 
+/// A bulk endpoint that the pictures come over: its address, and the most bytes of a packet of the
+/// bus.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bulk {
+    pub endpoint: u8,
+    pub packet_bytes: u16,
+}
+
 /// A camera: an interface that pictures come over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Camera {
@@ -216,8 +224,8 @@ pub struct Camera {
     pub others: Vec<String>,
     /// The settings, the one with the smallest packets first. None if it has a bulk endpoint.
     pub settings: Vec<Setting>,
-    /// The address of the bulk endpoint, if the pictures come over one.
-    pub bulk: Option<u8>,
+    /// The bulk endpoint, if the pictures come over one.
+    pub bulk: Option<Bulk>,
 }
 
 /// Two bytes of a descriptor as a number, and four. Zero if it is not as long as that.
@@ -336,7 +344,9 @@ pub fn read(configuration: &[u8], interface: u8, speed: Speed) -> Option<Camera>
     for setting in settings() {
         for its_own in setting.endpoints().filter(|its_own| its_own.address == endpoint) {
             match its_own.transfer_type() {
-                TransferType::Bulk if setting.header.setting == 0 => camera.bulk = Some(endpoint),
+                TransferType::Bulk if setting.header.setting == 0 && its_own.packet_size() != 0 => {
+                    camera.bulk = Some(Bulk { endpoint, packet_bytes: its_own.packet_size() });
+                }
                 TransferType::Isochronous if its_own.period_bytes(speed) != 0 => camera.settings.push(Setting {
                     number: setting.header.setting,
                     endpoint,

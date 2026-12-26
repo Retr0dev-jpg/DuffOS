@@ -31,8 +31,8 @@ mod describe;
 mod draw;
 
 pub use agree::{Agreed, Refusal, Way, Wire, agree};
-pub use assemble::Assembler;
-pub use describe::{Camera, Form, Intervals, Mode, Setting, per_second, read};
+pub use assemble::{Assembler, Pieces};
+pub use describe::{Bulk, Camera, Form, Intervals, Mode, Setting, per_second, read};
 pub use draw::draw;
 
 /// So many pixels across and down.

@@ -8,6 +8,7 @@ use alloc::vec::Vec;
 
 use duffos_picture::{Picture, PictureError, decode};
 
+use crate::assemble::{PHOTOGRAPH_ENDS, has_end};
 use crate::describe::Form;
 use crate::Size;
 
@@ -36,13 +37,23 @@ impl Tint {
 /// used again, such as that of the picture before.
 ///
 /// A photograph has the size that it says itself. That is the one that was agreed on, but for a few
-/// rows and columns with which some cameras fill up its last squares.
+/// rows and columns with which some cameras fill up its last squares. Some also leave out the mark at its
+/// end. In a file that means that the rest is missing; here everything has come, or the [`crate::Assembler`]
+/// would not have given it out.
 pub fn draw(form: Form, size: Size, bytes: &[u8], mut pixels: Vec<u32>) -> Result<Picture, PictureError> {
     let (width, height) = size;
     let (across, count) = (width as usize, width as usize * height as usize);
     if form == Form::Mjpeg {
         drop(pixels);
-        return decode(bytes, duffos_picture::Size { width: width.next_multiple_of(SQUARE), height: height.next_multiple_of(SQUARE) });
+        let limit = duffos_picture::Size { width: width.next_multiple_of(SQUARE), height: height.next_multiple_of(SQUARE) };
+        if has_end(bytes) {
+            return decode(bytes, limit);
+        }
+        let mut whole = Vec::new();
+        whole.try_reserve_exact(bytes.len() + PHOTOGRAPH_ENDS.len()).map_err(|_| PictureError::NoMemory)?;
+        whole.extend_from_slice(bytes);
+        whole.extend(PHOTOGRAPH_ENDS);
+        return decode(&whole, limit);
     }
     if count == 0 || form.bytes(size) != Some(bytes.len()) {
         return Err(PictureError::Unknown);

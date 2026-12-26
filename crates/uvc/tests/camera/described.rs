@@ -1,7 +1,7 @@
 //! What cameras say about themselves, whole and damaged, and agreeing with them.
 
 use duffos_kcore::usb::Speed;
-use duffos_uvc::{Agreed, Camera, Form, Intervals, MOST_PIXELS, MOST_SIDE, Refusal, Way, agree, per_second, read};
+use duffos_uvc::{Agreed, Bulk, Camera, Form, Intervals, MOST_PIXELS, MOST_SIDE, Pieces, Refusal, Way, agree, per_second, read};
 
 use super::played::*;
 
@@ -90,7 +90,7 @@ fn sizes_that_cannot_be_are_left_out() {
     let camera = read(&configuration(&parts), PICTURES, Speed::High).expect("it is a camera");
     let sizes: Vec<_> = camera.modes.iter().map(|mode| mode.size).collect();
     assert_eq!(sizes, [(4096, 3072), (641, 481)]);
-    assert_eq!((camera.bulk, camera.settings.len()), (Some(ENDPOINT), 0));
+    assert_eq!((camera.bulk, camera.settings.len()), (Some(Bulk { endpoint: ENDPOINT, packet_bytes: 512 }), 0));
     // Nothing is small, so the smallest it is.
     assert_eq!(camera.usual_size(), Some((641, 481)));
 }
@@ -192,9 +192,9 @@ fn the_length_of_the_block() {
 fn over_a_bulk_endpoint() {
     let parts = [interface(PICTURES, 0, 1, 2), input_header(1, ENDPOINT), mjpeg(1), frame(7, 1, (640, 480), 1, &[333_333]), endpoint(ENDPOINT, 2, 512, 0)];
     let camera = read(&configuration(&parts), PICTURES, Speed::High).expect("it is a camera");
-    for (says, piece_bytes) in [(16384, 16384), (0, usize::MAX)] {
+    for (says, most) in [(16384, 16384), (0, usize::MAX)] {
         let agreed = agree(&camera, &camera.modes[0], &mut Played { bytes: (0, says), ..Played::default() }).unwrap();
-        assert_eq!(agreed.way, Way::Bulk { endpoint: ENDPOINT, piece_bytes });
+        assert_eq!(agreed.way, Way::Bulk(Pieces::new(Bulk { endpoint: ENDPOINT, packet_bytes: 512 }, most)));
     }
 }
 

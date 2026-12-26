@@ -49,7 +49,8 @@ const HAS_TIMES: u8 = 0x8C;
 /// The most bytes of a packet in each of its settings, and over the bulk endpoint.
 const PACKETS: [u16; 2] = [256, 1023];
 const PACKETS_FAST: [u16; 2] = [512, 3072];
-const PIECE: u32 = 16 * 1024;
+/// The latter is no multiple of a packet of the bus: 16 KiB of the picture, and the header.
+const PIECE: u32 = 16 * 1024 + HEADER_BYTES as u32;
 /// If it was late, it makes up for so many milliseconds and no more: QEMU throws away what it has no
 /// place for.
 const MAKES_UP_MS: u32 = 40;
@@ -666,7 +667,7 @@ impl Device for Camera {
 #[cfg(test)]
 mod tests {
     use duffos_kcore::usb::{Setup as KernelSetup, Speed};
-    use duffos_uvc::{Assembler, Camera as Seen, Form as SeenForm, Way, Wire, agree, draw, read};
+    use duffos_uvc::{Assembler, Camera as Seen, Form as SeenForm, Pieces, Way, Wire, agree, draw, read};
 
     use super::*;
 
@@ -712,21 +713,23 @@ mod tests {
     }
 
     /// Lets it film until so many pictures were put together, and returns the last one.
-    fn film(camera: &mut Camera, eye: u8, assembler: &mut Assembler, bulk_bytes: Option<usize>, pictures: usize) -> Vec<u8> {
+    fn film(camera: &mut Camera, eye: u8, assembler: &mut Assembler, mut pieces: Option<Pieces>, pictures: usize) -> Vec<u8> {
         let mut now = Instant::now();
         let mut count = 0;
         while count < pictures {
             now += Duration::from_millis(1);
-            let is_new = match bulk_bytes {
+            let is_new = match &mut pieces {
                 None => {
                     camera.go_on(now, &mut Vec::new());
                     std::iter::from_fn(|| camera.speak(eye)).filter(|packet| assembler.packet(packet)).count() > 0
                 }
-                // It gives a piece whole if there is room for it.
-                Some(most) => match camera.give(eye, most) {
-                    Answer::Data(piece) => assembler.piece(&piece, true),
-                    _ => false,
-                },
+                Some(pieces) => {
+                    let asked = pieces.to_read(5000);
+                    match camera.give(eye, asked) {
+                        Answer::Data(piece) => assembler.piece(&piece, pieces.have_come(asked, piece.len(), true)),
+                        _ => false,
+                    }
+                }
             };
             count += usize::from(is_new);
         }
@@ -748,16 +751,16 @@ mod tests {
                 let mode = seen.best(size).unwrap();
                 let agreed = agree(&seen, mode, &mut camera).unwrap();
                 assert_eq!((agreed.mode.size, agreed.mode.form), (size, mode.form));
-                let bulk_bytes = match agreed.way {
+                let pieces = match &agreed.way {
                     Way::Packets(setting) => {
                         camera.choose(PICTURES, setting.number);
                         assert_eq!(usize::from(setting.packet_bytes), camera.eyes[0].filming.as_ref().unwrap().packet_bytes);
                         None
                     }
-                    Way::Bulk { piece_bytes, .. } => Some(piece_bytes),
+                    Way::Bulk(pieces) => Some(pieces.clone()),
                 };
                 let mut assembler = Assembler::new(&agreed);
-                let bytes = film(&mut camera, EYE, &mut assembler, bulk_bytes, 6);
+                let bytes = film(&mut camera, EYE, &mut assembler, pieces, 6);
                 assert_eq!(assembler.counts(), (6, 0));
                 let picture = draw(agreed.mode.form, size, &bytes, Vec::new()).unwrap();
                 assert_eq!((picture.width, picture.height), size);
