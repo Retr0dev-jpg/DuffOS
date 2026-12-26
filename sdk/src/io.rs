@@ -1,10 +1,16 @@
-//! The output of a program: what it writes goes to whoever started it. At
-//! the command prompt that is the window, or the file named after `>`.
+//! The output of a program, and its input. What it writes goes to whoever started it: at the
+//! command prompt that is the window, or the file named after `>`. What it reads comes from
+//! there as well: at the command prompt it is what somebody types. A program that was given no
+//! input is at the end from the start.
 
+use alloc::string::String;
+use alloc::vec::Vec;
 use core::fmt;
 
-use duffos_abi::{Error, call};
+use duffos_abi::handle::{CURRENT, ERRORS, INPUT, OUTPUT};
+use duffos_abi::{Error, FOREVER, call};
 
+use crate::stream::{self, Stream};
 use crate::sync::Mutex;
 use crate::sys;
 
@@ -19,6 +25,116 @@ pub fn write(bytes: &[u8]) -> Result<usize, Error> {
     let (address, length) = sys::span(bytes);
     // SAFETY: the kernel only reads the bytes.
     unsafe { sys::ask(call::WRITE, [address, length, 0, 0, 0, 0]) }.map(|taken| taken as usize)
+}
+
+/// What was read of the input and not asked for yet: what came behind the end of a line.
+static BEHIND: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// How much of the input is read at a time to find the end of a line.
+const PIECE_BYTES: usize = 4096;
+
+/// The input of the program.
+#[derive(Clone, Copy, Debug)]
+pub struct Stdin;
+
+/// The input of the program.
+pub const fn stdin() -> Stdin {
+    Stdin
+}
+
+impl Stdin {
+    /// Reads what is there, and waits only as long as that is nothing. Zero is the end. If
+    /// somebody types it, that is a line at a time.
+    pub fn read(&self, buffer: &mut [u8]) -> Result<usize, Error> {
+        let mut behind = BEHIND.lock();
+        if behind.is_empty() {
+            drop(behind);
+            return stream::read(INPUT, CURRENT, buffer, FOREVER);
+        }
+        let count = behind.len().min(buffer.len());
+        buffer[..count].copy_from_slice(&behind[..count]);
+        behind.drain(..count);
+        Ok(count)
+    }
+
+    /// Reads a line, and returns it without what ends it. `None` is the end. What is no text in it is
+    /// replaced by a sign that stands for that.
+    ///
+    /// If the input comes out of a file or another program, more of it can be read at that, which the
+    /// next call finds; a program that is started meanwhile with the same input does not.
+    pub fn read_line(&self) -> Result<Option<String>, Error> {
+        let mut line = BEHIND.lock();
+        let mut looked_at = 0;
+        loop {
+            if let Some(end) = line[looked_at..].iter().position(|byte| *byte == b'\n') {
+                let behind = line.split_off(looked_at + end + 1);
+                let text = core::mem::replace(&mut *line, behind);
+                return Ok(Some(text_of(&text)));
+            }
+            looked_at = line.len();
+            line.resize(looked_at + PIECE_BYTES, 0);
+            let read = stream::read(INPUT, CURRENT, &mut line[looked_at..], FOREVER);
+            line.truncate(looked_at + read.unwrap_or(0));
+            if read? == 0 {
+                // The last line need not be ended.
+                let text = core::mem::take(&mut *line);
+                return Ok((!text.is_empty()).then(|| text_of(&text)));
+            }
+        }
+    }
+
+    /// Whether somebody may be sitting there who types.
+    pub fn is_terminal(&self) -> bool {
+        stream::is_terminal(INPUT)
+    }
+}
+
+/// A line without its end.
+fn text_of(line: &[u8]) -> String {
+    let line = line.strip_suffix(b"\n").unwrap_or(line);
+    String::from_utf8_lossy(line.strip_suffix(b"\r").unwrap_or(line)).into_owned()
+}
+
+impl Stream for Stdin {
+    fn handle(&self) -> u32 {
+        INPUT
+    }
+
+    fn is_ahead(&self) -> bool {
+        // A thread that is reading a line has it, and is waiting for more itself.
+        BEHIND.try_lock().is_some_and(|behind| !behind.is_empty())
+    }
+}
+
+/// Where the program writes, or where it says what went wrong: to be given to another program, which
+/// writes there as well then.
+#[derive(Clone, Copy, Debug)]
+pub struct Written {
+    handle: u32,
+}
+
+/// The output of the program.
+pub const fn stdout() -> Written {
+    Written { handle: OUTPUT }
+}
+
+/// Where the program says what went wrong. Unless whoever started it wants to have the two apart,
+/// that is where its output goes.
+pub const fn stderr() -> Written {
+    Written { handle: ERRORS }
+}
+
+impl Written {
+    /// Writes all of this.
+    pub fn write_all(&self, data: &[u8]) -> Result<(), Error> {
+        let _writing = WRITING.lock();
+        stream::write_all(self.handle, data)
+    }
+}
+
+impl Stream for Written {
+    fn handle(&self) -> u32 {
+        self.handle
+    }
 }
 
 /// Writes text to the output. That nobody takes it is no error a program

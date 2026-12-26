@@ -28,7 +28,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi};
+use duffos_abi::{Endpoint, Error, NeighbourRecord, NetInfo, PingReply, Plain, SocketRecord, call, net as abi, poll};
 use duffos_lang::tr;
 pub use duffos_abi::net::{MAX_ADDRESSES, MAX_DATAGRAM, MAX_SOCKETS, PING_BYTES};
 pub use duffos_net::peers::{End, Neighbour, Pong, SocketInfo, SocketKind, SocketState};
@@ -39,6 +39,7 @@ pub use duffos_net::time::Zone;
 pub use duffos_net::words;
 pub use duffos_net::{Counters, Ipv4, Link, Mac, Source, State, Status};
 
+use crate::poll::Awaited;
 use crate::sys;
 
 // The words of `ping` name the bytes a request carries; the system sends
@@ -311,6 +312,12 @@ impl Tcp {
     }
 }
 
+impl Awaited for Tcp {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOCKET, self.socket as u32)
+    }
+}
+
 impl Drop for Tcp {
     fn drop(&mut self) {
         close(self.socket);
@@ -368,6 +375,12 @@ impl Udp {
             )
         }?;
         Ok((received as usize, Ipv4(from.address), from.port))
+    }
+}
+
+impl Awaited for Udp {
+    fn place(&self) -> (u32, u32) {
+        (poll::SOCKET, self.socket as u32)
     }
 }
 

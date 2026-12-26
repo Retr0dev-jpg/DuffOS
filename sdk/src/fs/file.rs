@@ -3,9 +3,9 @@
 use core::ops::Range;
 
 use duffos_abi::handle::{self, ANY, CURRENT};
-use duffos_abi::{DateTime, Error, FOREVER, HandleState, call};
+use duffos_abi::{DateTime, Error, FOREVER, call};
 
-use crate::sys;
+use crate::{stream, sys};
 
 /// How a file is opened: for what, and what becomes of one that is there or is not.
 ///
@@ -145,18 +145,11 @@ impl File {
     }
 
     fn read_from(&self, at: u64, buffer: &mut [u8]) -> Result<usize, Error> {
-        let (buffer_at, buffer_len) = sys::span_mut(buffer);
-        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which the caller
-        // lent for it.
-        let read = unsafe { sys::ask(call::HANDLE_READ, [self.handle.into(), buffer_at, buffer_len, at, FOREVER, 0]) }?;
-        Ok(read as usize)
+        stream::read(self.handle, at, buffer, FOREVER)
     }
 
     fn write_to(&self, at: u64, data: &[u8]) -> Result<usize, Error> {
-        let (data_at, data_len) = sys::span(data);
-        // SAFETY: the kernel only reads the data.
-        let written = unsafe { sys::ask(call::HANDLE_WRITE, [self.handle.into(), data_at, data_len, at, FOREVER, 0]) }?;
-        Ok(written as usize)
+        stream::write(self.handle, at, data, FOREVER)
     }
 
     /// Reads from where the file is, and moves on by that. Returns the number of bytes read,
@@ -184,11 +177,7 @@ impl File {
 
     /// Writes all of this where the file is.
     pub fn write_all(&self, data: &[u8]) -> Result<(), Error> {
-        let mut done = 0;
-        while done < data.len() {
-            done += self.write(&data[done..])?;
-        }
-        Ok(())
+        stream::write_all(self.handle, data)
     }
 
     /// Writes all of this at a place of the file.
@@ -213,11 +202,7 @@ impl File {
 
     /// How long the file is, where the handle is, and what else there is to know.
     pub fn state(&self) -> Result<State, Error> {
-        let mut state = HandleState::default();
-        let (state_at, state_len) = ((&raw mut state) as u64, size_of::<HandleState>() as u64);
-        // SAFETY: the kernel writes at most one `HandleState` to the address, which is that of
-        // one of this function's.
-        unsafe { sys::ask(call::HANDLE_STATE, [self.handle.into(), state_at, state_len, 0, 0, 0]) }?;
+        let state = stream::state(self.handle)?;
         Ok(State {
             size: state.size,
             position: state.position,
@@ -273,7 +258,6 @@ impl File {
 
 impl Drop for File {
     fn drop(&mut self) {
-        // It is open, so there is nothing that could go wrong.
-        let _ = self.ask(call::HANDLE_CLOSE, [0; 3]);
+        stream::close(self.handle);
     }
 }

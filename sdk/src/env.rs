@@ -1,7 +1,8 @@
-//! What a program was given when it was started: its arguments, the path
+//! What a program was given when it was started: its arguments, its environment, the path
 //! of its file, its number, and what it may do.
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::sync::atomic::{AtomicPtr, Ordering};
 
 use duffos_abi::{Error, START_CRASH_TEST, START_SYSTEM, START_TEST, StartInfo, call};
@@ -102,6 +103,44 @@ pub fn arguments() -> Arguments<'static> {
     Arguments::new(info().map_or(&[], |info| bytes_at(info.arguments, info.arguments_len)))
 }
 
+/// The environment the program was started with: texts of the form `NAME=value`, each ended by a zero
+/// byte. [`duffos_abi::variables`] goes through them. A program that is started with nothing else
+/// said about it gets that of the one that starts it; the first one has none.
+pub fn environment() -> Vec<u8> {
+    let mut buffer = Vec::new();
+    loop {
+        let (buffer_at, buffer_len) = sys::span_mut(&mut buffer);
+        // SAFETY: the kernel writes at most `buffer_len` bytes to the buffer, which is this
+        // function's.
+        let answer = unsafe { sys::ask(call::PROGRAM_ENVIRONMENT, [buffer_at, buffer_len, 0, 0, 0, 0]) };
+        let length = answer.unwrap_or(0) as usize;
+        if length <= buffer.len() {
+            buffer.truncate(length);
+            return buffer;
+        }
+        buffer.resize(length, 0);
+    }
+}
+
+/// What the variable `name` of the environment is. If it is there more than once, the first counts.
+pub fn variable(name: &str) -> Option<String> {
+    let environment = environment();
+    let mut found = duffos_abi::variables(&environment).filter(|(other, _)| *other == name);
+    found.next().map(|(_, value)| String::from(value))
+}
+
+/// The environment `environment` with another value for the variable `name`, which may be new in it.
+pub(crate) fn with_variable(environment: &[u8], name: &str, value: &str) -> Vec<u8> {
+    let mut new = Vec::with_capacity(environment.len() + name.len() + value.len() + 2);
+    let others = duffos_abi::variables(environment).filter(|(other, _)| *other != name);
+    for (name, value) in others.chain([(name, value)]) {
+        for part in [name.as_bytes(), b"=", value.as_bytes(), &[0]] {
+            new.extend_from_slice(part);
+        }
+    }
+    new
+}
+
 /// Walks over arguments as the kernel passes them: texts, each ended by a
 /// zero byte.
 #[derive(Clone, Debug)]
@@ -134,8 +173,8 @@ impl<'a> Iterator for Arguments<'a> {
 
 /// Puts arguments together the way the kernel wants them for a program
 /// that is to be started: each text followed by a zero byte.
-pub fn join_arguments(arguments: &[&str]) -> alloc::vec::Vec<u8> {
-    let mut bytes = alloc::vec::Vec::with_capacity(arguments.iter().map(|argument| argument.len() + 1).sum());
+pub fn join_arguments(arguments: &[&str]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(arguments.iter().map(|argument| argument.len() + 1).sum());
     for argument in arguments {
         bytes.extend_from_slice(argument.as_bytes());
         bytes.push(0);

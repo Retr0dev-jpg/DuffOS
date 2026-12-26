@@ -65,6 +65,7 @@ use duffos_gfx::window::RECORD_BYTES;
 pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 
 use crate::drag::{Carried, Effect};
+use crate::poll::Awaited;
 use crate::{appearance, clipboard, fs, sys, system};
 
 /// A picture of a part of the client area that is larger than this many
@@ -635,6 +636,18 @@ impl Window {
             }
             buffer.resize(length, 0);
         }
+    }
+}
+
+/// It can be read from when events wait. One that the program has put back is not among them.
+impl Awaited for Window {
+    fn place(&self) -> (u32, u32) {
+        (abi::poll::WINDOW, self.number)
+    }
+
+    /// An event that was put back.
+    fn is_ahead(&self) -> bool {
+        !self.put_back.borrow().is_empty()
     }
 }
 

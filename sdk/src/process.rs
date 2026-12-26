@@ -1,11 +1,17 @@
 //! Ending this program, and starting others.
 
 use alloc::string::String;
+use alloc::vec::Vec;
+use core::marker::PhantomData;
 
-use duffos_abi::{Error, ExitInfo, FOREVER, SPAWN_CAPTURE, SPAWN_DETACHED, call, ended};
+use duffos_abi::{
+    Error, ExitInfo, FOREVER, SPAWN_CAPTURE, SPAWN_DETACHED, StartRecord, Text, call, ended, handle, poll, start,
+};
 pub use duffos_kcore::sched::Level;
 use duffos_lang::{tr, tr_name};
 
+use crate::poll::Awaited;
+use crate::stream::Stream;
 use crate::{env, sys, thread};
 
 /// Ends the program with a code: zero says that all went well.
@@ -59,6 +65,125 @@ pub fn spawn_detached(path: &str, arguments: &[&str]) -> Result<Option<u32>, Err
     // SAFETY: the kernel only reads the path and the arguments.
     let id = unsafe { sys::ask(call::SPAWN, [path_at, path_len, arguments_at, arguments_len, SPAWN_DETACHED, 0]) }?;
     Ok((id != 0).then_some(id as u32))
+}
+
+/// A program that is to be started, with everything it gets: its arguments, its folder, its
+/// environment, and what it reads and writes. What is not said here is as with [`spawn`]: the
+/// folder and the environment of this program, no input, and what it writes goes nowhere.
+///
+/// ```ignore
+/// let child = Command::new("/System/Apps/lua.exe").args(&["sums.lua"]).stdin(&reader).capture().start()?;
+/// ```
+///
+/// What it gets to read and write stays open here as well. Whoever wants the other program to come
+/// to the end of a pipe lets go of the end that is written to; see [`crate::stream`].
+#[derive(Clone, Debug)]
+pub struct Command<'a> {
+    path: &'a str,
+    arguments: Vec<u8>,
+    folder: &'a str,
+    environment: Option<Vec<u8>>,
+    handles: [u32; 3],
+    flags: u32,
+    given: PhantomData<&'a ()>,
+}
+
+impl<'a> Command<'a> {
+    /// The program in the file `path`.
+    pub fn new(path: &'a str) -> Self {
+        Self {
+            path,
+            arguments: Vec::new(),
+            folder: "",
+            environment: None,
+            handles: [start::NOTHING; 3],
+            flags: 0,
+            given: PhantomData,
+        }
+    }
+
+    /// One more argument.
+    pub fn arg(self, argument: &str) -> Self {
+        self.args(&[argument])
+    }
+
+    /// More arguments.
+    pub fn args(mut self, arguments: &[&str]) -> Self {
+        self.arguments.extend_from_slice(&env::join_arguments(arguments));
+        self
+    }
+
+    /// The folder it starts in.
+    pub fn folder(self, folder: &'a str) -> Self {
+        Self { folder, ..self }
+    }
+
+    /// Gives a variable of its environment this value. The others are those of this program, unless
+    /// [`Self::env_clear`] came before.
+    pub fn env(self, name: &str, value: &str) -> Self {
+        let before = self.environment.unwrap_or_else(env::environment);
+        Self { environment: Some(env::with_variable(&before, name, value)), ..self }
+    }
+
+    /// It gets no environment but what is added after this.
+    pub fn env_clear(self) -> Self {
+        Self { environment: Some(Vec::new()), ..self }
+    }
+
+    fn with_handle(mut self, place: u32, stream: &impl Stream) -> Self {
+        self.handles[place as usize] = stream.handle();
+        self
+    }
+
+    /// What it reads: a file, the end of a pipe, or the input of this program.
+    pub fn stdin(self, from: &'a impl Stream) -> Self {
+        self.with_handle(handle::INPUT, from)
+    }
+
+    /// Where it writes.
+    pub fn stdout(self, to: &'a impl Stream) -> Self {
+        self.with_handle(handle::OUTPUT, to)
+    }
+
+    /// Where it says what went wrong.
+    pub fn stderr(self, to: &'a impl Stream) -> Self {
+        self.with_handle(handle::ERRORS, to)
+    }
+
+    /// What it writes, and not somewhere else, is kept for this program to read
+    /// ([`Child::read_output`]).
+    pub fn capture(self) -> Self {
+        Self { flags: self.flags | start::CAPTURE, ..self }
+    }
+
+    fn begin(&self, flags: u32) -> Result<u32, Error> {
+        let text = |bytes: &[u8]| {
+            let (address, length) = sys::span(bytes);
+            Text { address, length }
+        };
+        let own_environment = if self.environment.is_some() { start::OWN_ENVIRONMENT } else { 0 };
+        let record = StartRecord {
+            path: text(self.path.as_bytes()),
+            arguments: text(&self.arguments),
+            folder: text(self.folder.as_bytes()),
+            environment: self.environment.as_deref().map_or(Text::default(), text),
+            handles: self.handles,
+            flags: self.flags | flags | own_environment,
+        };
+        let length = size_of::<StartRecord>() as u64;
+        // SAFETY: the kernel only reads the record and what it leads to.
+        unsafe { sys::ask(call::PROGRAM_START, [(&raw const record) as u64, length, 0, 0, 0, 0]) }.map(|id| id as u32)
+    }
+
+    /// Starts it. [`describe`] says why, if it does not.
+    pub fn start(&self) -> Result<Child, Error> {
+        self.begin(0).map(|id| Child { id })
+    }
+
+    /// Starts it and lets go of it at once, as [`spawn_detached`] does. It cannot be captured then.
+    pub fn start_detached(&self) -> Result<Option<u32>, Error> {
+        self.begin(start::DETACHED).map(|id| (id != 0).then_some(id))
+    }
 }
 
 /// Why a program was not started, in the words of the system and in the
@@ -133,6 +258,13 @@ impl Child {
     /// Ends the program. It is over when [`Child::wait`] says so.
     pub fn kill(&self) -> Result<(), Error> {
         kill(self.id)
+    }
+}
+
+/// It can be read from if it is captured.
+impl Awaited for Child {
+    fn place(&self) -> (u32, u32) {
+        (poll::PROGRAM, self.id)
     }
 }
 
