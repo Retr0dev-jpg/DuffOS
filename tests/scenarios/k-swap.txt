@@ -1,5 +1,5 @@
-# Two programs together have twice the memory that there is: what they have not used for
-# a while goes to a partition of the disk, encrypted, and comes back when they want it. Each
+# Three programs together have twice the memory that the computer has: what they have not used
+# for a while goes to a partition of the disk, encrypted, and comes back when they want it. Each
 # fills its memory with numbers, looks at every page of it more than once, leaves others there, and
 # has the kernel write into some of them. In the end every page has to be what it was. And the
 # Task Manager shows what is on the disk.
@@ -13,11 +13,14 @@ wait-serial "shell? /> " 120
 wait-log "[  OK  ] Started memory keeper (if less than {n} MiB are left, it ends a program)" 20
 wait-log "explorer| /Home: 3 items" 20
 
-line "crash detached /samples/faults.app pattern 76 2"
-wait-aside "faults| has 76 MiB" 240
+line "crash detached /samples/faults.app pattern 66 2"
+wait-aside "faults| has 66 MiB" 240
 wait-serial "shell? /> " 20
-line "crash detached /samples/faults.app pattern 75 2"
-wait-aside "faults| has 75 MiB" 240
+line "crash detached /samples/faults.app pattern 65 2"
+wait-aside "faults| has 65 MiB" 240
+wait-serial "shell? /> " 60
+line "crash detached /samples/faults.app pattern 64 2"
+wait-aside "faults| has 64 MiB" 240
 wait-serial "shell? /> " 60
 # The largest program there is starts all the same: there has to be room for its file, its memory and its window.
 line "/System/Apps/pdf.app"
@@ -41,8 +44,9 @@ wait-aside "[  OK  ] Started notepad (window 5" 120
 wait-log "notepad| title: Untitled - Notepad" 60
 key alt-f4
 wait-log "[  OK  ] Stopped notepad (window 5)" 60
-wait-log "faults| 2 rounds over 76 MiB, and every page was as I left it" 900
-wait-log "faults| 2 rounds over 75 MiB, and every page was as I left it" 900
+wait-log "faults| 2 rounds over 66 MiB, and every page was as I left it" 900
+wait-log "faults| 2 rounds over 65 MiB, and every page was as I left it" 900
+wait-log "faults| 2 rounds over 64 MiB, and every page was as I left it" 900
 
 # At the shutdown the system looks itself whether all that the programs had there is free again.
 key alt-f4
