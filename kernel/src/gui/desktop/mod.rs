@@ -822,14 +822,20 @@ impl Desktop {
                 self.run_commands();
             }
             self.follow_guard();
+            // The keys that wait in the queue are for the window that is in
+            // front now, also when it has only just been put there.
+            self.update_focus();
             while let Some(event) = input::pop() {
-                // It is for the window that is in front now, also when a command or the
-                // event before it has only just put it there: keys that were pressed right
-                // behind Alt+Tab may have waited in the queue together with it.
-                self.update_focus();
                 self.touched = time::ticks();
                 match event {
-                    Event::Key(key) => self.on_key(key),
+                    Event::Key(key) => {
+                        // Or when Alt+Tab or a click has put it there that waited in the queue
+                        // together with this key.
+                        if key.pressed {
+                            self.update_focus();
+                        }
+                        self.on_key(key);
+                    }
                     Event::Mouse(packet) => {
                         #[cfg(feature = "test-mirror")]
                         super::timing::pointer_moved();
