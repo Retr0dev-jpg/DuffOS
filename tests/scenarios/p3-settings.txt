@@ -8,7 +8,8 @@ option features test-mirror,start-windows
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
 wait-log "Started desktop (1280x800, 2 windows)" 20
-expect-serial "No settings are stored yet; the size of the screen is up to the system"
+on-fat32 expect-serial "No settings are stored yet; the size of the screen is up to the system"
+on-duff expect-serial "The firmware shows no DuffOS volume beside the one it started the kernel from; the size of the screen is up to the system"
 expect-serial "Screen size 1280x800: the largest size offered up to 1280x800 (the firmware passes on no EDID of the screen)"
 expect-serial "30 screen sizes can be chosen in Settings for the next start, from 640x480 to 2560x1600"
 expect-serial "Started registry (nothing is stored yet; the defaults are in use)"
