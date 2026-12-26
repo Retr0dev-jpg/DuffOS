@@ -1,0 +1,51 @@
+# Two things speak against an update: the version before has to make room for it, and Secure Boot
+# will most likely refuse it. The prompt says both before anybody types -f, and the window has
+# room for both in Italian and on the smallest screen.
+option file-system fat32
+option secure-boot
+option media target
+option target-disk 600 setup
+option boot-files before
+option boot-files little-room 1000
+option update-file test-maker /Home/unsigned.dsu test-mirror,start-windows kernel-none
+option features test-mirror,start-windows,small-screen
+wait-serial "[ INFO ] Secure Boot is on; the signature of this kernel was accepted" 240
+wait-serial "shell? /> " 120
+wait-serial "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 40
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app /Home/unsigned.dsu"
+wait-serial "shell| DuffOS 0.5.0 deve fargli posto, e non si potrà più tornare a quella versione." 60
+wait-serial "shell| Secure Boot è attivo e questa versione non ha la firma necessaria: al prossimo avvio il computer molto probabilmente la rifiuterà e userà quella attuale." 10
+wait-serial "shell| Non è stato modificato nulla. Con -f si installa lo stesso." 10
+wait-serial "shell? /> " 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Programmi e aggiornamenti" 10
+wait-serial "update| versions: runs {n:old}, before 0.5.0, next {n:old}" 20
+wait-idle
+key ctrl-o
+wait-serial "picker| " 10
+type "unsigned.dsu"
+key ret
+wait-serial "update| shows the question about {n:new}, which is not signed for Secure Boot, which costs 0.5.0 [" 60
+wait-idle
+shot i7-update-secure-boot-room-it
+key esc
+wait-serial "update| pressed " 10
+key alt-f4
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "Prepared DuffOS"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target "EFI System"
+host-missing "/EFI/DUFFOS/kernel-{n:new}.efi"
