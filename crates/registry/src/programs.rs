@@ -83,7 +83,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 17] = [
+pub const SYSTEM: [OfTheSystem; 18] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
