@@ -8,15 +8,13 @@
 //! What the user has chosen ([`prefer`]) holds from the next report on. The drivers ask for it where
 //! they may wait for nobody, so it is a number and not behind a lock.
 //!
-//! The log says that there is a pad and what it can do. Where the fingers are and what they
-//! do is in no log.
+//! The log says that there is a pad and what it can do ([`PadFacts::abilities`]). Where the
+//! fingers are and what they do is in no log.
 
 use alloc::boxed::Box;
-use alloc::format;
-use alloc::string::String;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use duffos_hid::{Action, ContactMap, FrameReader, PadFacts, PadKind, Preferences, Touchpad};
+use duffos_hid::{Action, ContactMap, FrameReader, PadFacts, Preferences, Touchpad};
 use duffos_kcore::mouse::{Buttons, MousePacket};
 use duffos_registry::system::{self, Settings};
 
@@ -65,23 +63,6 @@ fn preferences() -> Preferences {
 /// How many touchpads are in use.
 pub fn count() -> u32 {
     IN_USE.load(Ordering::Relaxed)
-}
-
-/// What the log says about a pad: "5 fingers, 105 x 65 mm, one button".
-pub fn abilities(map: &ContactMap, facts: &PadFacts) -> String {
-    let fingers = match facts.most_fingers.unwrap_or(map.contacts.len() as u32) {
-        1 => String::from("1 finger"),
-        fingers => format!("{fingers} fingers"),
-    };
-    let millimetres = |hundredths: u32| (hundredths + 50) / 100;
-    let size = map.size().map_or(String::new(), |(width, height)| format!(", {} x {} mm", millimetres(width), millimetres(height)));
-    let buttons = match (facts.kind, map.buttons.iter().flatten().count()) {
-        (PadKind::Whole, _) | (PadKind::Buttons, 1) => "one button",
-        (PadKind::Buttons, 0) => "no buttons",
-        (PadKind::Buttons, 2) => "two buttons",
-        (PadKind::Buttons, _) => "three buttons",
-    };
-    format!("{fingers}{size}, {buttons}")
 }
 
 /// A touchpad that is in use.

@@ -63,8 +63,9 @@ pub struct ContactMap {
     pub count: Option<Place>,
     /// When the device looked, in tenths of a millisecond.
     pub scan_time: Option<Place>,
-    /// The left, the right and the middle button. A pad that can be pressed as a
-    /// whole has the first only.
+    /// The buttons with the numbers 1 to 3. They are not those of a mouse: on a touchpad
+    /// the first is the pad itself, pressed, and the two others are the left and the right
+    /// one of the buttons beside it.
     pub buttons: [Option<Place>; 3],
     pub settings: PadSettings,
     needs: usize,

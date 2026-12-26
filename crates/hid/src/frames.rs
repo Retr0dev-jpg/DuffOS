@@ -8,6 +8,7 @@
 
 use crate::contacts::{ContactMap, ContactPlaces};
 use crate::place::Place;
+use crate::touchpad::button;
 
 /// So many fingers are followed: those of a hand.
 pub const MOST_FINGERS: usize = 5;
@@ -38,8 +39,9 @@ pub struct Contact {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Frame {
     pub contacts: [Option<Contact>; MOST_FINGERS],
-    /// Which buttons are down, as in [`crate::PointerChange::buttons`]. A pad that
-    /// can be pressed as a whole has the first only.
+    /// Whether the pad itself is pressed.
+    pub is_pressed: bool,
+    /// Which of the buttons beside it are down, each as one of [`button`].
     pub buttons: u8,
     /// When it looked, in tenths of a millisecond; it begins again behind the
     /// highest number. `None` if the pad does not say it.
@@ -47,6 +49,12 @@ pub struct Frame {
     /// Whether all fingers are in it. If not, part of it was lost: of a finger that
     /// is not in it nothing is known, and it may touch still.
     pub is_whole: bool,
+}
+
+/// Width and height of a pad in hundredths of a millimetre. `None` if it does not say them, or
+/// says what no pad has.
+pub(crate) fn size_of(map: &ContactMap) -> Option<(u32, u32)> {
+    map.size().filter(|(width, height)| SIZES.contains(width) && SIZES.contains(height))
 }
 
 /// Makes frames out of the reports of a touchpad.
@@ -67,10 +75,9 @@ impl FrameReader {
     /// A reader for the reports of a pad. `most` is how many fingers it says that it
     /// can follow, if it does.
     pub fn new(map: ContactMap, most: Option<u32>) -> Self {
-        let size = map.size().filter(|(width, height)| SIZES.contains(width) && SIZES.contains(height));
         let most = most.map_or(MOST_FINGERS, |most| usize::try_from(most).unwrap_or(usize::MAX).min(MAX_CONTACTS));
         Self {
-            size: size.unwrap_or(USUAL_SIZE),
+            size: size_of(&map).unwrap_or(USUAL_SIZE),
             most: most.max(map.contacts.len()),
             map,
             frame: Frame::default(),
@@ -106,9 +113,9 @@ impl FrameReader {
             self.seen = 0;
         }
         let is_down = |button: Option<Place>| button.and_then(read).is_some_and(|value| value != 0);
-        for (bit, &button) in self.map.buttons.iter().enumerate() {
-            self.frame.buttons |= u8::from(is_down(button)) << bit;
-        }
+        let [pad, left, right] = self.map.buttons.map(is_down);
+        self.frame.is_pressed |= pad;
+        self.frame.buttons |= if left { button::LEFT } else { 0 } | if right { button::RIGHT } else { 0 };
 
         let places = self.map.contacts.len();
         match count {
@@ -222,7 +229,7 @@ mod tests {
         let first = Contact { id: 1, tip: true, confident: true, x: 10160, y: 0, width: 0 };
         let second = Contact { id: 0, tip: false, confident: true, x: 0, y: 6985, width: 0 };
         let contacts = [Some(first), Some(second), None, None, None];
-        assert_eq!(seen, [Frame { contacts, buttons: 1, scan: Some(0x1234), is_whole: true }]);
+        assert_eq!(seen, [Frame { contacts, is_pressed: true, buttons: 0, scan: Some(0x1234), is_whole: true }]);
         // Nobody touches.
         assert_eq!(frames(&mut reader, &report(&[], 0, 0, 0)), [(vec![], true)]);
         // Something else, and half of it.
@@ -238,9 +245,27 @@ mod tests {
         assert_eq!(frames(&mut reader, &report(&[(touching(3), 9, 9)], 7, 0, 0)), [(vec![0, 1, 2, 3], true)]);
         // The button can be in either of them.
         assert_eq!(frames(&mut reader, &report(&three, 8, 5, 0)), []);
-        let mut buttons = 0;
-        reader.report(&report(&[(touching(3), 9, 9), (touching(0), 9, 9)], 8, 0, 1), &mut |frame| buttons = frame.buttons);
-        assert_eq!(buttons, 1);
+        let mut is_pressed = false;
+        reader.report(&report(&[(touching(3), 9, 9), (touching(0), 9, 9)], 8, 0, 1), &mut |frame| is_pressed = frame.is_pressed);
+        assert!(is_pressed);
+    }
+
+    /// "Button 2: external button for primary (default left) clicking. Button 3: external button for
+    /// secondary (default right) clicking", says Microsoft's description.
+    #[test]
+    fn the_buttons_beside_a_pad_do_not_have_the_numbers_of_a_mouse() {
+        let mut reader = reader(Some(5));
+        for (bits, expected) in [
+            (0b000, (false, 0)),
+            (0b001, (true, 0)),
+            (0b010, (false, button::LEFT)),
+            (0b100, (false, button::RIGHT)),
+            (0b111, (true, button::LEFT | button::RIGHT)),
+        ] {
+            let mut seen = None;
+            reader.report(&report(&[(touching(1), 9, 9)], 8, 1, bits), &mut |frame| seen = Some((frame.is_pressed, frame.buttons)));
+            assert_eq!(seen, Some(expected), "{bits:03b}");
+        }
     }
 
     #[test]

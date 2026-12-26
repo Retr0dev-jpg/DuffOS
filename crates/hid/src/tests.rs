@@ -831,6 +831,7 @@ impl Readers {
                 Role::TouchScreen(map) | Role::Touchpad(map) => {
                     let facts = set_up(descriptor, &map, &mut Filled(descriptor.fields.len() as u8));
                     let facts = facts.unwrap_or(PadFacts { most_fingers: None, kind: PadKind::Whole });
+                    assert!(facts.abilities(&map).len() < 80);
                     let reader = FrameReader::new(map.clone(), facts.most_fingers);
                     let preferences = Preferences { speed: 5, tap: true, natural: true, ignore_while_typing: false };
                     let pad = Touchpad::new(reader.size(), facts.kind, preferences);

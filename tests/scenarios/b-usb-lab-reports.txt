@@ -22,6 +22,10 @@ usb-lab plug report-nonsense
 wait-serial "[ INFO ] USB input device on port 5 is not used: it is an input device of an unknown kind" 20
 usb-lab plug report-huge
 wait-serial "[ WARN ] USB input device on port 5 — its report descriptor is damaged (byte {n}: a report of more than 1024 bytes); not used" 20
+# A touchpad that says it is 43 kilometres long, which is as far as a number goes. It is used as
+# one of the usual size.
+usb-lab plug pad-endless
+wait-serial "[  OK  ] Started touchpad driver for the device on port 5 (1 finger, one button)" 20
 
 # Packets of no bytes: every report is longer than that. The keyboard presses Enter and
 # lets it go, which is two of them, and nothing comes of it.

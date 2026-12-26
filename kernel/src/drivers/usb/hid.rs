@@ -53,7 +53,7 @@ use crate::klog::{log_info, log_ok, log_warn};
 use crate::room;
 use crate::sync::SpinLock;
 use crate::time;
-use crate::touchpad::{self, Pad};
+use crate::touchpad::Pad;
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology;
@@ -724,7 +724,7 @@ impl Interface {
                 // Its mouse is listened to all the same: some pads have a stick beside them that
                 // is one.
                 parts.retain(|&(part, _)| part != Part::Mouse);
-                parts.push((Part::Touchpad, touchpad::abilities(&map, &facts)));
+                parts.push((Part::Touchpad, facts.abilities(&map)));
                 device.touchpad = Some(Pad::new(map, &facts));
                 Ok(())
             }

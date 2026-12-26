@@ -7,7 +7,7 @@
 //!   finger comes back at once and stays, the button is still down, and it drags.
 //! * Two fingers that go the same way turn the wheel.
 //! * The pad pressed is the left button; in its lower right corner, or with two fingers
-//!   side by side, the right one.
+//!   side by side, the right one. Buttons beside the pad are what they are.
 //! * What is not meant does nothing: the ball of the hand, a thumb that rests, and what
 //!   touches the pad while somebody types.
 //!
@@ -73,8 +73,8 @@ const DECIDED_WAY: u32 = 100;
 const ALONE_WAY: u32 = 250;
 /// A finger rests that has not gone the way above for so long.
 const RESTS_MS: u64 = 300;
-/// The fingers of a hand never leave the pad in the same moment. The last one of several
-/// moves nothing for so long.
+/// The fingers of a hand never leave the pad in the same moment. The last ones of several
+/// move nothing for so long.
 const LAST_MS: u64 = 150;
 /// So long after a key somebody still types.
 const TYPING_MS: u64 = 400;
@@ -147,7 +147,7 @@ enum Held {
     Touched(u64),
     /// The pad was pressed or let go beneath it: not before it has gone the way for that.
     Pressed,
-    /// It is left of several: whatever way it goes, not before this time.
+    /// It is left of several, alone or with others: whatever way it goes, not before this time.
     Last(u64),
 }
 
@@ -235,8 +235,10 @@ pub struct Touchpad {
     last_ms: u64,
     touch: Option<Touch>,
     click: Click,
-    /// The buttons that are down because the pad is pressed, or those beside it.
+    /// The buttons that are down because the pad is pressed, or beside it.
     pressed: u8,
+    /// Which of them the pad itself is, as long as it is pressed; otherwise zero.
+    beneath: u8,
     /// The last frame said that none is, and part of it was lost.
     is_doubtful: bool,
     /// Which of the fingers are at work, a bit for each, and what they do if they are two.
@@ -263,6 +265,7 @@ impl Touchpad {
             touch: None,
             click: Click::None,
             pressed: 0,
+            beneath: 0,
             is_doubtful: false,
             at_work: 0,
             pair: Pair::Undecided,
@@ -291,14 +294,15 @@ impl Touchpad {
             self.end_touch();
         }
         self.see(frame, passed, is_typing, out);
-        let down = frame.buttons & (button::LEFT | button::RIGHT | button::MIDDLE);
-        if down != 0 {
-            self.press(down, out);
+        let beside = frame.buttons & (button::LEFT | button::RIGHT | button::MIDDLE);
+        let is_down = frame.is_pressed || beside != 0;
+        if is_down {
+            self.press(frame.is_pressed, beside, out);
         }
         self.follow(is_typing, out);
         // That it is let go of counts after what the fingers have done: a thing is dropped
         // where it was taken to.
-        let is_up = down == 0 && self.pressed != 0;
+        let is_up = !is_down && self.pressed != 0;
         if is_up && (frame.is_whole || self.is_doubtful) {
             self.let_go(out);
         }
@@ -560,16 +564,22 @@ impl Touchpad {
         }
     }
 
-    /// The pad is pressed, or buttons beside it.
-    fn press(&mut self, down: u8, out: &mut dyn FnMut(Action)) {
-        let is_whole = self.kind == PadKind::Whole && down == button::LEFT;
-        // Which button it is when the whole pad gives way was said when it began to.
-        if down == self.pressed || is_whole && self.pressed != 0 {
+    /// The pad is pressed, or buttons beside it are, or both.
+    fn press(&mut self, is_pad: bool, beside: u8, out: &mut dyn FnMut(Action)) {
+        let beneath = match (is_pad, self.kind) {
+            (false, _) => 0,
+            // It has said that it does not give way, so it is a button all the same.
+            (true, PadKind::Buttons) => button::LEFT,
+            // Which one it is was said when it began to give way.
+            (true, PadKind::Whole) if self.beneath != 0 => self.beneath,
+            (true, PadKind::Whole) => self.button_beneath(),
+        };
+        let now = beneath | beside;
+        if (now, beneath) == (self.pressed, self.beneath) {
             return;
         }
         self.spoil_touch();
         self.end_click(out);
-        let now = if is_whole { self.button_beneath() } else { down };
         for button in [button::LEFT, button::RIGHT, button::MIDDLE] {
             match (self.pressed & button != 0, now & button != 0) {
                 (false, true) => out(Action::Press(button)),
@@ -578,7 +588,7 @@ impl Touchpad {
             }
         }
         self.pressed = now;
-        self.hold_fingers();
+        self.gives_way(beneath);
     }
 
     /// Lets go of the buttons that the pad has.
@@ -589,12 +599,14 @@ impl Touchpad {
             }
         }
         self.pressed = 0;
-        self.hold_fingers();
+        self.gives_way(0);
     }
 
-    /// The pad gives way beneath the fingers or comes back.
-    fn hold_fingers(&mut self) {
-        if self.kind == PadKind::Whole {
+    /// The pad is this button now, or none. If it gives way beneath the fingers or comes back,
+    /// they roll.
+    fn gives_way(&mut self, beneath: u8) {
+        let before = core::mem::replace(&mut self.beneath, beneath);
+        if self.kind == PadKind::Whole && (before == 0) != (beneath == 0) {
             for finger in self.fingers.iter_mut().flatten() {
                 (finger.held, finger.from, finger.since) = (Held::Pressed, finger.at, self.clock);
             }
@@ -626,11 +638,12 @@ impl Touchpad {
         }
         let clock = self.clock;
         for finger in self.fingers.iter_mut().flatten() {
-            if finger.waits {
-                // Whoever stops typing and moves the pointer has not to lift the finger first.
+            // Whoever stops typing and moves the pointer has not to lift the finger first. And the way
+            // of one that is left of several is nothing, whatever becomes of it later.
+            if finger.waits || matches!(finger.held, Held::Last(until) if clock < until) {
                 (finger.from, finger.since) = (finger.at, clock);
-                finger.waits = is_typing;
             }
+            finger.waits &= is_typing;
         }
 
         self.choose();
@@ -643,11 +656,12 @@ impl Touchpad {
             _ => {}
         }
         // What the others do is not made up for later. But if all of them rest, one may have
-        // begun.
+        // begun. Nor is what three do together: two of them are left when the first is lifted, and
+        // would turn the wheel by all of it.
+        let is_nothing = self.at_work.count_ones() > 2 && !self.is_down();
         for (index, finger) in self.fingers.iter_mut().enumerate() {
             if let Some(finger) = finger
-                && self.at_work & 1 << index == 0
-                && (self.at_work != 0 || !finger.counts(clock))
+                && (is_nothing || self.at_work & 1 << index == 0 && (self.at_work != 0 || !finger.counts(clock)))
             {
                 (finger.from, finger.since) = (finger.at, clock);
             }
@@ -708,9 +722,6 @@ impl Touchpad {
             return;
         };
         if !finger.counts(clock) {
-            if matches!(finger.held, Held::Last(_)) {
-                (finger.from, finger.since) = (finger.at, clock);
-            }
             return;
         }
         finger.held = Held::Free;

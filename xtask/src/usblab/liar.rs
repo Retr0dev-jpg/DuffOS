@@ -28,6 +28,7 @@
 //! | `report-refused` | it says that it has a report descriptor, and refuses it |
 //! | `report-nonsense` | its report descriptor is a row of the byte FF |
 //! | `report-huge` | a report has 65535 numbers of 32 bits |
+//! | `pad-endless` | a touchpad that says it is 43 kilometres long, and as wide |
 //! | `mouse-report-refused` | a mouse with the boot protocol that refuses its report descriptor |
 //! | `mouse-protocol-refused` | a mouse that refuses every protocol, the one for the boot too |
 //! | `odd-reports` | a keyboard whose reports are too short, too long, or have every key in them; the last one is good, and turns the volume up |
@@ -176,6 +177,19 @@ const LIES: &[Lie] = &[
         ];
         Story::described(huge.to_vec(), huge.len())
     }),
+    ("pad-endless", || {
+        // One finger: whether it touches, and where. From one end of the numbers of 32 bits to
+        // the other, in hundredths of a millimetre.
+        #[rustfmt::skip]
+        let endless = [
+            0x05, 0x0D, 0x09, 0x05, 0xA1, 0x01, 0x09, 0x22, 0xA1, 0x02, 0x09, 0x42, 0x25, 0x01, 0x75, 0x01, 0x95, 0x08, 0x81, 0x02,
+            0x05, 0x01, 0x26, 0xFF, 0x0F, 0x37, 0x00, 0x00, 0x00, 0x80, 0x47, 0xFF, 0xFF, 0xFF, 0x7F, 0x55, 0x0D, 0x65, 0x11,
+            0x75, 0x10, 0x95, 0x02, 0x09, 0x30, 0x09, 0x31, 0x81, 0x02, 0xC0, 0xC0,
+        ];
+        // The finger touches for a moment, in the corner and then in the middle.
+        let reports = vec![vec![1, 0, 0, 0, 0], vec![1, 0xFF, 0x07, 0xFF, 0x07], vec![0; 5]];
+        Story { reports, ..Story::described(endless.to_vec(), endless.len()) }
+    }),
     ("mouse-report-refused", mouse),
     ("mouse-protocol-refused", || Story { has_protocols: false, ..mouse() }),
     ("odd-reports", || {
@@ -314,6 +328,13 @@ mod tests {
                 assert!(tables.endpoints.iter().all(|endpoint| matches!(endpoint.kind, 0 | 255) || endpoint.interval > 0), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn the_endless_pad_is_as_long_as_a_number_can_be() {
+        let descriptor = duffos_hid::parse(&plugged("pad-endless").descriptors.report.unwrap()).unwrap();
+        let [duffos_hid::Role::Touchpad(pad)] = &duffos_hid::roles(&descriptor)[..] else { panic!("it is something else") };
+        assert_eq!((pad.contacts.len(), pad.size()), (1, Some((u32::MAX, u32::MAX))));
     }
 
     #[test]

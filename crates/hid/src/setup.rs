@@ -7,11 +7,14 @@
 //!
 //! [`PadSettings`]: crate::PadSettings
 
+use alloc::format;
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
 use crate::contacts::ContactMap;
 use crate::descriptor::{Descriptor, FieldKind};
+use crate::frames::size_of;
 use crate::place::Place;
 
 /// The mode in which a touchpad says where the fingers are.
@@ -46,6 +49,28 @@ pub struct PadFacts {
     /// How many fingers it can follow. `None` if it does not say it.
     pub most_fingers: Option<u32>,
     pub kind: PadKind,
+}
+
+impl PadFacts {
+    /// What the log says about the pad: "5 fingers, 105 x 65 mm, one button". A size that no pad
+    /// has is left out.
+    pub fn abilities(&self, map: &ContactMap) -> String {
+        let fingers = match self.most_fingers.unwrap_or(map.contacts.len() as u32) {
+            1 => String::from("1 finger"),
+            fingers => format!("{fingers} fingers"),
+        };
+        let millimetres = |hundredths: u32| (hundredths + 50) / 100;
+        let size = size_of(map).map_or(String::new(), |(width, height)| format!(", {} x {} mm", millimetres(width), millimetres(height)));
+        // Those beside a pad that gives way are not spoken of: many a maker has taken them over from
+        // Microsoft's sample, and has none.
+        let buttons = match (self.kind, map.buttons.map(|button| button.is_some())) {
+            (PadKind::Whole, _) => "one button",
+            (PadKind::Buttons, [_, true, true]) => "two buttons",
+            (PadKind::Buttons, [false, false, false]) => "no buttons",
+            (PadKind::Buttons, _) => "one button",
+        };
+        format!("{fingers}{size}, {buttons}")
+    }
 }
 
 /// Asks a touchpad what it is, and tells it to say where the fingers are. An error
@@ -182,6 +207,29 @@ mod tests {
             let mut map = roles(&descriptor).into_iter().find_map(find).unwrap();
             change(&mut map);
             set_up(&descriptor, &map, self)
+        }
+    }
+
+    #[test]
+    fn what_the_log_says_about_a_pad() {
+        let find = |role| if let Role::Touchpad(map) = role { Some(map) } else { None };
+        let mut map = roles(&parse(samples::TOUCHPAD).unwrap()).into_iter().find_map(find).unwrap();
+        let says = |map: &ContactMap, most_fingers, kind| PadFacts { most_fingers, kind }.abilities(map);
+        assert_eq!(says(&map, Some(5), PadKind::Whole), "5 fingers, 102 x 70 mm, one button");
+        assert_eq!(says(&map, Some(1), PadKind::Buttons), "1 finger, 102 x 70 mm, two buttons");
+        // It has not said how many: as many as fit in a report.
+        assert_eq!(says(&map, None, PadKind::Whole), "3 fingers, 102 x 70 mm, one button");
+        for (there, words) in [([0, 0, 0], "no buttons"), ([1, 0, 0], "one button"), ([0, 1, 0], "one button"), ([0, 1, 1], "two buttons")] {
+            let button = map.buttons[0];
+            let mut map = map.clone();
+            map.buttons = there.map(|there| button.filter(|_| there == 1));
+            assert_eq!(says(&map, Some(5), PadKind::Buttons), format!("5 fingers, 102 x 70 mm, {words}"));
+        }
+        // A size that it does not say, and those that no pad has, up to the longest that there are
+        // numbers for: a device decides about it, and none of them may stop the system.
+        for length in [u32::MAX, u32::MAX - 49, 100_001, 999, 0] {
+            map.contacts[0].x.length = length;
+            assert_eq!(says(&map, Some(5), PadKind::Whole), "5 fingers, one button", "{length}");
         }
     }
 

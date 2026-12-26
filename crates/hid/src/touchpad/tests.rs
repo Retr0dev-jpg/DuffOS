@@ -14,6 +14,8 @@ struct Hand {
     pad: Touchpad,
     /// Everything that touches.
     fingers: Vec<Contact>,
+    /// Whether the pad is pressed, and which buttons beside it.
+    pressed: bool,
     buttons: u8,
     now: u64,
     /// The clock of the pad, if it has one.
@@ -33,6 +35,7 @@ impl Hand {
         Self {
             pad: Touchpad::new(SIZE, kind, preferences),
             fingers: Vec::new(),
+            pressed: false,
             buttons: 0,
             now: 100_000,
             scan: Some(0),
@@ -73,7 +76,7 @@ impl Hand {
         for (place, finger) in contacts.iter_mut().zip(&self.fingers) {
             *place = Some(*finger);
         }
-        Frame { contacts, buttons: self.buttons, scan: self.scan, is_whole: true }
+        Frame { contacts, is_pressed: self.pressed, buttons: self.buttons, scan: self.scan, is_whole: true }
     }
 
     /// Time passes, and nobody looks at the pad.
@@ -489,6 +492,40 @@ fn fingers_that_go_apart_do_nothing() {
 }
 
 #[test]
+fn a_stroke_of_several_fingers_turns_nothing_when_they_are_lifted_one_after_the_other() {
+    for fingers in [3, 4, 5] {
+        for (dx, dy) in [(0, 4_000), (0, -4_000), (3_000, 0)] {
+            let mut hand = Hand::new();
+            for id in 0..fingers {
+                hand.put(id, 300 + 1_500 * id, 5_000 - if dy > 0 { 4_500 } else { 0 });
+            }
+            hand.look();
+            hand.go(&(0..fingers).map(|id| (id, dx, dy)).collect::<Vec<_>>(), 200);
+            // Those that are left go on a little.
+            for left in (0..fingers).rev() {
+                hand.up(&[left]);
+                hand.go(&(0..left).map(|id| (id, dx.signum() * 100, dy.signum() * 100)).collect::<Vec<_>>(), 16);
+            }
+            hand.pass(300);
+            assert_eq!(hand.told(), [], "{fingers} fingers: {dx} {dy}");
+        }
+    }
+    // Two of three that stay scroll, after a moment, and only what they do from then on.
+    let mut hand = Hand::new();
+    for id in 0..3 {
+        hand.put(id, 2_000 + 1_800 * id, 1_000);
+    }
+    hand.look();
+    hand.go(&[(0, 0, 2_000), (1, 0, 2_000), (2, 0, 2_000)], 200);
+    hand.up(&[2]);
+    hand.go(&[(0, 0, 900), (1, 0, 900)], 144);
+    assert_eq!(hand.told(), []);
+    hand.go(&[(0, 0, 1_500), (1, 0, 1_500)], 400);
+    let (wheel, pan) = hand.wheel();
+    assert!((-5..=-4).contains(&wheel) && pan == 0, "{wheel} {pan}");
+}
+
+#[test]
 fn a_finger_that_rests_is_not_in_the_way() {
     // The thumb lies at the lower edge, and the pointer goes with the other finger, as exactly
     // as it does alone, also so slowly that this one seems to rest.
@@ -554,9 +591,9 @@ fn press_at(x: u32, y: u32) -> Vec<Action> {
     let mut hand = Hand::new();
     hand.down(1, x, y);
     hand.stay(100);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.stay(80);
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.look();
     hand.up(&[1]);
     hand.pass(300);
@@ -574,9 +611,9 @@ fn the_pad_pressed_is_the_left_button_and_its_corner_the_right_one() {
     }
     // Nobody knows by what: the pad saw nothing.
     let mut hand = Hand::new();
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.look();
     assert_eq!(hand.told(), CLICK);
 }
@@ -587,12 +624,12 @@ fn the_pad_pressed_with_two_fingers() {
         let mut hand = Hand::new();
         hand.put(1, first.0, first.1);
         hand.down(2, second.0, second.1);
-        hand.buttons = LEFT;
+        hand.pressed = true;
         hand.stay(300);
         // Which button it is does not change on the way.
         hand.up(&[2]);
         hand.stay(80);
-        hand.buttons = 0;
+        hand.pressed = false;
         hand.look();
         hand.up(&[1]);
         hand.pass(300);
@@ -614,13 +651,13 @@ fn a_finger_that_presses_does_not_move_the_pointer() {
     let mut hand = Hand::new();
     hand.down(1, 5_000, 3_000);
     hand.stay(200);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.go(&[(1, 50, 80)], 56);
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.go(&[(1, -50, -60)], 56);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.go(&[(1, 50, 60)], 56);
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.stay(56);
     assert_eq!(hand.told(), [CLICK, CLICK].concat());
     // From there on every way counts again, once it is one.
@@ -634,13 +671,13 @@ fn a_thing_is_dragged_with_the_pad_pressed() {
     let mut hand = Hand::new();
     hand.down(1, 3_000, 3_000);
     hand.stay(200);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
     assert_eq!(hand.told(), [CLICK[0]]);
     hand.go(&[(1, 2_000, 0)], 1_000);
     assert_eq!(hand.way(), (2_000 * 20 / 256, 0));
     // The last way belongs to it, also in the frame in which it is let go.
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.go(&[(1, 0, 100)], 8);
     let told = hand.told();
     assert!(matches!(told[..], [Action::Move { dy: 1.., .. }, Action::Release(LEFT)]), "{told:?}");
@@ -650,7 +687,7 @@ fn a_thing_is_dragged_with_the_pad_pressed() {
     // all than this one goes from one look to the next.
     hand.down(1, 3_000, 6_000);
     hand.stay(400);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
     hand.down(2, 4_000, 2_000);
     hand.told();
@@ -658,7 +695,7 @@ fn a_thing_is_dragged_with_the_pad_pressed() {
     let (others, (x, y)) = hand.sorted();
     assert!(others.is_empty() && (150..=157).contains(&x) && y == 0, "{others:?} {x} {y}");
     // Both let go at once.
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.up(&[1, 2]);
     hand.pass(300);
     assert_eq!(hand.told(), [CLICK[1]]);
@@ -669,10 +706,10 @@ fn a_press_ends_what_a_touch_has_begun() {
     let mut hand = Hand::new();
     hand.tap(1);
     hand.down(1, 5_000, 3_000);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
     assert_eq!(hand.told(), [CLICK[0], CLICK[1], CLICK[0]]);
-    hand.buttons = 0;
+    hand.pressed = false;
     // A short press is no touch as well.
     hand.up(&[1]);
     hand.pass(300);
@@ -700,6 +737,51 @@ fn buttons_beside_the_pad_are_what_they_are() {
     hand.buttons = LEFT;
     hand.go(&[(1, -64, 0)], 40);
     assert_eq!(hand.sorted(), (vec![CLICK[0]], (-5, 0)));
+    // It has said that it cannot be pressed, and is: that is a button, wherever the finger is.
+    hand.buttons = 0;
+    hand.look();
+    hand.pressed = true;
+    hand.look();
+    hand.pressed = false;
+    hand.look();
+    assert_eq!(hand.told(), [CLICK[1], CLICK[0], CLICK[1]]);
+}
+
+#[test]
+fn a_pad_that_gives_way_and_has_buttons_beside_it() {
+    let mut hand = Hand::new();
+    // One of them is what it is, also with two fingers on the pad or one in the corner.
+    hand.down(1, 9_000, 6_000);
+    hand.stay(200);
+    hand.buttons = LEFT;
+    hand.look();
+    assert_eq!(hand.told(), [CLICK[0]]);
+    // The pad does not give way for it, so the finger goes on at once.
+    hand.go(&[(1, -64, 0)], 40);
+    assert_eq!(hand.way(), (-5, 0));
+    // The pad is pressed as well, in its corner; and one after the other is let go.
+    hand.pressed = true;
+    hand.look();
+    assert_eq!(hand.told(), [RIGHT_CLICK[0]]);
+    hand.buttons = 0;
+    hand.look();
+    assert_eq!(hand.told(), [CLICK[1]]);
+    hand.pressed = false;
+    hand.look();
+    assert_eq!(hand.told(), [RIGHT_CLICK[1]]);
+    // Both are the same button: it goes down once, and up when both are.
+    hand.go(&[(1, -5_000, 0)], 200);
+    hand.told();
+    hand.pressed = true;
+    hand.look();
+    hand.buttons = LEFT;
+    hand.look();
+    hand.pressed = false;
+    hand.look();
+    assert_eq!(hand.told(), [CLICK[0]]);
+    hand.buttons = 0;
+    hand.look();
+    assert_eq!(hand.told(), [CLICK[1]]);
 }
 
 // --- What is no finger ------------------------------------------------------------------
@@ -765,9 +847,9 @@ fn what_touches_while_somebody_types() {
     assert!((77..=79).contains(&x));
     // The pad pressed is meant.
     hand.key = Some(hand.now);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
-    hand.buttons = 0;
+    hand.pressed = false;
     hand.look();
     hand.up(&[1]);
     assert_eq!(hand.told(), CLICK);
@@ -868,7 +950,7 @@ fn a_frame_that_lacks_a_part() {
     let lacking = |hand: &mut Hand| {
         hand.pass(LOOK_MS);
         let mut frame = hand.seen();
-        (frame.contacts[1], frame.is_whole, frame.buttons) = (None, false, 0);
+        (frame.contacts[1], frame.is_whole, frame.is_pressed) = (None, false, false);
         hand.frame(&frame);
     };
     hand.go(&[(1, 0, -900), (2, 0, -900)], 100);
@@ -877,7 +959,7 @@ fn a_frame_that_lacks_a_part() {
     lacking(&mut hand);
     assert_eq!(hand.wheel(), (6, 0));
     // And a button is let go when it is said twice.
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
     lacking(&mut hand);
     hand.look();
@@ -1028,16 +1110,79 @@ fn a_pad_that_is_pulled_out_lets_go() {
     assert_eq!(hand.sorted().0, CLICK);
     hand.fingers.clear();
     hand.down(1, 9_000, 6_000);
-    hand.buttons = LEFT;
+    hand.pressed = true;
     hand.look();
     hand.release_all();
     assert_eq!(hand.told(), RIGHT_CLICK);
-    (hand.fingers, hand.buttons) = (Vec::new(), 0);
+    (hand.fingers, hand.pressed) = (Vec::new(), false);
     hand.release_all();
     // It is as new afterwards.
     hand.tap(1);
     hand.pass(300);
     assert_eq!(hand.told(), CLICK);
+}
+
+/// Hands that make sense, in every order: fingers come, go a little, rest, press and are lifted.
+/// Whatever they do, what comes of one look at the pad is no more than what they have done
+/// just now: a way that counted for nothing when it was gone is not made up for later.
+#[test]
+fn nothing_is_made_up_for_later() {
+    let mut dice = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut roll = move |end: u64| {
+        dice ^= dice >> 12;
+        dice ^= dice << 25;
+        dice ^= dice >> 27;
+        (dice.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 16) % end
+    };
+    let fastest = CURVES[4].1;
+    for _ in 0..3_000 {
+        let kind = if roll(4) == 0 { PadKind::Buttons } else { PadKind::Whole };
+        let mut hand = Hand::on(kind, Preferences { tap: roll(4) != 0, ..USUAL });
+        let mut next = 0;
+        // All of them go the same way, or each its own.
+        let mut ways = [(0i32, 0i32); MOST_FINGERS];
+        for _ in 0..300 {
+            if roll(12) == 0 && hand.fingers.len() < MOST_FINGERS {
+                hand.put(next, 1_000 + roll(8_500) as u32, 1_000 + roll(4_500) as u32);
+                next += 1;
+            }
+            if roll(20) == 0 {
+                let mut any = || (roll(161) as i32 - 80, roll(161) as i32 - 80);
+                let same = any();
+                ways = [same, any(), any(), any(), any()];
+                if any().0 > 0 {
+                    ways = [same; MOST_FINGERS];
+                }
+            }
+            for (finger, (dx, dy)) in hand.fingers.iter_mut().zip(ways) {
+                finger.x = finger.x.saturating_add_signed(dx).min(SIZE.0);
+                finger.y = finger.y.saturating_add_signed(dy).min(SIZE.1);
+                finger.tip = roll(40) != 0;
+            }
+            match roll(80) {
+                0 | 1 => hand.pressed = !hand.pressed,
+                2 => hand.buttons ^= LEFT,
+                3 => hand.buttons ^= RIGHT,
+                _ => {}
+            }
+            if roll(60) == 0 {
+                hand.key = Some(hand.now);
+            }
+            hand.look();
+            for action in hand.told() {
+                match action {
+                    // The way that a touch may go before it is one that moves something is added when
+                    // it is.
+                    Action::Move { dx, dy } => {
+                        let most = (TAP_WAY as i32 + 2 * 114) * fastest / 256 + 1;
+                        assert!(i32::from(dx).abs() <= most && i32::from(dy).abs() <= most, "{dx} {dy}");
+                    }
+                    Action::Wheel(steps) | Action::Pan(steps) => assert_eq!(steps.abs(), 1),
+                    Action::Press(_) | Action::Release(_) => {}
+                }
+            }
+        }
+    }
 }
 
 /// Frames without sense, or a little beside one that has some.
@@ -1072,7 +1217,7 @@ fn whatever_is_reported_a_button_is_let_go() {
                 }
             }
             if roll(5) == 0 {
-                hand.buttons = roll(256) as u8 & if roll(2) == 0 { 1 } else { 0xFF };
+                (hand.pressed, hand.buttons) = (roll(2) == 0, roll(256) as u8 & if roll(2) == 0 { 0 } else { 0xFF });
             }
             match roll(12) {
                 0 => hand.scan = Some(roll(1 << 16) as u16),
@@ -1096,7 +1241,7 @@ fn whatever_is_reported_a_button_is_let_go() {
         }
         // Everything is lifted, and nothing stays down.
         hand.fingers.clear();
-        hand.buttons = 0;
+        (hand.pressed, hand.buttons) = (false, 0);
         if round % 2 == 0 {
             hand.look();
             hand.pass(TAPPED_MS + 60);
