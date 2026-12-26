@@ -60,11 +60,14 @@ use crate::touchpad::Pad;
 
 use super::class::{Claim, ClassDriver, DeviceInfo, Function, Stage, StartError};
 use super::topology;
+use super::xhci::limited::{self, Limit};
 use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 
 /// How often in a row the reports of a device may fail before the driver
 /// gives the device up.
 const MAX_FAILURES: u8 = 3;
+/// How long a keyboard may take to be told its lights over an endpoint of its own.
+const LIGHTS_MS: u64 = 500;
 
 /// The driver for all of them.
 pub struct Driver;
@@ -84,14 +87,17 @@ impl ClassDriver for Driver {
         // others are is known when the device is started.
         let packet = endpoint.packet_size() as usize;
         let endpoint = EndpointSpec::new(device.speed, number, &endpoint)?.with_reports(packet);
+        let lights = interface.find_endpoint(TransferType::Interrupt, false);
+        let lights = lights.and_then(|endpoint| EndpointSpec::new(device.speed, number, &endpoint));
         Some(Claim {
             interfaces: vec![number],
-            endpoints: vec![endpoint],
+            endpoints: [Some(endpoint), lights].into_iter().flatten().collect(),
             function: Box::new(Interface {
                 kind,
                 number,
                 endpoint: endpoint.index(),
                 packet: packet.max(1),
+                light_pipe: lights.map(|endpoint| endpoint.index()),
                 parts: Vec::new(),
                 lights: None,
             }),
@@ -154,6 +160,8 @@ struct Interface {
     /// of its packets.
     endpoint: u8,
     packet: usize,
+    /// The endpoint for what it is told, if it has one: a keyboard its lights.
+    light_pipe: Option<u8>,
     /// What it is used as, once it was started.
     parts: Vec<Part>,
     /// For a keyboard that describes its reports: where the lights are in what
@@ -745,8 +753,9 @@ impl Interface {
         }
     }
 
-    /// Sends a keyboard the state of its lights.
-    fn show_lights(&self, id: DeviceId, lights: u8) -> Result<usize, UsbError> {
+    /// Sends a keyboard the state of its lights: over the endpoint that it has for such reports, or with a
+    /// request if it has none, or if it does not take them there.
+    fn show_lights(&mut self, id: DeviceId, lights: u8) -> Result<usize, UsbError> {
         let report = match &self.lights {
             Some(map) => map.light_report(lights),
             None => Some(LightReport { number: 0, bytes: vec![lights] }),
@@ -754,6 +763,12 @@ impl Interface {
         let Some(LightReport { number, bytes }) = report else {
             return Ok(0);
         };
+        if let Some(pipe) = self.light_pipe {
+            if let Ok(sent) = limited::send(id, pipe, &bytes, &Limit::of_ms(LIGHTS_MS)) {
+                return Ok(sent);
+            }
+            self.light_pipe = None;
+        }
         // A report is shorter than a control transfer can be.
         xhci::control(id, layout::set_leds(self.number, number, bytes.len() as u16), &bytes, &mut [])
     }

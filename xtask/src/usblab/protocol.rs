@@ -12,8 +12,8 @@
 //! in all that follow, since both ends say that they can do that.
 //!
 //! This is the end with the device: it reads a [`Request`] and writes a
-//! [`Reply`]. There are no packets here for what an interrupt endpoint takes. No device of the
-//! lab has such an endpoint yet, and QEMU does not ask for what it was not told of.
+//! [`Reply`]. What an interrupt endpoint takes has none: to the machine it was taken when QEMU
+//! has sent it here.
 
 use crate::Result;
 
@@ -98,6 +98,11 @@ pub enum Request {
     Bulk {
         endpoint: u8,
         length: usize,
+        data: Vec<u8>,
+    },
+    /// Bytes for the device over an interrupt endpoint.
+    Interrupt {
+        endpoint: u8,
         data: Vec<u8>,
     },
     /// Packets go over this isochronous endpoint from now on. In which portions QEMU wants to
@@ -228,6 +233,7 @@ fn read(kind: u32, body: &[u8]) -> Result<Request> {
         (kind::BULK, &[endpoint, _, l0, l1, _, _, _, _, l2, l3, ref data @ ..]) => {
             Request::Bulk { endpoint, length: u32::from_le_bytes([l0, l1, l2, l3]) as usize, data: data.to_vec() }
         }
+        (kind::INTERRUPT, &[endpoint, _, _, _, ref data @ ..]) => Request::Interrupt { endpoint, data: data.to_vec() },
         (kind, body) => return Err(format!("QEMU sent a packet of kind {kind} with {} bytes, which means nothing here", body.len()).into()),
     })
 }

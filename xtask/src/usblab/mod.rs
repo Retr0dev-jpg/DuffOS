@@ -96,6 +96,9 @@ trait Device: Send {
         Answer::Stall
     }
 
+    /// Takes a report over an interrupt endpoint. What is worth a line in the lab's log goes to `said`.
+    fn be_told(&mut self, _endpoint: u8, _report: &[u8], _said: &mut Vec<String>) {}
+
     /// Takes a packet of a stream, over an isochronous endpoint.
     fn hear(&mut self, _endpoint: u8, _packet: &[u8]) {}
 
@@ -474,6 +477,11 @@ impl Port {
                 } else {
                     Reply::Control(setup, &answer).write(number, &mut self.out);
                 }
+            }
+            Request::Interrupt { endpoint, data } => {
+                let mut said = Vec::new();
+                self.device.be_told(endpoint, &data, &mut said);
+                said.iter().for_each(|line| self.say(line));
             }
             Request::Bulk { .. } => self.waiting.push(Waiting { number, what: request }),
             Request::Cancel => {

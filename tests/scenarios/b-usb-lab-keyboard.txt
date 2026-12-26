@@ -48,16 +48,17 @@ wait-serial "shell! echo nothing typed\nshell| nothing typed\nshell? /> " 20
 # It is pulled out while keys are held, Shift among them. The key that was going to
 # repeat must not go on, and nothing is held when the keyboard comes back. Caps Lock
 # is pressed with them, for its light says that the system has got the report; and
-# a keyboard that is plugged in begins without it.
+# a keyboard that is plugged in begins without it. The one that comes back has an endpoint for
+# what it is told, and hears of its lights there.
 usb-lab type "echo "
 usb-lab key shift-x-caps_lock down
 wait-usb "nkro-keyboard: lights: Num Lock, Caps Lock\n" 10
 usb-lab unplug
 wait-serial "[ INFO ] USB device on port 5 was removed: Lab Keyboard [1209:0001], input device" 20
 sleep 2000
-usb-lab plug
+usb-lab plug pipe
 wait-serial "[  OK  ] Started USB media key driver for the device on port 5 (report protocol)" 20
-wait-usb "nkro-keyboard: lights: Num Lock\n" 10
+wait-usb "nkro-keyboard: lights over the pipe: Num Lock\n" 10
 usb-lab type "y\n"
 wait-serial "shell! echo Xy\nshell| Xy\nshell? /> " 20
 

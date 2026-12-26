@@ -4,6 +4,9 @@
 //! for the volume and the music, in reports of their own, and it has lights for
 //! the lock keys.
 //!
+//! `usb-lab plug pipe` plugs one in that has an interrupt endpoint for what it is sent, as the
+//! standard allows. Such reports belong there then, and the request for them it does not know.
+//!
 //! Its reports are like those of the firmware QMK, which many such keyboards
 //! have.
 
@@ -11,7 +14,7 @@ use std::time::Instant;
 
 use crate::Result;
 
-use super::descriptors::{Answer, Descriptors, Setup};
+use super::descriptors::{Answer, Descriptors, INTERRUPT, REPORTS as REPORT_PIPE, Setup, configuration, endpoint, hid, interface};
 use super::{Device, Timetable};
 
 pub const NAME: &str = "nkro-keyboard";
@@ -24,6 +27,8 @@ const MEDIA: u8 = 2;
 const KEYS_WITH_A_BIT: usize = 160;
 /// The first of the eight modifiers, left Ctrl.
 pub const FIRST_MODIFIER: u8 = 0xE0;
+/// Where it is told its lights, if it has an endpoint for that.
+const LIGHT_PIPE: u8 = 0x02;
 
 /// How long a key is held that is pressed and let go, and how long after that
 /// nothing is done.
@@ -158,6 +163,7 @@ impl Key {
 
 pub struct Keyboard {
     descriptors: Descriptors,
+    has_pipe: bool,
     /// The keys that are down when everything in `reports` was sent.
     down: Vec<Key>,
     /// The reports to send, and pauses.
@@ -168,6 +174,7 @@ impl Keyboard {
     pub fn new() -> Self {
         Self {
             descriptors: Descriptors::of_input_device(PRODUCT, "Lab Keyboard", REPORTS.to_vec()),
+            has_pipe: false,
             down: Vec::new(),
             reports: Timetable::new(),
         }
@@ -213,6 +220,15 @@ impl Keyboard {
     }
 }
 
+/// The names of the lights that are on in a report about them.
+fn lights_in(report: &[u8]) -> Option<String> {
+    let &[KEYS, lights] = report else {
+        return None;
+    };
+    let on: Vec<&str> = (0..).zip(LIGHTS).filter(|(bit, _)| lights & 1 << bit != 0).map(|(_, name)| name).collect();
+    Some(if on.is_empty() { "none".into() } else { on.join(", ") })
+}
+
 /// Reads the keys of a step, joined as `sendkey` of QEMU has them: `ctrl-c`.
 pub fn keys(names: &str) -> Result<Vec<Key>> {
     names.split('-').map(|name| Key::by_name(name).ok_or_else(|| format!("there is no key {name:?}").into())).collect()
@@ -224,9 +240,17 @@ impl Device for Keyboard {
     }
 
     fn plug(&mut self, words: &[String]) -> Result<()> {
-        if let Some(word) = words.first() {
-            return Err(format!("{NAME} is plugged in as it is, not {word:?}").into());
+        self.has_pipe = match words {
+            [] => false,
+            [word] if word == "pipe" => true,
+            _ => return Err(format!("{NAME} is plugged in as it is, or with a \"pipe\", not {:?}", words.join(" ")).into()),
+        };
+        let mut body = [interface(0, 0, 0, 1), hid(REPORTS.len() as u16), endpoint(REPORT_PIPE, INTERRUPT, 64, 4)].concat();
+        if self.has_pipe {
+            body[4] = 2;
+            body.extend(endpoint(LIGHT_PIPE, INTERRUPT, 8, 4));
         }
+        self.descriptors.configurations = vec![configuration(1, 1, &body)];
         self.down.clear();
         self.reports.clear();
         Ok(())
@@ -235,11 +259,10 @@ impl Device for Keyboard {
     fn reset(&mut self) {}
 
     fn control(&mut self, setup: Setup, data: &[u8], said: &mut Vec<String>) -> Answer {
-        match (setup.what(), setup.value, data) {
+        match (setup.what(), setup.value, lights_in(data)) {
             // SET_REPORT: the lights.
-            ((0x21, 0x09), 0x0201, &[KEYS, lights]) => {
-                let on: Vec<&str> = (0..).zip(LIGHTS).filter(|(bit, _)| lights & 1 << bit != 0).map(|(_, name)| name).collect();
-                said.push(format!("lights: {}", if on.is_empty() { "none".into() } else { on.join(", ") }));
+            ((0x21, 0x09), 0x0201, Some(lights)) if !self.has_pipe => {
+                said.push(format!("lights: {lights}"));
                 Answer::DONE
             }
             // SET_IDLE: it only reports what has changed anyway.
@@ -247,6 +270,13 @@ impl Device for Keyboard {
             // Among them SET_PROTOCOL, since it has only one.
             _ => Answer::Stall,
         }
+    }
+
+    fn be_told(&mut self, endpoint: u8, report: &[u8], said: &mut Vec<String>) {
+        said.push(match lights_in(report) {
+            Some(lights) if endpoint == LIGHT_PIPE => format!("lights over the pipe: {lights}"),
+            _ => format!("was told something over endpoint {endpoint:02x} that makes no sense: {report:02x?}"),
+        });
     }
 
     fn order(&mut self, words: &[String]) -> Result<()> {
@@ -368,6 +398,31 @@ mod tests {
         // Lights without the number of the report, and the boot protocol.
         assert_eq!(keyboard.control(setup(9, 0x0200), &[2], &mut said), Answer::Stall);
         assert_eq!(keyboard.control(setup(0x0B, 0), &[], &mut said), Answer::Stall);
+    }
+
+    #[test]
+    fn one_with_a_pipe_is_told_its_lights_there() {
+        use super::super::descriptors::Tables;
+
+        let mut keyboard = Keyboard::new();
+        let endpoints = |keyboard: &Keyboard| {
+            let tables = Tables::of(&keyboard.descriptors.configurations[0], &[]);
+            tables.endpoints.iter().filter(|endpoint| endpoint.kind == INTERRUPT).count()
+        };
+        keyboard.plug(&words("pipe")).unwrap();
+        assert_eq!((endpoints(&keyboard), keyboard.descriptors.configurations[0][13]), (2, 2));
+        let mut said = Vec::new();
+        keyboard.be_told(LIGHT_PIPE, &[1, 0b11], &mut said);
+        assert_eq!(said, ["lights over the pipe: Num Lock, Caps Lock"]);
+        let setup = Setup { request_type: 0x21, request: 9, value: 0x0201, index: 0, length: 2 };
+        assert_eq!(keyboard.control(setup, &[1, 1], &mut said), Answer::Stall);
+        // Without the number of the report, and where nobody listens.
+        keyboard.be_told(LIGHT_PIPE, &[0b11], &mut said);
+        keyboard.be_told(0x03, &[1, 0b11], &mut said);
+        assert!(said[1..].iter().all(|line| line.contains("makes no sense")));
+        // It is plugged in once more, without it.
+        keyboard.plug(&[]).unwrap();
+        assert_eq!(endpoints(&keyboard), 1);
     }
 
     #[test]
