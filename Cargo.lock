@@ -1913,6 +1913,7 @@ dependencies = [
  "duffos-bluetooth",
  "duffos-boot",
  "duffos-catalogue",
+ "duffos-crypt",
  "duffos-desk",
  "duffos-duff-reader",
  "duffos-exe",

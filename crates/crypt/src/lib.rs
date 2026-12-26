@@ -29,7 +29,7 @@ extern crate alloc;
 mod device;
 mod xts;
 
-pub use device::{Encrypted, UNITS_AT_ONCE};
+pub use device::{Encrypted, UNITS_AT_ONCE, UNITS_WITHOUT_HEAP};
 pub use xts::Xts;
 
 /// Bytes that are encrypted as one piece, a *unit*: every block of 16 bytes in

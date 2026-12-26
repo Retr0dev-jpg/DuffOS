@@ -331,6 +331,11 @@ impl KeyArea {
         self.differs
     }
 
+    /// The number of the volume, which no other one has.
+    pub fn volume(&self) -> [u8; 16] {
+        self.get(VOLUME.start)
+    }
+
     /// Where the data of the disk are, in bytes from the start of the
     /// partition.
     pub fn data(&self) -> Range<u64> {

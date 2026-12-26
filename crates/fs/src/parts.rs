@@ -118,6 +118,7 @@ fn look<D: BlockDevice>(device: &mut D, part: &mut Part) -> Result<(), BlockErro
     let label = match part.content {
         Content::Fat32 => Fat32::mount(&mut inside, || Timestamp::EPOCH).ok().map(|volume| volume.label().into()),
         Content::Duff => duff::label_of(&mut inside),
+        Content::Encrypted => probe::label_of_encrypted(&mut inside),
         _ => None,
     };
     part.label = label.unwrap_or_default();
@@ -233,6 +234,24 @@ mod tests {
             (3, behind, Content::Empty, "".into(), true),
             (4, behind + 2048, Content::Empty, "".into(), true),
             (5, behind + 4096, Content::Ntfs, "".into(), false),
+        ]);
+    }
+
+    #[test]
+    fn an_encrypted_volume_has_its_name_in_front_of_it() {
+        let mut disk = MemoryDisk::new(SECTORS);
+        put_table(&mut disk, &[(Guid::DUFFOS_DATA, 2048, 4096), (Guid::DUFFOS_DATA, 8192, 4096)]);
+        let copies = [2048 * 512, (2048 + 1024) * 512, (8192 + 1024) * 512];
+        for (at, label) in copies.into_iter().zip([&b"Anna's disk"[..], b"another one", &[b'x'; 64]]) {
+            disk.as_mut_slice()[at..at + 9].copy_from_slice(b"DUFFLOCK\x01");
+            disk.as_mut_slice()[at + 64..at + 64 + label.len()].copy_from_slice(label);
+        }
+        // Of the second only the copy is there, and what follows is no part of a name.
+        disk.as_mut_slice()[copies[2] + 128] = b'y';
+        let long = "x".repeat(64);
+        assert_eq!(seen(&mut disk), [
+            (1, 2048, Content::Encrypted, "Anna's disk".into(), false),
+            (2, 8192, Content::Encrypted, long, false),
         ]);
     }
 

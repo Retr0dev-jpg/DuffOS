@@ -5,9 +5,11 @@
 //! Nothing is judged: a volume that is named here may still be damaged, and
 //! whoever opens it finds out.
 
+use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 use core::fmt;
+use core::ops::Range;
 
 use duffos_lang::{Plain, Said, said};
 
@@ -100,6 +102,8 @@ const DUFF_BLOCK_SECTORS: u64 = 8;
 /// The mark of an encrypted volume, and where its second copy is.
 const ENCRYPTED_MARK: &[u8] = b"DUFFLOCK";
 const ENCRYPTED_COPY: u64 = 512 * 1024 / SECTOR_SIZE as u64;
+/// Where the name of the volume is in it.
+const ENCRYPTED_LABEL: Range<usize> = 64..128;
 /// What a stick that BitLocker has encrypted carries inside a boot sector
 /// that is otherwise one of FAT32: the volume with the program that asks for
 /// the password on older systems. Written to as FAT32 it would be destroyed.
@@ -177,6 +181,18 @@ impl Head {
         self.bytes.truncate(end.saturating_sub(self.at).min(PIECE_SECTORS) as usize * SECTOR_SIZE);
         if self.bytes.is_empty() { Ok(()) } else { device.read(self.at, &mut self.bytes) }
     }
+}
+
+/// What an encrypted volume is called: that stands in front of what is encrypted, where the
+/// password is asked for. `None` if it has no name, or none that can be read.
+pub(crate) fn label_of_encrypted<D: BlockDevice>(device: &mut D) -> Option<String> {
+    [0, ENCRYPTED_COPY].into_iter().find_map(|place| {
+        let mut sector = [0u8; SECTOR_SIZE];
+        device.read(place, &mut sector).ok()?;
+        let label = sector.starts_with(ENCRYPTED_MARK).then(|| &sector[ENCRYPTED_LABEL])?;
+        let end = label.iter().position(|&byte| byte == 0).unwrap_or(label.len());
+        Some(String::from_utf8_lossy(&label[..end]).into_owned())
+    })
 }
 
 /// Whether the first sector alone says that a volume begins there. If it does not, what

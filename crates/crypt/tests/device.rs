@@ -6,8 +6,8 @@ use std::cell::RefCell;
 use std::ops::Range;
 use std::rc::Rc;
 
-use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE};
-use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, SECTOR_SIZE, Whole};
+use duffos_crypt::{Encrypted, UNIT, UNITS_AT_ONCE, UNITS_WITHOUT_HEAP};
+use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, Format, format};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{FileSystem, Timestamp, WriteMode};
@@ -379,20 +379,51 @@ fn units_that_are_not_there_are_neither_read_nor_written() {
 }
 
 #[test]
-fn what_is_written_past_it_with_its_cipher_can_be_read_through_it() {
-    // The report of a panic does so. The kernel hands the disk from one task
-    // to another, too.
+fn the_form_without_a_heap_is_the_same_disk() {
+    // The report of a panic is written with it. The kernel hands the disk from one task
+    // to another, too, and the cipher to whoever keeps it for the report.
     fn can_be_sent<T: Send>(_: &T) {}
-    let disk = Recorder::new(vec![0; 80 * SECTOR_SIZE]);
-    let encrypted = Encrypted::open(MemoryDisk::new(80), &key(), 4096..40960).unwrap();
-    can_be_sent(&encrypted);
-    let report = [[b'!'; UNIT]; 2];
-    let mut units = report;
-    encrypted.units().encrypt(3, &mut units);
-    disk.clone().write(8 + 3 * 8, units.as_flattened()).unwrap();
-    let mut read = vec![0; 2 * UNIT];
-    Encrypted::open(disk, &key(), 4096..40960).unwrap().read(3 * 8, &mut read).unwrap();
-    assert!(read == report.as_flattened());
+    fn can_be_shared<T: Sync>(_: &T) {}
+    const FIRST: usize = 3;
+    const SECTORS: usize = 64;
+    let mut dice = Rng(31);
+    let mut disk = MemoryDisk::from_vec(dice.bytes((FIRST + SECTORS + 5) * SECTOR_SIZE));
+    let old = disk.clone();
+    let mut plain = {
+        let mut inside = Partition::new(&mut disk, FIRST as u64, SECTORS as u64).unwrap();
+        contents(&mut Encrypted::open(&mut inside, &key(), 0..(SECTORS * SECTOR_SIZE) as u64).unwrap())
+    };
+    // Whatever begins where: a file on FAT32 may begin in the middle of a unit.
+    let mut buffer = [[0xEE; UNIT]; UNITS_WITHOUT_HEAP];
+    for (first, count) in (0..=SECTORS).flat_map(|first| [1, 8, 9, 23].map(|count| (first, count))) {
+        if first + count > SECTORS {
+            continue;
+        }
+        let (place, new) = (bytes_of(first, count), dice.bytes(count * SECTOR_SIZE));
+        let inside = Partition::new(&mut disk, FIRST as u64, SECTORS as u64).unwrap();
+        let mut whole = Encrypted::open(inside, &key(), 0..(SECTORS * SECTOR_SIZE) as u64).unwrap();
+        can_be_sent(&whole);
+        let mut read = vec![0; new.len()];
+        whole.read(first as u64, &mut read).unwrap();
+        assert!(read == plain[place.clone()], "{count} from {first}");
+        let (cipher, at) = (whole.cipher(), whole.place());
+        can_be_shared(&cipher);
+        assert_eq!(at, (0, SECTORS as u64));
+        drop(whole);
+
+        let mut small = Encrypted::without_heap(&mut disk, &cipher, (FIRST as u64, SECTORS as u64), &mut buffer).unwrap();
+        small.write(first as u64, &new).unwrap();
+        plain[place].copy_from_slice(&new);
+        assert!(contents(&mut small) == plain, "{count} at {first}");
+        assert_eq!(small.write(SECTORS as u64, &new[..SECTOR_SIZE]), Err(BlockError::OutOfRange));
+    }
+    let ends = [bytes_of(0, FIRST), bytes_of(FIRST + SECTORS, 5)];
+    assert!(ends.into_iter().all(|end| disk.as_slice()[end.clone()] == old.as_slice()[end]));
+    let cipher = Encrypted::open(MemoryDisk::new(8), &key(), 0..4096).unwrap().cipher();
+    for place in [(0, 9), (9, 1), (u64::MAX, 1)] {
+        let refused = Encrypted::without_heap(MemoryDisk::new(8), &cipher, place, &mut buffer).map(|_| ());
+        assert_eq!(refused, Err(BlockError::OutOfRange));
+    }
 }
 
 // --- A whole volume -------------------------------------------------------
