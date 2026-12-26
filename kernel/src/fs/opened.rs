@@ -71,11 +71,16 @@ pub fn may_go(volume: &mut AnyVolume, on: u32, path: &str) -> Result<(), FsError
 }
 
 /// The name of the program that has the thing at `path`, or something in it, open, for the
-/// program with the number `asker`, which was in its way.
+/// program with the number `asker`, which was in its way. Nobody is as long as the volume is
+/// being checked: then that is why it is in use.
 pub fn who_has(path: &str, asker: u32) -> Option<String> {
     let at = volumes::find(path);
-    let inside = if let At::Volume(_, inside) = &at { inside } else { path };
-    OPEN.lock().who_is_in_the_way(at.number(), inside, asker).map(String::from)
+    let (on, inside) = match &at {
+        At::Volume(volume, _) if volume.is_busy() => return None,
+        At::Volume(volume, inside) => (volume.id(), inside.as_str()),
+        _ => (0, path),
+    };
+    OPEN.lock().who_is_in_the_way(on, inside, asker).map(String::from)
 }
 
 /// The name of a program that has a file open on the volume with this number.
@@ -147,8 +152,11 @@ impl Opened {
     }
 
     /// The name of the program that has it open as well, for the one with the number `asker`,
-    /// which was in its way.
+    /// which was in its way. As with [`who_has`], a check is nobody's fault.
     pub fn who_has(&self, asker: u32) -> Option<String> {
+        if matches!(self.at(), At::Volume(volume, _) if volume.is_busy()) {
+            return None;
+        }
         OPEN.lock().who_is_in_the_way(self.volume, &self.path, asker).map(String::from)
     }
 

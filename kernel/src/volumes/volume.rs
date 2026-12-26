@@ -147,7 +147,7 @@ impl Volume {
     }
 
     /// Whether it is being checked.
-    pub(super) fn is_busy(&self) -> bool {
+    pub fn is_busy(&self) -> bool {
         self.is_busy.load(Ordering::Acquire)
     }
 

@@ -276,7 +276,9 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
         _ => return Err(Error::BadArgument),
     };
     done.map_err(|error| {
-        let program = u32::try_from(id).ok().and_then(files::open_on);
+        // A check does not mind what is open, and is only kept waiting by another one.
+        let minds = matches!(what, abi::CONTROL_EJECT | abi::CONTROL_CLOSE | abi::CONTROL_REPAIR);
+        let program = u32::try_from(id).ok().filter(|id| minds && !volumes::is_busy(*id)).and_then(files::open_on);
         rights::refused_by(process, error, program)
     })?;
     Ok(0)

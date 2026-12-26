@@ -314,6 +314,11 @@ fn is_any_busy() -> bool {
     TABLE.lock().volumes.iter().any(|volume| volume.is_busy())
 }
 
+/// Whether the volume with this number is being checked.
+pub fn is_busy(id: u32) -> bool {
+    by_id(id).is_ok_and(|volume| volume.is_busy())
+}
+
 /// Finds out what is on the disks that nobody has looked at yet.
 fn look() {
     let _turn = LOOKING.lock();
