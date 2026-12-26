@@ -1,0 +1,34 @@
+# The power goes in the middle of a backup, the second one of the computer. The next scenario
+# goes on with the disks as they are then.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key alt-f4
+wait-serial "backup| closed" 10
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell| Backed up" 10
+wait-serial "shell? /> " 10
+# Something that takes a while: all programs of the system.
+line "cp -r /System/Apps /Home/Documents/Many; sync"
+wait-serial "shell? /> " 120
+line "/System/Apps/backup.app --now"
+wait-serial "[ INFO ] Backing up {n} files, {n} KB" 60
+sleep 4000
+quit
+reject-serial "Backed up {n} files in {n} ms: 1"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

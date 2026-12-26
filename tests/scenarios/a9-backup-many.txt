@@ -1,0 +1,57 @@
+# Four thousand small files on a computer with 512 MiB of memory: the backup takes little of
+# it, the second one takes a moment, and all of them come back.
+option features test-mirror,start-windows
+option memory 512
+option file-system duff
+option target-disk 400 fat32:STICK
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "mkdir /Home/Many; n=1; while [ $n -le 40 ]; do mkdir /Home/Many/$n; i=1; while [ $i -le 100 ]; do echo $n $i > /Home/Many/$n/$i.txt; i=$((i + 1)); done; n=$((n + 1)); done; sync; echo made"
+wait-serial "shell| made" 600
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key ret
+wait-serial "[ INFO ] Backing up 40{n} files, {n} KB" 120
+key ctrl-shift-esc
+wait-serial "Started task manager (window" 30
+sleep 5000
+shot a9-backup-many-01-memory
+wait-serial "[  OK  ] Backed up 40{n} files in " 900
+sleep 1500
+shot a9-backup-many-02-afterwards
+key alt-f4
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+key alt-f4
+wait-serial "backup| closed" 10
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up 40{n} files in " 300
+wait-serial "shell? /> " 10
+# The disk of the system has no room for all of them twice.
+line "mkdir /Volumes/STICK/Back; /System/Apps/backup.app --restore last /Home/Many /Volumes/STICK/Back"
+wait-serial "[  OK  ] Restored 4000 files and 41 folders: 0 were there already, 0 were left as they are, 0 are damaged in the backup, 0 could not be written" 900
+wait-serial "shell? /> " 10
+line "cat /Volumes/STICK/Back/Many/40/100.txt; /System/Apps/backup.app --restore last /Home/Many /Volumes/STICK/Back"
+wait-serial "shell| 40 100" 10
+wait-serial "[  OK  ] Restored 0 files and 0 folders: 4000 were there already, 0 were left as they are, 0 are damaged in the backup, 0 could not be written" 600
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --check"
+wait-serial "[  OK  ] Checked 2 backups, {n} pieces: 0 pieces are damaged, and 0 files with them" 600
+wait-serial "shell? /> " 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Many" "/Home/Many"

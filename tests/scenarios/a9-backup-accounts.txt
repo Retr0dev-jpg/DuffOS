@@ -1,0 +1,145 @@
+# With accounts each user has backups of his own files, and nobody gets at those of another
+# through DuffOS. The files of all users are backed up by an administrator, whom the system
+# asks for. Neither the file with the passwords nor anything of it is in any of them.
+option features test-mirror
+option target-disk 200 duff:VAULT usb
+option users Anna:Quark-7-Zebra Bruno::standard
+option clock 2026-12-21 09:00:00
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 60
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Backup" 10
+wait-serial "backup| main: Whose: My files / Disk: Not chosen yet / " 60
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/VAULT, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+reject-serial "guard| administrator: "
+key shift-tab
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-idle
+shot a9-backup-accounts-01-bruno
+
+# The files of all users are nothing that he may have without an administrator.
+key shift-tab
+key shift-tab
+key shift-tab
+key shift-tab
+key ret
+wait-serial "backup| menu: My files | The files of all users" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "guard| administrator: Backup (Back up and restore the files of all users), Anna, field empty" 30
+wait-idle
+shot a9-backup-accounts-02-asked
+sleep 1500
+key esc
+wait-aside "guard| closed" 10
+key alt-f4
+wait-serial "backup| closed" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+
+# She is an administrator, and his backups are his all the same.
+line "ls \"/Volumes/VAULT/DuffOS Backup/duffos/Users\""
+wait-serial "<DIR>  bruno" 10
+wait-serial "shell? /> " 10
+line "ls \"/Volumes/VAULT/DuffOS Backup/duffos/Users/bruno\""
+wait-serial "shell| ls: /Volumes/VAULT/DuffOS Backup/duffos/Users/bruno: not allowed (only an administrator may do this)" 10
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Whose: My files / Disk: Not chosen yet / " 60
+wait-idle
+key shift-tab
+key ret
+wait-serial "backup| menu: My files | The files of all users" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "guard| administrator: Backup (Back up and restore the files of all users), Anna, field empty" 30
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "backup| main: Whose: The files of all users / Disk: Not chosen yet / How often: Only when an administrator starts it here / Folders: All home folders and the common settings / " 30
+wait-idle
+key tab
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/VAULT, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key shift-tab
+key shift-tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+wait-idle
+shot a9-backup-accounts-03-everybody
+key ret
+wait-serial "backup| shows /: Users | Settings | Installed programs" 30
+key ret
+wait-serial "backup| shows /Users: anna | bruno" 10
+key esc
+wait-serial "backup| marked: 2026-12-21 09." 10
+key alt-f4
+wait-serial "backup| closed" 10
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos/Users/bruno" "/Home" "/Users/bruno"
+host-backup "/DuffOS Backup/duffos" "/Users/anna/Documents" "/Users/anna/Documents" "/Users/bruno/Documents" "/Users/bruno/Documents"
+host-backup-without "/DuffOS Backup/duffos/Users/bruno" "argon2id" "Quark"
+host-backup-without "/DuffOS Backup/duffos" "argon2id" "Quark"

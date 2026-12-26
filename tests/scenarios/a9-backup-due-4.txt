@@ -1,0 +1,19 @@
+# On the day after that nobody hears of it any more. The stick comes in the end, and the
+# backup is made.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK usb later
+option clock 2026-12-04 09:00:00
+option keep-image
+wait-serial "shell? /> " 180
+wait-serial "backup| nothing is due" 60
+usb-plug target
+wait-serial "as /Volumes/STICK (" 30
+wait-serial "[  OK  ] Backed up {n} files in " 60
+wait-serial "backup| notice: Backed up / In the backup: " 10
+line "shutdown"
+wait-exit 60
+reject-serial "is not here"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"

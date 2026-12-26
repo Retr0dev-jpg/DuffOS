@@ -1,0 +1,174 @@
+# Backup in Italian, in the dark, on the smallest screen, with the keyboard, on a computer with
+# accounts. The pictures are there to be looked at: every sentence is whole, but for names.
+option features test-mirror,small-screen
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+option users Anna:Quark-7-Zebra Bruno::standard
+option target-disk 200 fat32:FOTO usb
+option clock 2026-12-21 09:00:00
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (640x480, no window is open)" 60
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+# The pointer would be on the Menu, and the keys would go on from there.
+mouse-to 420 440
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "reg set user/appearance/theme = dark"
+wait-serial "shell? /> " 20
+key ctrl-esc
+wait-serial " | Dischi | Backup | Installa DuffOS | " 10
+wait-idle
+shot a9-backup-it-01-menu
+key up
+key up
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Backup" 10
+wait-serial "backup| main: Di chi: I miei file / Disco: Non ancora scelto / Frequenza: Ogni giorno / Cartelle: Tutta la mia cartella Home / Non è ancora stato fatto nessun backup / Scegli il disco su cui salvare i backup." 60
+wait-idle
+shot a9-backup-it-02-nothing
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+wait-idle
+shot a9-backup-it-03-disks
+key down
+key ret
+wait-serial "dialog| Salvare i backup sullo stesso disco?: " 10
+wait-idle
+shot a9-backup-it-04-same-disk
+key esc
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/FOTO, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+wait-idle
+shot a9-backup-it-05-chosen
+key tab
+key tab
+key ret
+wait-serial "backup| folders: /Home [Aggiungi... | Rimuovi | OK]" 10
+wait-idle
+shot a9-backup-it-06-folders
+key tab
+key ret
+wait-serial "picker| Choose a folder in /Home: " 10
+wait-idle
+shot a9-backup-it-07-choose
+key esc
+wait-serial "picker| chose nothing" 10
+key esc
+wait-serial "backup| main: " 10
+key tab
+key ret
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 1 [Controlla... | Ripristina... | Esegui backup]" 30
+wait-serial "backup| says: Nel backup: " 30
+wait-idle
+shot a9-backup-it-08-done
+key ret
+wait-serial "backup| shows /: Home | Impostazioni | Programmi installati" 30
+wait-idle
+shot a9-backup-it-09-inside
+key ret
+wait-serial "backup| shows /Home: AppData | Desktop | Documents | Pictures" 10
+key down
+key down
+key ret
+wait-serial "backup| shows /Home/Documents: Shopping list.txt | Welcome.txt" 10
+key ret
+wait-serial "dialog| Ripristinare Shopping list.txt?: " 10
+wait-idle
+shot a9-backup-it-10-where
+key esc
+key alt-tab
+wait-serial "desktop| focus " 10
+line "echo Latte > '/Home/Documents/Shopping list.txt'"
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus " 10
+key ret
+wait-serial "dialog| Ripristinare Shopping list.txt?: " 10
+key ret
+wait-serial "dialog| Shopping list.txt: " 20
+wait-idle
+shot a9-backup-it-11-there-already
+key right
+key ret
+wait-serial "backup| says: Ripristinati: 0 file. Lasciati come sono: 1 file." 20
+key tab
+key tab
+key ret
+wait-serial "dialog| Ripristinare tutto?: " 10
+wait-idle
+shot a9-backup-it-12-everything
+key esc
+key esc
+wait-serial "backup| marked: 2026-12-21 09." 10
+
+# The answers that take a sentence: a damaged backup, and a computer with the same name.
+key tab
+key ret
+wait-serial "dialog| Controllare i backup?: " 10
+wait-idle
+shot a9-backup-it-13-check
+key ret
+wait-serial "dialog| I backup sono in ordine: " 60
+wait-idle
+shot a9-backup-it-14-good
+key ret
+wait-serial "dialog| answer: OK" 10
+key delete
+wait-serial "dialog| Eliminare questo backup?: " 10
+wait-idle
+shot a9-backup-it-15-delete
+key esc
+key alt-f4
+wait-serial "backup| closed" 10
+line "reg rm user/backup/id; reg rm user/backup/target"
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Di chi: I miei file / Disco: Non ancora scelto / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "dialog| Sono i backup di questo computer?: " 30
+wait-idle
+shot a9-backup-it-16-whose
+key right
+key ret
+wait-serial "dialog| Un nome per questo computer: " 10
+wait-idle
+shot a9-backup-it-17-name
+key esc
+key alt-f4
+wait-serial "backup| closed" 10
+line "/System/Apps/backup.app --help"
+wait-serial "shell| BACKUP è un nome dell'elenco" 20
+wait-serial "shell? /> " 10
+wait-idle
+shot a9-backup-it-18-prompt
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

@@ -1,0 +1,108 @@
+# There are backups of a computer with the same name on the disk, and nobody but the person can
+# know whether it was this one. Another one gets a folder of its own; this one goes on with
+# what is there. While one Backup works, a second one does nothing, and says so.
+option features test-mirror,start-windows
+option target-disk 200 duff:VAULT
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/VAULT, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key alt-f4
+wait-serial "backup| closed" 10
+line "/System/Apps/backup.app --now"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell? /> " 10
+
+# DuffOS is installed anew, or on another computer with this name: nothing is known of it.
+line "for key in id last name target; do reg rm system/backup/$key; done"
+wait-serial "shell? /> " 20
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "dialog| Are these the backups of this computer?: On this disk there are backups of a computer that is called duffos already. " 30
+wait-idle
+shot a9-backup-two-01-question
+key right
+key ret
+wait-serial "dialog| A name for this computer: The backups of this computer get a folder of their own. What is it to be called?" 10
+wait-idle
+shot a9-backup-two-02-name
+key ret
+wait-serial "backup| ready: /Volumes/VAULT, called duffos 2" 30
+wait-serial "backup| backups: 0 " 10
+key alt-f4
+wait-serial "backup| closed" 10
+line "/System/Apps/backup.app --now; ls '/Volumes/VAULT/DuffOS Backup'"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "<DIR>  duffos" 10
+wait-serial "<DIR>  duffos 2" 10
+wait-serial "shell? /> " 10
+
+# The same once more, and this time it was this one.
+line "for key in id last name target; do reg rm system/backup/$key; done"
+wait-serial "shell? /> " 20
+line "cp -r /System/Apps /Home/Documents/Many; sync"
+wait-serial "shell? /> " 120
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "dialog| Are these the backups of this computer?: " 30
+key ret
+wait-serial "backup| ready: /Volumes/VAULT, called duffos" 30
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 10
+key shift-tab
+key ret
+wait-serial "[ INFO ] Backing up {n} files, {n} KB" 60
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "/System/Apps/backup.app --now"
+wait-serial "[ WARN ] Nothing was done with the backups: another program is at work with them" 30
+wait-serial "shell| backup: Another program is at work with the backups at the moment." 10
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "backup| backups: 2 [Check... | Restore... | Back up now]" 30
+wait-serial "desktop| notice from Backup: Backed up. In the backup: {n} files. New on the disk: " 10
+
+# At the prompt nobody is asked, and nothing is written over.
+line "echo Another one > /Home/Documents/Welcome.txt; /System/Apps/backup.app --restore last /Home/Documents/Welcome.txt; echo $?"
+wait-serial "shell| /Home/Documents/Welcome.txt is there already and was left as it is." 30
+wait-serial "shell| 1" 10
+line "cat /Home/Documents/Welcome.txt; /System/Apps/backup.app --restore last /Home/Documents/Welcome.txt /Home/Pictures; echo $?; ls /Home/Pictures"
+wait-serial "shell| Another one" 10
+wait-serial "shell| Restored: 1 file." 30
+wait-serial "shell| 0" 10
+wait-serial "Welcome.txt" 10
+wait-serial "shell? /> " 10
+line "/System/Apps/backup.app --restore last /Home/Nothing; /System/Apps/backup.app --restore yesterday /Home; /System/Apps/backup.app --everything"
+wait-serial "shell| backup: /Home/Nothing is not in this backup." 20
+wait-serial "shell| backup: There is no backup yesterday." 20
+wait-serial "shell| BACKUP is a name from the list, or " 20
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents/Many" "/Home/Documents/Many"
