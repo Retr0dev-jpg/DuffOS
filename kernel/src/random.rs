@@ -13,10 +13,11 @@
 //! 3. A seed that the last run of the system left in [`SEED_FILE`]. Only a
 //!    computer that has neither of the first two gets such a file, so that an
 //!    ordinary one writes nothing for this ([`load_seed`], [`stop`]).
-//! 4. Timing: the moments at which a port of the board answers, as many as it
-//!    takes at the start, and from then on the moment of every tick, of what
-//!    the keyboard and the mouse report, and of every frame from the network
-//!    ([`stir`]).
+//! 4. Timing: the moments at which a port of the board answers, for as long as it
+//!    takes at the start but for no longer than [`START_MS`], and then for a moment
+//!    in every second until there is enough ([`tick`]); and from the start on the
+//!    moment of every tick, of what the keyboard and the mouse report, and of every
+//!    frame from the network ([`stir`]).
 //! 5. The date, and the address of the network adapter: no secret, but no two
 //!    computers begin with the same.
 //!
@@ -33,6 +34,7 @@ use duffos_fs::{FsError, WriteMode};
 pub use duffos_random::Event;
 use duffos_random::{Numbers, SEED_BYTES, Seed, Source, next_seed, repeats};
 
+use crate::arch::cpu::IrqGuard;
 use crate::arch::random::Generator;
 use crate::arch::{cpu, pit};
 use crate::drivers::rtc;
@@ -61,17 +63,26 @@ const WORTH_NOTHING: u32 = 0;
 /// How many of the last moments of each kind of event are kept.
 const KEPT: usize = 64;
 /// How many time stamps of the board are taken in a row, with nothing locked.
-/// Each row is looked at by itself, and its first stamps are not counted.
+/// Each row is looked at by itself, and its first stamps are not counted. A stamp
+/// takes about a microsecond, and a fifth of that in a virtual machine on a fast
+/// computer.
 const ROW: usize = 256;
 /// How many rows are taken at the start in any case.
-const ROWS_AT_START: usize = 4;
-/// How many are taken at most, one after the other, until there is enough. A
-/// board that answers nearly evenly is worth a bit in thirty stamps, not in
-/// four, so this has room for a good deal less than that. A longer look makes
-/// nothing of a machine that repeats itself. A stamp takes about a
-/// microsecond, so this ends after some 30 ms.
-const MOST_ROWS: usize = 128;
-/// A step of a wait, in milliseconds.
+const ROWS_AT_START: usize = if cfg!(feature = "brief-look") { 0 } else { 4 };
+/// For how long the board is looked at when the system starts, and once more when it
+/// stops, if there is not enough before. Most boards need 5 ms. It is a time and not a
+/// number of rows: a board that answers fast and nearly evenly is worth a bit in a
+/// hundred stamps, not in four, and gives a hundred of them in the time that a slow one
+/// takes for a few. A longer look makes nothing of a machine that repeats itself.
+const START_MS: u64 = if cfg!(feature = "brief-look") { 0 } else { 50 };
+/// For how long it is looked at again, in every [`AGAIN_MS`], until there is enough: half
+/// a hundredth of the time of one processor, and nothing any more from then on.
+const LATER_MS: u64 = 5;
+const AGAIN_MS: u64 = 1000;
+/// If there is still not enough so long after the start, this computer repeats itself.
+const EVEN_AFTER_MS: u64 = 60 * 1000;
+/// A step of a wait, in milliseconds. In each of them the board is looked at for
+/// [`LATER_MS`]: somebody is waiting for it.
 const STEP_MS: u64 = 20;
 
 /// Everything that was collected. The lock is held for as long as it takes to
@@ -115,8 +126,14 @@ static MOMENTS: [Moments; Event::ALL.len()] = [const {
 }; Event::ALL.len()];
 /// The volume holds a seed for the next start.
 static KEEPS_SEED: AtomicBool = AtomicBool::new(false);
+/// There is none yet, because not enough had been collected when the volume came.
+static LACKS_SEED: AtomicBool = AtomicBool::new(false);
 /// The log was told that not enough was collected.
 static TOLD_SHORT: AtomicBool = AtomicBool::new(false);
+/// The log was told that this computer repeats itself.
+static TOLD_EVEN: AtomicBool = AtomicBool::new(false);
+/// When [`tick`] looks at the board again, in milliseconds since the start.
+static NEXT_LOOK: AtomicU64 = AtomicU64::new(0);
 
 /// Notes that something happened now which nobody outside can know the exact
 /// moment of. May be called from an interrupt handler.
@@ -209,26 +226,28 @@ pub fn add_from_machine(bytes: &[u8]) {
     COLLECTED.lock().numbers.add(Source::Machine, bytes, WORTH_NOTHING);
 }
 
-/// Takes the moments at which a port of the board answers, a row at a time.
-fn time_the_board(rows: usize) {
-    for _ in 0..rows {
-        let mut stamps = [0; ROW];
+/// Takes the moments at which a port of the board answers, one row of them.
+fn time_a_row() {
+    let mut stamps = [0; ROW];
+    {
+        // The clock of the system would cut some of the rows in two, at a moment that is
+        // as even as the board, and the cut would look like something uneven. A few of
+        // them do no harm; but it is looked for as long as it takes, and only what the
+        // board does by itself is to be found.
+        let _undisturbed = IrqGuard::new();
         for stamp in &mut stamps {
             pit::read_port_b();
             *stamp = cpu::rdtsc();
         }
-        COLLECTED.lock().numbers.add_row(&stamps);
     }
+    COLLECTED.lock().numbers.add_row(&stamps);
 }
 
-/// Goes on taking them until there is enough, or until it has gone on for long
-/// enough.
-fn time_the_board_until_ready() {
-    for _ in 0..MOST_ROWS {
-        if is_ready() {
-            break;
-        }
-        time_the_board(1);
+/// Goes on taking them until there is enough, `milliseconds` at the longest.
+fn time_the_board(milliseconds: u64) {
+    let end = time::Deadline::after_ms(milliseconds);
+    while !is_ready() && !end.expired() {
+        time_a_row();
     }
 }
 
@@ -280,8 +299,10 @@ pub fn start() {
         let [year_low, year_high] = now.year.to_le_bytes();
         add_from_machine(&[year_low, year_high, now.month, now.day, now.hour, now.minute, now.second]);
     }
-    time_the_board(ROWS_AT_START);
-    time_the_board_until_ready();
+    for _ in 0..ROWS_AT_START {
+        time_a_row();
+    }
+    time_the_board(START_MS);
 
     let (processor, firmware) = {
         let collected = COLLECTED.lock();
@@ -299,10 +320,41 @@ pub fn start() {
     );
     if !is_ready() {
         TOLD_SHORT.store(true, Ordering::Relaxed);
+        log_info!("Random numbers — not enough was collected yet; it goes on every second, and programs that ask for some wait for it");
+    }
+}
+
+/// Goes on collecting where the start has not found enough, and leaves the seed for the
+/// next start that had to wait for it. For the task that looks after the system. Returns
+/// after how many milliseconds it wants to be called again, if at all.
+///
+/// On a computer on which nobody types there is nothing else to wait for: its ticks are
+/// even, and it need not have a network.
+pub fn tick() -> Option<u64> {
+    if !TOLD_SHORT.load(Ordering::Relaxed) && !LACKS_SEED.load(Ordering::Relaxed) {
+        return None;
+    }
+    // This is called for other reasons as well, and then it is to cost nothing.
+    let now = time::uptime_ms();
+    let next = NEXT_LOOK.load(Ordering::Relaxed);
+    if now < next {
+        return Some(next - now);
+    }
+    time_the_board(LATER_MS);
+    if is_ready() {
+        tell_if_ready();
+        if LACKS_SEED.swap(false, Ordering::Relaxed) {
+            leave_first_seed();
+        }
+        return None;
+    }
+    if now >= EVEN_AFTER_MS && !TOLD_EVEN.swap(true, Ordering::Relaxed) {
         log_warn!(
             "Random numbers — this computer repeats itself, and not enough was collected yet; programs that ask for some have to wait"
         );
     }
+    NEXT_LOOK.store(now + AGAIN_MS, Ordering::Relaxed);
+    Some(AGAIN_MS)
 }
 
 /// Says in the log that there is enough now, if it said before that there is
@@ -340,6 +392,19 @@ fn write_seed(seed: &Seed) -> Result<(), FsError> {
     fs::sync(SEED_FILE)
 }
 
+/// Writes a seed for the next start where there is none. To be called once enough was
+/// collected.
+fn leave_first_seed() {
+    let mut seed = [0; SEED_BYTES];
+    fill(&mut seed);
+    let written = write_seed(&seed);
+    match written {
+        Ok(()) => log_ok!("Wrote a random seed for the next start ({SEED_FILE})"),
+        Err(error) => log_warn!("Random seed — {SEED_FILE} cannot be written ({error})"),
+    }
+    KEEPS_SEED.store(written.is_ok(), Ordering::Relaxed);
+}
+
 /// Stirs in the seed that the last run has left on the volume, and puts
 /// another in its place. Does nothing on a computer that has a generator.
 ///
@@ -365,35 +430,34 @@ pub fn load_seed() {
             return;
         }
     };
-    if old.is_none() && !is_ready() {
-        // Nothing worth keeping yet; the shutdown may have something.
-        KEEPS_SEED.store(true, Ordering::Relaxed);
-        log_info!("There is no random seed of an earlier run; the shutdown leaves one if enough was collected by then");
+    let Some(old) = old else {
+        if is_ready() {
+            leave_first_seed();
+        } else {
+            // Nothing worth keeping yet. It is written as soon as there is ([`tick`]), and
+            // the shutdown may have something if that comes first.
+            LACKS_SEED.store(true, Ordering::Relaxed);
+            KEEPS_SEED.store(true, Ordering::Relaxed);
+            log_info!("There is no random seed of an earlier run; the shutdown leaves one if enough was collected by then");
+        }
         return;
-    }
+    };
     let mut seed = [0; SEED_BYTES];
     fill(&mut seed);
-    if let Some(old) = &old {
-        seed = next_seed(old, &seed);
-    }
-    let written = write_seed(&seed);
-    if let Some(old) = &old {
+    let written = write_seed(&next_seed(&old, &seed));
+    {
         let worth = if written.is_ok() { WORTH_SEED_FILE } else { WORTH_NOTHING };
         let mut collected = COLLECTED.lock();
-        collected.numbers.add(Source::SeedFile, old, worth);
+        collected.numbers.add(Source::SeedFile, &old, worth);
         // What is handed out from now on is made from it, also if timing had
         // been taken for enough before.
         collected.numbers.renew();
     }
-    match (written, old) {
-        (Ok(()), Some(_)) => {
-            log_ok!("Read the random seed of the last run ({SEED_FILE}; a new one has taken its place)");
-        }
-        (Ok(()), None) => log_ok!("Wrote a random seed for the next start ({SEED_FILE})"),
-        (Err(error), Some(_)) => log_warn!(
+    match written {
+        Ok(()) => log_ok!("Read the random seed of the last run ({SEED_FILE}; a new one has taken its place)"),
+        Err(error) => log_warn!(
             "Random seed — no new one can be written to {SEED_FILE} ({error}); the one of the last run is not counted"
         ),
-        (Err(error), None) => log_warn!("Random seed — {SEED_FILE} cannot be written ({error})"),
     }
     KEEPS_SEED.store(written.is_ok(), Ordering::Relaxed);
     tell_if_ready();
@@ -404,7 +468,7 @@ pub fn load_seed() {
 pub fn stop() {
     let keeps_seed = KEEPS_SEED.load(Ordering::Relaxed);
     if keeps_seed {
-        time_the_board_until_ready();
+        time_the_board(START_MS);
     }
     if keeps_seed && is_ready() {
         let mut seed = [0; SEED_BYTES];
@@ -431,7 +495,7 @@ pub fn wait_until_ready(timeout_ms: u64, stop: &dyn Fn() -> bool) -> bool {
         if stop() || time::uptime_ms() >= end {
             return false;
         }
-        time_the_board(1);
+        time_the_board(LATER_MS);
         task::wait_timeout(STEP_MS);
     }
     tell_if_ready();

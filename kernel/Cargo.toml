@@ -127,6 +127,10 @@ ask-alone = []
 # with the options on the EFI partition says after `unlock=`, for the scenarios that are about
 # what comes after that.
 test-unlock = []
+# Test builds only: does not look at the board for random numbers when the system
+# starts, as if that had not been enough. A fast computer without a generator can be
+# like that, and goes on looking later.
+brief-look = []
 # Test builds only: paints every picture of the screen once more, all of it and from the
 # back to the front, and panics if a pixel is another one than on the screen.
 check-painting = []

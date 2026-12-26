@@ -1,0 +1,26 @@
+# Random numbers on a computer without a generator, whose board has not given enough while the
+# system started: a fast one is through with a short look before its steps have differed often
+# enough. (This kernel does not look at the start at all.) The system goes on looking for a
+# moment in every second, without anybody at the keyboard and without a program that waits. So
+# there is enough soon, the seed for the next start is on the disk long before the shutdown,
+# and a program gets its numbers at once.
+option features test-mirror,start-windows,brief-look
+option cpu qemu64
+wait-serial "[  OK  ] Started random numbers (seeded by timing; this processor has no generator of its own)" 90
+wait-serial "[ INFO ] Random numbers — not enough was collected yet; it goes on every second, and programs that ask for some wait for it" 10
+wait-serial "[ INFO ] There is no random seed of an earlier run; the shutdown leaves one if enough was collected by then" 60
+wait-serial "[ INFO ] Enough has been collected for random numbers now, " 120
+wait-serial "[  OK  ] Wrote a random seed for the next start (/System/random seed)" 20
+wait-log "shell? /> " 120
+line "samples/knock.app random"
+wait-serial "shell| knock: random numbers: " 30
+wait-serial "shell| knock: random numbers: " 20
+wait-serial "shell? /> " 20
+reject-serial "THE SAME NUMBERS"
+line "shutdown"
+wait-serial "[  OK  ] Stopped random numbers (a seed for the next start is in /System/random seed)" 30
+wait-exit 60
+reject-serial "[ WARN ]"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/System/random seed" ""
