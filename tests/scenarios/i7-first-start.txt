@@ -1,0 +1,96 @@
+# The guided first start, part 1 of 4: DuffOS is installed from the image on an empty disk, and
+# started from there. The live system asks nothing. The new one opens the guide before the icons
+# of the desktop show, and it is gone through with the keyboard alone, up to "Later" on the page
+# about the place. What was chosen until then stays.
+option media iso
+option target-disk 600
+option clock 2027-01-15 10:20:00
+option features test-mirror
+wait-serial "icons| /Home/Desktop: 8 icons" 180
+wait-idle
+reject-serial "welcome|"
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Install DuffOS" 10
+wait-serial "setup| disks: QEMU HARDDISK (600 MB): empty" 60
+wait-idle
+key ret
+wait-serial "setup| chosen: the whole disk" 20
+wait-idle
+key ret
+wait-serial "setup| plan: The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one." 20
+wait-serial "setup| after: " 10
+wait-idle
+key tab
+key tab
+key spc
+wait-serial "setup| box (x) I understand that everything on this disk is erased" 10
+key tab
+key ret
+wait-serial "dialog| Erase this disk?: " 10
+key left
+key ret
+wait-serial "[  OK  ] Installed DuffOS {n} on disk {n} ({n} files copied)" 400
+wait-serial "setup| says: DuffOS is installed. " 20
+wait-idle
+monitor "eject -f cd0"
+key ret
+wait-serial "Starting DuffOS {n} (duffos manager root=" 120
+wait-serial "[ INFO ] DuffOS was installed on this computer, and has something to ask: the guide opens before the desktop does" 120
+wait-serial "[  OK  ] Started desktop (1280x800, 1 window)" 30
+wait-log "welcome| page 1 of 7, language: en of en it, keyboard on the languages" 30
+wait-idle
+shot i7-first-start-1-language
+# Enter on a page means "Next", and the arrows choose.
+key ret
+wait-serial "welcome| page 2 of 7, keyboard: us, tried \"\", keyboard on the layouts" 10
+key down
+key down
+wait-serial "welcome| page 2 of 7, keyboard: uk, tried \"\", keyboard on the layouts" 10
+key tab
+wait-serial "keyboard on the field" 10
+type "Anna"
+wait-serial "welcome| page 2 of 7, keyboard: uk, tried \"Anna\", keyboard on the field" 10
+wait-idle
+shot i7-first-start-2-keyboard
+key tab
+wait-serial "keyboard on Next" 10
+key ret
+wait-serial "welcome| page 3 of 7, place: automatic, clock 2027-01-15 10:" 10
+repeat 21
+  key down
+end
+wait-serial "welcome| page 3 of 7, place: London, clock 2027-01-15 10:" 10
+wait-idle
+shot i7-first-start-3-place
+# Back, and the place is kept like everything else.
+key tab
+key tab
+wait-serial "keyboard on Back" 10
+key ret
+wait-serial "[  OK  ] Changed registry (system/network/time zone = London; saved to /System/Registry/system.txt)" 10
+wait-serial "welcome| page 2 of 7, keyboard: uk, tried \"\", keyboard on the layouts" 10
+key ret
+wait-serial "welcome| page 3 of 7, place: London, clock 2027-01-15 10:" 10
+key esc
+wait-serial "welcome| closed" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot i7-first-start-4-later
+wait-log "[  OK  ] This start counts as good (boot record on disk 0, partition 1)" 60
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Registry/system.txt" "first start = pending"
+host-file "/System/Registry/system.txt" "network/time zone = London"

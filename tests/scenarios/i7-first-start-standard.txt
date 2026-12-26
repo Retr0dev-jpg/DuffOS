@@ -1,0 +1,54 @@
+# On a computer with accounts the guide of the first start opens for an administrator only: what
+# it asks is everybody's. Bruno, who is none, has his desktop at once. When he has signed out
+# and Anna comes, the guide opens for her, without the page about the user; the icons wait. It
+# is ended from outside, as if it had failed, and the icons come all the same.
+option features test-mirror,crash-test
+option users Anna:Quark-7-Zebra Bruno::standard
+option add-file tests/files/registry-first-start.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 10
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+reject-serial "welcome|"
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Sign out" 10
+wait-serial "[  OK  ] Signed out Bruno" 60
+wait-serial "guard| sign in: Bruno" 20
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 10
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "[ INFO ] DuffOS was installed on this computer, and has something to ask: the guide opens before the desktop does" 20
+wait-serial "welcome| page 1 of 6, language: en of en it, keyboard on the languages" 20
+wait-idle
+shot i7-first-start-standard-anna
+key ctrl-shift-esc
+wait-serial "taskmgr| programs: Welcome (window {n:guide}), Task Manager (window {n})" 20
+wait-serial "; on Welcome (window {n:guide}); keyboard on List" 10
+wait-idle
+key tab
+key tab
+wait-serial "keyboard on EndTask" 10
+key ret
+wait-serial "[ INFO ] Ending welcome (window {n:guide}) at the request of the user" 10
+wait-serial "[  OK  ] Stopped welcome (window {n:guide})" 10
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+shot i7-first-start-standard-ended
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

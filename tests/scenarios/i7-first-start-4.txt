@@ -1,0 +1,24 @@
+# The guided first start, part 4 of 4: everything was asked, so the icons of the desktop show as
+# soon as Anna is in.
+option media target
+option target-disk 600
+option keep-image
+option keep-firmware
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+reject-serial "welcome|"
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"
+host-on target
+host-file "/System/Registry/system.txt" "network/computer name = blue-box"
