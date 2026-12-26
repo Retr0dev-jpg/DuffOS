@@ -40,6 +40,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
+use core::fmt;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use duffos_fs::FsError;
@@ -50,6 +51,7 @@ use duffos_guard::records::{self, TakenOver};
 use duffos_guard::rules;
 use duffos_guard::view::View;
 use duffos_guard::grants;
+use duffos_kcore::tally::Telling;
 use duffos_lang::{shown, t, tr_name};
 use duffos_pack::sign::read_key;
 use duffos_pack::{Sha256, install, is_id, keys};
@@ -62,6 +64,7 @@ use crate::klog::log_info;
 use crate::mm::user::UserMapError;
 use crate::room::{self, NoMemory};
 use crate::sync::{Mutex, SpinLock};
+use crate::user::telling::{About, REFUSALS};
 use crate::user::{Process, StartError};
 use crate::users::{self, Sitting};
 use crate::{boot, fs, registry, settings, task};
@@ -273,8 +276,23 @@ pub struct Standing {
     icon: Icon,
     /// How many questions there were since the user has started something.
     asked: Arc<AtomicU32>,
-    /// What the log knows already that the program was refused.
-    told: Mutex<Vec<&'static str>>,
+    /// What the program was refused.
+    refused: Mutex<Vec<Refused>>,
+}
+
+/// Something that a program was refused, and why: the words that it is told.
+struct Refused {
+    why: &'static str,
+    /// How often.
+    count: u32,
+    /// The log says so already.
+    is_told: bool,
+}
+
+/// Writes to the log what the program was refused, and `more` about it.
+fn tell_refused(process: &Process, why: &'static str, more: fmt::Arguments<'_>) {
+    let what = Word::refused_with(why).map_or(why, Word::shown);
+    process.tells(About::Refusals, || log_info!("Refused {} (program {}): {what}{more}", process.name(), process.id()));
 }
 
 impl Standing {
@@ -322,7 +340,7 @@ impl Standing {
             files: Mutex::new("permissions-files", Vec::new()),
             icon: Icon::from_description(program.icon).unwrap_or(Icon::Program),
             asked: starter.map_or_else(Arc::default, |starter| starter.asked.clone()),
-            told: Mutex::new("permissions-told", Vec::new()),
+            refused: Mutex::new("permissions-told", Vec::new()),
         }))
     }
 
@@ -449,27 +467,46 @@ impl Standing {
             log_info!("Allowed {} (program {}): {words}", process.name(), process.id());
         } else {
             log_info!("Refused {} (program {}): {words} (the user has said no)", process.name(), process.id());
-            self.told.lock().extend(WORDS.into_iter().filter(|word| asks.has(*word)).map(Word::refusal));
+            let words = WORDS.into_iter().filter(|word| asks.has(*word));
+            self.refused.lock().extend(words.map(|word| Refused { why: word.refusal(), count: 0, is_told: true }));
         }
         Ok(())
     }
 
-    /// Writes to the log what the program was refused, the first time it is refused that. `why` is
-    /// what the program is told, and `path` the file it is about, as it is shown.
+    /// Counts that the program was refused something, and writes it to the log the first time, and then how often it
+    /// was. `why` is what the program is told, and `path` the file it is about, as it is shown.
     pub fn tell(&self, process: &Process, why: &'static str, path: Option<&str>) {
         if why.is_empty() || self.is_free() {
             return;
         }
-        {
-            let mut told = self.told.lock();
-            if told.contains(&why) {
-                return;
+        let telling = {
+            let mut refused = self.refused.lock();
+            let known = refused.iter().position(|refused| refused.why == why);
+            let index = known.unwrap_or_else(|| {
+                refused.push(Refused { why, count: 0, is_told: false });
+                refused.len() - 1
+            });
+            let refused = &mut refused[index];
+            refused.count = refused.count.saturating_add(1);
+            match REFUSALS.at(refused.count) {
+                Telling::Whole if refused.is_told => Telling::Nothing,
+                telling => telling,
             }
-            told.push(why);
+        };
+        match (telling, path) {
+            (Telling::Whole, Some(path)) => tell_refused(process, why, format_args!(" ({})", users::in_log(path))),
+            (Telling::Whole, None) => tell_refused(process, why, format_args!("")),
+            (Telling::Count(count), _) => tell_refused(process, why, format_args!(" — {count} times by now")),
+            (Telling::Nothing, _) => {}
         }
-        let what = Word::refused_with(why).map_or(why, Word::shown);
-        let file = path.map(|path| format!(" ({})", users::in_log(path))).unwrap_or_default();
-        log_info!("Refused {} (program {}): {what}{file}", process.name(), process.id());
+    }
+
+    /// The program is over: writes to the log how often it was refused something, if that was more than once.
+    pub fn tell_all_refusals(&self, process: &Process) {
+        let refused = core::mem::take(&mut *self.refused.lock());
+        for Refused { why, count, .. } in refused.into_iter().filter(|refused| REFUSALS.is_more(refused.count)) {
+            tell_refused(process, why, format_args!(" — {count} times in all"));
+        }
     }
 }
 

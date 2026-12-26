@@ -20,6 +20,7 @@ use duffos_kcore::threads::{MOST_THREADS, Threads};
 use super::fault::{Fault, InFile};
 use super::library::{self, Library, LibraryName};
 use super::picking::Picking;
+use super::telling::Account;
 use super::thread::{Detail, FIRST, Thread};
 use super::windows::Windows;
 use super::{current_thread, ending, level, reap};
@@ -288,6 +289,8 @@ pub struct Process {
     pub(super) picks_for: Option<Picking>,
     /// Its start and its end are not written to the log.
     pub(super) quiet: bool,
+    /// How much was written there about it, and about the others that it is counted with.
+    pub(super) account: Arc<Account>,
     /// It draws the background of the screen.
     pub(super) backdrop: bool,
     /// Its threads, and how it ends once one of them has done something that ends it. Taken

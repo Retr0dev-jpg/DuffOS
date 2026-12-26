@@ -21,6 +21,7 @@ use duffos_lang::{Plain, Say, Speaker, say};
 use super::access::Named;
 use super::picking::Picking;
 use super::process::{Children, Memory, OUTPUT_BYTES, Pipe};
+use super::telling::{About, Account, caller_tells};
 use super::thread::{self, FIRST};
 use super::windows::{self, Windows};
 use super::{Child, LIMIT_PAGES, MAX_PROGRAMS, OPEN, PROCESSES, Process, STOPPING, current_thread, level, loader, rescue, shared, syscall};
@@ -182,8 +183,10 @@ pub fn start(path: &str, arguments: &[u8], capture: bool, folder: &str) -> Resul
         // front: nothing failed.
         Err(StartError::Window(WindowError::AlreadyOpen(_))) => {}
         // A file that is no program is no failure of the system.
-        Err(error) if error.is_about_the_file() => log_warn!("Starting {} — {error}", users::in_log(path)),
-        Err(error) => log_fail!("Starting {} — {error}", users::in_log(path)),
+        Err(error) if error.is_about_the_file() => {
+            caller_tells(About::Programs, || log_warn!("Starting {} — {error}", users::in_log(path)));
+        }
+        Err(error) => caller_tells(About::Programs, || log_fail!("Starting {} — {error}", users::in_log(path))),
     }
     result
 }
@@ -386,6 +389,7 @@ fn start_loaded(
     let process = Arc::new(Process {
         id,
         file: String::from(path),
+        account: Account::of(&loaded.about.name, id, system),
         name: loaded.about.name,
         registry_id: loaded.about.id,
         system,
@@ -442,27 +446,31 @@ fn start_loaded(
                 format!("; {} KiB of it were there already", pages as u64 * PAGE_SIZE / 1024)
             }
         };
-        log_ok!(
-            "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
-            process.name,
-            users::in_log(path),
-            if system {
-                ", a program of the system"
-            } else if is_system_path(path) {
-                ", a program of the system that is held to permissions"
-            } else {
-                ""
-            },
-            (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
-            if parts == 1 { "part" } else { "parts" },
-            STACK_BYTES / 1024
-        );
-        if !is_system_path(path) && !process.registry_id.is_empty() && !process.standing.has_own_id() {
-            log_info!(
-                "{} (program {id}) has no settings and no folder of its own: \"{}\" is another program, or no id",
+        process.tells(About::Programs, || {
+            log_ok!(
+                "Started {} (program {id}, {}{}; {} KiB in {parts} {} and a stack of {} KiB{known})",
                 process.name,
-                process.registry_id
+                users::in_log(path),
+                if system {
+                    ", a program of the system"
+                } else if is_system_path(path) {
+                    ", a program of the system that is held to permissions"
+                } else {
+                    ""
+                },
+                (image_pages as u64 * PAGE_SIZE - STACK_BYTES) / 1024,
+                if parts == 1 { "part" } else { "parts" },
+                STACK_BYTES / 1024
             );
+        });
+        if !is_system_path(path) && !process.registry_id.is_empty() && !process.standing.has_own_id() {
+            process.tells(About::Programs, || {
+                log_info!(
+                    "{} (program {id}) has no settings and no folder of its own: \"{}\" is another program, or no id",
+                    process.name,
+                    process.registry_id
+                );
+            });
         }
     }
     Ok(Child { process })

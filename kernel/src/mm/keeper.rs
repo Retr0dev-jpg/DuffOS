@@ -193,13 +193,15 @@ fn end_programs() {
         // One that is ending already needs no second word.
         if program.end() {
             note_ended();
-            log_warn!(
-                "Memory — {} are left; ending {} (program {}), which has {}",
-                Mib(left),
-                program.name(),
-                program.id(),
-                Mib(has)
-            );
+            program.tells(|| {
+                log_warn!(
+                    "Memory — {} are left; ending {} (program {}), which has {}",
+                    Mib(left),
+                    program.name(),
+                    program.id(),
+                    Mib(has)
+                );
+            });
         }
         program.take_memory(LOCK_MS);
         wait_while(|| !program.is_gone());

@@ -42,6 +42,7 @@ use super::standing::Holders;
 use super::{Judge, look, with_files};
 use crate::klog::{log_info, log_warn};
 use crate::room::{self, NoMemory};
+use crate::user::telling::About;
 use crate::user::{Named, Process};
 use crate::users;
 
@@ -216,14 +217,19 @@ pub fn name_at_start(to: &Process, starter: &Process, folder: &str, arguments: &
         Ok(mut new) => {
             // Nobody is told that a word could be the name of a file that there is not yet: most words could.
             new.retain(|file| users::on_disk(&file.shown, crate::fs::metadata).is_ok());
-            tell(to, &new, "it was named when the program was started");
+            // For this the user has pointed at nothing: a program can do it in a loop.
+            if !new.is_empty() {
+                to.tells(About::Files, || tell(to, &new, "it was named when the program was started"));
+            }
         }
-        Err(NoMemory) => log_warn!(
-            "{} (program {}) — it is not given the files that are named behind its name: {}",
-            to.name(),
-            to.id(),
-            FsError::NoMemory
-        ),
+        Err(NoMemory) => to.tells(About::Files, || {
+            log_warn!(
+                "{} (program {}) — it is not given the files that are named behind its name: {}",
+                to.name(),
+                to.id(),
+                FsError::NoMemory
+            );
+        }),
     }
 }
 

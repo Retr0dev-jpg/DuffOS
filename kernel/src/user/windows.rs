@@ -23,6 +23,7 @@ use super::access::{copy_in, text_in};
 use super::loader::SMALLEST_WINDOW;
 use super::process::Process;
 use super::start::StartError;
+use super::telling::About;
 use super::level;
 use crate::apps::{self, Identity};
 use crate::arch::cpu;
@@ -221,13 +222,15 @@ pub(super) fn open(process: &Arc<Process>, spec: u64, spec_len: u64) -> Result<u
     // First the program has it, then it is on the screen: when the desktop says that this
     // window is in front, it is known whose it is.
     process.windows.add(window.clone());
-    log_info!(
-        "{} (program {}) opened {} window (window {})",
-        process.name(),
-        process.id(),
-        if main.is_some() { "another" } else { "its" },
-        window.id()
-    );
+    process.tells(About::Windows, || {
+        log_info!(
+            "{} (program {}) opened {} window (window {})",
+            process.name(),
+            process.id(),
+            if main.is_some() { "another" } else { "its" },
+            window.id()
+        );
+    });
     if main.is_some() {
         apps::show_another(&window, process);
     } else {
@@ -249,7 +252,9 @@ pub(super) fn close(process: &Process, number: u64) -> Result<u64, Error> {
         let is_main = process.windows.has(window.id().into());
         return Err(if is_main { Error::BadArgument } else { Error::NoWindow });
     };
-    log_info!("{} (program {}) closed window {}", process.name(), process.id(), window.id());
+    process.tells(About::Windows, || {
+        log_info!("{} (program {}) closed window {}", process.name(), process.id(), window.id());
+    });
     take_off(&window);
     // If it was in front, the program is not any more. The desktop says so of windows that
     // are there, and this one is not.

@@ -52,6 +52,7 @@ use zeroize::Zeroize;
 use crate::klog::{MAX_LINE, log_ok, log_warn};
 use crate::room::{self, NoMemory};
 use crate::sync::Mutex;
+use crate::user::telling::{self, About};
 use crate::util::FixedString;
 use crate::{apps, fs, settings, task, time, users};
 
@@ -238,7 +239,10 @@ fn changed(branch: &str, what: &str) -> Result<(), FsError> {
     match &stored {
         Ok(()) if of_the_system => log_ok!("Changed registry ({what}; saved to {path})"),
         Ok(()) => {}
-        Err(error) => log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})"),
+        // Every program can change what it keeps for itself, however full the disk is.
+        Err(error) => telling::caller_tells(About::Files, || {
+            log_warn!("Registry — {what} is in use, but {path} cannot be written ({error})");
+        }),
     }
     if [key::SYSTEM, key::USER].contains(&branch) {
         settings::refresh();

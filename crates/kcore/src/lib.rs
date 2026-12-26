@@ -58,6 +58,7 @@ pub mod speculation;
 pub mod speed;
 pub mod stackplaces;
 pub mod swap;
+pub mod tally;
 pub mod tasks;
 pub mod threads;
 pub mod ticks;

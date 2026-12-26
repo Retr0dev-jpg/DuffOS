@@ -28,6 +28,7 @@ use duffos_desk::notices::Kind;
 use duffos_kcore::memory::{self, Candidate};
 use duffos_lang::{shown, tf, tr};
 
+use super::telling::About;
 use super::{BY_TASK, Ended, Fault, MAX_PROGRAMS, Process, ending, level};
 use crate::gui::desktop::{self, Notification};
 use crate::mm::memmap::PAGE_SIZE;
@@ -93,6 +94,11 @@ impl Program {
     /// How much memory it has that comes back with it: what others have as well does not.
     pub fn bytes(&self) -> u64 {
         self.0.pages.load(Ordering::Relaxed) as u64 * PAGE_SIZE
+    }
+
+    /// Writes a line of the log about it ([`super::telling`]).
+    pub fn tells(&self, write: impl FnOnce()) {
+        self.0.tells(About::Programs, write);
     }
 
     /// Has the program end. Returns `false` if somebody else has done so before.

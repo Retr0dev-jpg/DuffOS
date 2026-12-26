@@ -57,7 +57,8 @@ use crate::{first_start, fs, registry, settings, users};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::user::loader::{self, About};
+use crate::user::loader;
+use crate::user::telling::{self, About};
 use crate::user::{self, Ended, Fault, Process, StartError, shortage};
 use crate::volumes::{self, At};
 
@@ -125,7 +126,7 @@ impl Eq for Identity {}
 impl Identity {
     /// The program in the file at `file`, a normalized absolute path, as
     /// the note of that file describes it.
-    pub fn new(file: &str, about: &About) -> Self {
+    pub fn new(file: &str, about: &loader::About) -> Self {
         // A program that asks for no picture, or for one that cannot be
         // shown, has the one of every program.
         let asked = match about.icon.as_str() {
@@ -133,7 +134,9 @@ impl Identity {
             text => match Icon::from_description(text) {
                 Ok(icon) => Some((icon, text)),
                 Err(error) => {
-                    log_warn!("{} — the picture the program asks for cannot be shown: {error}", users::in_log(file));
+                    telling::caller_tells(About::Programs, || {
+                        log_warn!("{} — the picture the program asks for cannot be shown: {error}", users::in_log(file));
+                    });
                     None
                 }
             },
@@ -842,11 +845,11 @@ pub fn forget(window: &Window) {
 /// window on the screen. `argument` is what the program was started with,
 /// for the log.
 pub fn adopt(window: &Window, process: Arc<Process>, argument: Option<&str>) {
-    let Some((program, command)) = runs(window, process) else {
+    let Some((program, command)) = runs(window, process.clone()) else {
         return;
     };
     STARTED.fetch_add(1, Ordering::Relaxed);
-    log_started(&program.name, window.id(), argument);
+    process.tells(About::Programs, || log_started(&program.name, window.id(), argument));
     desktop::post(command);
 }
 
@@ -925,12 +928,16 @@ fn clean_up(program: Program, timeout_ms: u64) {
     if let Runner::Process(process) = &program.runner {
         match process.close_others() {
             0 => {}
-            1 => log_info!("Closed the other window of {name}"),
-            count => log_info!("Closed the {count} other windows of {name}"),
+            1 => process.tells(About::Programs, || log_info!("Closed the other window of {name}")),
+            count => process.tells(About::Programs, || log_info!("Closed the {count} other windows of {name}")),
         }
     }
     if over {
-        log_ok!("Stopped {name} (window {id})");
+        let stopped = || log_ok!("Stopped {name} (window {id})");
+        match &program.runner {
+            Runner::Starting => stopped(),
+            Runner::Process(process) => process.tells(About::Programs, stopped),
+        }
     } else {
         log_fail!("Stopping {name} (window {id}) — it is still busy after {} seconds", timeout_ms / 1000);
     }
