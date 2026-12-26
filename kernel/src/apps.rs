@@ -162,14 +162,17 @@ impl Identity {
     }
 
     /// A program without a window, as the running program knows itself: its
-    /// picture is the one of every program.
+    /// picture is the one of every program, unless it is one of the system,
+    /// which knows the pictures of its own.
     fn without_window(process: &Process) -> Self {
+        let own = programs::SYSTEM.iter().find(|own| own.file.eq_ignore_ascii_case(process.file()));
+        let icon = own.map_or("program", |own| own.icon);
         Self {
             file: String::from(process.file()),
             title: String::from(process.name()),
             name: process.name().to_lowercase(),
-            icon: Icon::Program,
-            icon_text: String::from("program"),
+            icon: Icon::from_description(icon).unwrap_or(Icon::Program),
+            icon_text: String::from(icon),
             single: false,
             asks_for_window: false,
         }
