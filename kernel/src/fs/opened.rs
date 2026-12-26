@@ -150,12 +150,14 @@ impl Opened {
         })
     }
 
-    /// Writes at a place of the file, for the program with this number.
-    pub fn write_at(&self, by: u32, offset: u64, data: &[u8]) -> Result<(), FsError> {
+    /// Writes at a place of the file, for the program with this number. If the file ends more
+    /// than `most_gap` bytes in front of that place nothing happens, and it is
+    /// [`FsError::BeyondEnd`].
+    pub fn write_at(&self, by: u32, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
         let bytes = offset..offset.saturating_add(data.len() as u64);
         modifying(self.at(), &self.path, |volume, path| {
             OPEN.lock().ask(self.volume, path, by, bytes, true)?;
-            volume.write_at(path, offset, data)
+            volume.write_near(path, offset, data, most_gap)
         })
     }
 

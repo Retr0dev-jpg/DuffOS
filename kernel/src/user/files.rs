@@ -20,7 +20,7 @@ use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::mem;
-use core::sync::atomic::{AtomicU64, Ordering};
+use core::sync::atomic::Ordering;
 
 use duffos_abi::handle::{self as abi, MAX_HANDLES};
 use duffos_abi::{Error, FOREVER, HandleState};
@@ -42,8 +42,9 @@ use crate::{rights, room, task, time};
 /// memory for that.
 const PIECE_BYTES: usize = 1024 * 1024;
 const SMALL_PIECE_BYTES: usize = 64 * 1024;
-/// By how much a file grows at a time that is to be much longer. Others that use the volume wait
-/// for as long as it takes to write so many zeros.
+/// By how much a file grows at a time that is to be much longer, and the largest gap that is filled
+/// together with what comes behind it. Others that use the volume wait for as long as it takes to
+/// write so many zeros.
 const STEP_BYTES: u64 = 4 * 1024 * 1024;
 /// The largest place in a file: what answers one is no error.
 const LAST_PLACE: u64 = i64::MAX as u64;
@@ -64,13 +65,11 @@ pub(super) struct Open {
     flags: u32,
     /// Where it is in the file.
     position: Mutex<u64>,
-    /// How far the file went when this was last seen, for [`fill_up_to`].
-    end_seen: AtomicU64,
 }
 
 impl Open {
     fn new(thing: Thing, flags: u32) -> Arc<Self> {
-        Arc::new(Self { thing, flags, position: Mutex::new("file-position", 0), end_seen: AtomicU64::new(0) })
+        Arc::new(Self { thing, flags, position: Mutex::new("file-position", 0) })
     }
 
     /// The file, if it is one that was opened for this.
@@ -312,11 +311,10 @@ pub(super) fn write(
             let end = if open.flags & abi::APPEND != 0 {
                 file.append(process.id(), data).map_err(|error| refused(process, file, error))?
             } else {
-                fill_up_to(process, &open, file, place.get())?;
-                file.write_at(process.id(), place.get(), data).map_err(|error| refused(process, file, error))?;
-                place.get() + length as u64
+                let at = place.get();
+                write_there(process, file, at, data)?;
+                at + length as u64
             };
-            open.end_seen.fetch_max(end, Ordering::Relaxed);
             done += length;
             place.set(end);
         }
@@ -326,17 +324,34 @@ pub(super) fn write(
     as_far_as_it_went(done, result)
 }
 
-/// Makes a file longer if it ends far before `place`, where something is to be written. A gap
-/// that is not that large the volume fills in the same step, and so it does with one that is, if
-/// somebody has made the file shorter since its end was seen: the others only wait longer then.
-fn fill_up_to(process: &Process, open: &Open, file: &Opened, place: u64) -> Result<(), Error> {
-    let is_near = |end: u64| place <= end.saturating_add(STEP_BYTES);
-    if is_near(open.end_seen.load(Ordering::Relaxed)) {
-        return Ok(());
+/// Writes at `place`. If that is far behind the end the file is made longer first. Either all of it
+/// is there afterwards, or the file is as long as it was.
+fn write_there(process: &Process, file: &Opened, place: u64, data: &[u8]) -> Result<(), Error> {
+    let refused = |error| refused(process, file, error);
+    let (by, end) = (process.id(), place + data.len() as u64);
+    // How long it was before that.
+    let mut before = None;
+    loop {
+        match file.write_at(by, place, data, STEP_BYTES) {
+            Err(FsError::BeyondEnd) => {}
+            result => {
+                if let (Err(_), Some(size)) = (&result, before) {
+                    // If this fails as well there is nothing left to be done about it.
+                    let _ = file.set_len(by, place, size);
+                }
+                return result.map_err(refused);
+            }
+        }
+        // This comes back if somebody else makes the file shorter again and again.
+        if process.is_killed() {
+            return Err(Error::Interrupted);
+        }
+        let size = file.metadata().map_err(refused)?.size;
+        // Nobody waits for gigabytes of zeros if there is no room for what comes behind them.
+        file.has_room(end, end.saturating_sub(size)).map_err(refused)?;
+        lengthen(process, file, size, place)?;
+        before = Some(size).filter(|size| *size < place);
     }
-    let size = file.metadata().map_err(|error| refused(process, file, error))?.size;
-    open.end_seen.store(size, Ordering::Relaxed);
-    if is_near(size) { Ok(()) } else { lengthen(process, file, size, place) }
 }
 
 /// Makes a file with `from` bytes `to` bytes long, a step at a time. If that comes to nothing
@@ -345,7 +360,7 @@ fn fill_up_to(process: &Process, open: &Open, file: &Opened, place: u64) -> Resu
 fn lengthen(process: &Process, file: &Opened, from: u64, to: u64) -> Result<(), Error> {
     let by = process.id();
     let refused = |error| refused(process, file, error);
-    file.has_room(to, to - from).map_err(refused)?;
+    file.has_room(to, to.saturating_sub(from)).map_err(refused)?;
     let mut size = from;
     while size < to {
         let next = ((size / STEP_BYTES + 1) * STEP_BYTES).min(to);

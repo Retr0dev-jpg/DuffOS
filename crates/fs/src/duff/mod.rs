@@ -778,10 +778,13 @@ impl<D: BlockDevice> Duff<D> {
         Ok(())
     }
 
-    fn do_write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+    fn do_write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
         let mut node = self.resolve_file(path)?;
         if data.is_empty() {
             return Ok(());
+        }
+        if offset.saturating_sub(node.size) > most_gap {
+            return Err(FsError::BeyondEnd);
         }
         let end = offset.checked_add(data.len() as u64).ok_or(FsError::NoSpace)?;
         self.begin()?;
@@ -1210,8 +1213,8 @@ impl<D: BlockDevice> FileSystem for Duff<D> {
     /// Either all of it happens or nothing does. Where bytes are changed that are there,
     /// other blocks take the place of the old ones: that takes room for both at the same
     /// time, and a file that is changed at many places comes to lie in many pieces.
-    fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
-        let result = self.do_write_at(path, offset, data);
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let result = self.do_write_near(path, offset, data, most_gap);
         self.noted(result)
     }
 

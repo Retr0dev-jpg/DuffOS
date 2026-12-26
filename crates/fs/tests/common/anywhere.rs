@@ -77,3 +77,33 @@ pub fn what_does_not_fit(volume: &mut impl FileSystem) {
     volume.read_at("/file.txt", 0, &mut now).unwrap();
     assert!(now == contents);
 }
+
+/// Whoever says how large a gap may be gets no larger one filled. The volume has `/file.txt`.
+pub fn a_gap_that_is_too_large(volume: &mut impl FileSystem) {
+    const MOST: u64 = 3000;
+    volume.write("/file.txt", &[7; 1000], WriteMode::Replace).unwrap();
+    let (before, free) = (volume.metadata("/file.txt").unwrap(), volume.info().unwrap().free_bytes);
+    for place in [4001, 100_000, 1 << 31] {
+        assert_eq!(volume.write_near("/file.txt", place, b"end", MOST), Err(FsError::BeyondEnd), "{place}");
+    }
+    // Nothing is no gap, wherever it was to go.
+    assert_eq!(volume.write_near("/file.txt", 1 << 31, b"", MOST), Ok(()));
+    assert_eq!((volume.metadata("/file.txt"), volume.info().unwrap().free_bytes), (Ok(before), free));
+    assert_eq!(volume.write_near("/nothing", 1 << 31, b"x", MOST), Err(FsError::NotFound));
+
+    // The largest one there may be, and the next one counts from the new end.
+    assert_eq!(volume.write_near("/file.txt", 4000, b"end", MOST), Ok(()));
+    assert_eq!(volume.write_near("/file.txt", 7004, b"end", MOST), Err(FsError::BeyondEnd));
+    assert_eq!(volume.write_near("/file.txt", 7003, b"end", MOST), Ok(()));
+    // Inside the file, and right behind it, there is none.
+    assert_eq!(volume.write_near("/file.txt", 0, b"start", 0), Ok(()));
+    assert_eq!(volume.write_near("/file.txt", 7006, b"!", 0), Ok(()));
+    let mut expected = [vec![7; 1000], vec![0; 3000], b"end".to_vec(), vec![0; 3000], b"end!".to_vec()].concat();
+    expected[..5].copy_from_slice(b"start");
+    let mut now = vec![0; 8000];
+    assert_eq!(volume.read_at("/file.txt", 0, &mut now), Ok(expected.len()));
+    assert!(now[..expected.len()] == expected);
+    // How long it was before says nothing.
+    assert_eq!(volume.set_len("/file.txt", 10), Ok(()));
+    assert_eq!(volume.write_near("/file.txt", 7006, b"!", MOST), Err(FsError::BeyondEnd));
+}

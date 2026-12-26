@@ -462,9 +462,16 @@ pub trait FileSystem {
     /// as it was.
     ///
     /// It is one change however much it is, so whoever leaves a large gap keeps
-    /// everybody else from the volume until that is filled.
+    /// everybody else from the volume until that is filled ([`Self::write_near`]).
     fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
-        let _ = (path, offset, data);
+        self.write_near(path, offset, data, u64::MAX)
+    }
+
+    /// The same if the gap is `most_gap` bytes at the most. If it is more, that is
+    /// [`FsError::BeyondEnd`] and nothing has happened: then the file is to be made
+    /// longer first, in as many steps as the others may want to come in between.
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
+        let _ = (path, offset, data, most_gap);
         Err(NOT_OFFERED)
     }
 

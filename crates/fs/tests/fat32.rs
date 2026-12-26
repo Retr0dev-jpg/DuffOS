@@ -38,7 +38,7 @@ use duffos_fs::fat32::{Fat32, fit_in_a_folder};
 use duffos_fs::findings::Findings;
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
-use anywhere::{places_and_lengths, what_does_not_fit};
+use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
 use common::{
     GlitchDisk, bytes_at, driver_operation, folder_count, has_children, random_data, random_target, refused_operations,
     stored_path,
@@ -1171,6 +1171,7 @@ fn bytes_can_be_written_anywhere_and_files_get_any_length() {
         places_and_lengths(&mut volume, &[SECTOR_SIZE, cluster_bytes]);
         volume.write("/file.txt", &[7; 1000], WriteMode::Replace).unwrap();
         what_does_not_fit(&mut volume);
+        a_gap_that_is_too_large(&mut volume);
         assert_eq!(check(&unmount(volume), Strictness::Clean).files, 1);
     }
 }

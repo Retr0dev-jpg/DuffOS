@@ -37,7 +37,7 @@ use duffos_fs::fat32::{self, Fat32};
 use duffos_fs::probe::{self, Content};
 use duffos_fs::{Access, FileSystem, FsError, Health, Rights, Timestamp, VolumeKind, WriteMode, words};
 
-use anywhere::{places_and_lengths, what_does_not_fit};
+use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
 use common::{GlitchDisk, bytes_at, driver_operation, refused_operations};
 use cut::Rng;
 use cut::model::{Node, Tree, difference, driver_tree, read_all};
@@ -541,6 +541,7 @@ fn bytes_can_be_written_anywhere_and_files_get_any_length() {
     places_and_lengths(&mut volume, &[70_000]);
     volume.write("/file.txt", &[7; 1000], WriteMode::Replace).unwrap();
     what_does_not_fit(&mut volume);
+    a_gap_that_is_too_large(&mut volume);
     let (_, checked) = unmount(volume);
     assert_eq!(checked.files, 1);
 }

@@ -1613,7 +1613,7 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
     /// What is behind the old end is there as a whole or not at all, and a gap is filled
     /// with zeros. Of what is changed in front of it a power cut leaves the old bytes or
     /// the new ones in each sector, as with [`FileSystem::overwrite`].
-    fn write_at(&mut self, path: &str, offset: u64, data: &[u8]) -> Result<(), FsError> {
+    fn write_near(&mut self, path: &str, offset: u64, data: &[u8], most_gap: u64) -> Result<(), FsError> {
         let (mut directory, entry) = self.locate_file(path)?;
         if data.is_empty() {
             return Ok(());
@@ -1621,6 +1621,9 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         let size = entry.size as u64;
         let end = offset.checked_add(data.len() as u64).filter(|end| *end <= u32::MAX as u64);
         let end = end.ok_or(FsError::FileTooLarge)?;
+        if offset.saturating_sub(size) > most_gap {
+            return Err(FsError::BeyondEnd);
+        }
         if end > size {
             self.has_one_name(&entry)?;
         }
