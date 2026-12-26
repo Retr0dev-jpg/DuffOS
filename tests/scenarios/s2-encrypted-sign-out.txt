@@ -1,0 +1,111 @@
+# Anna opens an encrypted stick with its password. While the screen is locked it stays open, and
+# whoever unlocks it is Anna. When she signs out it is closed, although the stick stays where it is,
+# and Bruno, who does not know the password, finds it locked. The volume beside it, which is not
+# encrypted, everybody can read, and it stays open. Then Anna needs the password again.
+option file-system duff
+option users Anna:Quark-7-Zebra Bruno::standard
+option disk-bus sata
+option target-disk 96 fat32:OPEN+duff:SAFE:Raven-9-Stairs usb
+option features test-mirror
+wait-serial "guard| sign in: Anna, field empty" 180
+wait-serial "[  OK  ] Started desktop (1280x800, no window is open)" 90
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o OPEN; disks -o SAFE"
+wait-serial "shell| OPEN is open: /Volumes/OPEN" 40
+wait-serial "guard| volume: SAFE, field empty" 40
+wait-idle
+shot s2-encrypted-sign-out-1-asked
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
+wait-serial "shell? /> " 20
+key meta_l-l
+wait-serial "[ INFO ] Locked the screen" 20
+wait-idle
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[ INFO ] Unlocked the screen" 30
+wait-idle
+reject-serial "Closed /Volumes/SAFE"
+line "echo The raven has flown over the fence. > /Volumes/SAFE/raven.txt; cat /Volumes/SAFE/Letters/anna.txt"
+wait-serial "shell| Dear Anna, this one is from Bruno." 20
+wait-serial "shell? /> " 20
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Closed /Volumes/SAFE (volume marked clean)" 60
+wait-serial "[  OK  ] Signed out Anna (" 60
+wait-serial "guard| sign in: Anna, field empty" 40
+reject-serial "Closed /Volumes/OPEN"
+sleep 1500
+key down
+wait-serial "guard| sign in: Bruno" 20
+key ret
+wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks; cat /Volumes/OPEN/hello.txt; cat /Volumes/SAFE/Letters/anna.txt"
+wait-serial "shell| SAFE" 40
+wait-serial "(locked)" 5
+wait-serial "shell| Hello from OPEN." 20
+wait-serial "shell| cat: /Volumes/SAFE/Letters/anna.txt: " 20
+wait-serial "shell? /> " 20
+wait-idle
+shot s2-encrypted-sign-out-2-bruno
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key up
+key up
+key up
+key ret
+wait-serial "[  OK  ] Signed out Bruno (" 60
+wait-serial "guard| sign in: Bruno" 40
+sleep 1500
+key up
+wait-serial "guard| sign in: Anna, field empty" 20
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna" 60
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 20
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "disks -o SAFE; cat /Volumes/SAFE/raven.txt"
+wait-serial "guard| volume: SAFE, field empty" 40
+type "Raven-9-Stairs"
+sleep 1500
+key ret
+wait-serial "shell| The raven has flown over the fence." 40
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "still open"
+reject-serial "Raven-9"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target SAFE
+host-file "/raven.txt" "The raven has flown over the fence."

@@ -1,0 +1,19 @@
+# The same with FAT32, of which the system finds the copy of the first sector, but writes nothing on
+# a disk that fails. The system starts without a volume, and says on the screen what is the matter:
+# that the disk cannot be read, and not that it is damaged, or that there is none.
+option file-system fat32
+option disk-fault read 83968
+option features test-mirror,start-windows
+wait-serial "[ WARN ] Disk 0 — could not read" 120
+wait-serial "[FAILED] Root file system (disk 0, partition 2) — disk error (device reported an error)" 60
+wait-log "[  OK  ] Started desktop (" 60
+wait-serial "desktop| notice: The disk with DuffOS cannot be read. Your files may still be on it. Have them copied before DuffOS is installed on it again." 20
+wait-serial "shell? /> " 60
+wait-idle
+shot s2-unreadable-fat32
+line "disks"
+wait-serial "shell| Disk 0 partition 2  FAT32      86.0 MB    -          (not open)" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-exit 60
+reject-serial "kernel panic"

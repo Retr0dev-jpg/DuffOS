@@ -1,0 +1,27 @@
+# The disk cannot read the first sector of the volume of the system. DuffFS has a copy of it in its
+# last block, and the volume opens by that. A repair writes the first one again, as if it were
+# damaged, and a disk that takes that has put another sector in its place. This one does not, so
+# the next start does the same once more.
+option file-system duff
+option disk-fault read 83968
+option features test-mirror,start-windows
+wait-serial "[ WARN ] Disk 0 — could not read" 120
+wait-serial "[ WARN ] Root file system — one of its two superblocks was damaged; it was written again from the other one" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 20
+wait-serial "shell? /> " 120
+line "echo The raven has flown over the fence. > /Home/raven.txt; cat /samples/hello.txt"
+wait-serial "shell| Hello from DuffOS!" 20
+wait-serial "shell? /> " 20
+line "reboot"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 120
+wait-serial "shell? /> " 120
+line "cat /Home/raven.txt"
+wait-serial "shell| The raven has flown over the fence." 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-file "/Home/raven.txt" "The raven has flown over the fence."

@@ -1,0 +1,53 @@
+# What Archive opens is a copy, and none stays behind: the archive may lie on an encrypted stick,
+# and the copy on a disk that everybody can read. One that a power cut has left goes when the
+# next window opens. The one that was opened goes with its window, and if somebody has changed it
+# he is asked first: Escape keeps window and copy, Delete takes both away.
+option features test-mirror,crash-test,start-windows
+option add-file crates/archive/tests/samples/zip.zip /Home/photos.zip
+option add-file rootfs/samples/hello.txt /tmp/opened/4711/letters/raven.txt
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 4 items" 20
+line "ls /tmp/opened/4711/letters"
+wait-serial "  raven.txt" 20
+wait-serial "shell? /> " 20
+line "crash detached /System/Apps/archive.app /Home/photos.zip"
+wait-aside "archive| deleted /tmp/opened/4711" 20
+wait-serial "archive| /Home/photos.zip, /: 4 items, selected nothing" 20
+wait-idle
+key home
+key down
+key down
+wait-serial "selected letter.txt" 10
+key ret
+wait-aside "archive| opened /tmp/opened/{n:window}/photos/letter.txt with /System/Apps/notepad.app" 20
+wait-serial "notepad| opened /tmp/opened/{n:window}/photos/letter.txt" 20
+wait-idle
+type "Dear Anna, "
+key ctrl-s
+wait-serial "notepad| saved /tmp/opened/{n:window}/photos/letter.txt" 10
+key alt-f4
+wait-serial "Stopped notepad" 10
+wait-idle
+
+key alt-f4
+wait-serial "dialog| Delete what you have changed?: You have changed the copy of letter.txt. It is deleted with this window, and the archive has letter.txt as it was. [Delete | Cancel]" 10
+wait-idle
+shot a9-archive-copies
+key esc
+wait-serial "dialog| answer: " 10
+wait-idle
+key alt-f4
+wait-serial "dialog| Delete what you have changed?: " 10
+key left
+key ret
+wait-serial "dialog| answer: Delete" 10
+wait-serial "archive| deleted /tmp/opened/{n:window}" 10
+wait-serial "Stopped archive" 10
+wait-idle
+line "shutdown"
+wait-exit 60
+reject-serial "could not delete all of"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/tmp/opened"
+host-ls "/tmp"
