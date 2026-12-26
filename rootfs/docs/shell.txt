@@ -385,6 +385,10 @@ Disks and volumes:
   A stick that is pulled out without "eject" may miss what was written to
   it in the last seconds; "sync /Volumes/STICK" waits until it has all.
 
+  While a program has a file open, that file cannot be deleted, renamed or
+  replaced, nor can the folders it is in, and its disk is not closed. The
+  answer names the program: close that, and try again.
+
   Nothing on a stick is ever started by itself. Whoever does not want it to
   be opened either switches that off in Settings, "System", or here:
 

@@ -19,7 +19,8 @@ What is done with the marked partition
                    DuffOS runs from is checked when the computer starts,
                    if it has to be
   Safely remove    closes everything on a stick, so that it can be taken
-                   out
+                   out; if a program still has a file on it open, it says
+                   which one
 
   "New..." makes a partition in free room, as large as you choose.
 

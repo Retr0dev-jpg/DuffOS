@@ -42,6 +42,8 @@ wait-serial "desktop| focus 2" 20
 key ctrl-c
 wait-serial "[ INFO ] Closed the file that Faults (program {n}) had open" 20
 wait-serial "shell? /> " 20
+line "answer=$(reg user/permissions | grep /may)"
+wait-serial "shell? /> " 20
 line "reg set ${answer%% =*} = none"
 wait-serial "shell? /> " 20
 line "Home/mine.app files keeps =/Home/Documents/Welcome.txt"
