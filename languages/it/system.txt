@@ -249,7 +249,7 @@
 "It was started from {file}. Nobody has checked this program." = "È stato avviato da {file}. Nessuno ha controllato questo programma."
 "It was started from {file}. It is signed by {maker}." = "È stato avviato da {file}. È firmato da {maker}."
 "The list of users cannot be read." = "L'elenco degli utenti non si può leggere."
-"Start from the installation medium to repair it." = "Avvia il computer dal supporto di installazione per ripararlo."
+"Nobody can sign in as long as it is so. The files on the disk are still there." = "Finché resta così nessuno può accedere. I file sul disco ci sono ancora."
 "There is not enough memory to look at the password. Close a program and try again." = "Non c'è abbastanza memoria per controllare la password. Chiudi un programma e riprova."
 "The computer has not collected enough random numbers yet. Try again in a moment." = "Il computer non ha ancora raccolto abbastanza numeri casuali. Riprova tra un momento."
 

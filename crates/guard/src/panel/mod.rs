@@ -119,7 +119,7 @@ impl Question {
     pub fn users_damaged() -> Self {
         Question::Notice {
             heading: String::from(tr("The list of users cannot be read.")),
-            text: String::from(tr("Start from the installation medium to repair it.")),
+            text: String::from(tr("Nobody can sign in as long as it is so. The files on the disk are still there.")),
         }
     }
 
