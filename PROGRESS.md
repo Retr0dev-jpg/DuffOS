@@ -8228,7 +8228,13 @@ Found when the lines were put together:
   system**, as if it had not been answered.
 * **The File Explorer could repair no disk for whoever is no administrator**,
   and said that it was not checked: the line of the disks had no users yet. It
-  has an administrator asked now.
+  has an administrator asked now. The properties of the disk of the system said
+  to him, cut off, that only an administrator may do this, where they say what
+  a disk contains; they leave that out.
+* **Player lost its list when the stick with the songs was pulled out**: it came
+  from another line than the disks, and took a folder that cannot be read for an
+  empty one. It keeps the list, as the other programs keep what they show, and
+  plays all of it again when the stick is back.
 * **Two lines had drawn a disk and a stick**, one for *Install DuffOS* and one
   for *Computer*. There is one picture of each, that of *Computer*.
 * **The guide of the File Explorer has a page more** with what it says of the

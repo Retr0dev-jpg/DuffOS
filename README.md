@@ -1377,9 +1377,10 @@ top of a disk as well.
   a journal and puts itself in order after a power cut. When it is repaired,
   what cannot be saved is lost: so nothing is repaired without being asked for,
   and with [users](#users) an administrator is asked as well (at the prompt
-  after `admin`). Everything else that is done with a disk here takes none. The
-  disk of the system is not checked while it is in use, but when the computer
-  starts, if it has to be.
+  after `admin`). To open a disk, to check it, to copy from it and to it and to
+  take it out takes none; that nothing is opened by itself is a setting of the
+  whole computer, and does. The disk of the system is not checked while it is in
+  use, but when the computer starts, if it has to be.
 * What is deleted on another disk does not go to the Recycle Bin (see above).
 * The partition that a computer was started from is never opened, and a live
   system leaves the disks of the computer alone until somebody opens one. So
@@ -2419,7 +2420,7 @@ the program goes on where it was.
 | Settings | the size of the screen, the processors, the clock and the zone, the network and the name of the computer, *Uninstall*, the printers, the power button and the lid, whether sticks are opened, what the next start does; and the users |
 | the Installer | *Install* |
 | *Install DuffOS* | at its start, to look at the disks |
-| the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened |
+| the File Explorer | when files of the system, of an installed program or of another user are to be changed, or somebody else's folder is to be opened; and before a disk is repaired |
 | the Registry Editor | when a key of everybody's is changed |
 | the Command Prompt | for `uninstall`; for anything else only if one asks for it, with the command `admin` |
 | `update.app` | when it takes a new version of the system |
@@ -7395,7 +7396,7 @@ In short:
   plugged in and pulled out while something is copied, two hundred times in a
   row, behind a hub, at the shutdown, and by somebody who wants nothing opened;
   the same disks as cards in the File Explorer, dragged to, closed, checked,
-  and gone while five programs show something of them, and one that is damaged
+  and gone while six programs show something of them, and one that is damaged
   repaired for somebody who is no administrator; what the next start does,
   asked for in every way there is, and on a disk that does not let go of it;
   the page *Users*, one who is no administrator in every program that asks
