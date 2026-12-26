@@ -140,8 +140,10 @@ fn read(goes_on: &mut dyn FnMut() -> bool) -> Result<Catalogue, NoCatalogue> {
     }
     let signatures = match bring(updates::SIGNATURES, MAX_BLOCK_BYTES) {
         Ok((_, signatures)) => signatures,
-        // Whatever is so long, it is no signature.
-        Err(FetchError::Server { trouble: web::Trouble::TooLong(_), .. }) => return Err(Refused::NotSigned.into()),
+        // Where there is none, nobody has signed it; and what is so long is none.
+        Err(FetchError::Server { trouble: web::Trouble::Status { status: 404, .. } | web::Trouble::TooLong(_), .. }) => {
+            return Err(Refused::NotSigned.into());
+        }
         Err(why) => return Err(why.into()),
     };
     let signed = Signed::check(&text, &signatures, &keys)?;
