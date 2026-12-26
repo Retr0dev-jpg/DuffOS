@@ -122,6 +122,8 @@
 "A new partition of {size} is made for memory that is not in use for a while." = "Viene creata una nuova partizione di {size} per la memoria che per un po' non viene usata."
 "{size} stay unused, because the volume cannot be larger than {most}." = "{size} restano inutilizzati, perché il volume non può essere più grande di {most}."
 "Your files, your programs and your settings are taken along." = "I tuoi file, i tuoi programmi e le tue impostazioni vengono copiati."
+"The files and settings of all users are taken along, and they sign in with their passwords as before." = "Vengono copiati anche i file e le impostazioni di tutti gli utenti, che accedono con la loro password come prima."
+"The accounts are not taken along: the new DuffOS asks at its first start who uses it." = "Gli account non vengono copiati: il nuovo DuffOS chiede al primo avvio chi lo usa."
 "The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one." = "Il nuovo DuffOS comincia senza i tuoi file e le tue impostazioni. Lingua, tastiera e fuso orario sono quelli di questo."
 "The computer starts DuffOS first from then on." = "Da quel momento il computer avvia per primo DuffOS."
 "At every start you have {seconds} seconds to choose another system ({others})." = "A ogni avvio hai {seconds} secondi per scegliere un altro sistema ({others})."

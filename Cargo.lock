@@ -751,6 +751,7 @@ dependencies = [
  "duffos-boot",
  "duffos-duff-reader",
  "duffos-fs",
+ "duffos-guard",
  "duffos-lang",
  "duffos-pack",
  "duffos-registry",

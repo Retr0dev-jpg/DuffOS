@@ -18,6 +18,7 @@ use duffos_pack::compare_versions;
 use crate::device::{MIB, Run};
 use crate::efi::{self, EfiView, OwnFiles, Unusable, WithoutEntry};
 use crate::look::{Closed, DiskView, Kind, Part, RootView, System, systems_of};
+use crate::people::People;
 use crate::source::Load;
 use crate::swap;
 use crate::volumes::Volumes;
@@ -254,6 +255,7 @@ pub struct Plan {
     /// The version that is on the disk afterwards.
     pub(crate) version: String,
     pub(crate) along: bool,
+    pub(crate) people: People,
     pub(crate) kind: VolumeKind,
     /// The type of the partition with the volume of the system.
     pub(crate) root_type: Guid,
@@ -399,6 +401,7 @@ pub fn plan(view: &DiskView, wish: &Wish<'_>, load: Option<&Load>, volumes: &dyn
         way: wish.way,
         version: load.version.clone(),
         along: load.along,
+        people: load.people,
         kind: wish.kind,
         root_type,
         efi: Place::New(Run { first: 0, sectors: 0 }),
@@ -680,11 +683,16 @@ impl Plan {
             ));
         }
         if !self.way.is_repair() {
-            words.push(if self.along {
+            words.push(if self.along && self.people == People::All {
+                said!("The files and settings of all users are taken along, and they sign in with their passwords as before.")
+            } else if self.along {
                 said!("Your files, your programs and your settings are taken along.")
             } else {
                 said!("The new DuffOS begins without your files and settings. The language, the keyboard and the time zone are those of this one.")
             });
+        }
+        if !self.way.is_repair() && self.along && self.people == People::One {
+            words.push(said!("The accounts are not taken along: the new DuffOS asks at its first start who uses it."));
         }
         words.push(said!("The computer starts DuffOS first from then on."));
         words.extend(self.say_secure_boot());
@@ -867,6 +875,7 @@ fn repair(
         view: view.clone(),
         way: wish.way,
         along: false,
+        people: People::default(),
         kind,
         root_type,
         efi: Place::New(Run { first: 0, sectors: 0 }),

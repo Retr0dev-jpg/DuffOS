@@ -18,17 +18,19 @@ use duffos_fs::gpt::{self, GptError, GptPartition, Guid, RestoreError, Table, Ta
 use duffos_fs::{FileSystem, FsError, VolumeKind, WriteMode, path, swap};
 use duffos_lang::{Plain, Said, Say, Speaker, said, say};
 use duffos_pack::versions;
+use duffos_registry::first_start::{self, FirstStart};
 use duffos_registry::network::TIME_ZONE;
 use duffos_registry::system::{KEYBOARD_LAYOUT, LANGUAGE};
-use duffos_registry::{Registry, Value};
+use duffos_registry::{Registry, Value, clock, key};
 
 use crate::device::{Guarded, InOrder, MIB, Run, Untouched, clear_ends, zero};
 use crate::efi::{self, BootError, BootFiles, NoBootFiles, write_boot_files};
 use crate::ids::new_guid;
 use crate::look::{ROOT_NAME, look};
+use crate::people::{self, People};
 use crate::plan::{Mend, Place, Plan, Way};
 use crate::repaired::Repaired;
-use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, Volume, Which};
+use crate::source::{self, CopyError, NEW_HOME, REGISTRY, Source, USER_REGISTRY, Volume, Which};
 use crate::volumes::{NewVolume, Volumes, make_fat32, open_fat32};
 
 /// What an installation needs of the system it runs on.
@@ -421,12 +423,10 @@ impl Work<'_, '_> {
     /// what comes next, and what time it is.
     fn kept_settings(&mut self) -> Result<Registry, Why> {
         let mut found = Registry::new();
-        match efi::whole(self.source, REGISTRY) {
-            Ok(text) => {
-                found.load_branch(BRANCH, &String::from_utf8_lossy(&text));
-            }
-            Err(FsError::NotFound) => {}
-            Err(error) => return Err(Why::From(REGISTRY.into(), error)),
+        self.read_branch(REGISTRY, key::SYSTEM, &mut found)?;
+        if self.plan.people == People::One {
+            self.read_branch(USER_REGISTRY, key::USER, &mut found)?;
+            people::settle(&mut found);
         }
         if self.plan.along {
             return Ok(found);
@@ -439,6 +439,18 @@ impl Work<'_, '_> {
             }
         }
         Ok(kept)
+    }
+
+    /// Reads the text of a branch of the registry, if there is one.
+    fn read_branch(&mut self, file: &str, branch: &str, into: &mut Registry) -> Result<(), Why> {
+        match efi::whole(self.source, file) {
+            Ok(text) => {
+                into.load_branch(branch, &String::from_utf8_lossy(&text));
+            }
+            Err(FsError::NotFound) => {}
+            Err(error) => return Err(Why::From(file.into(), error)),
+        }
+        Ok(())
     }
 
     /// Reads the files that start the version, from the system that is copied
@@ -731,7 +743,7 @@ impl Variables for Firmware<'_> {
 
 /// What a new system has that the one it was copied from does not: its own
 /// beginning. The version comes last, when everything else is on the disk.
-fn begin(root: &mut dyn FileSystem, plan: &Plan, settings: Registry) -> Result<(), Why> {
+fn begin(root: &mut dyn FileSystem, plan: &Plan, mut settings: Registry) -> Result<(), Why> {
     let to = |path: &str, error| Why::To(path.into(), error);
     if !plan.along {
         for folder in NEW_HOME {
@@ -742,38 +754,57 @@ fn begin(root: &mut dyn FileSystem, plan: &Plan, settings: Registry) -> Result<(
         Ok(()) | Err(FsError::AlreadyExists) => {}
         Err(error) => return Err(to(source::REGISTRY_FOLDER, error)),
     }
-    write_text(root, REGISTRY, &first_settings(settings, plan))?;
+    if plan.along && plan.people == People::One {
+        // The file is there already, with what has become a setting of the computer.
+        write_text(root, USER_REGISTRY, &branch_of(&settings, key::USER))?;
+    }
+    add_first_settings(&mut settings, plan);
+    write_text(root, REGISTRY, &branch_of(&settings, key::SYSTEM))?;
     write_version(root, &plan.version)
 }
 
-/// The registry of the new system: what it gets from the other one, and what the
-/// first start has to know.
-fn first_settings(mut registry: Registry, plan: &Plan) -> String {
-    let mut set = |key: &str, value: &str| {
-        // Both are written here and are fine; a test sees to that.
-        let _ = registry.set(key, Value::Text(value.into()));
-    };
-    set(FIRST_START, "pending");
-    if plan.local_clock {
-        set(CLOCK, "local");
-    }
+/// The text of a branch of the registry.
+fn branch_of(registry: &Registry, branch: &str) -> String {
     let mut text = String::new();
     // Writing to a `String` does not fail.
-    let _ = registry.write_branch(BRANCH, &mut text);
+    let _ = registry.write_branch(branch, &mut text);
     text
 }
 
-/// The part of the registry that belongs to the system.
-const BRANCH: &str = "system";
+/// What the registry of the new system has besides what it gets from the other one: what the
+/// first start has to know.
+fn add_first_settings(registry: &mut Registry, plan: &Plan) {
+    let set = |registry: &mut Registry, key: &str, value: &str| {
+        // Both are written here and are fine; a test sees to that.
+        let _ = registry.set(key, Value::Text(value.into()));
+    };
+    if plan.local_clock {
+        set(registry, clock::HARDWARE, clock::LOCAL);
+    }
+    match first_start_of(plan) {
+        // He has put off everything there, not only this.
+        Some(FirstStart::User) if matches!(registry.get(first_start::KEY), Ok(Some(_))) => {}
+        Some(wish) => set(registry, first_start::KEY, wish.word()),
+        None => {}
+    }
+}
+
+/// What the new system has to ask the person who uses it. Whoever has set up the system that is
+/// copied, and takes his settings along, has answered that there; where he has put the answers
+/// off, the wish is among the settings and stays.
+fn first_start_of(plan: &Plan) -> Option<FirstStart> {
+    match plan.people {
+        _ if !plan.along => Some(FirstStart::Everything),
+        // Nobody has worked with it for long, and nobody was asked.
+        People::Nobody => Some(FirstStart::Everything),
+        People::One => Some(FirstStart::User),
+        People::Everybody | People::All => None,
+    }
+}
+
 /// What a new system has from the one it is copied from, also if it is to begin
 /// without anybody's settings.
-const ALWAYS_KEPT: [&str; 3] = [LANGUAGE, KEYBOARD_LAYOUT, TIME_ZONE];
-/// Asks the first start to greet the person who uses the computer.
-const FIRST_START: &str = "system/first start";
-/// What time the clock of the computer has. Windows keeps the local time in it
-/// and other systems the one of Greenwich; if two of them do not agree, each
-/// start of one puts the clock wrong for the other.
-const CLOCK: &str = "system/clock/hardware";
+const ALWAYS_KEPT: [&str; 4] = [LANGUAGE, KEYBOARD_LAYOUT, TIME_ZONE, clock::AHEAD];
 
 fn write_version(root: &mut dyn FileSystem, version: &str) -> Result<(), Why> {
     root.sync().map_err(|error| Why::To("/".into(), error))?;

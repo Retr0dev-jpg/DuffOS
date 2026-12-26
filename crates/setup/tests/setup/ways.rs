@@ -64,7 +64,8 @@ fn has_the_system(disk: &Contents, number: u32, medium: &Medium, along: bool) {
         assert_eq!(found.get(path).map(Vec::as_slice), Some(*contents), "{path}");
     }
     let text = String::from_utf8(found["/system/registry/system.txt"].clone()).unwrap();
-    assert!(text.contains("\nfirst start = pending\n"), "{text}");
+    // Whoever takes along what he has set has answered already what the guide asks.
+    assert_eq!(text.contains("\nfirst start = pending\n"), !along, "{text}");
     // What it takes to read, to type and to know the time is there in any case.
     for line in ["language = it", "keyboard/layout = it", "network/time zone = Rome"] {
         assert!(text.contains(&format!("\n{line}\n")), "{line}: {text}");

@@ -19,6 +19,8 @@ duffos-registry = { path = "../registry" }
 duffos-lang = { path = "../lang" }
 
 [dev-dependencies]
+# What a program sees of a computer with accounts, which is copied from there.
+duffos-guard = { path = "../guard" }
 # Making updates of the system, to bring them to real volumes.
 duffos-pack = { path = "../pack", features = ["sign"] }
 # Independent FAT implementation: it makes the EFI partitions of the other

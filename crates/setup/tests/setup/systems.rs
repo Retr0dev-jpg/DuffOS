@@ -376,6 +376,7 @@ impl Medium {
         add("/System/Languages/it/common.txt", "\"Close\" = \"Chiudi\"\n".into());
         add("/System/Registry/system.txt", b"language = it\nkeyboard/layout = it\nmouse/speed = 7\nnetwork/time zone = Rome\n# End of the branch.\n".to_vec());
         add("/System/Registry/apps.notepad.txt", b"wrap = yes\n# End of the branch.\n".to_vec());
+        add("/System/Registry/secret.txt", b"wireless/Quark = strange\n# End of the branch.\n".to_vec());
         add("/System/Users/users.txt", b"somebody".to_vec());
         add("/System/Users/anna/Recycle/old.txt", b"thrown away".to_vec());
         add("/System/Users/anna/Registry/system.txt", b"theme = dark\n".to_vec());
@@ -402,7 +403,7 @@ impl Medium {
     /// one, or with them. Folders and what the installation writes itself are
     /// not among them.
     pub fn copied(&self, along: bool) -> Vec<&str> {
-        const NEVER: [&str; 11] = [
+        const NEVER: [&str; 12] = [
             "/System/Versions/0.1.0/",
             "/System/Apps/version.txt",
             "/System/Users/anna/Recycle/",
@@ -412,6 +413,7 @@ impl Medium {
             "/System/random seed",
             "/System/network secret",
             "/System/firmware.txt",
+            "/System/Registry/secret.txt",
             "/Home/Desktop/Install DuffOS.link",
             "/tmp/",
         ];
