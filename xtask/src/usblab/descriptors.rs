@@ -26,6 +26,9 @@ pub const INTERRUPT: u8 = 3;
 /// The endpoint that the reports of every device here come from.
 pub const REPORTS: u8 = 0x81;
 
+/// The request that an endpoint is to forget that it has refused something.
+pub const FORGET_HALT: (u8, u8) = (0x02, 1);
+
 /// The product number of a device; the maker is pid.codes, which gives numbers to
 /// those who have none, and has set some aside for tests.
 const MAKER: u16 = 0x1209;
@@ -119,7 +122,7 @@ impl Descriptors {
             // A device, an interface or an endpoint is asked how it is: fine.
             ((0x80..=0x82, 0), _) => Some(vec![0, 0]),
             // An endpoint is to forget that it has refused something.
-            ((0x02, 1), 0) => Some(Vec::new()),
+            (FORGET_HALT, 0) => Some(Vec::new()),
             _ => return None,
         };
         let Some(mut data) = found else {

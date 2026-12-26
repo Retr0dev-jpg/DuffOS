@@ -9,7 +9,8 @@
 //!                               fingers and 105 by 65 mm large; echo, which no driver
 //!                               of the system wants, and which gives a program back what
 //!                               it gets; printer, one of several printers; headset,
-//!                               which plays by a clock of its own; or liar, which is not
+//!                               which plays by a clock of its own; camera, which films
+//!                               coloured bars and counts its pictures; or liar, which is not
 //!                               as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
@@ -35,6 +36,9 @@
 //!                               behind its name in `option usb-lab`
 //! usb-lab plug [converter] [fast | slow] [cd] [nonsense | stalls | silent]
 //!                               the same for the headset (`usblab/headset.rs`). The words
+//!                               can also stand behind its name in `option usb-lab`
+//! usb-lab plug [fast | bulk] [two] [slow | torn | rubbish | silent | refuses | h264]
+//!                               the same for the camera (`usblab/camera.rs`). The words
 //!                               can also stand behind its name in `option usb-lab`
 //! usb-sound <number> <Hz> <ms> [alone]  fail unless the headset has played this tone when it
 //!                               played for the so-manyth time, as `host-sound` does it.
@@ -86,7 +90,8 @@
 //! for those of the keyboard; what the touchpad is told to be; and what the printer has got
 //! (`got <n> KiB: PCL, 3 pages`) and is told to forget (`forgets <n> KiB of a document`). The
 //! headset says how loud and how fast it is to play, and how that went: `played for <n> ms with
-//! <n> frames a second; it ran dry: never; it had too much: never`.
+//! <n> frames a second; it ran dry: never; it had too much: never`. The camera says what it is to send,
+//! `is to send YUY2, 160 x 120, 10 a second`, and then `on` and `off after <n> pictures`.
 
 use std::time::Duration;
 

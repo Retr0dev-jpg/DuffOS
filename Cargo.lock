@@ -1919,6 +1919,7 @@ dependencies = [
  "duffos-secrets",
  "duffos-setup",
  "duffos-tls",
+ "duffos-uvc",
  "fatfs",
  "noto-sans-mono-bitmap",
  "rsa",

@@ -33,7 +33,7 @@ mod draw;
 pub use agree::{Agreed, Refusal, Way, Wire, agree};
 pub use assemble::Assembler;
 pub use describe::{Camera, Form, Intervals, Mode, Setting, per_second, read};
-pub use draw::{draw, mirror};
+pub use draw::draw;
 
 /// So many pixels across and down.
 pub type Size = (u32, u32);

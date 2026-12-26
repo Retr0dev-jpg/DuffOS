@@ -70,10 +70,3 @@ pub fn draw(form: Form, size: Size, bytes: &[u8], mut pixels: Vec<u32>) -> Resul
     }
     Ok(Picture { width, height, pixels })
 }
-
-/// Turns left and right round, as in a mirror.
-pub fn mirror(picture: &mut Picture) {
-    for row in picture.pixels.chunks_exact_mut(picture.width.max(1) as usize) {
-        row.reverse();
-    }
-}

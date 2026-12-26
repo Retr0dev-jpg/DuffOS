@@ -2,7 +2,7 @@
 
 use duffos_kcore::usb::Speed;
 use duffos_picture::PictureError;
-use duffos_uvc::{Agreed, Assembler, Form, Mode, Size, agree, draw, mirror, read};
+use duffos_uvc::{Agreed, Assembler, Form, Mode, Size, agree, draw, read};
 
 use super::played::*;
 
@@ -258,14 +258,10 @@ fn the_colours_of_the_bars() {
     let brightness = row.iter().map(|pixel| pixel[0]).collect::<Vec<_>>().repeat(SMALL.1 as usize);
     let colours = row.chunks(2).flat_map(|two| [two[0][1], two[0][2]]).collect::<Vec<_>>().repeat(SMALL.1 as usize / 2);
     for (form, bytes) in [(Form::Yuy2, yuy2), (Form::Nv12, [brightness, colours].concat())] {
-        let mut picture = draw(form, SMALL, &bytes, vec![7; 3]).unwrap();
+        let picture = draw(form, SMALL, &bytes, vec![7; 3]).unwrap();
         assert_eq!((picture.width, picture.height, picture.pixels.len()), (16, 8, 128));
         for (at, &pixel) in picture.pixels.iter().enumerate() {
             assert!(is_near(pixel, BARS[at % across / 2].1, 3), "{form:?}: {pixel:#010x} at {at}");
-        }
-        mirror(&mut picture);
-        for (at, &pixel) in picture.pixels.iter().enumerate() {
-            assert!(is_near(pixel, BARS[7 - at % across / 2].1, 3), "{form:?}: {pixel:#010x} at {at} in the mirror");
         }
         // Neither more nor less than a picture.
         for length in [0, bytes.len() - 1, bytes.len() + 1] {
