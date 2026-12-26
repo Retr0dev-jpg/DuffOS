@@ -17,7 +17,7 @@ use duffos_fs::{Access, FileSystem, FsError, Metadata, Timestamp, VolumeKind, Wr
 use duffos_setup::{DiskView, Done, Load, MIB, Plan, Source, SystemVolumes, Tools, Way, Wish, look, plan, survey};
 
 use super::disk::{Contents, Recorder, Rng, Slice};
-use super::encrypted;
+use super::locks;
 
 pub const GIB: u64 = 1024 * MIB;
 /// The version that is installed in the tests.
@@ -580,7 +580,7 @@ pub fn install_until(
     let mut rng = Rng::new(42);
     let mut random = || rng.bytes(16).try_into().unwrap();
     let mut volumes = ours();
-    let lock = plan.encrypted_bytes().map(encrypted::lock);
+    let lock = plan.encrypted_bytes().map(locks::lock);
     let mut tools = Tools {
         volumes: &mut volumes,
         random: &mut random,
@@ -634,7 +634,7 @@ pub fn start(disk: &Contents, firmware: Option<&Firmware>) -> Result<String, Str
     if root.name != "DuffOS" || ![Guid::BASIC_DATA, Guid::DUFFOS_DATA].contains(&root.type_guid) {
         return Err("the kernel would not know the volume".into());
     }
-    let mut root = if encrypted::is_there(&mut whole, root) { encrypted::mounted(&mut whole, root)? } else { mounted(&mut whole, root)? };
+    let mut root = if locks::is_there(&mut whole, root) { locks::mounted(&mut whole, root)? } else { mounted(&mut whole, root)? };
     // The kernel takes its programs from where they are kept if another version ran last.
     let kept = contents(&mut *root, &format!("/System/Versions/{version}/Apps/version.txt"));
     let apps = kept.or_else(|_| contents(&mut *root, "/System/Apps/version.txt")).map_err(|error| format!("version.txt: {error}"))?;

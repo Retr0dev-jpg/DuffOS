@@ -19,7 +19,7 @@ duffos-exe = { path = "../crates/exe" }
 duffos-kcore = { path = "../crates/kcore" }
 # What keyboards, mice and tablets say about their reports.
 duffos-hid = { path = "../crates/hid" }
-# Encrypts what is moved from memory to the disk.
+# The encrypted disk, and what is moved from memory to a disk.
 duffos-crypt = { path = "../crates/crypt" }
 # What the desktop says, in the language of the user.
 duffos-lang = { path = "../crates/lang" }
@@ -29,8 +29,6 @@ duffos-gfx = { path = "../crates/gfx" }
 duffos-guard = { path = "../crates/guard" }
 # What is kept of a password, and whether the one that was typed is the right one.
 duffos-secrets = { path = "../crates/secrets" }
-# The encrypted disk.
-duffos-crypt = { path = "../crates/crypt" }
 duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # What the kernel was started from, and which volume is the root.

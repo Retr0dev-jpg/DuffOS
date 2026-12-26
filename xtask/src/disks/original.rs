@@ -346,7 +346,7 @@ mod tests {
         let disk = Temporary::new("original-divided");
         let (disk, original) = (&disk.0, Original::of(&disk.0));
         let volumes = |what| Contents::Volumes(Volumes::parse(what).unwrap());
-        let make = |mib, what| make(disk, 0, mib, &volumes(what), MadeFor::USUAL, &NothingBuilt).unwrap();
+        let make = |mib, what| make(disk, 0, mib, &volumes(what), MadeFor::USUAL, None, &NothingBuilt).unwrap();
         make(80, "fat32:STICK+duff:Data");
         assert_eq!(original.new_duff(disk).unwrap(), None);
         original.take(disk).unwrap();

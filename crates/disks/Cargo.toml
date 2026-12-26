@@ -18,7 +18,9 @@ duffos-lang = { path = "../lang" }
 # systems do it, and with everything they are told written down. This is what they are
 # made with.
 duffos-boot = { path = "../boot" }
+duffos-crypt = { path = "../crypt" }
 duffos-pack = { path = "../pack", features = ["sign"] }
 duffos-registry = { path = "../registry" }
+duffos-secrets = { path = "../secrets" }
 duffos-duff-reader = { path = "../fs/tests/duff_reader" }
 fatfs = "0.3"
