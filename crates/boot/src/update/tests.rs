@@ -235,20 +235,21 @@ fn an_update_that_failed_is_said_until_there_is_another_one() {
 
 #[test]
 fn a_volume_that_an_older_version_cannot_read() {
-    assert_eq!(oldest_reader(VolumeKind::Fat32, "0.8.0"), None);
-    assert_eq!(oldest_reader(VolumeKind::Duff, "0.8.0"), Some("0.7.0"));
-    assert_eq!(oldest_reader(VolumeKind::Duff, "0.7.0"), Some("0.7.0"));
+    assert_eq!(oldest_reader(VolumeKind::Fat32, false, "0.8.0"), None);
+    assert_eq!(oldest_reader(VolumeKind::Fat32, true, "0.8.0"), Some("0.7.0"));
+    assert_eq!(oldest_reader(VolumeKind::Duff, false, "0.8.0"), Some("0.7.0"));
+    assert_eq!(oldest_reader(VolumeKind::Duff, true, "0.7.0"), Some("0.7.0"));
     // Never one that comes after the one that runs: nothing could be started any more.
-    assert_eq!(oldest_reader(VolumeKind::Duff, "0.6.0"), Some("0.6.0"));
+    assert_eq!(oldest_reader(VolumeKind::Duff, false, "0.6.0"), Some("0.6.0"));
     // And after an update there is a way back to the one that has read it until then.
     for (installed, next) in [("0.6.0", "0.6.0.1"), ("0.7.0", "0.7.0.1"), ("0.7.0", "0.8.0")] {
         let mut record = Record::new(installed, Guid::DUFFOS_DATA).unwrap();
-        record.root_needs(oldest_reader(VolumeKind::Duff, installed).unwrap());
+        record.root_needs(oldest_reader(VolumeKind::Duff, false, installed).unwrap());
         assert!(record.try_version(next), "{next}");
         let kernels = [installed.into(), next.into()];
         record.next(false, &kernels);
         record.started_well(next, false, None);
-        record.root_needs(oldest_reader(VolumeKind::Duff, next).unwrap());
+        record.root_needs(oldest_reader(VolumeKind::Duff, false, next).unwrap());
         assert_eq!((record.current(), record.version_before(&kernels)), (Some(next), Some(installed)));
     }
 }
