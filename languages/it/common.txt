@@ -520,6 +520,12 @@
 "Brightness" = "Luminosità"
 "Temperature" = "Temperatura"
 
+# What matters more in the processor: that it saves power, or that it is fast.
+"Processor" = "Processore"
+"Saving" = "Risparmio"
+"Balanced" = "Bilanciato"
+"Fast" = "Veloce"
+
 # --- The layouts of the keyboard --------------------------------------------------
 
 "US" = "Stati Uniti"

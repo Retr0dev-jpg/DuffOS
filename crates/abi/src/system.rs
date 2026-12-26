@@ -382,4 +382,9 @@ pub mod test {
     /// times on the disk. With milliseconds it does not: the change stands still there for so
     /// long. No changes takes either back.
     pub const POWER_CUT: u64 = 20;
+    /// `(which)`: something about how the processors save power.
+    pub const PROCESSORS: u64 = 21;
+    /// For [`PROCESSORS`]: from now on it is as if they could be told what matters more to
+    /// them. Nothing is done about it: no emulator has a processor that can.
+    pub const PROCESSORS_PRETEND: u64 = 0;
 }

@@ -30,7 +30,8 @@ pub struct PowerInfo {
     /// computer switched off.
     pub temperature: i32,
     pub critical: i32,
-    /// How fast the processors may be, in per cent.
+    /// What matters more in the processors now: one of the `SPEED_` numbers of [`energy`].
+    /// [`energy::NOT_KNOWN`] where the processors cannot be told ([`energy::HAS_SPEED`]).
     pub speed: u32,
     /// How often the computer has slept since it was started, and how many
     /// seconds in all.
@@ -130,7 +131,7 @@ pub mod energy {
     /// memory is on.
     pub const CAN_SLEEP: u32 = 1 << 5;
     pub const CAN_SLEEP_DEEP: u32 = 1 << 6;
-    /// The processors can be made slower, to save power.
+    /// The processors can be told what matters more: speed, or power that is saved.
     pub const HAS_SPEED: u32 = 1 << 7;
     /// The system is told when the power button is pressed.
     pub const HAS_BUTTON: u32 = 1 << 8;
@@ -148,6 +149,12 @@ pub mod energy {
     /// It is neither filled nor emptied, and not full: many stop below that to
     /// last longer.
     pub const CHARGE_HOLDING: u32 = 4;
+
+    /// What matters more in the processors: that work costs little, neither of the two, or
+    /// that it is done soon.
+    pub const SPEED_SAVING: u32 = 0;
+    pub const SPEED_BALANCED: u32 = 1;
+    pub const SPEED_FAST: u32 = 2;
 
     /// Stands for a number that nobody knows, and for a temperature.
     pub const NOT_KNOWN: u32 = u32::MAX;

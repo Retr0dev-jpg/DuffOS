@@ -195,6 +195,8 @@ pub enum Happened {
     BrighterKey,
     DarkerKey,
     BrightnessCycle,
+    /// A processor can rest in other ways than before.
+    RestsChanged,
     /// A device has come or gone, or wants to go.
     DeviceCheck,
     Nothing,
@@ -218,6 +220,7 @@ pub fn meaning(role: Role, value: u32) -> Happened {
         (Role::Backlight, 0x85) => Happened::BrightnessCycle,
         (Role::Backlight, 0x86) => Happened::BrighterKey,
         (Role::Backlight, 0x87) => Happened::DarkerKey,
+        (Role::Processor, 0x81) => Happened::RestsChanged,
         _ => Happened::Nothing,
     }
 }

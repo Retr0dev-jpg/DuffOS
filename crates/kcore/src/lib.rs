@@ -29,10 +29,10 @@ pub mod futex;
 pub mod heap;
 pub mod hid;
 pub mod holder;
-pub mod idle;
 pub mod i2c_hid;
 #[cfg(any(test, feature = "played"))]
 pub mod i2c_played;
+pub mod idle;
 pub mod igb;
 pub mod keyboard;
 pub mod label;

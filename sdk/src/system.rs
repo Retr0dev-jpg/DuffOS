@@ -478,6 +478,11 @@ pub mod test {
         ask(test::GUARD_QUESTIONS, which, 0).map(|answer| answer != 0)
     }
 
+    /// From now on it is as if the processors could be told what matters more to them.
+    pub fn pretend_speed() -> Result<(), Error> {
+        ask(test::PROCESSORS, test::PROCESSORS_PRETEND, 0).map(|_| ())
+    }
+
     /// The computer restarts without a shutdown when so many changes have been made to the disk
     /// by whoever makes, changes or removes a user.
     pub fn cut_the_power(changes: u64) -> Result<(), Error> {

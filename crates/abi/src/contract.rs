@@ -344,11 +344,13 @@ pub const NUMBERS: &[Number] = numbers! {
     // Power.
     2 => [
         window::AWAKE, power::SLEEP, test::ACPI_EVENT, test::ACPI_RESOURCES, test::WAKE_VECTOR,
+        test::PROCESSORS, test::PROCESSORS_PRETEND,
         energy::HAS_BATTERY, energy::PLUGGED_IN, energy::HAS_LID, energy::LID_CLOSED, energy::HAS_BRIGHTNESS,
         energy::CAN_SLEEP, energy::CAN_SLEEP_DEEP, energy::HAS_SPEED, energy::HAS_BUTTON,
         energy::BATTERY_PRESENT, energy::BATTERY_CRITICAL,
         energy::CHARGE_UNKNOWN, energy::CHARGE_DISCHARGING, energy::CHARGE_CHARGING, energy::CHARGE_FULL,
         energy::CHARGE_HOLDING, energy::NOT_KNOWN, energy::NO_TEMPERATURE,
+        energy::SPEED_SAVING, energy::SPEED_BALANCED, energy::SPEED_FAST,
         power_control::BRIGHTNESS, power_control::BRIGHTER, power_control::DARKER, power_control::READ_NOW,
     ],
     // The desktop.
