@@ -259,12 +259,14 @@ impl Desktop {
     /// Everything there is on the screen but the pointer, from the back to the front. `None` if
     /// there is no memory for the list.
     fn layers(&self) -> Option<Vec<Placed<'_>>> {
+        // Of what is behind a full panel nothing is painted, not even for a moment. Nor is any
+        // room asked for it: a lock has to come up where there is next to no memory.
+        let is_full = self.guard.is_full();
+        let of_windows = if is_full { 0 } else { 2 * self.windows.len() };
         let mut layers = Vec::new();
-        layers.try_reserve_exact(2 * self.windows.len() + OTHER_LAYERS).ok()?;
+        layers.try_reserve_exact(of_windows + OTHER_LAYERS).ok()?;
         let mut add = |what| layers.push(Placed { desktop: self, what });
         add(What::Ground);
-        // Of what is behind a full panel nothing is painted, not even for a moment.
-        let is_full = self.guard.is_full();
         if !is_full {
             for managed in self.windows.iter().filter(|managed| !managed.minimized) {
                 if let Some(frame) = self.outline_below(managed.id()) {

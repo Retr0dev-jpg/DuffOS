@@ -6,6 +6,7 @@
 use duffos_gfx::canvas::{Canvas, Rect};
 use duffos_gfx::color::Color;
 use duffos_gfx::controls::panel_over;
+use duffos_gfx::damage;
 use duffos_gfx::font::Weight;
 use duffos_gfx::frame::{self, BUTTONS, Frame, FrameButton, Stand};
 use duffos_gfx::glyphs::Glyphs;
@@ -262,7 +263,12 @@ impl Desk {
                     parts.push(part.translate(client.x, client.y));
                 }
                 self.things.insert(place, Thing::Window(window));
-                parts
+                // Nobody says that something looks otherwise that nobody can see.
+                let mut in_sight = Vec::new();
+                for part in parts {
+                    damage::seen(part, self.things[place + 1..].iter().map(Thing::covers), &mut |part| in_sight.push(part));
+                }
+                in_sight
             }
         }
     }

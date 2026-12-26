@@ -157,3 +157,21 @@ fn a_letter_and_the_line_at_the_bottom_are_two_changes() {
     drop(changes);
     assert_eq!(damage.parts(), [Rect::new(40, 100, 8, 16), Rect::new(300, 460, 80, 16)]);
 }
+
+#[test]
+fn of_what_changes_that_is_seen_which_nothing_lies_on() {
+    let mut chance = Chance(0x5EE);
+    let size = (90, 70);
+    for round in 0..400 {
+        let part = chance.rect(size, 60);
+        let covers: Vec<Rect> = (0..round % 6).map(|_| chance.rect(size, 40)).collect();
+        let mut parts: Vec<Rect> = Vec::new();
+        seen(part, covers.iter().copied(), &mut |rect| parts.push(rect));
+        assert!(parts.iter().all(|part| !part.is_empty()));
+        for (x, y) in (0..size.1).flat_map(|y| (0..size.0).map(move |x| (x, y))) {
+            let is_seen = part.contains(x, y) && !covers.iter().any(|cover| cover.contains(x, y));
+            let times = parts.iter().filter(|part| part.contains(x, y)).count();
+            assert_eq!(times, usize::from(is_seen), "{x} {y} of {part:?} below {covers:?}");
+        }
+    }
+}

@@ -114,6 +114,19 @@ impl<const PARTS: usize> Damage<PARTS> {
     }
 }
 
+/// Hands what can be seen of `part` to `add`, in rectangles that do not overlap: what none of
+/// `covers` lies on.
+pub fn seen(part: Rect, covers: impl Iterator<Item = Rect> + Clone, add: &mut impl FnMut(Rect)) {
+    if part.is_empty() {
+        return;
+    }
+    let mut others = covers;
+    match others.find(|cover| !cover.intersect(&part).is_empty()) {
+        Some(cover) => part.around(&cover).into_iter().for_each(|rest| seen(rest, others.clone(), add)),
+        None => add(part),
+    }
+}
+
 /// How many pixels one rectangle for both has that neither of them has.
 fn loss(one: &Rect, other: &Rect) -> u64 {
     one.union(other).pixels() - in_either(one, other)

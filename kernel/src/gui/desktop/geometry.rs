@@ -1,6 +1,7 @@
 //! Where everything on the desktop is, what a point of the screen belongs
 //! to, and which parts of the screen have to be painted again.
 
+use duffos_gfx::damage;
 pub(super) use duffos_gfx::frame::{BUTTONS as FRAME_BUTTONS, FrameButton};
 use duffos_kcore::places::Edges;
 use duffos_lang::tr;
@@ -272,18 +273,8 @@ impl Desktop {
 
     /// The same for a part of a window, as far as no window in front hides it.
     pub(super) fn damage_seen(&mut self, index: usize, part: Rect) {
-        if part.is_empty() {
-            return;
-        }
-        let hides = |front: &Managed| !front.minimized && !front.covers().intersect(&part).is_empty();
-        match self.windows[index + 1..].iter().position(hides) {
-            Some(place) => {
-                let front = index + 1 + place;
-                let rest = part.around(&self.windows[front].covers());
-                rest.into_iter().for_each(|part| self.damage_seen(front, part));
-            }
-            None => self.add_damage(part),
-        }
+        let in_front = self.windows[index + 1..].iter().filter(|front| !front.minimized);
+        damage::seen(part, in_front.map(Managed::covers), &mut |rect| self.back.add_damage(rect));
     }
 
     pub(super) fn damage_taskbar(&mut self) {
