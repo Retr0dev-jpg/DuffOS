@@ -748,6 +748,11 @@ impl<D: BlockDevice> Fat32<D> {
 
     /// Follows a normalized absolute path.
     fn resolve(&mut self, normalized: &str) -> Result<Node, FsError> {
+        self.follow(normalized, |_| {})
+    }
+
+    /// The same, and shows `on_the_way` each entry that the path goes through.
+    fn follow(&mut self, normalized: &str, mut on_the_way: impl FnMut(&DirEntry)) -> Result<Node, FsError> {
         let mut node = Node::Root;
         let mut passed = Vec::new();
         for component in path::components(normalized) {
@@ -763,6 +768,7 @@ impl<D: BlockDevice> Fat32<D> {
             passed.push(cluster);
             let directory = self.load_dir(cluster)?;
             let entry = directory.find(component).ok_or(FsError::NotFound)?;
+            on_the_way(entry);
             node = Node::Entry(entry.clone());
         }
         Ok(node)
@@ -1676,6 +1682,15 @@ impl<D: BlockDevice> FileSystem for Fat32<D> {
         self.store_entry(&mut directory, slot, entry.first_cluster, size)?;
         self.cut_chain(entry.first_cluster, size)?;
         self.finish()
+    }
+
+    fn real_name(&mut self, path: &str) -> Result<String, FsError> {
+        let mut real = String::new();
+        self.follow(&path::normalize(path::ROOT, path), |entry| {
+            real.push(path::SEPARATOR);
+            real.push_str(&entry.name);
+        })?;
+        Ok(if real.is_empty() { path::ROOT.into() } else { real })
     }
 
     fn set_modified(&mut self, path: &str, time: Timestamp) -> Result<(), FsError> {

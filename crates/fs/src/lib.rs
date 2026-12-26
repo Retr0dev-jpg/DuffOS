@@ -409,8 +409,7 @@ pub trait FileSystem {
 
     /// The path of something that is there, as it is spelled on the volume:
     /// with the case it was given, and with the long name where the path has
-    /// the short one. The rules for what a program may reach go by this
-    /// path. FAT32: step 5.9.
+    /// the short one.
     fn real_name(&mut self, path: &str) -> Result<String, FsError> {
         let _ = path;
         Err(NOT_OFFERED)

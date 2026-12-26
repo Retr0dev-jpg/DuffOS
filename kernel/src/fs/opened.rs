@@ -15,7 +15,7 @@
 use alloc::string::String;
 use core::ops::Range;
 
-use duffos_fs::opened::{Keep, Left, LockError, OpenFiles, Program};
+use duffos_fs::opened::{Keep, Left, LockError, OpenFiles, Program, real_path};
 use duffos_fs::{FsError, Metadata, VolumeKind, WriteMode};
 
 use super::{AnyVolume, modifying, reading, sync_at};
@@ -59,10 +59,15 @@ pub struct Opened {
     program: u32,
 }
 
-/// Fails if somebody has the file at `path` on this volume open, or one that is in the folder
-/// there. For whoever has the volume locked.
-pub fn may_go(volume: u32, path: &str) -> Result<(), FsError> {
-    if OPEN.lock().who_has(volume, path).is_some() { Err(FsError::InUse) } else { Ok(()) }
+/// Fails if somebody has the file at `path` open on the volume with the number `on`, or one that
+/// is in the folder there. For whoever has the volume locked.
+pub fn may_go(volume: &mut AnyVolume, on: u32, path: &str) -> Result<(), FsError> {
+    // Mostly nothing is open.
+    if OPEN.lock().who_is_on(on).is_none() {
+        return Ok(());
+    }
+    let path = real_path(volume, path)?;
+    if OPEN.lock().who_has(on, &path).is_some() { Err(FsError::InUse) } else { Ok(()) }
 }
 
 /// The name of the program that has the thing at `path`, or something in it, open, for the
@@ -80,11 +85,19 @@ pub fn on(volume: u32) -> Option<String> {
 
 /// Fails if another program keeps some of these bytes for itself. Nobody keeps the system from
 /// anything.
-pub fn ask(volume: u32, path: &str, by: Option<Program<'_>>, bytes: Range<u64>, writes: bool) -> Result<(), FsError> {
-    let Some(program) = by else {
+pub fn ask(
+    volume: &mut AnyVolume,
+    on: u32,
+    path: &str,
+    by: Option<Program<'_>>,
+    bytes: Range<u64>,
+    writes: bool,
+) -> Result<(), FsError> {
+    let Some(program) = by.filter(|_| OPEN.lock().has_locks()) else {
         return Ok(());
     };
-    OPEN.lock().ask(volume, path, program.number, bytes, writes)
+    let path = real_path(volume, path)?;
+    OPEN.lock().ask(on, &path, program.number, bytes, writes)
 }
 
 /// The same for who is about to write a file anew, or to add to its end.
@@ -105,15 +118,22 @@ pub fn ask_to_write(
             found => found?.size,
         },
     };
-    ask(on, path, by, first..u64::MAX, true)
+    ask(volume, on, path, by, first..u64::MAX, true)
 }
 
 impl Opened {
-    /// Notes that a program has opened a file. For [`super::Files::open`], which has the volume
-    /// locked.
-    pub(super) fn enter(volume: u32, path: &str, program: Program<'_>, how: &How) -> Result<Self, FsError> {
-        let number = OPEN.lock().enter(volume, path, program, how.passes)?;
-        Ok(Self { volume, path: path.into(), number, program: program.number })
+    /// Notes that a program has opened a file on the volume with the number `on`. For
+    /// [`super::Files::open`], which has it locked.
+    pub(super) fn enter(
+        volume: &mut AnyVolume,
+        on: u32,
+        path: &str,
+        program: Program<'_>,
+        how: &How,
+    ) -> Result<Self, FsError> {
+        let path = real_path(volume, path)?;
+        let number = OPEN.lock().enter(on, &path, program, how.passes)?;
+        Ok(Self { volume: on, path, number, program: program.number })
     }
 
     /// The number of the volume it is on.

@@ -123,7 +123,7 @@ impl<'a> Files<'a> {
         let on = at.number();
         self.read(at, path, Want::Read, |volume, path| {
             let bytes = offset..offset.saturating_add(buffer.len() as u64);
-            opened::ask(on, path, self.program, bytes, false)?;
+            opened::ask(volume, on, path, self.program, bytes, false)?;
             volume.read_at(path, offset, buffer)
         })
     }
@@ -175,7 +175,7 @@ impl<'a> Files<'a> {
                 opened::ask_to_write(volume, on, path, self.program, WriteMode::Replace)?;
                 volume.set_len(path, 0)?;
             }
-            match Opened::enter(on, path, program, how) {
+            match Opened::enter(volume, on, path, program, how) {
                 Ok(new) => opened = Some(new),
                 Err(error) => {
                     if !is_there {
@@ -219,7 +219,7 @@ impl<'a> Files<'a> {
         let at = not_a_volume(volumes::find(path))?;
         let on = at.number();
         self.change(at, path, Want::Change, |volume, path| {
-            opened::may_go(on, path)?;
+            opened::may_go(volume, on, path)?;
             volume.remove(path)
         })
     }
@@ -255,9 +255,9 @@ impl<'a> Files<'a> {
         let (on, who) = (at.number(), self.on(&at));
         modifying(at, from, |volume, from| {
             access::ask_to_take(volume, &who, from, to, replacing)?;
-            opened::may_go(on, from)?;
+            opened::may_go(volume, on, from)?;
             if replacing {
-                opened::may_go(on, to)?;
+                opened::may_go(volume, on, to)?;
             }
             f(volume, from, to)
         })

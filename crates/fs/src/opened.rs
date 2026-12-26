@@ -7,6 +7,9 @@
 //! place ([`OpenFiles::who_has`]). Whoever does one of these things asks first, and
 //! everybody asks and enters what he opens with the volume locked.
 //!
+//! The paths in the list are those that the things really have on their volume
+//! ([`real_path`]): FAT32 finds a file by its short name as well.
+//!
 //! A program can keep others from a part of a file ([`OpenFiles::lock`]). What it keeps goes
 //! by the program and not by how often it has opened the file: it can neither lock itself
 //! out, nor lose a part because it closes the file in another place. When the program has
@@ -17,7 +20,7 @@ use alloc::vec::Vec;
 use core::ops::Range;
 
 use crate::name::names_equal;
-use crate::{FsError, memory, path};
+use crate::{FileSystem, FsError, VolumeKind, memory, path};
 
 /// How many parts of one file a program can keep. Those that lie next to each other and are
 /// kept in the same way are one.
@@ -67,6 +70,19 @@ struct OpenFile {
     parts: Vec<Part>,
     /// It is removed when nobody has it open any more.
     is_passing: bool,
+}
+
+/// What the thing at `path` is called on its volume, for the list and for whoever looks something
+/// up in it. Where nothing is there nothing is open either, and the path stays what it is.
+pub fn real_path(volume: &mut (impl FileSystem + ?Sized), path: &str) -> Result<String, FsError> {
+    // DuffFS has one name for everything.
+    if volume.kind() != VolumeKind::Fat32 {
+        return Ok(path.into());
+    }
+    match volume.real_name(path) {
+        Err(FsError::NotFound | FsError::NotAFolder) => Ok(path.into()),
+        found => found,
+    }
 }
 
 /// What follows when somebody closes a file.

@@ -36,6 +36,7 @@ use duffos_fs::access::{Want, Who, ask};
 use duffos_fs::block::{BlockDevice, BlockError, MemoryDisk, Partition, SECTOR_SIZE, Whole};
 use duffos_fs::fat32::{Fat32, fit_in_a_folder};
 use duffos_fs::findings::Findings;
+use duffos_fs::opened::{OpenFiles, Program, real_path};
 use duffos_fs::{FileSystem, FsError, Health, Timestamp, VolumeKind, WriteMode, path};
 
 use anywhere::{a_gap_that_is_too_large, places_and_lengths, what_does_not_fit};
@@ -1010,6 +1011,48 @@ fn names_are_matched_without_regard_to_case() {
     check(&unmount(volume), Strictness::Clean);
 }
 
+#[test]
+fn a_file_is_open_under_all_of_its_names() {
+    let mut volume = mount(format_small(4096));
+    volume.create_dir("/Letters of Anna").unwrap();
+    volume.write("/Letters of Anna/To Bruno.txt", b"text", WriteMode::Replace).unwrap();
+    // Another system gave the file a short name that does not look like one.
+    let mut image = unmount(volume);
+    let short = image.windows(11).position(|name| name == b"TOBRUN~1TXT").unwrap();
+    image[short..short + 11].copy_from_slice(b"BRUNO   TXT");
+    let sum = b"BRUNO   TXT".iter().fold(0u8, |sum, byte| sum.rotate_right(1).wrapping_add(*byte));
+    image[short - 32 + 13] = sum;
+    let mut volume = mount(image);
+
+    let real = "/Letters of Anna/To Bruno.txt";
+    let names = [real, "/letters of anna/to bruno.TXT", "/LETTER~1/bruno.txt", "/letter~1/To Bruno.txt", "/Letters of Anna/BRUNO.TXT"];
+    for name in names {
+        assert_eq!(read_all(&mut volume, name), b"text", "{name}");
+        assert_eq!(volume.real_name(name).as_deref(), Ok(real), "{name}");
+    }
+    assert_eq!(volume.real_name("/").as_deref(), Ok("/"));
+    assert_eq!(volume.real_name("/letter~1").as_deref(), Ok("/Letters of Anna"));
+    assert_eq!(volume.real_name("/letter~1/other"), Err(FsError::NotFound));
+    assert_eq!(volume.real_name("/letter~1/bruno.txt/other"), Err(FsError::NotAFolder));
+
+    // Whoever opens it by one of them has it open under the others.
+    let program = Program { number: 7, name: "Anna's editor" };
+    for opened in names {
+        let mut open = OpenFiles::new();
+        let number = open.enter(0, &real_path(&mut volume, opened).unwrap(), program, false).unwrap();
+        for name in names.into_iter().chain(["/LETTER~1", "/"]) {
+            let path = real_path(&mut volume, name).unwrap();
+            assert_eq!(open.who_has(0, &path), Some(program.name), "{opened}, {name}");
+        }
+        for name in ["/letter~1/other", "/other", "/letter~1/bruno.txt/other"] {
+            let path = real_path(&mut volume, name).unwrap();
+            assert_eq!((path.as_str(), open.who_has(0, &path)), (name, None));
+        }
+        assert!(open.enter(0, &real_path(&mut volume, real).unwrap(), program, false) == Ok(number));
+    }
+    check(&unmount(volume), Strictness::Clean);
+}
+
 // --- Space ---------------------------------------------------------------------
 
 #[test]
@@ -1282,7 +1325,6 @@ fn operations_the_driver_does_not_offer_say_so() {
     volume.write("/a", b"text", WriteMode::Replace).unwrap();
     let before = volume.health();
     let refused = [
-        volume.real_name("/A").map(drop),
         volume.access("/a").map(drop),
         volume.rights("/a", &Who::SYSTEM).map(drop),
     ];
