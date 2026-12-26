@@ -244,14 +244,8 @@ struct Pipe {
     flow: Option<Flow>,
 }
 
-/// The stream of an endpoint, and what was lost of it.
-struct Flow {
-    stream: Stream,
-    /// How often there was no place for what came, as far as it is known here.
-    full: u64,
-    /// After so many packets more there are some missing that there was no place for.
-    until_gap: Option<u16>,
-}
+/// The stream of an endpoint.
+struct Flow(Stream);
 
 impl Flow {
     /// Has the device begin. If there is not enough memory for as much as would be good, there are
@@ -269,33 +263,24 @@ impl Flow {
             }
         };
         stream.start()?;
-        Ok(Self { stream, full: 0, until_gap: None })
+        Ok(Self(stream))
     }
 
     /// Writes the packets that have come into `room`, as [`duffos_abi::usb`] describes it, as many as
     /// it holds, and returns how many bytes that is. `packet_bytes` is what the largest has.
     fn read(&mut self, packet_bytes: usize, room: &mut [u8]) -> Result<usize, UsbError> {
-        let waiting = self.stream.queued()?;
-        let full = self.stream.counters().empty;
-        if core::mem::replace(&mut self.full, full) != full {
-            // All that had a place came before that.
-            self.until_gap = Some(waiting);
-        }
         let mut done = 0;
         while let Some(rest) = room.get_mut(done..)
             && rest.len() >= abi::PACKET_HEAD + packet_bytes.next_multiple_of(4)
         {
             let (head, data) = rest.split_at_mut(abi::PACKET_HEAD);
-            // How long the next one is, if there is one. One that was lost has no length.
-            let is_gap = self.until_gap == Some(0);
-            let next = if is_gap { Some(None) } else { self.stream.pop(&mut data[..packet_bytes])?.map(Result::ok) };
-            self.until_gap = self.until_gap.and_then(|packets| packets.checked_sub(1));
-            let (length, state) = match next {
+            let (length, state) = match self.0.pop(&mut data[..packet_bytes])? {
                 None => break,
                 // The device had nothing to say in its turn.
-                Some(Some(0)) => continue,
-                Some(Some(length)) => (length, abi::PACKET_WHOLE),
-                Some(None) => (0, abi::PACKET_LOST),
+                Some(Ok(0)) => continue,
+                Some(Ok(length)) => (length, abi::PACKET_WHOLE),
+                // It has not got through, or there was no place for it.
+                Some(Err(_)) => (0, abi::PACKET_LOST),
             };
             head[..2].copy_from_slice(&(length as u16).to_le_bytes());
             head[2..].copy_from_slice(&state.to_le_bytes());
