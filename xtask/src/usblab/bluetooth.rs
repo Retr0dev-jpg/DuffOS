@@ -11,6 +11,8 @@
 //! - with nothing behind `plug`: one with Bluetooth 4.0;
 //! - `old`: one with Bluetooth 2.0, for which every device has a code;
 //! - `another`: like the first, with another address: no device knows it;
+//! - `vague`: like the first, but only the device as a whole says that it is an adapter, and its interfaces say
+//!   that they are something of their maker;
 //! - `needs-file`: one that waits for its program, which its maker keeps in a file;
 //! - `low-energy`: one that knows nothing but Bluetooth Low Energy;
 //! - `silent`: one that does not answer.
@@ -37,6 +39,7 @@ use super::{Device, Timetable};
 pub const NAME: &str = "bluetooth";
 const PRODUCT: u16 = 0x30;
 const CLASS_WIRELESS: u8 = 0xE0;
+const CLASS_OF_ITS_MAKER: u8 = 0xFF;
 /// How many bytes of an event go into a packet, and of data.
 const EVENT_PACKET: usize = 16;
 const DATA_PACKET: u16 = 64;
@@ -128,7 +131,7 @@ impl Bluetooth {
             device
         });
         Self {
-            descriptors: descriptors(),
+            descriptors: descriptors(CLASS_WIRELESS),
             in_hand: devices[0].address,
             adapter: adapter_of(Make::modern(), devices.into()),
             began: Instant::now(),
@@ -263,10 +266,11 @@ impl Bluetooth {
     }
 }
 
-/// What the adapter says of itself: an interface for everything but speech, and one for speech.
-fn descriptors() -> Descriptors {
+/// What the adapter says of itself: an interface for everything but speech, and one for speech. They are
+/// of this class, and the device is always an adapter.
+fn descriptors(class: u8) -> Descriptors {
     let interface = |number, setting, endpoints| {
-        let mut bytes = interface_of(CLASS_WIRELESS, number, setting, endpoints);
+        let mut bytes = interface_of(class, number, setting, endpoints);
         (bytes[6], bytes[7]) = (1, 1);
         bytes
     };
@@ -311,6 +315,7 @@ fn make_of(words: &[String]) -> Result<Make> {
     Ok(match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         [] => modern,
         ["old"] => Make::old(),
+        ["vague"] => modern,
         ["another"] => Make { address: [0x14, 0x71, 0xDA, 0x7D, 0x1A, 0x00], ..modern },
         ["needs-file"] => Make { maker: INTEL, knows_only: Some((vec![RESET, VERSION], Manner::Refuses(UNKNOWN_COMMAND))), ..modern },
         ["low-energy"] => Make { features: modern.features | NOT_CLASSIC, ..modern },
@@ -327,6 +332,7 @@ impl Device for Bluetooth {
     fn plug(&mut self, words: &[String]) -> Result<()> {
         let devices = std::mem::take(&mut self.adapter.devices);
         self.adapter = adapter_of(make_of(words)?, devices);
+        self.descriptors = descriptors(if words == ["vague"] { CLASS_OF_ITS_MAKER } else { CLASS_WIRELESS });
         self.reset();
         (self.steps, self.waiting) = (Timetable::new(), None);
         self.down.clear();
@@ -401,11 +407,10 @@ impl Device for Bluetooth {
             // Who is there.
             ["near", name] => self.device(name)?.is_there = true,
             ["away", name] => {
-                const OUT_OF_REACH: u8 = 0x08;
                 let device = self.device(name)?;
                 device.is_there = false;
                 let address = device.address;
-                self.adapter.lose(address, OUT_OF_REACH);
+                self.adapter.go_out_of_reach(address);
             }
             ["sleep", name] => {
                 const BY_ITSELF: u8 = 0x13;
@@ -657,6 +662,11 @@ mod tests {
         computer.wait(|news| matches!(news, News::Lost { .. }));
         assert_eq!(computer.reports("key a"), [a, nothing]);
         assert!(computer.said.contains(&"answers Lab Keyboard".into()), "{:?}", computer.said);
+        // It is carried away, which is noticed soon, and is back.
+        computer.lab("away keyboard");
+        let since = computer.ms;
+        computer.wait(|news| matches!(news, News::Lost { .. }));
+        assert!((1900..2500).contains(&(computer.ms - since)), "{}", computer.ms - since);
         // The adapter is plugged in again, and the keyboard still has the key; another one does
         // not know it.
         assert!(computer.lab.device("keyboard").unwrap().key.is_some());
@@ -690,6 +700,7 @@ mod tests {
             ("low-energy", |news| matches!(news, News::Failed(Trouble::NotClassic))),
             ("silent", |news| matches!(news, News::Failed(Trouble::NoAnswer))),
             ("old", |news| matches!(news, News::Ready(_))),
+            ("vague", |news| matches!(news, News::Ready(_))),
         ] {
             Computer::with(words).wait(is_it);
         }

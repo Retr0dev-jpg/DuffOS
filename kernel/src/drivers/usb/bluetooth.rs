@@ -1,7 +1,8 @@
 //! Adapters for Bluetooth: how what they are told gets to them, and what they say back.
 //!
 //! USB has a kind of interface of its own for them (class E0, subclass 01, protocol 01),
-//! and nearly every adapter is one, in a computer as well as on a stick. Commands go over the
+//! and nearly every adapter is one, in a computer as well as on a stick. Some say it only of
+//! themselves as a whole, and their interfaces say something else. Commands go over the
 //! control endpoint, what the adapter says about them and about the devices comes on an
 //! interrupt endpoint, and data for the devices and from them goes over two bulk endpoints. A second
 //! interface is for speech, which nobody uses here.
@@ -33,7 +34,8 @@ use super::topology;
 use super::xhci::limited::{self, Limit};
 use super::xhci::{self, DeviceId, EndpointSpec, UsbError};
 
-/// What an interface says that belongs to an adapter for Bluetooth.
+/// What an interface says that belongs to an adapter for Bluetooth, or the adapter itself. The
+/// adapter has to, its interfaces only should (Core Specification, volume 4, part B, 3.1).
 const ADAPTER: ClassCode = ClassCode { class: class::WIRELESS, subclass: 0x01, protocol: 0x01 };
 /// How long an adapter may take to take a command or data. It says what came of a command later.
 const TAKE_MS: u64 = 1_000;
@@ -53,7 +55,10 @@ impl ClassDriver for Driver {
         }
         // The one that has the endpoints for everything but speech.
         let number = group.only_interface()?;
-        let interface = device.interface(number).filter(|interface| interface.header.code == ADAPTER)?;
+        let interface = device.interface(number)?;
+        if interface.header.code != ADAPTER && (device.code != ADAPTER || number != 0) {
+            return None;
+        }
         let of_kind = |kind, is_in| EndpointSpec::new(device.speed, number, &interface.find_endpoint(kind, is_in)?);
         // It says as much at a time as goes into a packet: what is longer comes in pieces, and
         // there is no way to say before that how many.
@@ -64,7 +69,9 @@ impl ClassDriver for Driver {
         let events = heard(TransferType::Interrupt)?;
         let data = heard(TransferType::Bulk)?;
         let out = of_kind(TransferType::Bulk, false)?;
-        let of_the_adapter = configuration::interfaces(&device.configuration).filter(|setting| setting.header.code == ADAPTER);
+        // The one for speech says the same of itself.
+        let code = interface.header.code;
+        let of_the_adapter = configuration::interfaces(&device.configuration).filter(|setting| setting.header.code == code);
         let mut interfaces: Vec<u8> = of_the_adapter.map(|setting| setting.header.number).collect();
         interfaces.dedup();
         Some(Claim {

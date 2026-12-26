@@ -450,6 +450,7 @@ fn describe(id: DeviceId, connection: &Connection, came_late: bool) -> Result<At
         place,
         hub,
         speed,
+        code: ClassCode { class: device.class, subclass: device.subclass, protocol: device.protocol },
         vendor: device.vendor_id,
         product: device.product_id,
         name,

@@ -41,7 +41,7 @@
 //! usb-lab plug [fast | bulk] [two] [slow | torn | rubbish | silent | refuses | h264]
 //!                               the same for the camera (`usblab/camera.rs`). The words
 //!                               can also stand behind its name in `option usb-lab`
-//! usb-lab plug [old | another | needs-file | low-energy | silent]
+//! usb-lab plug [old | another | vague | needs-file | low-energy | silent]
 //!                               the same for the adapter for Bluetooth (`usblab/bluetooth.rs`).
 //!                               What was paired stays paired. The words can also stand
 //!                               behind its name in `option usb-lab`
@@ -78,6 +78,8 @@
 //! usb-lab near | away | sleep | wake <device>
 //!                               switch a Bluetooth device on, take it out of reach, have it
 //!                               end its connection by itself, or have it call the computer.
+//!                               That it is out of reach the adapter notices after as long as
+//!                               it was told to wait for a sign of it, twenty seconds otherwise.
 //!                               The devices are at the top of `usblab/bluetooth.rs`: the
 //!                               keyboard and the mouse are switched on at the start
 //! usb-lab take <device>         take a Bluetooth device into the hands: `key`, `type` and the

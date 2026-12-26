@@ -41,6 +41,9 @@ pub struct DeviceInfo {
     /// The hub it is connected to; `None` for a port of the controller.
     pub hub: Option<DeviceId>,
     pub speed: Speed,
+    /// What the device is as a whole. Mostly that says nothing, and what its interfaces
+    /// are counts.
+    pub code: ClassCode,
     pub vendor: u16,
     pub product: u16,
     pub name: Option<UsbString>,

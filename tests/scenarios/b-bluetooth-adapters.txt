@@ -1,7 +1,8 @@
 # Adapters for Bluetooth that are of no use, or not any more: none at all, one that waits for a file of
 # its maker, one that only knows Low Energy, one that does not answer, and one that fails while it is
-# used. Each gets a sentence in Settings, and the system goes on. Then one from before Bluetooth 2.1,
-# which works; the switch, off and on; and one that is pulled out while a keyboard is connected.
+# used. Each gets a sentence in Settings, and the system goes on. Then one whose interfaces do not say
+# what they are, but the device as a whole does, and one from before Bluetooth 2.1, which both work;
+# the switch, off and on; and one that is pulled out while a keyboard is connected.
 option features test-mirror,crash-test,start-windows
 option usb-lab bluetooth needs-file
 wait-serial "shell? /> " 120
@@ -25,6 +26,11 @@ wait-serial "[ WARN ] Bluetooth adapter on port 5 (Lab Bluetooth [1209:0030]) â€
 wait-serial "adapter Failed, devices none, marked nothing, looking no, keyboard on Pages; Lab Bluetooth does not answer as it should. Pull it out and plug it in again." 10
 wait-idle
 shot b-bluetooth-adapters-03-silent
+usb-lab unplug
+wait-serial "adapter None, " 20
+
+usb-lab plug vague
+wait-serial "[  OK  ] Started Bluetooth adapter on port 5 (Bluetooth 4.0, address 00:1A:7D:DA:71:13)" 20
 usb-lab unplug
 wait-serial "adapter None, " 20
 
