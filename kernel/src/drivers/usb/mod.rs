@@ -8,6 +8,7 @@
 //! * [`hid`]: keyboards, mice, tablets and touch screens,
 //! * [`storage`]: disks and sticks (bulk-only transport, SCSI commands),
 //! * [`audio`]: headsets and loudspeakers,
+//! * [`bluetooth`]: adapters for Bluetooth,
 //! * [`programs`]: interfaces that no driver has taken, for the programs that know what to do
 //!   with them,
 //! * [`stream_test`]: for test builds, what plays sound and asks a network adapter.
@@ -23,6 +24,7 @@
 //! device up) runs in a task, between short visits to that lock.
 
 mod audio;
+pub mod bluetooth;
 mod class;
 mod hid;
 mod hub;

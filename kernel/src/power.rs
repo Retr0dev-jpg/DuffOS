@@ -240,6 +240,7 @@ pub fn shut_down(action: Action, desktop_task: Option<TaskId>, log_file: &mut Op
     crate::audio::stop();
     // While there is a volume to leave a seed on.
     crate::random::stop();
+    crate::bluetooth::stop();
     stop_input();
     // The last lines the file gets: after it the volume goes.
     if let Some(log_file) = log_file.take() {

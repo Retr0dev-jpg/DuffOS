@@ -15,6 +15,7 @@ mod acpi;
 mod apps;
 mod arch;
 mod audio;
+mod bluetooth;
 mod boot;
 mod bootfile;
 mod clipboard;

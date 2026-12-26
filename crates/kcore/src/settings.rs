@@ -409,6 +409,8 @@ pub struct Settings {
     pub sound: Sound,
     /// The volumes on a disk that is plugged in are opened at once.
     pub open_removable_disks: bool,
+    /// An adapter for Bluetooth is used, if there is one.
+    pub bluetooth: bool,
 }
 
 impl Settings {
@@ -437,6 +439,7 @@ impl Settings {
         brightness: None,
         sound: Sound { volume: 60, headphones: 60, muted: false, output: None },
         open_removable_disks: true,
+        bluetooth: true,
     };
 }
 

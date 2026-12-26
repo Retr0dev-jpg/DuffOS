@@ -35,12 +35,12 @@
 use core::mem::{offset_of, size_of};
 
 use crate::{
-    Appearance, BatteryInfo, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error, ExitInfo, LibraryHead, MemoryInfo,
-    NeighbourRecord, NetInfo, PickRequest, PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState,
-    SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
-    VolumeRecord, WindowInfo, WindowSpec, access, boot, call, clipboard, disk, drag, ended, energy, event, layout, level,
-    library, log, net, note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user,
-    volume, window,
+    Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskRecord, Endpoint, Error,
+    ExitInfo, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, PickRequest, PingReply, PowerInfo, SocketRecord,
+    SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList, TaskRecord, ThreadSpec, TlsTable,
+    TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call,
+    clipboard, disk, drag, ended, energy, event, layout, level, library, log, net, note, notify, pick, power,
+    power_control, random, session, sound, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -364,6 +364,22 @@ pub const NUMBERS: &[Number] = numbers! {
         usb::FREE, usb::SYSTEM, usb::PROGRAM, usb::SPEED_LOW, usb::SPEED_FULL, usb::SPEED_HIGH, usb::SPEED_SUPER,
         usb::PACKET_HEAD, usb::PACKET_WHOLE, usb::PACKET_LOST,
     ],
+    2 => [
+        bluetooth::ADAPTER_NONE, bluetooth::ADAPTER_OFF, bluetooth::ADAPTER_STARTING, bluetooth::ADAPTER_ON,
+        bluetooth::ADAPTER_NEEDS_FILE, bluetooth::ADAPTER_LOW_ENERGY, bluetooth::ADAPTER_FAILED, bluetooth::ADAPTER_SAFE_MODE,
+        bluetooth::PAIRING_NONE, bluetooth::PAIRING_BEGUN, bluetooth::PAIRING_COMPARE, bluetooth::PAIRING_TYPE,
+        bluetooth::PAIRING_UNPROVEN, bluetooth::PAIRING_DONE, bluetooth::PAIRING_FAILED,
+        bluetooth::KIND_OTHER, bluetooth::KIND_KEYBOARD, bluetooth::KIND_MOUSE, bluetooth::KIND_BOTH, bluetooth::KIND_INPUT,
+        bluetooth::DEVICE_NEARBY, bluetooth::DEVICE_LOW_ENERGY, bluetooth::DEVICE_AWAY, bluetooth::DEVICE_CONNECTING,
+        bluetooth::DEVICE_CONNECTED,
+        bluetooth::WHY_NOTHING, bluetooth::WHY_NO_ANSWER, bluetooth::WHY_LOST, bluetooth::WHY_ENDED, bluetooth::WHY_DECLINED,
+        bluetooth::WHY_WRONG_CODE, bluetooth::WHY_FORGOT_US, bluetooth::WHY_IMPOSTOR, bluetooth::WHY_NOT_ENCRYPTED,
+        bluetooth::WHY_NO_INPUT_DEVICE, bluetooth::WHY_NOT_USABLE, bluetooth::WHY_BY_USER, bluetooth::WHY_ADAPTER_OFF,
+        bluetooth::WHY_BUSY, bluetooth::WHY_PAIRED_ALREADY, bluetooth::WHY_TOO_MANY, bluetooth::WHY_LOW_ENERGY,
+        bluetooth::WHY_OTHER,
+        bluetooth::SCAN, bluetooth::STOP_SCAN, bluetooth::PAIR, bluetooth::CONFIRM, bluetooth::REFUSE, bluetooth::CONNECT,
+        bluetooth::DISCONNECT, bluetooth::FORGET,
+    ],
 };
 
 /// Every limit: how much of something a program can count on. One may be
@@ -395,7 +411,7 @@ pub const LIMITS: &[Number] = numbers! {
     // Sound.
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
     // Buses and devices.
-    2 => [usb::MAX_BYTES, usb::MAX_OPEN],
+    2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
 
 /// Every structure that crosses the border between a program and the kernel ([`crate::Plain`]), or between a
@@ -502,5 +518,12 @@ pub const RECORDS: &[Record] = records! {
     2 => UsbRecord {
         device: u32, vendor: u16, product: u16, interface: u8, class: u8, subclass: u8, protocol: u8, speed: u8,
         state: u8, reserved: [u8; 2], place: [u8; 24], name: [u8; 56], driver: [u8; 16],
+    },
+    2 => BluetoothInfo {
+        adapter: u64, pairing: u64, number: u32, state: u8, is_scanning: u8, step: u8, why: u8, place: [u8; 24],
+        name: [u8; 64],
+    },
+    2 => BluetoothRecord {
+        address: u64, kind: u8, state: u8, why: u8, strength: u8, reserved: [u8; 4], name: [u8; 112],
     },
 };

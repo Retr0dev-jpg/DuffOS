@@ -169,6 +169,8 @@ mod tests {
         assert_eq!(size_of::<SoundRecord>(), 6 * 4 + SoundRecord::NAME_BYTES);
         assert_eq!(size_of::<BootInfo>(), 4 * 4 + 2 * 8 + 16 + 2 * 4 + 16 + 3 * 24 + 2 * 4);
         assert_eq!(size_of::<UsbRecord>(), 4 + 2 * 2 + 6 + 2 + 24 + 56 + 16);
+        assert_eq!(size_of::<BluetoothInfo>(), 2 * 8 + 4 + 4 + 24 + 64);
+        assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
     }
@@ -183,6 +185,14 @@ mod tests {
         assert_eq!((device.place(), device.name(), device.driver()), ("", "", ""));
         device.set_texts("5-2", "Lab Echo", "a program with a long name");
         assert_eq!((device.place(), device.name(), device.driver()), ("5-2", "Lab Echo", "a program with a"));
+        let mut info = BluetoothInfo::empty();
+        info.set_texts("5-2", "Lab Bluetooth");
+        assert_eq!((info.place(), info.name()), ("5-2", "Lab Bluetooth"));
+        let mut record = BluetoothRecord::empty();
+        assert_eq!(record.name(), "");
+        // Cut before the character that does not fit any more.
+        record.set_name(&"\u{20AC}".repeat(60));
+        assert_eq!((record.name().len(), record.name().chars().last()), (111, Some('\u{20AC}')));
         let mut info = BootInfo::empty();
         assert_eq!((info.refused(), info.before(), info.failed()), ("", "", ""));
         // As long as a version can be, and longer.

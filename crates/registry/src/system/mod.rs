@@ -2,11 +2,11 @@
 //!
 //! The kernel acts on some values of the branch `system`. They are in groups, each in a file of its
 //! own: the screen, the taskbar, the desktop, the menus and the keyboard, the mouse, the windows, the
-//! notices, what things look like, the language, the processors, the memory, the power, the sound, and
-//! the disks. This module is where they are named, read into the one structure the kernel works with
-//! ([`Settings`]), and turned back into values when a setting changes. The kernel uses it to build its
-//! view of the branch, and the Settings program to show that view and to change it: both read the same
-//! values in the same way.
+//! notices, what things look like, the language, the processors, the memory, the power, the sound, the
+//! disks, and Bluetooth. This module is where they are named, read into the one structure the kernel
+//! works with ([`Settings`]), and turned back into values when a setting changes. The kernel uses it to
+//! build its view of the branch, and the Settings program to show that view and to change it: both read
+//! the same values in the same way.
 //!
 //! A value that is not what its key is for (a colour that does not exist, a
 //! text where yes or no belongs) stays in the registry as it is, and what
@@ -29,6 +29,7 @@
 
 mod appearance;
 mod backup;
+mod bluetooth;
 mod desktop;
 pub mod security;
 mod display;
@@ -58,6 +59,7 @@ use crate::{Value, key};
 // The keys, for those who read or write a single one.
 pub use appearance::*;
 pub use backup::*;
+pub use bluetooth::*;
 pub use desktop::*;
 pub use display::*;
 pub use keyboard::*;
@@ -89,7 +91,7 @@ struct Setting {
 
 /// Every setting. The log names the values that cannot be used in this
 /// order, and changes are written in it.
-const GROUPS: [&[Setting]; 14] = [
+const GROUPS: [&[Setting]; 15] = [
     display::SETTINGS,
     taskbar::SETTINGS,
     desktop::SETTINGS,
@@ -104,6 +106,7 @@ const GROUPS: [&[Setting]; 14] = [
     power::SETTINGS,
     sound::SETTINGS,
     storage::SETTINGS,
+    bluetooth::SETTINGS,
 ];
 
 fn all() -> impl Iterator<Item = &'static Setting> {
@@ -285,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_user_has_a_place_of_his_own_for_what_is_a_matter_of_taste() {
-        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS];
+        let for_all = [SCREEN_SIZE, SCALE, PROCESSORS, SWAP, POWER_BUTTON, LID, BRIGHTNESS, OPEN_REMOVABLE_DISKS, BLUETOOTH_ON];
         for Setting { key, .. } in all() {
             let own = personal(key);
             assert_eq!(own.is_none(), for_all.contains(key), "{key}");
@@ -446,6 +449,7 @@ mod tests {
                 output: DeviceName::new("Headphones of Intel HD Audio (2)"),
             },
             open_removable_disks: false,
+            bluetooth: false,
             ..before
         };
         let mut values = BTreeMap::new();
