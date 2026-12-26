@@ -71,7 +71,7 @@ fn installed(source: &mut dyn Source, along: bool) -> (String, BTreeMap<String, 
     let mut disk = Recorder::new(before);
     let done = install_on(&mut disk, &plan, source, &mut Firmware::with_windows()).unwrap();
     assert_eq!(done.files, load.files);
-    let files = files_by_fatfs(&disk.contents, 5);
+    let files = files_on(&disk.contents, 5);
     let files = files.into_iter().map(|(path, contents)| (path, String::from_utf8_lossy(&contents).into_owned())).collect();
     (all_english(&plan.in_words()), files)
 }
