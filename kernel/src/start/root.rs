@@ -20,11 +20,13 @@ use alloc::string::String;
 use core::sync::atomic::{AtomicU8, Ordering};
 
 use duffos_desk::notices::Kind;
+use duffos_desk::standard;
 use duffos_fs::duff::Duff;
 use duffos_fs::fat32::{Fat32, report_text};
 use duffos_fs::findings::Findings;
 use duffos_fs::gpt::Guid;
-use duffos_fs::{FileSystem, FsError, VolumeKind, probe};
+use duffos_fs::{FileSystem, FsError, VolumeKind, path, probe};
+use duffos_guard::view::{HOMES, KEPT, KEPT_REGISTRY};
 use duffos_kcore::settings::Language;
 use duffos_lang::{ENGLISH, Loaded, tf, tr};
 
@@ -69,7 +71,7 @@ const TOO_NEW: FsError = FsError::Unsupported("made by a newer version of DuffOS
 /// to a desktop, where the user is told that the disk is damaged. With the others that
 /// would be the first thing they hear, and nothing could be saved until they have
 /// restarted the computer.
-const FOLDERS_OF_THE_START: [&str; 10] = [
+const FOLDERS_OF_THE_START: [&str; 11] = [
     "/",
     "/Home",
     "/Home/Desktop",
@@ -80,7 +82,11 @@ const FOLDERS_OF_THE_START: [&str; 10] = [
     "/System/Libraries",
     "/System/Logs",
     "/System/Registry",
+    "/System/Versions",
 ];
+/// Where each user has a folder of his own, and the one in there that is looked into when he
+/// signs in. The list of the users lies in the second: if that cannot be read, nobody is let in.
+const FOLDERS_OF_USERS: [(&str, &str); 2] = [(HOMES, standard::FOLDER_NAME), (KEPT, KEPT_REGISTRY)];
 
 /// Something that the user is to hear, once there is a desktop to say it on.
 fn hear(news: u8) {
@@ -209,6 +215,13 @@ fn open_duff(device: Device) -> Result<Opened, FsError> {
     // itself then; that a folder is not there is no fault of it.
     for folder in FOLDERS_OF_THE_START {
         let _ = volume.list(folder);
+    }
+    for (folder, inside) in FOLDERS_OF_USERS {
+        for user in volume.list(folder).unwrap_or_default().into_iter().filter(|entry| entry.is_dir) {
+            let own = path::join(folder, &user.name);
+            let _ = volume.list(&own);
+            let _ = volume.list(&path::join(&own, inside));
+        }
     }
     let was_damaged = volume.wants_repair().is_some_and(|why| repair(&mut volume, why)) | volume.superblock_restored();
     if volume.superblock_restored() {

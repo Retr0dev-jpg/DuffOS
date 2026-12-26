@@ -1,0 +1,38 @@
+# s2-duff-root on a computer with users. The blocks with the names in /Users (sector 91576 of
+# the disk) and on Anna's desktop (sector 91592) are lost. The start looks into the folders of the
+# users as it does into its own, and repairs the volume before it asks who uses the computer:
+# otherwise Anna would find nothing of hers, and could save nothing until the next start.
+option file-system duff
+option features test-mirror
+option users Anna:Quark-7-Zebra Bruno::standard
+option zero-sector 91576
+option zero-sector 91592
+wait-serial "[ WARN ] Root file system — it is damaged (folder); repairing it" 120
+wait-serial "[  OK  ] Repaired root file system ({n} files, {n} folders; 0 shortened, 0 lost, 0 moved to /Recovered, 0 renamed)" 20
+wait-serial "[  OK  ] Mounted DuffFS volume \"DUFFOS\" as / (" 10
+wait-serial "[  OK  ] Loaded users (2 users, 1 administrator)" 20
+wait-serial "guard| sign in: Anna, field empty" 120
+wait-idle
+type "Quark-7-Zebra"
+key ret
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-log "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 30
+wait-log "notice: The disk was damaged and has been repaired. Your files are still there. If this happens again, copy them to another disk." 20
+wait-idle
+shot s5-users-folder-lost
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 60
+line "echo new > /Home/new.txt; ls /Home"
+wait-serial "  new.txt" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "nothing can be changed on it"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
