@@ -1,5 +1,5 @@
 //! Test builds only: plays the I2C controllers that a table of the test describes, and the touchpads
-//! on them, for no emulator has either.
+//! and keyboards on them, for no emulator has any of these.
 //!
 //! What is played is what the tests of `duffos-kcore` play ([`duffos_kcore::i2c_played`]): the
 //! registers of a DesignWare controller and a touchpad that speaks HID over I2C. Everything else is
@@ -24,12 +24,13 @@
 //! that keep what is written there ([`STATE`]). The methods `_PS0` of the table set the lowest two
 //! bits of the first: a controller or a pad without its bit is dark. The scenario writes the others from
 //! outside: what goes wrong from now on, and where the hand is. A finger goes there at the speed
-//! of a slow one, and the log says when it has arrived.
+//! of a slow one, and the log says when it has arrived. Or the hand types on the keyboard: a key is
+//! pressed for a moment when its number is written, and the log says that and when it is let go.
 
 use alloc::vec::Vec;
 
 use duffos_aml::Value;
-use duffos_hid::samples::TOUCHPAD;
+use duffos_hid::samples::{BOOT_KEYBOARD, TOUCHPAD};
 use duffos_kcore::designware::register;
 use duffos_kcore::i2c_hid::Trust;
 use duffos_kcore::i2c_played::{Habits, Hand, Pad, Played, Trouble};
@@ -49,18 +50,22 @@ const ACROSS: u16 = 0xE1;
 const DOWN: u16 = 0xE2;
 const HAND: u16 = 0xE3;
 /// Bits of the first: the two that the tables set; the bus is held; the pad answers nonsense, as many times in a
-/// row as its driver bears; the line of the pad is broken.
+/// row as its driver bears; the line of the pad is broken; the pad begins anew by itself, once.
 const CONTROLLER_IS_ON: u8 = 1 << 0;
 const PAD_IS_ON: u8 = 1 << 1;
 const BUS_IS_HELD: u8 = 1 << 4;
 const PAD_BABBLES: u8 = 1 << 5;
 const LINE_IS_BROKEN: u8 = 1 << 6;
+const PAD_BEGINS_ANEW: u8 = 1 << 7;
 /// Bits of the last: how many fingers, whether they press the pad, whether they go ten times as fast,
-/// and whether they touch it for a moment only, once.
+/// and whether they touch it for a moment only, once. And whether the two ports before it say what is
+/// typed instead: the number of a key, and the modifier keys with it. It is held down then as long as the
+/// bit of a pad that is pressed is there.
 const FINGERS: u8 = 0b11;
 const PRESSED: u8 = 1 << 2;
 const FAST: u8 = 1 << 3;
 const TAP: u8 = 1 << 4;
+const TYPES: u8 = 1 << 5;
 /// Behind this port there is one for each of the sixteen lines: one that is written pulls it.
 const LINES: u16 = 0x2000;
 
@@ -70,7 +75,7 @@ const BYTE_US: u64 = 23;
 /// millimetre: twelve millimetres in a second.
 const LOOK_MS: u64 = 10;
 const STEP: u32 = 12;
-/// For so many looks the pad is touched for a click.
+/// For so many looks the pad is touched for a click, and a key is pressed.
 const TAP_LOOKS: u32 = 6;
 
 struct State {
@@ -103,8 +108,13 @@ fn read_port(port: u16) -> u8 {
 
 /// The touchpad at `address` with this habit: 0 for a good one, 1 for one that is not there, 2 for one that
 /// speaks another version of the protocol, 3 for one that answers nonsense, 4 for one that
-/// takes no reports, and 5 for one that is as forgetful as some real ones are.
+/// takes no reports, 5 for one that is as forgetful as some real ones are, and 6 for one that needs some time
+/// after it was told to begin anew, is misunderstood once, and does not listen as long as it has no news.
+/// With 7 it is a keyboard.
 fn pad(address: u16, habit: u64) -> Pad {
+    if habit == 7 {
+        return Pad::keyboard(address, BOOT_KEYBOARD);
+    }
     let good = Habits::default();
     Pad::new(address, TOUCHPAD).with(match habit {
         1 => Habits { is_missing: true, ..good },
@@ -112,6 +122,7 @@ fn pad(address: u16, habit: u64) -> Pad {
         3 => Habits { rubbish: usize::MAX, ..good },
         4 => Habits { refuses: Some(8), ..good },
         5 => Habits { sleeps: 1, is_busy: 2, no_news: 0xFF, forgets_reset: true, ..good },
+        6 => Habits { is_slow: 3, garbles: 1, is_deaf: true, ..good },
         _ => good,
     })
 }
@@ -169,6 +180,9 @@ impl Stage {
             pad.is_dark = port & PAD_IS_ON == 0;
             if port & !before & PAD_BABBLES != 0 {
                 pad.habits.rubbish = Trust::MOST as usize;
+            }
+            if port & !before & PAD_BEGINS_ANEW != 0 {
+                pad.reset();
             }
         }
     }
@@ -229,11 +243,21 @@ impl Stage {
     fn play_the_hand(&self) {
         let mut hand = Hand::default();
         let (mut has_arrived, mut touched, mut scan) = (true, 0, 0u16);
+        let mut typist = Typist::default();
         // Nobody raises it. A task that sleeps does so for longer than it is asked to.
         let clock = Signal::new();
         while !is_stopping() {
             clock.wait(LOOK_MS);
             let wanted = read_port(HAND);
+            typist.go_on(wanted, |modifiers, key| {
+                self.with(|model| {
+                    model.pads.iter_mut().for_each(|pad| pad.press(modifiers, key));
+                    model.pads.iter().find_map(Pad::lights)
+                })
+            });
+            if wanted & TYPES != 0 {
+                continue;
+            }
             let to = (u32::from(read_port(ACROSS)) * 100, u32::from(read_port(DOWN)) * 100);
             touched = if wanted & TAP != 0 { touched + 1 } else { 0 };
             let fingers = if touched > TAP_LOOKS { 0 } else { usize::from(wanted & FINGERS) };
@@ -251,6 +275,38 @@ impl Stage {
                 has_arrived = true;
                 log_info!("The played hand has {fingers} fingers at {} x {} mm", at.0 / 100, at.1 / 100);
             }
+        }
+    }
+}
+
+/// The hand on the keyboards.
+#[derive(Default)]
+struct Typist {
+    /// The key that is wanted, zero for none, and for how many looks it has been.
+    key: u8,
+    looks: u32,
+    is_down: bool,
+    /// The lights that the keyboard shows.
+    lights: Option<u8>,
+}
+
+impl Typist {
+    /// Looks once at what is wanted. `press` presses the modifier keys and this key, or lets go of all of
+    /// them if both are zero, and returns the lights.
+    fn go_on(&mut self, wanted: u8, press: impl FnOnce(u8, u8) -> Option<u8>) {
+        let key = if wanted & TYPES != 0 { read_port(ACROSS) } else { 0 };
+        self.looks = if key == self.key { self.looks.saturating_add(1) } else { 0 };
+        let before = core::mem::replace(&mut self.key, key);
+        let is_down = key != 0 && (wanted & PRESSED != 0 || self.looks < TAP_LOOKS);
+        let lights = if is_down { press(read_port(DOWN), key) } else { press(0, 0) };
+        if core::mem::replace(&mut self.is_down, is_down) != is_down {
+            let (what, key) = if is_down { ("presses", key) } else { ("has let go of", before) };
+            log_info!("The played hand {what} the key {key}");
+        }
+        if core::mem::replace(&mut self.lights, lights) != lights
+            && let Some(lights) = lights
+        {
+            log_info!("The played keyboard shows the lights {lights:#07b}");
         }
     }
 }

@@ -268,8 +268,8 @@ impl Pad {
                 return false;
             }
         }
-        // Whoever has written nothing wants a report.
-        if self.habits.is_deaf && is_read && self.written.is_empty() && self.waiting.is_empty() {
+        // Whoever has written nothing wants a report. One that talks nonsense has something to say.
+        if self.habits.is_deaf && is_read && self.written.is_empty() && self.waiting.is_empty() && self.habits.rubbish == 0 {
             return false;
         }
         if is_read {
