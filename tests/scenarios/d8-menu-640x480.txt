@@ -19,9 +19,11 @@ key down
 key down
 key ret
 wait-serial "shell? /> " 30
-line "reg set system/programs/peek = /samples/peek.app"
-wait-log "Programs and Updates, Peek)" 10
-line "reg set system/programs/curves = /samples/curves.app; reg set system/programs/hello = /samples/hello.app"
+line "admin && for name in peek curves hello; do reg set system/programs/$name = /samples/$name.app; done"
+wait-serial "guard| administrator: Command Prompt (The commands that are typed into this window), Anna, field empty" 20
+sleep 1500
+line "Quark-7-Zebra"
+wait-aside "Changed registry (system/programs/hello = /samples/hello.app; " 40
 wait-serial "shell? /> " 20
 wait-idle
 key ctrl-esc
