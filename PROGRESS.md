@@ -4440,7 +4440,7 @@ tagged.
 | 5, the first part, with what was left of 4 but for Secure Boot, and with printers from wave 6. *Install DuffOS*, also beside another system; users with a sign-in, a lock and a home each; printers on the network, and USB devices for programs; the battery, the temperatures and the brightness of the screen; versions of the system that bring their programs along, and the way back to the one before; the volume in the taskbar, the keys for it, and Player; large pieces of the kernel's memory that come back, and a program that is ended instead of the system when memory runs out | done on 24 December 2026; what ran is in "Final checks (phase 7, wave 5, first part)" |
 | 5, the second part, with steps of 6 and 7. Users made in Settings, and an administrator who is asked where something belongs to everybody; volumes beside the one of the system, sticks that come and go, and all of them in the File Explorer; packages that say who has made them, and what they need; the file a new version comes in, and what the next start does; Secure Boot with a key of one's own; printers, headsets and loudspeakers on a USB cable; the settings that a start needs, whatever file system the volume has; the code of programs once in memory, and a library for what encrypts | done on 25 December 2026; what ran is in "Final checks (phase 7, wave 5, second part)" |
 | 6, with what was left of 5 and with steps of 7 and 8. DuffFS as what a new image and a new installation have, owners and rights of files, a repair for FAT32; permissions of programs, asked by the system, said by the Installer and changed in Settings, and files that the user gives a program by pointing at them; the window *Programs and Updates*, with a catalogue on the network; *Recovery*, and a repair of the start; *Disks*; memory that is moved to the disk | done on 26 December 2026; what ran is in "Final checks (phase 7, wave 6)" |
-| 7 to 11 | in work: an encrypted disk, a camera, Bluetooth, the first start and backup. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
+| 7 to 11 | in work. A camera, the guided first start, Backup and less painting are put together already and come next; an encrypted disk, Bluetooth, the touchpads of laptops, saving power and sleep, open files, pipes and a C library, and corrections of what was still open come after them. Nothing of it is in this tree yet but for the crates that are written ahead. The waves are others than in `PLAN-PHASE-7.md`: see "The order from here on" |
 
 Wave 0 shows the user nothing new, and that was its aim: the same system,
 with the same words in its log (one line more), in a source that can be
@@ -4612,6 +4612,20 @@ On 26 December 2026 the user decided two more:
   restart, several screens and their scale, IPv6 and a firewall, and Wi-Fi
   last.
 
+Later that day came a third: **what is finished is published, and does not wait
+for what is still in work.** So the sixth wave is published by itself, and
+painting less, which was ready sooner than planned, comes before the encrypted
+disk and Bluetooth, which are not through yet.
+
+And the notes of all steps were read once more for what is still open: 97 points,
+38 of them faults, which are 33 pieces of work with the numbers 10.1 to 10.33. Six
+are begun: who may do what, and the panel that asks (10.1); cards, card readers
+and sticks that are locked against writing (10.2); the program Desktop, which
+reads and paints more than it has to (10.10); memory that the kernel wants at
+once, and a log that a program can fill (10.12); the clock, its alarms, and random
+numbers on a computer without a generator (10.27); and the licences of what others
+have written (10.28).
+
 So the waves from here on are not those of the table in `PLAN-PHASE-7.md`,
 which stays as the record of the first order and says that this one holds; the
 steps and their numbers are the same. The last wave is 11, as in that table:
@@ -4624,9 +4638,9 @@ steps and their numbers are the same. The last wave is 11, as in that table:
 | 5, the first part (done on 24 December 2026) | from wave 4: 1.12; 4.14, 4.15; 1.13; 6.9 to 6.11; and 5.6; 9.6, 9.15; from wave 6: 3.14, 3.16 | the installer, also beside another system; users, a sign-in and a lock; printers on the network; the battery and the brightness; several versions on one disk, and the way back; the volume beside the clock and a player; memory that runs out costs a program and not the system |
 | 5, the second part (done on 25 December 2026) | from wave 4: 1.21; and the rest of 4.15; 5.7, 5.8; 2.16, 2.23; 1.14; from wave 6: 5.12; 3.17; 4.18, 4.19; 9.9; from wave 7: 1.17, the rest of 1.19; 2.17, 2.18 | Secure Boot; users made in Settings, and an administrator who is asked; several volumes, disks that come and go, and the File Explorer that shows them; signed packages, and what a package needs; the file of a new version, and what the next start does; printers and sound on a USB cable; what programs have in common once in memory |
 | 6 (done on 26 December 2026) | from wave 5: 1.15, 2.10, and what was left of 2.12; 5.9 to 5.11; 2.20, 2.24; from wave 7: 1.18, 1.20, 9.21, and with them and 2.18 what 2.19 asks for; from wave 8: 4.16 | DuffFS for everybody; owners and rights of files; volumes that are repaired; permissions; recovery; the window for updates, and a catalogue; disks that are divided and formatted; swap |
-| 7 | 2.22, 5.17, 5.18; 3.18 and the rest of 3.19 and 3.20; 1.16; 9.23 | an encrypted disk; a camera and Bluetooth; the first start; backup |
-| 8 | 6.12 to 6.16, 9.10; 3.11, 3.13; 9.24, 9.25, 9.28; 9.32 to 9.34 | less power for a computer with little to do, and sleep; the touchpads of laptops; open files, pipes and jobs, and with them the first programs in C |
-| 9 | 8.20 | less painting |
+| 7 | 3.18; 1.16; 9.23; 8.20 | a camera; the guided first start; backup; less painting |
+| 8 | 2.22, 5.17, 5.18, and 5.20, what a second reading of them has found; the rest of 3.19 and 3.20; 3.11, 3.13; 6.12 to 6.16, 9.10; 9.24, 9.25, 9.28; 9.32, 9.33 (and 9.34, if there is time); 10.1, 10.2, 10.10, 10.12, 10.27, 10.28 | an encrypted disk; Bluetooth; the touchpads of laptops; less power for a computer with little to do, and sleep; open files, pipes and jobs, and with them the first programs in C; the corrections that are begun |
+| 9 | the rest of 10.3 to 10.33 | the other corrections |
 | 10 | 8.16 to 8.18; 8.14, 8.15, 8.19; 7.10 to 7.13; 7.16 | the size of the screen changed without a restart; scale and several screens; a firewall and IPv6; Wi-Fi |
 | 11 | 9.37, the whole suite with one and with four processors, the documents, the list for the first start on a real computer | 0.7.0 |
 
@@ -4654,8 +4668,9 @@ then:
   whoever could damage one file would be an administrator otherwise. The files
   are whole, and can be read from a live medium. A way in for the owner of the
   computer, a key on paper that is made with the first user for instance, would
-  belong to the encrypted disk. The panel sends to the installation medium
-  today, which cannot help; what it is to say hangs on this.
+  belong to the encrypted disk. The panel says today that nobody can sign in as
+  long as it is so and that the files are still there; what it is to offer hangs
+  on this.
 * **A password that is set back from the medium.** The plan has it. It is not
   built: whoever has a stick would have the files of every user with it, as
   long as the disk is not encrypted.
@@ -4665,8 +4680,11 @@ then:
 * **Which program goes first when memory runs out**: one that the user has
   installed goes before one of the system now, whatever the user has in it that
   is not saved.
-* **The workflows in `.github`**, which were not touched in this phase: what
-  they need stands under "Missing / open" of each wave.
+* **Whether the runs of all scenarios on GitHub stay.** The user allowed one, on 26
+  December, and the change of `ci.yml` that it took. It has seventeen jobs and took
+  35 minutes (`TESTING.md`, section 4).
+* **The rest of the workflows in `.github`**: what they need besides stands under
+  "Missing / open" of each wave.
 
 ## What was built (phase 7, wave 0)
 
@@ -8481,8 +8499,8 @@ will be at the end of the phase.
 
 Twelve steps: the two that wave 5 had left open, five of wave 6, three of wave
 7 and one of wave 8 that hang on nothing else, and what was left of 2.12; and
-with them the corrections of the reviews of the union before. They are some 180
-commits in `DuffOS` and some 70 in `DuffOS Apps`, without those of the
+with them the corrections of the reviews of the union before. They are some 200
+commits in `DuffOS` and some 75 in `DuffOS Apps`, without those of the
 documents, made on seven branches; each step was reviewed, and what the reviews
 found is below.
 
@@ -8649,13 +8667,13 @@ Apps` the libraries `drives` and `check`. None is from outside. Of those
 written ahead `catalogue` and `crypt` have their use now, and `backup` and
 `bluetooth` have none yet.
 
-**Scenarios**: 761, of which 110 are new: 25 for Programs and Updates and its
+**Scenarios**: 763, of which 112 are new: 25 for Programs and Updates and its
 catalogue, 15 for Recovery, 19 for permissions and what the user gives a
-program, 13 for swap, ten for *Disks* and one for its neighbour in the File
-Explorer, eight for the installer, nine for FAT32 and its versions, three for
+program, 14 for swap, ten for *Disks* and one for its neighbour in the File
+Explorer, eight for the installer, ten for FAT32 and its versions, three for
 rights, two for users who are no administrators, one for Player, one for the
 Menu on the smallest screen, one that was half of an older one, and two that
-the reviews of the union before have brought. 95 older ones were changed, most
+the reviews of the union before have brought. 106 older ones were changed, most
 of them because the Menu has two rows more or because DuffFS says another
 sentence than FAT32.
 
@@ -8757,6 +8775,15 @@ Faults that were there before:
   several processors, and was refused the clipboard.
 * **A pointer that rests in the middle of the screen chose a row in a menu that
   came up under it**, for whoever had not touched the mouse.
+* **A double click was lost now and then** on a computer that had much to do: the
+  desktop counted the time between the two presses from when it looked at them,
+  and it may have drawn a window as large as the screen in between. It counts from
+  when they came.
+* **The `unzip` of Ubuntu spoilt the accents in the names of an archive made
+  here**, since there are archives: they said that MS-DOS had made them, and it
+  takes such names for those of an old PC, whatever else the archive says. They
+  come from Unix now, with its rights. The computer that the scenario was written
+  on has an `unzip` that reads both; the first run on GitHub found it.
 * **"This start is not the one you asked for" was always English**, and the
   folders of the users were not among those a start looks into before it goes
   on: with a damaged one nobody was let in until the second start.
@@ -8844,6 +8871,26 @@ Found when the lines were put together:
   The rows of a menu that is too long for the screen are closer together now.
 * **Limits of time were too short on a busy computer**: a start of a program
   reads the sum of its file now, and one scenario starts a hundred.
+* **The system said things of itself that were not so**: a readme that counted nine
+  programs where there are eleven, and a panel that sent whoever has lost the list
+  of the users to a repair that the installation medium does not have.
+
+Found when somebody else read all of it, and by the whole suite:
+
+* **What a second repair of FAT32 had found was open to every user.** It is put into
+  `/Recovered 2` if there is a `/Recovered` already, and the rules knew the first
+  name only: the lost files of everybody and the report with their names could be
+  read by the others, and by any program with the permission for files. What such a
+  folder is called stands in one place now.
+* **The log named what a repair had found**, and *Install DuffOS* what a damaged
+  volume had lost, on computers with users too, where everybody can read the log
+  and no other line names a user's files.
+* **Eleven scenarios waited for the lines of two programs in one order, or pressed a
+  key when a menu had been asked for and was not there yet.** All of them had passed
+  before. The whole suite and the fast computers of GitHub found them.
+* **A scenario that counts what a program needs has to count it from the program**:
+  `faults.app` had set aside 400 pages for a copy of itself, and since it has the
+  panel to choose a file a copy takes 411.
 
 ## Final checks (phase 7, wave 6)
 
@@ -8858,7 +8905,7 @@ did other work at the same time:
 | `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | @FILES7@ |
 | `cargo xtask words` | @WORDS7@ |
 
-The whole suite of 761 scenarios:
+The whole suite of 763 scenarios:
 
 | Processors in each machine | Passed | Failed | Left out |
 |---|---|---|---|
@@ -8901,6 +8948,14 @@ Run along the way, on the parts, and not again on the merged source:
   out and 744 back, every number still there; and what lies on the partition
   looks like chance in every one of its 4 KiB. One processor of the emulator
   moves 9 to 10 MiB a second, and all of that is the cipher.
+* **When the lines were put together**: 343 scenarios, most of them with four
+  processors and 36 with one, on what was there by then; every one passed the last
+  time it ran. In the review of the whole 55 with four and 26 with one, all passed.
+* **On GitHub**, for the first time in this phase: the whole suite of the part
+  before this one, with one processor and with four. 1,280 of 1,298 passed, in 35
+  minutes; `TESTING.md`, section 4, has what became of the other 18. The names in
+  archives and three scenarios that were too strict are corrected here, the
+  random numbers are open (below), and the rest are QEMU and its firmware.
 * **The pictures of the new scenarios were looked at**, in both languages and
   both themes where they have them.
 
@@ -8909,8 +8964,11 @@ will be at the end of the phase.
 
 ## Missing / open (phase 7, wave 6)
 
-* **Nothing of this phase has run under Windows, in the CI or in VMware**, and
-  nothing on a real computer. What only a real one can say, beside what was
+* **Nothing of this phase has run under Windows or in VMware**, and nothing on a
+  real computer. In the CI the scenarios of the part before this one have run, once
+  and on Linux; the job that builds the files of a release ended there in the tests
+  of the build machine, and what comes behind them has not run there in this phase.
+  What only a real one can say, beside what was
   open before: how a real power cut leaves a DuffFS volume, whether another
   firmware takes the entry that a repair makes, whether a stick that lies about
   its size is caught, and how fast memory goes to a disk and back.
@@ -8941,17 +8999,36 @@ will be at the end of the phase.
   change what belongs to nobody. No program asks for `documents` or `pictures`
   yet, and `printer`, `usb` and `camera` were tried with programs of the system
   only.
-* **A list of users that cannot be read leaves the computer closed**, and the
-  panel that says so sends to the installation medium, which cannot help today
-  (see "For the user to say").
+* **A list of users that cannot be read leaves the computer closed**, and nothing
+  repairs it, neither the installation medium nor Recovery (see "For the user to
+  say").
+* **The Menu does not scroll.** At 640x480 some twenty rows have room. With users
+  15 are taken, so with more than some seven installed programs the last rows,
+  *Shut down* among them, cannot be seen there.
+* **Without a generator of random numbers a fast computer may have none for
+  programs** until somebody types or moves the mouse: the start reads a clock a
+  given number of times, and is through with it too soon. On GitHub four runs of
+  scenarios failed for that, and `n-random-seed` still can (10.27).
+* ***Programs and Updates* does not say what a program asks for** before it
+  installs one from the network, as the Installer does with a package. The
+  system asks when the program first needs something, so nothing is given
+  behind anybody's back.
+* **After a check**, *Disks* and the File Explorer offer *Repair...* also for a FAT32
+  volume that the check has just called past repair. The notice after a repair names
+  `/Recovered/report.txt` also to a user who may not read it, and on DuffFS always
+  says `/Recovered`, even in the rare case that the folder had to get another name.
+* **`k-memory-refused` and `-duff` ran out of their twenty minutes twice**, and
+  took four to five in other runs, one of them at about the same load. Why is not
+  known; they may have stood still. Whoever sees it again looks into the machine
+  before he calls it the load.
 * **After a boot record was made anew the list is shown for five seconds at
   every start**, since nobody knows whether another system is there, and
   nothing turns that off again. A firmware that hung once is not asked again
   after *Repair the start* either, until `/System/firmware.txt` is deleted. A
   bad sector right behind the only kernel takes that along while the firmware
   reads.
-* **There is no backup yet**: the crate is written, and no program uses it
-  (9.23).
+* **There is no backup yet**: the crate is written, and no program uses it here
+  (9.23 comes with the next wave).
 * **The Installer does nothing with a second package** that is opened while its
   window is there. A version that never came to its first start keeps its 31 MB
   in `/System/Versions` until a later one is used.
@@ -8961,6 +9038,12 @@ will be at the end of the phase.
 * ***Disks* makes no partition larger or smaller** and says nothing about the
   health of a disk, and *Install DuffOS* still closes volumes on the thread of
   its window, so that a slow stick keeps it from drawing.
-* **What the workflows in `.github` need** is still not in them (see the parts
-  before); new are the SDK with `catalogue` and with `permissions` in the calls
-  of Clippy. The user decides about those files.
+* **What the workflows in `.github` need** is in `ci.yml` in part since 26 December:
+  the target for programs with floating-point numbers, `sgdisk` and `sbverify`, a
+  call of Clippy for what fetches from the web, and the jobs with the scenarios on
+  Linux. Not in it are, in the calls of Clippy, the newer test features of the
+  kernel, the boot manager, the application that stands for another system, the
+  programs with floating-point numbers, and the SDK with `signatures`, with
+  `catalogue` and with `permissions`. And the workflow that releases a program
+  builds it against DuffOS 0.6.0, which is too old for the programs of today. The
+  user decides about those files.
