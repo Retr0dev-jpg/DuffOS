@@ -421,6 +421,8 @@ pub struct Desktop {
     /// The window whose client area the pointer was last reported to.
     inside: Option<u32>,
     last_click: Option<Click>,
+    /// The tick at which the event came that is being looked at.
+    came: u64,
     menu: Option<(MenuOwner, Menu)>,
     /// The tick at which the pointer came to rest on an item of the menu
     /// that the menu open beside it does not belong to.
@@ -514,6 +516,7 @@ impl Desktop {
             hover: Hit::Background,
             inside: None,
             last_click: None,
+            came: 0,
             menu: None,
             menu_rest: None,
             menu_untouched: false,
@@ -835,8 +838,9 @@ impl Desktop {
             // The keys that wait in the queue are for the window that is in
             // front now, also when it has only just been put there.
             self.update_focus();
-            while let Some(event) = input::pop() {
+            while let Some((event, came)) = input::pop() {
                 self.touched = time::ticks();
+                self.came = came;
                 match event {
                     Event::Key(key) => {
                         // Or when Alt+Tab or a click has put it there that waited in the queue
