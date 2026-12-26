@@ -101,7 +101,7 @@ pub(super) struct Shown {
     icon: Icon,
     label: String,
     /// Where the panel was last put.
-    rect: Rect,
+    pub(super) rect: Rect,
     /// The window the pointer was over and what letting go would have
     /// done, as the tests were last told.
     told: Option<(Option<u32>, Effect)>,
@@ -209,10 +209,7 @@ impl Desktop {
             }
             _ => Pointer::Arrow,
         };
-        if shape != self.pointer_shape {
-            self.pointer_shape = shape;
-            self.add_damage(self.pointer_rect());
-        }
+        self.pointer_shape = shape;
     }
 
     /// The position of the pointer in the client area of a window.
@@ -236,10 +233,8 @@ impl Desktop {
         if (x, y) == self.pointer {
             return;
         }
-        self.add_damage(self.pointer_rect());
         self.pointer = (x, y);
         self.menu_untouched = false;
-        self.add_damage(self.pointer_rect());
         if self.guard.is_open() {
             self.guard_mouse(Press::Move);
             self.refresh_hover();

@@ -205,6 +205,11 @@ impl Laid {
         canvas.draw_image(self.area.x, self.area.y, &self.below[..self.area.pixels() as usize], self.area.w as usize);
     }
 
+    /// Forgets what is below it.
+    pub(crate) fn wipe(&mut self) {
+        self.below = [0; MOST_PIXELS];
+    }
+
     /// The part of the picture it lies on.
     pub fn area(&self) -> Rect {
         self.area
@@ -252,6 +257,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn nothing_is_left_of_what_was_below_one_that_is_wiped() {
+        let mut pixels = picture();
+        let mut laid = Laid::lay(&mut canvas(&mut pixels), Pointer::Arrow, (30, 20));
+        laid.wipe();
+        laid.lift(&mut canvas(&mut pixels));
+        let wiped = pixels.iter().enumerate().filter(|&(at, _)| laid.area().contains(at as i32 % SIZE.0, at as i32 / SIZE.0));
+        assert_eq!(wiped.map(|(_, &pixel)| pixel).collect::<Vec<u32>>(), [0; MOST_PIXELS]);
     }
 
     #[test]

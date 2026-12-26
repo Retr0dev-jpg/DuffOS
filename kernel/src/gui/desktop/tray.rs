@@ -332,7 +332,7 @@ impl TraySign for LayoutSign {
 
 /// The sign of the camera, while a program has one: whoever sits in front of it is to know, and by
 /// which program he is seen. No program can put a window over the taskbar, a menu does not hide the sign
-/// ([`Desktop::paint_camera_over_menu`]), and no program is asked whether it may be there.
+/// ([`Desktop::camera_below_menu`]), and no program is asked whether it may be there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct CameraSign {
     /// The names of the programs, in English as they come.
@@ -379,7 +379,7 @@ pub(super) struct Hint {
     /// Which sign says it: its place, counted from the clock.
     sign: usize,
     text: String,
-    rect: Rect,
+    pub(super) rect: Rect,
 }
 
 impl Desktop {
@@ -571,26 +571,28 @@ impl Desktop {
         self.signs.iter().position(|sign| sign.speaks_on_click() && sign.is_there())
     }
 
-    /// The sign of the camera again, if a menu lies over it: one that was open before the camera went on,
-    /// or one of a program that is higher than the screen. No program may hide the sign that way.
-    pub(super) fn paint_camera_over_menu(&self, painter: &mut Painter<'_, '_>) {
-        let Some(position) = self.camera_sign() else {
-            return;
-        };
-        let area = self.sign_rect(position);
+    /// Where the sign of the camera has to be painted again, because a menu lies over it: one that was
+    /// open before the camera went on, or one of a program that is higher than the screen. No program
+    /// may hide the sign that way.
+    pub(super) fn camera_below_menu(&self) -> Option<Rect> {
+        let area = self.sign_rect(self.camera_sign()?);
         // The shadow of a menu may fall on it: it is seen in there.
         let hides = |menu: &Menu| !menu.rect.intersect(&area).is_empty();
-        if let Face::Picture(picture, color) = self.signs[position].face()
-            && self.menu.as_ref().is_some_and(|(_, menu)| hides(menu) || menu.sub.as_ref().is_some_and(|(_, sub)| hides(sub)))
-        {
-            painter.fill(area, theme::CHROME);
+        let (_, menu) = self.menu.as_ref()?;
+        (hides(menu) || menu.sub.as_ref().is_some_and(|(_, sub)| hides(sub))).then_some(area)
+    }
+
+    /// Paints that sign.
+    pub(super) fn paint_camera_sign(&self, painter: &mut Painter<'_, '_>, area: Rect) {
+        painter.fill(area, theme::CHROME);
+        if let Some(Face::Picture(picture, color)) = self.camera_sign().map(|position| self.signs[position].face()) {
             painter.icon_centred(picture, icons::LARGE, area, color);
         }
     }
 
     /// The place at the upper right that belongs to the camera while a full panel is all there is to
     /// see: as wide as the screen, for what it says may have changed.
-    fn camera_mark_rect(&self) -> Rect {
+    pub(super) fn camera_mark_rect(&self) -> Rect {
         let screen = self.screen();
         Rect::new(screen.x, screen.y + 8, screen.w, HINT_HEIGHT)
     }

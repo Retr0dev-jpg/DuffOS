@@ -117,6 +117,9 @@ start-windows = []
 # Test builds only: asks for the password of a disk before the desktop starts, as
 # an encrypted one will.
 ask-alone = []
+# Test builds only: paints every picture of the screen once more, all of it and from the
+# back to the front, and panics if a pixel is another one than on the screen.
+check-painting = []
 # Test builds only: copies what the command prompt and the file explorer show
 # to the serial port, so that the test scenarios can follow it.
 test-mirror = []

@@ -167,11 +167,14 @@ impl BackBuffer {
         Painted { parts, drawn }
     }
 
-    /// Leaves nothing of the picture in memory.
+    /// Leaves nothing of the picture in memory, nor of what is below the pointer.
     pub fn wipe(&mut self) {
         self.pixels.fill(0);
-        self.pointer = None;
+        if let Some(laid) = &mut self.pointer {
+            laid.wipe();
+        }
         // Or the compiler sees that nobody reads it any more, and leaves it out.
-        core::hint::black_box(&self.pixels);
+        core::hint::black_box((&self.pixels, &self.pointer));
+        self.pointer = None;
     }
 }

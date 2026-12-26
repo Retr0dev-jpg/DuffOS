@@ -14,6 +14,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 
+use duffos_gfx::damage::{Changes, Damage};
 use duffos_gfx::inbox::Queue;
 pub use duffos_gfx::window::{Cursor, Media, MouseButton, WindowEvent};
 use duffos_kcore::drag::Effect;
@@ -34,13 +35,18 @@ use crate::sync::{Mutex, SpinLock, WaitList};
 use crate::task::{self, TaskId};
 use crate::time;
 
+/// So many parts of a client area are looked after by themselves.
+const DIRTY_PARTS: usize = 8;
+/// So many pixels of a picture are read at a time, which have room on the stack.
+const PIXELS_AT_ONCE: usize = 512;
+
 /// The pixels of a client area.
 pub struct Surface {
     pixels: Vec<u32>,
     width: usize,
     height: usize,
-    /// The part that changed since the desktop last copied it to the screen.
-    dirty: Rect,
+    /// The parts that changed since the desktop last copied them to the screen.
+    dirty: Damage<DIRTY_PARTS>,
 }
 
 impl Surface {
@@ -49,23 +55,29 @@ impl Surface {
         Canvas::from_slice(&mut self.pixels, self.width, self.height, self.width)
     }
 
-    /// Takes note that `rect` has to be copied to the screen.
-    pub fn mark_dirty(&mut self, rect: Rect) {
-        let bounds = Rect::new(0, 0, self.width as i32, self.height as i32);
-        self.dirty = self.dirty.union(&rect.intersect(&bounds));
+    /// Takes note that all of it has to be copied to the screen.
+    fn mark_all(&mut self) {
+        self.dirty.add(Rect::new(0, 0, self.width as i32, self.height as i32));
     }
 
-    /// Returns the part that has to be copied to the screen and forgets it.
-    pub fn take_dirty(&mut self) -> Rect {
+    /// Returns the parts that have to be copied to the screen and forgets them.
+    pub fn take_dirty(&mut self) -> Damage<DIRTY_PARTS> {
         core::mem::take(&mut self.dirty)
+    }
+
+    /// Whether there are any.
+    #[cfg(feature = "check-painting")]
+    pub fn has_changed(&self) -> bool {
+        !self.dirty.is_empty()
     }
 
     /// Takes over a rectangle of a picture of the client area that somebody
     /// else holds: `read` is handed the place in that picture (row and
-    /// first column) and the pixels of this client area to fill, as bytes,
-    /// row by row. What of the rectangle lies outside the client area is
-    /// left out. Returns `false` as soon as `read` does; the rows before
-    /// that one were taken over.
+    /// first column) and room for the pixels from there on, as bytes. What of
+    /// the rectangle lies outside the client area is left out, and what shows
+    /// already is not taken for a change: many programs hand over all of their
+    /// picture for a letter that was typed. Returns `false` as soon as `read`
+    /// does; what came before that was taken over.
     pub fn take_over(&mut self, rect: Rect, mut read: impl FnMut(usize, usize, &mut [u8]) -> bool) -> bool {
         let bounds = Rect::new(0, 0, self.width as i32, self.height as i32);
         let rect = rect.intersect(&bounds);
@@ -74,18 +86,21 @@ impl Surface {
         }
         // The program has named the place that is written to.
         cpu::speculation_barrier();
-        let (left, width) = (rect.x as usize, rect.w as usize);
-        for row in rect.y as usize..(rect.y + rect.h) as usize {
-            let pixels = &mut self.pixels[row * self.width + left..row * self.width + left + width];
-            // SAFETY: the bytes are those of the pixels borrowed above, four
-            // for each, and every value of a byte is a value of a pixel.
-            let bytes = unsafe { core::slice::from_raw_parts_mut(pixels.as_mut_ptr().cast::<u8>(), width * 4) };
-            if !read(row, left, bytes) {
-                self.mark_dirty(rect);
-                return false;
+        let mut changes = Changes::new(&mut self.dirty);
+        let mut room = [0; PIXELS_AT_ONCE];
+        for row in rect.y as usize..rect.bottom() as usize {
+            for left in (rect.x as usize..rect.right() as usize).step_by(PIXELS_AT_ONCE) {
+                let new = &mut room[..PIXELS_AT_ONCE.min(rect.right() as usize - left)];
+                // SAFETY: the bytes are those of the pixels borrowed above, four
+                // for each, and every value of a byte is a value of a pixel.
+                let bytes = unsafe { core::slice::from_raw_parts_mut(new.as_mut_ptr().cast::<u8>(), new.len() * 4) };
+                if !read(row, left, bytes) {
+                    return false;
+                }
+                let first = row * self.width + left;
+                changes.put(left as i32, row as i32, &mut self.pixels[first..first + new.len()], new);
             }
         }
-        self.mark_dirty(rect);
         true
     }
 
@@ -389,6 +404,8 @@ impl Window {
         let mut pixels = Vec::new();
         pixels.try_reserve_exact(width.checked_mul(height)?).ok()?;
         pixels.resize(width * height, background.to_native());
+        let mut surface = Surface { pixels, width, height, dirty: Damage::new() };
+        surface.mark_all();
         Some(Self {
             id: id(),
             icon,
@@ -396,15 +413,7 @@ impl Window {
             min_size,
             title: Mutex::new("window-title", Title::Program(String::from(program))),
             title_version: AtomicU32::new(0),
-            surface: Mutex::new(
-                "window-surface",
-                Surface {
-                    pixels,
-                    width,
-                    height,
-                    dirty: Rect::new(0, 0, width as i32, height as i32),
-                },
-            ),
+            surface: Mutex::new("window-surface", surface),
             inbox: SpinLock::new("window-inbox", Inbox { queue: Queue::new(), since: 0 }),
             common: Arc::new(Common {
                 readers: WaitList::new(),
@@ -515,7 +524,7 @@ impl Window {
             let background = self.background();
             let mut surface = self.surface.lock();
             surface.pixels.fill(background);
-            surface.dirty = Rect::new(0, 0, surface.width as i32, surface.height as i32);
+            surface.mark_all();
             drop(surface);
             test_line!("window", "{} has a light ground: its program knows of no themes", self.id);
         }
@@ -661,7 +670,8 @@ impl Window {
             surface.pixels = pixels;
             surface.width = width;
             surface.height = height;
-            surface.dirty = Rect::new(0, 0, width as i32, height as i32);
+            surface.dirty = Damage::new();
+            surface.mark_all();
         }
         self.send(WindowEvent::Resized);
         true

@@ -485,12 +485,12 @@ impl Desktop {
     }
 
     /// The desktop ends with the panel on the screen: nothing of it stays in the copy of the
-    /// screen, which goes back to the memory. A recovery key can be read there.
+    /// screen and in the letters that are kept, which go back to the memory. A recovery key can
+    /// be read there.
     pub(super) fn wipe_guard(&mut self) {
         if self.guard.open.take().is_some() {
-            self.back.fill(0);
-            // Or the compiler sees that nobody reads it any more, and leaves it out.
-            core::hint::black_box(&self.back);
+            self.back.wipe();
+            self.glyphs.wipe();
         }
     }
 }

@@ -95,6 +95,14 @@ impl Glyphs {
         take(&pair[place].pixels);
         true
     }
+
+    /// Forgets all letters, and leaves nothing of them in memory.
+    pub fn wipe(&mut self) {
+        let slots = self.slots.get_mut();
+        slots.fill_with(|| EMPTY);
+        // Or the compiler sees that nobody reads them any more, and leaves it out.
+        core::hint::black_box(slots);
+    }
 }
 
 /// Which pair of places a letter goes to, of so many.
@@ -175,6 +183,16 @@ mod tests {
             store.with(Letter { ch, ..LETTER }, &blender, |pixels| kept += usize::from(pixels[0] == 1));
         }
         assert!(kept > text.len() * 9 / 10, "{kept} of {}", text.len());
+    }
+
+    #[test]
+    fn nothing_is_left_of_letters_that_are_wiped() {
+        let mut store = Glyphs::for_memory(512 << 20);
+        let blender = Blender::current();
+        assert!(store.with(LETTER, &blender, |_| {}));
+        store.wipe();
+        assert!(store.slots.borrow().iter().all(|slot| slot.letter.is_none() && slot.pixels == [0; CELL_W * CELL_H]));
+        assert!(store.with(LETTER, &blender, |pixels| assert!(*pixels == finished(LETTER))));
     }
 
     #[test]

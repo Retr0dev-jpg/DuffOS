@@ -1,10 +1,10 @@
 //! Where everything on the desktop is, what a point of the screen belongs
 //! to, and which parts of the screen have to be painted again.
 
+pub(super) use duffos_gfx::frame::{BUTTONS as FRAME_BUTTONS, FrameButton};
 use duffos_kcore::places::Edges;
 use duffos_lang::tr;
 
-use super::paint::POINTER_REACH;
 use super::windows::Managed;
 use super::{Desktop, TASK_BUTTON_HEIGHT, TASKBAR_HEIGHT};
 use super::{history, sound};
@@ -29,19 +29,6 @@ const GRIP_OUTSIDE: i32 = 5;
 const GRIP_INSIDE: i32 = 3;
 /// How close to a corner the pointer takes both edges.
 const GRIP_CORNER: i32 = 16;
-
-/// More damaged rectangles than this are merged into one.
-const MAX_DAMAGE_RECTS: usize = 8;
-
-/// The buttons in a title bar, from the right.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum FrameButton {
-    Close,
-    Maximize,
-    Minimize,
-}
-
-pub(super) const FRAME_BUTTONS: [FrameButton; 3] = [FrameButton::Close, FrameButton::Maximize, FrameButton::Minimize];
 
 /// What a point of the screen belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,15 +127,6 @@ impl Desktop {
     /// How many windows there are, the background not counted.
     pub(super) fn count_windows(&self) -> usize {
         self.windows.iter().filter(|managed| !managed.backdrop).count()
-    }
-
-    pub(super) fn pointer_rect(&self) -> Rect {
-        Rect::new(
-            self.pointer.0 - POINTER_REACH,
-            self.pointer.1 - POINTER_REACH,
-            2 * POINTER_REACH,
-            2 * POINTER_REACH,
-        )
     }
 
     /// Finds out what a point of the screen belongs to.
@@ -289,20 +267,22 @@ impl Desktop {
 
     /// Takes note that a part of the screen has to be painted again.
     pub(super) fn add_damage(&mut self, rect: Rect) {
-        let mut rect = rect.intersect(&self.screen());
-        if rect.is_empty() {
+        self.back.add_damage(rect);
+    }
+
+    /// The same for a part of a window, as far as no window in front hides it.
+    pub(super) fn damage_seen(&mut self, index: usize, part: Rect) {
+        if part.is_empty() {
             return;
         }
-        // Rectangles that overlap are painted as one. Merging can make the
-        // result overlap others, so look again until nothing changes.
-        while let Some(index) = self.damage.iter().position(|other| !other.intersect(&rect).is_empty()) {
-            rect = rect.union(&self.damage.swap_remove(index));
-        }
-        self.damage.push(rect);
-        if self.damage.len() > MAX_DAMAGE_RECTS {
-            let all = self.damage.iter().fold(Rect::default(), |all, rect| all.union(rect));
-            self.damage.clear();
-            self.damage.push(all);
+        let hides = |front: &Managed| !front.minimized && !front.covers().intersect(&part).is_empty();
+        match self.windows[index + 1..].iter().position(hides) {
+            Some(place) => {
+                let front = index + 1 + place;
+                let rest = part.around(&self.windows[front].covers());
+                rest.into_iter().for_each(|part| self.damage_seen(front, part));
+            }
+            None => self.add_damage(part),
         }
     }
 
@@ -312,5 +292,13 @@ impl Desktop {
 
     pub(super) fn damage_window(&mut self, index: usize) {
         self.add_damage(self.windows[index].outer());
+    }
+
+    /// Takes note that a window has got the keyboard or lost it. That shows in its title bar and in
+    /// its shadow; the picture of its program stays.
+    pub(super) fn damage_frame(&mut self, index: usize) {
+        let managed = &self.windows[index];
+        let stays = managed.covers().intersect(&managed.client());
+        managed.outer().around(&stays).into_iter().for_each(|part| self.add_damage(part));
     }
 }

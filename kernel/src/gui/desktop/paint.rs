@@ -1,219 +1,165 @@
-//! Painting: the pointer, the windows and the taskbar, and the way from the
-//! copy of the screen in memory to the screen itself.
+//! Painting: the windows and the taskbar, and the way from the copy of the
+//! screen in memory to the screen itself.
+//!
+//! What lies over what is said here ([`Desktop::layers`]). How little of it has to be painted
+//! is worked out in `duffos_gfx::scene`, and that this gives the same picture is tried there,
+//! on the build machine. A test build can compare every picture on the way ([`check`]).
+
+#[cfg(feature = "check-painting")]
+mod check;
 
 use alloc::format;
 use alloc::vec::Vec;
 
-use duffos_kcore::places::{Edges, Place};
+use duffos_gfx::frame::Frame;
+pub(super) use duffos_gfx::pointer::Pointer;
+use duffos_gfx::scene::{Layer, covered_by_round};
+use duffos_gfx::screen::Screen;
+use duffos_guard::panel::Panel;
 use duffos_lang::tr;
 
-use super::geometry::{FRAME_BUTTONS, FrameButton, Hit, LAUNCHER_TEXT};
+use super::Desktop;
+use super::geometry::{Hit, LAUNCHER_TEXT};
+use super::history::History;
 use super::menus::MenuOwner;
-use super::mouse::Drag;
+use super::mouse::{Drag, Shown};
+use super::sound::SoundPanel;
+use super::tray::Hint;
 use super::windows::Managed;
-use super::{Desktop, TITLE_BUTTON};
-use crate::drivers::framebuffer::Color;
-use crate::gui::canvas::{Canvas, Corners, Rect};
+use crate::gui::canvas::Rect;
 use crate::gui::font::{self, CELL_W, Weight};
 use crate::gui::icons::{self, Icon};
+use crate::gui::menu::Menu;
 use crate::gui::painter::{Painter, text_y};
+use crate::gui::preview::Preview;
 use crate::gui::theme;
+#[cfg(feature = "test-mirror")]
+use crate::gui::timing;
 
-/// The shapes of the pointer. `X` is outline, `.` is fill.
-const ARROW: [&[u8]; 19] = [
-    b"X           ",
-    b"XX          ",
-    b"X.X         ",
-    b"X..X        ",
-    b"X...X       ",
-    b"X....X      ",
-    b"X.....X     ",
-    b"X......X    ",
-    b"X.......X   ",
-    b"X........X  ",
-    b"X.........X ",
-    b"X......XXXXX",
-    b"X...X..X    ",
-    b"X..X X..X   ",
-    b"X.X  X..X   ",
-    b"XX    X..X  ",
-    b"X     X..X  ",
-    b"       XX   ",
-    b"            ",
-];
-const TEXT_BAR: [&[u8]; 18] = [
-    b"XXXX XXXX",
-    b"X...X...X",
-    b"XXX...XXX",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"  X...X  ",
-    b"XXX...XXX",
-    b"X...X...X",
-    b"XXXX XXXX",
-];
-const SIDEWAYS: [&[u8]; 9] = [
-    b"    XX       XX    ",
-    b"   X.X       X.X   ",
-    b"  X..X       X..X  ",
-    b" X...XXXXXXXXX...X ",
-    b"X.................X",
-    b" X...XXXXXXXXX...X ",
-    b"  X..X       X..X  ",
-    b"   X.X       X.X   ",
-    b"    XX       XX    ",
-];
-const SLANTED: [&[u8]; 13] = [
-    b"XXXXXXX      ",
-    b"X.....X      ",
-    b"X....X       ",
-    b"X.....X      ",
-    b"X..X...X     ",
-    b"X.X X...X XXX",
-    b"XX   X...X..X",
-    b"XXX X X...X.X",
-    b"     X...X..X",
-    b"      X.....X",
-    b"       X....X",
-    b"      X.....X",
-    b"      XXXXXXX",
-];
-const POINTER_OUTLINE: Color = Color::hex(0xFFFFFF);
-const POINTER_FILL: Color = Color::hex(0x1B2733);
-/// The largest pointer shape fits into a square of this many pixels around
-/// the pointer's position.
-pub(super) const POINTER_REACH: i32 = 20;
-
-/// Which shape the pointer has.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Pointer {
-    Arrow,
-    Text,
-    /// For the left and right edges of a window.
-    Sideways,
-    /// For the top and bottom edges.
-    Upright,
-    /// For the top-left and bottom-right corners.
-    Slanted,
-    /// For the other two.
-    SlantedBack,
+/// One of the things that lie over each other on the screen.
+#[derive(Clone, Copy)]
+enum What<'a> {
+    /// The plain colour of the background.
+    Ground,
+    /// The background as its program draws it, and how much of the screen it covers.
+    Backdrop(&'a Managed, Rect),
+    Window(&'a Managed),
+    /// Where the window with this number would go if it were let go now.
+    Outline(u32, Rect),
+    Taskbar,
+    /// All notices that are on the screen, which lie beside each other.
+    Notices,
+    History(&'a History),
+    Sound(&'a SoundPanel),
+    Hint(&'a Hint),
+    Preview(&'a Preview),
+    Menu(&'a Menu),
+    /// The sign of the camera once more, where a menu lies over it.
+    CameraSign(Rect),
+    /// What is carried from one window to another.
+    Carried(&'a Shown),
+    /// The panel in which the system asks for passwords.
+    Guard(&'a Panel),
+    /// The sign of the camera where a full panel is all there is to see.
+    CameraMark,
 }
 
-impl Pointer {
-    pub(super) fn for_edges(edges: Edges) -> Self {
-        match (edges.left || edges.right, edges.top || edges.bottom) {
-            (true, true) if edges.left == edges.top => Pointer::Slanted,
-            (true, true) => Pointer::SlantedBack,
-            (true, false) => Pointer::Sideways,
-            (false, true) => Pointer::Upright,
-            (false, false) => Pointer::Arrow,
+/// Such a thing on its desktop.
+struct Placed<'a> {
+    desktop: &'a Desktop,
+    what: What<'a>,
+}
+
+impl Layer for Placed<'_> {
+    fn reach(&self) -> Rect {
+        match self.what {
+            What::Ground | What::Guard(_) => self.desktop.screen(),
+            What::Backdrop(managed, _) | What::Window(managed) => managed.outer(),
+            What::Outline(_, frame) => frame,
+            What::Taskbar => self.desktop.taskbar(),
+            What::Notices => self.desktop.toasts.iter().fold(Rect::default(), |all, toast| all.union(&with_shadow(toast.rect))),
+            What::History(history) => with_shadow(history.rect),
+            What::Sound(panel) => with_shadow(panel.rect),
+            What::Hint(hint) => with_shadow(hint.rect),
+            What::Preview(preview) => preview.outer(),
+            What::Menu(menu) => menu.outer(),
+            What::CameraSign(area) => area,
+            What::Carried(shown) => with_shadow(shown.rect),
+            What::CameraMark => self.desktop.camera_mark_rect(),
         }
     }
 
-    /// The colour of the pointer at `(dx, dy)` from its position, if it
-    /// covers that pixel.
-    fn dot(self, dx: i32, dy: i32) -> Option<Color> {
-        let pick = |rows: &[&[u8]], column: i32, row: i32| -> Option<Color> {
-            let dot = *rows.get(usize::try_from(row).ok()?)?.get(usize::try_from(column).ok()?)?;
-            match dot {
-                b'X' => Some(POINTER_OUTLINE),
-                b'.' => Some(POINTER_FILL),
-                _ => None,
-            }
-        };
-        match self {
-            // The tip of the arrow is its position; the other shapes are
-            // centred on theirs.
-            Pointer::Arrow => pick(&ARROW, dx, dy).map(|color| {
-                // The arrow is drawn the other way round: dark outline.
-                if color == POINTER_OUTLINE { POINTER_FILL } else { POINTER_OUTLINE }
-            }),
-            Pointer::Text => pick(&TEXT_BAR, dx + 4, dy + 9),
-            Pointer::Sideways => pick(&SIDEWAYS, dx + 9, dy + 4),
-            Pointer::Upright => pick(&SIDEWAYS, dy + 9, dx + 4),
-            Pointer::Slanted => pick(&SLANTED, dx + 6, dy + 6),
-            Pointer::SlantedBack => pick(&SLANTED, 6 - dx, dy + 6),
+    fn covers(&self) -> Rect {
+        let panel = |rect| covered_by_round(rect, theme::RADIUS_PANEL);
+        match self.what {
+            What::Ground => self.desktop.screen(),
+            What::Backdrop(_, covered) => covered,
+            What::Window(managed) => managed.covers(),
+            What::Taskbar => self.desktop.taskbar(),
+            What::History(history) => panel(history.rect),
+            What::Sound(sound) => panel(sound.rect),
+            What::Preview(preview) => panel(preview.rect),
+            What::Menu(menu) => panel(menu.rect),
+            What::Guard(guard) if guard.question().is_full() => self.desktop.screen(),
+            What::Guard(guard) => panel(guard.area()),
+            What::CameraSign(area) => area,
+            What::Outline(..) | What::Notices | What::Hint(_) | What::Carried(_) | What::CameraMark => Rect::default(),
+        }
+    }
+
+    fn draw(&self, painter: &mut Painter<'_, '_>, part: Rect) {
+        let desktop = self.desktop;
+        let ground = theme::backdrop(desktop.settings.backdrop);
+        match self.what {
+            What::Ground => painter.fill(part, ground),
+            What::Backdrop(managed, _) => desktop.paint_backdrop(painter, managed, part),
+            What::Window(managed) => desktop.paint_window(painter, managed),
+            What::Outline(window, _) => desktop.paint_outline(painter, window),
+            What::Taskbar => desktop.paint_taskbar(painter),
+            What::Notices => desktop.paint_notices(painter),
+            What::History(history) => desktop.paint_history(painter, history),
+            What::Sound(panel) => desktop.paint_sound(painter, panel),
+            What::Hint(hint) => desktop.paint_hint(painter, hint),
+            What::Preview(preview) => preview.paint(painter),
+            What::Menu(menu) => menu.paint(painter),
+            What::CameraSign(area) => desktop.paint_camera_sign(painter, area),
+            What::Carried(shown) => desktop.paint_carried(painter, shown),
+            What::Guard(panel) => panel.paint(painter, ground),
+            What::CameraMark => desktop.paint_camera_mark(painter),
         }
     }
 }
+
+/// What a panel in this place puts on the screen, its shadow included.
+fn with_shadow(rect: Rect) -> Rect {
+    rect.inset(-(theme::SHADOW_SPREAD + theme::SHADOW_OFFSET))
+}
+
+/// How many layers there are at most besides the windows and what belongs to one of them.
+const OTHER_LAYERS: usize = 12;
 
 impl Desktop {
-    fn paint_window(&self, painter: &mut Painter<'_, '_>, managed: &Managed, focused: bool) {
-        let frame = managed.frame;
-        let full = managed.place == Some(Place::Full);
-        // A window in a place has the screen and its neighbours at its
-        // edges: round corners would leave gaps there.
-        let radius = if managed.place.is_some() { 0 } else { theme::RADIUS_PANEL };
-        if !full {
-            painter.shadow(
-                frame,
-                radius,
-                if focused { theme::SHADOW_FOCUSED } else { theme::SHADOW_PLAIN },
-            );
-        }
-        // The line around the window is what stays visible of this.
-        painter.round(frame, radius, theme::BORDER);
-
-        let bar = managed.title_bar();
-        let chrome = if focused { theme::CHROME } else { theme::CHROME_INACTIVE };
-        painter.round_corners(bar, radius - 1, chrome, Corners::TOP);
-        painter.fill(Rect::new(bar.x, bar.bottom() - 1, bar.w, 1), theme::DIVIDER);
-        let text = if focused { theme::TEXT } else { theme::TEXT_MUTED };
-        painter.icon(managed.window.icon(), icons::SMALL, bar.x + 10, bar.y + (bar.h - icons::SMALL as i32) / 2, text);
-        let buttons_left = bar.right() - FRAME_BUTTONS.len() as i32 * TITLE_BUTTON;
-        painter.text_fitted(
-            bar.x + 10 + icons::SMALL as i32 + 8,
-            text_y(bar),
-            &managed.title,
-            buttons_left - (bar.x + 10 + icons::SMALL as i32 + 8) - 8,
-            text,
-            Weight::Bold,
-        );
-        for button in FRAME_BUTTONS {
-            let area = managed.button(button);
-            let here = Hit::TitleButton(managed.id(), button);
-            let held = self.drag == Drag::Button(managed.id(), button);
-            let lit = self.hover == here && (held || self.drag == Drag::None);
-            let mut glyph = text;
-            if lit {
-                let fill = match (button, held) {
-                    (FrameButton::Close, _) => theme::DANGER_GROUND,
-                    (_, true) => theme::PRESSED,
-                    (_, false) => theme::HOVER_CHROME,
-                };
-                if button == FrameButton::Close {
-                    glyph = theme::ON_ACCENT;
-                    painter.round_corners(area, radius - 1, fill, Corners::TOP_RIGHT);
-                } else {
-                    painter.fill(area, fill);
-                }
+    fn paint_window(&self, painter: &mut Painter<'_, '_>, managed: &Managed) {
+        let id = managed.id();
+        let lit = match self.hover {
+            Hit::TitleButton(over, button) if over == id => {
+                let held = self.drag == Drag::Button(id, button);
+                (held || self.drag == Drag::None).then_some((button, held))
             }
-            let icon = match button {
-                FrameButton::Close => Icon::Close,
-                FrameButton::Maximize if full => Icon::Restore,
-                FrameButton::Maximize => Icon::Maximize,
-                FrameButton::Minimize => Icon::Minimize,
-            };
-            painter.icon_centred(icon, icons::SMALL, area, glyph);
-        }
-
-        let client = managed.client();
-        let (ox, oy) = painter.origin();
+            _ => None,
+        };
+        let frame = Frame {
+            window: managed.frame,
+            stand: managed.stand(),
+            icon: managed.window.icon(),
+            title: &managed.title,
+            is_focused: self.focus == Some(id),
+            lit,
+        };
         managed.window.with_surface(|surface| {
-            let source = surface.canvas();
-            let part = Rect::new(0, 0, client.w, client.h);
-            painter
-                .canvas()
-                .copy_from_round_bottom(&source, part, client.x - ox, client.y - oy, (radius - 1).max(0));
+            let picture = surface.canvas();
+            frame.draw(painter, picture.size());
+            frame.draw_picture(painter, &picture);
         });
     }
 
@@ -310,103 +256,86 @@ impl Desktop {
         self.paint_tray(painter);
     }
 
-    /// Paints the windows and the taskbar as far as they lie in `rect`, a rectangle of the
-    /// screen, with everything that has come up over them.
-    fn paint_windows(&self, painter: &mut Painter<'_, '_>, rect: Rect) {
-        for managed in self.windows.iter().filter(|managed| !managed.minimized) {
-            self.paint_outline(painter, managed.id());
-            if managed.outer().intersect(&rect).is_empty() {
-                continue;
+    /// Everything there is on the screen but the pointer, from the back to the front. `None` if
+    /// there is no memory for the list.
+    fn layers(&self) -> Option<Vec<Placed<'_>>> {
+        let mut layers = Vec::new();
+        layers.try_reserve_exact(2 * self.windows.len() + OTHER_LAYERS).ok()?;
+        let mut add = |what| layers.push(Placed { desktop: self, what });
+        add(What::Ground);
+        // Of what is behind a full panel nothing is painted, not even for a moment.
+        let is_full = self.guard.is_full();
+        if !is_full {
+            for managed in self.windows.iter().filter(|managed| !managed.minimized) {
+                if let Some(frame) = self.outline_below(managed.id()) {
+                    add(What::Outline(managed.id(), frame));
+                }
+                add(if managed.backdrop { What::Backdrop(managed, managed.covers()) } else { What::Window(managed) });
             }
-            if managed.backdrop {
-                self.paint_backdrop(painter, managed, rect);
-            } else {
-                self.paint_window(painter, managed, self.focus == Some(managed.id()));
+            add(What::Taskbar);
+            add(What::Notices);
+            let shown = [
+                self.history.as_ref().map(What::History),
+                self.sound_panel.as_ref().map(What::Sound),
+                self.hint.as_ref().map(What::Hint),
+                self.preview.as_ref().map(What::Preview),
+                self.menu.as_ref().map(|(_, menu)| What::Menu(menu)),
+                self.camera_below_menu().map(What::CameraSign),
+                self.carried.as_ref().map(What::Carried),
+            ];
+            shown.into_iter().flatten().for_each(&mut add);
+        }
+        if let Some(panel) = self.guard.panel() {
+            add(What::Guard(panel));
+        }
+        if is_full {
+            add(What::Notices);
+            add(What::CameraMark);
+            // The keys for the volume work here as well, and say how loud it is.
+            if let Some(panel) = self.sound_panel.as_ref().filter(|panel| panel.is_brief()) {
+                add(What::Sound(panel));
             }
         }
-        if !self.taskbar().intersect(&rect).is_empty() {
-            self.paint_taskbar(painter);
-        }
-        self.paint_notices(painter);
-        if let Some(history) = &self.history {
-            self.paint_history(painter, history);
-        }
-        if let Some(panel) = &self.sound_panel {
-            self.paint_sound(painter, panel);
-        }
-        if let Some(hint) = &self.hint {
-            self.paint_hint(painter, hint);
-        }
-        if let Some(preview) = &self.preview {
-            preview.paint(painter);
-        }
-        if let Some((_, menu)) = &self.menu {
-            menu.paint(painter);
-            self.paint_camera_over_menu(painter);
-        }
-        if let Some(shown) = &self.carried {
-            self.paint_carried(painter, shown);
-        }
+        Some(layers)
     }
 
-    /// Paints one damaged rectangle into the back buffer.
-    fn paint(&mut self, rect: Rect) {
-        let (width, height) = (self.fb.width, self.fb.height);
+    /// Whether the screen has to show something else than it does.
+    pub(super) fn has_news(&self) -> bool {
+        !self.back.is_up_to_date(self.pointer_shape, self.pointer)
+    }
+
+    /// Paints everything that is damaged and the pointer, and copies it to the screen.
+    pub(super) fn update_screen(&mut self) {
+        if !self.has_news() {
+            return;
+        }
         // The back buffer is taken out for the time of the painting, so that
         // the rest of the desktop can be read while it is drawn on.
-        let mut pixels = core::mem::take(&mut self.back);
-        {
-            let mut back = Canvas::from_slice(&mut pixels, width, height, width);
-            let mut canvas = back.region(rect);
-            canvas.clear(theme::backdrop(self.settings.backdrop).to_native());
-            // Everything is drawn in the coordinates of the screen.
-            let mut painter = Painter::with_origin(&mut canvas, rect.x, rect.y);
-
-            // Of what is behind a full panel nothing is painted, not even for a moment.
-            if !self.guard.is_full() {
-                self.paint_windows(&mut painter, rect);
-            }
-            if let Some(panel) = self.guard.panel() {
-                panel.paint(&mut painter, theme::backdrop(self.settings.backdrop));
-            }
-            if self.guard.is_full() {
-                self.paint_notices(&mut painter);
-                self.paint_camera_mark(&mut painter);
-                // The keys for the volume work here as well, and say how loud it is.
-                if let Some(panel) = self.sound_panel.as_ref().filter(|panel| panel.is_brief()) {
-                    self.paint_sound(&mut painter, panel);
-                }
-            }
-
-            let (px, py) = self.pointer;
-            if !self.pointer_rect().intersect(&rect).is_empty() {
-                for dy in -POINTER_REACH..POINTER_REACH {
-                    for dx in -POINTER_REACH..POINTER_REACH {
-                        if let Some(color) = self.pointer_shape.dot(dx, dy) {
-                            canvas.put_pixel(px + dx - rect.x, py + dy - rect.y, color.to_native());
-                        }
-                    }
-                }
-            }
-        }
-        self.back = pixels;
-    }
-
-    /// Paints everything that is damaged and copies it to the screen.
-    pub(super) fn update_screen(&mut self) {
-        let damage = core::mem::take(&mut self.damage);
-        for rect in damage {
-            self.paint(rect);
-            let (width, height) = (self.fb.width, self.fb.height);
-            let back = Canvas::from_slice(&mut self.back, width, height, width);
+        let mut back = core::mem::take(&mut self.back);
+        // Without memory for the list everything stays as it is until the next time.
+        if let Some(layers) = self.layers() {
+            #[cfg(feature = "test-mirror")]
+            let began = timing::now();
+            let painted = back.paint(&layers, self.pointer_shape, self.pointer, &self.glyphs);
+            #[cfg(feature = "test-mirror")]
+            let drawn = timing::now();
             // SAFETY: the framebuffer was described by the firmware and is
             // mapped; it holds `stride * height` pixels. While the desktop
             // runs, nothing else draws on it: the boot console has released
             // the screen, and the panic screen only appears once everything
             // else has stopped for good.
             let mut screen =
-                unsafe { Canvas::from_raw(self.fb.base as *mut u32, self.fb.width, self.fb.height, self.fb.stride) };
-            screen.copy_from(&back, rect, rect.x, rect.y);
+                unsafe { Screen::from_raw(self.fb.base as *mut u32, self.fb.width, self.fb.height, self.fb.stride) };
+            let picture = back.picture();
+            painted.parts.parts().iter().for_each(|&part| screen.show(&picture, part));
+            #[cfg(feature = "test-mirror")]
+            timing::painted(
+                (painted.drawn, drawn.wrapping_sub(began)),
+                (painted.parts.pixels(), timing::now().wrapping_sub(drawn)),
+            );
+            #[cfg(feature = "check-painting")]
+            self.check_picture(&layers, &picture);
         }
+        self.back = back;
     }
 }

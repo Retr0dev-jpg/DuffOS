@@ -52,7 +52,7 @@ impl<'a> Canvas<'a> {
     /// `pixels` must point to at least `stride * height` writable `u32`
     /// values that nothing else accesses for the lifetime `'a`, and
     /// `width <= stride` must hold.
-    pub unsafe fn from_raw(pixels: *mut u32, width: usize, height: usize, stride: usize) -> Self {
+    pub(crate) unsafe fn from_raw(pixels: *mut u32, width: usize, height: usize, stride: usize) -> Self {
         Self {
             pixels,
             width,
