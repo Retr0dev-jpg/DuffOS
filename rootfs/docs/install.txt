@@ -35,6 +35,15 @@ Installing it
   Copy what you cannot do without to another disk before you begin, as
   before every change to a disk.
 
+The first start
+
+  After the restart DuffOS asks what it cannot know about a new computer:
+  the language, the keyboard, the place for the clock, who uses the
+  computer, what it is called and how it looks. If your files and settings
+  came along, it only asks who uses the computer, and nothing at all if
+  the users came along too. What you leave out can be done later in
+  Settings, and "Later" has the next start ask again.
+
 A newer version
 
   A repair does not bring a newer version by itself. If the one on the
