@@ -217,7 +217,12 @@ impl Locked {
             }
         }
         let [copy_1, copy_2] = &copies;
-        let area = KeyArea::read(bytes, copy_1, copy_2).map_err(|error| failed.map_or(as_volume(error), FsError::Disk))?;
+        let area = KeyArea::read(bytes, copy_1, copy_2).map_err(|error| match (error, failed) {
+            // For that one copy is enough. In the other cases the one that cannot be read may be
+            // whole.
+            (KeyAreaError::Unknown, _) | (_, None) => as_volume(error),
+            (_, Some(failed)) => FsError::Disk(failed),
+        })?;
         Ok(Self { disk, partition, first, sectors, area })
     }
 
