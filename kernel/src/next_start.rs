@@ -239,7 +239,9 @@ fn write_down(ways: Ways, once: Option<Once>) -> Result<Place, Failure> {
 fn into_the_record(volume: &mut dyn FileSystem, once: Option<Once>) -> Result<Result<(), Failure>, FsError> {
     let mut record = match volume::read_record(volume) {
         Ok(record) => record,
-        Err(volume::NoRecord::File(error)) if error != FsError::NotFound => return Err(error),
+        Err(volume::NoRecord::File(error)) if !matches!(error, FsError::NotFound | FsError::Disk(_)) => return Err(error),
+        // One in a sector that the disk does not give out any more is as good as none, for
+        // the boot manager and for the repair of the start too.
         Err(error) => {
             log_warn!("Boot record — {error}");
             return Ok(Err(Failure::Record));
