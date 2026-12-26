@@ -63,11 +63,12 @@ pub(crate) fn joined(items: Vec<Said>) -> Option<Said> {
     items.into_iter().reduce(|first, next| said!("{first}, {next}", first = first, next = next))
 }
 
-/// "2 more partitions", behind something else.
+/// What something on a disk is, and its size.
 fn with_size(what: &impl Say, run: Run) -> Said {
     said!("{what} ({size})", what = what, size = Size::of(run))
 }
 
+/// "2 more partitions", behind something else.
 fn more(count: usize) -> Said {
     if count == 1 { said!("1 more partition") } else { said!("{count} more partitions", count = Plain(count)) }
 }
