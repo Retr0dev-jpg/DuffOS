@@ -20,4 +20,5 @@ duffos-lang = { path = "../lang" }
 duffos-boot = { path = "../boot" }
 duffos-pack = { path = "../pack", features = ["sign"] }
 duffos-registry = { path = "../registry" }
+duffos-duff-reader = { path = "../fs/tests/duff_reader" }
 fatfs = "0.3"

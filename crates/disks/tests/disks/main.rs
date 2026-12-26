@@ -20,7 +20,7 @@ use duffos_fs::VolumeKind;
 use duffos_fs::block::BlockDevice;
 
 use disk::{Contents, Recorder, Rng};
-use systems::{fat, look_at};
+use systems::{look_at, ours};
 
 /// A new volume.
 fn volume(kind: VolumeKind, name: &str) -> NewVolume {
@@ -39,7 +39,7 @@ fn with_tools<T>(stop: &mut dyn FnMut() -> bool, work: impl FnOnce(&mut Tools<'_
         }
     };
     let result = work(&mut Tools {
-        volumes: &mut fat(),
+        volumes: &mut ours(),
         random: &mut || rng.bytes(16).try_into().unwrap(),
         say: &mut say,
         stop,

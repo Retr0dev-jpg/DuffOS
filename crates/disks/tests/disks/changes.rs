@@ -342,7 +342,7 @@ impl BlockDevice for Fake {
 #[test]
 fn a_stick_that_is_smaller_than_it_says_is_found_out() {
     let mut fake = Fake(Contents::new(4 * GIB, 512), GIB);
-    let view = duffos_setup::look(&mut fake, &mut fat()).unwrap();
+    let view = duffos_setup::look(&mut fake, &mut ours()).unwrap();
     let wanted = Change::Table { volume: Some(volume(VolumeKind::Duff, "x")) };
     let plan = Plan::new(&view, None, wanted).unwrap();
     let failed = change(&mut fake, &plan).unwrap_err();
