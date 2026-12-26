@@ -11,18 +11,16 @@
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use duffos_desk::notices::Kind as Notice;
 use duffos_fs::path;
 use duffos_guard::panel::{Answer, PanelUser, Question, Verdict};
 use duffos_guard::users::{Kind, User};
 use duffos_guard::view::{KEPT_REGISTRY, View, home_of, kept_of};
-use duffos_lang::{tf, tr};
 use duffos_registry::Value;
 use duffos_registry::system::security::LAST_USER;
 
 use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, is_password_of, leave, session, set_session, set_users, signed_in};
 use crate::apps::{self, Purpose};
-use crate::gui::desktop::{self, Notification, guard};
+use crate::gui::desktop::{self, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
@@ -230,10 +228,7 @@ fn sign_out(number: u16, user: &User) {
     lang::refresh();
     // For the one who comes next, who may not be the one who has typed the password.
     for name in still_open {
-        desktop::notify_as(Notice::Problem, Notification {
-            title: &tf!("{name} is encrypted and still open", name = name),
-            text: tr("Whoever uses this computer can read it. Shut the computer down to close it."),
-        });
+        volumes::tell_that_it_is_still_open(&name);
     }
     log_ok!("Signed out {} ({} ended)", user.name, count(ended, "program", "programs"));
 }

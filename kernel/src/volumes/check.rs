@@ -70,7 +70,8 @@ pub fn check(id: u32, repair: bool) -> Result<(), FsError> {
             fs::note_change();
         }
         Err(_) => {
-            volume.is_busy.store(false, Ordering::Release);
+            drop(checker);
+            volume.is_checked();
             return Err(FsError::NoMemory);
         }
     }

@@ -78,7 +78,7 @@ use duffos_lang::{shown, tf, tr};
 pub use check::{check, report};
 pub use duffos_fs::path::VOLUMES as FOLDER;
 pub use unlock::unlock;
-pub use volume::{Info, Volume};
+pub use volume::{Info, Volume, tell_that_it_is_still_open};
 
 use unlock::Unlocked;
 
@@ -134,6 +134,9 @@ static LOOKING: Mutex<()> = Mutex::new("volume-look", ());
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 /// How many volumes are open. For the many calls that have nothing to do with any.
 static OPEN: AtomicU32 = AtomicU32::new(0);
+/// The tasks that were to close a volume and were not waited for to their end ([`lock_all`]).
+/// What a task has is only given back when somebody asks whether it is over.
+static CLOSERS: Mutex<Vec<TaskId>> = Mutex::new("volume-closers", Vec::new());
 /// The task that looks after the volumes. It begins with the first that is opened.
 static TASK: Mutex<Option<TaskId>> = Mutex::new("volume-task", None);
 /// What it does besides, for somebody who must not wait for a disk ([`run_aside`]).
@@ -573,6 +576,7 @@ fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
 pub fn lock_all() -> Vec<String> {
     let encrypted: Vec<_> =
         TABLE.lock().volumes.iter().filter(|volume| volume.is_encrypted() && volume.is_held()).cloned().collect();
+    CLOSERS.lock().retain(|task| !task::join(*task, 0));
     let end = time::uptime_ms() + CLOSE_TIMEOUT_MS;
     let mut closing = Vec::new();
     for volume in encrypted {
@@ -585,10 +589,14 @@ pub fn lock_all() -> Vec<String> {
     }
     let mut open = Vec::new();
     for (volume, task) in closing {
-        if task.is_some_and(|task| !task::join(task, end.saturating_sub(time::uptime_ms()))) {
+        if let Some(task) = task
+            && !task::join(task, end.saturating_sub(time::uptime_ms()))
+        {
             log_warn!("Closing {} — its disk does not answer; it is closed when it does", volume.path());
+            CLOSERS.lock().push(task);
         }
-        // Nobody gets to one that is being checked, and it is closed before anybody could.
+        // Nobody gets to one that is being checked, and it is closed before anybody could. If that
+        // does not work the check says so.
         if !volume.is_busy() && volume.is_held() {
             open.push(volume.name.clone());
         }

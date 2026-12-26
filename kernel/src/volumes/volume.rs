@@ -60,6 +60,15 @@ pub struct Volume {
     pub(super) mounted: Mutex<Option<Mounted>>,
 }
 
+/// Tells whoever uses the computer now that an encrypted volume is open which another user has
+/// opened, who has gone since: he knows its password, and this one may not.
+pub fn tell_that_it_is_still_open(name: &str) {
+    desktop::notify_as(Kind::Problem, Notification {
+        title: &tf!("{name} is encrypted and still open", name = name),
+        text: tr("Whoever uses this computer can read it. Shut the computer down to close it."),
+    });
+}
+
 /// What there is to know about a volume.
 pub struct Info {
     pub id: u32,
@@ -355,18 +364,22 @@ impl Volume {
         self.close_if_wanted();
     }
 
-    /// A check has come to its end.
+    /// A check has come to its end, or could not begin.
     pub(super) fn is_checked(&self) {
         // Before anybody else gets to it,
-        self.close_if_wanted();
+        let was_still_open = self.close_if_wanted();
         self.is_busy.store(false, Ordering::SeqCst);
         // and once more for whoever has seen that it was being checked up to now.
-        self.close_if_wanted();
+        if self.close_if_wanted() || (was_still_open && self.is_held()) {
+            tell_that_it_is_still_open(&self.name);
+        }
     }
 
-    fn close_if_wanted(&self) {
+    /// Closes it if the one has gone meanwhile who has said its password. The answer is whether it
+    /// is open all the same.
+    fn close_if_wanted(&self) -> bool {
         if !self.is_to_be_closed.swap(false, Ordering::SeqCst) {
-            return;
+            return false;
         }
         // What goes wrong is in the log.
         if self.close(&mut self.mounted.lock(), false).is_ok() {
@@ -374,6 +387,7 @@ impl Volume {
             *self.report.lock() = None;
             fs::note_change();
         }
+        self.is_held()
     }
 
     /// Waits until nobody else uses the volume, but not for a check: that takes minutes, and
