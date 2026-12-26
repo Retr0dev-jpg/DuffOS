@@ -13,7 +13,9 @@
 //! disk is kept beside it, so that asking for it does not wait for the disk.
 //!
 //! A disk can come and go while the system runs. Whoever notices that it is gone says so
-//! with [`DiskRef::mark_gone`], and every request to it fails from then on. The list lets
+//! with [`DiskRef::mark_gone`], and every request to it fails from then on. A driver that
+//! answers a request with [`BlockError::Removed`] has said the same: its device is not there any
+//! more, or there is another medium in it. The list lets
 //! go of it at that moment: what is left of it, and its number, last as long as anybody
 //! has a [`DiskRef`]. So nobody who has one ever finds a different disk behind it. The
 //! number alone does not say that: it is given to another disk once nobody has the old one
@@ -35,7 +37,7 @@ use alloc::string::String;
 use alloc::sync::{Arc, Weak};
 use alloc::vec::Vec;
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 use duffos_fs::block::{BlockDevice, BlockError, SECTOR_SIZE, Whole};
 use duffos_fs::disk::{About, Disk, PciBridge, PciPath, Place, SectorsInUse};
@@ -65,13 +67,22 @@ struct Slot {
     sectors: u64,
     /// The size of the sectors the disk really has.
     native_sector_bytes: u32,
-    /// Set when the disk is not there any more.
-    gone: AtomicBool,
+    /// Whether the disk is there: one of the numbers in [`presence`].
+    presence: AtomicU8,
     /// Requests the disk did not carry out.
     failures: AtomicU64,
     in_use: Mutex<SectorsInUse>,
     /// The disk itself, until somebody takes it out to stop it.
     disk: Mutex<Option<Box<dyn Disk>>>,
+}
+
+/// Whether a disk is there, as far as is known.
+mod presence {
+    pub const THERE: u8 = 0;
+    /// A request has found that it is not. Whoever looks after the disk has not said so yet.
+    pub const MISSED: u8 = 1;
+    /// That was said ([`super::DiskRef::mark_gone`]).
+    pub const GONE: u8 = 2;
 }
 
 /// What the list has at a number.
@@ -132,7 +143,7 @@ pub fn register(name: String, place: Place, disk: impl Disk + 'static) -> Result
         about,
         sectors,
         native_sector_bytes,
-        gone: AtomicBool::new(false),
+        presence: AtomicU8::new(presence::THERE),
         failures: AtomicU64::new(0),
         in_use: Mutex::new("disk-sectors", SectorsInUse::new(sectors)),
         disk: Mutex::new("disk", Some(disk)),
@@ -310,7 +321,7 @@ impl fmt::Display for Request {
 
 impl Slot {
     fn is_gone(&self) -> bool {
-        self.gone.load(Ordering::Acquire)
+        self.presence.load(Ordering::Acquire) != presence::THERE
     }
 
     /// Passes a request on to the disk, after those that came before it.
@@ -351,7 +362,22 @@ impl DiskRef {
     /// result is whether that is news: a disk that was stopped for it ([`Self::take_out`])
     /// counts as gone already.
     pub fn mark_gone(&self) -> bool {
-        let is_news = !self.slot.gone.swap(true, Ordering::AcqRel);
+        let is_news = self.slot.presence.swap(presence::GONE, Ordering::AcqRel) != presence::GONE;
+        self.leave_list();
+        is_news
+    }
+
+    /// The driver has found by a request that the disk is not there any more, or that another
+    /// one is in its place: every request fails from now on, as after [`Self::mark_gone`].
+    /// The driver calls that one as well, once it is no request any more that has to wait for it.
+    fn miss(&self) {
+        let there = presence::THERE;
+        if self.slot.presence.compare_exchange(there, presence::MISSED, Ordering::AcqRel, Ordering::Relaxed).is_ok() {
+            self.leave_list();
+        }
+    }
+
+    fn leave_list(&self) {
         // What became of the disk of the system is said at the shutdown.
         if !origin::is_of_the_system(self.number())
             && let Some(entry) = DISKS.lock().get_mut(self.number())
@@ -359,7 +385,6 @@ impl DiskRef {
         {
             *entry = Entry::Gone(Arc::downgrade(&self.slot));
         }
-        is_news
     }
 
     /// Takes the driver of the disk out of the list, to be stopped and dropped by the
@@ -465,6 +490,9 @@ impl DiskRef {
             Some(Err(error)) => error,
             None => return Err(BlockError::DeviceError),
         };
+        if error == BlockError::Removed {
+            self.miss();
+        }
         // The disk has been let go of by now: writing the log takes time,
         // and nobody should have to wait for a disk because of it.
         let failures = self.slot.failures.fetch_add(1, Ordering::Relaxed) + 1;

@@ -58,6 +58,9 @@ const SERVICE_PERIOD_MS: u64 = 1_000;
 /// Time the USB task gets to finish what it is doing when the system
 /// shuts down.
 pub const TASK_STOP_TIMEOUT_MS: u64 = 15_000;
+/// And how long at the shutdown is waited for those of [`run_aside`]. One that opens a volume can
+/// be at it for minutes, and has nothing to write by then.
+const ASIDE_STOP_TIMEOUT_MS: u64 = 2_000;
 
 /// The controllers that were started, by their numbers.
 static HOSTS: SpinLock<Vec<Host>> = SpinLock::new("usb", Vec::new());
@@ -288,6 +291,17 @@ fn clean_up() {
     ASIDE.lock().extend(still_at_work);
 }
 
+/// Has those tasks end that look after a device for as long as it is there, and waits a moment for
+/// them: the controllers are stopped next, and nobody is to be in the middle of asking for something.
+fn end_asides() {
+    let tasks = mem::take(&mut *ASIDE.lock());
+    tasks.iter().for_each(|&task| task::wake(task));
+    let end = time::uptime_ms() + ASIDE_STOP_TIMEOUT_MS;
+    for task in tasks {
+        task::join(task, end.saturating_sub(time::uptime_ms()));
+    }
+}
+
 /// Whether the USB task is to end. Whatever it does that takes long looks at
 /// this now and then.
 fn is_stopping() -> bool {
@@ -358,6 +372,7 @@ pub fn stop() -> Stopped {
         task::wake(task);
         task::join(task, TASK_STOP_TIMEOUT_MS)
     });
+    end_asides();
     let hubs = hub::stop_all();
     let hosts: Vec<(u8, pci::Location)> = poll(|hosts| {
         hosts

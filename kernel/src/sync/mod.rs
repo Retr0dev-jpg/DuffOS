@@ -69,8 +69,9 @@
 //!   page tables. Whoever has it runs a program that nobody
 //!   here has seen, so nothing else is asked for meanwhile.
 //! * USB: the devices (`usb-ports`) before the list of the disks (`disks`),
-//!   since a stick that is plugged in becomes one, and before a disk; a disk
-//!   before what moves the data of a stick (`usb-control`, then `usb-commands`,
+//!   since a stick that is plugged in becomes one, and before a disk; a disk before the
+//!   way to its device (`usb-line`), which the cards in one reader share, and that before what
+//!   moves the data (`usb-control`, then `usb-commands`,
 //!   then the spin lock `usb`). What has become of a stick (`usb-disk`) comes in between,
 //!   for the task that puts it into the list and the one that takes it out again. That one
 //!   clears the table of the volumes (`volume-table`) as well, and waits for no volume.
@@ -186,7 +187,7 @@ const RULES: [&[&str]; 37] = [
     &["acpi", "acpi-events"],
     &["usb-ports", "usb-disk", "disks"],
     &["usb-ports", "volume-table"],
-    &["usb-ports", "disk", "usb-control", "usb-commands", "usb"],
+    &["usb-ports", "disk", "usb-line", "usb-control", "usb-commands", "usb"],
     &["usb-ports", "sound-task", "sound-devices"],
     &["usb-ports", "bluetooth-task", "bluetooth-adapters"],
     &["usb-ports", "usb-interfaces"],
