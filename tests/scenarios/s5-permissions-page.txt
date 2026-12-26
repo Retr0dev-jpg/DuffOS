@@ -127,6 +127,18 @@ wait-aside "faults: /Home/Documents/Welcome.txt: not allowed (it has no permissi
 wait-aside "Faults (files, network, network-listen, programs); marked" 20
 wait-idle
 shot s5-permissions-page-6-forgotten
+
+# The same for the one that was installed. Nobody has an account here, so what was agreed to then is the user's own
+# answer as well: he has taken it back, and forgets that he has. It is not allowed again by that, but asked about.
+key ret
+wait-serial "settings| Permissions: Peek: files-read yes; marked files-read, keyboard on List" 10
+key spc
+wait-serial "settings| Permissions: Peek: files-read no; marked files-read, keyboard on List" 10
+key tab
+wait-serial "keyboard on Forget" 10
+key ret
+wait-serial "settings| forgot what was said about Peek" 10
+wait-serial "settings| Permissions: Peek: files-read open; marked files-read" 10
 key alt-f4
 wait-serial "desktop| window {n:settings} closed" 20
 wait-aside "desktop| focus 2" 10
@@ -134,6 +146,9 @@ key ctrl-c
 wait-serial "shell? /> " 20
 line "reg user/permissions | grep /may"
 wait-serial "/may = none" 20
+wait-serial "shell? /> " 20
+line "reg system/permissions"
+wait-serial "nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
 
 line "shutdown"
