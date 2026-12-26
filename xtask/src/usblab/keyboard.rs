@@ -23,12 +23,12 @@ const MEDIA: u8 = 2;
 /// The keys with a bit each, from the number zero on, besides the modifiers.
 const KEYS_WITH_A_BIT: usize = 160;
 /// The first of the eight modifiers, left Ctrl.
-const FIRST_MODIFIER: u8 = 0xE0;
+pub const FIRST_MODIFIER: u8 = 0xE0;
 
 /// How long a key is held that is pressed and let go, and how long after that
 /// nothing is done.
-const HOLD_MS: u64 = 30;
-const REST_MS: u64 = 15;
+pub const HOLD_MS: u64 = 30;
+pub const REST_MS: u64 = 15;
 
 /// What its reports mean.
 #[rustfmt::skip]
@@ -74,7 +74,7 @@ pub const REPORTS: &[u8] = &[
 /// A key by its number in the HID Usage Tables: one of the page of the
 /// keyboards, or one of those for the volume and the like.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Key {
+pub enum Key {
     Ordinary(u8),
     Media(u16),
 }
@@ -132,7 +132,7 @@ const NAMED: &[(&str, Key)] = &[
 ];
 
 /// The lights, in the order of their bits.
-const LIGHTS: [&str; 5] = ["Num Lock", "Caps Lock", "Scroll Lock", "Compose", "Kana"];
+pub const LIGHTS: [&str; 5] = ["Num Lock", "Caps Lock", "Scroll Lock", "Compose", "Kana"];
 
 impl Key {
     fn by_name(name: &str) -> Option<Self> {
@@ -214,8 +214,8 @@ impl Keyboard {
 }
 
 /// Reads the keys of a step, joined as `sendkey` of QEMU has them: `ctrl-c`.
-fn keys(names: &str) -> Result<Vec<Key>> {
-    names.split('-').map(|name| Key::by_name(name).ok_or_else(|| format!("{NAME} has no key {name:?}").into())).collect()
+pub fn keys(names: &str) -> Result<Vec<Key>> {
+    names.split('-').map(|name| Key::by_name(name).ok_or_else(|| format!("there is no key {name:?}").into())).collect()
 }
 
 impl Device for Keyboard {

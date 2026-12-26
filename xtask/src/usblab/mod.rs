@@ -17,6 +17,7 @@
 //! - [`printer`]: one of several printers;
 //! - [`headset`]: something that plays, and has a clock of its own;
 //! - [`camera`]: one of several cameras, which films bars and counts;
+//! - [`bluetooth`]: an adapter for Bluetooth, with keyboards, mice and strangers around it;
 //! - [`liar`]: a device that is not as it should be, in one of many ways.
 //!
 //! What the device is told and what it refuses, the lab says in lines that begin
@@ -30,6 +31,7 @@
 //!
 //! A new device is a file with a [`Device`] in it and a line in [`DEVICES`].
 
+mod bluetooth;
 mod camera;
 mod descriptors;
 mod echo;
@@ -150,6 +152,7 @@ const DEVICES: &[Kind] = &[
     (printer::NAME, || Box::new(printer::Printer::new())),
     (headset::NAME, || Box::new(headset::Headset::new())),
     (camera::NAME, || Box::new(camera::Camera::new())),
+    (bluetooth::NAME, || Box::new(bluetooth::Bluetooth::new())),
     (liar::NAME, || Box::new(liar::Liar::new())),
 ];
 

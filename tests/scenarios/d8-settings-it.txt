@@ -115,6 +115,10 @@ wait-idle
 shot d8-settings-it-17-date-time
 # Power, Sound and Printers have scenarios of their own, in Italian as well.
 key end
+wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; " 10
+wait-idle
+shot d8-settings-it-38-bluetooth
+key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-it-34-users
@@ -186,6 +190,10 @@ wait-serial "settings| Date and time: from the network yes, it is 2026-07-01 1" 
 wait-idle
 shot d8-settings-it-27-dark-date-time
 key end
+wait-serial "settings| Bluetooth: on yes, adapter None, devices none, marked nothing, looking no, keyboard on Pages; " 10
+wait-idle
+shot d8-settings-it-39-dark-bluetooth
+key up
 wait-serial "settings| Users: no accounts, keyboard on Pages" 10
 wait-idle
 shot d8-settings-it-35-dark-users

@@ -10,7 +10,8 @@
 //!                               of the system wants, and which gives a program back what
 //!                               it gets; printer, one of several printers; headset,
 //!                               which plays by a clock of its own; camera, which films
-//!                               coloured bars and counts its pictures; or liar, which is not
+//!                               coloured bars and counts its pictures; bluetooth, an adapter
+//!                               with keyboards and mice around it; or liar, which is not
 //!                               as it should be. It is plugged in when the machine
 //!                               starts, and gets the port behind the devices of
 //!                               `option usb` and counts as one of them. The liar is
@@ -40,6 +41,10 @@
 //! usb-lab plug [fast | bulk] [two] [slow | torn | rubbish | silent | refuses | h264]
 //!                               the same for the camera (`usblab/camera.rs`). The words
 //!                               can also stand behind its name in `option usb-lab`
+//! usb-lab plug [old | another | needs-file | low-energy | silent]
+//!                               the same for the adapter for Bluetooth (`usblab/bluetooth.rs`).
+//!                               What was paired stays paired. The words can also stand
+//!                               behind its name in `option usb-lab`
 //! usb-sound <number> <Hz> <ms> [alone]  fail unless the headset has played this tone when it
 //!                               played for the so-manyth time, as `host-sound` does it.
 //!                               What it plays is over when the machine ends the stream, or
@@ -70,6 +75,31 @@
 //!                               touch 40,20 to 40,40 and 60,20 to 60,40 in 300
 //! usb-lab tap [<fingers>]       touch the pad for a moment, with one finger or several
 //!                               beside each other in the middle of it
+//! usb-lab near | away | sleep | wake <device>
+//!                               switch a Bluetooth device on, take it out of reach, have it
+//!                               end its connection by itself, or have it call the computer.
+//!                               The devices are at the top of `usblab/bluetooth.rs`: the
+//!                               keyboard and the mouse are switched on at the start
+//! usb-lab take <device>         take a Bluetooth device into the hands: `key`, `type` and the
+//!                               steps below are done with it. At the start it is the
+//!                               keyboard. If it is asleep, it wakes up first
+//! usb-lab type-the-number [<digits>]  type the number on it that the computer shows, or these
+//!                               digits
+//! usb-lab show-the-number       have the lab say which number it shows
+//! usb-lab move <right>,<down>   move the mouse
+//! usb-lab wheel <turns>         turn its wheel
+//! usb-lab click                 click with it, or press the button: button down | up
+//! usb-lab refuses | garbles | falls-silent | short-keys | forgets | impostor | good <device>
+//!                               from now on it does not want to be paired; says rubbish, or
+//!                               nothing after a while; has keys that are too short; does not
+//!                               know the computer any more; is somebody else with its address
+//!                               and its name; or does as it should again
+//! usb-lab decrypts | intrudes <device>
+//!                               its connection is not encrypted any more; or somebody sends
+//!                               the key x for it without being asked
+//! usb-lab stranger              a keyboard that nobody has paired calls, and types an x
+//! usb-lab dies | fails | babbles  the adapter does not answer any more, says that it has
+//!                               failed, or says more than anybody can listen to
 //! wait-usb "<text>" [secs]      wait until what the USB lab says after the text of the
 //!                               previous wait-usb contains <text>
 //! expect-usb "<text>"           fail unless the USB lab has said <text>
@@ -268,6 +298,7 @@ mod tests {
             "option usb-lab echo with-keyboard\nusb-lab type \"a\"\nusb-lab plug\n",
             "option usb-lab printer\nusb-lab paper out\nusb-lab say \"a word\"\nusb-lab plug ipp slow\nusb-pages 1 \"PCL\"\n",
             "option usb-lab liar\noption usb keyboard mouse\n",
+            "option usb-lab bluetooth old\nusb-lab near console\nusb-lab take mouse\nusb-lab move 5,-3\nusb-lab type \"a\"\n",
         ] {
             assert!(parse(right).is_ok(), "{right:?}");
         }
@@ -295,6 +326,8 @@ mod tests {
             "option usb-lab touchpad large\n",
             "option usb-lab liar the-truth\n",
             "option usb-lab echo loud\n",
+            "option usb-lab bluetooth blue\n",
+            "option usb-lab bluetooth\nusb-lab near nobody\n",
             "option usb-lab echo\nusb-lab key a\n",
             "option usb-lab touchpad\noption usb-lab liar\n",
             // Three devices, and this would be the fourth.
