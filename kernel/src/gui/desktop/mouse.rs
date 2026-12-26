@@ -142,6 +142,9 @@ impl Desktop {
             self.add_damage(self.hit_rect(self.hover));
             self.add_damage(self.hit_rect(hit));
             self.hover = hit;
+            // Of two menus beside each other the one loses its mark when the pointer comes to
+            // the other, and it need not have come from there.
+            let mut other_menu = Rect::default();
             match (hit, self.menu.as_mut()) {
                 (Hit::Menu(item), Some((_, menu))) => {
                     // The pointer leaving an item for the space between
@@ -152,7 +155,9 @@ impl Desktop {
                     // Back in the menu, nothing is marked in the menu of
                     // one of its items.
                     let open = menu.sub.as_mut().map(|(parent, sub)| {
-                        sub.hovered = None;
+                        if sub.hovered.take().is_some() {
+                            other_menu = sub.rect;
+                        }
                         *parent
                     });
                     // Resting on an item brings its menu, and puts away
@@ -168,12 +173,15 @@ impl Desktop {
                         }
                         // The mark the pointer left on another item on its
                         // way here goes back to the item this menu is of.
-                        menu.hovered = Some(*parent);
+                        if menu.hovered.replace(*parent) != Some(*parent) {
+                            other_menu = menu.rect;
+                        }
                     }
                     self.menu_rest = None;
                 }
                 _ => self.menu_rest = None,
             }
+            self.add_damage(other_menu);
             if let Some(preview) = self.preview.as_mut() {
                 preview.hovered = match hit {
                     Hit::Preview(spot) => spot,

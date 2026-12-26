@@ -3,8 +3,9 @@
 # compares the two, and a pixel that differs ends in a panic. So all that lies over
 # something else comes up here once, with the pointer on it and beside it: an outline,
 # windows in a half, in a quarter and on all of the screen, notices, menus, pictures of
-# windows, what is carried, the lists and the panels of the system.
+# windows, what is carried, the lists, the signs and the panels of the system.
 option features test-mirror,crash-test,start-windows,check-painting
+option sound hda-line
 wait-serial "shell? /> " 240
 wait-log "explorer| /Home: 3 items" 60
 wait-log "icons| /Home/Desktop: 7 icons" 60
@@ -82,6 +83,82 @@ key esc
 wait-serial "desktop| menu closed" 20
 key alt-tab
 wait-serial "desktop| focus 2" 20
+
+# The menu of the desktop, and one that opens out of it. The pointer goes into that one,
+# out of it at the right, round below both and back into the first: the mark that it has
+# left behind goes then, where the pointer is nowhere near.
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows put away" 20
+mouse-to 300 200
+mouse-right-click
+wait-serial "desktop| menu at 300 200: View | " 20
+key down
+key right
+wait-serial "desktop| menu of View at " 20
+mouse-to 320 219
+mouse-to 600 219
+mouse-to 860 219
+mouse-to 860 600
+mouse-to 260 600
+mouse-to 260 219
+mouse-to 330 219
+wait-idle
+key esc
+wait-serial "desktop| menu of View closed" 20
+key esc
+wait-serial "desktop| menu closed" 20
+key ctrl-alt-d
+wait-serial "desktop| desktop: 2 windows come back" 20
+
+# An icon is carried over the desktop, the taskbar and both windows, and stays.
+mouse-to 1216 324
+mouse-down
+mouse-to 1024 200
+wait-serial "desktop| carrying from the desktop: Notepad" 20
+mouse-to 900 779
+mouse-to 760 560
+mouse-to 300 400
+wait-serial "desktop| carried over window 2: " 20
+key esc
+wait-serial "desktop| the carrying was called off: " 20
+mouse-up
+
+# Two windows of one program, and their pictures over the taskbar.
+key ctrl-esc
+wait-serial "desktop| menu at " 20
+key down
+key down
+key ret
+wait-serial "desktop| menu chose File Explorer" 20
+wait-log "desktop| taskbar: File Explorer x2 | Command Prompt" 60
+wait-idle
+mouse-to 211 779
+wait-serial "desktop| preview of File Explorer: " 20
+mouse-to 211 660
+mouse-to 420 660
+wait-idle
+mouse-to 900 300
+wait-serial "desktop| preview closed" 20
+key alt-f4
+wait-serial "desktop| taskbar: File Explorer | Command Prompt" 60
+wait-serial "desktop| focus 2" 20
+
+# What the sign of the sound says, its panel, and the small one that the keys bring up.
+mouse-to 1062 779
+wait-serial "desktop| sound sign says: " 20
+mouse-wheel 1
+wait-serial "desktop| sound sign says: " 20
+mouse-click
+wait-serial "desktop| sound panel at " 20
+mouse-to 1060 700
+mouse-to 926 654
+key left
+wait-serial "desktop| sound panel: 60 %" 20
+key esc
+wait-serial "desktop| sound panel closed" 20
+key volumedown
+wait-serial "desktop| sound panel at " 20
+wait-serial "desktop| sound panel closed" 20
 
 # A question over the darkened screen, and a panel that is all there is. What the pointer
 # does and what is typed changes the panel, and a notice comes meanwhile.
