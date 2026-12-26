@@ -1,0 +1,50 @@
+# A disk with FAT32 that is damaged is repaired in the File Explorer like one with DuffFS: the
+# check says what a repair would do, the question what it cannot, and what was done is in a
+# report on the disk, which takes new files again.
+option features test-mirror,start-windows
+option disk-bus sata
+option target-disk 80 strange
+wait-serial "shell? /> " 120
+wait-log "explorer| /Home: 3 items" 20
+key alt-tab
+wait-serial "desktop| focus 1" 10
+key backspace
+wait-serial "explorer| /: 6 items" 10
+key backspace
+wait-serial "explorer| Computer: 3 disks, selected DUFFOS" 20
+key right
+wait-serial "selected TRAP" 10
+key shift-f10
+wait-serial ": Open | Check... | Properties" 10
+key down
+key down
+key ret
+wait-serial "dialog| Check TRAP for errors?: " 10
+key ret
+wait-aside "[ INFO ] Checking /Volumes/TRAP" 20
+wait-serial "dialog| Check of TRAP: The volume is damaged (two chains share a cluster)." 60
+wait-idle
+shot s2-disks-check-fat32-1-damaged
+key ret
+wait-serial "dialog| answer: Repair..." 10
+wait-serial "dialog| Repair TRAP?: What the check says is lost cannot be brought back afterwards. Copy the files that can still be read to another disk first." 10
+key ret
+wait-serial "dialog| answer: Repair" 10
+wait-serial "[ INFO ] Repairing /Volumes/TRAP" 20
+wait-serial "[  OK  ] Wrote a report of the repair (/Volumes/TRAP/Recovered/report.txt)" 60
+wait-serial "dialog| Check of TRAP: The volume was damaged and has been repaired." 60
+wait-idle
+shot s2-disks-check-fat32-2-repaired
+key ret
+wait-serial "dialog| answer: OK" 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+line "echo new > /Volumes/TRAP/new.txt; check TRAP; cat /Volumes/TRAP/new.txt"
+wait-serial "shell| No errors were found (files: 5, folders: 4)." 60
+wait-serial "shell| new" 20
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Unmounted / (volume marked clean)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
