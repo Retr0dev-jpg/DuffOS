@@ -1,0 +1,23 @@
+# Only who uses the computer was still to be asked, and the power has failed right after Anna's
+# account was made. She signs in, and there is nothing left to ask: the wish goes without the
+# guide, and the icons show at once.
+option features test-mirror
+option users Anna:Quark-7-Zebra
+option add-file tests/files/registry-first-start-user.txt /System/Registry/system.txt
+wait-serial "guard| sign in: Anna, field empty" 180
+sleep 1500
+line "Quark-7-Zebra"
+wait-serial "[  OK  ] Signed in Anna (administrator; home /Users/anna)" 30
+wait-serial "[  OK  ] Changed registry (system/first start removed; saved to /System/Registry/system.txt)" 20
+wait-serial "icons| /Home/Desktop: 7 icons" 30
+wait-idle
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key ret
+wait-exit 60
+reject-serial "welcome|"
+reject-serial "the guide opens before the desktop does"
+reject-serial "[FAILED]"
+reject-serial "[ WARN ]"
+reject-serial "kernel panic"

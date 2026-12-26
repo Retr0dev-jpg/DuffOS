@@ -1260,6 +1260,8 @@ pub fn end_session() {
             break;
         };
         program.tell_to_end();
+        // Nobody is left whose icons would have waited for it.
+        first_start::has_ended(&program.identity.file);
         clean_up(program, STOP_TIMEOUT_MS);
     }
 }

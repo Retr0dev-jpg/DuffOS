@@ -20,7 +20,7 @@ wait-serial "welcome| page 2 of 6, keyboard: uk, " 10
 key ret
 wait-serial "welcome| page 3 of 6, place: Rome, clock 2027-01-15 12:" 10
 key ret
-wait-serial "welcome| page 4 of 6, computer: duffos, keyboard on the name" 10
+wait-serial "welcome| page 4 of 6, computer: anna-duffos, keyboard on the name" 10
 wait-idle
 shot i7-first-start-12-computer
 # Not a name for a computer.

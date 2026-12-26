@@ -1,7 +1,8 @@
 # On a computer with accounts the guide of the first start opens for an administrator only: what
-# it asks is everybody's. Bruno, who is none, has his desktop at once. When he has signed out
-# and Anna comes, the guide opens for her, without the page about the user; the icons wait. It
-# is ended from outside, as if it had failed, and the icons come all the same.
+# it asks is everybody's. Bruno, who is none, has his desktop at once, and when he goes through
+# the guide by hand Anna is asked all the same: when he has signed out and she comes, it opens
+# for her, without the page about the user; the icons wait. It is ended from outside, as if it
+# had failed, and the icons come all the same.
 option features test-mirror,crash-test
 option users Anna:Quark-7-Zebra Bruno::standard
 option add-file tests/files/registry-first-start.txt /System/Registry/system.txt
@@ -14,6 +15,32 @@ wait-serial "[  OK  ] Signed in Bruno (standard user; home /Users/bruno)" 30
 wait-serial "icons| /Home/Desktop: 7 icons" 30
 wait-idle
 reject-serial "welcome|"
+# He can start it by hand and go through it for himself. It answers nothing for the others.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "shell? /> " 30
+line "/System/Apps/welcome.app"
+wait-serial "welcome| page 1 of 6, language: en of en it, keyboard on the languages" 30
+key ret
+wait-serial "welcome| page 2 of 6, keyboard: us, " 10
+key ret
+wait-serial "welcome| page 3 of 6, place: automatic, " 10
+key ret
+wait-serial "welcome| page 4 of 6, computer: duffos, keyboard on the name" 10
+key ret
+wait-serial "welcome| page 5 of 6, look: light, " 10
+key ret
+wait-serial "welcome| page 6 of 6, ready: English | US | " 10
+key ret
+wait-serial "welcome| closed" 10
+wait-serial "shell? /> " 20
+line "exit"
+wait-idle
+reject-serial "guard| administrator"
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up

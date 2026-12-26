@@ -5,7 +5,8 @@
 //! ([`duffos_registry::first_start`]), and as long as it is there every start opens the guide.
 //! It has the screen to itself, with the taskbar: the icons of the desktop come when it has
 //! ended, whatever the reason, so nothing that goes wrong in it leaves somebody without a
-//! desktop. The guide itself takes the wish away, on its last page.
+//! desktop. The guide itself takes the wish away, on its last page. If nothing is left to ask
+//! before that, the wish goes without the guide.
 //!
 //! Who is asked: the one who sits there, if the computer has no accounts, and otherwise an
 //! administrator, once he has signed in. What is asked concerns the whole computer, and
@@ -38,9 +39,20 @@ const SIZE: (usize, usize) = (640, 440);
 
 /// Whether the guide is to be opened for whoever is in now.
 fn is_due() -> bool {
-    let asks = || FirstStart::read(registry::read(first_start::KEY).ok().flatten().as_ref()).is_some();
-    let can_answer = || users::signed_in().is_none_or(|user| user.kind == Kind::Administrator);
-    !WAS_OPENED.load(Ordering::Acquire) && !boot::safe_mode() && asks() && can_answer()
+    if WAS_OPENED.load(Ordering::Acquire) || boot::safe_mode() {
+        return false;
+    }
+    let Some(wish) = FirstStart::read(registry::read(first_start::KEY).ok().flatten().as_ref()) else {
+        return false;
+    };
+    let user = users::signed_in();
+    if wish.left(user.is_some()).is_none() {
+        // The guide was put off, or the power has failed, behind the only question there was.
+        // Where this cannot be written the next start finds the same out again.
+        let _ = registry::remove(first_start::KEY);
+        return false;
+    }
+    user.is_none_or(|user| user.kind == Kind::Administrator)
 }
 
 /// Where the window of the guide goes on a screen of this size.
@@ -77,8 +89,7 @@ pub fn greet() {
     }
 }
 
-/// A program of the system has ended, by its file. Returns whether the icons of the desktop
-/// have waited for it.
+/// A program has ended, by its file. Returns whether the icons of the desktop have waited for it.
 pub fn has_ended(file: &str) -> bool {
     is_guide(file) && IS_OPEN.swap(false, Ordering::AcqRel)
 }
