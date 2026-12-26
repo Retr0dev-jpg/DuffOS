@@ -6,7 +6,8 @@ option features test-mirror,start-windows
 option target-disk 400 nvme
 wait-serial "shell? /> " 180
 key ctrl-esc
-wait-serial "| Registry Editor | Disks | Install DuffOS | Restart | Shut down" 10
+wait-serial "| Registry Editor | Disks | Install DuffOS | Programs and Updates | Restart | Shut down" 10
+key up
 key up
 key up
 key up

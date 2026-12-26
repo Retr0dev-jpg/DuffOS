@@ -82,7 +82,7 @@ pub struct OfTheSystem {
 }
 
 /// The programs of the system; those the Menu lists, in its order.
-pub const SYSTEM: [OfTheSystem; 16] = [
+pub const SYSTEM: [OfTheSystem; 17] = [
     OfTheSystem {
         id: NOTEPAD,
         file: "/System/Apps/notepad.app",
@@ -375,7 +375,7 @@ mod tests {
             assert_eq!(of_the_system(program.id), Some(&program));
         }
         assert_eq!(of_the_system("clock"), None);
-        // The Menu lists ten of them.
+        // The Menu lists eleven of them.
         let listed: Vec<&str> = SYSTEM
             .iter()
             .filter(|program| program.menu)

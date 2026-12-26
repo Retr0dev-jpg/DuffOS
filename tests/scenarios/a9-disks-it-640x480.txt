@@ -15,9 +15,10 @@ key meta_l-d
 # The pointer would be on the Menu, and the keys would go on from there.
 mouse-to 420 380
 key ctrl-esc
-wait-serial " | Editor del Registro | Dischi | Installa DuffOS | Riavvia | Spegni" 10
+wait-serial " | Editor del Registro | Dischi | Installa DuffOS | Programmi e aggiornamenti | Riavvia | Spegni" 10
 wait-idle
 shot a9-disks-it-01-menu
+key up
 key up
 key up
 key up

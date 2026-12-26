@@ -23,6 +23,7 @@ key up
 key up
 key up
 key up
+key up
 key ret
 wait-serial "desktop| menu chose Disks" 10
 wait-serial "disks| disks: " 60
