@@ -6,6 +6,9 @@ option features test-mirror,crash-test,start-windows
 option memory 96
 wait-serial "shell? /> " 120
 wait-log "explorer| /Home: 3 items" 20
+# Nobody else may want memory while it is counted.
+wait-log "icons| /Home/Desktop: " 20
+wait-idle
 line "/samples/faults.app shared-full"
 wait-serial "[FAILED] Starting /samples/faults.app — there is not enough memory" 120
 wait-serial "[FAILED] Starting /tmp/faults-alone.app — there is not enough memory" 120

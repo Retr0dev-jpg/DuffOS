@@ -130,9 +130,10 @@ line "crash keys"
 wait-serial "desktop| to the screen: {n} keys: half within {n:busy-quiet} us, nine in ten within {n} us" 20
 wait-serial "desktop| to the screen: {n} clicks: half within {n:busy-click} us" 10
 wait-serial "desktop| to the screen: {n} movements: half within {n:busy-move} us" 10
-# Less than one turn of one of the three more.
+# Less than one turn of one of the three more. There are few clicks, and they are
+# counted in steps of 8192 us where they are slow: one step more for them.
 at-most busy-quiet quiet 2 8000
-at-most busy-click click 2 8000
+at-most busy-click click 2 16192
 at-most busy-move move 2 8000
 wait-serial "shell? /> " 20
 # If the program in front were of the level of the three, they would have 75.
