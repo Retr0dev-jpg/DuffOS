@@ -140,7 +140,7 @@ pub const LIVE_DATA_SECTORS: u64 = 40 * MIB;
 pub const LIVE_IMAGE_SECTORS: u64 = MIB + LIVE_DATA_SECTORS + MIB;
 /// Size of the boot volume of a live medium, which holds the kernel and the
 /// live image.
-pub const LIVE_BOOT_SECTORS: u64 = 48 * MIB;
+pub const LIVE_BOOT_SECTORS: u64 = 52 * MIB;
 
 /// Number of GPT partition entries and their size, as used by every common tool.
 const GPT_ENTRY_COUNT: u64 = 128;
@@ -159,8 +159,8 @@ const _: () = {
     assert!(LIVE_DATA_SECTORS > 70_000);
     assert!(LIVE_BOOT_SECTORS > 70_000);
     // The boot volume of a live medium has room for the live image, a
-    // kernel of up to 4 MiB and its own tables.
-    assert!(LIVE_BOOT_SECTORS >= LIVE_IMAGE_SECTORS + 5 * MIB);
+    // kernel of up to 9 MiB and its own tables.
+    assert!(LIVE_BOOT_SECTORS >= LIVE_IMAGE_SECTORS + 10 * MIB);
 };
 
 /// A GUID in its textual field order; `to_disk` produces the mixed-endian
