@@ -7833,11 +7833,13 @@ In short:
   who may do what with whose file, on both file systems, and that what is there
   on a volume of DuffFS another reader finds as well; what every call asks before
   it does something, for each kind of program and of user; the settings that say
-  what a program may do, over installations, updates and other users; where memory
-  lies on the disk, in 200,000 steps that are thrown with dice, on a disk that
-  fails; a repair of the start whose power is cut at every write; the plans of a
-  whole disk, a partition and an image, and that nothing outside of them is
-  written; and a catalogue cut at every place and changed at every byte. The four
+  what a program may do, over installations, updates and other users; which pages
+  of a program go to the disk, which place there each gets, and when they come
+  back; a repair of the start whose power is cut at every write; what the program
+  Disks does with a disk that fails, that loses its power at every write, or that
+  is smaller than it says, and that the other partitions stay what they are; and
+  a catalogue that is cut at every place and damaged at random, and which programs
+  of it need one another. The four
   crates that were written ahead of what uses them, of which two are in use now,
   have 254 tests more: the examples of the standards for the ciphers of a
   disk, and all of them fed with damaged data. (`cargo test` counts 3588,
