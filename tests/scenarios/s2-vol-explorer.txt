@@ -19,12 +19,12 @@ wait-serial "shell? /> " 20
 line "/System/Apps/explorer.app /Volumes/STICK"
 wait-serial "explorer| /Volumes/STICK: 2 items" 20
 key ctrl-v
-wait-serial "explorer| /Volumes/STICK: 15 items" 60
+wait-serial "explorer| /Volumes/STICK: 16 items" 60
 wait-idle
 shot s2-vol-explorer-1
 key ctrl-a
 key delete
-wait-serial "dialog| Delete these 15 things?: " 20
+wait-serial "dialog| Delete these 16 things?: " 20
 wait-idle
 shot s2-vol-explorer-2
 key esc
