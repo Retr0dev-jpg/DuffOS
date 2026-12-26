@@ -1,0 +1,57 @@
+# Phase 7, step 5.10: the panel in which the user chooses a file for another program, in Italian and dark, in front of
+# a window and without one. The pictures are there to be looked at: no text may be cut off.
+option features test-mirror,start-windows
+option add-file tests/files/registry-it.txt /System/Registry/system.txt
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+line "reg set system/appearance/theme = dark"
+wait-serial "shell? /> " 20
+line "cp samples/faults.app Home/Documents/programma.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/Documents/programma.app"
+wait-serial "shell? /> " 20
+line "cp samples/peek.app Home/Documents/peek.app"
+wait-serial "shell? /> " 20
+line "echo . >> Home/Documents/peek.app"
+wait-serial "shell? /> " 20
+line "Home/Documents/programma.app choose save =/Home/Documents"
+wait-serial "picker| Save as in /Home/Documents: " 60
+wait-idle
+shot s5-chooser-it-1-save
+key ctrl-a
+key delete
+key ret
+wait-idle
+shot s5-chooser-it-2-no-name
+key esc
+wait-serial "faults: nothing was chosen" 20
+wait-serial "shell? /> " 20
+line "Home/Documents/programma.app choose folder =/"
+wait-serial "picker| Choose a folder in /: " 60
+wait-idle
+key tab
+key ret
+wait-serial "picker| not that one: That cannot be done with the disk as a whole." 10
+wait-idle
+shot s5-chooser-it-3-folder
+key esc
+wait-serial "faults: nothing was chosen" 20
+wait-serial "shell? /> " 20
+line "Home/Documents/peek.app"
+wait-serial "peek| shows nothing" 30
+wait-idle
+key ctrl-o
+wait-serial "picker| Open in /Home: " 30
+wait-idle
+shot s5-chooser-it-4-peek
+type "Documents/Welcome.txt"
+key ret
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: " 20
+wait-idle
+key alt-f4
+wait-serial "shell? /> " 20
+line "shutdown"
+wait-serial "[  OK  ] Stopped guard (0 questions since boot)" 60
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"

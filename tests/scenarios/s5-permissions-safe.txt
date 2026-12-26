@@ -12,10 +12,14 @@ line "cp samples/hello.app Home/mine.app"
 wait-serial "shell? /> " 20
 line "echo . >> Home/mine.app"
 wait-serial "shell? /> " 20
-line "Home/mine.app Home/Documents/Welcome.txt samples/hello.txt"
-wait-serial "shell| hello: Home/Documents/Welcome.txt: not allowed (it needs a permission, and nobody is asked for one in safe mode)" 30
+line "Home/mine.app Home/Nowhere/Welcome.txt samples/hello.txt"
+wait-serial "shell| hello: Home/Nowhere/Welcome.txt: not allowed (it needs a permission, and nobody is asked for one in safe mode)" 30
 wait-serial "shell? /> " 20
-expect-serial "[ INFO ] Refused Hello (program {n}): it needs a permission, and nobody is asked for one in safe mode (/Home/Documents/Welcome.txt)"
+expect-serial "[ INFO ] Refused Hello (program {n}): it needs a permission, and nobody is asked for one in safe mode (/Home/Nowhere/Welcome.txt)"
+# What somebody names behind it needs none.
+line "Home/mine.app Home/Documents/Welcome.txt"
+wait-serial "shell| Home/Documents/Welcome.txt holds " 30
+wait-serial "shell? /> " 20
 line "Home/mine.app samples/hello.txt"
 wait-serial "shell| Hello from DuffOS!" 30
 wait-serial "shell? /> " 20

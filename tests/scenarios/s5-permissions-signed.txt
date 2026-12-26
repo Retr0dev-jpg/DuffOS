@@ -19,8 +19,14 @@ key ret
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
 
-# The file is not one of the samples: it has a byte more.
+# The file is not one of the samples: it has a byte more. The file that is named behind it needs no permission,
+# but the next one in the folder does.
+line "cp docs/notepad.txt Home/Documents/Zebra.txt"
+wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
 wait-serial "guard| permission: Peek (files-read)\n" 60
 wait-idle
 shot s5-permissions-signed-1-test-maker
@@ -29,7 +35,7 @@ key tab
 key ret
 wait-aside "guard| closed" 20
 wait-serial "[ INFO ] Allowed Peek (program {n}): " 20
-wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 30
+wait-serial "peek| shows /Home/Documents/Zebra.txt as text: {n} lines" 30
 wait-idle
 key alt-f4
 wait-serial "shell? /> " 20
@@ -51,6 +57,9 @@ wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
 wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 30
+wait-idle
+key right
+wait-serial "peek| shows /Home/Documents/Zebra.txt as text: {n} lines" 30
 wait-idle
 key alt-f4
 wait-serial "shell? /> " 20
@@ -85,6 +94,9 @@ key ret
 wait-aside "desktop| focus 2" 10
 wait-serial "shell? /> " 20
 line "Apps/Peek/peek.app /Home/Documents/Welcome.txt"
+wait-serial "peek| shows /Home/Documents/Welcome.txt as text: {n} lines" 60
+wait-idle
+key right
 wait-serial "guard| permission: Peek (files-read)\n" 60
 wait-idle
 shot s5-permissions-signed-2-anna

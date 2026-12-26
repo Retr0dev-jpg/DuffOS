@@ -29,7 +29,7 @@ line "echo . >> tmp/mine.app"
 wait-serial "shell? /> " 20
 
 # He says no: his files are closed as well.
-line "tmp/mine.app reach /Home/Documents"
+line "tmp/mine.app reach =/Home/Documents"
 wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
 wait-idle
 shot s5-permissions-users-1-bruno
@@ -95,7 +95,7 @@ wait-serial "shell? /> " 30
 line "reg user/permissions"
 wait-serial "nothing is stored at or below this key" 20
 wait-serial "shell? /> " 20
-line "tmp/mine.app reach /Home/Documents/Welcome.txt"
+line "tmp/mine.app reach =/Home/Documents/Welcome.txt"
 wait-serial "guard| permission: Faults (files, network, network-listen, programs)\n" 60
 sleep 1500
 key esc
