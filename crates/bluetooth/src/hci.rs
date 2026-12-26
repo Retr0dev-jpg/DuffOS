@@ -34,8 +34,10 @@ impl Status {
     /// The device refuses what it was asked for because it has no room.
     pub(crate) const NO_ROOM: Self = Self(0x0D);
     pub(crate) const NOT_WANTED: Self = Self(0x0F);
-    /// What whoever ends a connection says.
+    /// What whoever ends a connection says, and what he says if the other end has not
+    /// shown who it is.
     pub(crate) const ENDED: Self = Self(0x13);
+    pub(crate) const NOT_PROVEN: Self = Self(0x05);
     pub(crate) const PAIRING_NOT_ALLOWED: Self = Self(0x18);
     /// An answer that makes no sense counts as this one.
     pub(crate) const UNSPECIFIED: Self = Self(0x1F);
@@ -203,7 +205,7 @@ pub(crate) enum Command {
     ReportFound(Detail),
     SetName(String),
     SetClass(Class),
-    /// Looks for devices, for a little more than five seconds.
+    /// Looks for devices, for about ten seconds.
     Inquiry,
     InquiryCancel,
     AskName { address: Address, paging: Paging },
@@ -222,7 +224,10 @@ pub(crate) enum Command {
     /// computer that has to follow one device cannot serve a second one.
     Accept { address: Address, as_central: bool },
     Refuse { address: Address, why: Status },
-    Disconnect { handle: u16 },
+    Disconnect { handle: u16, why: Status },
+    /// After how long without a sign of the device the connection is over, in units of
+    /// 0.625 ms. Only the end that leads may say that.
+    EndAfterSilence { handle: u16, slots: u16 },
     /// Has the two ends show that they have the same key, or make one.
     Prove { handle: u16 },
     Encrypt { handle: u16 },
@@ -254,8 +259,10 @@ pub(crate) enum Command {
 /// number.
 const EVERYBODY: [u8; 3] = [0x33, 0x8B, 0x9E];
 /// How long an inquiry takes, in units of 1.28 s. There are two trains of
-/// frequencies to call on; in this time each has had its turn once.
-const INQUIRY_UNITS: u8 = 4;
+/// frequencies to call on, each for 2.56 s at a time, and a device may listen for
+/// nothing but a moment in that time. In this one each train has had two turns, as the
+/// specification wants it (volume 3, part C, 6.1).
+const INQUIRY_UNITS: u8 = 8;
 /// The same in milliseconds.
 pub(crate) const INQUIRY_MS: u64 = INQUIRY_UNITS as u64 * 1280;
 
@@ -309,6 +316,7 @@ impl Command {
             Self::SetName(_) => opcode(BASEBAND, 0x13),
             Self::AllowCalls(_) => opcode(BASEBAND, 0x1A),
             Self::SetClass(_) => opcode(BASEBAND, 0x24),
+            Self::EndAfterSilence { .. } => opcode(BASEBAND, 0x37),
             Self::ReportFound(_) => opcode(BASEBAND, 0x45),
             Self::AllowSimplePairing => opcode(BASEBAND, 0x56),
             Self::ReadVersion => opcode(INFORMATION, 0x01),
@@ -391,7 +399,8 @@ impl Command {
             // Zero is the end that leads, one stays what it is.
             Self::Accept { address, as_central } => [&address.to_bytes()[..], &[u8::from(!*as_central)]].concat(),
             Self::Refuse { address, why } => [&address.to_bytes()[..], &[why.0]].concat(),
-            Self::Disconnect { handle } => [&handle.to_le_bytes()[..], &[Status::ENDED.0]].concat(),
+            Self::Disconnect { handle, why } => [&handle.to_le_bytes()[..], &[why.0]].concat(),
+            Self::EndAfterSilence { handle, slots } => [handle.to_le_bytes(), slots.to_le_bytes()].concat(),
             Self::Prove { handle } | Self::ReadKeySize { handle } => handle.to_le_bytes().to_vec(),
             Self::Encrypt { handle } => [&handle.to_le_bytes()[..], &[1]].concat(),
             Self::Key { address, key } => [&address.to_bytes()[..], key.bytes()].concat(),
@@ -454,6 +463,7 @@ mod event {
     pub const COMMAND_COMPLETE: u8 = 0x0E;
     pub const COMMAND_STATUS: u8 = 0x0F;
     pub const HARDWARE_ERROR: u8 = 0x10;
+    pub const PLACES_CHANGED: u8 = 0x12;
     pub const PACKETS_SENT: u8 = 0x13;
     pub const CODE_WANTED: u8 = 0x16;
     pub const KEY_WANTED: u8 = 0x17;
@@ -470,7 +480,7 @@ mod event {
 
     /// Those that an adapter has to be asked for. What becomes of a command, and that packets
     /// have left, it says in any case: their bits have to stay zero.
-    const ON_REQUEST: [u8; 21] = [
+    const ON_REQUEST: [u8; 22] = [
         INQUIRY_COMPLETE,
         INQUIRY_RESULT,
         CONNECTED,
@@ -480,6 +490,7 @@ mod event {
         REMOTE_NAME,
         ENCRYPTED,
         HARDWARE_ERROR,
+        PLACES_CHANGED,
         CODE_WANTED,
         KEY_WANTED,
         NEW_KEY,
@@ -573,6 +584,8 @@ pub(crate) enum Event<'a> {
         is_encrypted: bool,
     },
     Disconnected { handle: u16, why: Status },
+    /// The two ends have changed places. Whether this one leads now.
+    PlacesChanged { address: Address, is_leading: bool },
     /// Both ends have shown that they have the same key, or one has not.
     Proven { handle: u16, result: Result<(), Status> },
     /// The connection is encrypted from now on, or not any more.
@@ -672,6 +685,13 @@ impl<'a> Event<'a> {
                 Self::Disconnected {
                     handle: reader.number()?,
                     why: Status(reader.byte()?),
+                }
+            }
+            event::PLACES_CHANGED => {
+                Status(reader.byte()?).check().ok()?;
+                Self::PlacesChanged {
+                    address: Address::from_bytes(reader.array()?),
+                    is_leading: reader.byte()? == 0,
                 }
             }
             event::PROVEN => {

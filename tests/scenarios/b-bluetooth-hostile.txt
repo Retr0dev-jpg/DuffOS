@@ -42,9 +42,11 @@ wait-usb "bluetooth: turns Stranger away\n" 20
 usb-lab type "quiet\n"
 wait-serial "shell! echo it is quiet\nshell| it is quiet\nshell? /> " 20
 
-# From one moment to the next it is not encrypted any more: that is the end of the connection, and what
-# is typed goes nowhere until there is a new one, with a new proof.
+# From one moment to the next it is not encrypted any more. What is typed goes nowhere from then on. Old
+# devices do that for a moment, so it gets ten seconds until the connection is ended; the next one
+# needs a new proof.
 usb-lab decrypts keyboard
+usb-lab type "in the open"
 wait-serial "[ WARN ] Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01) — the connection cannot be encrypted; not connected any more" 20
 usb-lab type "echo again\n"
 wait-serial "[  OK  ] Connected Bluetooth keyboard Lab Keyboard (34:88:5D:00:00:01)" 20

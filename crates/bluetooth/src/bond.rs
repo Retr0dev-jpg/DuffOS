@@ -118,6 +118,7 @@ impl Bond {
             has_boot_protocol,
             calls_back,
             has_virtual_cable,
+            lost_after,
         } = &self.record;
         let mut lines = Vec::from([
             format!("address {}", self.address),
@@ -127,6 +128,7 @@ impl Bond {
         lines.extend(self.name.iter().map(|name| format!("name {name}")));
         let flags = [(has_boot_protocol, "boot-protocol"), (calls_back, "calls-back"), (has_virtual_cable, "virtual-cable")];
         lines.extend(flags.iter().filter(|(is_set, _)| **is_set).map(|(_, flag)| flag.to_string()));
+        lines.extend(lost_after.iter().map(|slots| format!("lost-after {slots}")));
         lines.extend(descriptor.chunks(BYTES_IN_A_LINE).map(|bytes| line(&["reports"], bytes)));
         lines
     }
@@ -153,6 +155,7 @@ impl Bond {
                 "boot-protocol" => record.has_boot_protocol = true,
                 "calls-back" => record.calls_back = true,
                 "virtual-cable" => record.has_virtual_cable = true,
+                "lost-after" => record.lost_after = Some(rest.parse().ok()?),
                 "reports" => record.descriptor.extend(from_hex(rest)?),
                 _ => {}
             }

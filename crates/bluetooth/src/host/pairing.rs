@@ -82,7 +82,7 @@ impl Host {
     /// exchanging keys is now.
     fn pairing_now(&mut self, address: Address) -> Option<&mut Pairing> {
         let index = self.link_to(address)?;
-        let is_now = matches!(self.links[index].stage, Stage::Proving(_));
+        let is_now = self.links[index].stage == Stage::Proving;
         self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
     }
 
@@ -90,7 +90,7 @@ impl Host {
     /// connection is announced: some show who they are first of all.
     fn pairing_with_code(&mut self, address: Address) -> Option<&mut Pairing> {
         let index = self.link_to(address)?;
-        let is_now = matches!(self.links[index].stage, Stage::Calling | Stage::Proving(_));
+        let is_now = matches!(self.links[index].stage, Stage::Calling | Stage::Proving);
         self.pairing.as_mut().filter(|pairing| is_now && pairing.address == address)
     }
 

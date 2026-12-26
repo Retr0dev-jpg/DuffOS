@@ -5,7 +5,7 @@
 //! The numbers behind the packets are the sections in which they stand: volume 4,
 //! part E for the commands and events, volume 3, part A for the signals between the
 //! two ends, and what else is named there. What goes over the two channels of a
-//! keyboard is in the Human Interface Device Profile.
+//! keyboard is in the Human Interface Device Profile (HID), version 1.1.1.
 
 use alloc::collections::VecDeque;
 
@@ -13,7 +13,7 @@ use super::{CHANCE, World};
 use crate::address::Address;
 use crate::bond::{Bond, KeyKind, LinkKey};
 use crate::class::Class;
-use crate::hci::Command;
+use crate::hci::{Command, Status};
 use crate::l2cap::{Channels, Happened, Service};
 use crate::played::adapter::Make;
 use crate::sdp::{Question, Step};
@@ -162,7 +162,7 @@ const MOUSE: &str = "80 25 00";
 
 /// It answers an inquiry, and has its name in the answer.
 const FOUND: &str = "
-    > 01 04 05 33 8B 9E 04 00 ; 7.1.1 inquiry
+    > 01 04 05 33 8B 9E 08 00 ; 7.1.1 inquiry; 8 units are 10.24 s (volume 3, part C, 6.1)
     < 0F 04 00 01 01 04 ; 7.7.15 command status
     ; 7.7.38 extended inquiry result: one, the address, the page scan, the class, the clock, the strength
     < 2F FF 01 01 00 00 5D 88 34 01 00 CC CC CC 34 12 C4 05 09 4B 34 38 30 00*234
@@ -256,6 +256,8 @@ const OPEN: &str = "
     <  13 05 01 05 00 07 00 ; number of completed packets
     > 1A 0C 01 02 ; 7.3.18 write scan enable
     < 0E 04 01 1A 0C 00
+    > 37 0C 04 05 00 80 0C ; 7.3.42 write link supervision timeout: two seconds (HID 5.1.6)
+    < 0E 06 01 37 0C 00 05 00
 ";
 
 /// The same if the device was not asked for anything before.
@@ -272,22 +274,31 @@ const OPEN_AT_ONCE: &str = "
     << 05 20 0E 00 0A 00 01 00 05 04 06 00 41 00 00 00 00 00 ; response, 4.5
     << 05 20 0C 00 08 00 01 00 04 02 04 00 41 00 00 00 ; the device configures its direction
     >> 05 20 0E 00 0A 00 01 00 05 02 06 00 52 00 00 00 00 00 ; response, 4.5
+    > 37 0C 04 05 00 80 0C ; 7.3.42 write link supervision timeout
+    < 0E 06 01 37 0C 00 05 00
 ";
 
-/// The device opens them itself.
-const OPENED: &str = "
+/// The device opens them itself: the one for speaking, and the one for reports.
+const OPENED_FIRST: &str = "
     << 05 20 0C 00 08 00 01 00 02 01 04 00 11 00 61 00 ; connection request, 4.2
     >> 05 20 10 00 0C 00 01 00 03 01 08 00 40 00 61 00 00 00 00 00 ; response, 4.3
     >> 05 20 0C 00 08 00 01 00 04 01 04 00 61 00 00 00 ; configuration request, 4.4
     << 05 20 0C 00 08 00 01 00 04 02 04 00 40 00 00 00 ; configuration request of the device
     >> 05 20 0E 00 0A 00 01 00 05 02 06 00 61 00 00 00 00 00 ; response, 4.5
     << 05 20 0E 00 0A 00 01 00 05 01 06 00 40 00 00 00 00 00 ; response of the device
+";
+const OPENED_SECOND: &str = "
     << 05 20 0C 00 08 00 01 00 02 03 04 00 13 00 62 00 ; connection request, 4.2
     >> 05 20 10 00 0C 00 01 00 03 03 08 00 41 00 62 00 00 00 00 00 ; response, 4.3
     >> 05 20 0C 00 08 00 01 00 04 02 04 00 62 00 00 00 ; configuration request, 4.4
     << 05 20 0C 00 08 00 01 00 04 04 04 00 41 00 00 00 ; configuration request of the device
     >> 05 20 0E 00 0A 00 01 00 05 04 06 00 62 00 00 00 00 00 ; response, 4.5
     << 05 20 0E 00 0A 00 01 00 05 02 06 00 41 00 00 00 00 00 ; response of the device
+";
+/// The connection is over when nothing was heard for two seconds, and not after twenty.
+const LOST_AFTER: &str = "
+    > 37 0C 04 05 00 80 0C ; 7.3.42 write link supervision timeout
+    < 0E 06 01 37 0C 00 05 00
 ";
 
 /// What is kept of the keyboard that is paired here.
@@ -303,6 +314,7 @@ fn bond_of_the_keyboard() -> Bond {
             has_boot_protocol: true,
             calls_back: true,
             has_virtual_cable: true,
+            lost_after: None,
         },
     }
 }
@@ -334,7 +346,7 @@ fn starting() {
         < 0E 0B 01 05 10 00 FD 03 40 08 00 08 00
         > 09 10 00 ; 7.4.6 read bd_addr
         < 0E 0A 01 09 10 00 13 71 DA 7D 1A 00
-        > 01 0C 08 FF 80 E0 00 02 40 1F 24 ; 7.3.1 set event mask
+        > 01 0C 08 FF 80 E2 00 02 40 1F 24 ; 7.3.1 set event mask
         < 0E 04 01 01 0C 00
         > 56 0C 01 01 ; 7.3.59 write simple pairing mode
         < 0E 04 01 56 0C 00
@@ -566,7 +578,7 @@ impl Script {
     /// The keyboard has called, and can be used.
     fn working() -> Self {
         let mut script = Self::new(&[bond_of_the_keyboard()]);
-        for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED] {
+        for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
             script.play(part);
         }
         script.is_used();
@@ -581,20 +593,21 @@ fn a_keyboard_comes_back() {
     assert_eq!(script.news(), [News::Lost { address: DEVICE, why: Why::Ended }]);
 }
 
+/// It is called from here.
+const CALLED_BACK: &str = "
+    > 1A 0C 01 02 ; 7.3.18 write scan enable
+    < 0E 04 01 1A 0C 00
+    > 05 04 0D 01 00 00 5D 88 34 18 CC 02 00 00 00 01 ; 7.1.5 create connection
+    < 0F 04 00 01 05 04
+";
+
 /// One that does not call by itself is called, and gets its channels from here.
 #[test]
 fn a_device_is_called_back() {
     let mut bond = bond_of_the_keyboard();
     bond.record.calls_back = false;
     let mut script = Script::new(&[bond]);
-    script.play(
-        "
-        > 1A 0C 01 02 ; 7.3.18 write scan enable
-        < 0E 04 01 1A 0C 00
-        > 05 04 0D 01 00 00 5D 88 34 18 CC 02 00 00 00 01 ; 7.1.5 create connection
-        < 0F 04 00 01 05 04
-        ",
-    );
+    script.play(CALLED_BACK);
     for part in [CONNECTED, PROVE, SHOW_KEY, ENCRYPT] {
         script.play(part);
     }
@@ -634,58 +647,115 @@ fn typing() {
     );
 }
 
-/// The user removes the keyboard. It is told, and ends the connection itself.
+/// The user removes the keyboard. It is told, and ends the connection itself (HID
+/// 3.1.2.2.3).
 #[test]
 fn removing() {
-    let mut script = Script::working();
-    script.order(Order::Forget(DEVICE));
-    script.play(
-        "
+    const UNPLUG: &str = "
         >> 05 20 05 00 01 00 61 00 15
+        > 1A 0C 01 00 ; 7.3.18 write scan enable
+        < 0E 04 01 1A 0C 00
         ; The device ends the channel for reports first, then the other one, then the connection.
         << 05 20 0C 00 08 00 01 00 06 09 04 00 41 00 62 00 ; 4.6 disconnection request
         >> 05 20 0C 00 08 00 01 00 07 09 04 00 41 00 62 00 ; 4.7 its response
         << 05 20 0C 00 08 00 01 00 06 0A 04 00 40 00 61 00
         >> 05 20 0C 00 08 00 01 00 07 0A 04 00 40 00 61 00
-        < 05 04 00 05 00 13 ; 7.7.5 disconnection complete
-        > 1A 0C 01 00 ; 7.3.18 write scan enable
-        < 0E 04 01 1A 0C 00
-        ",
-    );
+    ";
+    let gone = [News::Lost {
+        address: DEVICE,
+        why: Why::ByUser,
+    }];
+    let mut script = Script::working();
+    script.order(Order::Forget(DEVICE));
+    script.play(UNPLUG);
+    script.play("< 05 04 00 05 00 13 ; 7.7.5 disconnection complete");
+    assert_eq!(script.news(), gone);
+    script.run(60_000);
+    assert_eq!(script.news(), []);
+    // One that only closes its channels. The last answer has to reach it.
+    let mut script = Script::working();
+    script.order(Order::Forget(DEVICE));
+    script.play(UNPLUG);
+    assert_eq!(script.news(), gone);
+    script.run(200);
+    script.play(END);
+    // One that sleeps between two reports, and hears of it later.
+    let mut script = Script::working();
+    script.order(Order::Forget(DEVICE));
+    script.run(1900);
+    script.play(UNPLUG);
+    script.run(100);
+    script.play(END);
     // One that does not know what it is told is told to go.
     let mut bond = bond_of_the_keyboard();
     bond.record.has_virtual_cable = false;
     let mut script = Script::new(&[bond]);
-    for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED] {
+    for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
         script.play(part);
     }
     script.order(Order::Forget(DEVICE));
+    script.play(END);
     script.play(
         "
-        > 06 04 03 05 00 13 ; 7.1.6 disconnect
-        < 0F 04 00 01 06 04
-        < 05 04 00 05 00 16
         > 1A 0C 01 00
         < 0E 04 01 1A 0C 00
         ",
     );
 }
 
-/// The device ends it for good.
+/// The connection is ended from here.
+const END: &str = "
+    > 06 04 03 05 00 13 ; 7.1.6 disconnect
+    < 0F 04 00 01 06 04
+    < 05 04 00 05 00 16 ; 7.7.5 disconnection complete
+";
+/// The same because the other end has not shown who it is, or nobody can say who listens
+/// (volume 3, part C, section 5.2.2.1.1).
+const END_FOR_SAFETY: &str = "
+    > 06 04 03 05 00 05
+    < 0F 04 00 01 06 04
+";
+
+/// The device ends it for good. Whoever hears that closes the channels, the one for
+/// reports first, and ends the connection (HID 3.1.2.2.3 and 5.2.2).
 #[test]
 fn removed_by_the_device() {
-    let mut script = Script::working();
-    script.play(
-        "
+    const UNPLUGGED: &str = "
         << 05 20 05 00 01 00 40 00 15
-        > 06 04 03 05 00 13 ; 7.1.6 disconnect
-        < 0F 04 00 01 06 04
-        < 05 04 00 05 00 16
+        >> 05 20 0C 00 08 00 01 00 06 03 04 00 62 00 41 00 ; 4.6 disconnection request
         > 1A 0C 01 00
         < 0E 04 01 1A 0C 00
+    ";
+    let gone = [
+        News::Lost {
+            address: DEVICE,
+            why: Why::Ended,
+        },
+        News::Forgotten(DEVICE),
+    ];
+    let mut script = Script::working();
+    script.play(UNPLUGGED);
+    assert_eq!(script.news(), gone);
+    script.play(
+        "
+        ; What it sends now does not count any more.
+        << 05 20 0D 00 09 00 41 00 A1 01 00 04 00 00 00 00 00
+        << 05 20 0C 00 08 00 01 00 07 03 04 00 62 00 41 00 ; 4.7 disconnection response
+        >> 05 20 0C 00 08 00 01 00 06 04 04 00 61 00 40 00
+        << 05 20 0C 00 08 00 01 00 07 04 04 00 61 00 40 00
         ",
     );
-    assert!(script.news().contains(&News::Forgotten(DEVICE)));
+    script.run(200);
+    script.play(END);
+    assert_eq!(script.news(), []);
+    // One that does not answer does not keep its connection.
+    let mut script = Script::working();
+    script.play(UNPLUGGED);
+    assert_eq!(script.news(), gone);
+    script.run(1900);
+    assert_eq!(script.news(), []);
+    script.run(100);
+    script.play(END);
 }
 
 /// The device does the same at the same time, and the adapter says so in one of these
@@ -710,8 +780,9 @@ fn both_ends_begin() {
             "
         ));
         script.run(200);
-        script.play(ENCRYPT);
-        script.play(OPENED);
+        for part in [ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
+            script.play(part);
+        }
         script.is_used();
     }
 }
@@ -762,14 +833,43 @@ fn a_change_of_places_without_encryption() {
     assert!(matches!(script.news()[..], [News::Report { .. }]));
     script.run(60_000);
     assert_eq!(script.news(), []);
+    // The computer leads again, and with that the time is the usual one again.
+    script.play("< 12 08 00 01 00 00 5D 88 34 00 ; 7.7.18 role change");
+    script.play(LOST_AFTER);
+}
+
+/// It is encrypted again, and the length of the key is still being asked for. A key that
+/// is let go now is let go, or it would be down for ever.
+#[test]
+fn reports_while_the_key_is_measured() {
+    const A_IS_LET_GO: &str = "<< 05 20 0D 00 09 00 41 00 A1 01 00 00 00 00 00 00 00";
+    let mut script = Script::working();
+    script.play(ENCRYPTION_RESTS);
+    script.play(ENCRYPTION_IS_BACK);
+    script.play(A_IS_LET_GO);
+    assert_eq!(script.news(), []);
+    script.play("< 0E 07 01 08 14 00 05 00 10");
+    assert!(matches!(script.news()[..], [News::Report { .. }]));
+    // Not if the key is worth nothing, and not if it is off again before that is known:
+    // then nobody will ever say how good it was.
+    script.play(ENCRYPTION_RESTS);
+    script.play(ENCRYPTION_IS_BACK);
+    script.play(A_IS_LET_GO);
+    script.play(ENCRYPTION_RESTS);
+    script.play("< 0E 07 01 08 14 00 05 00 10");
+    script.play(ENCRYPTION_IS_BACK);
+    script.play("< 0E 07 01 08 14 00 05 00 10");
+    assert_eq!(script.news(), []);
+    script.play(ENCRYPTION_RESTS);
+    script.play(ENCRYPTION_IS_BACK);
+    script.play(A_IS_LET_GO);
+    script.play("< 0E 07 01 08 14 00 05 00 06");
+    script.play(END_FOR_SAFETY);
+    assert!(matches!(script.news()[..], [News::Lost { .. }]));
 }
 
 #[test]
 fn encryption_that_does_not_come_back() {
-    const END: &str = "
-        > 06 04 03 05 00 13 ; 7.1.6 disconnect
-        < 0F 04 00 01 06 04
-    ";
     let lost = [News::Lost {
         address: DEVICE,
         why: Why::NotEncrypted,
@@ -779,7 +879,7 @@ fn encryption_that_does_not_come_back() {
     script.play(ENCRYPTION_RESTS);
     script.play(ENCRYPTION_IS_BACK);
     script.play("< 0E 07 01 08 14 00 05 00 01");
-    script.play(END);
+    script.play(END_FOR_SAFETY);
     assert_eq!(script.news(), lost);
     // It does not come at all.
     let mut script = Script::working();
@@ -787,16 +887,242 @@ fn encryption_that_does_not_come_back() {
     script.run(9900);
     assert_eq!(script.news(), []);
     script.run(100);
-    script.play(END);
+    script.play(END_FOR_SAFETY);
     assert_eq!(script.news(), lost);
     // The adapter does not say either that the connection has ended. The keyboard can
     // come back all the same.
     script.run(5000);
     let (_, call) = CALLED.split_once("1A 0C 00").unwrap();
-    for part in [call, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED] {
+    for part in [call, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
         script.play(part);
     }
     script.is_used();
+}
+
+/// A device that is used with the plain reports is told to send them on the channel for
+/// speaking, before there is the one for reports (HID 3.1.2.6 and 5.2.2).
+#[test]
+fn plain_reports() {
+    let mut bond = bond_of_the_keyboard();
+    bond.record.descriptor = vec![];
+    // It opens the channels itself. That the other one is there does not make it ready.
+    let mut script = Script::new(core::slice::from_ref(&bond));
+    for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST] {
+        script.play(part);
+    }
+    script.play(
+        "
+        >> 05 20 05 00 01 00 61 00 70 ; set protocol: the plain one
+        << 05 20 05 00 01 00 40 00 01 ; handshake: not ready, HID 3.1.2.1
+        ",
+    );
+    script.play(OPENED_SECOND);
+    assert_eq!(script.news(), []);
+    script.run(200);
+    script.play(">> 05 20 05 00 01 00 61 00 70");
+    // What it sends before it has agreed can be anything.
+    script.play("<< 05 20 0D 00 09 00 41 00 A1 01 00 04 00 00 00 00 00");
+    script.run(1000);
+    assert_eq!(script.news(), []);
+    script.play("<< 05 20 05 00 01 00 40 00 00 ; handshake: done");
+    script.play(LOST_AFTER);
+    script.is_used();
+
+    // They are opened from here.
+    bond.record.calls_back = false;
+    let mut script = Script::new(core::slice::from_ref(&bond));
+    script.play(CALLED_BACK);
+    for part in [CONNECTED, PROVE, SHOW_KEY, ENCRYPT] {
+        script.play(part);
+    }
+    script.run(3000);
+    let (first, second) = OPEN_AT_ONCE.split_once("    >> 05 20 0C 00 08 00 01 00 02 03").unwrap();
+    script.play(first);
+    script.play(">> 05 20 05 00 01 00 51 00 70");
+    assert_eq!(script.news(), []);
+    script.play("<< 05 20 05 00 01 00 40 00 00");
+    script.play(&[">> 05 20 0C 00 08 00 01 00 02 03", second].concat());
+    script.is_used();
+
+    // One that does not do it, whatever it has said of itself, is of no use.
+    for refusal in ["02", "03", "04", "0E", "0F"] {
+        let mut script = Script::new(core::slice::from_ref(&bond));
+        script.play(CALLED_BACK);
+        for part in [CONNECTED, PROVE, SHOW_KEY, ENCRYPT] {
+            script.play(part);
+        }
+        script.run(3000);
+        script.play(first);
+        script.play(">> 05 20 05 00 01 00 51 00 70");
+        script.play(&format!("<< 05 20 05 00 01 00 40 00 {refusal}"));
+        script.play(END);
+        assert_eq!(script.news(), [News::NotUsed {
+            address: DEVICE,
+            why: Why::NotUsable
+        }]);
+    }
+}
+
+/// Some devices have no room for the channels of their reports as long as they are asked
+/// what they are (HID 5.3.4.9).
+#[test]
+fn one_channel_after_the_other() {
+    let paired = || {
+        let mut script = Script::proves(KEYBOARD);
+        script.play(NO_KEY);
+        script.play(&ABILITIES.replace("CC", "02"));
+        script.play(&KEY.replace("CC", "05"));
+        script.play(ENCRYPT);
+        let (before, answer) = DESCRIBE.rsplit_once("<<").unwrap();
+        script.play(before);
+        script.play("> 1A 0C 01 02");
+        script.play("< 0E 04 01 1A 0C 00");
+        script.run(2900);
+        assert!(matches!(script.news()[..], [News::Paired(_)]));
+        (script, ["<<", answer].concat())
+    };
+    let (open, _) = OPEN.split_once("    > 1A").unwrap();
+    let (mut script, answer) = paired();
+    script.play(&answer);
+    script.play(open);
+    script.play(LOST_AFTER);
+    script.is_used();
+    // One that forgets to answer.
+    let (mut script, _) = paired();
+    script.run(100);
+    script.play(open);
+    script.play(LOST_AFTER);
+    script.is_used();
+}
+
+/// Somebody presses a key on a keyboard that is being called. It calls itself then, and
+/// does not listen any more. The call from here is given up (7.1.7), and that is told as a
+/// connection that did not come about.
+#[test]
+fn a_device_calls_while_it_is_called() {
+    const CANCELLED: &str = "< 03 0B 02 00 00 01 00 00 5D 88 34 01 00 ; 7.7.3 connection complete";
+    const ACCEPTED: &str = "
+        > 09 04 07 01 00 00 5D 88 34 00 ; 7.1.8 accept connection request
+        < 0F 04 00 01 09 04
+    ";
+    for is_told_late in [false, true] {
+        let mut script = Script::new(&[bond_of_the_keyboard()]);
+        script.order(Order::Connect(DEVICE));
+        script.play(CALLED_BACK);
+        script.run(1000);
+        script.play(
+            "
+            < 04 0A 01 00 00 5D 88 34 40 25 00 01 ; 7.7.4 connection request
+            > 08 04 06 01 00 00 5D 88 34 ; 7.1.7 create connection cancel
+            < 0E 0A 01 08 04 00 01 00 00 5D 88 34
+            ",
+        );
+        if is_told_late {
+            script.play(ACCEPTED);
+            script.play(CANCELLED);
+        } else {
+            script.play(CANCELLED);
+            script.play(ACCEPTED);
+        }
+        for part in [CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
+            script.play(part);
+        }
+        script.is_used();
+    }
+    // The call from here has just succeeded: there is nothing to give up, and nobody calls.
+    let mut script = Script::new(&[bond_of_the_keyboard()]);
+    script.order(Order::Connect(DEVICE));
+    script.play(CALLED_BACK);
+    script.play(
+        "
+        < 04 0A 01 00 00 5D 88 34 40 25 00 01
+        > 08 04 06 01 00 00 5D 88 34
+        < 0E 0A 01 08 04 0B 01 00 00 5D 88 34 ; there is a connection already
+        ",
+    );
+    script.play("> 09 04 07 01 00 00 5D 88 34 00");
+    script.play(CONNECTED);
+    script.play("< 0F 04 02 01 09 04");
+    for part in [PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND, LOST_AFTER] {
+        script.play(part);
+    }
+    script.is_used();
+}
+
+/// An adapter that has to end something else first, such as the question for a name, does
+/// not begin a call (7.1.20 and volume 1, part F, 2.12).
+#[test]
+fn a_call_that_comes_too_soon() {
+    const TOO_SOON: &str = "
+        > 05 04 0D 01 00 00 5D 88 34 18 CC 02 00 00 00 01
+        < 0F 04 0C 01 05 04
+    ";
+    let new = || {
+        let mut script = Script::new(&[bond_of_the_keyboard()]);
+        script.play("> 1A 0C 01 02");
+        script.play("< 0E 04 01 1A 0C 00");
+        script.order(Order::Connect(DEVICE));
+        script
+    };
+    let mut script = new();
+    for _ in 0..5 {
+        script.play(TOO_SOON);
+        assert_eq!(script.news(), []);
+        script.run(200);
+    }
+    script.play(&TOO_SOON.replace("04 0C 01", "04 00 01"));
+    script.play(CONNECTED);
+    script.play(PROVE);
+    // It is not tried for ever.
+    let mut script = new();
+    for _ in 0..5 {
+        script.play(TOO_SOON);
+        script.run(200);
+    }
+    script.play(TOO_SOON);
+    let why = Why::Other(Status(0x0C));
+    assert_eq!(script.news(), [News::NotUsed { address: DEVICE, why }]);
+    script.run(5000);
+    assert_eq!(script.news(), []);
+}
+
+/// How long nothing has to be heard of a device until it is gone: as it wishes, but not
+/// less than a second and not more than ten (HID 5.1.6 and 5.3.4.13).
+#[test]
+fn when_a_device_is_lost() {
+    for (wish, bytes) in [
+        (Some(0x0C80), "80 0C"),
+        (Some(0x1F40), "40 1F"),
+        (Some(0xFFFF), "80 3E"),
+        (Some(1), "40 06"),
+        // Zero would be never.
+        (Some(0), "80 0C"),
+        (None, "80 0C"),
+    ] {
+        let mut bond = bond_of_the_keyboard();
+        bond.record.lost_after = wish;
+        let mut script = Script::new(&[bond]);
+        for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND] {
+            script.play(part);
+        }
+        script.play(&format!("> 37 0C 04 05 00 {bytes}"));
+        // The device leads, so the adapter may not do it. That is no reason to give up.
+        script.play("< 0E 06 01 37 0C 0C 05 00");
+        script.is_used();
+        script.run(10_000);
+        assert_eq!(script.news(), []);
+    }
+    // An adapter that does not know what it is told and says nothing at all is not
+    // started again for that, and not told a second time.
+    let mut script = Script::new(&[bond_of_the_keyboard()]);
+    for part in [CALLED, CONNECTED, PROVE, SHOW_KEY, ENCRYPT, OPENED_FIRST, OPENED_SECOND] {
+        script.play(part);
+    }
+    script.play("> 37 0C 04 05 00 80 0C");
+    script.is_used();
+    script.run(10_000);
+    script.play("< 12 08 00 01 00 00 5D 88 34 00 ; 7.7.18 role change");
+    assert_eq!(script.news(), []);
 }
 
 /// The long answer in volume 3, part B, appendix B.3: three records of these lengths,

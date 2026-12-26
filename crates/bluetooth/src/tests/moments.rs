@@ -22,6 +22,8 @@ const RESET: u16 = 0x0C03;
 const HOW_TO_LISTEN: u16 = 0x200B;
 const LISTEN: u16 = 0x200C;
 const KEY_SIZE: u16 = 0x1408;
+/// After how long a device is lost.
+const LOST_AFTER: u16 = 0x0C37;
 
 impl ByHand {
     fn new(known: &[Bond]) -> Self {
@@ -131,15 +133,21 @@ impl ByHand {
         assert_eq!(self.told(), []);
     }
 
-    /// The device asks for its two channels, 0x40 and 0x41 here, and has them.
+    /// The device asks for its two channels, 0x40 and 0x41 here, and is used.
     fn open_channels(&mut self, handle: u8) {
+        self.open_channels_and_tell(handle, &[LOST_AFTER]);
+    }
+
+    /// The same, and the adapter is told this then.
+    fn open_channels_and_tell(&mut self, handle: u8, told: &[u16]) {
         for (service, here) in [(0x11, 0x40), (0x13, 0x41)] {
             self.data.clear();
             self.signal(handle, &[0x02, 1, 4, 0, service, 0, here + 0x30, 0]);
             let question = self.data.last().unwrap()[9];
             self.signal(handle, &[0x05, question, 6, 0, here, 0, 0, 0, 0, 0]);
-            self.signal(handle, &[0x04, 2, 4, 0, here, 0, 0, 0]);
+            self.hears(handle, 1, &[0x04, 2, 4, 0, here, 0, 0, 0]);
         }
+        assert_eq!(self.told(), told);
         self.event(0x13, &[&[1, handle, 0, 10, 0]]);
         self.data.clear();
     }
@@ -388,9 +396,9 @@ fn a_search_word_by_word() {
     }
     assert_eq!(world.told(), [INQUIRY], "the fifth has to wait");
     // The adapter does not say that it is over.
-    world.run(9000);
+    world.run(15_000);
     assert_eq!(world.told(), []);
-    world.run(2000);
+    world.run(1000);
     assert_eq!(world.told(), [0x0402, HOW_TO_LISTEN, LISTEN]);
     world.run(1500);
     assert_eq!(world.told(), [LISTEN, 0x0419]);
@@ -599,20 +607,23 @@ fn encryption_that_was_there_before() {
     assert_eq!(world.told(), [KEY_SIZE], "nothing has to be encrypted any more");
 }
 
-/// The mouse calls while it is being called. It gets a no, and the adapter says of
-/// its call that nothing came of it, in the words it also has for the call from here.
+/// The mouse calls while it is being called to be paired. It gets a no, for nobody has
+/// paired it yet, and the adapter says of its call that nothing came of it, in the words it
+/// also has for the call from here.
 #[test]
 fn two_calls_at_once() {
     let bonds = bonds();
     let device = mouse();
-    let mut world = ByHand::new(&bonds[1..]);
-    assert_eq!(world.told(), [0x0C1A, 0x0405]);
+    let address = address_of(&device);
+    let mut world = ByHand::new(&[]);
+    world.host.order(Order::Pair { address, chance: CHANCE }, world.now);
+    assert_eq!(world.told(), [0x0405]);
     world.event(0x04, &[&device.address, &[0x80, 0x25, 0, 1]]);
     let refusal = world.next_command().unwrap();
-    assert_eq!(refusal, [&[0x0A, 0x04, 7], &device.address[..], &[0x0D]].concat());
+    assert_eq!(refusal, [&[0x0A, 0x04, 7], &device.address[..], &[0x0F]].concat());
     world.answer(&refusal, 0);
-    world.event(0x03, &[&[0x0D, 0, 0], &device.address, &[1, 0]]);
-    assert_eq!(world.told(), []);
+    world.event(0x03, &[&[0x0F, 0, 0], &device.address, &[1, 0]]);
+    assert_eq!((world.told(), world.news()), (vec![], vec![]));
     world.connected(&device, 5);
     assert_eq!(world.told(), [0x0411], "the call from here goes on");
     // Without a refusal the same words mean that nothing came of it.
@@ -799,7 +810,7 @@ fn a_call_that_is_not_begun() {
     for pause in [2000, 4000] {
         let call = world.next_command().unwrap();
         assert_eq!(call[..2], [0x05, 0x04]);
-        world.answer(&call, 0x0C);
+        world.answer(&call, 0x09);
         world.run(pause - 100);
         assert_eq!(world.next_command(), None);
         world.run(100);
@@ -924,7 +935,7 @@ fn lights_that_come_too_early() {
     let mut world = ByHand::new(&[bond]);
     world.told();
     world.let_in(&keyboard(), 5);
-    world.open_channels(5);
+    world.open_channels_and_tell(5, &[]);
     let lights = Order::Send { address, report: vec![1, 2] };
     world.host.order(lights.clone(), world.now);
     assert!(world.told().is_empty() && world.data.is_empty() && !world.host.is_connected(address));

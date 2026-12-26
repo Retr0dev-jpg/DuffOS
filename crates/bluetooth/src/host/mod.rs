@@ -220,6 +220,8 @@ pub struct Host {
     known: Vec<Known>,
     /// Whether the adapter was told that devices may call.
     may_call: bool,
+    /// It can be told when a connection is over from which nothing is heard.
+    ends_after_silence: bool,
     links: Vec<Link>,
     pairing: Option<Pairing>,
     /// How much room the adapter has for data, and for how many packets it has
@@ -255,6 +257,7 @@ impl Host {
             sightings: Vec::new(),
             known: Vec::new(),
             may_call: false,
+            ends_after_silence: true,
             links: Vec::new(),
             pairing: None,
             buffers: Buffers::default(),
@@ -371,6 +374,7 @@ impl Host {
                 is_encrypted,
             } => self.on_connected(address, is_for_data, handle, is_encrypted),
             Event::Disconnected { handle, why } => self.on_disconnected(handle, why),
+            Event::PlacesChanged { address, is_leading } => self.on_places_changed(address, is_leading),
             Event::Proven { handle, result } => self.on_proven(handle, result),
             Event::Encrypted { handle, result } => self.on_encrypted(handle, result),
             Event::Sent(all) => self.on_sent(all),
@@ -414,8 +418,10 @@ impl Host {
             (Command::Inquiry, Err(_)) => self.on_inquiry_refused(),
             (Command::SetLowEnergySearch | Command::SearchLowEnergy(true), Err(_)) => self.on_no_low_energy(),
             (Command::AskName { address, .. }, Err(_)) => self.on_name(address, None),
-            (Command::Call { address, .. } | Command::Accept { address, .. }, Err(status)) => self.on_no_connection(address, status),
-            (Command::Disconnect { handle }, Err(_)) => self.on_not_ended(handle),
+            (call @ Command::Call { address, .. }, Err(status)) => self.on_call_refused(address, status, call),
+            (Command::CallCancel(address), Err(_)) => self.on_nothing_to_cancel(address),
+            (Command::Accept { address, .. }, Err(status)) => self.on_no_connection(address, status),
+            (Command::Disconnect { handle, .. }, Err(_)) => self.on_not_ended(handle),
             (Command::Prove { handle }, Err(status)) => self.on_proven(handle, Err(status)),
             (Command::Encrypt { handle }, Err(status)) => self.on_encrypted(handle, Err(status)),
             (Command::ReadKeySize { handle }, Ok(answer)) => {
@@ -434,6 +440,8 @@ impl Host {
         if let Some(sent) = self.sent.take_if(|sent| sent.until <= self.now) {
             if sent.command.is_low_energy() {
                 self.on_no_low_energy();
+            } else if matches!(sent.command, Command::EndAfterSilence { .. }) {
+                self.on_no_end_after_silence();
             } else {
                 self.on_silence();
             }
