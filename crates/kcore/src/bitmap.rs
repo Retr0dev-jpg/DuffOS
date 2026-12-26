@@ -13,6 +13,17 @@ pub enum FreeError {
     DoubleFree,
 }
 
+/// What becomes of ranges of memory, each its start and its end, if only the first `most` bytes of them
+/// count: the ranges in the order they come in, up to the one in which that many are reached.
+pub fn first_of(ranges: impl Iterator<Item = (u64, u64)>, most: u64) -> impl Iterator<Item = (u64, u64)> {
+    let mut left = most;
+    ranges.map_while(move |(start, end)| {
+        let taken = left.min(end - start);
+        left -= taken;
+        (taken > 0).then_some((start, start + taken))
+    })
+}
+
 /// Frame bitmap over caller-provided storage.
 pub struct FrameBitmap<'a> {
     words: &'a mut [u64],
@@ -186,6 +197,20 @@ impl<'a> FrameBitmap<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn of_several_ranges_the_first_bytes_are_taken() {
+        let ranges = [(100, 107), (200, 203), (250, 290)];
+        let first = |most| first_of(ranges.into_iter(), most).collect::<Vec<_>>();
+        assert_eq!(first(0), []);
+        assert_eq!(first(4), [(100, 104)]);
+        assert_eq!(first(7), [(100, 107)]);
+        assert_eq!(first(8), [(100, 107), (200, 201)]);
+        assert_eq!(first(49), [(100, 107), (200, 203), (250, 289)]);
+        // All there is, if that is less.
+        assert_eq!(first(51), ranges);
+        assert_eq!(first(u64::MAX), ranges);
+    }
 
     #[test]
     fn starts_fully_used() {

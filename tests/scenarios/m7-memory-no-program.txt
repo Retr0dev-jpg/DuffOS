@@ -1,5 +1,5 @@
-# Milestone 7: 64 MiB of RAM, of which the firmware leaves about 12 MiB to
-# the kernel. The desktop starts at 1280x800 with no window open, as it
+# Milestone 7: enough memory for the desktop, and for no program. The kernel has 11.3 MiB
+# when it begins. The desktop starts at 1280x800 with no window open, as it
 # does with any amount of memory. That is all, though: what is left next
 # to the copy of the screen is less than the kernel keeps back for itself,
 # so no program is given memory. The first one that is refused is the
@@ -10,22 +10,22 @@
 # log and a notice on the screen, and the machine can still be turned off
 # from the Menu.
 #
-# Measured on this firmware at 1280x800, with the Desktop of 0.5: the
-# desktop comes up from 61 MiB; from 62 MiB the test of user space at the
-# start passes; with 65 to 69 MiB the Desktop is started and gives up for
-# want of memory; from 70 MiB it runs (see m7-memory-73m). The kernel of
-# 0.6 is a third of a megabyte larger; these amounts were not measured
-# again with it, and this scenario passes as it stands.
-option features test-mirror
-option memory 64
+# Measured in steps of 64 KiB (128 with four processors): the desktop comes up and
+# the Desktop is refused with 8704 to 14400 KiB, and with four processors with 9280 to
+# 14016. With less there is no copy of the screen, or no stack for the task that draws
+# into it; with more the Desktop is started now and then and gives up for want of memory,
+# until it runs with some 18 MiB. The scenario stands in the middle, with 2.2 MiB on
+# both sides. It was m7-memory-64m, for the size of the machine, up to 0.6.
+option features test-mirror,crash-test
+option free-memory 11600
 wait-log "[  OK  ] Started desktop (1280x800, no window is open)" 120
-expect-serial "63.1 MiB RAM"
+expect-serial "[ WARN ] Physical memory — this test build was told to take 11600 KiB of what is free, and leaves the rest alone"
 expect-serial "[ INFO ] No program is opened at the start; the Menu and the icons of the desktop open them"
 expect-serial "[FAILED] Starting desktop icons — there is not enough memory"
 reject-serial "Started desktop icons"
 wait-log "desktop| notice: The icons of the desktop cannot be shown: there is not enough memory." 10
 wait-idle
-shot m7-memory-64m-plain
+shot m7-memory-no-program-plain
 # The background is the system's own.
 mouse-to 900 400
 mouse-right-click
@@ -39,7 +39,7 @@ wait-serial "desktop| menu chose Notepad" 10
 wait-log "[FAILED] Starting notepad — there is not enough memory" 10
 wait-serial "desktop| notice: Notepad cannot be opened: there is not enough memory." 10
 wait-idle
-shot m7-memory-64m
+shot m7-memory-no-program
 key ctrl-esc
 wait-serial "desktop| menu at" 10
 key up

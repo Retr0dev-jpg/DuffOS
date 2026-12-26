@@ -1,19 +1,17 @@
-# Phase 5: 84 MiB of RAM, of which the firmware leaves about 30 MiB to the
-# kernel. With that DuffOS runs everything at 1280x800 on this firmware:
-# the Desktop with its icons, a File Explorer and a Command Prompt, and
-# everything must still work. This is what m7-memory-73m was up to 0.4,
-# when the icons were drawn by the kernel; the Desktop is a program now,
-# with memory of its own (about 0.8 MiB), and the two programs that used
-# to be opened at the start are opened from the Menu, by keys.
+# Phase 5: enough memory for everything at 1280x800: the Desktop with its icons, a File
+# Explorer and a Command Prompt, and everything must still work. The kernel has 30 MiB
+# when it begins. The Desktop is a program, with memory of its own (about 1.2 MiB), and the
+# two others are opened from the Menu, by keys.
 #
-# Measured: with one processor this scenario passed from 76 MiB when it was
-# written, and runs with 80 today; with four it needs 81, because each more
-# processor has stacks and tables of its own. With less the Command Prompt
-# runs out of memory. It was m7-memory-80m until the sixth union of phase 7.
-option features test-mirror
-option memory 84
+# Measured in steps of 512 KiB to a mebibyte: this passes from 26624 KiB on, and with
+# four processors, each of which has stacks and tables of its own, from 27136 KiB on. With
+# less the Command Prompt runs out of memory. The scenario has 3.5 MiB more than that, since
+# the programs grow. It had the size of the machine in its name up to 0.6, which was
+# m7-memory-80m and then -84m.
+option features test-mirror,crash-test
+option free-memory 30720
 wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
-expect-serial "83.1 MiB RAM"
+expect-serial "[ WARN ] Physical memory — this test build was told to take 30720 KiB of what is free, and leaves the rest alone"
 wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
 key ctrl-esc
 wait-serial "desktop| menu at" 10
@@ -60,7 +58,7 @@ wait-log "explorer| /tmp: 0 items" 20
 line "echo still here"
 wait-serial "shell| still here" 20
 wait-idle
-shot m7-memory-84m
+shot m7-memory-two-programs
 line "shutdown"
 wait-exit 60
 expect-serial "[  OK  ] Stopped program manager (3 programs were started since boot)"

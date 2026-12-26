@@ -1,0 +1,78 @@
+# Milestone 7: enough memory for the icons of the desktop and one program at work,
+# at 1280x800, and not for a second. The kernel has 23.7 MiB when it begins. The
+# Command Prompt, opened from the Menu, does its work. A second program is refused, with
+# a line in the log and a notice, and the first goes on. The same work with a File
+# Explorer beside it is m7-memory-two-programs.
+#
+# Measured in steps of 128 to 512 KiB: this passes with 21632 to 25856 KiB, and with
+# four processors, each of which has stacks and tables of its own, with 22912 to 26624.
+# With less the Command Prompt gives up for want of memory during `cat`, or at its start;
+# with more the second program is started and gives up, instead of being refused. The ends
+# are not sharp: the heap of the kernel grows by a mebibyte at a time, now and then by one
+# more than the time before, and with four processors 22656 KiB were enough once and 22784
+# were not. The scenario stands in the middle of what both have in common, with 1.3 MiB on
+# both sides, which is more than such a mebibyte.
+#
+# The second program is Install DuffOS because that is the largest there is. With the
+# File Explorer, which it was up to 0.6, the upper end lay between 23 and 23.5 MiB, and less
+# than a mebibyte was right for one processor and for four. The scenario had the size of the
+# machine in its name then: m7-memory-72m up to 0.5, and m7-memory-73m in 0.6.
+#
+# The Desktop draws the background in pieces whose memory it keeps, so
+# that it needs none while another program works. Before it did, it gave
+# up three times in this scenario, when the prompt had taken what was
+# left, and the desktop lost its icons.
+option features test-mirror,crash-test
+option free-memory 24256
+wait-aside "[  OK  ] Started desktop (1280x800, no window is open)" 120
+expect-serial "[ WARN ] Physical memory — this test build was told to take 24256 KiB of what is free, and leaves the rest alone"
+wait-serial "icons| /Home/Desktop: 7 icons (Computer, Home, Documents, Notepad, Command Prompt, Settings, Recycle Bin)" 20
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key down
+key down
+key down
+key ret
+wait-serial "desktop| menu chose Command Prompt" 10
+wait-serial "shell? /> " 20
+wait-log "desktop| taskbar: Command Prompt" 10
+line "dmesg"
+wait-serial "shell| [  OK  ] Started desktop (1280x800, no window is open)" 30
+wait-serial "shell? /> " 20
+line "cat samples/numbers.txt"
+wait-serial "shell? /> " 60
+line "cat samples/numbers.txt samples/numbers.txt samples/numbers.txt samples/numbers.txt > tmp/a"
+wait-serial "shell? /> " 60
+line "cat tmp/a tmp/a tmp/a tmp/a > tmp/b"
+wait-serial "shell? /> " 60
+line "ls tmp"
+wait-serial "shell|     220000  a" 20
+wait-serial "shell|     880000  b" 20
+wait-serial "shell? /> " 20
+line "rm tmp/a tmp/b"
+wait-serial "shell? /> " 60
+# There is no memory for a second program. Shut down, Restart, and Programs and Updates come after it.
+key ctrl-esc
+wait-serial "desktop| menu at" 10
+key up
+key up
+key up
+key up
+key ret
+wait-serial "desktop| menu chose Install DuffOS" 10
+wait-log "[FAILED] Starting install duffos — there is not enough memory" 10
+wait-serial "desktop| notice: Install DuffOS cannot be opened: there is not enough memory." 10
+wait-idle
+shot m7-memory-one-program
+# The first one goes on, and the icons are there.
+line "echo still here"
+wait-serial "shell| still here" 20
+line "shutdown"
+wait-exit 60
+expect-serial "[  OK  ] Stopped program manager (2 programs were started since boot)"
+expect-serial "[  OK  ] Unmounted / (volume marked clean)"
+expect-serial "Powering off: entering ACPI sleep state S5"
+reject-serial "ended with code 101"
+reject-serial "The Desktop has ended"
+reject-serial "kernel panic"
+host-missing "/tmp/a"
