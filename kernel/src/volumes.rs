@@ -464,8 +464,8 @@ fn disk_went(disk: &DiskRef) {
         table.pulled_out.drain(..too_many);
         (volumes, is_any_open)
     };
+    let paths: Vec<String> = volumes.iter().map(|volume| volume.path()).collect();
     fs::note_change();
-    volumes.iter().for_each(|volume| desktop::withdraw_about(&volume.path()));
     // Nobody has to say the password of something that is gone.
     guard::ask_whether_it_is_over();
     // Without the task there was no room for one more of them. Whoever uses a volume last
@@ -473,6 +473,8 @@ fn disk_went(disk: &DiskRef) {
     if is_any_open && TASK.lock().is_some() {
         run_aside(move || volumes.iter().for_each(|volume| volume.let_go()));
     }
+    // What was said about them can wait until their closing was arranged for.
+    paths.iter().for_each(|path| desktop::withdraw_about(path));
 }
 
 /// Opens a volume. It is no error if it is open already.
