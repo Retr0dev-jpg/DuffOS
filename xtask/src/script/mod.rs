@@ -83,7 +83,6 @@ mod usb_lab;
 
 pub use disk::sector_bytes_of;
 pub use options::{ForAll, ScriptOptions};
-pub use packages::PackageToMake;
 
 /// What one area adds to the scripts.
 struct Area {

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use crate::disks::files;
 use crate::qemu::Need;
-use crate::script::{ForAll, PackageToMake, ScriptOptions};
+use crate::script::{ForAll, ScriptOptions};
 use crate::secure_boot::Signature;
 use crate::{Output, Paths, Result, disks, image, iso, languages, programs, qemu, script, update};
 
@@ -94,8 +94,11 @@ impl Built {
             if options.disk.needs_stand_in() && stand_in.is_none() {
                 stand_in = Some(crate::build_stand_in(paths)?);
             }
-            let updates = options.disk.update().into_iter().chain(options.packages.iter().filter_map(PackageToMake::update));
-            for features in [options.features.as_deref()].into_iter().chain(updates.map(Some)) {
+            let on_the_disk = [options.features.as_deref()].into_iter().chain(options.disk.update().map(Some));
+            let on_the_disk = on_the_disk.map(|features| (features, signature));
+            let in_files = options.packages.iter().filter(|package| package.update().is_some());
+            let in_files = in_files.map(|package| (package.update(), package.kernel_signature().unwrap_or(signature)));
+            for (features, signature) in on_the_disk.chain(in_files) {
                 let is_next = crate::is_next_version(features);
                 if is_next && next_boot_manager.is_none() {
                     next_boot_manager = Some(build_boot_manager(features, "bootmgr-next-version.efi")?);
