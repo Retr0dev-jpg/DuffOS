@@ -76,8 +76,8 @@ wait-idle
 shot s5-admin-updates-02-allow
 sleep 1500
 key esc
+wait-aside "desktop| focus {n} Programs and Updates" 20
 wait-serial "update| not as administrator: " 20
-wait-serial "desktop| focus {n} Programs and Updates" 20
 wait-idle
 key ret
 wait-serial "picker| Open in /Home: " 10
