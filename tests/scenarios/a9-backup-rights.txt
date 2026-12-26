@@ -99,7 +99,7 @@ sleep 1500
 line "Quark-7-Zebra"
 wait-aside "guard| closed" 30
 wait-serial "shell? /> " 20
-line "rights -o rw /Users/bruno/Documents/Letters/kept.txt; rm -r /Users/bruno/Documents/Letters; ls /Users/bruno/Documents"
+line "rights -o rw /Users/bruno/Documents/Letters/kept.txt; rm -rf /Users/bruno/Documents/Letters; ls /Users/bruno/Documents"
 wait-serial "shell? /> " 20
 line "exit"
 wait-idle
