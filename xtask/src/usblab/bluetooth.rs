@@ -513,9 +513,10 @@ impl Device for Bluetooth {
             ["dies"] => self.adapter.make.dies_after = Some(self.adapter.heard.len()),
             ["fails"] => self.adapter.event_in(1, 0x10, &[7]),
             ["babbles"] => {
-                for number in 0..1500u32 {
+                // Less than a thousand packets in all: QEMU keeps no more, and drops what is too much.
+                for number in 0..60 {
                     let mut event = vec![0xFF, 250];
-                    event.resize(252, number as u8);
+                    event.resize(252, number);
                     self.adapter.say_in(1, Said::Event(event));
                 }
             }

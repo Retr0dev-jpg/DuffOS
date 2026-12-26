@@ -99,7 +99,7 @@
 //!                               the key x for it without being asked
 //! usb-lab stranger              a keyboard that nobody has paired calls, and types an x
 //! usb-lab dies | fails | babbles  the adapter does not answer any more, says that it has
-//!                               failed, or says more than anybody can listen to
+//!                               failed, or says what nobody understands, without a pause
 //! wait-usb "<text>" [secs]      wait until what the USB lab says after the text of the
 //!                               previous wait-usb contains <text>
 //! expect-usb "<text>"           fail unless the USB lab has said <text>
