@@ -8904,9 +8904,9 @@ did other work at the same time:
 
 | What | How it went |
 |---|---|
-| `cargo test` in both repositories | on GitHub, with the whole suite (below) |
+| `cargo test` in both repositories, on GitHub | 3,965 pass, 33 of them for the second time, with the forms of the ciphers that DuffOS has; 69 are run by hand, or are examples that are only read |
 | Clippy with `-D warnings`: the eight calls that the CI makes since 26 December | pass |
-| `scripts/check-images.sh` on a disk image and an ISO image, where nothing can be mounted: the tools it asks for were replaced by stand-ins that read the images | on GitHub, with the whole suite (below) |
+| `scripts/check-images.sh` on GitHub, where Linux mounts the disk image and the ISO image, as they are built and as DuffOS leaves them; `cargo xtask dist`, and the start of what a release would have | pass |
 | `cargo xtask words` | 3,149 texts, Italian complete |
 
 The whole suite of 763 scenarios:
@@ -8915,6 +8915,8 @@ The whole suite of 763 scenarios:
 |---|---|---|---|---|
 | here, in sixteen parts, while what failed was being corrected | one | 746 | 15 | 2 |
 | here, the first five of sixteen parts | four | 238 | 0 | 0 |
+| on GitHub, all of it, on what is published | one | 755 | 6 | 2 |
+| on GitHub, all of it, on what is published | four | 757 | 4 | 2 |
 
 Of the fifteen, eleven were corrected and passed afterwards: six had waited for two
 programs in one order, had pressed a key too soon or had counted the pages of a
@@ -8922,8 +8924,11 @@ smaller program; two made an image of a disk with more on it than is free since 
 system has grown; and three knew nothing of new words behind `reboot`, of *Recovery*
 in the list of the boot manager, or heard a song for less time than they asked
 for. Four are left, `m7-memory-51m`, `-52m`, `-53m` and `-64m`: they stand at amounts
-of memory that were measured with another firmware. The complete run is made on
-GitHub, on what is published.
+of memory that were measured with another firmware. On GitHub, too, these four are
+what failed, with one processor and with four; and with one `n-random-seed` and
+`e-events-cpu`, because DuffOS finds too little chance on a fast computer whose
+processor has no generator of random numbers. Both have a step of their own in the
+next waves. The run took 42 minutes (`TESTING.md`, section 4).
 
 Run along the way, on the parts, and not again on the merged source:
 
