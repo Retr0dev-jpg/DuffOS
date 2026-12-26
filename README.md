@@ -702,7 +702,7 @@ tool needs no code for an archive format.
 ### What the CI does
 
 Every image holds the programs, and they are in a repository of their
-own. Both jobs fetch it first, into the folder next to this one
+own. Every job fetches it first, into the folder next to this one
 (`scripts/fetch-apps.sh`): a branch is built with the branch of the same
 name there, or with `main` where the programs have none; a tag is built
 with the commit of the programs that `scripts/apps-commit.txt` names, and
@@ -711,13 +711,21 @@ made of whatever the programs happen to be that day. The programs carry
 no tags of the system: what is released there are single programs, each
 with a version of its own.
 
-`.github/workflows/ci.yml` runs on every push to `main` and on every pull
-request, in two jobs:
+`.github/workflows/ci.yml` runs on every push to `main`, on every pull
+request, and when somebody starts it by hand. It has three kinds of jobs:
 
-* **Linux** (Ubuntu 24.04). Builds the programs and the kernel. Runs
+| Started by | Linux | Scenarios on Linux | Scenarios on Windows |
+|---|---|---|---|
+| a push to `main` | yes | | yes |
+| a pull request | yes | yes | yes |
+| hand (GitHub: Actions, "CI", "Run workflow") | yes | yes; all of them, or those that parts of names choose | if one ticks the box |
+| a tag, by way of the release | yes | | unless they have passed already (see below) |
+
+* **Linux**, one job (Ubuntu 24.04). Builds the programs and the kernel. Runs
   Clippy with warnings counting as errors: over everything in this
-  repository, the kernel with and without its test features, the SDK as
-  programs use it, with and without windows, and over the programs and
+  repository, the kernel with and without its test features (four of them; those
+  that are newer are not named there yet), the SDK as programs use it, without
+  windows, with them, and with what fetches from the web, and over the programs and
   their tool. Runs `cargo test` here and in the folder of the programs.
   Boots the disk image and the ISO image in the QEMU of the distribution
   (four of the scenarios). Runs four more scenarios that write to the
@@ -731,9 +739,15 @@ request, in two jobs:
   nothing else. Starts the QEMU
   package with its own `run.sh` and the ISO image as the CD of a machine
   with 128 MiB of memory, packs everything and keeps it with the run.
-* **Windows**, six jobs side by side. Between them they run all scenarios
-  of `cargo xtask test` in QEMU 11.1 for Windows, the build the scenarios
-  were written against; some of them depend on its firmware, on how much
+* **Scenarios on Linux**, sixteen jobs side by side. Eight run all scenarios
+  of `cargo xtask test` with one processor in each machine, and eight run them
+  with four, in the QEMU of the distribution. Each job takes every eighth
+  scenario in the order of their names, four machines at a time where they have
+  one processor and two where they have four, and waits four times as long as
+  usual (`--patience 4`).
+* **Scenarios on Windows**, six jobs side by side. Between them they run all
+  scenarios in QEMU 11.1 for Windows, the build the first ones were written
+  against; some of them depend on its firmware, on how much
   memory it keeps for itself for example. Each job takes every sixth
   scenario in the order of their names (`cargo xtask test --part 2/6`),
   one machine at a time; the first also runs `cargo test`, here and in
@@ -743,10 +757,19 @@ request, in two jobs:
   why. Each job keeps the commit of the programs it ran with, which the
   release workflow reads.
 
-Both jobs keep the serial logs and the screenshots of their scenarios with
+All of them keep the serial logs and the screenshots of their scenarios with
 the run. The Rust version is fixed in the workflow, to the one all of this
 was last run with, so that a new release of Rust cannot fail a build that
 nobody changed.
+
+The jobs with the scenarios on Linux are there since 26 December 2026. They have
+run once, that day, on the second part of wave 5 with its 651 scenarios: 35
+minutes from the start to the end, 17 to 24 for a job with one processor and 26 to
+35 for one with four. 1,280 of 1,298 passed, and the job **Linux** stopped at a
+test of the archives. What failed, and what became of it, is in
+[TESTING.md](TESTING.md#4-the-ci). The jobs on Windows have run last on 11
+December 2026, with the 144 scenarios of version 0.6.0, in 10 to 17 minutes each.
+Today there are five times as many, and a job is stopped after an hour.
 
 ### Making a release
 
@@ -779,7 +802,8 @@ release does not run them again (`scripts/scenarios-passed.sh` looks for
 that run and says what it found); the Linux job runs as always, and
 builds and starts the files that are published. If there is no such run
 (the tag was pushed before the CI had passed, or the programs' `main` was
-another commit at the time), the release runs all of the CI.
+another commit at the time), the release runs them too. The scenarios on Linux
+are not part of a release.
 
 ## Keys of whoever publishes DuffOS
 
@@ -1839,12 +1863,14 @@ started. *New...* in its menu makes an archive.
 
 It reads and writes ZIP (with the sizes and the names of today, but without a
 password), tar, and tar packed with gzip; a `.gz` holds one file, and nothing is
-added to it. Before it unpacks anything it knows how much room that takes and
-says if there is not as much. **No name in an archive leads out of the folder
-that was chosen**, and nothing is unpacked into `/System` or `/Apps`: a file
-with such a name, or with one that a volume cannot have, is left out and
-named. The new archive is written beside the old one and takes its place at
-the end, so that a power cut or *Cancel* leaves the old one whole.
+added to it. An archive made here says that it comes from Unix: the `unzip` of
+Ubuntu spoils the accents in the names of one from MS-DOS. Before Archive
+unpacks anything it knows how much room that takes and says if there is not as
+much. **No name in an archive leads out of the folder that was chosen**, and
+nothing is unpacked into `/System` or `/Apps`: a file with such a name, or with
+one that a volume cannot have, is left out and named. The new archive is written
+beside the old one and takes its place at the end, so that a power cut or
+*Cancel* leaves the old one whole.
 
 At the Command Prompt it works without a window and asks nothing: `zip` and
 `unzip`, or `/System/Apps/archive.app` with `-l`, `-c`, `-x` and `-e` for the
@@ -2494,8 +2520,9 @@ For more it has to name in its file what it needs, and the user has to allow it:
 | `camera`, `usb` | use a camera; another device on the USB. The system gives no program a camera yet |
 | `microphone` | hear what is said in the room. DuffOS does not record sound yet |
 
-**With a program that is installed this is settled by *Install*.** Any other one
-asks when it needs something: the first time it does something of that kind the
+**With a package that the Installer installs this is settled by *Install*.** Any
+other program, one that *Programs and Updates* has fetched as well, asks when it
+needs something: the first time it does something of that kind the
 screen goes dark and the system asks, "Peek wants to", with everything the program
 asks for, the file it was started from, and the maker, or that nobody has checked
 it. The program waits meanwhile. *Allow* holds now and whenever it is started;
@@ -2574,7 +2601,9 @@ network](#a-catalogue-on-the-network)).
   would be fetched, *installed*, or a newer version. *Install* and *Update now* are
   for the marked one, *Update all* for all that have a newer version. If a program
   needs others, the question names them, and they come with it. Everything is
-  fetched first and installed then.
+  fetched first and installed then. What a program wants to be allowed is not said
+  here, as the Installer says it of a package: the system asks when the program
+  needs it (see [Permissions of programs](#permissions-of-programs)).
 * **Look for new versions once a day** is a box, and it is not ticked. The computer
   looks while somebody uses it, says once for each version that it is there, and
   installs nothing by itself.
@@ -2715,10 +2744,11 @@ others can do with it.
 * What is copied is a new file. What is moved keeps its owner and its rights; and
   into his own home nobody takes a file that he cannot read.
 * **FAT32 has no owners.** On a system that runs from it the homes, the system and
-  the programs are closed to others all the same, by the folder they are in; for a
-  file anywhere else nothing can be said, and `rights` answers so. The log says at
-  the start which of the two it is. On a stick or a second disk nobody's rights
-  count, whatever format it has.
+  the programs are closed to others all the same, by the folder they are in, and so
+  is what a repair has found without a folder (`/Recovered`), which may be
+  anybody's. For a file anywhere else nothing can be said, and `rights` answers so.
+  The log says at the start which of the two it is. On a stick or a second disk
+  nobody's rights count, whatever format it has.
 
 **What users do not protect from.** The disk is not encrypted, but for
 [swap](#swap). Whoever starts another system on the computer, or takes the disk
@@ -2731,10 +2761,10 @@ a user it says only that they are "a file of a user". Safe mode and
 [Recovery](#recovery) ask for the password like any other start.
 
 **If neither of the two lists of users can be read**, the computer says "The list
-of users cannot be read. Start from the installation medium to repair it.", with
-*Restart* and *Shut down*, and lets nobody in, Recovery neither: whoever could
-damage a file would otherwise be let into all of them. The sentence promises more
-than there is. The medium does not repair the lists; what one can do there is to
+of users cannot be read. Nobody can sign in as long as it is so. The files on the
+disk are still there.", with *Restart* and *Shut down*, and lets nobody in, Recovery
+neither: whoever could damage a file would otherwise be let into all of them. The
+installation medium does not repair the lists; what one can do there is to
 copy the files. What it is to do is still to be decided.
 
 ### The registry
@@ -2863,31 +2893,33 @@ volume, the [choices of a start](#safe-mode), stands in a file of its own
 (`boot.txt`) that is built into the kernel.
 
 **The files on the disk.** `Home` holds what belongs to the user (with
-[users](#users) it is a folder of `/Users`), with the folders `Desktop` (what
-is in it is on the desktop), `Documents` and `Pictures` and a few files to try
-things on; `/Home/.profile`, which is not there until somebody writes it, is
-for the Command Prompt. `/readme.txt` and the texts in `/docs` (`desktop.txt`,
-`notepad.txt`, `explorer.txt`, `archive.txt`, `pictures.txt`, `player.txt`,
-`pdf.txt`, `calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`,
-`disks.txt`, `install.txt`, `update.txt`) describe the system from the inside, and `/samples` has files for
-the commands of the Command Prompt, seven programs and the two packages.
+[users](#users) it is a folder of `/Users`), with the folders `Desktop` (what is in
+it is on the desktop), `Documents` and `Pictures` and a few files to try things on;
+`/Home/.profile`, which is not there until somebody writes it, is for the Command
+Prompt. `/readme.txt` and the texts in `/docs` (`desktop.txt`, `notepad.txt`,
+`explorer.txt`, `archive.txt`, `pictures.txt`, `player.txt`, `pdf.txt`,
+`calculator.txt`, `shell.txt`, `programs.txt`, `network.txt`, `disks.txt`,
+`install.txt`, `update.txt`) describe the system from the inside, and `/samples` has
+files for the commands of the Command Prompt, seven programs and the two packages.
 `/Volumes` is there while a stick or another disk is open, and has a folder for
-each; it is on no disk itself, and nothing else can be put there.
-`/System/Apps` holds the programs of the system, `/System/Libraries` the code
-that several of them share, `/System/Registry` the registry, `/System/Fonts`
-the font in four sizes with its licence, `/System/Languages` the texts of the
-other languages, `/System/Certificates` the certificates of this computer (see
-[The network](#the-network)), `/System/Keys` (once there is one) the makers of
-packages that the user trusts, `/System/Versions` the kernel and the boot
-manager of this version, with their sums (and, on a disk that DuffOS is
-installed on, whole versions that are not in use, see [Starting an installed
-system](#starting-an-installed-system)), `/System/Logs` the log of this start
-and of the two before it, the reports of a system that has failed (see [The
-log](#the-log)) and that of a check that was asked for (`check.txt`), and `/Apps`
-(once something was installed) a folder for each installed program. `/Recovered`
-is there after a repair that has found something without a folder, and
-`/Home/AppData` has a folder for each program that is not of the system and keeps
-files for itself. What such a program may read and change is in [Permissions of
+each; it is on no disk itself, and nothing else can be put there. `/System/Apps`
+holds the programs of the system, `/System/Libraries` the code that several of them
+share, `/System/Registry` the registry, `/System/Fonts` the font in four sizes with
+its licence, `/System/Languages` the texts of the other languages,
+`/System/Certificates` the certificates of this computer (see [The
+network](#the-network)), `/System/Keys` (once there is one) the makers of packages
+that the user trusts, `/System/Versions` the kernel and the boot manager of this
+version, with their sums (and, on a disk that DuffOS is installed on, whole versions
+that are not in use, see [Starting an installed
+system](#starting-an-installed-system)), `/System/Logs` the log of this start and of
+the two before it, the reports of a system that has failed (see [The log](#the-log))
+and that of a check that was asked for (`check.txt`), and `/Apps` (once something
+was installed) a folder for each installed program. `/Recovered` is there after a
+repair that has found something without a folder. The next repair puts more into it on
+DuffFS, and makes a `/Recovered 2` on FAT32 if the first is still there. With
+[users](#users) only an administrator gets into either. `/Home/AppData` has a folder
+for each program that is not of the system and keeps files for itself. What such a
+program may read and change is in [Permissions of
 programs](#permissions-of-programs). It counts by whatever name a file is called:
 on FAT32 a folder can have a short one beside its own (`/APPS~1`), and that is the
 same folder.
@@ -3206,7 +3238,7 @@ it in a notification once there is a desktop:
 |---|---|
 | the power went | the changes in the journal are completed, with a line in the log. Nothing is checked |
 | one of the two superblocks is damaged | it is written again from the other one |
-| something else is damaged, in one of the folders the start goes into | the volume is repaired at once. Where the entry of a file is gone the file is lost; what has lost its folder is put into `/Recovered`. The log names up to ten files of each kind, and the notification says that there is something to read |
+| something else is damaged, in one of the folders the start goes into | the volume is repaired at once. Where the entry of a file is gone the file is lost; what has lost its folder is put into `/Recovered`. The log names up to ten files of each kind, unless the volume has [users](#users): then those of a user are "a file of a user" there. The notification says that there is something to read |
 | damage that shows while the system runs | nothing is changed on the volume any more, a notification asks to restart the computer, and that start repairs it |
 | somebody has asked for a check (see [The next start](#the-next-start)) | everything on the volume is looked at, and what is wrong is repaired |
 | it was made by a newer version of DuffOS | it can only be read, or not even that, and nothing on it is changed |
@@ -3215,7 +3247,8 @@ it in a notification once there is a desktop:
 volume, and if something on it is damaged it is put in order there and then: a
 file that leads nowhere ends before that, one of two that share a piece gets a
 copy, a folder that nothing leads to any more is in `/Recovered` with everything in
-it. A report in words, `/Recovered/report.txt`, says what became of what. If the
+it, or in `/Recovered 2` if there is one from an earlier repair. A report in words,
+`report.txt` in the same folder, says what became of what. If the
 power goes in the middle, the next start begins the repair again. The partition the
 firmware starts from is only put in order as after a power cut, for it may belong
 to another system too.
@@ -4515,7 +4548,8 @@ responding.
     asked for the path that was judged.
   * The clock of the computer, the network switched off or on, the variables of
     the firmware and the disks as such are for the programs of the system
-    alone, as administrator; the USB devices for those of the system.
+    alone, as administrator. A USB device takes the permission that goes with
+    what it is: `printer`, `camera` or `usb`.
 * **Users.** The kernel knows who they are and who is signed in
   (`kernel/src/users.rs`). `/Home` and `/System/Recycle` are names that it puts
   the folders of that user in the place of, at the one point where a path comes
@@ -4560,8 +4594,8 @@ responding.
   that the File Explorer and the panels for files say the same; and a question
   to a disk can be asked by a thread (`Asked`), which wakes the window when it
   has the answer.
-* **USB devices for programs** (`duffos_sdk::usb`). A program of the system can
-  take an interface of a device for itself, up to eight at a time, and move
+* **USB devices for programs** (`duffos_sdk::usb`). A program that may use the
+  device can take an interface of it for itself, up to eight at a time, and move
   bytes over it, up to a mebibyte with each call and for as long as it says.
   Not given out is what the system has a driver for, and by its kind every
   keyboard, mouse, disk, hub, sound device, network adapter and Bluetooth
@@ -7472,11 +7506,12 @@ random numbers, collecting them and deciding when there are enough is written
 here; the cipher is not.
 
 The CI uses nothing but GitHub's own actions (`checkout`, `cache`,
-`upload-artifact`, `download-artifact`) and programs of the runner: QEMU,
-OVMF, `zip`, and `fsck.vfat` for a second opinion on the file systems with
-FAT32. For DuffFS, which no other system knows, the second opinion is
-`duff-read` (`crates/fs/tests/duff_reader`), written from the document of the
-format by somebody who had not read the driver.
+`upload-artifact`, `download-artifact`) and programs of the runner: QEMU, OVMF,
+`zip`, and for a second opinion `fsck.vfat` on the file systems with FAT32,
+`sgdisk` on the partition tables, `sbverify` on the signatures for Secure Boot
+and `unzip` on the archives. For DuffFS, which no other system knows, the second
+opinion is `duff-read` (`crates/fs/tests/duff_reader`), written from the
+document of the format by somebody who had not read the driver.
 
 ## Real hardware
 
@@ -7853,7 +7888,7 @@ In short:
   because 33 of them, for the ciphers, run once more in the form that the
   kernel would use.) Another 55 take long, or need a program that not everybody
   has, and are run by hand.
-* `cargo xtask test`: 761 scripted sessions that boot the real images in QEMU
+* `cargo xtask test`: 763 scripted sessions that boot the real images in QEMU
   and drive the system with keyboard and mouse, covering every milestone from
   the first log line to shutdown, panics, bad input, full, failing, silent and
   damaged disks, unusual machines, the live system from the ISO image as a CD,
@@ -8062,7 +8097,7 @@ In short:
   disk whose registry the firmware cannot read; programs that have their code
   in memory once and end in every way, and the library that encrypts, also
   gone, older and replaced while somebody has it; and DuffFS without memory in
-  the middle of its changes. A hundred and ten more came with the sixth wave:
+  the middle of its changes. A hundred and twelve more came with the sixth wave:
   programs that ask before they do something, with yes, no and nobody there,
   held to it at every call, in Italian and on the smallest screen; files that
   somebody opens with a program, lets go on it, pastes or chooses in the panel
@@ -8074,14 +8109,14 @@ In short:
   versions from a server that is good, slow, silent, wrong or somebody else's;
   Recovery on a computer where nothing is broken and on ones where the kernel,
   the record of the start, the settings or the list of users is; a FAT32 volume
-  whose folders are damaged, repaired twice, cut off, and on disks that do not
-  read or write; programs that have more memory together than there is, on a
-  disk that is slow, damaged or gone; DuffOS put on a disk with DuffFS and
+  whose folders are damaged, repaired twice, cut off, on a computer with users, and
+  on disks that do not read or write; programs that have more memory together than
+  there is, on a disk that is slow, damaged or gone; DuffOS put on a disk with DuffFS and
   swap, over an older one and over one that is damaged; and Disks: a new disk,
   one beside Windows and Linux, sticks formatted, written, kept as a file and
   pulled out in the middle, and those it does not touch. Nearly all of the
   older ones run on DuffFS since, because that is what the image has. Six
-  hundred and forty of all run with a test build that opens the two windows of
+  hundred and forty-one of all run with a test build that opens the two windows of
   the old start, so that they test what they tested. Several machines run at
   once, each in a folder of its own, and each can have several processors
   (`--smp 4`). How long all of them take
@@ -8095,7 +8130,8 @@ In short:
   which the script writes out for itself), and each file system is checked, by
   `fsck.vfat` or by `duff-read`: those the build tool made, and the one on the
   disk after DuffOS has written to it.
-* The CI runs all of this on every push; see
+* The CI runs all of this for a pull request and when it is started by hand, and
+  after a push to `main` all but the scenarios on Linux; see
   [Releases and CI](#releases-and-ci).
 
 Verified in VMware Workstation 26 with this desktop, by keyboard: the boot
@@ -8344,9 +8380,12 @@ Not tested at all: a physical machine. See [Real hardware](#real-hardware).
   PDF Viewer opens a second one, for the licences. Questions are still painted
   inside the window they belong to, and while one waits for its answer the
   other windows of that program wait too. With a button for each window, those
-  there is no room for have none, and Alt+Tab leads to them. There is one font,
-  and one size of it is used on the screen. Of the look, the theme (light or
-  dark), the accent and the colour of the desktop can be changed; there is no
+  there is no room for have none, and Alt+Tab leads to them. A menu does not
+  scroll. At 640x480 there is room for 25 rows of the Menu, over the taskbar too,
+  and 13 of them are taken, 15 with users: whoever installs more than twelve
+  programs, or ten, does not see the last ones, *Shut down* first of all. There is
+  one font, and one size of it is used on the screen. Of the look, the theme (light
+  or dark), the accent and the colour of the desktop can be changed; there is no
   wallpaper. The icons on the desktop stand in the cells of a grid, and nowhere
   between two cells. A window takes a half or a quarter of the screen, and no
   other part; two windows beside each other do not change their size together.
