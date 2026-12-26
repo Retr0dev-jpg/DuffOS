@@ -2,6 +2,9 @@
 //! ([`crate::start`]) and all others ([`crate::volumes`]) have in common. What was done
 //! stands in the log.
 //!
+//! Either of the two can be encrypted: then the [`Device`] it is on decrypts what is read and
+//! encrypts what is written, and neither knows of it.
+//!
 //! **FAT32** has a mark that says it is in use. If the power went, the whole volume is
 //! checked, and what a power cut leaves is cleaned up. What to do if more than that is wrong
 //! says whoever opens it. **DuffFS** has a journal: opening it completes what was under way,
@@ -10,8 +13,10 @@
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 
-use duffos_fs::block::Partition;
+use duffos_crypt::{Encrypted, Xts};
+use duffos_fs::block::{BlockDevice, BlockError, Partition};
 use duffos_fs::duff::{Duff, Paths};
 use duffos_fs::fat32::{CheckReport, Fat32, Repair, Rescue};
 use duffos_fs::findings::Findings;
@@ -23,7 +28,71 @@ use crate::drivers::disk::DiskRef;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 
 /// Where a volume is: a part of a disk.
-pub type Device = Partition<DiskRef>;
+pub enum Device {
+    Plain(Partition<DiskRef>),
+    /// What it holds is encrypted, and here is the key. That is wiped when this goes.
+    Encrypted(Encrypted<Partition<DiskRef>>),
+}
+
+impl Device {
+    /// The cipher between the file system and the disk, and which sectors it is for, counted
+    /// from the beginning of the partition. For the report of a panic, which is written past
+    /// the file system and must not be written past this.
+    pub fn encryption(&self) -> Option<Encryption> {
+        match self {
+            Device::Plain(_) => None,
+            Device::Encrypted(volume) => {
+                let (first, sectors) = volume.place();
+                Some(Encryption { cipher: volume.cipher(), first, sectors })
+            }
+        }
+    }
+}
+
+/// How a volume is encrypted. The key is there as long as anybody has one of these.
+pub struct Encryption {
+    pub cipher: Arc<Xts>,
+    /// The first sector of what is encrypted, and how many there are.
+    pub first: u64,
+    pub sectors: u64,
+}
+
+impl BlockDevice for Device {
+    fn sector_count(&self) -> u64 {
+        match self {
+            Device::Plain(part) => part.sector_count(),
+            Device::Encrypted(volume) => volume.sector_count(),
+        }
+    }
+
+    fn native_sector_bytes(&self) -> u32 {
+        match self {
+            Device::Plain(part) => part.native_sector_bytes(),
+            Device::Encrypted(volume) => volume.native_sector_bytes(),
+        }
+    }
+
+    fn read(&mut self, lba: u64, buffer: &mut [u8]) -> Result<(), BlockError> {
+        match self {
+            Device::Plain(part) => part.read(lba, buffer),
+            Device::Encrypted(volume) => volume.read(lba, buffer),
+        }
+    }
+
+    fn write(&mut self, lba: u64, data: &[u8]) -> Result<(), BlockError> {
+        match self {
+            Device::Plain(part) => part.write(lba, data),
+            Device::Encrypted(volume) => volume.write(lba, data),
+        }
+    }
+
+    fn flush(&mut self) -> Result<(), BlockError> {
+        match self {
+            Device::Plain(part) => part.flush(),
+            Device::Encrypted(volume) => volume.flush(),
+        }
+    }
+}
 
 /// So many of the paths that a repair is about are in the log, of each kind.
 const MOST_PATHS: usize = 10;

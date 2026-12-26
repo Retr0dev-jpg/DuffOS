@@ -20,6 +20,7 @@ mod boot;
 mod bootfile;
 mod clipboard;
 mod crash;
+mod disklock;
 mod display;
 mod drivers;
 mod esp;

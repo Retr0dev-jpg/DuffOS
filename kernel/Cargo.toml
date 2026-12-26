@@ -29,6 +29,8 @@ duffos-gfx = { path = "../crates/gfx" }
 duffos-guard = { path = "../crates/guard" }
 # What is kept of a password, and whether the one that was typed is the right one.
 duffos-secrets = { path = "../crates/secrets" }
+# The encrypted disk.
+duffos-crypt = { path = "../crates/crypt" }
 duffos-registry = { path = "../crates/registry" }
 duffos-pack = { path = "../crates/pack" }
 # What the kernel was started from, and which volume is the root.
@@ -121,6 +123,10 @@ start-windows = []
 # Test builds only: asks for the password of a disk before the desktop starts, as
 # an encrypted one will.
 ask-alone = []
+# Test builds only: opens an encrypted volume of the system with the password that the file
+# with the options on the EFI partition says after `unlock=`, for the scenarios that are about
+# what comes after that.
+test-unlock = []
 # Test builds only: paints every picture of the screen once more, all of it and from the
 # back to the front, and panics if a pixel is another one than on the screen.
 check-painting = []

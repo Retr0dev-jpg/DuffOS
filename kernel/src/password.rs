@@ -105,7 +105,7 @@ impl<W: FnOnce(&mut [Block]) -> T, T> Job<W, T> {
 
 /// Does `work` with `bytes` of memory in a task of its own, and waits for it. If there is no
 /// place for another task, the calling one does it.
-fn with_memory<T: Send + 'static>(
+pub fn with_memory<T: Send + 'static>(
     bytes: usize,
     work: impl FnOnce(&mut [Block]) -> T + Send + 'static,
 ) -> Result<T, Trouble> {

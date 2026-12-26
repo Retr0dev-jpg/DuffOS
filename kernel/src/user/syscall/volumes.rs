@@ -16,7 +16,7 @@ use super::Outcome;
 use super::files::{failed, path_for, take_to};
 use crate::boot::origin;
 use crate::drivers::disk;
-use crate::{fs, rights, users};
+use crate::{disklock, fs, rights, users};
 use crate::user::Process;
 use crate::user::access::{copy_out, path_in, text_out, unused};
 use crate::volumes::{self, At, Info};
@@ -106,7 +106,7 @@ const _: () = {
 /// Adds the record of a volume to `bytes`.
 fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
     let is_open = info.path.is_some();
-    let is_encrypted = matches!(info.content, Content::Encrypted | Content::BitLocker | Content::Luks);
+    let is_encrypted = info.is_encrypted || matches!(info.content, Content::BitLocker | Content::Luks);
     let flags = [
         (is_root, abi::ROOT),
         (is_open, abi::OPEN),
@@ -116,6 +116,7 @@ fn push_record(bytes: &mut Vec<u8>, info: &Info, is_root: bool) {
         (info.progress.is_some(), abi::BUSY),
         (info.is_system, abi::SYSTEM),
         (is_encrypted, abi::ENCRYPTED),
+        (info.content == Content::Encrypted, abi::LOCKED),
     ];
     let path = info.path.as_deref().unwrap_or("");
     let header = VolumeRecord {
@@ -151,6 +152,7 @@ fn root() -> Result<Info, FsError> {
         disk: number,
         partition: origin.map_or(0, |root| root.partition),
         content: if kind == VolumeKind::Duff { Content::Duff } else { Content::Fat32 },
+        is_encrypted: disklock::is_root_encrypted(),
         name: info.label,
         path: Some("/".into()),
         is_removable: disk::open(number).is_some_and(|disk| disk.can_be_taken_out()),
@@ -234,7 +236,10 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     }
     let done = match what {
         abi::CONTROL_OPEN if id == 0 => Ok(()),
-        abi::CONTROL_OPEN => other_than_root(id).and_then(volumes::open),
+        abi::CONTROL_OPEN => match other_than_root(id).and_then(volumes::open) {
+            Err(FsError::Locked) => return open_encrypted(process, id as u32),
+            opened => opened,
+        },
         abi::CONTROL_EJECT => other_than_root(id).and_then(volumes::eject),
         abi::CONTROL_CLOSE => other_than_root(id).and_then(volumes::close),
         abi::CONTROL_CHECK => other_than_root(id).and_then(|id| volumes::check(id, false)),
@@ -247,6 +252,17 @@ fn volume_control(process: &Process, what: u64, id: u64) -> Result<u64, Error> {
     };
     done.map_err(|error| failed(process, error))?;
     Ok(0)
+}
+
+/// Opens an encrypted volume. The user is asked for its password, and the program hears only
+/// what came of it.
+fn open_encrypted(process: &Process, id: u32) -> Result<u64, Error> {
+    match volumes::unlock(id, &|| process.is_killed()) {
+        Ok(true) => Ok(0),
+        Ok(false) if process.is_killed() => Err(Error::Interrupted),
+        Ok(false) => Err(Error::Cancelled),
+        Err(error) => Err(failed(process, error)),
+    }
 }
 
 /// It names the files that are damaged.

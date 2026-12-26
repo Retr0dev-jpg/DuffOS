@@ -10,6 +10,7 @@ use duffos_boot::settings::StartSettings;
 use duffos_fs::block::{BlockDevice, Partition, SECTOR_SIZE};
 use duffos_fs::disk::Place;
 use duffos_fs::gpt::{self, GptError, GptPartition, Guid};
+use duffos_fs::probe::{self, Content};
 use duffos_fs::{FsError, VolumeKind, upkeep};
 use duffos_guard::view::View;
 use duffos_kcore::nvme::MOST_NAMESPACES;
@@ -19,6 +20,8 @@ use crate::boot::{LiveImage, origin};
 use crate::drivers::ahci::{self, PortOutcome};
 use crate::drivers::ramdisk::RamDisk;
 use crate::drivers::{disk, nvme, pci, usb};
+use crate::disklock::{self, Locked};
+use crate::fs::open::Device;
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::logfile::LogFile;
 use crate::util::Mib;
@@ -389,6 +392,13 @@ fn restore_partition_table(number: usize) -> bool {
     true
 }
 
+/// Opens the encrypted volume of the system. If that does not work, the answer is why.
+fn unlock(number: usize, partition: &GptPartition) -> Result<Device, String> {
+    let disk = disk::open(number).ok_or("its disk is gone")?;
+    let locked = Locked::read(disk, partition.number, partition.first_lba, partition.sectors());
+    disklock::unlock_root(locked.map_err(|error| format!("{error}"))?)
+}
+
 /// Mounts the root file system, starts the file system service and with it the
 /// log on the disk, which is the result if it can be kept. `settings` are those that were
 /// known before there was a disk: a repair leaves a report in the language of the user.
@@ -399,14 +409,26 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
     };
     // The sectors belong to the volume for as long as it is mounted.
     let (first, sectors) = (partition.first_lba, partition.sectors());
-    let device = disk::open(number).and_then(|disk| {
+    let place = disk::open(number).and_then(|disk| {
         let in_use = disk.set_in_use(first, sectors)?;
         Some((Partition::new(disk, first, sectors).ok()?, in_use))
     });
-    let Some((device, in_use)) = device else {
+    let Some((mut place, in_use)) = place else {
         log_fail!("Root file system — partition {} of disk {number} cannot be opened", partition.number);
         return None;
     };
+    let device = if matches!(probe::look(&mut place), Ok(Content::Encrypted)) {
+        match unlock(number, &partition) {
+            Ok(device) => device,
+            Err(why) => {
+                log_fail!("Root file system (disk {number}, partition {}) — {why}", partition.number);
+                return None;
+            }
+        }
+    } else {
+        Device::Plain(place)
+    };
+    let encryption = device.encryption();
     let opened = match root::open(device, partition.type_guid, first, settings.language) {
         Ok(opened) => opened,
         Err(error) => {
@@ -473,7 +495,7 @@ pub fn mount_root_file_system(settings: &StartSettings) -> Option<LogFile> {
         }
     }
     let log = LogFile::start(disk::open(number)?);
-    crash::start(disk::open(number)?, first);
+    crash::start(disk::open(number)?, first, encryption);
     log
 }
 

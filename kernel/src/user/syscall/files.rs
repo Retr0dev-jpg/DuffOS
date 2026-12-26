@@ -78,6 +78,7 @@ pub(in crate::user) fn file_error(error: FsError) -> (Error, &'static str) {
         FsError::NotMounted => (Error::NotMounted, ""),
         FsError::OtherVolume => (Error::OtherVolume, ""),
         FsError::InUse => (Error::InUse, ""),
+        FsError::Locked => (Error::VolumeLocked, ""),
     }
 }
 

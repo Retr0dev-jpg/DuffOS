@@ -29,7 +29,7 @@ use crate::logfile::LogFile;
 use crate::mm::{keeper, swap, tlb};
 use crate::task::{self, TaskId};
 use crate::time::{self, Deadline};
-use crate::{apps, bootfile, crash, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
+use crate::{apps, bootfile, crash, disklock, firmware, fs, input, irq, klog, next_start, proof, registry, sync, user, volumes};
 
 /// How long the desktop may take to end.
 const DESKTOP_STOP_TIMEOUT_MS: u64 = 3_000;
@@ -418,6 +418,7 @@ fn stop_storage(action: Action) {
     }
 
     crash::stop();
+    disklock::log_stop();
     let power_off = action == Action::PowerOff;
     let mut disks = 0;
     let stopped = disk::stop_all(power_off, BUSY_TIMEOUT_MS, |number, name, failures, result| {

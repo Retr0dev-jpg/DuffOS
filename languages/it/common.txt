@@ -374,6 +374,8 @@
 "the volume needs a check" = "il volume va controllato"
 "made by a newer version of DuffOS" = "creato da una versione più recente di DuffOS"
 "made by a newer version of DuffOS, it can only be read" = "creato da una versione più recente di DuffOS, si può solo leggere"
+"both copies of the key area of the disk" = "tutte e due le copie dell'area delle chiavi del disco"
+"encrypted by a newer version of DuffOS" = "cifrato da una versione più recente di DuffOS"
 "no DuffFS volume" = "non è un volume DuffFS"
 "too small for a DuffFS volume" = "troppo piccolo per un volume DuffFS"
 "the volume is larger than its partition" = "il volume è più grande della partizione"

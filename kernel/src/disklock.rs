@@ -1,0 +1,288 @@
+//! Encrypted volumes: what is in front of one, and what opens it.
+//!
+//! Such a volume begins with a key area ([`duffos_secrets::keyarea`]), of which there are two
+//! copies. It has the key of the volume, wrapped once for each password that opens it and once
+//! for the recovery key. Behind it lies the volume itself, FAT32 or DuffFS, encrypted from its
+//! first byte to its last ([`duffos_crypt`]): whoever has the disk and no password sees how
+//! large it is, what it is called, and that DuffOS has made it.
+//!
+//! [`Locked`] is a volume that nobody has opened. What comes of opening it is a [`Device`] like
+//! any other, which both file systems work on. The key is in the memory as long as that device
+//! is there, and is wiped with it.
+//!
+//! # What this does not do
+//!
+//! The key is in the memory of a computer that runs, also while the screen is locked. And what
+//! is on the disk is hidden, not vouched for: whoever can write to it can put rubbish, or what
+//! was there before, in the place of something.
+
+use alloc::string::String;
+use alloc::sync::{Arc, Weak};
+
+use duffos_crypt::{Encrypted, UNIT, Xts};
+use duffos_fs::block::{BlockDevice, BlockError, Partition, SECTOR_SIZE};
+use duffos_fs::{FsError, words};
+use duffos_guard::delay::Delay;
+use duffos_guard::panel::{Secret as Typed, Verdict};
+use duffos_lang::{shown, tf, tr};
+use duffos_secrets::keyarea::{AREA_BYTES, COPIES, KeyArea, KeyAreaError, Kind, VolumeKey};
+use duffos_secrets::recovery::{self, BadKey};
+
+use crate::drivers::disk::DiskRef;
+use crate::fs::open::Device;
+use crate::klog::{log_ok, log_warn};
+use crate::password::{self, Trouble};
+use crate::sync::Mutex;
+use crate::time;
+
+/// An encrypted volume that is not open.
+pub struct Locked {
+    disk: DiskRef,
+    /// The number of the partition, for the log.
+    partition: u32,
+    /// Where it is on the disk, in sectors.
+    first: u64,
+    sectors: u64,
+    area: KeyArea,
+}
+
+/// One that was opened.
+pub struct Opened {
+    pub device: Device,
+    /// The slot of the key area that has opened it.
+    pub slot: usize,
+}
+
+/// Why it is still closed.
+pub enum NotOpened {
+    /// It was not the password, or not the recovery key.
+    Wrong,
+    /// This is no recovery key, of no volume.
+    BadKey(BadKey),
+    /// Nobody can say.
+    Trouble(Trouble),
+    /// The volume is not where the key area says.
+    Volume(FsError),
+}
+
+/// The wrong passwords that were typed since the start, for one volume or for several. Whoever
+/// has the disk in his hands can try them on another computer, where nobody makes him wait;
+/// this is for the one who stands before the computer.
+pub struct Tries(Mutex<Delay>);
+
+impl Tries {
+    pub const fn new() -> Self {
+        Self(Mutex::new("disk-tries", Delay::NONE))
+    }
+
+    /// Tries to open the volume that is called `name` with what was typed. If that does not
+    /// work, the answer is what the panel says about it.
+    pub fn look_at(&self, locked: &mut Locked, name: &str, typed: &Typed, kind: Kind) -> Result<Opened, Verdict> {
+        let refused = match locked.open(typed, kind) {
+            Ok(opened) => {
+                self.0.lock().right();
+                return Ok(opened);
+            }
+            Err(refused) => refused,
+        };
+        Err(match refused {
+            NotOpened::Wrong => {
+                let (count, until_ms) = {
+                    let mut tries = self.0.lock();
+                    tries.wrong(time::uptime_ms());
+                    (tries.count(), tries.until_ms())
+                };
+                let what = if kind == Kind::Password { "password" } else { "recovery key" };
+                log_warn!("Unlocking {name} — wrong {what} ({count} in a row)");
+                Verdict::Wrong { until_ms }
+            }
+            // That is no guess: everybody can see that this is no key.
+            NotOpened::BadKey(why) => Verdict::Say(match why {
+                BadKey::Sign(sign) => tf!("There is no {sign} in a recovery key.", sign = sign),
+                BadKey::Length(signs) => tf!("These are {count} letters and digits. A key has 40.", count = signs),
+                BadKey::Mistyped => tr("One of the letters and digits is not right.").into(),
+            }),
+            NotOpened::Trouble(trouble) => {
+                log_warn!("Unlocking {name} — {}", trouble.words());
+                Verdict::Say(tr(trouble.words()).into())
+            }
+            NotOpened::Volume(error) => {
+                log_warn!("Unlocking {name} — {error}");
+                Verdict::Say(tf!("{name} cannot be opened: {error}.", name = name, error = shown(&error)))
+            }
+        })
+    }
+}
+
+/// The cipher with the key of the volume of the system, if that is encrypted. Whoever looks
+/// here does not keep it.
+static ROOT: Mutex<Option<Weak<Xts>>> = Mutex::new("disk-key", None);
+
+/// Whether the volume of the system is encrypted.
+pub fn is_root_encrypted() -> bool {
+    ROOT.lock().is_some()
+}
+
+/// The line of the log about the end. The volume of the system is closed by now, and with it
+/// the last one should have gone who had its key.
+pub fn log_stop() {
+    match ROOT.lock().take() {
+        None => {}
+        Some(key) if key.strong_count() == 0 => log_ok!("Forgot the key of the disk"),
+        Some(_) => log_warn!("The key of the disk stays in the memory: the volume is still in use"),
+    }
+}
+
+/// What an error of the key area is for whoever wants to open the volume.
+fn as_volume(error: KeyAreaError) -> FsError {
+    match error {
+        KeyAreaError::Unknown => FsError::Unsupported(words::KEY_AREA_UNKNOWN),
+        _ => FsError::Corrupt(words::KEY_AREA_DAMAGED),
+    }
+}
+
+impl Locked {
+    /// Reads the key area of the volume on these sectors of a disk. One copy that the disk cannot
+    /// read is as good as a damaged one: there is the other.
+    pub fn read(disk: DiskRef, partition: u32, first: u64, sectors: u64) -> Result<Self, FsError> {
+        let mut place = Partition::new(disk.clone(), first, sectors)?;
+        let mut copies = [[0; AREA_BYTES]; COPIES.len()];
+        let mut failed = None;
+        for (copy, at) in copies.iter_mut().zip(COPIES) {
+            if let Err(error) = place.read(at / SECTOR_SIZE as u64, copy) {
+                copy.fill(0);
+                failed = Some(error);
+            }
+        }
+        let [copy_1, copy_2] = &copies;
+        let area = KeyArea::read(copy_1, copy_2).map_err(|error| failed.map_or(as_volume(error), FsError::Disk))?;
+        Ok(Self { disk, partition, first, sectors, area })
+    }
+
+    /// What the volume is called in front of the encryption.
+    pub fn label(&self) -> &str {
+        self.area.label()
+    }
+
+    /// Opens the volume with what somebody has typed: a password, or the recovery key.
+    ///
+    /// Each password that opens it is tried, which takes as long as that of as many users.
+    pub fn open(&mut self, typed: &Typed, kind: Kind) -> Result<Opened, NotOpened> {
+        let (slot, key) = self.find_key(typed, kind)?;
+        let place = Partition::new(self.disk.clone(), self.first, self.sectors);
+        let device = place.and_then(|place| Encrypted::open(place, &key, self.area.data()));
+        let device = device.map_err(|error| NotOpened::Volume(error.into()))?;
+        log_ok!(
+            "Opened encrypted partition {} of disk {} (AES-256-XTS, pieces of {UNIT} bytes)",
+            self.partition,
+            self.disk.number()
+        );
+        if self.area.has_to_be_written() {
+            self.put_in_order();
+        }
+        Ok(Opened { device: Device::Encrypted(device), slot })
+    }
+
+    /// Looks which slot this opens, and what key is in it.
+    fn find_key(&self, typed: &Typed, kind: Kind) -> Result<(usize, VolumeKey), NotOpened> {
+        let bytes = self.area.memory_needed(kind);
+        if bytes == 0 {
+            // There is none of this kind.
+            return Err(NotOpened::Wrong);
+        }
+        let area = self.area.clone();
+        let tried = match kind {
+            Kind::Password => {
+                let typed = typed.clone();
+                password::with_memory(bytes, move |memory| area.open(typed.text().as_bytes(), kind, memory))
+            }
+            Kind::RecoveryKey => {
+                let key = recovery::from_text(typed.text()).map_err(NotOpened::BadKey)?;
+                password::with_memory(bytes, move |memory| area.open(&key[..], kind, memory))
+            }
+        };
+        tried.map_err(NotOpened::Trouble)?.map_err(|_| NotOpened::Wrong)
+    }
+
+    /// Writes both copies of the key area again. One of them is damaged, or a change was cut off
+    /// between the two, after which a password that was taken away would still open the volume.
+    fn put_in_order(&mut self) {
+        let number = self.disk.number();
+        match self.write_area() {
+            Ok(()) => log_ok!(
+                "Repaired key area of \"{}\" on disk {number} (its two copies were not the same)",
+                self.area.label()
+            ),
+            Err(error) => log_warn!(
+                "Key area of \"{}\" (disk {number}) — its two copies are not the same, and stay so: {error}",
+                self.area.label()
+            ),
+        }
+    }
+
+    /// Writes the key area to the disk, one copy after the other.
+    fn write_area(&mut self) -> Result<(), BlockError> {
+        let mut place = Partition::new(self.disk.clone(), self.first, self.sectors)?;
+        self.area.write(|at, copy| {
+            place.write(at / SECTOR_SIZE as u64, copy)?;
+            place.flush()
+        })
+    }
+}
+
+/// Opens the volume of the system. If it stays closed, the answer is why.
+pub fn unlock_root(locked: Locked) -> Result<Device, String> {
+    #[cfg(feature = "test-unlock")]
+    let locked = match test_unlock::open(locked) {
+        Ok(device) => {
+            note_root(&device);
+            return Ok(device);
+        }
+        Err(locked) => locked,
+    };
+    drop(locked);
+    Err("it is encrypted and was not unlocked".into())
+}
+
+fn note_root(device: &Device) {
+    *ROOT.lock() = device.encryption().map(|encryption| Arc::downgrade(&encryption.cipher));
+}
+
+/// Test builds only: the password of the volume of the system is in the file with the options
+/// on the EFI partition, as `unlock=Password`, or its recovery key as `unlock-key=`. So a
+/// scenario that is about what comes after that need not type it.
+#[cfg(feature = "test-unlock")]
+pub mod test_unlock {
+    use super::*;
+    use crate::boot::origin::OPTIONS_NAME;
+    use crate::sync::InitCell;
+
+    const WORDS: [(&str, Kind); 2] = [("unlock=", Kind::Password), ("unlock-key=", Kind::RecoveryKey)];
+
+    static NOTED: InitCell<(Typed, Kind)> = InitCell::new();
+
+    /// Looks for the password in what the file says. Nobody else hears of it: the log shows
+    /// only words that it knows.
+    pub fn look_into(file: &[u8]) {
+        let text = str::from_utf8(file).unwrap_or_default();
+        for (word, kind) in WORDS {
+            if let Some(found) = text.split_whitespace().find_map(|found| found.strip_prefix(word)) {
+                let _ = NOTED.set((Typed::from_text(found), kind));
+            }
+        }
+    }
+
+    /// Opens the volume with it. The volume comes back if there is none, or if it is wrong.
+    pub(super) fn open(mut locked: Locked) -> Result<Device, Locked> {
+        let Some((typed, kind)) = NOTED.get() else {
+            return Err(locked);
+        };
+        match locked.open(typed, *kind) {
+            Ok(opened) => Ok(opened.device),
+            Err(_) => {
+                log_warn!("Unlocking the disk — what {OPTIONS_NAME} says does not open it");
+                Err(locked)
+            }
+        }
+    }
+}

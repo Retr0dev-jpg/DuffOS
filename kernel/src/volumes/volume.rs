@@ -9,15 +9,16 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use duffos_desk::notices::Kind;
 use duffos_fs::block::{BlockError, Partition, SECTOR_SIZE};
 use duffos_fs::parts::Part;
-use duffos_fs::probe::Content;
+use duffos_fs::probe::{self, Content};
 use duffos_fs::upkeep::Upkeep;
 use duffos_fs::{FsError, VolumeKind};
 use duffos_lang::{shown, tf, tr};
 
 use super::check::Report;
+use super::unlock::Unlocked;
 use super::{FOLDER, NEXT_ID, OPEN, PULLED_OUT, SETTLES, SYNCS, TABLE, wake_task};
-use crate::drivers::disk::DiskRef;
-use crate::fs::open::{self as opening, Called};
+use crate::drivers::disk::{DiskRef, InUse};
+use crate::fs::open::{self as opening, Called, Device};
 use crate::fs::{self, BUSY_MS, Done, Mounted};
 use crate::gui::desktop::{self, Notification};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
@@ -32,6 +33,8 @@ struct Facts {
     cluster_bytes: u32,
     is_read_only: bool,
     is_damaged: bool,
+    /// What it turned out to hold. `None` if it was never open.
+    content: Option<Content>,
 }
 
 /// A volume that is there.
@@ -59,7 +62,9 @@ pub struct Info {
     pub id: u32,
     pub disk: usize,
     pub partition: u32,
+    /// What is on it. Of an encrypted one that is what the encryption hides, if it is open.
     pub content: Content,
+    pub is_encrypted: bool,
     pub name: String,
     /// Where its files are, if it is open.
     pub path: Option<String>,
@@ -114,7 +119,12 @@ impl Volume {
 
     /// Whether it is one that DuffOS opens: for files, and in a format that it reads.
     pub(super) fn is_for_files(&self) -> bool {
-        !self.part.is_system && matches!(self.part.content, Content::Fat32 | Content::Duff)
+        !self.part.is_system && matches!(self.part.content, Content::Fat32 | Content::Duff | Content::Encrypted)
+    }
+
+    /// Whether somebody has to say a password before anybody can read it.
+    pub(super) fn is_encrypted(&self) -> bool {
+        self.part.content == Content::Encrypted
     }
 
     /// Whether it is being checked.
@@ -127,14 +137,27 @@ impl Volume {
         format!("/{FOLDER}/{}", self.name)
     }
 
-    /// Opens what is on the disk.
-    pub(super) fn mount(&self) -> Result<Mounted, FsError> {
+    /// Takes the place on its disk for as long as the answer is kept.
+    pub(super) fn claim(&self) -> Result<InUse, FsError> {
+        self.disk.set_in_use(self.part.first, self.part.sectors).ok_or(FsError::InUse)
+    }
+
+    /// Opens what is on the disk. Of an encrypted volume that is `unlocked`.
+    pub(super) fn mount(&self, unlocked: Option<Unlocked>) -> Result<Mounted, FsError> {
         let (number, part) = (self.disk.number(), &self.part);
-        let in_use = self.disk.set_in_use(part.first, part.sectors).ok_or(FsError::InUse)?;
-        let device = Partition::new(self.disk.clone(), part.first, part.sectors)?;
+        let (mut device, in_use) = match unlocked {
+            Some(Unlocked { device, in_use }) => (device, in_use),
+            None if self.is_encrypted() => return Err(FsError::Locked),
+            None => {
+                let in_use = self.claim()?;
+                (Device::Plain(Partition::new(self.disk.clone(), part.first, part.sectors)?), in_use)
+            }
+        };
+        let content = if self.is_encrypted() { probe::look(&mut device)? } else { part.content };
+        self.facts.lock().content = Some(content);
         let path = self.path();
         let called = Called { first: &path, inside: &path };
-        let (mut volume, name, units) = if part.content == Content::Duff {
+        let (mut volume, name, units) = if content == Content::Duff {
             let volume = opening::open_duff(device, called)?;
             // What could not be read is no damage if the disk was pulled out meanwhile.
             if self.disk.is_gone() {
@@ -280,6 +303,17 @@ impl Volume {
         desktop::notify_with_folder(kind, Notification { title: &title, text }, self.path());
     }
 
+    /// Tells the user that a disk was plugged in and this volume on it wants its password. He
+    /// is not asked for it at once: he may be typing something, and not every disk that is
+    /// plugged in is meant to be opened.
+    pub(super) fn tell_that_it_is_locked(&self) {
+        log_info!("{} is encrypted; it stays closed until somebody opens it with its password", self.path());
+        desktop::notify(Notification {
+            title: &tf!("{name} is encrypted", name = self.name),
+            text: tr("Open it in the File Explorer and type its password."),
+        });
+    }
+
     /// Tells the user that a disk was plugged in and this volume on it could not be opened.
     pub(super) fn tell_that_it_stays_closed(&self, error: &FsError) {
         desktop::notice(&tf!("{name} cannot be opened: {error}.", name = self.name, error = shown(error)));
@@ -364,7 +398,8 @@ impl Volume {
             id: self.id,
             disk: self.disk.number(),
             partition: self.part.partition,
-            content: self.part.content,
+            content: facts.content.unwrap_or(self.part.content),
+            is_encrypted: self.is_encrypted(),
             name: self.name.clone(),
             path: self.is_open().then(|| self.path()),
             is_removable: self.disk.can_be_taken_out(),

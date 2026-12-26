@@ -29,6 +29,10 @@
 //! A disk may come from anywhere. What its tables and volumes say is checked where it is
 //! read ([`duffos_fs::parts`], and both file systems).
 //!
+//! An encrypted volume is opened by whoever knows its password, or has its recovery key. The
+//! system asks for it, in its own panel, and the program that wants the volume opened never
+//! sees it ([`unlock`]). The key is in the memory until the volume is closed.
+//!
 //! What the computer starts from, and what other systems keep for themselves, is listed and
 //! never opened. Nor is what somebody else has: the sectors of a volume that is open belong
 //! to it, as those of a program do that it has claimed ([`crate::user`]), and nobody gets
@@ -52,6 +56,7 @@
 //! what is left in its journal.
 
 pub mod check;
+mod unlock;
 mod volume;
 
 use alloc::boxed::Box;
@@ -70,12 +75,15 @@ use duffos_lang::{shown, tf, tr};
 
 pub use check::{check, report};
 pub use duffos_fs::path::VOLUMES as FOLDER;
+pub use unlock::unlock;
 pub use volume::{Info, Volume};
+
+use unlock::Unlocked;
 
 use crate::boot::origin;
 use crate::drivers::disk::{self, DiskRef, StopError};
 use crate::fs;
-use crate::gui::desktop::{self, Notification};
+use crate::gui::desktop::{self, Notification, guard};
 use crate::klog::{log_fail, log_info, log_ok, log_warn};
 use crate::sync::Mutex;
 use crate::task::{self, TaskId};
@@ -340,7 +348,7 @@ pub fn disk_came(disk: &DiskRef) {
     let volumes = on(disk);
     let mut is_told = false;
     for volume in volumes.iter().filter(|volume| volume.is_for_files()) {
-        let opened = open_volume(volume);
+        let opened = open_volume(volume, None);
         // Nobody wants to hear of a disk that was pulled out meanwhile, or that the
         // shutdown was quicker.
         if disk.is_gone() || TABLE.lock().is_over {
@@ -348,6 +356,7 @@ pub fn disk_came(disk: &DiskRef) {
         }
         match opened {
             Ok(()) => volume.tell_that_it_came(),
+            Err(FsError::Locked) => volume.tell_that_it_is_locked(),
             Err(error) => volume.tell_that_it_stays_closed(&error),
         }
         is_told = true;
@@ -422,6 +431,8 @@ pub fn disk_went(disk: &DiskRef) {
         (volumes, is_any_open)
     };
     fs::note_change();
+    // Nobody has to say the password of something that is gone.
+    guard::ask_whether_it_is_over();
     // Without the task there was no room for one more of them. Whoever uses a volume last
     // closes it then, without a word.
     if is_any_open && TASK.lock().is_some() {
@@ -433,11 +444,14 @@ pub fn disk_went(disk: &DiskRef) {
 ///
 /// If it was not unmounted, it is put in order first, which can take a while. Damage is not
 /// repaired without being asked for ([`check`]): the volume can be read then and not changed.
+///
+/// One that is encrypted stays closed ([`FsError::Locked`]): that takes somebody who knows
+/// its password ([`unlock`]).
 pub fn open(id: u32) -> Result<(), FsError> {
-    open_volume(&by_id(id)?)
+    open_volume(&by_id(id)?, None)
 }
 
-fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
+fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), FsError> {
     if volume.part.is_system {
         return Err(FsError::NotAllowed(words::NOT_FOR_FILES));
     }
@@ -454,6 +468,9 @@ fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
         if mounted.is_some() {
             return Ok(());
         }
+        if volume.is_encrypted() && unlocked.is_none() {
+            return Err(FsError::Locked);
+        }
         {
             let table = TABLE.lock();
             if table.is_over || !table.has(volume) {
@@ -461,7 +478,7 @@ fn open_volume(volume: &Arc<Volume>) -> Result<(), FsError> {
             }
             volume.is_held.store(true, Ordering::Release);
         }
-        match volume.mount() {
+        match volume.mount(unlocked) {
             Ok(opened) => *mounted = Some(opened),
             Err(error) => {
                 volume.leave();

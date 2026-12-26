@@ -109,6 +109,12 @@ pub fn withdraw_questions() {
     }
 }
 
+/// Whoever waits for an answer looks whether he still wants one: what he has asked about may
+/// be gone.
+pub fn ask_whether_it_is_over() {
+    ASKERS.wake_all();
+}
+
 /// The line of the log about the start.
 pub fn log_start() {
     log_ok!("Started guard (asks for passwords and permissions; up to {AT_ONCE} questions wait)");
