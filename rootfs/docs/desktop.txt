@@ -499,7 +499,8 @@ An encrypted disk
                           the first user takes the same for both, he types
                           it once: whoever has opened the disk with it is
                           signed in. When that user changes his own, that
-                          of the disk goes with it
+                          of the disk goes with it. When he is removed, it
+                          still opens the disk: give the disk another one
   Settings, "Encryption"  another password, or another recovery key; then
                           the one before opens the disk no more. Only an
                           administrator can do it, with the password of
@@ -510,11 +511,11 @@ An encrypted disk
 
   What somebody finds out who has the computer or its disk in his hands
   while it is switched off: that there is an encrypted DuffOS on it, how
-  large it is, the name of the volume and that of the user whose password
-  opens it. And everything that is on the small partition the computer
-  starts from (EFI partition): the kernel, your language, your keyboard
-  layout, the size of the screen. Not your files, not their names, not
-  how many there are, not the programs you have installed.
+  large it is, and how many passwords and recovery keys open it. And
+  everything that is on the small partition the computer starts from (EFI
+  partition): the kernel, your language, your keyboard layout, the size
+  of the screen. Not your files, not their names, not how many there are,
+  not the names of the users, not the programs you have installed.
 
   What the encryption does not do:
 
