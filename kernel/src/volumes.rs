@@ -31,7 +31,9 @@
 //!
 //! An encrypted volume is opened by whoever knows its password, or has its recovery key. The
 //! system asks for it, in its own panel, and the program that wants the volume opened never
-//! sees it ([`unlock`]). The key is in the memory until the volume is closed.
+//! sees it ([`unlock`]). The key is in the memory until the volume is closed, and that is at the
+//! latest when the user signs out who has typed it ([`lock_all`]): the next one is to type it
+//! himself. A locked screen closes nothing: whoever unlocks it is the same one.
 //!
 //! What the computer starts from, and what other systems keep for themselves, is listed and
 //! never opened. Nor is what somebody else has: the sectors of a volume that is open belong
@@ -144,10 +146,10 @@ type Errand = Box<dyn FnOnce() + Send>;
 
 /// What a program hears that was at work on a volume whose disk was pulled out.
 pub const PULLED_OUT: FsError = FsError::Disk(BlockError::Removed);
-
-impl Table {
 /// What comes of a volume that the disk cannot read the beginning of, nor a copy of that.
 const UNREADABLE: FsError = FsError::Disk(BlockError::DeviceError);
+
+impl Table {
     /// Whether the volume is still one of those that there are.
     fn has(&self, volume: &Arc<Volume>) -> bool {
         self.volumes.iter().any(|known| Arc::ptr_eq(known, volume))
@@ -389,12 +391,12 @@ fn what_it_is(disk: &DiskRef) -> String {
 /// Tells the user why nothing comes of a disk that was plugged in.
 fn tell_that_nothing_can_be_opened(disk: &DiskRef, volumes: &[Arc<Volume>]) {
     let number = disk.number();
-    let foreign = volumes.iter().find(|volume| !volume.part.is_system && volume.part.content.is_foreign());
-    let (name, text) = match foreign {
     if let Some(volume) = volumes.iter().find(|volume| volume.part.is_unreadable) {
         log_warn!("Disk {number} — nothing on it can be opened: it cannot read what would say what is on partition {}", volume.part.partition);
         return volume.tell_that_it_stays_closed(&UNREADABLE);
     }
+    let foreign = volumes.iter().find(|volume| !volume.part.is_system && volume.part.content.is_foreign());
+    let (name, text) = match foreign {
         Some(volume) => {
             let format = volume.part.content;
             log_info!("Disk {number}: nothing on it can be opened ({format})");
@@ -461,11 +463,11 @@ fn open_volume(volume: &Arc<Volume>, unlocked: Option<Unlocked>) -> Result<(), F
     if volume.part.is_system {
         return Err(FsError::NotAllowed(words::NOT_FOR_FILES));
     }
-    if !volume.is_for_files() {
-        return Err(FsError::Unsupported(words::FORMAT_NOT_READ));
     if volume.part.is_unreadable {
         return Err(UNREADABLE);
     }
+    if !volume.is_for_files() {
+        return Err(FsError::Unsupported(words::FORMAT_NOT_READ));
     }
     {
         // Whoever asks for the same volume meanwhile waits here, and finds it open. One that
@@ -559,6 +561,39 @@ fn closed(id: u32) -> Result<Arc<Volume>, FsError> {
     *volume.report.lock() = None;
     fs::note_change();
     Ok(volume)
+}
+
+/// Closes every encrypted volume but that of the system, and forgets their keys. For the moment
+/// at which a user has signed out: his programs have ended, and the next one is not to find open
+/// what somebody else has said the password of. Their disks stay where they are, and whoever knows
+/// the password opens them again.
+///
+/// Every volume is closed by a task of its own, and all together are waited for as long as one
+/// disk may take for an answer. The answer has the names of those that are open all the same.
+pub fn lock_all() -> Vec<String> {
+    let encrypted: Vec<_> =
+        TABLE.lock().volumes.iter().filter(|volume| volume.is_encrypted() && volume.is_held()).cloned().collect();
+    let end = time::uptime_ms() + CLOSE_TIMEOUT_MS;
+    let mut closing = Vec::new();
+    for volume in encrypted {
+        let own = volume.clone();
+        let task = task::spawn("closing", move || own.close_behind_its_user());
+        if task.is_err() {
+            volume.close_behind_its_user();
+        }
+        closing.push((volume, task.ok()));
+    }
+    let mut open = Vec::new();
+    for (volume, task) in closing {
+        if task.is_some_and(|task| !task::join(task, end.saturating_sub(time::uptime_ms()))) {
+            log_warn!("Closing {} — its disk does not answer; it is closed when it does", volume.path());
+        }
+        // Nobody gets to one that is being checked, and it is closed before anybody could.
+        if !volume.is_busy() && volume.is_held() {
+            open.push(volume.name.clone());
+        }
+    }
+    open
 }
 
 /// Stops a disk that nobody uses, so that it can be taken out. The result is whether that was

@@ -50,7 +50,8 @@ pub fn unlock(id: u32, stop: &dyn Fn() -> bool) -> Result<bool, FsError> {
     if volume.disk.is_gone() {
         return Err(PULLED_OUT);
     }
-    let Some(device) = opened else {
+    // Whoever has typed the password may have gone while it was looked at.
+    let Some(device) = opened.filter(|_| !stop()) else {
         return Ok(false);
     };
     open_volume(&volume, Some(Unlocked { device, in_use }))?;

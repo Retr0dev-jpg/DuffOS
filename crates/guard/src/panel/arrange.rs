@@ -415,7 +415,7 @@ impl Panel {
                     self.recovery_key(&mut rows);
                     rows.buttons(&[Button::Unlock, Button::Password, Button::Cancel]);
                 } else {
-                    let text = tr("Its password opens it, until it is ejected or the computer is switched off.");
+                    let text = tr("Its password opens it, until it is ejected or you sign out.");
                     rows.heading(Icon::Lock, &heading, &[(text, Tone::Muted)]);
                     self.password(&mut rows);
                     rows.gap();

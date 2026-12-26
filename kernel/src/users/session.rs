@@ -6,24 +6,27 @@
 //! Before anybody is in, and while the computer is locked, there is the panel of the guard
 //! and nothing else ([`crate::gui::desktop::guard`]). A task of its own looks at what is typed
 //! there ([`judge`]). Signing out ends programs and cleans up after them, so the kernel's own
-//! task does it ([`serve`]), as it does for a shutdown.
+//! task does it ([`serve`]), as it does for a shutdown. It also closes the encrypted volumes that
+//! somebody has typed a password for ([`volumes::lock_all`]); the lock closes nothing.
 
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use duffos_desk::notices::Kind as Notice;
 use duffos_fs::path;
 use duffos_guard::panel::{Answer, PanelUser, Question, Verdict};
 use duffos_guard::users::{Kind, User};
 use duffos_guard::view::{KEPT_REGISTRY, View, home_of, kept_of};
+use duffos_lang::{tf, tr};
 use duffos_registry::Value;
 use duffos_registry::system::security::LAST_USER;
 
 use super::{CHANGE, Checked, STATE, Session, all, check, count, finish, is_password_of, leave, session, set_session, set_users, signed_in};
 use crate::apps::{self, Purpose};
-use crate::gui::desktop::{self, guard};
+use crate::gui::desktop::{self, Notification, guard};
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::start::storage::prepare_folders;
 use crate::task::{self, TaskId};
-use crate::{clipboard, disklock, first_start, installer, lang, power, registry, settings, time, user};
+use crate::{clipboard, disklock, first_start, installer, lang, power, registry, settings, time, user, volumes};
 
 /// The user is to be signed out. Taken back when that is done, or when he goes on working.
 static SIGN_OUT: AtomicBool = AtomicBool::new(false);
@@ -213,6 +216,7 @@ fn sign_out(number: u16, user: &User) {
         // They run no code of their own any more, whatever holds them up in the kernel.
         log_warn!("Signing out — {} still busy", count(left, "program is", "programs are"));
     }
+    let still_open = volumes::lock_all();
     clipboard::take();
     // Whoever was asked what to do with his work may have changed the layout of the keyboard to
     // type the name of a file, and made it softer. That is his, and not to be a setting of the
@@ -224,5 +228,12 @@ fn sign_out(number: u16, user: &User) {
     registry::unload_user();
     set_session(Session::SignedOut, View::of_nobody());
     lang::refresh();
+    // For the one who comes next, who may not be the one who has typed the password.
+    for name in still_open {
+        desktop::notify_as(Notice::Problem, Notification {
+            title: &tf!("{name} is encrypted and still open", name = name),
+            text: tr("Whoever uses this computer can read it. Shut the computer down to close it."),
+        });
+    }
     log_ok!("Signed out {} ({} ended)", user.name, count(ended, "program", "programs"));
 }

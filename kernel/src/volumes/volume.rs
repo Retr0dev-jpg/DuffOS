@@ -51,6 +51,9 @@ pub struct Volume {
     /// Whether it is being checked, and how far that is, in thousandths.
     pub(super) is_busy: AtomicBool,
     pub(super) progress: AtomicU32,
+    /// Whether it is to be closed as soon as it was checked: whoever has said its password has
+    /// gone meanwhile.
+    is_to_be_closed: AtomicBool,
     facts: SpinLock<Facts>,
     pub(super) report: Mutex<Option<Report>>,
     /// The volume itself, while it is open. The lock is held for as long as somebody uses it.
@@ -93,6 +96,7 @@ impl Volume {
             is_held: AtomicBool::new(false),
             is_busy: AtomicBool::new(false),
             progress: AtomicU32::new(0),
+            is_to_be_closed: AtomicBool::new(false),
             facts: SpinLock::new("volume-facts", Facts::default()),
             report: Mutex::new("volume-report", None),
             mounted: Mutex::new("volume", None),
@@ -338,6 +342,38 @@ impl Volume {
     pub(super) fn close_at_the_end(&self) {
         // What went wrong is in the log.
         let _ = self.close(&mut self.mounted.lock(), true);
+    }
+
+    /// Closes it because the one has gone who has said its password. If it is being checked, the
+    /// check closes it at its end ([`Self::is_checked`]).
+    pub(super) fn close_behind_its_user(&self) {
+        self.is_to_be_closed.store(true, Ordering::SeqCst);
+        if self.is_busy.load(Ordering::SeqCst) {
+            log_info!("{} is still being checked; it is closed after that", self.path());
+            return;
+        }
+        self.close_if_wanted();
+    }
+
+    /// A check has come to its end.
+    pub(super) fn is_checked(&self) {
+        // Before anybody else gets to it,
+        self.close_if_wanted();
+        self.is_busy.store(false, Ordering::SeqCst);
+        // and once more for whoever has seen that it was being checked up to now.
+        self.close_if_wanted();
+    }
+
+    fn close_if_wanted(&self) {
+        if !self.is_to_be_closed.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        // What goes wrong is in the log.
+        if self.close(&mut self.mounted.lock(), false).is_ok() {
+            // The next one is not to read what was found for somebody else.
+            *self.report.lock() = None;
+            fs::note_change();
+        }
     }
 
     /// Waits until nobody else uses the volume, but not for a check: that takes minutes, and
