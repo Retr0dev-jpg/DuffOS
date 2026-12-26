@@ -1,8 +1,10 @@
 //! Calls 224 to 239: the users of the computer, who of them is signed in, and what a program
 //! may do for one of them. For programs of the system only. What they do is in
 //! [`crate::users`] and [`crate::rights`]; what is asked meanwhile the guard asks, so no
-//! program ever sees a password. The last two are for any program: the user chooses a file for it
+//! program ever sees a password. Two are for any program: the user chooses a file for it
 //! ([`picking`]).
+
+mod disklock;
 
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -34,6 +36,9 @@ pub(super) fn call(process: &Arc<Process>, number: u64, a: [u64; 6]) -> Outcome 
         call::ELEVATE => for_the_system(process, &a[4..]).and_then(|()| elevate(process, a)),
         call::PICK_FILE => unused(&a[2..]).and_then(|()| picking::begin(process, a[0], a[1])),
         call::PICK_DONE => unused(&a[2..]).and_then(|()| picking::chosen(process, a[0], a[1])),
+        call::DISK_LOCK_CREATE..=call::DISK_LOCK_INFO => {
+            for_the_system(process, &a[2..]).and_then(|()| disklock::call(process, number, a))
+        }
         _ => Err(Error::BadCall),
     };
     result.into()

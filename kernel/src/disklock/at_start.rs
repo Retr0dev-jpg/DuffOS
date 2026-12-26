@@ -16,7 +16,7 @@ use duffos_boot::settings::StartSettings;
 use duffos_guard::panel::{Answer, Question, Secret as Typed, Verdict};
 use duffos_secrets::keyarea::{Kind, Slot};
 
-use super::{Locked, Opened, Tries, note_root};
+use super::{LOCK, Locked, Opened, Tries, note_root};
 use crate::drivers::framebuffer;
 use crate::fs::open::Device;
 use crate::gui::desktop::guard;
@@ -27,9 +27,10 @@ use crate::sync::Mutex;
 use crate::{acpi, lang, settings};
 
 /// What the volume is called where its password is asked for.
-const THE_DISK: &str = "the disk";
+pub(super) const THE_DISK: &str = "the disk";
 
-static TRIES: Tries = Tries::new();
+/// What was typed for the volume of the system, here and later.
+pub(super) static TRIES: Tries = Tries::new();
 /// The user whose slot has opened the disk, and what was typed, until somebody has looked whether
 /// that is his password as well.
 static UNLOCKED_BY: Mutex<Option<(u16, Typed)>> = Mutex::new("disk-user", None);
@@ -60,6 +61,7 @@ pub fn unlock_root(mut locked: Locked, settings: &StartSettings) -> Result<Devic
         _ => log_ok!("Unlocked the disk (AES-256-XTS; password)"),
     }
     note_root(&opened.device);
+    *LOCK.lock() = Some(locked);
     Ok(opened.device)
 }
 

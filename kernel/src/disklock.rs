@@ -80,10 +80,20 @@ impl Tries {
     /// Tries to open the volume that is called `name` with what was typed. If that does not
     /// work, the answer is what the panel says about it.
     pub fn look_at(&self, locked: &mut Locked, name: &str, typed: &Typed, kind: Kind) -> Result<Opened, Verdict> {
-        let refused = match locked.open(typed, kind) {
-            Ok(opened) => {
+        self.judge(|| locked.open(typed, kind), name, kind)
+    }
+
+    /// Looks at something that was typed, and counts what comes of it. While whoever has typed
+    /// wrong ones has to wait, nobody looks.
+    fn judge<T>(&self, look: impl FnOnce() -> Result<T, NotOpened>, name: &str, kind: Kind) -> Result<T, Verdict> {
+        let until_ms = self.0.lock().until_ms();
+        if time::uptime_ms() < until_ms {
+            return Err(Verdict::Wrong { until_ms });
+        }
+        let refused = match look() {
+            Ok(right) => {
                 self.0.lock().right();
-                return Ok(opened);
+                return Ok(right);
             }
             Err(refused) => refused,
         };
@@ -117,14 +127,20 @@ impl Tries {
 }
 
 mod at_start;
+mod change;
 
 pub use at_start::{take_user, unlock_root};
+pub use change::{create, follow_the_user, set_password, set_recovery_key};
 #[cfg(feature = "test-unlock")]
 pub use at_start::test_unlock;
 
 /// The cipher with the key of the volume of the system, if that is encrypted. Whoever looks
 /// here does not keep it.
 static ROOT: Mutex<Option<Weak<Xts>>> = Mutex::new("disk-key", None);
+
+/// The same volume as it lies on the disk, for whoever changes what opens it. Whoever does holds
+/// this until it is written.
+static LOCK: Mutex<Option<Locked>> = Mutex::new("disk-lock", None);
 
 /// Whether the volume of the system is encrypted.
 pub fn is_root_encrypted() -> bool {
@@ -134,11 +150,21 @@ pub fn is_root_encrypted() -> bool {
 /// The line of the log about the end. The volume of the system is closed by now, and with it
 /// the last one should have gone who had its key.
 pub fn log_stop() {
+    *LOCK.lock() = None;
     match ROOT.lock().take() {
         None => {}
         Some(key) if key.strong_count() == 0 => log_ok!("Forgot the key of the disk"),
         Some(_) => log_warn!("The key of the disk stays in the memory: the volume is still in use"),
     }
+}
+
+/// What opens the volume of the system: how many passwords, and whether there is a recovery key.
+/// `None` if it is not encrypted.
+pub fn root_opens_with() -> Option<(usize, bool)> {
+    let lock = LOCK.lock();
+    let area = &lock.as_ref()?.area;
+    let of = |kind| area.slots().filter(|(_, slot)| slot.kind == kind).count();
+    Some((of(Kind::Password), of(Kind::RecoveryKey) > 0))
 }
 
 fn note_root(device: &Device) {

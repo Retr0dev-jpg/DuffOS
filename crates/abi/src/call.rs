@@ -698,15 +698,17 @@ pub const PICK_FILE: u64 = 231;
 /// `(text path)`: only for the program that shows that panel: what the user
 /// has chosen. Fails if the other program cannot have it, and can be called again then.
 pub const PICK_DONE: u64 = 232;
-/// `(claim, first sector, address of a record)`: makes the lock of a disk
-/// that is to be encrypted, in a part of it the program has claimed, and
-/// writes the key of the disk and the one for emergencies.
+/// `(address of a record, its length)`: programs of the system only, and an administrator: makes the
+/// lock of a volume that is to be encrypted ([`super::NewDiskLock`]). The system asks for the
+/// password, and the program gets the key that it encrypts with what it writes, and the
+/// bytes that go in front of that. Nothing is written by the system.
 pub const DISK_LOCK_CREATE: u64 = 233;
-/// `(what, value)`: changes who can open the disk of this system: another key
-/// for emergencies, a user more or less.
+/// `(what, value)`: programs of the system only, and an administrator: changes what opens the
+/// disk of this system ([`super::disk_lock`]): another password, another key for
+/// emergencies. [`super::Error::NotOffered`] if it is not encrypted.
 pub const DISK_LOCK_CHANGE: u64 = 234;
-/// `(address of a record)`: whether the disk of this system is encrypted, and
-/// who can open it.
+/// `(address of a record, its length)`: programs of the system only: whether the disk of this
+/// system is encrypted, and what opens it ([`super::DiskLockInfo`]).
 pub const DISK_LOCK_INFO: u64 = 235;
 
 // Power.

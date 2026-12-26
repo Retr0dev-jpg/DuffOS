@@ -59,6 +59,8 @@
 //!   list of them (`users-change`). With that held files are moved and settings change hands, so
 //!   it comes before the registry and the volume. Who is signed in (`users`) is looked up for a
 //!   moment, with any of these held.
+//! * What opens the encrypted disk (`disk-lock`): whoever changes it counts the wrong passwords
+//!   (`disk-tries`) and writes to the disk with that held.
 //! * The tables of the firmware (`acpi`) before everything their programs reach:
 //!   the configuration of the PCI devices (`pci-config`), the clock
 //!   (`cmos-ports`), the events of the embedded controller (`acpi-events`), the
@@ -156,7 +158,7 @@ pub use watch::{check_nothing_held, start_watch, stop_watch, watched};
 /// the lock that is taken first stands first. The names are those the locks are
 /// made with.
 #[cfg(feature = "test-mirror")]
-const RULES: [&[&str]; 33] = [
+const RULES: [&[&str]; 35] = [
     &["program-long-data", "programs", "programs-outside", "program-children", "program-memory", "window-surface"],
     &["program-long-data", "shared-parts"],
     &["program-memory", "window-surface", "swap", "disk", "nvme"],
@@ -173,6 +175,8 @@ const RULES: [&[&str]; 33] = [
     &["users-check", "users-change", "registry-file", "users"],
     &["users-change", "settings-told"],
     &["users-change", "root-volume"],
+    &["disk-lock", "disk-tries"],
+    &["disk-lock", "disk"],
     &["acpi", "pci-config"],
     &["acpi", "cmos-ports"],
     &["acpi", "acpi-events"],

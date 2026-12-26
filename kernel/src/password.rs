@@ -50,7 +50,7 @@ impl Trouble {
 }
 
 /// How much work a new password makes on this computer.
-fn strength() -> Strength {
+pub fn strength() -> Strength {
     let (_, tracked) = phys::frame_counts();
     model::strength_for(tracked as u64 * PAGE_SIZE)
 }

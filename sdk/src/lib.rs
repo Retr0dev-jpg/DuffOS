@@ -54,6 +54,8 @@ pub mod clipboard;
 pub mod cpu;
 #[cfg(feature = "gui")]
 pub mod disk;
+#[cfg(feature = "disk-lock")]
+pub mod disklock;
 pub mod drag;
 pub mod env;
 #[cfg(feature = "gui")]

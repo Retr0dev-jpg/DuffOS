@@ -244,6 +244,14 @@
 "It is in use at the moment." = "In questo momento è in uso."
 "It is encrypted, and nobody has typed its password." = "È cifrato, e nessuno ha scritto la sua password."
 
+# --- The recovery key of an encrypted disk, typed back in the installation and in Settings ---
+
+"That is another recovery key than the one that was shown." = "Questa è una chiave di recupero diversa da quella mostrata."
+"The key that was shown has no {sign} in it." = "Nella chiave mostrata non c'è {sign}."
+"These are {count} letters and digits, and the key has 40." = "Queste sono {count} tra lettere e cifre, e la chiave ne ha 40."
+"One letter or digit is not the one that was shown." = "Una lettera o una cifra non è quella mostrata."
+
+
 # --- The errors of the system, as they stand behind a colon -----------------------
 
 "no such file or folder" = "nessun file o cartella con questo nome"

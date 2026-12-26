@@ -75,6 +75,7 @@ pub mod call;
 pub mod contract;
 mod desktop;
 mod devices;
+mod disklock;
 mod disks;
 mod error;
 mod files;
@@ -92,6 +93,7 @@ pub use audio::*;
 pub use battery::*;
 pub use desktop::*;
 pub use devices::*;
+pub use disklock::*;
 pub use disks::*;
 pub use error::*;
 pub use files::*;
@@ -173,6 +175,8 @@ mod tests {
         assert_eq!(size_of::<BluetoothRecord>(), 8 + 4 + 4 + 112);
         assert_eq!(size_of::<UserInfo>(), 4 * 4 + 64 + 8);
         assert_eq!(size_of::<VolumeRecord>(), 6 * 4 + 4 * 8 + 4 + 2 * 2);
+        assert_eq!(size_of::<NewDiskLock>(), 8 + 48 + 64 + 4096);
+        assert_eq!(size_of::<DiskLockInfo>(), 2 * 4);
     }
 
     #[test]

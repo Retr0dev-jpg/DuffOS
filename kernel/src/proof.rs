@@ -40,7 +40,7 @@ use crate::gui::desktop;
 use crate::klog::{log_info, log_ok, log_warn};
 use crate::sync::{InitCell, SpinLock};
 use crate::util::FixedString;
-use crate::{VERSION, boot, fs, next_start, time, versions};
+use crate::{VERSION, boot, disklock, fs, next_start, time, versions};
 
 /// How often it is looked whether the desktop has come, and later whether it has been
 /// there for long enough.
@@ -236,7 +236,7 @@ fn note(volume: &mut dyn FileSystem, place: Place) -> Result<Option<Record>, FsE
     let trial = goes_back_to();
     let mut is_changed = record.started_well(VERSION, is_safe, trial);
     let is_usual = !is_safe && record.current().is_some_and(|current| current.eq_ignore_ascii_case(VERSION));
-    if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, VERSION)) {
+    if is_usual && let Some(oldest) = fs::kind().and_then(|kind| update::oldest_reader(kind, disklock::is_root_encrypted(), VERSION)) {
         // A record that was lost does not know it any more, so it is said every time.
         is_changed |= record.root_needs(oldest);
     }
