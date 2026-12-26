@@ -26,8 +26,10 @@ sleep 1500
 key ret
 wait-serial "shell| SAFE is open: /Volumes/SAFE" 40
 wait-serial "shell? /> " 60
-# Hardly anything gets written from here on.
-monitor "block_set_io_throttle target 0 0 16 0 0 0"
+# Hardly anything gets written from here on: a block takes 16 seconds, and the disk is given 10.
+# (With much less QEMU stands still for minutes: it waits for the request that the driver has given
+# up.)
+monitor "block_set_io_throttle target 0 0 256 0 0 0"
 line "echo The raven has flown over the fence. > /Volumes/SAFE/raven.txt"
 key ctrl-esc
 wait-serial "desktop| menu at" 20
