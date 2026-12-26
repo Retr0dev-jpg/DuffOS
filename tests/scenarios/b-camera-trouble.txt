@@ -32,6 +32,7 @@ usb-lab plug
 wait-aside "desktop| camera sign: The camera is on: Camera" 30
 wait-serial "camera| shows Lab Camera, 320 x 240" 30
 wait-pixel 1055 779 d6494a 10
+sleep 1000
 shot b-camera-trouble-10-under-a-menu
 key esc
 wait-serial "desktop| menu closed" 10
