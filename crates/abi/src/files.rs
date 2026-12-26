@@ -124,20 +124,33 @@ pub mod handle {
     pub const FILE: u32 = 1;
     /// What the program writes for whoever has started it.
     pub const WRITTEN: u32 = 2;
+    /// One of the two ends of a pipe ([`crate::call::PIPE`]).
+    pub const PIPE: u32 = 3;
+    /// The same of a pipe that behaves like a terminal.
+    pub const TERMINAL: u32 = 4;
+
+    /// For [`crate::call::PIPE`]: it behaves like a terminal. Whoever reads gets one line at a
+    /// time, and can tell that somebody may be sitting at the other end.
+    pub const LIKE_A_TERMINAL: u64 = 1;
+    /// How many bytes a pipe holds.
+    pub const PIPE_BYTES: usize = 64 * 1024;
+    /// So many bytes that are written to a pipe at a time stay together, whoever else writes to
+    /// it. More than that can be cut.
+    pub const PIPE_TOGETHER: usize = 4096;
 }
 
-/// What a handle stands for, as [`crate::call::HANDLE_STATE`] writes it. Everything
-/// behind the flags is zero if that is not a file. More may follow behind these fields one
-/// day.
+/// What a handle stands for, as [`crate::call::HANDLE_STATE`] writes it. If that is not a file
+/// everything behind the flags is zero, but for the size of a pipe. More may follow behind these
+/// fields one day.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
 pub struct HandleState {
-    /// [`handle::NOTHING`], [`handle::FILE`] or [`handle::WRITTEN`].
+    /// [`handle::NOTHING`], [`handle::FILE`] and those behind them.
     pub kind: u32,
     /// How it was opened: [`handle::READ`], [`handle::WRITE`], [`handle::APPEND`] and
     /// [`handle::REMOVE_WHEN_CLOSED`].
     pub flags: u32,
-    /// How long the file is.
+    /// How long the file is, or how many bytes the pipe holds that nobody has read yet.
     pub size: u64,
     /// Where the handle is.
     pub position: u64,

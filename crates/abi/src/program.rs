@@ -82,7 +82,7 @@ pub const SPAWN_DETACHED: u64 = 1 << 1;
 #[repr(C)]
 pub struct MemoryInfo {
     /// Bytes mapped for the program right now: its image, its stack and what
-    /// it asked for.
+    /// it asked for. The pipes it has made are counted as well.
     pub used: u64,
     /// The most it may have.
     pub limit: u64,

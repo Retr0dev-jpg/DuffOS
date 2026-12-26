@@ -37,11 +37,11 @@ use core::mem::{offset_of, size_of};
 use crate::{
     Appearance, BatteryInfo, BluetoothInfo, BluetoothRecord, BootInfo, DateTime, DirEntry, DiskLockInfo, DiskRecord,
     Endpoint, Error, ExitInfo, HandleState, LibraryHead, MemoryInfo, NeighbourRecord, NetInfo, NewDiskLock, PickRequest,
-    PingReply, PowerInfo, SocketRecord, SoundRecord, StartInfo, StreamState, SystemInfo, SystemState, TaskList,
-    TaskRecord, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo, VolumeRecord, WindowInfo, WindowSpec,
-    access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended, energy, event, handle, layout, level,
-    library, log, net, note, notify, pick, power, power_control, random, session, sound, task, test, thread, usb, user,
-    volume, window,
+    PingReply, PollRecord, PowerInfo, SocketRecord, SoundRecord, StartInfo, StartRecord, StreamState, SystemInfo,
+    SystemState, TaskList, TaskRecord, Text, ThreadSpec, TlsTable, TlsTrouble, UsbRecord, UserInfo, VolumeInfo,
+    VolumeRecord, WindowInfo, WindowSpec, access, bluetooth, boot, call, clipboard, disk, disk_lock, drag, ended,
+    energy, event, handle, layout, level, library, log, net, note, notify, pick, poll, power, power_control, random,
+    session, sound, start, task, test, thread, usb, user, volume, window,
 };
 
 /// A system call.
@@ -365,6 +365,13 @@ pub const NUMBERS: &[Number] = numbers! {
         handle::FROM_HERE, handle::FROM_END, handle::FREE, handle::SHARED, handle::ALONE, handle::NOTHING, handle::FILE,
         handle::WRITTEN,
     ],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [
+        handle::PIPE, handle::TERMINAL, handle::LIKE_A_TERMINAL,
+        poll::HANDLE, poll::SOCKET, poll::PROGRAM, poll::WINDOW, poll::SOUND, poll::ANY_WINDOW, poll::READ, poll::WRITE,
+        poll::ENDED, poll::FAILED, poll::ASKED,
+        start::CAPTURE, start::DETACHED, start::OWN_ENVIRONMENT, start::NOTHING,
+    ],
     2 => [
         sound::RATE, sound::FRAME_BYTES, sound::PLAY, sound::RECORD, sound::PAUSE, sound::GO_ON, sound::THROW_AWAY,
         sound::LEVEL, sound::FINISH, sound::PAUSED, sound::NOT_HEARD, sound::IN_USE, sound::HEADPHONES, sound::EMPTY,
@@ -423,6 +430,8 @@ pub const LIMITS: &[Number] = numbers! {
     2 => [sound::MAX_STREAMS, sound::QUEUE_FRAMES],
     // Files that stay open.
     2 => [handle::MAX_HANDLES, handle::MAX_PARTS],
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => [handle::PIPE_BYTES, handle::PIPE_TOGETHER, poll::MOST, start::MAX_ENVIRONMENT_BYTES],
     // Buses and devices.
     2 => [usb::MAX_BYTES, usb::MAX_OPEN, bluetooth::SCAN_MS],
 };
@@ -516,6 +525,12 @@ pub const RECORDS: &[Record] = records! {
     // Files that stay open.
     2 => HandleState {
         kind: u32, flags: u32, size: u64, position: u64, changed: DateTime, volume: u32, reserved: u32, file: u64,
+    },
+    // Pipes, waiting for several things, and what a program is started with.
+    2 => PollRecord { kind: u32, number: u32, wanted: u32, happened: u32 },
+    2 => Text { address: u64, length: u64 },
+    2 => StartRecord {
+        path: Text, arguments: Text, folder: Text, environment: Text, handles: [u32; 3], flags: u32,
     },
     // The desktop.
     2 => Appearance { changes: u32, scale: u32, dark: u32, accent: u32, language: [u8; 16] },

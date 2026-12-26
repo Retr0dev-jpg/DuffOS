@@ -47,6 +47,7 @@ pub mod network;
 pub mod nvme;
 pub mod pci;
 pub mod pieces;
+pub mod pipe;
 pub mod places;
 pub mod ranges;
 pub mod realtek;

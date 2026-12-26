@@ -72,6 +72,20 @@ struct OpenFile {
     is_passing: bool,
 }
 
+impl OpenFile {
+    /// A program has opened it, once more or for the first time.
+    fn add(&mut self, program: Program<'_>) -> Result<(), FsError> {
+        match self.holders.iter_mut().find(|holder| holder.program == program.number) {
+            Some(holder) => holder.times += 1,
+            None => {
+                let holder = Holder { program: program.number, name: program.name.into(), times: 1 };
+                memory::push(&mut self.holders, holder)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// What the thing at `path` is called on its volume, for the list and for whoever looks something
 /// up in it. Where nothing is there nothing is open either, and the path stays what it is.
 pub fn real_path(volume: &mut (impl FileSystem + ?Sized), path: &str) -> Result<String, FsError> {
@@ -142,21 +156,20 @@ impl OpenFiles {
             }
         };
         let file = &mut self.files[place];
-        match file.holders.iter_mut().find(|holder| holder.program == program.number) {
-            Some(holder) => holder.times += 1,
-            None => {
-                let holder = Holder { program: program.number, name: program.name.into(), times: 1 };
-                if let Err(error) = memory::push(&mut file.holders, holder) {
-                    if file.holders.is_empty() && !file.is_passing {
-                        self.files.swap_remove(place);
-                    }
-                    return Err(error);
-                }
+        if let Err(error) = file.add(program) {
+            if file.holders.is_empty() && !file.is_passing {
+                self.files.swap_remove(place);
             }
+            return Err(error);
         }
-        let file = &mut self.files[place];
         file.is_passing |= is_passing;
         Ok(file.number)
+    }
+
+    /// A program is given the file with this number by one that has it open: it has it open as well
+    /// from then on. Nobody can have taken the file away meanwhile, so this needs no volume.
+    pub fn enter_too(&mut self, number: u64, program: Program<'_>) -> Result<(), FsError> {
+        self.files.iter_mut().find(|file| file.number == number).ok_or(FsError::NotFound)?.add(program)
     }
 
     /// A program has closed a file that it had opened.
@@ -388,6 +401,24 @@ mod tests {
         assert_eq!(open.leave(number, BRUNO.number), Left::ToBeRemoved);
         assert!(open.may_be_removed(number) && !open.may_be_removed(number));
         assert_eq!(open.who_has(0, "/tmp"), None);
+    }
+
+    #[test]
+    fn a_file_that_is_given_to_another_program_is_open_for_both() {
+        let mut open = OpenFiles::new();
+        let number = open.enter(0, "/tmp/x", ANNA, true).unwrap();
+        assert_eq!(open.enter_too(number, BRUNO), Ok(()));
+        assert_eq!(open.enter_too(number, BRUNO), Ok(()));
+        assert_eq!(open.enter_too(number + 1, BRUNO), Err(FsError::NotFound));
+        // What the second one keeps goes with him, and the file with whoever closes it last.
+        assert_eq!(open.lock(number, BRUNO.number, 0..10, Some(Keep::Alone)), Ok(()));
+        assert_eq!(open.ask(0, "/tmp/x", ANNA.number, 0..10, false), Err(FsError::InUse));
+        assert_eq!(open.leave(number, ANNA.number), Left::Closed);
+        assert_eq!(open.who_has(0, "/tmp/x"), Some(BRUNO.name));
+        assert_eq!(open.leave(number, BRUNO.number), Left::Closed);
+        assert!(open.has_locks());
+        assert_eq!(open.leave(number, BRUNO.number), Left::ToBeRemoved);
+        assert!(!open.has_locks());
     }
 
     #[test]

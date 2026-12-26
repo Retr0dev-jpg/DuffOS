@@ -395,12 +395,14 @@ pub const LIBRARY_OPEN: u64 = 131;
 pub const PROGRAM_LEVEL: u64 = 132;
 /// `(address of a record, its length)`: starts a program like [`SPAWN`], and
 /// says more about it: its folder, its environment, and which handles of this
-/// program it gets as its input, its output and the place for its errors.
-/// Answers its number.
+/// program it gets as its input, its output and the place for its errors. The record is a
+/// [`super::StartRecord`]. Answers its number, or zero for a program with one window at most
+/// that was to be let go of and runs already: its window was brought to the front.
 pub const PROGRAM_START: u64 = 133;
 /// `(bytes buffer)`: the environment the program was started with, texts of
-/// the form `NAME=value`, each ended by a zero byte. Answers their length; if
-/// that is more than the buffer holds, nothing useful was written.
+/// the form `NAME=value`, each ended by a zero byte. Whoever starts a program with [`SPAWN`]
+/// hands his own on. Answers their length; if that is more than the buffer holds, nothing
+/// useful was written.
 pub const PROGRAM_ENVIRONMENT: u64 = 134;
 /// `(address of a DateTime)`: programs of the system only: sets the clock of
 /// the computer to this date and time of day, which are those of the place it
@@ -508,12 +510,14 @@ pub const FILE_OPEN: u64 = 176;
 /// `(handle, bytes buffer, offset, milliseconds)`: reads from this place in
 /// the file, or, with [`super::handle::CURRENT`], from where the handle is. Answers
 /// the number of bytes, zero at the end. Nobody waits for a file; the time is for
-/// what comes from others.
+/// what comes from others: whoever reads from a pipe gets what is there, and waits only
+/// if that is nothing. [`super::Error::TimedOut`] if nothing came in time.
 pub const HANDLE_READ: u64 = 177;
 /// `(handle, bytes data, offset, milliseconds)`: writes, with the place given
 /// as in [`HANDLE_READ`]. What lies between the end of the file and that place is
 /// filled with zeros. Answers how many bytes were taken: fewer than there are if
-/// something went wrong on the way, or the time was over.
+/// something went wrong on the way, or the time was over. A pipe that nobody can read from
+/// any more is [`super::Error::BrokenPipe`].
 pub const HANDLE_WRITE: u64 = 178;
 /// `(handle, distance, from)`: moves the place the handle is at, by a number with a
 /// sign, counted from the start (0), from where it is (1) or from the end (2).
@@ -543,11 +547,17 @@ pub const HANDLE_COPY: u64 = 184;
 /// `(handle)`: lets go of what the handle stands for.
 pub const HANDLE_CLOSE: u64 = 185;
 /// `(*mut [u32; 2], flags)`: makes a pipe and writes its two handles: the end
-/// that is read from and the end that is written to.
+/// that is read from and the end that is written to. It holds
+/// [`super::handle::PIPE_BYTES`], and with [`super::handle::LIKE_A_TERMINAL`] it hands them out
+/// line by line. An end is closed when no program has a handle for it any more; whoever reads
+/// then finds what is still there, and after that the end. The pipe counts as memory of the
+/// program that has made it.
 pub const PIPE: u64 = 186;
 /// `(address of records, count, milliseconds)`: waits until one of several
 /// things happens: something can be read or written, a program has ended, the
-/// window has an event. Answers how many of them happened, and marks those.
+/// window has an event. Each is a [`super::PollRecord`]. Answers how many of them
+/// happened, zero if none did in time, and marks those. What is so already does not
+/// have to happen again.
 pub const POLL: u64 = 187;
 
 // More windows, notifications, the look of the system and its screens. The
