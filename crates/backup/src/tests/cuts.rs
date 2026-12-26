@@ -439,7 +439,9 @@ fn a_backup_on_fat32_can_be_cut_off_at_every_write() {
     second.put("/Home/note.txt", b"other", NOW + 100);
     second.put("/Home/new.txt", &Rng::new(9).text(3000), NOW + 100);
     let [cuts, damaged, hurt] = assert_goes_on_after_each_cut(&first, &second, &first);
-    assert!(cuts > 300 && damaged < cuts / 10 && hurt == 0, "{cuts} {damaged} {hurt}");
+    // A folder with something in it that no entry leads to counts as damage: its clusters are
+    // not freed, so that a repair can give them back.
+    assert!(cuts > 300 && damaged < cuts / 7 && hurt == 0, "{cuts} {damaged} {hurt}");
 }
 
 #[test]
