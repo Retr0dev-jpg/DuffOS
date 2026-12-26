@@ -1,0 +1,107 @@
+# What went wrong before, or goes on elsewhere, is in nobody's way when programs are installed
+# from the network. A window goes at once although a server does not answer: while the
+# catalogue is asked for, and in the middle of a download. What was fetched whole or in part
+# is not fetched again by the next attempt. An installation that a program left unfinished is
+# undone, and its turn is nobody's; as long as another program that runs has the turn, nothing
+# is installed.
+option features test-mirror,start-windows
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option signed-package /samples/clock-2.0.0.duff test-maker lab:/duffos/clock.duff
+option package-that-needs /samples/curves.app lab:/duffos/curves.duff clock
+option package-that-needs /samples/peek.app lab:/duffos/peek.duff system >= 0.6.0
+option lab catalogue /duffos 2026-12-20
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (" 20
+wait-log "Started Desktop (program {n:desktop}, " 20
+
+# Nobody has the address of this server. It is given up after twenty seconds; the window does
+# not wait for that when it is to go.
+line "reg set system/update/source = http://silent.lab/duffos"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows that it looks which programs there are [], keyboard on nothing" 20
+wait-lab "asked for silent.lab: 10.77.0.99" 20
+key alt-f4
+wait-aside "desktop| focus 2" 4
+line "reg set system/update/source = ' http://updates.lab/duffos/ '"
+wait-serial "shell? /> " 20
+
+# An installation that did not end, and the turn of the program that was at it. It has ended.
+line "mkdir /System/Installer"
+wait-serial "shell? /> " 20
+line "echo nonsense > /System/Installer/journal.txt"
+wait-serial "shell? /> " 20
+line "echo 99999 > '/System/Installer/at work.txt'"
+wait-serial "shell? /> " 20
+
+# The second of two packages is stopped in the middle. The next attempt has the first one, and
+# goes on with the second.
+lab page /duffos/curves.duff stall 20000
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new), peek 0.6.0 (new); marked clock " 30
+key down
+wait-serial "marked curves " 10
+key ret
+wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+key ret
+wait-serial "update| fetches http://updates.lab/duffos/curves.duff" 30
+wait-lab "and silence after 20000" 20
+key ret
+wait-serial "update| pressed Cancel" 10
+wait-serial "[ INFO ] Update — Curves 0.6.0 was not fetched: " 30
+wait-serial "update| shows the programs: clock 2.0.0 (new), curves 0.6.0 (new), peek 0.6.0 (new); marked curves " 10
+lab page /duffos/curves.duff stall 1000000000
+key ret
+wait-serial "update| asks about clock 2.0.0, curves 0.6.0" 10
+key ret
+wait-serial "update| has clock-2.0.0.duff already" 20
+wait-lab "asked for /duffos/curves.duff: 206, " 20
+wait-serial "[ WARN ] Update — an installation had not ended, and what it was doing cannot be read; what it left was removed" 30
+wait-serial "[  OK  ] Installed Clock 2.0.0 in /Apps/Clock (from http://updates.lab/duffos/clock.duff), signed by Test maker" 30
+wait-serial "[  OK  ] Installed Curves 0.6.0 in /Apps/Curves (from http://updates.lab/duffos/curves.duff)" 30
+wait-serial "update| shows what came of it: installed (clock 2.0.0, curves 0.6.0), not () [OK], keyboard on OK" 10
+key ret
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# The program of the desktop does not install anything, but says who would.
+line "echo {n:desktop} > '/System/Installer/at work.txt'"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: clock 2.0.0 (installed), curves 0.6.0 (installed), peek 0.6.0 (new); " 30
+type "peek"
+wait-serial "marked peek [Check now | Install], keyboard on the search box" 10
+key ret
+wait-serial "dialog| Install Peek 0.6.0?: " 10
+key ret
+wait-serial "update| installs peek 0.6.0" 30
+wait-serial "[ WARN ] Update — Peek 0.6.0 was not installed: Another program is installing something just now. Nothing was changed" 40
+wait-serial "update| shows what came of it: installed (), not (peek 0.6.0: Another program is installing something just now. Nothing was changed) [Try again | OK], keyboard on Try again" 10
+wait-idle
+shot i5-catalogue-again-1-another-one
+
+# Its server is gone in the middle of it, and the window is closed: that does not wait either.
+lab page /duffos/peek.duff redirect http://silent.lab/peek.duff
+key ret
+wait-serial "dialog| Install Peek 0.6.0?: " 10
+key ret
+wait-lab "asked for silent.lab: 10.77.0.99" 20
+key alt-f4
+wait-serial "dialog| Programs are being installed: " 10
+key ret
+wait-aside "desktop| focus 2" 10
+line "ls /System/Installer"
+wait-serial "shell? /> " 20
+reject-serial "shell| download"
+line "shutdown"
+wait-exit 60
+# It would stand there if somebody had waited until the server was given up.
+reject-serial "Peek 0.6.0 was not fetched"
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-missing "/Apps/Peek"
+host-missing "/System/Installer/download"
+host-missing "/System/Installer/journal.txt"

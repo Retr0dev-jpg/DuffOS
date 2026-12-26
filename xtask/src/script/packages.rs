@@ -19,6 +19,11 @@
 //! option package-that-needs <program> <guest> <needs>  the package of the program that is
 //!                               there as <program>, with this line `needs` in it, as in
 //!                               clock >= 2.1.0, system >= 0.6.0
+//! option packages-of <program> <folder> <count> <needs>  so many packages of that program in a
+//!                               folder, 1.duff, 2.duff and so on, each with a number behind
+//!                               its id and its name (peek-1, Peek 1): for a catalogue with
+//!                               many programs. None of them can be installed, for the
+//!                               program itself says what it is called
 //! option update-file <makers> <guest> [<features> [wrong-signature]]  an update of the system
 //!                               to a later version (<version>.1), as `cargo xtask
 //!                               update-file` makes it, signed by these makers, or by
@@ -46,7 +51,12 @@ use crate::{NEXT_VERSION, Paths, Result, signing};
 use super::{Area, ScriptOptions, Words};
 
 pub(super) const AREA: Area = Area {
-    options: &[("signed-package", signed_package), ("package-that-needs", package_that_needs), ("update-file", update_file)],
+    options: &[
+        ("signed-package", signed_package),
+        ("package-that-needs", package_that_needs),
+        ("packages-of", packages_of),
+        ("update-file", update_file),
+    ],
     steps: &[],
     check_options: |options| {
         let is_any = |on_the_lab: bool| options.packages.iter().any(|package| matches!(package.place, Place::Lab(_)) == on_the_lab);
@@ -138,8 +148,9 @@ impl PackageToMake {
 enum How {
     /// The package that is there, signed, or one that is made of the program that is there.
     Signed { sample: Vec<String>, signers: Vec<Signer>, change: Option<Change> },
-    /// The program that is there, packed as one that needs this.
-    Needs { sample: Vec<String>, needs: Vec<Need> },
+    /// The program that is there, packed as one that needs this, and with this number behind
+    /// its id and its name.
+    Needs { sample: Vec<String>, needs: Vec<Need>, number: Option<u32> },
     /// The system with a kernel of these features.
     Update { features: String, signers: Vec<Signer>, is_wrong: bool },
 }
@@ -179,8 +190,25 @@ fn package_that_needs(options: &mut ScriptOptions, words: &Words) -> Result<()> 
     words.text(2)?;
     options.packages.push(PackageToMake {
         place: Place::parse(words.text(1)?)?,
-        how: How::Needs { sample: names_in(words.text(0)?)?, needs: Need::list(&words.words[2..].join(" "))? },
+        how: How::Needs {
+            sample: names_in(words.text(0)?)?,
+            needs: Need::list(&words.words[2..].join(" "))?,
+            number: None,
+        },
     });
+    Ok(())
+}
+
+fn packages_of(options: &mut ScriptOptions, words: &Words) -> Result<()> {
+    words.text(3)?;
+    let (sample, folder) = (names_in(words.text(0)?)?, words.text(1)?);
+    let needs = Need::list(&words.words[3..].join(" "))?;
+    for number in 1..=words.text(2)?.parse()? {
+        options.packages.push(PackageToMake {
+            place: Place::parse(&format!("{folder}/{number}.duff"))?,
+            how: How::Needs { sample: sample.clone(), needs: needs.clone(), number: Some(number) },
+        });
+    }
     Ok(())
 }
 
@@ -224,8 +252,13 @@ fn secrets(signers: &[Signer], paths: &Paths) -> Result<Vec<[u8; 32]>> {
 }
 
 /// A package with nothing in it but this program, which says itself what it is, and needs this.
-fn packed(program: &[u8], needs: &[Need]) -> Result<Vec<u8>> {
-    let description = Description { needs: needs.to_vec(), ..host::describe(program)? };
+/// A number comes behind its id and its name.
+fn packed(program: &[u8], needs: &[Need], number: Option<u32>) -> Result<Vec<u8>> {
+    let mut description = Description { needs: needs.to_vec(), ..host::describe(program)? };
+    if let Some(number) = number {
+        description.id += &format!("-{number}");
+        description.name += &format!(" {number}");
+    }
     Ok(build(&description, &[(&description.program, program)]).map_err(|error| error.to_string())?)
 }
 
@@ -280,12 +313,12 @@ fn bytes_of(how: &How, paths: &Paths, built: &Built, wanted: Wanted<'_>) -> Resu
                 bytes.resize(bytes.len() + more, 0);
             }
             if is_a_program(place) {
-                bytes = packed(&bytes, &[])?;
+                bytes = packed(&bytes, &[], None)?;
             }
             let damage = if let Some(Change::Damage(damage)) = *change { Some(damage) } else { None };
             Ok(signed(&bytes, &secrets(signers, paths)?, damage).map_err(|error| error.to_string())?)
         }
-        How::Needs { sample: place, needs } => packed(&sample(place)?, needs),
+        How::Needs { sample: place, needs, number } => packed(&sample(place)?, needs, *number),
         How::Update { features, signers, is_wrong } => {
             let update = built.update_file(Wanted { features: Some(features), ..wanted })?;
             Ok(signed_update(update, &secrets(signers, paths)?, *is_wrong).map_err(|why| why.to_string())?)
@@ -388,6 +421,19 @@ mod tests {
         for wrong in ["/a.app /b.duff", "/a.app /b.duff clock > 2"] {
             assert!(options_of(&format!("option package-that-needs {wrong}")).is_err(), "{wrong}");
         }
+        let line = "option network lab\noption packages-of /samples/a.app lab:/many 3 system >= 0.6.0\n";
+        let options = options_of(line).unwrap();
+        let made: Vec<(&str, Option<u32>)> = options
+            .packages
+            .iter()
+            .map(|package| match package {
+                PackageToMake { place: Place::Lab(path), how: How::Needs { number, .. } } => (path.as_str(), *number),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(made, [("/many/1.duff", Some(1)), ("/many/2.duff", Some(2)), ("/many/3.duff", Some(3))]);
+        assert!(options_of(&line.replace(" system >= 0.6.0", "")).is_err());
+        assert!(options_of(&line.replace(" 3 ", " three ")).is_err());
     }
 
     #[test]

@@ -1,0 +1,69 @@
+# Many programs at once, in Italian and on the smallest screen. The question of "Update all"
+# names some of them and counts the others, and so it is with the reasons why programs stay as
+# they are: the buttons below have to be in the window. The pictures are there to be looked at.
+option features test-mirror,start-windows,small-screen
+option network lab
+option lab name updates.lab 10.77.0.1
+option lab time 2026-12-22 12:00:00
+option packages-of /samples/peek.app lab:/many 9 system >= 0.6.0
+option packages-of /samples/curves.app lab:/later 9 system >= 99.0
+option lab catalogue /many 2026-12-20
+option lab catalogue /later 2026-12-21
+wait-serial "[  OK  ] Set the clock from the network (10.77.0.1: 2026-12-22 12:0" 120
+wait-serial "shell? /> " 120
+wait-log "Started desktop (640x480" 20
+screen 640 480
+line "reg set system/language = it"
+wait-log "[  OK  ] Changed the language of the desktop (Italiano, {n} texts for the desktop)" 10
+wait-serial "shell? /> " 20
+
+# Older ones of all of them are installed, as far as the registry says.
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/peek-$n/name = Peek $n; reg set system/installed/peek-$n/version = 0.1.0; done"
+wait-serial "shell? /> " 60
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/peek-$n/folder = /Apps/Peek $n; done"
+wait-serial "shell? /> " 60
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/curves-$n/name = Curves $n; reg set system/installed/curves-$n/version = 0.1.0; done"
+wait-serial "shell? /> " 60
+line "for n in 1 2 3 4 5 6 7 8 9; do reg set system/installed/curves-$n/folder = /Apps/Curves $n; done"
+wait-serial "shell? /> " 60
+
+line "reg set system/update/source = http://updates.lab/many"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: peek-1 0.1.0 (0.6.0 available), " 30
+wait-idle
+shot i5-catalogue-many-it-1-list
+key tab
+key tab
+key left
+wait-serial "keyboard on Update all" 10
+key ret
+wait-serial "update| asks about peek-1 0.6.0, peek-2 0.6.0, peek-3 0.6.0, " 10
+wait-idle
+shot i5-catalogue-many-it-2-question
+key esc
+wait-serial "dialog| answer" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+
+# In the later catalogue there are only those that need another DuffOS.
+line "reg set system/update/source = http://updates.lab/later"
+wait-serial "shell? /> " 20
+line "/System/Apps/update.app --programs"
+wait-serial "update| shows the programs: curves-1 0.1.0 (0.6.0 available), " 30
+key tab
+key tab
+key left
+wait-serial "keyboard on Update all" 10
+key ret
+wait-serial "dialog| Non si può aggiornare nulla: " 10
+wait-idle
+shot i5-catalogue-many-it-3-stay
+key ret
+wait-serial "dialog| answer" 10
+key alt-f4
+wait-aside "desktop| focus 2" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
