@@ -4421,8 +4421,8 @@ asked.
 
 The plan is `PLAN-PHASE-7.md`: the user's list of twelve items, from the
 installer to the programs, as steps in nine areas and twelve waves (0 to
-11), whose order was changed during the third and three times on the day of the sixth
-and the seventh. This
+11), whose order was changed during the third and again on 26 December 2026,
+the day of the sixth and the seventh. This
 section is the working log. The work stands on a branch of its
 own in both repositories; nothing of it is on `main`, and nothing is
 tagged.
@@ -9219,7 +9219,7 @@ the lines were put together on the published sixth wave.
   work as it needs and all of it from the back to the front, and stops at the first
   pixel that differs.
 
-**The runner** has a camera to plug in, in three forms that work and six that do not
+**The runner** has a camera to plug in, in four forms that work and six that do not
 (`option usb-lab camera`), looks at backups with programs of the build machine
 (`host-backup`, `host-backup-without`), and signs the kernel of an update with another
 key or not at all (`option update-file ... kernel-another`). `crash usb hold` takes any
@@ -9349,20 +9349,25 @@ without an accelerator, Rust 1.98.1), on a computer that did other work at the s
 time. **The complete suite runs on GitHub, on what is published**; its numbers and
 those of the tests of the build machine are put in here when it is through.
 
+On the merged source, with the sixth wave as it was published:
+
+| What | Result |
+|---|---|
+| `cargo xtask build`, with all programs | passes |
+| `cargo xtask words` | 3,396 texts, Italian complete |
+| Clippy, the eight calls of the CI and one more with `check-painting` | passes |
+| the tests of the build tool | pass; those of the parts that had met in a conflict were still running when this was written |
+| the 48 new scenarios with one processor, and one more that one of them goes on from | 49 pass |
+| 34 scenarios with four processors, those of the conflicts and those whose Menu has changed | 34 pass |
+| older ones around users, permissions, USB and sound with four, and some of the new ones with every picture compared | still running when this was written |
+
 On the four lines put together, before the published sixth wave was merged into them:
 
-* `cargo xtask build` with all programs, the tests of the build machine in both
-  repositories, the eight calls of Clippy and one more with `check-painting`: pass.
-* `cargo xtask words`: Italian complete; 3,396 texts, with the sixth wave as it was
-  published.
+* The tests of the build machine in both repositories: pass.
 * The new scenarios with four processors: all pass, one of them after it was
   corrected (`a9-backup-rights` had deleted a folder with a command that asks first).
 * What the scenarios found is above, under "Found when the lines were put together";
   each passed after its correction, and `m7-disk-full` on both file systems.
-
-After the published sixth wave was merged into them, building, the checks and the
-scenarios of what had met in a conflict were begun once more, and the new scenarios with
-one processor; that was under way when this was written.
 
 Run along the way, on the parts, and not again on the merged source:
 
@@ -9382,7 +9387,7 @@ Run along the way, on the parts, and not again on the merged source:
 * **Painting**: 960,000 pictures of desks that were put together by chance, painted in
   both ways, and in the machine every picture of 23 scenarios and of six more in the
   review: no pixel different. 210,000 pictures and windows against the code of
-  before: none different. Each of four mistakes that were put in on purpose was found.
+  before: none different. Each of five mistakes that were put in on purpose was found.
   50 older scenarios with one processor, eleven with four.
 * **The pictures of the new scenarios were looked at**, in both languages and both
   themes where they have them.
