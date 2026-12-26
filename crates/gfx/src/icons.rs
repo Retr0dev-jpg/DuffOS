@@ -218,7 +218,7 @@ pub enum Icon {
     Eject,
     /// What a program may do, in lines of the colour of the text like the folder, the document, the
     /// picture, the network and the printer: an eye, for reading; an arrow into a machine; a window that is started;
-    /// a camera; the sign of the USB; a microphone.
+    /// a camera that films, seen from the side, which is also the sign in the taskbar; the sign of the USB; a microphone.
     Eye,
     Incoming,
     Launch,
@@ -1125,9 +1125,13 @@ impl Icon {
                     || at.line(27, 30, 40, 38, 5)
                     || at.line(27, 46, 40, 38, 5)
             }
-            // Its body with the finder on top, and the lens.
+            // The body, and the part in front of it that gets wider.
             (Icon::Camera, _) => {
-                at.outline(4, 17, 56, 39, 7, 5) || at.block(22, 9, 20, 10, 3) || at.ring(32, 36, 11, 5)
+                at.outline(5, 17, 36, 30, 7, 5)
+                    || at.line(46, 28, 57, 20, 5)
+                    || at.line(57, 20, 57, 44, 5)
+                    || at.line(57, 44, 46, 36, 5)
+                    || at.line(46, 28, 46, 36, 5)
             }
             // A stem with a point, and two branches: one ends in a disc, one in a square.
             (Icon::Usb, _) => {

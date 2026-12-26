@@ -8,8 +8,9 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
+use duffos_guard::panel::Panel;
 use duffos_kcore::keyboard::layout::Choice;
-use duffos_lang::{Moment, locale, shown, t, tf, tr};
+use duffos_lang::{Moment, locale, shown, t, tf, tr, tr_name};
 use duffos_net::State as NetState;
 use duffos_registry::programs;
 use duffos_registry::system::layout_title;
@@ -21,6 +22,7 @@ use crate::acpi::devices;
 use crate::apps;
 use crate::boot;
 use crate::drivers::framebuffer::Color;
+use crate::drivers::usb::programs::with_a_camera;
 use crate::gui::canvas::Rect;
 use crate::gui::font;
 use crate::gui::icons::{self, Icon};
@@ -90,6 +92,11 @@ pub(super) trait TraySign: Send {
     /// What a click on the sign does.
     fn click(&self);
 
+    /// Whether a click has it say its line, also if the pointer has not rested on it.
+    fn speaks_on_click(&self) -> bool {
+        false
+    }
+
     /// The wheel was turned over the sign, by so many notches towards the user. Returns
     /// whether that is good for anything here.
     fn wheel(&self, _notches: i32) -> bool {
@@ -105,7 +112,7 @@ pub(super) trait TraySign: Send {
 
 /// The signs, from the clock to the left. The order in which they are to
 /// stand there, whichever of them exist: the network, the sound, the
-/// battery, the bell of the notices, the layout of the keyboard.
+/// battery, the bell of the notices, the layout of the keyboard, the camera.
 pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
     vec![
         Box::new(NetworkSign::now()),
@@ -113,6 +120,7 @@ pub(super) fn signs() -> Vec<Box<dyn TraySign>> {
         Box::new(BatterySign::now()),
         Box::new(BellSign { missed: notices::missed() }),
         Box::new(LayoutSign { layouts: settings::layouts() }),
+        Box::new(CameraSign { programs: with_a_camera() }),
     ]
 }
 
@@ -321,6 +329,50 @@ impl TraySign for LayoutSign {
     }
 }
 
+/// The sign of the camera, while a program has one: whoever sits in front of it is to know, and by
+/// which program he is seen. No program can put anything over the taskbar, and none is asked whether the
+/// sign may be there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CameraSign {
+    /// The names of the programs, in English as they come.
+    programs: Vec<String>,
+}
+
+impl TraySign for CameraSign {
+    fn name(&self) -> &'static str {
+        "Camera"
+    }
+
+    fn read(&mut self) -> bool {
+        let programs = with_a_camera();
+        let changed = programs != self.programs;
+        self.programs = programs;
+        changed
+    }
+
+    fn face(&self) -> Face {
+        Face::Picture(Icon::Camera, theme::DANGER)
+    }
+
+    fn hint(&self) -> String {
+        let names: Vec<&str> = self.programs.iter().map(|name| tr_name(name)).collect();
+        tf!("The camera is on: {programs}", programs = names.join(", "))
+    }
+
+    /// Nothing but its line: who it is, is what one wants to know.
+    fn click(&self) {
+        mirror!("camera sign: says who it is");
+    }
+
+    fn speaks_on_click(&self) -> bool {
+        true
+    }
+
+    fn is_there(&self) -> bool {
+        !self.programs.is_empty()
+    }
+}
+
 /// What a sign says, in a small panel above it.
 pub(super) struct Hint {
     /// Which sign says it: its place, counted from the clock.
@@ -436,6 +488,9 @@ impl Desktop {
             }
         }
         self.follow_sound();
+        if self.guard.is_full() {
+            self.add_damage(self.camera_mark_rect().inset(-1));
+        }
     }
 
     /// A click on a sign: it says no more, and does what it is there for.
@@ -443,6 +498,9 @@ impl Desktop {
         self.sign_rest = None;
         self.drop_hint();
         self.signs[sign].click();
+        if self.signs[sign].speaks_on_click() {
+            self.show_hint(sign);
+        }
     }
 
     /// The wheel was turned over a sign. If that changes something, the sign says it at once.
@@ -504,6 +562,36 @@ impl Desktop {
             x = painter.text(x, text_y(clock), &date, theme::TEXT_MUTED) + 14;
         }
         painter.bold(x, text_y(clock), &time, theme::TEXT);
+    }
+
+    /// The place at the upper right that belongs to the camera while a full panel is all there is to
+    /// see: as wide as the screen, for what it says may have changed.
+    fn camera_mark_rect(&self) -> Rect {
+        let screen = self.screen();
+        Rect::new(screen.x, screen.y + 8, screen.w, HINT_HEIGHT)
+    }
+
+    /// The sign of the camera where there is no taskbar: a program that has it goes on while the
+    /// computer is locked. It says its line by itself, because nothing can rest on it.
+    pub(super) fn paint_camera_mark(&self, painter: &mut Painter<'_, '_>) {
+        let Some(sign) = self.signs.iter().find(|sign| sign.speaks_on_click() && sign.is_there()) else {
+            return;
+        };
+        let (Face::Picture(picture, color), text) = (sign.face(), sign.hint()) else {
+            return;
+        };
+        let place = self.camera_mark_rect();
+        let at_the_right = |width: i32| Rect::new(place.right() - 8 - width, place.y, width, place.h);
+        let whole = at_the_right(SIGN_WIDTH + font::text_width(&text) + 12);
+        // On a small screen the panel may reach up here. The picture always has room beside it.
+        let covers = |panel: &Panel| !panel.area().intersect(&whole).is_empty();
+        let has_words = !self.guard.panel().is_some_and(covers);
+        let area = if has_words { whole } else { at_the_right(SIGN_WIDTH) };
+        painter.panel(area, theme::RADIUS_CONTROL, theme::SURFACE, theme::BORDER);
+        painter.icon_centred(picture, icons::LARGE, Rect::new(area.x, area.y, SIGN_WIDTH, area.h), color);
+        if has_words {
+            painter.text(area.x + SIGN_WIDTH, text_y(area), &text, theme::TEXT);
+        }
     }
 
     pub(super) fn paint_hint(&self, painter: &mut Painter<'_, '_>, hint: &Hint) {

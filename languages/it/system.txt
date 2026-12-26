@@ -29,6 +29,11 @@
 "{device}: muted" = "{device}: audio disattivato"
 "Sound settings..." = "Impostazioni audio..."
 
+# --- The sign of the camera -------------------------------------------------------
+
+# Behind it the programs that have one: "Fotocamera, Prompt dei comandi".
+"The camera is on: {programs}" = "La fotocamera è accesa: {programs}"
+
 # --- Notices ----------------------------------------------------------------------
 
 "The disk is nearly full" = "Il disco è quasi pieno"

@@ -370,6 +370,7 @@ impl Desktop {
             }
             if self.guard.is_full() {
                 self.paint_notices(&mut painter);
+                self.paint_camera_mark(&mut painter);
                 // The keys for the volume work here as well, and say how loud it is.
                 if let Some(panel) = self.sound_panel.as_ref().filter(|panel| panel.is_brief()) {
                     self.paint_sound(&mut painter, panel);
