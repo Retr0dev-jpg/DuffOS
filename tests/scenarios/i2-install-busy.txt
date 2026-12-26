@@ -1,8 +1,9 @@
 # Another program has claimed a few sectors of the room that DuffOS is to go to. The page with
-# the plan says that before anybody has agreed to anything, and there is nothing to press.
-# When the other one has ended it can be done. Whoever clicks twice on "Next" goes one page
-# further, although the next one has another button in the same place: "Back" on the second
-# page, and with the plan the one that begins, which takes a click of its own.
+# the plan says that, and which program it is, before anybody has agreed to anything, and
+# there is nothing to press. When the other one has ended it can be done. Whoever clicks twice
+# on "Next" goes one page further, although the next one has another button in the same place:
+# "Back" on the second page, and with the plan the one that begins, which takes a click of its
+# own.
 option media iso
 option target-disk 900 windows
 option features test-mirror,crash-test,start-windows
@@ -19,7 +20,7 @@ mouse-double-click
 wait-serial "setup| chosen: beside, 750 MB from sector 305152 on" 20
 wait-idle
 key ret
-wait-serial "setup| plan: refused, it is in use" 20
+wait-serial "setup| plan: refused, Command Prompt is using it" 20
 wait-serial "setup| after: " 10
 wait-idle
 shot i2-install-busy-01-in-use
