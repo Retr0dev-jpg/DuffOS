@@ -4,7 +4,9 @@
 # numbers and begins anew. Unlike a time they are the same on every computer, so that
 # painting more than there is to see fails here: each limit is half as much again as is
 # painted today, and less than half of what it was while all that touches a changed
-# rectangle was painted from the back to the front (the number in brackets).
+# rectangle was painted from the back to the front (the number in brackets). Where next to
+# nothing is painted there is room for the clock as well, whose minute may go by just then:
+# with the signs beside it, it has 8,600 pixels.
 option features test-mirror,crash-test,start-windows
 option add-file tests/files/pictures/clock.gif /Home/Pictures/Clock.gif
 wait-serial "shell? /> " 120
@@ -19,7 +21,7 @@ wait-idle
 line "crash keys"
 wait-serial "desktop| painted: {n} pictures, {n:none} pixels drawn" 20
 # (26,296)
-at-most none 10000
+at-most none 18000
 wait-serial "shell? /> " 20
 wait-idle
 
@@ -42,7 +44,7 @@ wait-idle
 line "crash keys"
 wait-serial "desktop| painted: {n} pictures, {n:pointer} pixels drawn" 20
 # Nothing is painted for it, so that this is the line alone (109,416).
-at-most pointer 10000
+at-most pointer 18000
 wait-serial "shell? /> " 20
 wait-idle
 
