@@ -112,8 +112,10 @@ impl Session {
             let home = self.dice.chance(50).then(|| self.dice.pick(&paths).clone()).filter(|home| home != "/");
             let user = *self.dice.pick(&owners);
             let is_administrator = self.dice.chance(30);
-            let person = Person { number: user, is_administrator, home: home.as_deref() };
-            let who = Who { user, is_administrator, home: home.as_deref(), bin: None, refusal: "" };
+            // The system is never the one who is left.
+            let is_alone = user != 0 && self.dice.chance(20);
+            let person = Person { number: user, is_administrator, is_alone, home: home.as_deref() };
+            let who = Who { user, is_administrator, is_alone, home: home.as_deref(), bin: None, refusal: "" };
             for path in &paths {
                 let mut may = |want| match ask(&mut self.volume, &who, path, want) {
                     Ok(()) => true,

@@ -15,6 +15,8 @@ pub struct Person<'a> {
     /// The number of the user. The system has 0.
     pub number: u32,
     pub is_administrator: bool,
+    /// The computer has no accounts: there is no other user.
+    pub is_alone: bool,
     /// The home folder: everything in it is his.
     pub home: Option<&'a str>,
 }
@@ -40,18 +42,22 @@ impl Person<'_> {
         self.home.is_some_and(|home| Self::is_in(path, home))
     }
 
+    /// Whether the thing counts as his own.
+    fn owns(&self, path: &str, node: &Node) -> bool {
+        node.owner == self.number || self.is_alone && node.owner != 0 || self.is_at_home(path)
+    }
+
     fn may_read(&self, path: &str, node: &Node) -> bool {
         if self.number == 0 || self.is_administrator {
             return true;
         }
-        let is_his = node.owner == self.number || self.is_at_home(path);
-        node.mode & if is_his { OWNER_READS } else { OTHERS_READ } != 0
+        node.mode & if self.owns(path, node) { OWNER_READS } else { OTHERS_READ } != 0
     }
 
     fn may_write(&self, path: &str, node: &Node) -> bool {
         if self.number == 0 {
             true
-        } else if node.owner == self.number || self.is_at_home(path) {
+        } else if self.owns(path, node) {
             node.mode & OWNER_WRITES != 0
         } else {
             self.is_administrator || node.mode & OTHERS_WRITE != 0

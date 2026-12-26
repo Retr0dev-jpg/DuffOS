@@ -352,6 +352,9 @@ What is his own there he can open. So to take something into one of these two th
 takes the right to read it, and if it is a folder everything in it, however deep: without that,
 whoever may write to a folder would get at a file in it that is closed to him.
 
+On a computer without accounts there is one user, with the number 1, and all that does not belong
+to the system counts as his own: any other number is that of somebody who is gone.
+
 The rights change nothing in where things are, so a version of DuffOS that knows nothing of them
 reads and writes a volume that has them, and leaves them as they are. It lets everybody do
 everything with it, as far as it is concerned.

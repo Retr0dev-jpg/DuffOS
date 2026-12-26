@@ -29,6 +29,9 @@ pub struct Who<'a> {
     /// Whether an administrator stands behind it. Then only what is his own can be
     /// closed to him, and that only against changes.
     pub is_administrator: bool,
+    /// Whether nobody else uses the computer, because it has no accounts. Then all that is not
+    /// the system's is his: the numbers are those of users who are gone.
+    pub is_alone: bool,
     /// His home folder on the volume. What is in it is his, whatever number it has, and
     /// he reaches it whatever is above it: a number can have been that of somebody who
     /// was removed, and a repair can have made a folder anew.
@@ -55,7 +58,7 @@ pub enum Want {
 
 impl<'a> Who<'a> {
     /// The system itself, which may do everything.
-    pub const SYSTEM: Who<'static> = Who { user: SYSTEM, is_administrator: false, home: None, bin: None, refusal: "" };
+    pub const SYSTEM: Who<'static> = Who { user: SYSTEM, is_administrator: false, is_alone: false, home: None, bin: None, refusal: "" };
 
     /// Whose something new at `path` is, for [`FileSystem::set_maker`]. What an
     /// administrator or the system makes in the folder of somebody else is made for him,
@@ -104,7 +107,8 @@ pub(crate) struct OnTheWay<'w, 'a> {
 impl OnTheWay<'_, '_> {
     /// Whether what `depth` names lead to is his own, if this is what the volume says of it.
     pub fn is_his(&self, depth: usize, access: Access) -> bool {
-        access.owner == self.who.user || depth >= self.home.min(self.bin)
+        let is_of_a_user = access.owner != SYSTEM;
+        access.owner == self.who.user || self.who.is_alone && is_of_a_user || depth >= self.home.min(self.bin)
     }
 
     /// What he may do with it. A folder above his own is open for him to go through.
@@ -246,7 +250,14 @@ mod tests {
     const NOT_HIS: &str = "it belongs to another user";
 
     fn anna<'a>() -> Who<'a> {
-        Who { user: 1, is_administrator: false, home: Some("/Users/anna"), bin: Some("/System/Users/1/Recycle"), refusal: NOT_HIS }
+        Who {
+            user: 1,
+            is_administrator: false,
+            is_alone: false,
+            home: Some("/Users/anna"),
+            bin: Some("/System/Users/1/Recycle"),
+            refusal: NOT_HIS,
+        }
     }
 
     /// What `who` may do with something at `path` that is said to be of `owner`.
@@ -298,7 +309,8 @@ mod tests {
         ];
         let elevated = Who { is_administrator: true, ..anna() };
         let nobody = Who { home: None, bin: None, ..anna() };
-        for who in [anna(), elevated, nobody, Who::SYSTEM] {
+        let alone = Who { is_alone: true, ..anna() };
+        for who in [anna(), elevated, nobody, alone, Who::SYSTEM] {
             for path in paths {
                 for (owner, mode) in (0..3).flat_map(|owner| (0..=ALL).map(move |mode| (owner, mode))) {
                     let access = Access { owner, mode };
@@ -306,6 +318,21 @@ mod tests {
                     assert_eq!(GoingDown::at(&who, path).may(access), whole, "{path} {access:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn what_users_have_left_who_are_gone_is_his_who_is_left_alone() {
+        let alone = Who { is_alone: true, home: Some("/Home"), ..anna() };
+        let elevated = Who { is_administrator: true, ..alone };
+        for mode in 0..=ALL {
+            let bit = |right: u16| mode & right != 0;
+            for owner in [1, 2, 7] {
+                assert_eq!(may(&alone, "/tmp/plan.txt", owner, mode), (bit(1), bit(2)));
+                assert_eq!(may(&elevated, "/tmp/plan.txt", owner, mode), (true, bit(2)));
+            }
+            assert_eq!(may(&alone, "/System/plan.txt", 0, mode), (bit(4), bit(8)));
+            assert_eq!(may(&elevated, "/System/plan.txt", 0, mode), (true, true));
         }
     }
 

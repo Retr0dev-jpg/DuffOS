@@ -109,6 +109,7 @@ impl<'a> Judge<'a> {
         fs::Files(Who {
             user: self.view.owner(),
             is_administrator: rules::administrator(&self.asker()) == Verdict::Yes,
+            is_alone: !self.view.has_accounts(),
             home: self.view.home(),
             bin: self.view.bin(),
             refusal: if self.process.is_system() { NEEDS_ADMINISTRATOR } else { rules::ANOTHER_USER },
