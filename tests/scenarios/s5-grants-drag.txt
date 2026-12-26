@@ -137,7 +137,7 @@ key alt-f4
 wait-aside "desktop| window {n:peek} closed" 10
 wait-idle
 
-# A folder, let go over the Command Prompt and handed to a program from there with a wildcard: all that is in it.
+# A folder, let go over the Command Prompt behind the name of a program: all that is in it.
 mouse-to 300 300
 mouse-click
 wait-aside "desktop| focus 1 " 10
@@ -161,6 +161,20 @@ sleep 1500
 key esc
 wait-aside "guard| closed" 20
 wait-serial "faults: /Home/Work/sub: a folder: list yes, write yes, a file in it no such file" 20
+wait-serial "shell? /> " 20
+
+# What was copied is still on the clipboard. A program that has its window in front can see what it is called, and
+# has it only when the user pastes it there.
+line "tmp/mine.app take"
+wait-serial "faults: nobody has pasted, and /Home/Work/b.txt on the clipboard: no" 30
+wait-idle
+key x
+wait-serial "faults: a key, and /Home/Work/b.txt on the clipboard: no" 10
+wait-idle
+key ctrl-v
+wait-serial "[ INFO ] Given to Faults (program {n}): /Home/Work/b.txt (it was pasted into a window of the program)" 10
+wait-aside "desktop| focus 1 " 10
+wait-serial "faults: a key, and /Home/Work/b.txt on the clipboard: I could read it" 10
 wait-serial "shell? /> " 20
 line "shutdown"
 wait-serial "[  OK  ] Stopped guard (2 questions since boot)" 60
