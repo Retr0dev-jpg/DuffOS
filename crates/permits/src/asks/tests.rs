@@ -118,6 +118,12 @@ fn of_two_answers_no_is_the_one_that_holds() {
     // Some of all files are allowed, and one folder of these is refused by the other.
     let both = said("files", "documents, pictures").and(said("documents", "none"));
     assert_eq!(text(both), ("files".into(), "pictures".into()));
+    // Who has refused that folder has not allowed all files, whoever says yes to those: a program that could change
+    // all files could change it as well.
+    let both = said("documents", "none").and(said("files, network", "files, network"));
+    assert_eq!(text(both), ("files, network".into(), "files-read, pictures, network".into()));
+    assert!(said("documents", "none").refuses(Word::Files) && !said("documents", "none").refuses(Word::FilesRead));
+    assert!(!said("files", "files").refuses(Word::Documents));
     // The next answer of the same user is about what is new, and takes nothing back.
     let later = said("documents", "documents").then(said("files", "none"));
     assert_eq!(text(later), ("files".into(), "documents".into()));

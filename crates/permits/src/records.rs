@@ -41,17 +41,16 @@ pub enum Stand {
 
 /// How a program stands to a permission, of which the user has said `own` and an administrator `common`.
 pub fn stand(own: Option<Answered>, common: Option<Answered>, word: Word) -> Stand {
-    let says = |answered: Option<Answered>, yes: bool| {
-        answered.is_some_and(|answered| answered.about.has(word) && answered.may.has(word) == yes)
-    };
-    if says(common, false) {
-        Stand::NoForAll
-    } else if says(own, false) {
-        Stand::No
-    } else if says(own, true) || says(common, true) {
-        Stand::Yes
-    } else {
+    let refuses = |answered: Option<Answered>| answered.is_some_and(|answered| answered.refuses(word));
+    // One that nobody was asked about as a whole is still to be asked about, whatever was said about a part of it.
+    if !own.into_iter().chain(common).any(|answered| answered.about.has(word)) {
         Stand::Open
+    } else if refuses(common) {
+        Stand::NoForAll
+    } else if refuses(own) {
+        Stand::No
+    } else {
+        Stand::Yes
     }
 }
 

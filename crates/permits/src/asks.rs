@@ -300,13 +300,19 @@ pub struct Answered {
 }
 
 impl Answered {
+    /// Whether it says no to this word, or to one that is in it: whoever may not change the documents may not
+    /// change all files.
+    pub fn refuses(self, word: Word) -> bool {
+        self.about.0 & !self.may.0 & word.bits() != 0
+    }
+
     /// The answer that holds where there are two: one for everybody, and that of the
     /// user. No is no, whoever has said it. What only one of them is about is as that
     /// one says.
     pub fn and(self, other: Answered) -> Answered {
-        let refused = |answered: Answered| answered.about.0 & !answered.may.0;
-        let about = self.about.with(other.about);
-        Answered { about, may: Asks(self.may.with(other.may).0 & !(refused(self) | refused(other))) }
+        let refused = WORDS.into_iter().filter(|word| self.refuses(*word) || other.refuses(*word));
+        let refused = refused.fold(0, |bits, word| bits | word.bit());
+        Answered { about: self.about.with(other.about), may: Asks(self.may.with(other.may).0 & !refused) }
     }
 
     /// This answer with another one about this word.

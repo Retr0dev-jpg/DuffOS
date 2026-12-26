@@ -67,7 +67,17 @@ fn every_program_that_something_was_said_about_is_found() {
 fn what_is_shown_is_what_holds() {
     // Whatever the two have said, the page says yes where the program may, and no or that nobody has said
     // anything where it may not.
-    let answers = [None, Some(("network", "network")), Some(("network", "nothing")), Some(("files", "files-read"))];
+    let answers = [
+        None,
+        Some(("network", "network")),
+        Some(("network", "nothing")),
+        Some(("files", "files")),
+        Some(("files", "files-read")),
+        // About a part of all files: whoever has said no to that has not said yes to the whole.
+        Some(("documents", "documents")),
+        Some(("documents, network", "network")),
+        Some(("files-read, pictures", "nothing")),
+    ];
     let answers = answers.map(|answer| answer.map(|(about, may)| answered(about, may)));
     for own in answers {
         for common in answers {
@@ -79,7 +89,15 @@ fn what_is_shown_is_what_holds() {
             for word in crate::asks::WORDS {
                 let stand = stand(own, common, word);
                 assert_eq!(stand == Stand::Yes, rights.may.has(word), "{own:?} {common:?} {word:?}");
-                assert_eq!(stand == Stand::Open, rights.unasked.has(word), "{own:?} {common:?} {word:?}");
+                // The question about all files is about each part of them as well, also about one that was answered.
+                let is_asked = rights.unasked.has(word);
+                assert!(is_asked || stand != Stand::Open, "{own:?} {common:?} {word:?}");
+                let is_in_files = Asks::of(&[Word::Files]).has(word) && word != Word::Files;
+                assert!(!is_asked || is_in_files || stand == Stand::Open, "{own:?} {common:?} {word:?}");
+                // What nobody but an administrator can change is what stays a no when the user says yes.
+                let after = own.unwrap_or_default().with(word, true);
+                let may_then = common.map_or(after, |common| after.and(common)).may.has(word);
+                assert_eq!(stand == Stand::NoForAll, !may_then && stand != Stand::Open, "{own:?} {common:?} {word:?}");
             }
         }
     }
