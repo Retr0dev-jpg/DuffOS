@@ -907,7 +907,7 @@ fn names_that_the_new_volume_cannot_hold_are_found_before_anything_is_erased() {
     // It is not the longest path that counts, and a folder has a name as well.
     medium.files.insert(format!("/Home/{0}/{0}/{0}/letter.txt", "a".repeat(200)), b"mine".to_vec());
     for too_long in [with_letters(126), format!("{}/letter.txt", with_letters(200))] {
-        let mut medium = Medium { files: medium.files.clone(), empty: medium.empty.clone(), broken: None };
+        let mut medium = Medium { files: medium.files.clone(), empty: medium.empty.clone(), broken: None, has_owners: true };
         medium.files.insert(too_long.clone(), b"mine".to_vec());
         let load = medium.load(true);
         let refused = plan(&look_at(&empty), &erase(VolumeKind::Duff), Some(&load), &ours());
@@ -1097,21 +1097,19 @@ fn files_stay_with_whom_they_belong_to() {
 /// system's all the same, and the rest has its rights from the folder it is put into.
 #[test]
 fn a_medium_that_knows_no_owners_leaves_the_system_its_own() {
-    let mut volumes = WithRights(Rc::default());
-    let rights = volumes.0.clone();
-    let mut rng = Rng::new(42);
-    let mut random = || rng.bytes(16).try_into().unwrap();
-    let mut tools = Tools { volumes: &mut volumes, random: &mut random, firmware: None, say: &mut |_, _, _| {}, stop: &mut || false };
+    let empty = Contents::new(8 * GIB, 512);
     let mut medium = Medium { has_owners: false, ..Medium::new(VERSION) };
-    let mut disk = Contents::new(8 * GIB, 512);
-    let plan = plan(&look_at(&disk), &wish(Way::Erase), Some(&medium.load(true)), &fat()).unwrap();
-    duffos_setup::install(&mut disk, &plan, &mut medium, &mut tools).unwrap();
-    let rights = rights.borrow();
-    assert!(!rights.is_empty());
-    for (path, access) in rights.iter() {
-        assert_eq!(on_a_new_system(path), Some(*access), "{path}");
+    let new = plan(&look_at(&empty), &wish(Way::Erase), Some(&medium.load(true)), &ours()).unwrap();
+    let disk = installed(&empty, &new, &mut medium, &mut Firmware::default());
+    let of_the_system = Access { owner: 0, mode: 7 };
+    assert_eq!(on_a_new_system("/System"), Some(of_the_system));
+    let of_the_disk = access_on(&disk, 2, "/").unwrap();
+    assert_ne!(of_the_disk, of_the_system);
+    for path in medium.copied(true).into_iter().chain(["/Home", "/Home/Documents", "/System/Users/anna", "/System"]) {
+        let is_of_the_system = ["/System", "/Apps"].iter().any(|folder| path.starts_with(folder));
+        let expected = if is_of_the_system { of_the_system } else { of_the_disk };
+        assert_eq!(access_on(&disk, 2, path), Some(expected), "{path}");
     }
-    assert_eq!(rights["/System"], Access { owner: 0, mode: 7 });
 }
 
 #[test]
