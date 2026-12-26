@@ -122,4 +122,7 @@ host-unlock "Quark-7-Zebra"
 host-file "/Home/raven.txt" "The raven has flown over the fence."
 host-absent "The raven has flown"
 host-absent "Backup keeps copies of your files"
+# The name as DuffFS has it, and as FAT32 does.
+host-absent "Welcome.txt"
+host-absent "WELCOME TXT"
 host-absent "Quark-7-Zebra"

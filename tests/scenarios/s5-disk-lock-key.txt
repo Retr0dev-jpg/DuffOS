@@ -77,5 +77,6 @@ wait-exit 60
 reject-serial "Quark"
 reject-serial "HPTMP"
 reject-serial "[FAILED]"
-# As FAT32 has the name.
+# The name as DuffFS has it, and as FAT32 does.
+host-absent "Welcome.txt"
 host-absent "WELCOME TXT"

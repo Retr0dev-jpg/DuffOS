@@ -125,3 +125,6 @@ host-on target
 host-same-outside "EFI system partition" "DuffOS"
 host-unlock "Perché-7-Quark"
 host-absent "Backup keeps copies of your files"
+# The name as DuffFS has it, and as FAT32 does.
+host-absent "Welcome.txt"
+host-absent "WELCOME TXT"
