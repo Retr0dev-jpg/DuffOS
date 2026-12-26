@@ -24,7 +24,10 @@ When
   start it. A backup that is due begins by itself when you sign in, or as
   soon as its disk is plugged in, and works in what the other programs
   leave of the computer. A notice says what has come of it. If the disk is
-  not there, you are told once, and it is made when the disk comes.
+  not there, you are told once, and it is made when the disk comes. A disk
+  that stays in the computer is opened for it, also one with folders that
+  you have chosen. If you close the disk while the window is open, F5 opens
+  it again.
 
   Every backup of the last seven days is kept, the last one of each week
   for eight weeks, and of the time before that the last one of each month.
@@ -36,7 +39,8 @@ Restoring
   a folder. "Restore..." puts the marked file or folder back where it was,
   or into another folder; "Restore everything..." does it with all files,
   and with the settings if you want them too. A file that is there with
-  other contents is never replaced without a question.
+  other contents is never replaced without a question. What is put back
+  has the time of now as that of its last change.
 
   Below its folders a backup has "Settings", which can be put back alone,
   and "Installed programs", which shows what was there.
@@ -85,4 +89,5 @@ Keys
   Backspace, Alt+Up   one folder up
   Delete              delete the marked backup
   Shift+F10           the menu, as the right mouse button opens it
+  F5                  look at the disk again, and open it if it is closed
   Escape              back

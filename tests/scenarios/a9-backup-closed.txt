@@ -1,0 +1,59 @@
+# Volumes that are closed. The folders that are backed up can be on another disk that stays in
+# the computer, and such a disk is not opened by anybody when the system starts: Backup does it,
+# before it copies from there and before it puts back what was there. But a volume that somebody
+# closes while the window is open stays closed until that person wants something from it.
+option features test-mirror,start-windows
+option target-disk 200 fat32:STICK
+option target-disk 48 duff:DATA
+option clock 2026-12-21 09:00:00
+wait-serial "shell? /> " 180
+line "disks -o DATA; reg set system/backup/folders = '[/Home/Documents, /Volumes/DATA/Letters]'"
+wait-serial "shell? /> " 20
+line "/System/Apps/backup.app"
+wait-aside "shell? /> " 60
+wait-serial "backup| main: Disk: Not chosen yet / How often: Every day / Folders: /Home/Documents, /Volumes/DATA/Letters / " 60
+wait-idle
+key ret
+wait-serial "backup| menu: DUFFOS" 10
+wait-serial "desktop| menu at " 10
+key down
+key down
+key ret
+wait-serial "backup| ready: /Volumes/STICK, called duffos" 30
+wait-serial "backup| backups: 0 " 10
+key alt-tab
+wait-serial "desktop| focus 2" 10
+
+# The disk with the files is closed, as it is after every start.
+line "eject DATA; /System/Apps/backup.app --now; echo $?"
+wait-serial "[  OK  ] Backed up {n} files in " 120
+wait-serial "shell| 0" 10
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+
+# The one with the backups is closed while the window is open.
+line "eject STICK"
+wait-serial "backup| main: Disk: STICK / " 20
+wait-serial "backup| backups: 0 [(Check...) | (Restore...) | (Back up now)] The disk STICK is closed. F5 opens it, and so does choosing it anew." 20
+sleep 6000
+line "disks"
+wait-serial "shell| STICK   FAT32      198 MB     -          (not open)" 20
+wait-serial "shell? /> " 10
+key alt-tab
+wait-serial "desktop| focus 3 Backup" 10
+wait-idle
+shot a9-backup-closed-1
+key f5
+wait-serial "backup| backups: 1 [Check... | Restore... | Back up now]" 30
+key alt-f4
+wait-serial "backup| closed" 10
+
+# What is put back where it was goes to a disk that is closed as well.
+line "ls /Volumes/DATA/Letters; rm -rf /Volumes/DATA/Letters; eject DATA STICK; /System/Apps/backup.app --restore last /Volumes/DATA/Letters; echo $?"
+wait-serial "shell| Restored: " 60
+wait-serial "shell| 0" 10
+line "shutdown"
+wait-exit 60
+reject-serial "[FAILED]"
+reject-serial "kernel panic"
+host-on target
+host-backup "/DuffOS Backup/duffos" "/Home/Documents" "/Home/Documents"
