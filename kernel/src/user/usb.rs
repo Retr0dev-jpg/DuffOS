@@ -8,6 +8,12 @@
 //! the latest when it ends, however it ends ([`closed`]). A call that waits for a device is over
 //! soon after nobody wants the program to go on ([`stopped`]), so neither the
 //! end of a program nor that of the system waits for a device that does not answer.
+//!
+//! What the user takes back holds at once: every call that has a device do something looks whether
+//! the program still may ([`still_allowed`]). A camera is told to stop then.
+//!
+//! The log says which program has had a camera and when. What it has seen is nobody's business, not
+//! even how much it was.
 
 use alloc::sync::Arc;
 use alloc::vec::Vec;
@@ -16,7 +22,7 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use duffos_abi::Error;
 use duffos_abi::usb::{MAX_BYTES, MAX_OPEN};
 use duffos_guard::asks::Word;
-use duffos_kcore::usb::Setup;
+use duffos_kcore::usb::{Setup, class};
 use duffos_kcore::xhci::completion;
 use duffos_lang::tf;
 
@@ -41,24 +47,37 @@ struct Entry {
 static OPEN: Mutex<Vec<Entry>> = Mutex::new("usb-handles", Vec::new());
 static NEXT_HANDLE: AtomicU64 = AtomicU64::new(1);
 
-/// The class of an interface that prints, and of one that takes pictures or films (USB class
-/// codes 07h and 0Eh).
-const PRINTER: u8 = 0x07;
-const VIDEO: u8 = 0x0E;
+/// The most bytes of packets that [`stream`] hands over at once: more than the largest packet there
+/// is.
+const PACKETS_BYTES: usize = 64 * 1024;
 
-/// Fails unless the program may take this interface of this device. This is the one place where that
-/// is decided.
+/// What a program has to be allowed for an interface of this class.
 ///
 /// Whatever goes to a device this way goes round everything the system knows about it. So what the user
-/// is asked is not whether he lets the program use USB, but what the device can do. For one that is not
-/// there he is not asked at all.
-fn allowed(process: &Process, device: u32, interface: u8) -> Result<(), Error> {
-    let word = match programs::class_of(device, interface).map_err(|failure| failed(process, failure))? {
-        PRINTER => Word::Printer,
-        VIDEO => Word::Camera,
+/// is asked is not whether he lets the program use USB, but what the device can do.
+fn word_for(code: u8) -> Word {
+    match code {
+        class::PRINTER => Word::Printer,
+        class::VIDEO => Word::Camera,
         _ => Word::Usb,
-    };
-    rights::permission(process, word)
+    }
+}
+
+/// Fails unless the program may take this interface of this device. The user is asked if he has not
+/// been yet, but not for a device that is not there.
+fn allowed(process: &Process, device: u32, interface: u8) -> Result<(), Error> {
+    let code = programs::class_of(device, interface).map_err(|failure| failed(process, failure))?;
+    rights::permission(process, word_for(code))
+}
+
+/// Fails unless the program still may use what it has. A camera is told to stop then. The user
+/// is not asked again in the middle of it, but when the program takes the interface the next time.
+fn still_allowed(process: &Process, taken: &Taken) -> Result<(), Error> {
+    let allowed = rights::still(process, word_for(taken.class()));
+    if allowed.is_err() && taken.class() == class::VIDEO {
+        taken.silence();
+    }
+    allowed
 }
 
 /// The error for the program. What the controller said about a transfer that failed goes with it,
@@ -117,14 +136,12 @@ pub(super) fn open(process: &Process, device: u64, interface: u64) -> Result<u64
         taken.give_back();
         return Err(error);
     }
-    let info = taken.info();
-    log_info!(
-        "{} (program {}) uses interface {interface} of the USB device on port {}: {}",
-        process.name(),
-        process.id(),
-        info.place,
-        info.label()
-    );
+    let (name, program, info) = (process.name(), process.id(), taken.info());
+    if taken.class() == class::VIDEO {
+        log_info!("{name} (program {program}) has opened the camera on USB port {}: {}", info.place, info.label());
+    } else {
+        log_info!("{name} (program {program}) uses interface {interface} of the USB device on port {}: {}", info.place, info.label());
+    }
     Ok(handle)
 }
 
@@ -152,7 +169,12 @@ pub(super) fn close(process: &Process, handle: u64) -> Result<u64, Error> {
 fn give_back(process: &Process, entry: Entry) {
     let (interface, place) = (entry.taken.interface(), entry.taken.info().place);
     let (sent, received) = entry.taken.moved();
+    let is_camera = entry.taken.class() == class::VIDEO;
     entry.taken.give_back();
+    if is_camera {
+        log_info!("{} (program {}) has let go of the camera on USB port {place}", process.name(), process.id());
+        return;
+    }
     log_info!(
         "{} (program {}) has given back interface {interface} of the USB device on port {place} ({sent} bytes sent, {received} received)",
         process.name(),
@@ -179,6 +201,7 @@ pub(super) fn descriptors(process: &Process, handle: u64, buffer: u64, buffer_le
 
 pub(super) fn setting(process: &Process, handle: u64, setting: u64) -> Result<u64, Error> {
     let taken = taken(process, handle)?;
+    still_allowed(process, &taken)?;
     let setting = u8::try_from(setting).map_err(|_| Error::BadArgument)?;
     taken.choose(setting, &|| stopped(process)).map_err(|failure| failed(process, failure))?;
     Ok(0)
@@ -186,6 +209,7 @@ pub(super) fn setting(process: &Process, handle: u64, setting: u64) -> Result<u6
 
 pub(super) fn control(process: &Process, [handle, setup, buffer, bytes, milliseconds, ..]: [u64; 6]) -> Result<u64, Error> {
     let taken = taken(process, handle)?;
+    still_allowed(process, &taken)?;
     let setup = Setup::from_u64(setup);
     let wanted = setup.length as usize;
     if length(bytes)? < wanted {
@@ -218,6 +242,7 @@ fn room(bytes: usize) -> Result<Vec<u8>, Error> {
 
 pub(super) fn transfer(process: &Process, [handle, endpoint, buffer, bytes, milliseconds, ..]: [u64; 6]) -> Result<u64, Error> {
     let taken = taken(process, handle)?;
+    still_allowed(process, &taken)?;
     let endpoint = u8::try_from(endpoint).map_err(|_| Error::BadArgument)?;
     let bytes = length(bytes)?;
     if bytes > MAX_BYTES {
@@ -277,4 +302,19 @@ fn receive(process: &Process, transfer: &Transfer, buffer: u64, bytes: usize) ->
             return Ok(done);
         }
     }
+}
+
+/// Waits for what a device sends at a steady pace, and hands over what there is.
+pub(super) fn stream(process: &Process, [handle, endpoint, buffer, bytes, milliseconds, ..]: [u64; 6]) -> Result<u64, Error> {
+    let taken = taken(process, handle)?;
+    still_allowed(process, &taken)?;
+    let endpoint = u8::try_from(endpoint).map_err(|_| Error::BadArgument)?;
+    let bytes = length(bytes)?.min(PACKETS_BYTES);
+    // Before anything is taken that could not be handed over then.
+    check(process, buffer, bytes, true)?;
+    let mut room = room(bytes)?;
+    let done = taken.receive_packets(endpoint, &mut room, milliseconds, &|| stopped(process));
+    let done = done.map_err(|failure| failed(process, failure))?;
+    copy_out(process, buffer, &room[..done])?;
+    Ok(done as u64)
 }

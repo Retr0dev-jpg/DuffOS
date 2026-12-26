@@ -286,6 +286,18 @@ pub fn permission(process: &Process, word: Word) -> Result<(), Error> {
     allowed(process, |asker| rules::word(asker, word))
 }
 
+/// Fails unless the program may still do what this word stands for, in the middle of doing it.
+/// The user is not asked: a moment ago he had allowed it, and has taken that back.
+pub fn still(process: &Process, word: Word) -> Result<(), Error> {
+    let why = match rules::word(&asker(process, &users::view()), word) {
+        Verdict::Yes => return Ok(()),
+        Verdict::No(why) => why,
+        Verdict::AskFirst(_) => word.refusal(),
+    };
+    process.standing().tell(process, why, None);
+    Err(failed(process, FsError::NotAllowed(why)))
+}
+
 /// Fails unless the program may have a socket.
 pub fn socket(process: &Process) -> Result<(), Error> {
     allowed(process, rules::socket)

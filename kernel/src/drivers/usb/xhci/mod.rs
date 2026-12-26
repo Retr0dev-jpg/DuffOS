@@ -790,6 +790,21 @@ impl EndpointSpec {
         !matches!(self.kind, EndpointKind::Control) && !self.kind.is_isochronous()
     }
 
+    /// Whether it sends to the computer at a steady pace, and a [`stream::Stream`] is for it.
+    pub fn is_for_streams(&self) -> bool {
+        matches!(self.kind, EndpointKind::IsochronousIn)
+    }
+
+    /// The most bytes that an endpoint with periods moves in one, and how many of them there are in
+    /// a second: one at least.
+    pub fn period_bytes(&self) -> u16 {
+        self.period_bytes
+    }
+
+    pub fn periods_per_second(&self) -> u32 {
+        (8000 >> self.interval.min(12)).max(1)
+    }
+
     /// The largest packet of the endpoint, in bytes.
     pub fn packet_bytes(&self) -> usize {
         self.max_packet.max(1).into()

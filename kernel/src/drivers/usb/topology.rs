@@ -326,9 +326,20 @@ impl Attached {
         self.is_of_use() || programs::have_a_use_for(&self.info, &self.taken)
     }
 
+    /// Whether it has a camera that a program can take.
+    fn has_a_camera(&self) -> bool {
+        self.others.iter().any(|code| code.class == layout::class::VIDEO) && programs::have_a_use_for(&self.info, &self.taken)
+    }
+
     /// Says in the log what was found.
     fn announce(&self) {
         let (label, speed, place) = (self.info.label(), self.info.speed.name(), self.info.place);
+        if self.has_a_camera() {
+            log_ok!("Found a camera on USB port {place}: {label}, {speed}");
+            if !self.is_of_use() {
+                return;
+            }
+        }
         if self.is_of_use() {
             log_ok!("Detected USB device on port {place}: {label}, {speed}, {}", self.functions_text());
         } else if self.others.iter().any(|code| code.kind() == Kind::Hub) {

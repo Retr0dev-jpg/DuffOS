@@ -797,7 +797,10 @@ pub const SOUND_SIGNAL: u64 = 278;
 pub const SOUND_CLOSE: u64 = 279;
 
 // Devices on the USB, such as printers and cameras, and Bluetooth. The two
-// lists and what Bluetooth is doing are for everyone, the rest is for programs
+// lists and what Bluetooth is doing are for everyone. Taking an interface needs a
+// permission: `printer`, `camera` or `usb`, by what the device is. If the user takes it
+// back, the calls about it answer [`super::Error::NotAllowed`], and a camera is told to
+// stop. What is about Bluetooth is for programs
 // of the system only. What a program has open is closed when it ends. If the
 // device is unplugged, every call about it answers [`super::Error::DeviceGone`],
 // those that wait as well; only giving it back goes on to work.
@@ -841,7 +844,13 @@ pub const USB_CONTROL: u64 = 293;
 pub const USB_TRANSFER: u64 = 294;
 /// `(handle, endpoint, bytes buffer, milliseconds)`: takes what a device sends
 /// at a steady pace, such as the picture of a camera; the first call has it
-/// begin. Answers how many bytes were written, always whole packets.
+/// begin. Answers how many bytes were written, always whole packets, each with
+/// [`super::usb::PACKET_HEAD`] in front. It waits until there is one, and leaves out those
+/// with nothing in them. The buffer has room for the largest packet of the endpoint
+/// at least.
+///
+/// The device goes on between the calls, until [`USB_SETTING`] or [`USB_CLOSE`]. The system
+/// keeps what comes for a fifth of a second or less, and what comes after that is lost.
 pub const USB_STREAM: u64 = 295;
 /// `(address of a record)`: whether there is Bluetooth, and what it is doing.
 pub const BLUETOOTH_INFO: u64 = 296;

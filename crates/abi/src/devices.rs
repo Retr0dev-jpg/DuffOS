@@ -26,6 +26,15 @@ pub mod usb {
     pub const MAX_BYTES: usize = 1 << 20;
     /// How many interfaces a program can have at once.
     pub const MAX_OPEN: usize = 8;
+
+    /// Each packet that [`crate::call::USB_STREAM`] writes begins with this many bytes: how many it
+    /// has, and one of the two numbers below, each in two bytes with the lower one first. Behind that
+    /// the packet itself comes, and as many zeros as make a multiple of four.
+    pub const PACKET_HEAD: usize = 4;
+    /// The packet is as the device has sent it.
+    pub const PACKET_WHOLE: u16 = 0;
+    /// Here something was lost, one packet or several. There are no bytes of it.
+    pub const PACKET_LOST: u16 = 1;
 }
 
 /// An interface of a device on the USB, as [`crate::call::USB_LIST`] writes it. A device
