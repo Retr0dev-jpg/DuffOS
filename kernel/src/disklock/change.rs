@@ -17,6 +17,7 @@ use alloc::vec;
 use core::fmt;
 
 use duffos_abi::Error;
+use duffos_desk::notices::Kind as Notice;
 use duffos_fs::FsError;
 use duffos_fs::block::BlockError;
 use duffos_guard::panel::{Answer, Question, Secret as Typed, Verdict, Whose};
@@ -28,7 +29,7 @@ use duffos_secrets::Secret;
 
 use super::at_start::{THE_DISK, TRIES};
 use super::{LOCK, Locked, is_root_encrypted};
-use crate::gui::desktop::guard;
+use crate::gui::desktop::{self, Notification, guard};
 use crate::klog::{log_ok, log_warn};
 use crate::password::{self, Trouble};
 use crate::user::Process;
@@ -280,11 +281,20 @@ pub fn follow_the_user(number: u16, old: &Typed, new: &Typed) {
     if !is_his(slot) {
         return;
     }
-    match locked.replace(Some(slot), Opener::Password(new.clone()), &key) {
-        Ok(()) => log_ok!("Changed the password of the disk as well, which was the same"),
+    let done = locked.replace(Some(slot), Opener::Password(new.clone()), &key);
+    drop(lock);
+    let what_opens_it = match done {
+        Ok(()) => return log_ok!("Changed the password of the disk as well, which was the same"),
         Err(NotDone::Disk(error)) => {
             log_warn!("Lock of the disk — {error}; it may be the old password or the new one that opens it");
+            tr("Your old password or the new one opens the disk now. Keep both, and change it in Settings, Encryption.")
         }
-        Err(_) => log_warn!("Lock of the disk — there was not enough memory; the old password still opens it"),
-    }
+        Err(_) => {
+            log_warn!("Lock of the disk — there was not enough memory; the old password still opens it");
+            tr("Your old password still opens the disk. Change it in Settings, Encryption.")
+        }
+    };
+    // His own is another one already, and he would find this out at the next start.
+    let title = tr("The password of the disk was not changed with yours");
+    desktop::notify_as(Notice::Problem, Notification { title, text: what_opens_it });
 }
